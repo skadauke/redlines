@@ -92,3 +92,73 @@ describe('code in a quote (#1904)', () => {
     expect(drawn(editor, 'rl-codeblock')).toEqual(['    indented code', '    more']);
   });
 });
+
+/** The classes of the line that holds `text`. */
+function classesOf(editor: Editor, text: string): string[] {
+  const line = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.cm-line')].find((each) =>
+    each.textContent?.includes(text),
+  );
+  return line ? [...line.classList] : [];
+}
+
+describe('a quote in a quote (#1904)', () => {
+  const doc = [
+    '> Outer.',
+    '>',
+    '> > Inner.',
+    '> > More inner.',
+    '> >',
+    '> > > Deepest.',
+    '>',
+    '> Outer again.',
+    '',
+    'After.',
+  ].join('\n');
+
+  it('gives each line its depth, which draws a bar for each quote', () => {
+    const editor = editorAt(doc);
+    expect(classesOf(editor, 'Outer.')).not.toContain('rl-quote-2');
+    expect(classesOf(editor, 'Inner.')).toContain('rl-quote-2');
+    expect(classesOf(editor, 'More inner.')).toContain('rl-quote-2');
+    expect(classesOf(editor, 'Deepest.')).toContain('rl-quote-3');
+    expect(classesOf(editor, 'Deepest.')).not.toContain('rl-quote-2');
+    expect(classesOf(editor, 'Outer again.')).not.toContain('rl-quote-2');
+    expect(classesOf(editor, 'After.')).not.toContain('rl-quote');
+    expect(editor.view.state.doc.toString(), 'drawing changes no byte').toBe(doc);
+  });
+
+  it('lets the bars of the quotes that go on run through the space above a block', () => {
+    const editor = editorAt(doc);
+    // The inner quote starts in the outer one: the outer bar goes on, the inner starts below.
+    expect(classesOf(editor, 'Inner.')).toEqual(
+      expect.arrayContaining(['rl-quote-on', 'rl-quote-on-1']),
+    );
+    expect(classesOf(editor, 'Deepest.')).toContain('rl-quote-on-2');
+    // The quote's first line: no bar goes on from above it.
+    expect(classesOf(editor, 'Outer.')).not.toContain('rl-quote-on');
+  });
+
+  it('lets the bar go on through the space below text, above code in the same quote', () => {
+    const editor = editorAt(
+      ['> Text.', '>', '> ```', '> code', '> ```', '', '```', 'out', '```'].join('\n'),
+    );
+    // The space above code is below the text's line, and the code is in the quote.
+    expect(classesOf(editor, 'Text.')).toEqual(
+      expect.arrayContaining(['rl-quote-down', 'rl-quote-down-1']),
+    );
+    // Code outside the quote, under it: the quote's bar stops at its last line.
+    const outside = editorAt(['> Text.', '>', '> More.', '', '```', 'out', '```'].join('\n'));
+    expect(classesOf(outside, 'More.')).toEqual(
+      expect.arrayContaining(['rl-quote', 'rl-space-block-below']),
+    );
+    expect(classesOf(outside, 'More.')).not.toContain('rl-quote-down');
+  });
+
+  it('keeps a quote in an alert at the alert’s own depth', () => {
+    const editor = editorAt(
+      ['> [!NOTE]', '> Noted.', '>', '> > Quoted in it.', '', 'After.'].join('\n'),
+    );
+    expect(classesOf(editor, 'Quoted in it.')).toContain('rl-quote');
+    expect(classesOf(editor, 'Quoted in it.')).not.toContain('rl-quote-2');
+  });
+});

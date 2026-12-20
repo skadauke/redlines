@@ -25,8 +25,12 @@ export function space(kind: keyof typeof SPACE): string {
 
 type ThemeSpec = Parameters<typeof EditorView.baseTheme>[0];
 
-/** The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. */
-const QUOTE_CLIP = 'inset(var(--rl-clip-top, 0px) -100vw var(--rl-clip-bottom, 0px) -100vw)';
+/**
+ * The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. Where
+ * the quote goes on through the space, above the line or below it (#1904), its own inset is 0.
+ */
+const QUOTE_CLIP =
+  'inset(var(--rl-quote-clip-top, var(--rl-clip-top, 0px)) -100vw var(--rl-quote-clip-bottom, var(--rl-clip-bottom, 0px)) -100vw)';
 
 /** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
  * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
@@ -38,6 +42,63 @@ export const INACTIVE_SELECTION =
  * code, front matter or a table, whose first line is tinted or not drawn, and outside an alert's
  * box, above the second of two.
  */
+/** The deepest quote drawn with a bar of its own: a quote deeper still is drawn at this depth. */
+export const QUOTE_DEPTHS = 6;
+
+/** Where the text of a quote `depth` deep starts in its line: after a bar and its padding each. */
+function quoteIn(depth: number): string {
+  return depth === 1 ? s(18) : `calc(${depth} * ${s(18)} + ${(depth - 1) * 2}px)`;
+}
+
+/**
+ * A quote in a quote (#1904): a bar for each quote that holds the line. The outermost is the
+ * line's border, as for every quote, and each inside it a 2 px stripe of the line's background,
+ * where the quote around it has its padding. The space between blocks is padding on a line, above
+ * its text or below it: a quote's bar is drawn through it only where the quote holds the blocks on
+ * both sides. `rl-quote-on-<n>`: the outermost n quotes of the line go on from the block above;
+ * `rl-quote-down-<n>`: to the block below. The bars of the others stop at the space, and the
+ * border, the outermost bar, is clipped where its quote doesn't go on (`QUOTE_CLIP`).
+ */
+function quoteDepthRules(): ThemeSpec {
+  const rules: ThemeSpec = {};
+  for (let depth = 2; depth <= QUOTE_DEPTHS; depth++) {
+    const bars = Array.from({ length: depth - 1 }, (_, i) => i + 2);
+    const top = (bar: number) => `var(--rl-bar-${bar}-top, 0px)`;
+    const bottom = (bar: number) => `var(--rl-bar-${bar}-bottom, 0px)`;
+    rules[`.cm-line.rl-quote-${depth}`] = {
+      '--rl-quote-in': quoteIn(depth),
+      backgroundImage: bars.map(() => 'linear-gradient(var(--rl-rule), var(--rl-rule))').join(', '),
+      backgroundRepeat: 'no-repeat',
+      backgroundSize: bars.map((bar) => `2px calc(100% - ${top(bar)} - ${bottom(bar)})`).join(', '),
+      backgroundPosition: bars.map((bar) => `${quoteIn(bar - 1)} ${top(bar)}`).join(', '),
+    };
+  }
+  rules['.cm-line.rl-quote-on'] = { '--rl-quote-clip-top': '0px' };
+  rules['.cm-line.rl-quote-down'] = { '--rl-quote-clip-bottom': '0px' };
+  // Where neither side is clipped, no clip at all: a clip of nothing still cuts the border at the
+  // line's edge, a pixel short where the line's height is fractional, and the bar shows a seam.
+  // After the space rules, whose clips these replace.
+  const clipsTop = ['block', 'h1', 'heading'].map((kind) => `:not(.rl-space-${kind})`).join('');
+  rules[
+    [
+      '.cm-line.rl-quote.rl-quote-on:not([class*="-below"]):not([class*="-clip"])',
+      '.cm-line.rl-quote.rl-quote-on.rl-quote-down',
+      `.cm-line.rl-quote.rl-quote-down${clipsTop}:not([class*="-apart"])`,
+    ].join(', ')
+  ] = { clipPath: 'none' };
+  for (let on = 1; on < QUOTE_DEPTHS; on++) {
+    const tops: Record<string, string> = {};
+    const bottoms: Record<string, string> = {};
+    for (let bar = on + 1; bar <= QUOTE_DEPTHS; bar++) {
+      tops[`--rl-bar-${bar}-top`] = 'var(--rl-clip-top, 0px)';
+      bottoms[`--rl-bar-${bar}-bottom`] = 'var(--rl-clip-bottom, 0px)';
+    }
+    rules[`.cm-line.rl-quote-on-${on}`] = tops;
+    rules[`.cm-line.rl-quote-down-${on}`] = bottoms;
+  }
+  return rules;
+}
+
 function spaceRules(): ThemeSpec {
   const rules: ThemeSpec = {};
   for (const kind of Object.keys(SPACE) as (keyof typeof SPACE)[]) {
@@ -65,6 +126,13 @@ function spaceRules(): ThemeSpec {
         '--rl-clip-top': space(kind),
         clipPath: QUOTE_CLIP,
       };
+    }
+    // A box in a quote (code, a Quarto callout) is drawn as its line's `::before`, which starts
+    // below the space above it and ends above the space below it: the line itself is clipped as a
+    // quote's is, so that the bar goes through the space where the quote does (#1904).
+    for (const box of ['codeblock', 'callout']) {
+      rules[`.cm-line.rl-quote.rl-${box}-first.rl-space-${kind}-apart`] = { clipPath: QUOTE_CLIP };
+      rules[`.cm-line.rl-quote.rl-${box}-last.rl-space-${kind}-clip`] = { clipPath: QUOTE_CLIP };
     }
     rules[`.cm-line.rl-quote.rl-space-${kind}-below`] = {
       '--rl-clip-bottom': space(kind),
@@ -135,6 +203,7 @@ export const baseThemeSpec: ThemeSpec = {
   // block below, whatever blank lines the file has between them, which are hidden. A heading adds
   // the space it keeps above itself.
   ...spaceRules(),
+  ...quoteDepthRules(),
 
   // Headings: the heading font and weight, no rule under them, more space above than below.
   '.rl-h1, .rl-h2, .rl-h3, .rl-h4, .rl-h5, .rl-h6': {
@@ -376,8 +445,9 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-syntax': { color: 'var(--rl-syntax)' },
 
   '.rl-quote': {
+    '--rl-quote-in': s(18),
     borderLeft: '2px solid var(--rl-rule)',
-    paddingLeft: s(18),
+    paddingLeft: 'var(--rl-quote-in)',
     fontFamily: 'var(--rl-quote-font)',
     fontStyle: 'var(--rl-quote-style)',
     fontSize: 'var(--rl-quote-size)',
@@ -612,29 +682,30 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-codeblock.rl-box-in-item': { textIndent: `calc(var(--rl-box) * -${MONO})` },
   // A quote in an item: its bar is the box's edge, and its text is after the quote's padding, not a
   // callout box's.
-  '.rl-quote.rl-box-in-item': { paddingLeft: s(18) },
+  '.rl-quote.rl-box-in-item': { paddingLeft: 'var(--rl-quote-in)' },
   '.rl-quote.rl-box-in-item.rl-hang': {
-    paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
+    paddingLeft: `calc(var(--rl-quote-in) + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
   },
   // Code in a block quote (#1904), as a Quarto callout in one is below: the lines are the quote's,
-  // its bar their border, and the code's box starts at the quote's text, after the bar and its
-  // padding, its tint the line's `::before`. The code starts at the box's padding, as it does
-  // outside a quote.
+  // its bars their border and background, and the code's box starts at the quote's text, after
+  // the bars and their padding, its tint the line's `::before`, below the space above it. The code
+  // starts at the box's padding, as it does outside a quote.
   '.cm-line.rl-quote.rl-codeblock': {
     position: 'relative',
     isolation: 'isolate',
     backgroundColor: 'transparent',
     borderRadius: '0',
-    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
   },
   '.cm-line.rl-quote.rl-codeblock::before': {
     content: '""',
     position: 'absolute',
     zIndex: '-1',
-    top: '0',
-    bottom: '0',
-    left: s(18),
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: 'var(--rl-clip-bottom, 0px)',
+    left: 'var(--rl-quote-in)',
     right: '0',
+    width: 'auto',
     backgroundColor: 'var(--rl-tint)',
   },
   '.cm-line.rl-quote.rl-codeblock-first::before': {
@@ -654,7 +725,7 @@ export const baseThemeSpec: ThemeSpec = {
     isolation: 'isolate',
     backgroundColor: 'transparent',
     borderRadius: '0',
-    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
   },
   // The space between the box's paragraphs is inside it: the quote's clip is for the space around.
   '.cm-line.rl-quote.rl-quarto-callout:not(.rl-callout-first):not([class*="-clip"])': {
@@ -664,9 +735,9 @@ export const baseThemeSpec: ThemeSpec = {
     content: '""',
     position: 'absolute',
     zIndex: '-1',
-    top: '0',
-    bottom: '0',
-    left: s(18),
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: 'var(--rl-clip-bottom, 0px)',
+    left: 'var(--rl-quote-in)',
     right: '0',
     backgroundColor: 'var(--rl-tint)',
   },

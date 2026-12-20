@@ -35,7 +35,7 @@ import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
 import { ChipWidget } from './quarto-heading-attrs.ts';
 import { readTree, spacings, type Spacing } from './spacing.ts';
-import { space } from './theme.ts';
+import { QUOTE_DEPTHS, space } from './theme.ts';
 import {
   inWindow,
   replaceIn,
@@ -588,6 +588,40 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   });
 }
 
+/** The quotes drawn as quotes, not as alerts, that hold `node`, the outermost first. */
+function quotesAround(state: EditorState, node: SyntaxNode): SyntaxNode[] {
+  const quotes: SyntaxNode[] = [];
+  for (let up = node.parent; up; up = up.parent) {
+    if (up.name === 'Blockquote' && !calloutOf(state, up)) quotes.unshift(up);
+  }
+  return quotes;
+}
+
+/** The quotes drawn as quotes that hold `line`, the outermost first: what its end is in. */
+function quotesAt(state: EditorState, line: Line): SyntaxNode[] {
+  const inner = syntaxTree(state).resolveInner(line.to, -1);
+  return inner.name === 'Blockquote' && !calloutOf(state, inner)
+    ? [...quotesAround(state, inner), inner]
+    : quotesAround(state, inner);
+}
+
+/**
+ * How many quotes hold both `line` and the next line with text in the direction `dir` (lines of
+ * quote marks alone are the quote's own blank lines), from the outermost: those whose bars go on
+ * through the space between the two.
+ */
+function sharedQuotes(state: EditorState, line: Line, dir: 1 | -1): number {
+  const { doc } = state;
+  let n = line.number + dir;
+  while (n >= 1 && n <= doc.lines && /^[\s>]*$/.test(doc.line(n).text)) n += dir;
+  if (n < 1 || n > doc.lines) return 0;
+  const here = quotesAt(state, line);
+  const there = quotesAt(state, doc.line(n));
+  let shared = 0;
+  while (shared < here.length && here[shared]?.from === there[shared]?.from) shared++;
+  return shared;
+}
+
 function codeBlock(b: Builder, node: SyntaxNode): void {
   // Runs after any list item around the block, so it can take back that item's hang, and start the
   // box where the item's text does, as a callout's does (#1551).
@@ -781,9 +815,13 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           // A quote in a list item stands under the item's text, its bar there (#1551): so does the
           // alert that GitHub reads only at the left edge, which is a plain quote anywhere else.
           const box = b.itemTextColumn(node);
+          // A quote in a quote has a bar of its own (#1904), drawn by the outermost quote's lines.
+          const outermost = !quotesAround(state, node).length;
           b.eachLine(node.from, node.to, (line) => {
             b.lineClass(line, 'rl-quote');
             if (box) b.boxLine(line, box);
+            const depth = outermost ? quotesAt(state, line).length : 0;
+            if (depth > 1) b.lineClass(line, `rl-quote-${Math.min(depth, QUOTE_DEPTHS)}`);
           });
         }
       } else if (name === 'QuoteMark') quoteMark(b, node);
@@ -868,7 +906,16 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       continue;
     }
     const kind = below ? '-below' : apart ? '-apart' : clip ? '-clip' : '';
-    b.lineClass(state.doc.line(line), `rl-space-${spacing}${kind}`);
+    const at = state.doc.line(line);
+    b.lineClass(at, `rl-space-${spacing}${kind}`);
+    // The quotes that hold the blocks on both sides of the space: their bars go through it (#1904).
+    const down = below || !!clip;
+    const shared = sharedQuotes(state, at, down ? 1 : -1);
+    const side = down ? 'down' : 'on';
+    if (shared) {
+      b.lineClass(at, `rl-quote-${side}`);
+      b.lineClass(at, `rl-quote-${side}-${Math.min(shared, QUOTE_DEPTHS - 1)}`);
+    }
   }
   return b.finish();
 }

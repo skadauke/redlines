@@ -93,7 +93,53 @@ async function lineAt(page: Page, text: string) {
   }, text);
 }
 
+const NESTED = [
+  '# Quotes in quotes',
+  '',
+  '> ## A heading in a quote',
+  '>',
+  '> Text under it.',
+  '>',
+  '> - an item',
+  '> - another',
+  '>',
+  '> > A quote in the quote,',
+  '> > its second line.',
+  '> >',
+  '> > ```',
+  '> > code in it',
+  '> > ```',
+  '> >',
+  '> > > Three deep.',
+  '>',
+  '> The outer quote again.',
+  '',
+  'After.',
+  '',
+].join('\n');
+
 test.describe('blocks in a quote @blocks', () => {
+  test('a quote in a quote has a bar of its own, and the outer bar goes on', async ({ start }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), NESTED);
+    await j.caretAfter('After.');
+    await j.shot('quote-nested');
+    // The text of each depth starts a bar and its padding further in.
+    const one = (await lineAt(j.page, 'The outer quote again.'))!;
+    const two = (await lineAt(j.page, 'A quote in the quote,'))!;
+    const three = (await lineAt(j.page, 'Three deep.'))!;
+    expect(two.first - one.first).toBeGreaterThan(15);
+    expect(three.first - two.first).toBeCloseTo(two.first - one.first, 0);
+    // The outer bar goes on through the space between the quote's blocks: no line of the quote is
+    // clipped at its top but the first.
+    const clipped = await j.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.cm-line.rl-quote')].map(
+        (line) => getComputedStyle(line).clipPath,
+      ),
+    );
+    expect(clipped.filter((clip) => clip !== 'none' && !/^inset\(0px/.test(clip)).length).toBe(1);
+  });
+
   test('are drawn as outside one, in the quote', async ({ start }) => {
     const j = await start({ tracking: false, view: 'redlines' });
     await save(j.page, 'figure.png', 240, 80);

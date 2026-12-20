@@ -23,7 +23,10 @@ describe('the column', () => {
 
   it('writes every length inside the column times the text size', () => {
     const spec = baseThemeSpec;
-    expect(spec['.rl-quote']).toMatchObject({ paddingLeft: s(18) });
+    expect(spec['.rl-quote']).toMatchObject({
+      '--rl-quote-in': s(18),
+      paddingLeft: 'var(--rl-quote-in)',
+    });
     expect(spec['.rl-image-own']).toMatchObject({ padding: `${s(6)} 0` });
     expect(spec['.rl-codeblock, .rl-frontmatter']).toMatchObject({ padding: `0 ${s(16)}` });
     expect(spec['.rl-tbl-scroll']).toMatchObject({
