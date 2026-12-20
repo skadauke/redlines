@@ -141,7 +141,8 @@ export function createSidebar(container: HTMLElement, options: SidebarOptions): 
   const isRunLive = options.isRunLive ?? (() => false);
   const aside = document.createElement('aside');
   aside.className = 'rl-sidebar';
-  aside.setAttribute('aria-label', 'Files');
+  // It holds the files and the chat (#1892): its name is the menu bar's.
+  aside.setAttribute('aria-label', 'Sidebar');
   const head = document.createElement('div');
   head.className = 'rl-sidebar-head';
   // The space beside the window buttons drags the window, as the title bar does.
