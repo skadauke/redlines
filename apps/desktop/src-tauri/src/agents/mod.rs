@@ -32,6 +32,10 @@ mod reach;
 pub mod relay;
 mod setup;
 mod skills;
+// What Start as a New Install sets aside (new_install.rs): the skills the app installed.
+pub(crate) use skills::{Kind as SkillKind, is_ours_at as skill_is_ours};
+#[cfg(test)]
+pub(crate) use skills::copy_of as skill_copy;
 pub mod tailscale;
 pub mod tailscale_setup;
 mod which;

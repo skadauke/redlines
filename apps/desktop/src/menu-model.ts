@@ -111,6 +111,14 @@ export interface MenuCommands {
   revealDevLog?(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
+  /**
+   * Help › Start as a New Install… and Restore My Setup, in dev builds only (#1874): everything a
+   * first run wouldn't find is set aside, and put back. Restore can be chosen while a setup is set
+   * aside.
+   */
+  startAsNewInstall?(): void;
+  restoreSetup?(): void;
+  canRestoreSetup?(): boolean;
 }
 
 /** What rows can follow: their check marks, whether they can be chosen, and their labels. */
@@ -692,6 +700,19 @@ export function appMenuModel(
           : []),
         ...(commands.replayOnboarding
           ? [{ text: 'Replay Onboarding', action: () => commands.replayOnboarding?.() }]
+          : []),
+        ...(commands.startAsNewInstall && commands.restoreSetup
+          ? [
+              {
+                text: 'Start as a New Install…',
+                action: () => commands.startAsNewInstall?.(),
+              },
+              {
+                text: 'Restore My Setup',
+                action: () => commands.restoreSetup?.(),
+                enabled: () => commands.canRestoreSetup?.() === true,
+              },
+            ]
           : []),
         SEPARATOR,
         { text: 'Show Agent Logs', action: () => commands.showAgentLogs() },

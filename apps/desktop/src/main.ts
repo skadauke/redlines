@@ -195,6 +195,7 @@ import { installTitleHints } from './ui/title-hints.ts';
 import { createTitleBar, TOOLTIP_MS } from './ui/titlebar.ts';
 import { createEditorWordCount } from './ui/word-count.ts';
 import { relaunch, tauriUpdateLink } from './update-link.ts';
+import { newInstallCommands } from './new-install.ts';
 import { presentUpdates } from './update-notifications.ts';
 import { windowUpdates } from './updates.ts';
 import {
@@ -2704,6 +2705,17 @@ function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } 
   };
 }
 
+// Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only.
+const newInstall =
+  isTauri && devLog.enabled && windows
+    ? newInstallCommands({
+        invoke: (command) => invoke(command),
+        notifications,
+        askEach: () => windows.askEach(new Set()),
+        changed: () => render(),
+      })
+    : {};
+
 const commands: MenuCommands = {
   create: () => void openInNewWindow(),
   open: () => void controller.openWithDialog().then(focusEditor),
@@ -2886,6 +2898,7 @@ const commands: MenuCommands = {
         writeToLog: () => void writeToLog(),
         revealDevLog: () => devLog.reveal(),
         replayOnboarding: () => void runOnboarding(),
+        ...newInstall,
       }
     : {}),
 };
