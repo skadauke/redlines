@@ -312,6 +312,13 @@ export function createChat(options: ChatOptions): Chat {
       const question = open.session.askInstead(agent);
       if (question !== null) open.inflight = question;
     },
+    // A failure's Try Again (#1878): the same message, in flight again as above.
+    askAgain: () => {
+      const open = current;
+      if (!open?.session) return;
+      const question = open.session.askAgain();
+      if (question !== null) open.inflight = question;
+    },
     ...(options.showLog ? { showLog: options.showLog } : {}),
     ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
     ...(options.openLink ? { openLink: options.openLink } : {}),

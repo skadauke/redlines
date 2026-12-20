@@ -14,9 +14,19 @@
 // With `?openclaw` it also has a scripted OpenClaw agent, Moby, which has no toolbox: it answers an
 // Ask and the chat from the document and the question in its prompt (#1595), after a long moment, as
 // its Gateway's turns take. `?openclaw=down` is one whose Gateway isn't answering.
+//
+// A question or a comment whose last line says `fail <cause>` (`fail signed-out`) fails as a real
+// run with that cause does, in its words, so that every failure's line can be seen (#1878). One
+// that says `fail once <cause>` fails the first time and answers when it is tried again.
 
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
-import { createMacAgents, type MacAgents, type MacAgentsOptions } from '@redlines/agents';
+import {
+  createMacAgents,
+  FAILURE_CAUSES,
+  type MacAgents,
+  type MacAgentsOptions,
+} from '@redlines/agents';
+import type { AgentFailure } from '@redlines/plugin-api';
 import { newestView } from '@redlines/format';
 import { DEMO_ANSWERS, isDemoQuestion } from './demo-answers.ts';
 import { loadSettings } from './settings.ts';
@@ -28,6 +38,40 @@ function firstSentence(text: string): string {
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a real run with each cause says, as the providers and the runs word it (#1878). */
+const SCRIPTED_FAILURES: Record<AgentFailure, string> = {
+  'not-installed': "Claude isn't installed on this Mac.",
+  'too-old': 'Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer.',
+  'signed-out': "Claude isn't signed in.",
+  'no-agent': 'There is no agent named claude here.',
+  model: "Claude can't use the model that was chosen.",
+  unsupported: 'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
+  unreachable: 'Claude couldn’t be reached: the connection was refused.',
+  network: "Claude can't reach the network.",
+  limit: 'Claude has hit its usage limit.',
+  busy: 'Claude is overloaded right now.',
+  'timed-out': 'Claude stopped: it took too long.',
+  stopped: 'Stopped.',
+  changed: 'The document changed, so Claude stopped.',
+  tools: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+};
+
+/** The failures a `fail once` asked for that have happened, by the words that asked. */
+const failedOnce = new Set<string>();
+
+/** The failure the request's last line asks for, `fail <cause>`, if it asks for one. */
+function scriptedFailure(prompt: string): AgentFailure | undefined {
+  const last = prompt.trim().split('\n').at(-1) ?? '';
+  const [, once, cause] = /\bfail (once )?([a-z-]+)\b/i.exec(last) ?? [];
+  const known = FAILURE_CAUSES.find((one) => one === cause?.toLowerCase());
+  if (known === undefined) return undefined;
+  if (once !== undefined) {
+    if (failedOnce.has(last)) return undefined;
+    failedOnce.add(last);
+  }
+  return known;
+}
 
 /**
  * A moment on a status line, so that it can be seen. A journey that must see each line (the
@@ -44,6 +88,14 @@ export function createDevAgents(
 ): MacAgents {
   const relay = fakeRelay();
   const script: FakeScript = async function* ({ request, tools }) {
+    const failing = scriptedFailure(request.prompt);
+    if (failing !== undefined) {
+      yield { type: 'started', logPath: '/dev/agent-run.log' };
+      yield { type: 'status', text: 'Thinking…' };
+      await pause(400);
+      yield { type: 'error', message: SCRIPTED_FAILURES[failing], cause: failing };
+      return;
+    }
     await tools.initialize();
     if (request.thread.startsWith('alt-')) {
       // Alt Text's "Describe with Claude": it looks at the one picture it is shown (`view_image`,

@@ -1379,7 +1379,8 @@ mode has no counterpart in the desktop app.
     buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
     agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
     read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
-    out of view. A failure is the line too, in one sentence. The
+    out of view. A failure is the line too, in one sentence, with one button that does the next
+    thing (§8.6, When a run fails). The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -2275,7 +2276,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
 | `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
 | `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
-| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in." (its one button, such as Sign In… or Try Again, §8.6; Show log where it has none) | warning | top center |
 | `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
@@ -2973,9 +2974,9 @@ Agent edits are animated, like a streaming chat answer.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
     answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
     button or another question keep it for the next Ask on the same text, and when the text it
-    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
-    Preferences where they can put it right (the agent is signed out or too old), as a comment's
-    run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with the one button that
+    does the next thing, as a comment's run does (§8.6, When a run fails): Try Again asks the
+    same question once more. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
     or down to clear it, so that none is hidden, and they go back when it closes. A comment's box
     open at the same time is placed around the bubble, as a note is. Where the rail shows none (a
@@ -3051,8 +3052,43 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-(for example, "Claude isn't signed in. Run `claude auth login`."), which offers to open Preferences ›
-Agents. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
+("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
+signs it in (below).
+
+**When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
+one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
+name, what happened in a few plain words (never a command to type), and under them one button that
+does the next thing, then Show log, smaller, where the run has a log, and the cross that puts it
+away. Out of view, the notification has the same button. The provider says which failure it is
+(`AgentFailure`, in the plugin API); the button follows from it (`failureOffer`,
+`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents, where
+the agent is installed, updated or signed in and the agents and models are chosen; Try Again runs
+the same comment's run, or asks the same question, again, of the agent as it is now. A change the
+person allowed that couldn't be made is no run to try again, and has no button.
+
+| What happened | Said as (Claude; the others alike) | Button |
+| ------------- | ---------------------------------- | ------ |
+| Not installed | "Claude isn't installed on this Mac." | Install… |
+| Too old | "Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer." | Update… |
+| Not signed in, or the sign-in ran out | "Claude isn't signed in." | Sign In… |
+| No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
+| The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
+| The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
+| An agent elsewhere, or its Gateway, can't be reached or refuses | "Moby couldn’t be reached: the connection was refused." | Try Again |
+| No network | "Claude can't reach the network." | Try Again |
+| A usage or rate limit | "Claude has hit its usage limit." | Try Again |
+| The service is overloaded or had an error | "Claude is overloaded right now." | Try Again |
+| It took too long | "Moby stopped: it took too long." | Try Again |
+| Stopped | "Stopped." | Try Again |
+| The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
+| Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
+| Anything else (the program crashed, ended with nothing to say) | "Claude stopped: *its first line*." | Try Again |
+
+Where the folder isn't allowed, the run asks first (the first-run question), and Not Now ends it
+with no failure. A read the agent couldn't make is told of as it happens (below), not as a
+failure. The dev page's scripted agent fails with each cause when the last line of a question or
+a comment says `fail <cause>` (`fail signed-out`), and `fail once <cause>` answers when tried
+again. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
 the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences keep the
 programs' names (Claude Code, Codex, OpenClaw).
 

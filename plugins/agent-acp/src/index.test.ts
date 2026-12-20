@@ -441,7 +441,7 @@ describe('the Agent Client Protocol provider', () => {
       params: { sessionId: 's1' },
     });
     expect(host.stops()).toBeGreaterThan(0);
-    expect(events.at(-1)).toEqual({ type: 'error', message: 'Stopped.' });
+    expect(events.at(-1)).toEqual({ type: 'error', message: 'Stopped.', cause: 'stopped' });
   });
 
   it('says in one line why a turn ended without an answer', async () => {
@@ -472,6 +472,7 @@ describe('the Agent Client Protocol provider', () => {
     expect(await endsWith({ stopReason: 'cancelled' })).toEqual({
       type: 'error',
       message: 'Stopped.',
+      cause: 'stopped',
     });
     const said = async (message: string, data?: unknown) =>
       (
@@ -554,7 +555,8 @@ describe('the Agent Client Protocol provider', () => {
     });
     expect((await eventsOf(signedOut.processes)).at(-1)).toEqual({
       type: 'error',
-      message: 'Gemini isn’t signed in. Sign in with its own command, then try again.',
+      // Redlines knows no sign-in of an agent the person added: the line can only try again.
+      message: 'Gemini isn’t signed in. Sign in with its own command.',
     });
     const newer = fakeHost((message, agent) =>
       agent.say(answer(message.id, { protocolVersion: 2 })),
@@ -562,6 +564,7 @@ describe('the Agent Client Protocol provider', () => {
     expect((await eventsOf(newer.processes)).at(-1)).toEqual({
       type: 'error',
       message: 'Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t.',
+      cause: 'unsupported',
     });
   });
 
@@ -574,6 +577,7 @@ describe('the Agent Client Protocol provider', () => {
     expect(events.at(-1)).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached.',
+      cause: 'unreachable',
     });
   });
 
@@ -589,10 +593,12 @@ describe('the Agent Client Protocol provider', () => {
     expect(await reach('connect ECONNREFUSED 10.0.0.5:18789')).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached: the connection was refused.',
+      cause: 'unreachable',
     });
     expect(await reach('Bearer abc123def456 at [::1]:443')).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached.',
+      cause: 'unreachable',
     });
   });
 
@@ -609,6 +615,7 @@ describe('the Agent Client Protocol provider', () => {
     expect((await eventsOf(refused.processes)).at(-1)).toEqual({
       type: 'error',
       message: 'Gemini stopped: the connection was refused.',
+      cause: 'unreachable',
     });
     const quiet = fakeHost((_message, agent) => agent.end(1, 'wss://gw.example.net/s3cr3t\n'));
     expect((await eventsOf(quiet.processes)).at(-1)).toEqual({
@@ -819,6 +826,7 @@ describe('OpenClaw’s bridge', () => {
       type: 'error',
       message:
         'Moby stopped: the Gateway disconnected before it could confirm the message was accepted; check the session before retrying.',
+      cause: 'unreachable',
     });
     expect(events.some((event) => event.type === 'done')).toBe(false);
   });
@@ -897,6 +905,7 @@ describe('OpenClaw’s bridge', () => {
       type: 'error',
       message:
         'Moby couldn’t open a session: it doesn’t take tools from Redlines for a session; set them up at the Gateway.',
+      cause: 'unsupported',
     });
   });
 

@@ -395,6 +395,38 @@ describe('the chat of a document', () => {
     expect(claude.requests).toHaveLength(1);
   });
 
+  it('asks a message that failed again from its Try Again, and the answer follows it (#1878)', async () => {
+    let calls = 0;
+    const { chat, store, claude } = setup(async function* ({ tools }) {
+      await tools.initialize();
+      calls++;
+      if (calls === 1) {
+        yield { type: 'error', message: "Claude can't reach the network.", cause: 'network' };
+        return;
+      }
+      await tools.call('view', {});
+      yield { type: 'done', finalText: 'It ships in April.' };
+    });
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    send(chat, 'When?');
+    const again = () =>
+      [...chat.el.querySelectorAll<HTMLButtonElement>('.rl-chat-live button')].find(
+        (button) => button.textContent === 'Try Again',
+      );
+    await vi.waitFor(() => expect(again()).toBeDefined());
+    again()?.click();
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    expect(claude.requests.map(({ prompt }) => prompt)).toEqual(['When?', 'When?']);
+    // The message that failed stays in the history, as failed; the one asked again is answered.
+    await vi.waitFor(() =>
+      expect(keptTurns(store)).toMatchObject([
+        { question: 'When?', ended: 'failed' },
+        { question: 'When?', answer: 'It ships in April.' },
+      ]),
+    );
+  });
+
   it('keeps a message that was stopped, as Stopped, and does not quote it to the agent', async () => {
     const { chat, store, claude } = setup(async function* ({ tools }) {
       await tools.initialize();

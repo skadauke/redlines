@@ -31,6 +31,7 @@ import type { Author } from '@redlines/editor';
 import { newestView, type Person } from '@redlines/format';
 import type {
   AgentEvent,
+  AgentFailure,
   AgentInfo,
   AgentModel,
   AgentRequest,
@@ -42,7 +43,7 @@ import type {
 import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
 import { decideReach, folderOf } from '../reach.ts';
-import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
+import { agentHandle, cannotRun, type LiveLine, type RunDeps } from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
 
@@ -253,6 +254,12 @@ export interface AskSession {
    */
   askInstead(agent: string): string | null;
   /**
+   * Asks again the question whose run just failed, of the agent that would answer it now (#1878):
+   * the agents are looked at afresh, since the one that failed may be signed in, updated or
+   * installed since. Returns the question, or null when there is none to ask again.
+   */
+  askAgain(): string | null;
+  /**
    * The answer to the question of a change outside the selection (#1593): allow it, and any more
    * that this question makes, or only the selection, which refuses it and the rest.
    */
@@ -280,13 +287,6 @@ function reasonOf(error: unknown): string {
 
 function basename(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? path;
-}
-
-/** Why an agent found on this Mac can't run, in one line. */
-function cannotRun(agent: AgentInfo, reason: 'signed-out' | 'too-old'): string {
-  const help = agent.state.help ?? '';
-  if (reason === 'too-old') return help || `${agent.name} is too old to run here.`;
-  return `${agent.name} isn't signed in.${help ? ` ${help}` : ''}`;
 }
 
 /** How many of a chat's last turns go to the agent with a new one: the rest stay in the history. */
@@ -451,13 +451,13 @@ export function createAskSession(
     return other ? { id: other.id, name: other.name } : undefined;
   };
 
-  /** `setup` says Preferences › Agents can put it right (signed out, too old): the line offers them. */
+  /** `cause` says which of the failures Redlines knows it is: the line's button follows from it. */
   const fail = (
     mine: number,
     agent: AgentInfo | null,
     message: string,
     logPath?: string,
-    setup = false,
+    cause?: AgentFailure | 'final',
   ) => {
     if (mine === epoch) failedQuestion = asking;
     const instead = builtInFor(agent);
@@ -468,7 +468,7 @@ export function createAskSession(
         agentName: agent?.name ?? 'Agent',
         message,
         ...(logPath === undefined ? {} : { logPath }),
-        ...(setup ? { setup: true as const } : {}),
+        ...(cause === undefined ? {} : cause === 'final' ? { final: true as const } : { cause }),
         ...(instead === undefined ? {} : { instead }),
       },
     });
@@ -583,19 +583,24 @@ export function createAskSession(
       if (mine !== epoch) return;
       agent = pick(agents, question);
       if (!agent) {
-        return fail(
-          mine,
-          null,
-          deps.agents.unavailable ??
-            'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
-        );
+        // Where the host has no agents at all (`unavailable`), there is none to set up either, and
+        // asking again would say the same.
+        return deps.agents.unavailable === undefined
+          ? fail(mine, null, 'No agent is set up.', undefined, 'no-agent')
+          : fail(mine, null, deps.agents.unavailable, undefined, 'final');
       }
       if (run) run.agent = agent;
       lastAgent = agent;
       set({ line: running(agent, STARTING), choice: choiceOf(agent) });
       if (agent.state.found && !agent.state.signedIn) {
         deps.agents.forget?.();
-        return fail(mine, agent, cannotRun(agent, agent.state.reason), undefined, true);
+        return fail(
+          mine,
+          agent,
+          cannotRun(agent, agent.state.reason),
+          undefined,
+          agent.state.reason,
+        );
       }
       const path = deps.document.path();
       const reach = await reachOf(mine, agent, path);
@@ -788,7 +793,7 @@ export function createAskSession(
         else if (event.type === 'status' || event.type === 'web') {
           set({ line: running(agent, event.text) });
         } else if (event.type === 'error') {
-          return fail(mine, agent, event.message, logPath, event.setup === true);
+          return fail(mine, agent, event.message, logPath, event.cause);
         } else {
           // The suggested next question is the field's, not the answer's (#1380).
           const { answer, next } = splitNext(event.finalText ?? '');
@@ -937,6 +942,8 @@ export function createAskSession(
                 failed === 1
                   ? 'One of the changes was not made: its passage is no longer as it was.'
                   : `${failed} of the changes were not made: their passages are no longer as they were.`,
+              // No question failed: there is none to ask again.
+              final: true as const,
             },
           }),
     });
@@ -1011,6 +1018,16 @@ export function createAskSession(
       // The agent chosen answers the next questions too, with Preferences' model for it.
       chosen = id;
       picked = null;
+      void turn(question);
+      return question;
+    },
+    askAgain() {
+      if (closed || state.pending !== null || state.line?.kind !== 'failed') return null;
+      const question = failedQuestion;
+      if (question === null) return null;
+      failedQuestion = null;
+      // The agents are looked at afresh: the one that failed may be signed in or installed now.
+      deps.agents.forget?.();
       void turn(question);
       return question;
     },

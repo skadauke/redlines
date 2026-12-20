@@ -24,6 +24,7 @@ import type { Parsed, Person } from '@redlines/format';
 import type {
   AgentAccess,
   AgentEvent,
+  AgentFailure,
   AgentInfo,
   AgentRequest,
   AgentScope,
@@ -65,8 +66,16 @@ export type LiveLine =
       agentName: string;
       message: string;
       logPath?: string;
-      /** Preferences › Agents can put it right (the agent is signed out or too old): offered. */
-      setup?: true;
+      /**
+       * Which of the failures Redlines knows it is (#1878): the line's one button follows from it
+       * (`failureOffer`), and without one the line offers to try again.
+       */
+      cause?: AgentFailure;
+      /**
+       * What failed was no run that can be tried again (a change the person allowed that couldn't
+       * be made): the line offers nothing but its log.
+       */
+      final?: true;
       /**
        * For a question put to an agent with no toolbox (an OpenClaw agent, whose Gateway may be
        * down, #1595): the built-in agent that can answer it instead, which the line offers. Nothing
@@ -96,6 +105,12 @@ export interface RunController {
   stop(thread: string): void;
   /** Puts away a failure on the thread's line. */
   dismiss(thread: string): void;
+  /**
+   * Runs again the run whose failure is on the thread's line (#1878): the same post, of the same
+   * agent, which is looked at afresh first, since it may have been signed in, updated or installed
+   * since. Does nothing when the line is no failure, and puts the failure away when its post is gone.
+   */
+  retry(thread: string): void;
   /** Stops every run, as when the window closes. Nothing posted before starts after it. */
   stopAll(): void;
   /** Whether a run is starting, asking, running or waiting: the document mustn't be replaced. */
@@ -197,6 +212,8 @@ interface Job {
   post: number;
   /** What the post is in the ledger: the thread's id for a new comment, the reply's for a reply. */
   posted: string;
+  /** Asked again after a failure: the agent is looked at afresh before it starts. */
+  again?: true;
 }
 
 interface Run {
@@ -231,7 +248,7 @@ interface ThreadState {
    * The last failure of a run from the post being worked through. A later run named in the same
    * post shows its own line while it runs, and puts this back when it ends well.
    */
-  failure: { post: number; line: LiveLine } | null;
+  failure: { post: number; line: LiveLine; job: Job } | null;
 }
 
 /** The handle an agent writes as when it acts for `me`, such as `claude-ada` (spec: What happens). */
@@ -250,11 +267,13 @@ function basename(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? path;
 }
 
-/** Why an agent found on this Mac can't run, in one line: it isn't signed in, or it is too old. */
-function cannotRun(agent: AgentInfo, reason: 'signed-out' | 'too-old'): string {
-  const help = agent.state.help ?? '';
-  if (reason === 'too-old') return help || `${agent.name} is too old to run here.`;
-  return `${agent.name} isn't signed in.${help ? ` ${help}` : ''}`;
+/**
+ * Why an agent found on this Mac can't run, in one line: it isn't signed in, or it is too old. What
+ * to do about it is the line's button, never a command to type (#1878).
+ */
+export function cannotRun(agent: AgentInfo, reason: 'signed-out' | 'too-old'): string {
+  if (reason === 'too-old') return agent.state.help || `${agent.name} is too old to run here.`;
+  return `${agent.name} isn't signed in.`;
 }
 
 /** A JSON-RPC error for a refused line, or null for a notification, which has no one to answer. */
@@ -315,12 +334,12 @@ export function createRuns(deps: RunDeps): RunController {
   }
 
   const who = (run: Run) => ({ agent: run.job.agent.id, agentName: run.job.agent.name });
-  const failed = (run: Run, message: string, setup = false): LiveLine => ({
+  const failed = (run: Run, message: string, cause?: AgentFailure): LiveLine => ({
     kind: 'failed',
     ...who(run),
     message,
     ...(run.logPath === undefined ? {} : { logPath: run.logPath }),
-    ...(setup ? { setup: true as const } : {}),
+    ...(cause === undefined ? {} : { cause }),
   });
 
   /** Shows what a run that is still going is doing. */
@@ -341,7 +360,7 @@ export function createRuns(deps: RunDeps): RunController {
     // hangs is let go of when it stops hanging.
     run.events?.return?.(undefined).catch(() => {});
     let shown = line;
-    if (line?.kind === 'failed') state.failure = { post: run.job.post, line };
+    if (line?.kind === 'failed') state.failure = { post: run.job.post, line, job: run.job };
     // An earlier agent named in the same post failed: this one ending well doesn't hide that.
     else if (line === null && state.failure?.post === run.job.post) shown = state.failure.line;
     show(thread, shown, run.job.generation);
@@ -395,7 +414,7 @@ export function createRuns(deps: RunDeps): RunController {
   function refusal(run: Run): string | null {
     if (run.over) return 'This run has stopped.';
     if (generation() !== run.job.generation) {
-      halt(run, failed(run, `The document changed, so ${run.job.agent.name} stopped.`));
+      halt(run, failed(run, `The document changed, so ${run.job.agent.name} stopped.`, 'changed'));
       return 'The document changed under this run, so it has stopped.';
     }
     if (stopIfGone(run)) return 'The comment that started this run is gone, so it has stopped.';
@@ -454,24 +473,35 @@ export function createRuns(deps: RunDeps): RunController {
   }
 
   async function start(run: Run): Promise<void> {
-    const { agent } = run.job;
+    let { agent } = run.job;
     try {
       // Posted in a document that has gone since: there is no thread to show anything in.
       if (generation() !== run.job.generation) return finish(run, null);
       if (stopIfGone(run)) return;
       running(run, STARTING);
+      if (run.job.again === true) {
+        // Asked again: what the post's look found of the agent is from before it failed.
+        deps.agents.forget?.();
+        const now = (await deps.agents.list()).find(({ id }) => id === agent.id);
+        if (run.over || stopIfGone(run)) return;
+        if (!now) {
+          return finish(run, failed(run, `${agent.name} is no longer set up.`, 'no-agent'));
+        }
+        agent = now;
+        run.job = { ...run.job, agent };
+      }
       if (agent.state.found && !agent.state.signedIn) {
         // What detection found is kept for a while: the next post looks again, for a person who
         // has signed in or updated meanwhile.
         deps.agents.forget?.();
-        return finish(run, failed(run, cannotRun(agent, agent.state.reason), true));
+        return finish(run, failed(run, cannotRun(agent, agent.state.reason), agent.state.reason));
       }
       const path = deps.document.path();
       // Posting a comment that starts a run saves the document, if it has a file.
       if (path !== null && !(await deps.document.save())) {
         return finish(
           run,
-          failed(run, `${agent.name} didn't start, because the document wasn't saved.`),
+          failed(run, `${agent.name} didn't start, because the document wasn't saved.`, 'changed'),
         );
       }
       if (run.over || stopIfGone(run)) return;
@@ -688,7 +718,7 @@ export function createRuns(deps: RunDeps): RunController {
         // The host answers the web itself (mac-agents); a line is all that can reach here.
         running(run, event.text);
       } else if (event.type === 'error') {
-        return finish(run, failed(run, event.message, event.setup === true));
+        return finish(run, failed(run, event.message, event.cause));
       } else {
         return ended(run, ctx, event.finalText);
       }
@@ -796,7 +826,21 @@ export function createRuns(deps: RunDeps): RunController {
       const state = threads.get(thread);
       if (!state) return;
       state.queue = [];
-      if (state.run) halt(state.run, failed(state.run, 'Stopped.'));
+      if (state.run) halt(state.run, failed(state.run, 'Stopped.', 'stopped'));
+    },
+
+    retry(thread) {
+      const state = threads.get(thread);
+      const failure = state?.failure;
+      if (!state || !failure || state.run !== null || state.line?.kind !== 'failed') return;
+      state.failure = null;
+      const { job } = failure;
+      // The post is gone, or its document: there is nothing to ask again, and the line goes.
+      if (job.generation !== generation() || !postThere(job)) {
+        return show(thread, null, state.generation);
+      }
+      state.queue.unshift({ ...job, again: true });
+      pump(thread);
     },
 
     dismiss(thread) {
@@ -810,7 +854,7 @@ export function createRuns(deps: RunDeps): RunController {
       epoch++;
       for (const [thread, state] of threads) {
         state.queue = [];
-        if (state.run) halt(state.run, failed(state.run, 'Stopped.'));
+        if (state.run) halt(state.run, failed(state.run, 'Stopped.', 'stopped'));
         else notify(thread);
       }
     },

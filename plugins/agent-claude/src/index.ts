@@ -4,6 +4,7 @@
 
 import type {
   AgentEvent,
+  AgentFailure,
   AgentModel,
   AgentProvider,
   AgentRequest,
@@ -184,16 +185,33 @@ function resultText(content: unknown): string {
     .join(' ');
 }
 
-const FAILURES = new Map([
-  ['authentication_failed', `Claude isn't signed in. ${SIGNED_OUT_HELP}`],
-  ['rate_limit', 'Claude has hit its usage limit. Try again later.'],
-  ['overloaded', 'Claude is overloaded right now. Try again in a minute.'],
-  ['server_error', "Claude's service had an error. Try again in a minute."],
-  ['network', "Claude can't reach the network."],
+/**
+ * The failures Claude Code names, in a few plain words, and which of the causes a failure's line
+ * acts on each is (#1878): the line's button signs in, chooses a model or tries again, so the words
+ * say only what happened.
+ */
+const FAILURES = new Map<string, { message: string; cause: AgentFailure }>([
+  ['authentication_failed', { message: "Claude isn't signed in.", cause: 'signed-out' }],
+  ['rate_limit', { message: 'Claude has hit its usage limit.', cause: 'limit' }],
+  ['overloaded', { message: 'Claude is overloaded right now.', cause: 'busy' }],
+  ['server_error', { message: "Claude's service had an error.", cause: 'busy' }],
+  ['network', { message: "Claude can't reach the network.", cause: 'network' }],
+  ['model', { message: "Claude can't use the model that was chosen.", cause: 'model' }],
 ]);
 
 function failureNamed(name: string): string {
-  return FAILURES.get(name) ?? 'Claude ended without an answer.';
+  return FAILURES.get(name)?.message ?? 'Claude ended without an answer.';
+}
+
+/** The cause of a failure said in the words above, or undefined for any other. */
+function causeOf(message: string): AgentFailure | undefined {
+  return [...FAILURES.values()].find((failure) => failure.message === message)?.cause;
+}
+
+/** A failure as the run's ending, with its cause where its words are among those above. */
+function failed(message: string): AgentEvent {
+  const cause = causeOf(message);
+  return { type: 'error', message, ...(cause === undefined ? {} : { cause }) };
 }
 
 /** The failure a retry or an assistant message names, or undefined if it names none. */
@@ -201,7 +219,7 @@ function failureFor(kind: unknown, status: unknown): string | undefined {
   if (typeof kind !== 'string' || kind === '') return undefined;
   if (kind === 'no_response') return failureNamed('network');
   const named = FAILURES.get(kind);
-  if (named !== undefined) return named;
+  if (named !== undefined) return named.message;
   // An error with no HTTP status never reached the service.
   return status === null || status === undefined ? failureNamed('network') : undefined;
 }
@@ -212,6 +230,15 @@ function failureFromText(text: string): string {
     return failureNamed('authentication_failed');
   }
   if (/rate.?limit|usage limit|\b429\b/i.test(text)) return failureNamed('rate_limit');
+  // The model chosen isn't one this account or this Claude Code has: said before a 404 is taken
+  // for anything else.
+  if (
+    /selected model|invalid model|model[^.\n]{0,80}(?:not exist|not found|n[o']t have access|not available|not supported)|not_found_error[^\n]{0,40}model/i.test(
+      text,
+    )
+  ) {
+    return failureNamed('model');
+  }
   if (/overloaded|\b529\b/i.test(text)) return failureNamed('overloaded');
   if (
     /ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|unable to connect|no_response|network/i.test(
@@ -277,7 +304,9 @@ export function parseClaudeEvents(
         if (!isRecord(toolbox) || toolbox.status !== 'connected') {
           return {
             type: 'error',
-            message: "Claude couldn't start Redlines' tools. Try again, or restart Redlines.",
+            message:
+              "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+            cause: 'tools',
           };
         }
         // Early news, because the model's first move can be seconds away.
@@ -288,7 +317,7 @@ export function parseClaudeEvents(
         if (message === undefined) return null;
         state.failure = message;
         state.retry = true;
-        return { type: 'error', message };
+        return failed(message);
       }
       return null;
     }
@@ -350,7 +379,7 @@ export function parseClaudeEvents(
       const text = typeof event.result === 'string' ? event.result.trim() : '';
       // A failure also has subtype "success": is_error tells. Any other subtype is a failure too.
       if (event.is_error === true || event.subtype !== 'success') {
-        return { type: 'error', message: state.failure ?? failureFromText(text) };
+        return failed(state.failure ?? failureFromText(text));
       }
       return {
         type: 'done',
@@ -424,8 +453,7 @@ export function createClaudeProvider(
           parse: parseClaudeEvents,
           held: (state) => state.retry,
           failure: (state) => state.failure,
-          // Signing in again is Preferences' to offer; a usage limit or a network error isn't.
-          setup: (message) => message === failureNamed('authentication_failed'),
+          cause: causeOf,
         },
         options,
         request,

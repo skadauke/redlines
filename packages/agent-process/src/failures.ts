@@ -3,51 +3,75 @@
 // password or a cookie in a shape no list of patterns holds. The text is only read, to tell which of
 // the failures Redlines knows it is.
 
-/** The failures Redlines knows, by what their words look like. */
-export const KNOWN_FAILURES: [RegExp, string][] = [
+import type { AgentFailure } from '@redlines/plugin-api';
+
+/**
+ * The failures Redlines knows, by what their words look like: what each is said as, and which of
+ * the causes a failure's line acts on it is (#1878), where it is one.
+ */
+export const KNOWN_FAILURES: [RegExp, string, AgentFailure?][] = [
   [
     /agent-prefixed session key|select an agent explicitly/i,
     'more than one agent is at the Gateway and none was named',
+    'no-agent',
   ],
   [
     /per-session mcp servers/i,
     'it doesn’t take tools from Redlines for a session; set them up at the Gateway',
+    'unsupported',
   ],
   [
     /not paired|pairing required|device .*(?:pair|approv)|requires? pairing/i,
     'this Mac isn’t paired with it yet',
+    'unreachable',
   ],
   [
     /disconnected before|outcome is unknown/i,
     'the Gateway disconnected before it could confirm the message was accepted; check the session before retrying',
+    'unreachable',
   ],
   [
     /unauthori[sz]ed|forbidden|invalid (?:or expired )?token|token (?:was )?(?:rejected|invalid|expired|mismatch)|auth(?:entication)? (?:failed|required|error)|bad credentials|\b40[13]\b/i,
     'it didn’t accept the token',
+    'unreachable',
   ],
-  [/ECONNREFUSED|connection refused/i, 'the connection was refused'],
+  [/ECONNREFUSED|connection refused/i, 'the connection was refused', 'unreachable'],
   [
     /ENOTFOUND|EAI_AGAIN|getaddrinfo|dns|could not resolve|name or service not known/i,
     'its address couldn’t be found',
+    'unreachable',
   ],
   [
     /certificate|\bTLS\b|\bSSL\b|CERT_|self[- ]signed|handshake/i,
     'the secure connection couldn’t be made',
+    'unreachable',
   ],
-  [/ETIMEDOUT|timed? ?out|timeout|deadline/i, 'it took too long'],
+  [/ETIMEDOUT|timed? ?out|timeout|deadline/i, 'it took too long', 'timed-out'],
   [
     /ECONNRESET|EPIPE|socket hang up|disconnect|connection (?:closed|lost|reset)|closed unexpectedly/i,
     'the connection was lost',
+    'unreachable',
   ],
   [
     /quota|rate[- ]?limit|too many requests|\b429\b|overloaded/i,
     'its quota or rate limit was reached',
+    'limit',
   ],
   [/no session found/i, 'no session has that name'],
 ];
 
+/** The known failure these words are, or undefined: its words, and its cause where it has one. */
+export function knownFailureOf(
+  texts: readonly string[],
+): { words: string; cause?: AgentFailure } | undefined {
+  const all = texts.join('\n');
+  const found = KNOWN_FAILURES.find(([form]) => form.test(all));
+  if (!found) return undefined;
+  const [, words, cause] = found;
+  return cause === undefined ? { words } : { words, cause };
+}
+
 /** The known failure these words are, in Redlines' words, or undefined. */
 export function knownFailure(texts: readonly string[]): string | undefined {
-  const all = texts.join('\n');
-  return KNOWN_FAILURES.find(([form]) => form.test(all))?.[1];
+  return knownFailureOf(texts)?.words;
 }

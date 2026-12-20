@@ -105,6 +105,8 @@ interface ChatHandlers {
   openPreferences?: () => void;
   /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
   askInstead?: (agent: string) => void;
+  /** Asks the message that failed again, as a failure's Try Again does (#1878). */
+  askAgain?: () => void;
   copy(text: string): void;
   /**
    * Keep in Document (#1592): what keeping would do with the answer of `turn`, or its whole exchange,
@@ -438,6 +440,7 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     ...(handlers.showLog ? { showLog: handlers.showLog } : {}),
     ...(handlers.openPreferences ? { openPreferences: handlers.openPreferences } : {}),
     ...(handlers.askInstead ? { askInstead: handlers.askInstead } : {}),
+    ...(handlers.askAgain ? { tryAgain: handlers.askAgain } : {}),
   });
 
   /** The menu of a row or of the header, with its Rename and Delete…, while one is open. */

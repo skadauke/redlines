@@ -17,7 +17,6 @@ import {
   parseClaudeEvents,
   parseClaudeLine,
   plugin,
-  SIGNED_OUT_HELP,
 } from './index.ts';
 
 const endpoint: McpEndpoint = {
@@ -415,29 +414,52 @@ describe('parseClaudeLine', () => {
     const events = eventsOf(fixture('real-sign-in-expired.jsonl')).filter(
       (event) => event.type !== 'status',
     );
+    // What to do about it is the line's button, never a command to type (#1878).
     expect(events).toEqual([
-      { type: 'error', message: `Claude isn't signed in. ${SIGNED_OUT_HELP}` },
+      { type: 'error', message: "Claude isn't signed in.", cause: 'signed-out' },
     ]);
   });
 
   it.each([
-    ['401', 'authentication_failed', "Claude isn't signed in. Run `claude auth login`."],
-    ['429', 'rate_limit', 'Claude has hit its usage limit. Try again later.'],
-    ['500', 'server_error', "Claude's service had an error. Try again in a minute."],
-    ['529', 'overloaded', 'Claude is overloaded right now. Try again in a minute.'],
-  ])('maps a %s retry (%s) to one line', (status, kind, message) => {
+    ['401', 'authentication_failed', "Claude isn't signed in.", 'signed-out'],
+    ['429', 'rate_limit', 'Claude has hit its usage limit.', 'limit'],
+    ['500', 'server_error', "Claude's service had an error.", 'busy'],
+    ['529', 'overloaded', 'Claude is overloaded right now.', 'busy'],
+  ])('maps a %s retry (%s) to one line, with its cause', (status, kind, message, cause) => {
     const lines = fixture(`scripted-retry-${status}.jsonl`);
     const retry = lines.find((line) => line.includes('api_retry')) ?? '';
     expect(retry).toContain(kind);
-    expect(parseClaudeLine(retry, newClaudeState())).toEqual({ type: 'error', message });
-    expect(eventsOf(lines).at(-1)).toEqual({ type: 'error', message });
+    expect(parseClaudeLine(retry, newClaudeState())).toEqual({ type: 'error', message, cause });
+    expect(eventsOf(lines).at(-1)).toEqual({ type: 'error', message, cause });
   });
+
+  it.each([
+    'There’s an issue with the selected model (opus). It may not exist or you may not have access to it.',
+    'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}',
+    'The model claude-nope does not exist.',
+  ])(
+    'says a model that isn’t offered is the model, which the line can choose again: %s',
+    (text) => {
+      const line = JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: text,
+      });
+      expect(parseClaudeLine(line, newClaudeState())).toEqual({
+        type: 'error',
+        message: "Claude can't use the model that was chosen.",
+        cause: 'model',
+      });
+    },
+  );
 
   it('counts a toolbox that is not connected as a failure', () => {
     const events = eventsOf(fixture('scripted-toolbox-wont-start.jsonl'));
     expect(events[0]).toEqual({
       type: 'error',
-      message: "Claude couldn't start Redlines' tools. Try again, or restart Redlines.",
+      message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+      cause: 'tools',
     });
   });
 
@@ -770,11 +792,11 @@ describe('run', () => {
     );
     expect(failure.filter((event) => event.type !== 'status')).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Claude has hit its usage limit. Try again later.' },
+      { type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' },
     ]);
   });
 
-  it('marks a failed sign-in as one Preferences can put right, and no other failure', async () => {
+  it('says which failure a failed run is: a sign-in, a limit', async () => {
     const run = async (name: string) => {
       const fake = fakeProcesses({ lines: fixture(name), code: 1 });
       const events = await collect(
@@ -788,12 +810,13 @@ describe('run', () => {
     };
     expect(await run('scripted-retry-401.jsonl')).toEqual({
       type: 'error',
-      message: "Claude isn't signed in. Run `claude auth login`.",
-      setup: true,
+      message: "Claude isn't signed in.",
+      cause: 'signed-out',
     });
     expect(await run('scripted-retry-429.jsonl')).toEqual({
       type: 'error',
-      message: 'Claude has hit its usage limit. Try again later.',
+      message: 'Claude has hit its usage limit.',
+      cause: 'limit',
     });
   });
 
@@ -842,7 +865,7 @@ describe('run', () => {
     controller.abort();
     expect(await running).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Stopped.' },
+      { type: 'error', message: 'Stopped.', cause: 'stopped' },
     ]);
     expect(fake.stopped()).toBeGreaterThan(0);
   });
@@ -966,6 +989,7 @@ describe('hard lines', () => {
       expect(parseClaudeLine(line, newClaudeState())).toEqual({
         type: 'error',
         message: "Claude can't reach the network.",
+        cause: 'network',
       });
     }
   });

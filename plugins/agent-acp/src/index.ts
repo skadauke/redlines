@@ -23,6 +23,7 @@
 
 import type {
   AgentEvent,
+  AgentFailure,
   AgentProvider,
   AgentRequest,
   HostProcesses,
@@ -31,7 +32,7 @@ import type {
 } from '@redlines/plugin-api';
 import { definePlugin } from '@redlines/plugin-api';
 import type { FolderOptions } from '@redlines/agent-process';
-import { TOOLBOX_STATUS, isRecord, knownFailure, runAgent } from '@redlines/agent-process';
+import { TOOLBOX_STATUS, isRecord, knownFailureOf, runAgent } from '@redlines/agent-process';
 
 /** What the host knows of an agent that is OpenClaw's bridge: the agent it forwards to. */
 interface Bridge {
@@ -355,6 +356,8 @@ interface AcpState {
   failure?: string;
   /** For a bridge: why the Gateway cut the turn short, as the bridge said it. */
   interruption?: string;
+  /** Which of the failures Redlines knows `failure` or `interruption` is, where it is one. */
+  cause?: AgentFailure;
 }
 
 /**
@@ -392,11 +395,27 @@ function errorTexts(error: unknown): string[] {
 }
 
 /** What a failed request says: the known failure after `lead`, else that it failed, with its code. */
-function failureLine(name: string, lead: string, error: unknown): { text: string; known?: string } {
-  const known = knownFailure(errorTexts(error));
-  if (known !== undefined) return { text: `${name} ${lead}: ${known}.`, known };
+function failureLine(
+  name: string,
+  lead: string,
+  error: unknown,
+): { text: string; known?: string; cause?: AgentFailure } {
+  const known = knownFailureOf(errorTexts(error));
+  if (known !== undefined) {
+    return {
+      text: `${name} ${lead}: ${known.words}.`,
+      known: known.words,
+      ...(known.cause === undefined ? {} : { cause: known.cause }),
+    };
+  }
   const code = isRecord(error) && typeof error['code'] === 'number' ? error['code'] : undefined;
   return { text: code === undefined ? `${name} failed.` : `${name} failed (code ${code}).` };
+}
+
+/** A failed request as the run's ending: what `failureLine` says, with its cause where it has one. */
+function failed(name: string, lead: string, error: unknown, hint = ''): AgentEvent {
+  const { text, cause } = failureLine(name, lead, error);
+  return { type: 'error', message: `${text}${hint}`, ...(cause === undefined ? {} : { cause }) };
 }
 
 function isAuthRequired(error: unknown): boolean {
@@ -414,13 +433,12 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
   const result = isRecord(message['result']) ? message['result'] : {};
   switch (message['id']) {
     case INITIALIZE:
-      if (error !== undefined) {
-        return { type: 'error', message: failureLine(name, 'couldn’t start', error).text };
-      }
+      if (error !== undefined) return failed(name, 'couldn’t start', error);
       if (result['protocolVersion'] !== PROTOCOL_VERSION) {
         return {
           type: 'error',
           message: `${name} speaks a version of the Agent Client Protocol that Redlines doesn’t.`,
+          cause: 'unsupported',
         };
       }
       state.send(
@@ -437,17 +455,18 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       if (isAuthRequired(error)) {
         return {
           type: 'error',
-          message: `${name} isn’t signed in. Sign in with its own command, then try again.`,
+          // Redlines knows no sign-in of an agent the person added: the line can only try again.
+          message: `${name} isn’t signed in. Sign in with its own command.`,
         };
       }
       const sessionId = result['sessionId'];
       if (error !== undefined || typeof sessionId !== 'string') {
-        const { text, known } = failureLine(name, 'couldn’t open a session', error);
+        const { known } = failureLine(name, 'couldn’t open a session', error);
         // More than one agent at the Gateway, and none named: say where to name one (#401).
         const hint = known?.startsWith('more than one agent')
           ? ' Name the agent when you add it, in Preferences › Agents.'
           : '';
-        return { type: 'error', message: `${text}${hint}` };
+        return failed(name, 'couldn’t open a session', error, hint);
       }
       state.sessionId = sessionId;
       state.send(
@@ -459,9 +478,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       return { type: 'status', text: 'Thinking…' };
     }
     case PROMPT: {
-      if (error !== undefined) {
-        return { type: 'error', message: failureLine(name, 'stopped', error).text };
-      }
+      if (error !== undefined) return failed(name, 'stopped', error);
       switch (result['stopReason']) {
         case 'end_turn': {
           // A turn the Gateway cut short is a failure, not an answer to post as the reply.
@@ -471,13 +488,14 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
               message: state.interruption
                 ? `${name} stopped: ${state.interruption}.`
                 : `${name} stopped.`,
+              ...(state.cause === undefined ? {} : { cause: state.cause }),
             };
           }
           const finalText = state.message.trim();
           return finalText ? { type: 'done', finalText } : { type: 'done' };
         }
         case 'cancelled':
-          return { type: 'error', message: 'Stopped.' };
+          return { type: 'error', message: 'Stopped.', cause: 'stopped' };
         case 'max_tokens':
           return { type: 'error', message: `${name} stopped: it ran out of room.` };
         case 'max_turn_requests':
@@ -531,7 +549,9 @@ function fromUpdate(params: unknown, state: AcpState): AgentEvent | null {
       if (isRecord(content) && content['type'] === 'text' && typeof content['text'] === 'string') {
         const text = content['text'];
         if (state.bridge && text.startsWith(INTERRUPTION)) {
-          state.interruption = knownFailure([text.slice(INTERRUPTION.length, 2000)]) ?? '';
+          const known = knownFailureOf([text.slice(INTERRUPTION.length, 2000)]);
+          state.interruption = known?.words ?? '';
+          if (known?.cause !== undefined) state.cause = known.cause;
         } else {
           state.message += text;
         }
@@ -622,12 +642,16 @@ export function createAcpProvider(
                 if (instead !== undefined) return state.send(instead);
                 // A transport error's words are the system's, and can name the host and port: only the
                 // failure they are is said.
-                const known = knownFailure([
+                const known = knownFailureOf([
                   error instanceof Error ? error.message : String(error),
                 ]);
-                state.failure ??= known
-                  ? `${name} couldn’t be reached: ${known}.`
-                  : `${name} couldn’t be reached.`;
+                if (state.failure === undefined) {
+                  state.failure = known
+                    ? `${name} couldn’t be reached: ${known.words}.`
+                    : `${name} couldn’t be reached.`;
+                  // Whatever the transport said, the agent wasn't reached.
+                  state.cause = known?.cause ?? 'unreachable';
+                }
                 handle.stop();
               });
             };
@@ -637,6 +661,7 @@ export function createAcpProvider(
           newState: () => state,
           parse: parseAcpLine,
           failure: (state) => state.failure,
+          cause: (message) => (message === state.failure ? state.cause : undefined),
           allowlistStderr: true,
           cancel: (state) => {
             if (state.sessionId !== undefined) state.send(cancelMessage(state.sessionId));

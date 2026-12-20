@@ -621,6 +621,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // The agent that failed is never answered for: the failure offers the built-in agent, and
       // the question is asked again of it only when the person presses (#1595).
       askInstead: (agent) => session.askInstead(agent),
+      // A failure's Try Again asks the same question once more (#1878).
+      askAgain: () => session.askAgain(),
       answerReach: (answer) => session.answerReach(answer),
       decideChanges: decide,
       showChange,

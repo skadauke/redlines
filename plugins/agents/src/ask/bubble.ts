@@ -99,6 +99,11 @@ interface BubbleHandlers {
    * the question it asked, or null when there was none.
    */
   askInstead?: (agent: string) => string | null;
+  /**
+   * Asks the question that failed again, as a failure's Try Again does (#1878): returns the
+   * question it asked, or null when there was none.
+   */
+  askAgain?: () => string | null;
   makeComment(): void;
   openWindow(): void;
   /** Opens the sidebar at the chat, where this exchange is. */
@@ -411,6 +416,18 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
+  /**
+   * The question that failed was asked again, from the failure's line. It came back into the field
+   * when it failed, to be asked once more: it is asked, so it goes, and is not asked twice. What
+   * the person has written since stays.
+   */
+  const asked = (question: string | null) => {
+    if (question !== null && field.value.trim() === question.trim()) {
+      field.value = '';
+      size();
+    }
+  };
+
   const liveActions: LiveLineActions = {
     answer: (answer) => handlers.consent(answer),
     stop: () => handlers.stop(),
@@ -418,18 +435,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
     ...(handlers.openPreferences ? { openPreferences: () => handlers.openPreferences?.() } : {}),
     ...(handlers.askInstead
-      ? {
-          askInstead: (agent: string) => {
-            const asked = handlers.askInstead?.(agent) ?? null;
-            // The question came back into the field when it failed, to be asked once more: it is
-            // asked, so it goes, and is not asked twice. What the person has written since stays.
-            if (asked !== null && field.value.trim() === asked.trim()) {
-              field.value = '';
-              size();
-            }
-          },
-        }
+      ? { askInstead: (agent: string) => asked(handlers.askInstead?.(agent) ?? null) }
       : {}),
+    ...(handlers.askAgain ? { tryAgain: () => asked(handlers.askAgain?.() ?? null) } : {}),
     focusDocument: () => handlers.focusDocument(),
   };
 
