@@ -13,7 +13,10 @@
 // - an issue a lane PR fixes that the final PR leaves out;
 // - a number that a closing word names and that is a pull request, not an issue (#1534): prose
 //   such as "did say Fixes: #1055" reads as a closing word to GitHub as well. It asks GitHub which
-//   of the numbers are pull requests, and leaves them off the list.
+//   of the numbers are pull requests, and leaves them off the list;
+// - a closing word right after a negation, as in "does **not** close #401" (#1841): it closes
+//   nothing here, but GitHub reads it as closing, so a lane PR's is checked by hand and the final
+//   PR's is reworded.
 // And, to read before the merge: each fixed issue whose newest comment says it isn't done ("still
 // open", "not started", "is left", …), which is how #930's three were found afterwards.
 //
@@ -47,21 +50,81 @@ export function proseOf(body) {
 }
 
 /**
- * The issues a body closes, by GitHub's closing keywords and an optional colon: `#N`,
- * `owner/name#N` of this repository, or a link to one of its issues. Sorted, without repeats.
- * @param {string} body @param {string} repo
+ * A negation right before a closing word, at the end of the text before it in its paragraph, with
+ * Markdown's emphasis taken out (#1841): "does not", "does **not**", "doesn't", "cannot", "can't",
+ * "never", "no longer", "without". An aside may stand between, in commas or brackets ("does not,
+ * however, close", "does not (yet) close"), and so may a soft line break.
  */
-export function closedBy(body, repo) {
+const NEGATION =
+  /(?:\bnot|\bcannot|\bnever|\bno longer|\bwithout|n['’]t)(?:\s*(?:,[^,\n]{1,40},|\([^()\n]{1,40}\)))?\s*$/i;
+
+/** What joins a second closing word, a bare verb, to a negated first: "does not close #5 or fix #6". */
+const JOINED = /^\s*,?\s*(?:or|and|nor)\s*$/i;
+
+/**
+ * Every number a body names with GitHub's closing keywords and an optional colon (`#N`,
+ * `owner/name#N` of this repository, or a link to one of its issues), and whether a negation
+ * comes right before the keyword.
+ * @param {string} body @param {string} repo @returns {{ number: number, negated: boolean }[]}
+ */
+function closingWords(body, repo) {
   const name = repo.replace(/[.\\/]/g, '\\$&');
   const ref = `(?:#|${name}#|https://github\\.com/${name}/(?:issues|pull)/)(\\d+)`;
   const keyword = new RegExp(
     `\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\b:?[ \\t]+${ref}(?![\\w/])`,
     'gi',
   );
-  /** @type {Set<number>} */
-  const found = new Set();
-  for (const match of proseOf(body).matchAll(keyword)) found.add(Number(match[1]));
-  return [...found].sort((a, b) => a - b);
+  const prose = proseOf(body);
+  /** @type {{ number: number, negated: boolean }[]} */
+  const out = [];
+  let previousEnd = -1;
+  /** @type {boolean} */
+  let previousNegated = false;
+  for (const match of prose.matchAll(keyword)) {
+    // The paragraph so far: a soft line break doesn't end a sentence, a blank line does.
+    const start = prose.lastIndexOf('\n\n', match.index);
+    const before = prose.slice(start < 0 ? 0 : start + 2, match.index).replace(/[*_~]/g, '');
+    // Only the bare verb carries the negation on: "does not close #5 or fix #6", while "and
+    // closes #7" says it does.
+    /** @type {boolean} */
+    const joined =
+      previousNegated &&
+      /^(?:close|fix|resolve)\b/i.test(match[0]) &&
+      previousEnd >= 0 &&
+      JOINED.test(prose.slice(previousEnd, match.index).replace(/[*_~]/g, ''));
+    /** @type {boolean} */
+    const negated = joined || NEGATION.test(before);
+    out.push({ number: Number(match[1]), negated });
+    previousEnd = match.index + match[0].length;
+    previousNegated = negated;
+  }
+  return out;
+}
+
+/**
+ * The issues a body closes: those it names with a closing word, but not right after a negation.
+ * GitHub's own parser would close an issue in "does **not** close #401" too, which is why the
+ * script must not copy it into the final PR (#1841). Sorted, without repeats.
+ * @param {string} body @param {string} repo
+ */
+export function closedBy(body, repo) {
+  const found = closingWords(body, repo)
+    .filter((word) => !word.negated)
+    .map((word) => word.number);
+  return [...new Set(found)].sort((a, b) => a - b);
+}
+
+/**
+ * The issues a body names with a closing word right after a negation, and closes nowhere else in
+ * it (#1841). Sorted, without repeats.
+ * @param {string} body @param {string} repo
+ */
+export function negatedIn(body, repo) {
+  const closes = new Set(closedBy(body, repo));
+  const found = closingWords(body, repo)
+    .filter((word) => word.negated && !closes.has(word.number))
+    .map((word) => word.number);
+  return [...new Set(found)].sort((a, b) => a - b);
 }
 
 /** Words in a comment that say the issue isn't done. */
@@ -133,6 +196,21 @@ export function check(facts, repo) {
     problems.push(
       `#${number} is a pull request, not an issue: ${joined(who)} ` +
         `${who.length > 1 ? 'name' : 'names'} it with a closing word, so it is not on the list.`,
+    );
+  }
+  // "Does not close #N" closes nothing here, but GitHub would close it: read by hand (#1841).
+  for (const pr of facts.lanePrs) {
+    for (const issue of negatedIn(pr.body, repo)) {
+      problems.push(
+        `#${pr.number} names #${issue} after a negation, so it is left off the list (into ` +
+          "the Epic's branch it closes nothing on GitHub either): check by hand that it isn't done.",
+      );
+    }
+  }
+  for (const issue of facts.finalPr ? negatedIn(facts.finalPr.body, repo) : []) {
+    problems.push(
+      `The final PR #${facts.finalPr?.number} names #${issue} after a negation, which GitHub ` +
+        'reads as closing it: reword it.',
     );
   }
   for (const issue of facts.labelled) {
