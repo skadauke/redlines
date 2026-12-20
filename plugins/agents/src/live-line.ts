@@ -423,11 +423,17 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
     case 'failed': {
       const { agentName, message, logPath } = line;
       const text = span('rl-live-line-text');
-      const named = startsWithName(message, agentName);
-      text.append(
-        span('rl-live-line-name', agentName),
-        ...withCode(named ? message.slice(agentName.length) : ` ${message}`),
-      );
+      if (line.cause === 'no-agent') {
+        // There is no agent to name: the agent asked for isn't there ("There is no agent named
+        // claude here."), or none is set up.
+        text.append(...withCode(message));
+      } else {
+        const named = startsWithName(message, agentName);
+        text.append(
+          span('rl-live-line-name', agentName),
+          ...withCode(named ? message.slice(agentName.length) : ` ${message}`),
+        );
+      }
       const { showLog, askInstead } = actions;
       const next = span('rl-live-line-next');
       // The one button that does the next thing: what the failure's cause says it is.

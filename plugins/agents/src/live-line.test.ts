@@ -496,6 +496,17 @@ describe('renderLiveLine', () => {
       expect(act.calls).toEqual([does]);
     });
 
+    it('names no agent when there is none: the agent asked for is gone', () => {
+      const el = renderLiveLine(
+        { ...failure('no-agent'), message: 'There is no agent named claude here.' },
+        actions(),
+      );
+      expect(el.querySelector('.rl-live-line-name')).toBeNull();
+      expect(el.querySelector('.rl-live-line-text')?.textContent).toMatch(
+        /^There is no agent named claude here\. Set Up an Agent…/,
+      );
+    });
+
     it('is a button, on a row of its own under the words, and Show log a smaller link', () => {
       const el = renderLiveLine(
         { ...failure('signed-out'), logPath: '/logs/run.jsonl' },
