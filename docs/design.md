@@ -2201,7 +2201,8 @@ says is one of four kinds, and its kind decides where it shows.**
 
 - **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
   no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
-  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  the page, where the eyes are. It passes by (the line below, for as long as its words take to
+  read), or stays when the
   document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
 - **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
   deleted under the window, pictures that weren't carried along, an error in the page. It shows at
@@ -2228,7 +2229,15 @@ None takes the focus or makes a sound. Their buttons are on the keyboard's way, 
 card that has the keyboard. A message shown again with the same key takes the place of the one
 before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
 "Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
-top center for 2.4 seconds.
+top center.
+
+**How long a message that leaves by itself stays** is one rule (#1863, `stayMs` in the plugin API's
+`reading.ts`): two seconds to find it and its words at 200 a minute (0.3 seconds a word), and never
+less than a floor that is its kind's: 2.4 seconds for the passing line, 4 for a card that passes by
+and for the line of a refused action in a review card, 8 for a card with a button to reach. So "Zoom
+110%" is up for 2.6 seconds and a refusal of nine words for 4.4. **It stays while the pointer rests
+on it** (or the keyboard is in it), and its whole time starts again when they leave
+(`leaveWhenRead`, which every one of them uses).
 
 The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
 that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
