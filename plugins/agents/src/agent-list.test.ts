@@ -51,6 +51,23 @@ describe('the list of agents', () => {
     expect(rows[0]?.querySelector('.rl-agent-icon svg')).not.toBeNull();
   });
 
+  it('says Default agent under the model of the agent Ask goes to, and nothing there for another (#1887)', () => {
+    const list = agentList();
+    document.body.append(list.element);
+    list.show([claude({ model: 'Sonnet', tag: 'Default agent' }), codex()]);
+    const [first, second] = [...list.element.querySelectorAll<HTMLElement>('.rl-agent-row')];
+    const tag = (row: HTMLElement | undefined) => row?.querySelector<HTMLElement>('.rl-agent-tag');
+    expect(first?.querySelector('.rl-agent-model-name')?.textContent).toBe('Sonnet');
+    expect(tag(first)?.textContent).toBe('Default agent');
+    expect(tag(first)?.hidden).toBe(false);
+    expect(tag(second)?.hidden).toBe(true);
+    expect(first?.getAttribute('aria-label')).toContain('Sonnet, Default agent');
+    // Moved to another agent, it leaves the first.
+    list.show([claude({ model: 'Sonnet' }), codex({ tag: 'Default agent' })]);
+    expect(tag(first)?.hidden).toBe(true);
+    expect(tag(second)?.hidden).toBe(false);
+  });
+
   it('opens an agent from its row', () => {
     const open = vi.fn();
     const list = agentList();
@@ -192,5 +209,22 @@ describe('Add Agent…', () => {
     open.click();
     expect(menu.hidden).toBe(true);
     expect(document.activeElement).toBe(open);
+  });
+});
+
+describe('Add Agent… with one kind of agent to add (#1887)', () => {
+  it('adds it from the button, with no menu of one, and so does the palette', () => {
+    const run = vi.fn();
+    const added = addAgent(() => [{ label: 'OpenClaw…', run }], 'An OpenClaw agent.');
+    document.body.append(added.element);
+    const open = added.element.querySelector<HTMLButtonElement>('button')!;
+    const menu = added.element.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(open.hasAttribute('aria-haspopup')).toBe(false);
+    open.click();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(menu.hidden).toBe(true);
+    added.open();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(menu.hidden).toBe(true);
   });
 });

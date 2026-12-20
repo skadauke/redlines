@@ -332,8 +332,16 @@ repo root.
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
   `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
   word names, and leaves off the list, and names, one that is a pull request: prose can name one
-  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
-  open", "is left", "not started"), to read before the merge.
+  (#1534). A closing word right after a negation ("does **not** close #N") closes nothing, and the
+  PR that says it is named among the problems, since GitHub would close the issue (#1841). It
+  also lists each fixed issue whose newest comment says it isn't done ("still open", "is left",
+  "not started"), to read before the merge.
+- **An Epic is closed by `node scripts/epic-close.mjs <n>`** (#1858; Node 24, no install), and by
+  nothing else: one list of every closing step, each proving itself (GitHub and the dev Mac where a
+  script can look, a link to what was seen where a person must judge). It exits 1 while a step
+  isn't done, `--json` gives the Epic page its data, and `scripts/epic-close-hourly.sh <n>` runs it
+  every hour while the Epic is open. How to prove a step, schedule the run and read the data:
+  [docs/epics.md](docs/epics.md).
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
@@ -388,7 +396,12 @@ repo root.
   person's own action did, in a word or two ("Track Changes on"), is passing words
   (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
   makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
-  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update. A message that
+  leaves by itself stays by its number of words, by one rule (#1863): `stayMs(text, floor)` in
+  `packages/plugin-api/src/reading.ts` (two seconds and 0.3 a word, never less than the floor), and
+  `leaveWhenRead` beside it (`leaving.ts`), which holds the message while the pointer rests on it. The passing
+  line, a notification's `timeout` and the review cards' `flash` use them: give a new one that
+  leaves by itself the same, never a timer of its own.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and
