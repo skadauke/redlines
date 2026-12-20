@@ -69,8 +69,8 @@ type KeyName =
  * A step of a script: a key, text typed over the selection as the keyboard types it, an agent's
  * edit (a paragraph of its own at the top of the document), a command of the registry run by its
  * id (the image size's, #526), a decision on the first pending
- * change (accepted or rejected, where the format decides it), or Track Changes switched on or off
- * for this editor.
+ * change (accepted or rejected, where the format decides it), Track Changes switched on or off
+ * for this editor, or a picture written where the caret is.
  */
 export type Step =
   | KeyName
@@ -79,7 +79,9 @@ export type Step =
   | { agent: string }
   | { command: string }
   | { decide: 'accept' | 'reject' }
-  | { tracking: boolean };
+  | { tracking: boolean }
+  /** A picture written where the caret is, as a pasted one is once its file is saved (`ImageSpot`). */
+  | { image: string };
 
 /** What `checkInvariants` holds every script to, by name, for a script to skip with a reason. */
 export type Invariant =
@@ -447,6 +449,10 @@ function play(editor: Editor, step: Step): boolean {
     return editor.commands.run(step.command);
   } else if ('tracking' in step) {
     editor.setTracking(step.tracking, { inFile: false });
+  } else if ('image' in step) {
+    // The whole document parsed first: the spot reads its place from the tree.
+    forceParsing(view, view.state.doc.length, 5000);
+    return editor.imageSpot()?.insert([step.image]) ?? false;
   } else {
     const mark = parse(editor.getDoc()).marks.find((m) => m.kind !== 'split' && m.kind !== 'cmt');
     if (mark) {

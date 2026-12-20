@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SETTINGS, type Settings } from '../settings.ts';
+import { DEFAULT_SETTINGS, loadSettings, SETTINGS_KEY, type Settings } from '../settings.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
 import type { System } from '../system.ts';
 import { forgetShortcutsFilter, renderShortcutsPane } from './shortcuts-pane.ts';
@@ -8,6 +8,7 @@ import { forgetShortcutsFilter, renderShortcutsPane } from './shortcuts-pane.ts'
 afterEach(() => {
   document.body.replaceChildren();
   forgetShortcutsFilter();
+  localStorage.clear();
 });
 
 const ENTRIES: ShortcutEntry[] = [
@@ -180,5 +181,22 @@ describe('the Shortcuts pane', () => {
     keyOfRow(container, 'Highlight').click();
     tidy();
     expect(press('KeyH', { metaKey: true }).defaultPrevented).toBe(false);
+  });
+
+  it('shows a key given to Show Files on Show Sidebar, its new name (#1892)', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ shortcuts: { 'View/Show Files': 'Mod-k' } }),
+    );
+    const entries: ShortcutEntry[] = [
+      { id: 'View/Show Sidebar', menu: 'View', title: 'Show Sidebar', default: 'Ctrl-Mod-s' },
+    ];
+    // As Preferences do: the pane reads what loadSettings gives.
+    const settings = loadSettings();
+    const deps = { settings: () => settings, update: vi.fn(), shortcutEntries: () => entries };
+    const container = document.createElement('div');
+    document.body.append(container);
+    renderShortcutsPane(container, deps, 'mac');
+    expect(keyOfRow(container, 'Show Sidebar').textContent).toBe('⌘K');
   });
 });

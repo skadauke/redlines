@@ -49,7 +49,7 @@ test.describe('the toolbar @views', () => {
       return box.x + box.width / 2;
     };
     for (const sidebar of [false, true]) {
-      if (sidebar) await j.page.getByRole('button', { name: 'Show files' }).click();
+      if (sidebar) await j.page.getByRole('button', { name: 'Show Sidebar' }).click();
       for (const width of [640, 900, 1280, 1700]) {
         await j.page.setViewportSize({ width, height: 800 });
         await j.settle();
@@ -293,7 +293,8 @@ test.describe('the toolbar @views', () => {
     const menu = toolbar(j).locator('.rl-toolbar-menu:not([hidden])');
     await expect(menu.locator('.rl-toolbar-menu-head')).toHaveText('Image');
     expect(await isOpaque(menu)).toBe(true);
-    await expect(menu.locator('[data-command="image.align.center"]')).toHaveAttribute(
+    // A picture with no alignment stands at the left, and the menu checks where it is drawn (#1866).
+    await expect(menu.locator('[data-command="image.align.left"]')).toHaveAttribute(
       'aria-checked',
       'true',
     );

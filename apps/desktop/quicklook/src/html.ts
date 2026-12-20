@@ -111,8 +111,10 @@ function drawn(element: string, found: Map<string, string>): string {
 
 /** An image: `markdown.ts` draws it as the picture, if the host loaded the file (or decoded the
  * picture embedded as base64), else as its alt. Its `width` and `height` are kept when they are
- * numbers, as GitHub keeps them (#629). */
-function image(found: Map<string, string>): string {
+ * numbers, as GitHub keeps them (#629). One that is `alone` in its block keeps an `align` of
+ * `center` or `right`, which places it as the editor does (#1866); with none it stands at the left,
+ * and among words it stays in its line. */
+function image(found: Map<string, string>, alone: boolean): string {
   const alt = escapeHtml((found.get('alt') ?? '').slice(0, MAX_TEXT));
   const src = found.get('src') ?? '';
   // A picture embedded as base64 is the host's to decode, when it can (markdown.ts).
@@ -129,8 +131,13 @@ function image(found: Map<string, string>): string {
     .filter(([, value]) => NUMBER.test(value))
     .map(([name, value]) => ` ${name}="${value}"`)
     .join('');
-  return `<img src="${escapeHtml(address)}" alt="${alt}"${size} />`;
+  const align = alone ? (found.get('align') ?? '').trim().toLowerCase() : '';
+  const placed = align === 'center' || align === 'right' ? ` align="${align}"` : '';
+  return `<img src="${escapeHtml(address)}" alt="${alt}"${size}${placed} />`;
 }
+
+/** A piece of raw HTML that is one `<img>` tag and nothing else: a picture alone in its block. */
+const LONE_IMAGE = /^\s*<img\b[^<>]*>\s*$/i;
 
 /** A piece of the HTML to write: `tag` is markup, which micromark leaves out of an image's alt text
  * (`context.tag`), and the rest is text (`context.raw`). */
@@ -143,9 +150,12 @@ export class Html {
   private pending = '';
 
   /** What to draw of `source`, a piece of raw HTML with its comments already gone. `live` is false
-   * where the markup is dropped, so that no element is counted as open. */
-  piece(source: string, live = true): Part[] {
+   * where the markup is dropped, so that no element is counted as open. `flow` says the piece is a
+   * line of an HTML block, where a picture can stand alone. */
+  piece(source: string, live = true, flow = false): Part[] {
     let rest = this.pending === '' ? source : `${this.pending} ${source}`;
+    // Alone: the whole line of a block, with no element open around it.
+    const alone = flow && this.open.length === 0 && LONE_IMAGE.test(rest);
     this.pending = '';
     const out: Part[] = [];
     while (rest !== '') {
@@ -167,7 +177,9 @@ export class Html {
         rest = rest.slice(1);
         continue;
       }
-      out.push(this.tag(tag[0], tag[1] === '/', (tag[2] ?? '').toLowerCase(), tag[3] ?? '', live));
+      out.push(
+        this.tag(tag[0], tag[1] === '/', (tag[2] ?? '').toLowerCase(), tag[3] ?? '', live, alone),
+      );
       rest = rest.slice(tag[0].length);
     }
     return out;
@@ -179,6 +191,7 @@ export class Html {
     name: string,
     attributes: string,
     live: boolean,
+    alone: boolean,
   ): Part {
     const markup = (html: string): Part => ({ tag: true, html });
     if (isEscapedTag(name)) return { tag: false, html: text(source) };
@@ -193,7 +206,7 @@ export class Html {
     if (name === 'source' || !live) return markup('');
     if (closing) return markup(this.close(name));
     const found = attributesOf(attributes);
-    if (name === 'img') return markup(image(found));
+    if (name === 'img') return markup(image(found, alone));
     if (VOID.has(name)) return markup(`<${name}${drawn(name, found)} />`);
     if (this.open.length >= MAX_DEPTH) return markup('');
     this.open.push(name);
