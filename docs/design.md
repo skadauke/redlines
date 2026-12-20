@@ -1422,16 +1422,17 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   adds, takes away or splits a cell (format §3.7).
 - **What a cell can hold** (#1867). A pipe table's cell is one line of inline text, in GitHub's
   Markdown and in Quarto's alike, so the Paragraph menu's block commands and Insert › Quote, Code
-  Block, Table, Alert, Collapsible Section and Horizontal Rule are gray in a cell ("A table cell
-  holds inline text."), and the Format menu works there as anywhere. What the three read, from
-  the specs, micromark 4.0.2 with GFM, pandoc's manual and the editor on `epic/1899`:
+  Block, Table, Alert, Collapsible Section and Horizontal Rule are gray with the caret or the
+  selection inside the cell ("A table cell holds inline text."), and the Format menu works there
+  as anywhere. What the three read, from the specs, micromark 4.0.2 with GFM, pandoc's manual and
+  the editor of build 24:
 
   | In a cell | GitHub (`.md`) | Quarto and pandoc (`.qmd`, `.Rmd`) | Redlines |
   | --- | --- | --- | --- |
   | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
   | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
   | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
-  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, dropped from every output but HTML | its tags show as text (#1900); Quick Look draws the list |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
   | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
   | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
 
@@ -1440,8 +1441,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
   etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
-  pieces, with its closing tags as text (#1902). Pandoc's simple and multiline tables
-  are text to Redlines too. Insert › Table writes a pipe table in every file
+  pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
   Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
