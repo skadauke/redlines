@@ -72,6 +72,8 @@ jobs:
       contents: read
       actions: read
       statuses: read
+      # Whether a dispatched branch has a pull request into an Epic's branch (below).
+      pull-requests: read
     outputs:
       skip: ${{ steps.tested.outputs.skip }}
       ref: ${{ steps.target.outputs.ref }}
@@ -91,6 +93,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
           EPIC_BRANCH: ${{ vars.EPIC_BRANCH }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -109,6 +112,15 @@ jobs:
             [[ "$BASE_REF" == epic/* ]] && epic=true
           elif [[ "$REF_NAME" == epic/* ]]; then
             epic=true
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            # A dispatch of a lane's branch is measured as its pull request is, when it has one open
+            # into an Epic's branch (#1120): otherwise a full run of it fails at the Epic's growth,
+            # which the pull request's own runs allow.
+            bases=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$REF_NAME" --jq '.[].base.ref' || true)
+            if grep -q '^epic/' <<< "$bases"; then
+              epic=true
+              echo "A pull request of $REF_NAME goes into $(grep '^epic/' <<< "$bases" | head -n 1): the Epic's allowance applies."
+            fi
           fi
           # The one pull request from an Epic branch to main gets the full run.
           if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == epic/* ]]; then

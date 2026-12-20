@@ -271,8 +271,8 @@ repo root.
   that can't be made, sets all. Then:
   - `check` is the one result of the workspace's checks, which a merge reads: it passes when the
     three jobs beside it passed or were skipped (#1120). `static` always runs typecheck, lint,
-    format:check and the two size budgets (with the Epic's allowance on an Epic's branch and the
-    pull requests into it, as above). `tests` **on a pull request** is one job,
+    format:check and the two size budgets (with the Epic's allowance on an Epic's branch, the
+    pull requests into it, and a dispatch of a branch with an open pull request into it, as above). `tests` **on a pull request** is one job,
     `vitest run --changed <base sha>`: the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
     config or `package.json` changes, plus the tests that read the source files to hold every change
