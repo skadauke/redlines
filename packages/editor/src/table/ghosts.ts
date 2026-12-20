@@ -12,6 +12,15 @@ import { plainPayload, readRowCells } from '@redlines/format';
 import type { MarkRange } from '@redlines/format';
 import { colorClass, colorsOf } from '../tracked/colors.ts';
 import { isRowDeletion, parsedField, viewModeField } from '../tracked/field.ts';
+import {
+  type GhostPiece,
+  ghostPieces,
+  keptOf,
+  piecesText,
+  struckPieces,
+  tinted,
+  trimmedPieces,
+} from './ghost-pieces.ts';
 import { ghostPress, ghostTableLook } from './ghost-table.ts';
 import { type Table, tablesField } from './model.ts';
 
@@ -26,6 +35,9 @@ interface Ghost {
   position: number;
   /** The text of its cells, as many as the table has columns. */
   cells: string[];
+  /** The cells' text in pieces, where a comment or a highlight that the deletion keeps tints part
+   * of one (format §3.7, rule 4): none for a row that keeps nothing. */
+  pieces?: GhostPiece[][];
   /** The author's color, an index into the theme's. */
   color: number;
   moved: boolean;
@@ -61,15 +73,22 @@ function ghostsOf(state: EditorState): Ghost[] {
       const found = POSITION.exec(payload);
       const text = payload.slice(found?.[0].length ?? 0);
       const read = readRowCells(text, 0, text.length).cells;
+      // The comments and highlights that the deletion keeps: their markers are not drawn.
+      const kept = keptOf(state, mark);
+      const open: string[] = [];
+      const pieces = Array.from({ length: table.columns }, (_, i) => {
+        const cell = read[i];
+        return trimmedPieces(
+          ghostPieces(cell ? text.slice(cell.textFrom, cell.textTo) : '', kept, open),
+        );
+      });
       ghosts.push({
         id: mark.id,
         change: mark.entry.move ?? mark.id,
         table,
         position: Number(found?.[1] ?? 0),
-        cells: Array.from({ length: table.columns }, (_, i) => {
-          const cell = read[i];
-          return cell ? text.slice(cell.textFrom, cell.textTo).trim() : '';
-        }),
+        cells: pieces.map(piecesText),
+        ...(pieces.some(tinted) ? { pieces } : {}),
         color: colors.get(mark.entry.by) ?? 0,
         moved: mark.entry.move !== undefined,
         line: line.from,
@@ -98,6 +117,7 @@ class GhostWidget extends WidgetType {
       a.moved === b.moved &&
       a.table.id === b.table.id &&
       a.cells.join('\u0001') === b.cells.join('\u0001') &&
+      JSON.stringify(a.pieces) === JSON.stringify(b.pieces) &&
       a.table.aligns.join() === b.table.aligns.join()
     );
   }
@@ -122,10 +142,7 @@ class GhostWidget extends WidgetType {
       cell.dataset['col'] = String(col);
       cell.dataset['align'] = ghost.table.aligns[col] || 'default';
       // The text is struck as a deleted block's is (`rl-del`), on the author's tint.
-      const struck = document.createElement('span');
-      struck.className = 'rl-del';
-      struck.textContent = text === '' ? '​' : text;
-      cell.append(struck);
+      cell.append(...struckPieces(text, ghost.pieces?.[col]));
       row.append(cell);
     });
     return row;

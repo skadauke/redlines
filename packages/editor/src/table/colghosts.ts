@@ -13,6 +13,14 @@ import type { MarkRange } from '@redlines/format';
 import { colorClass, colorsOf } from '../tracked/colors.ts';
 import { isColDeletion, isColInsertion, parsedField, viewModeField } from '../tracked/field.ts';
 import { headerColumnAt } from './columns.ts';
+import {
+  type GhostPiece,
+  ghostPieces,
+  keptOf,
+  struckPieces,
+  tinted,
+  trimmedPieces,
+} from './ghost-pieces.ts';
 import { cellShows } from './widths.ts';
 import { type Table, tablesField } from './model.ts';
 
@@ -27,6 +35,9 @@ interface ColGhost {
   position: number;
   /** Its cells, from the header down, as the payload keeps them (the delimiter row's left out). */
   cells: string[];
+  /** The cells' text in pieces, where a comment or a highlight that the deletion keeps tints part
+   * of one (format §3.7, rule 4): none for a column that keeps nothing. */
+  pieces?: GhostPiece[][];
   /** The author's color, an index into the theme's. */
   color: number;
   moved: boolean;
@@ -60,12 +71,21 @@ function colGhostsOf(state: EditorState): ColGhost[] {
       const payload = plainPayload(mark.payload ?? '');
       const found = POSITION.exec(payload);
       const all = payload.slice(found?.[0].length ?? 0).split('\n');
+      const kept = keptOf(state, mark);
+      const pieces = all
+        .filter((_, i) => i !== 1)
+        .map((cell) =>
+          trimmedPieces(
+            ghostPieces(cell, kept).map((piece) => ({ ...piece, text: cellShows(piece.text) })),
+          ),
+        );
       ghosts.push({
         id: mark.id,
         change: mark.entry.move ?? mark.id,
         tableId: table.id,
         position: Math.max(0, Number(found?.[1] ?? 1) - 1),
         cells: all.filter((_, i) => i !== 1).map((cell) => cellShows(cell).trim()),
+        ...(pieces.some(tinted) ? { pieces } : {}),
         color: colors.get(mark.entry.by) ?? 0,
         moved: mark.entry.move !== undefined,
         line: line.from,
@@ -149,7 +169,7 @@ function build(state: EditorState): ColGhosts {
   const key = JSON.stringify([
     [...byTable].map(([id, list]) => [
       id,
-      list.map((g) => [g.id, g.change, g.position, g.cells, g.color, g.moved]),
+      list.map((g) => [g.id, g.change, g.position, g.cells, g.color, g.moved, g.pieces]),
     ]),
     [...inserted],
   ]);
@@ -212,11 +232,7 @@ function ghostCell(ghost: ColGhost, row: number): HTMLElement {
   cell.setAttribute('aria-label', ghost.moved ? 'Moved column' : 'Deleted column');
   cell.dataset['mark'] = ghost.change;
   cell.dataset['ghost'] = ghost.id;
-  const struck = document.createElement('span');
-  struck.className = 'rl-del';
-  const text = ghost.cells[row] ?? '';
-  struck.textContent = text === '' ? '​' : text;
-  cell.append(struck);
+  cell.append(...struckPieces(ghost.cells[row] ?? '', ghost.pieces?.[row]));
   return cell;
 }
 
@@ -250,7 +266,8 @@ export class GhostColsWidget extends WidgetType {
           g.change === mine.change &&
           g.color === mine.color &&
           g.moved === mine.moved &&
-          g.cells[this.row] === mine.cells[this.row]
+          g.cells[this.row] === mine.cells[this.row] &&
+          JSON.stringify(g.pieces?.[this.row]) === JSON.stringify(mine.pieces?.[this.row])
         );
       })
     );

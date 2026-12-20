@@ -39,6 +39,7 @@ import {
   viewModeField,
 } from '@redlines/editor';
 import {
+  keptThreadPlace,
   rejectReason,
   type Handle,
   type MarkRange,
@@ -224,10 +225,14 @@ export function notesIn(
       }) ??
       holder?.segments.map(segmentSpan) ??
       [];
+    // A thread that a pending deleted row or column keeps (format §3.7, rule 4) is drawn in its
+    // ghost, in the table, not on the deletion's line below it, which is hidden.
+    const kept = holder && /^(?:row|col)=/.test(holder.payload ?? '');
+    const pos = (kept ? keptThreadPlace(parsed, thread.id) : undefined) ?? ranges[0]?.from ?? end;
     const note: Note = {
       id: thread.id,
       thread,
-      pos: ranges[0]?.from ?? end,
+      pos,
       ranges,
       by: thread.by,
     };

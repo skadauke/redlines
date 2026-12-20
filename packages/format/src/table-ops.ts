@@ -17,6 +17,15 @@ import { idsIn, newId } from './ids.ts';
 import { encodePayload } from './payload.ts';
 import { parse } from './parse.ts';
 import { ledgerFor, originalOfPayload } from './payload-marks.ts';
+import {
+  deletionRewritten,
+  keptInDeletion,
+  maskMarkers,
+  payloadWithPoints,
+  payloadWithoutKept,
+  readInPayload,
+  waitingBeside,
+} from './table-kept.ts';
 import { readLine, readTables } from './table.ts';
 import type { TableAlign, TableDeletionRead, TableRead, TableRowRead } from './table.ts';
 import {
@@ -42,7 +51,10 @@ import {
   commentFromAbove,
   commentsOf,
   commentsOfCols,
+  keptInCol,
+  keptInRow,
   movedCopyAt,
+  rowPointAt,
   ruleThree,
   ruleThreeCols,
 } from './table-rules.ts';
@@ -429,6 +441,64 @@ function originalViewOf(text: string): ReturnType<typeof originalView> {
   return lastOriginal.view;
 }
 
+/**
+ * The old text of a row that is deleted with Track Changes on, with the markers of the comments and
+ * highlights that are wholly in it (`keptInRow`), and those marks: the row as `originalRowText`
+ * reads it in the file whose markers of those marks are hidden (`maskMarkers`), with the markers
+ * written back. Undefined where the row keeps none.
+ */
+function keptRowText(
+  text: string,
+  parsed: Parsed,
+  table: TableRead,
+  index: number,
+): { text: string; marks: MarkRange[] } | undefined {
+  const row = table.rows[index];
+  let marks = row ? keptInRow(parsed, row) : [];
+  while (marks.length > 0) {
+    const masked = maskMarkers(text, marks);
+    if (!masked) return undefined;
+    const read = parse(masked.text);
+    const now = readTables(masked.text, read).find((t) => t.from === table.from)?.rows[index];
+    if (!now) return undefined;
+    const kept = masked.restore(originalRowText(masked.text, read, now));
+    // (A mark that would be text in the payload is not kept: the rule of a row that leaves has it.)
+    const held = marks.filter((mark) => readInPayload(`row=0 ${kept}`, mark));
+    if (held.length === marks.length) return { text: kept, marks };
+    marks = held;
+  }
+  return undefined;
+}
+
+/**
+ * The old cells of a column that is deleted with Track Changes on, with the markers of the comments
+ * and highlights that are each wholly in one of them (`keptInCol`), and those marks, as
+ * `keptRowText` gives a row's. Undefined where the column keeps none.
+ */
+function keptColCells(
+  text: string,
+  parsed: Parsed,
+  table: TableRead,
+  col: number,
+): { cells: string[]; marks: MarkRange[] } | undefined {
+  let marks = keptInCol(parsed, table, col);
+  while (marks.length > 0) {
+    const masked = maskMarkers(text, marks);
+    if (!masked) return undefined;
+    const read = parse(masked.text);
+    const now = readTables(masked.text, read).find((t) => t.from === table.from);
+    if (!now || now.aligns.length !== table.aligns.length) return undefined;
+    const cells = originalCells(masked.text, read, gridOf(masked.text, now, read), col).map(
+      masked.restore,
+    );
+    const payload = deletedColPayload(1, cells);
+    const held = marks.filter((mark) => readInPayload(payload, mark));
+    if (held.length === marks.length) return { cells, marks };
+    marks = held;
+  }
+  return undefined;
+}
+
 /** The twin of a half of a move, in the table: the deletion of an inserted row, or the row. */
 function twinOf(table: TableRead, row: TableRowRead): number {
   const id = row.insertion?.entry.move;
@@ -478,6 +548,7 @@ function deleteRows(
   const added: { order: number; line: string }[] = [];
   const created: string[] = [];
   const twins = new Set<number>();
+  const kept = new Set<string>();
   const group = ctx
     ? (ctx.group ?? (rows.length > 1 ? newId(taken, ctx.random) : undefined))
     : undefined;
@@ -509,12 +580,15 @@ function deleteRows(
     if (ctx.note !== undefined) entry.note = ctx.note;
     ledger.marks[id] = entry;
     const position = index - rows.filter((r) => r < index).length;
-    const payload = `row=${position} ${originalRowText(text, parsed, row)}`;
+    // The comments and highlights wholly in the row stay with it, in the payload (rule 4).
+    const keeping = keptRowText(text, parsed, table, index);
+    for (const mark of keeping?.marks ?? []) kept.add(mark.id);
+    const payload = `row=${position} ${keeping?.text ?? originalRowText(text, parsed, row)}`;
     added.push({ order: index, line: `<!--del ${id} ${encodePayload(payload)}-->` });
   }
   const body = joinPoints([
     ...arrangeRows(text, table, final, eol),
-    ...commentsOf(parsed, table, leaving),
+    ...commentsOf(parsed, table, leaving, kept),
     ...addDeletionLines(text, table, before, added, eol),
     ...setPositions(
       text,
@@ -1177,6 +1251,7 @@ function deleteCols(
   const added: { order: number; line: string }[] = [];
   const created: string[] = [];
   const twins = new Set<number>();
+  const kept = new Set<string>();
   const group = ctx
     ? (ctx.group ?? (cols.length > 1 ? newId(taken, ctx.random) : undefined))
     : undefined;
@@ -1205,7 +1280,13 @@ function deleteCols(
     created.push(id);
     ledger.marks[id] = entryFor(ctx, group);
     const position = col - cols.filter((c) => c < col).length + 1;
-    const payload = deletedColPayload(position, originalCells(text, parsed, grid, col));
+    // The comments and highlights wholly in a cell of the column stay with it, in the payload (rule 4).
+    const keeping = keptColCells(text, parsed, table, col);
+    for (const mark of keeping?.marks ?? []) kept.add(mark.id);
+    const payload = deletedColPayload(
+      position,
+      keeping?.cells ?? originalCells(text, parsed, grid, col),
+    );
     added.push({ order: col, line: `<!--del ${id} ${encodePayload(payload)}-->` });
   }
   const eol = eolOf(text, parsed.ledgerRange);
@@ -1214,7 +1295,7 @@ function deleteCols(
   const body = joinPoints([
     ...withCommentPoints(
       columnChanges(text, aligned, final),
-      commentsOfCols(parsed, table, leaving).writes,
+      commentsOfCols(parsed, table, leaving, kept).writes,
       aligned,
     ),
     ...addDeletionLines(text, table, before, added, eol),
@@ -1457,7 +1538,60 @@ export function decideRows(
       if (marker) changes.push({ ...marker, insert: '' });
     }
     changes.push(...removeDeletionLines(text, table, decidedLines));
-    return { changes, decided, anchored, travelling };
+    // A comment that the deleted row kept is a point comment now, where the rule puts the comment of
+    // a row that leaves (rule 4): in the row after it, or the row before it for the last. That row is
+    // the nearest deleted row that waits at the same place, in its payload, where there is one in
+    // front of the row that stands. A highlight that the deleted row kept goes with it.
+    const points = new Map<number, string[]>();
+    const passed = new Map<number, { start: string[]; end: string[] }>();
+    const pass = (line: number, side: 'start' | 'end', markers: string[]) => {
+      const now = passed.get(line) ?? { start: [], end: [] };
+      now[side].push(...markers);
+      passed.set(line, now);
+    };
+    const columns = table.aligns.length;
+    for (const line of [...decidedLines].sort((a, b) => a - b)) {
+      const deletion = table.deletions[line] as TableDeletionRead;
+      const held = keptInDeletion(parsed, deletion.mark)?.marks ?? [];
+      const markers = held
+        .filter((mark) => mark.kind === 'cmt')
+        .map((mark) => `<!--cmt ${mark.id}-->`);
+      if (markers.length === 0) continue;
+      const next = waitingBeside(table.deletions, line, decidedLines, 1);
+      if (next && payloadWithPoints(next.deletion, '') !== undefined) {
+        pass(next.line, 'start', markers);
+        continue;
+      }
+      const last = deletion.position >= table.rows.length;
+      const before = last ? waitingBeside(table.deletions, line, decidedLines, -1) : undefined;
+      if (before && payloadWithPoints(before.deletion, '', { end: true, columns }) !== undefined) {
+        pass(before.line, 'end', markers);
+        continue;
+      }
+      const at = rowPointAt(
+        text,
+        table,
+        Math.min(deletion.position, table.rows.length),
+        () => true,
+      );
+      if (at === null) continue;
+      points.set(at, [...(points.get(at) ?? []), ...markers]);
+    }
+    for (const [at, markers] of points) {
+      changes.push({ from: at, to: at, insert: markers.join('') });
+    }
+    for (const [line, { start, end }] of passed) {
+      const waits = table.deletions[line] as TableDeletionRead;
+      // (The end first: the start is in front of it, and moves it.)
+      const ended =
+        end.length > 0 ? payloadWithPoints(waits, end.join(''), { end: true, columns }) : undefined;
+      const now =
+        ended === undefined ? waits : { ...waits, mark: { ...waits.mark, payload: ended } };
+      const written = start.length > 0 ? payloadWithPoints(now, start.join('')) : now.mark.payload;
+      const change = deletionRewritten(waits, written ?? '');
+      if (change) changes.push(change);
+    }
+    return { changes: joinPoints(changes), decided, anchored, travelling };
   }
 
   const twinLine = (i: number): number | undefined => {
@@ -1481,7 +1615,13 @@ export function decideRows(
     const copy = [...insOfId].find(([, i]) => twinLine(i) === line && relocate(i))?.[1];
     const item: RowItem =
       copy === undefined
-        ? { text: deletedRowText(deletion.mark.payload) }
+        ? {
+            // The original view reads the row without the markers of the comments it keeps (rule 4);
+            // rejecting writes them back with it.
+            text: deletedRowText(
+              original ? payloadWithoutKept(parsed, deletion.mark) : deletion.mark.payload,
+            ),
+          }
         : { src: copy, patch: relocatedPatch(text, table, copy) };
     const index = Math.min(positions[line] ?? 0, cur.length);
     cur.splice(index, 0, item);
