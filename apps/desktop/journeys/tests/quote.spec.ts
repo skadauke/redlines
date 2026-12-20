@@ -72,6 +72,33 @@ test.describe('Quote @blocks', () => {
     expect(await j.text()).toBe(DOC);
   });
 
+  test('is the toolbar’s Quote too, pressed while the caret is in a quote', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.dockToolbar();
+    const toolbar = j.page.locator('.rl-toolbar');
+    const open = async () => {
+      // An edit fades the docked toolbar; the pointer's move brings it back.
+      await j.page.mouse.move(300, 300);
+      await j.page.mouse.move(310, 305);
+      await toolbar.locator('.rl-toolbar-top', { hasText: 'Insert' }).click();
+    };
+    const quote = toolbar.locator('.rl-toolbar-item[data-command="block.quote"]');
+
+    await j.caretAfter('Quoted already');
+    await open();
+    await expect(quote).toHaveAttribute('aria-checked', 'true');
+    await j.shot('toolbar-in-quote');
+    await quote.click();
+    expect(await j.text()).toContain('Quoted already.\n\n> > And a quote in it.');
+
+    await j.caretAfter('First paragraph');
+    await open();
+    await expect(quote).toHaveAttribute('aria-checked', 'false');
+    await j.shot('toolbar-out-of-quote');
+    await quote.click();
+    expect(await j.text()).toContain('> First paragraph of text.\n\n- One');
+  });
+
   test('is one tracked change, with a card that says what it was', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: true, view: 'redlines' });
 
