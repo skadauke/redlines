@@ -469,7 +469,7 @@ describe('a point alignment change with changes beside it, random', () => {
         // The file without the mark fails the same one: older than the mark, and left out if its shape is known.
         const known = OLDER.find(({ shape }) => shape(found));
         if (known) older[known.issue] = (older[known.issue] ?? 0) + 1;
-        else unmapped.push(`${found.checks.join(', ')}\n${steps.join(' / ')}\n${body}`);
+        else unmapped.push(`${label}\n${found.checks.join(', ')}\n${steps.join(' / ')}\n${body}`);
         continue;
       }
       // The mark changes what fails first, or the file is sound without it: its doing.
