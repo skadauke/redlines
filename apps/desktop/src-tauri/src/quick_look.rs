@@ -436,6 +436,7 @@ pub fn turn_on_quick_look() -> Result<QuickLookState, String> {
 
 /// How long pluginkit may take to answer before the app stops asking it (its answer is then
 /// unknown), so that a pluginkit that hangs can't hold the step's Install.
+#[cfg(target_os = "macos")]
 const PLUGINKIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Runs `/usr/bin/pluginkit` with `args`, for this user, and answers with what it printed; None
@@ -721,6 +722,9 @@ mod tests {
         assert!(!installed("/Users/grace/Applications/Redlines.app"));
         assert!(!installed("/Applications"));
         assert!(!installed("/Applications/Redlines"));
+        // A folder whose name only ends in Applications is no Applications folder.
+        assert!(!installed("/MyApplications/Redlines.app"));
+        assert!(!installed("/Users/ada/MyApplications/Redlines.app"));
         // With no home folder, only /Applications.
         assert!(installed_copy(
             Path::new("/Applications/Redlines.app"),
@@ -730,6 +734,29 @@ mod tests {
             Path::new("/Users/ada/Applications/Redlines.app"),
             None
         ));
+    }
+
+    /// An entry in Applications that is a link to a copy elsewhere isn't the installed copy: the app
+    /// asks about the bundle it runs from, which `running_bundle` finds with the links resolved
+    /// (`fs::canonicalize`), and that is the copy elsewhere.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_applications_to_a_copy_elsewhere_is_not_the_installed_one() {
+        let home = std::env::temp_dir().join(format!("redlines-linked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let home = {
+            std::fs::create_dir_all(home.join("Applications")).unwrap();
+            std::fs::create_dir_all(home.join("Downloads/Redlines.app")).unwrap();
+            std::fs::canonicalize(&home).unwrap()
+        };
+        let link = home.join("Applications/Redlines.app");
+        std::os::unix::fs::symlink(home.join("Downloads/Redlines.app"), &link).unwrap();
+        let resolved = std::fs::canonicalize(&link).unwrap();
+        assert_eq!(resolved, home.join("Downloads/Redlines.app"));
+        assert!(!installed_copy(&resolved, Some(&home)));
+        // The link's own path would pass: resolving it is what refuses it.
+        assert!(installed_copy(&link, Some(&home)));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
