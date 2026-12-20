@@ -274,7 +274,7 @@ repo root.
     request** its tests are `vitest run --changed <base sha>`: the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
     config or `package.json` changes, plus the tests that read the source files to hold every change
-    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** it runs every test but the timing tests, which the scheduled and dispatched full runs add.
+    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill, the agent's name). **On main** it runs every test but the timing tests, which the scheduled and dispatched full runs add.
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job
     is skipped, which counts as passing. `quicklook` (macOS) runs only in a dispatch with
@@ -414,12 +414,20 @@ repo root.
   review bar keep their size.
   `apps/desktop/src/interface-text.node.test.ts` reads every style source of the app and its
   plugins and holds them to it.
+- The agent is called Claude wherever the interface names it (#1870). Claude Code is the program
+  Claude runs through, named only where a sentence is about that program and would be wrong without
+  it (it says to install it, gives its version or an update of it, or names its plugin).
+  `apps/desktop/src/agent-name.node.test.ts` lists those sentences and fails on any other in the
+  sources of the app, the plugins, the packages and the website; comments aren't read.
 - **`docs/format.md` is the source of truth for `packages/format`.** If code and spec disagree,
   the spec decides; change the spec deliberately, not by accident.
 - The app's icon is a red caret on warm paper, one of a family of six marks:
   `apps/desktop/src-tauri/icons/family` holds each as an SVG master and a 1024 px PNG, clear outside
   the tile. The caret is the icon the app is installed with, and the platform icons beside the
-  family are generated from it. After changing a master, run `scripts/make-icons` in `apps/desktop`
+  family are generated from it. The gray lines of text are felt-tip strokes (#1895), which
+  `scripts/felt-tip-lines` in `apps/desktop` draws in every master and in the website's copies
+  (`--check` says whether they are what it writes); change a mark's rows there, not by hand.
+  After changing a master, run `scripts/make-icons` in `apps/desktop`
   (it needs `rsvg-convert`: `brew install librsvg`). The running app shows another mark in its Dock
   at every launch (`src-tauri/src/dock_icon.rs`); it never changes the installed bundle or its
   icon, which would break the bundle's signature. The website's favicon and brand mark draw the
