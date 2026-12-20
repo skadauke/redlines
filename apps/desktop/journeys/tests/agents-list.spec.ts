@@ -125,7 +125,10 @@ test.describe('the list of agents @views', () => {
         consent: {
           '*|/Users/ada/Documents/Drafts': 'folder',
           'codex|/Users/ada/Projects/quarterly-report-for-the-board': 'document',
+          '*|/Users/ada/Library/Mobile Documents/com~apple~CloudDocs/Shared/Notes': 'everything',
         },
+        // A long model name stands in its column (it wraps rather than pushing the chip).
+        agentModels: { codex: 'gpt-6.2-astra' },
       },
     });
     const prefs = await j.page.context().newPage();
@@ -141,7 +144,7 @@ test.describe('the list of agents @views', () => {
     await expect(rows.nth(0).locator('.rl-agent-sub')).toContainText('Version');
     await expect(rows.nth(0).locator('.rl-agent-tag')).toHaveText('Default agent');
     await expect(rows.nth(1).locator('.rl-agent-tag')).toBeHidden();
-    await expect(rows.nth(1).locator('.rl-agent-model-name')).toHaveText('Set by Codex');
+    await expect(rows.nth(1).locator('.rl-agent-model-name')).toHaveText('GPT-6.2 Astra');
 
     // The first row's focus ring follows the list's rounded corners.
     // Reached by the keys from the tab strip, so that its ring is drawn (WebKit's Tab skips buttons
@@ -209,10 +212,70 @@ test.describe('the list of agents @views', () => {
     expect(await fits()).toEqual(first);
     await sheet.getByRole('button', { name: 'Done' }).click();
 
+    // Add Agent… opens the OpenClaw setup, in a window of its own (a tab of the page here), at
+    // that window's own size.
+    const opened = prefs.context().waitForEvent('page');
+    await prefs.getByRole('button', { name: 'Add Agent…' }).click();
+    const setup = await opened;
+    await setup.setViewportSize({ width: 780, height: 720 });
+    await setup.emulateMedia({ colorScheme: j.options.scheme });
+    await expect(setup.locator('.rl-oc-sheet')).toBeVisible();
+    await writeShot(setup, j.info, shotName('agents-window-add', j.options));
+    await setup.close();
+
     // Every pane of Preferences, at this size, has no sideways scroll.
     for (const tab of ['General', 'Editor', 'Appearance', 'Agents', 'Shortcuts']) {
       await prefs.getByRole('tab', { name: tab }).click();
       expect(await wide(), tab).toBeLessThanOrEqual(0);
     }
+  });
+
+  // Preferences keeps its interface text's sizes at every text size, which is the document's
+  // (AGENTS.md): what makes it larger is the window zoom, which grows the window with it. At 200%
+  // on a 1280 by 800 screen the window is held to the screen, 1120 by 776, so the pane has 560 by
+  // 388 points: less room than at 100%. The page's zoom stands in for the app's here.
+  test('at 200% window zoom on a small screen: the pane and a sheet still fit (#1887)', async ({
+    start,
+  }) => {
+    test.skip(
+      test.info().project.name.endsWith('-200'),
+      'the text size is the document’s; the window zoom is drawn in the 100% looks',
+    );
+    const j = await start({
+      doc: DOC,
+      tracking: false,
+      settings: { consent: { '*|/Users/ada/Documents/Drafts': 'folder' } },
+    });
+    const prefs = await j.page.context().newPage();
+    await prefs.setViewportSize({ width: 1120, height: 776 });
+    await prefs.goto('/preferences.html?oc=card,command&node=connected');
+    await prefs.emulateMedia({ colorScheme: j.options.scheme });
+    await prefs.evaluate(() => {
+      document.documentElement.style.setProperty('zoom', '2');
+      document.documentElement.style.setProperty('--rl-zoom', '2');
+    });
+    const shot = (name: string) => writeShot(prefs, j.info, shotName(name, j.options));
+    await prefs.getByRole('tab', { name: 'Agents' }).click();
+    const rows = prefs.locator('.rl-agent-row');
+    await expect(rows).toHaveCount(4);
+    const pane = prefs.locator('.rl-pref-pane');
+    expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await shot('agents-zoom-200-list');
+    await prefs.locator('.rl-pref-item-text').first().scrollIntoViewIfNeeded();
+    await shot('agents-zoom-200-remembered');
+    await pane.evaluate((el) => (el.scrollTop = 0));
+    await rows.nth(0).click();
+    const sheet = prefs.locator('.rl-pref-sheet');
+    await expect(sheet).toBeVisible();
+    const box = (await sheet.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(776);
+    expect(box.x + box.width).toBeLessThanOrEqual(1120);
+    expect(
+      await prefs
+        .locator('.rl-pref-sheet-backdrop')
+        .evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeLessThanOrEqual(0);
+    await expect(sheet.getByRole('button', { name: 'Done' })).toBeInViewport();
+    await shot('agents-zoom-200-sheet');
   });
 });

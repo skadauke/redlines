@@ -680,11 +680,18 @@ button.rl-pref-key:focus-visible {
 
 /* The model, and under it Default agent: two lines, as the name and what it is are. */
 .rl-agent-model {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   color: var(--rl-ink-2);
   text-align: right;
+}
+
+/* A long model name wraps in its column, never past it. */
+.rl-agent-model-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .rl-agent-tag {
