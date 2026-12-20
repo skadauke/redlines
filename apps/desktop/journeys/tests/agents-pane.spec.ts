@@ -66,7 +66,7 @@ test.describe('the agents pane @views', () => {
     // Update shows only for an agent with a newer version out (#527): the page's Codex has one.
     await rows.nth(1).click();
     await expect(prefs.getByRole('button', { name: 'Update Codex' })).toBeVisible();
-    await expect(prefs.getByRole('button', { name: 'Update Claude' })).toHaveCount(0);
+    await expect(prefs.getByRole('button', { name: 'Update Claude Code' })).toHaveCount(0);
     await expect(prefs.locator('.rl-pref-sheet')).toContainText('Version 0.41.0 is available.');
     await shot('agents-pane-update');
 

@@ -294,8 +294,10 @@ const deps: PaneDeps = {
     renderAgentsPane(container, {
       agents: providers.map((provider) => ({
         id: provider.id,
-        // The agent's name, Claude (#1870): what is shown of it in a document is its handle.
+        // The agent's name, Claude (#1870): what is shown of it in a document is its handle. What
+        // is about its program (Advanced, Update, the install command) says the program's.
         name: provider.name,
+        ...(provider.id === 'claude' ? { program: 'Claude Code' } : {}),
         ...(provider.models ? { models: provider.models } : {}),
         detect: (fresh?: boolean) => {
           if (fresh) detections.delete(provider.id);

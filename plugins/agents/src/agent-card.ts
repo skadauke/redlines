@@ -229,13 +229,15 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
       const code = el('code', 'rl-pref-code', command);
       install.append(code);
       if (deps.copy) {
-        const label = `Copy the command that installs ${agent.name}`;
+        // What is installed and updated is the program (#1870): Claude Code.
+        const label = `Copy the command that installs ${agent.program ?? agent.name}`;
         install.append(make('Copy', label, () => copy(command), busy));
       }
     }
     actions.replaceChildren();
     if (canUpdate) {
-      actions.append(make('Update', `Update ${agent.name}`, () => updateIt(), busy));
+      const program = agent.program ?? agent.name;
+      actions.append(make('Update', `Update ${program}`, () => updateIt(), busy));
     }
     if (canSignIn) {
       actions.append(make('Sign In', `Sign in to ${agent.name}`, () => signInIt(), busy));

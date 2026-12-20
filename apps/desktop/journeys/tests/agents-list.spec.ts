@@ -104,7 +104,7 @@ test.describe('the list of agents @views', () => {
     await expect(advanced).not.toHaveAttribute('open', '');
     await advanced.locator('summary').click();
     await expect(advanced).toContainText('For setting up and fixing; most people never open this.');
-    await expect(advanced.locator('[data-advanced="programs"]')).toContainText('Claude');
+    await expect(advanced.locator('[data-advanced="programs"]')).toContainText('Claude Code');
     await expect(advanced.locator('[data-advanced="openclaw"]')).toContainText('Token file');
     await shot('agents-advanced');
   });

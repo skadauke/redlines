@@ -5,7 +5,8 @@
 // program's version (too old, a newer one out, an update of it: "Claude 2.1" would read as a
 // model), or names the program's plugin. The sources are read as files, and their comments are
 // left out, since a comment may speak of the program. A new sentence that needs the program's
-// name is added to the list on purpose, with its reason.
+// name is added to the list on purpose, with its reason. A name passed at run time can't be seen
+// here: the pane's (Advanced's programs, Update) is held by plugins/agents/src/settings-pane.test.ts.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -54,6 +55,10 @@ const ALLOWED: Record<string, { text: string; why: string }[]> = {
     },
   ],
   'apps/desktop/src/preferences/main.ts': [
+    {
+      text: "{ program: 'Claude Code' }",
+      why: "the program's name, for Advanced's programs and install commands, and Update",
+    },
     {
       text: 'If you also installed the Redlines plugin in Claude Code, Claude Code lists the skill twice',
       why: "the program's plugin",
