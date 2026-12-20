@@ -13,11 +13,12 @@ export function devUpdateHost(): UpdateHost {
   let skill = 2;
   return {
     agents: [
-      { id: 'claude', name: 'Claude Code' },
+      { id: 'claude', name: 'Claude', program: 'Claude Code' },
       { id: 'codex', name: 'Codex' },
-    ].map(({ id, name }) => ({
+    ].map(({ id, name, program }) => ({
       id,
       name,
+      ...(program === undefined ? {} : { program }),
       installed: () => Promise.resolve(found[id]?.installed),
     })),
     latest: (id) => Promise.resolve(found[id]?.latest ?? '0.0.0'),

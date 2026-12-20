@@ -14,7 +14,7 @@ function setup(over: Partial<Parameters<typeof openPaneSheet>[0]> = {}) {
   host.append(main);
   document.body.append(host);
   opener.focus();
-  const title = el('h2', undefined, 'Claude Code');
+  const title = el('h2', undefined, 'Claude');
   const header = el('div');
   header.append(title);
   const body = el('div');
