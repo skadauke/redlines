@@ -85,8 +85,17 @@ test.describe('the handle at the top left, and the object’s menu (#1883) @tabl
       // The table's, as it is drawn: the same size and the same ground.
       const look = (selector: string) =>
         j.page.locator(selector).evaluate((el) => {
-          const style = getComputedStyle(el);
-          return [el.getBoundingClientRect().width, style.backgroundColor, style.borderRadius];
+          const drawn = getComputedStyle(el, '::before');
+          return [
+            el.getBoundingClientRect().width,
+            el.getBoundingClientRect().height,
+            drawn.backgroundColor,
+            drawn.borderTopColor,
+            drawn.borderRadius,
+            drawn.boxShadow,
+            el.getAttribute('role'),
+            el.querySelectorAll('svg circle').length,
+          ];
         });
       const pictureLook = await look('.rl-image-move');
       await j.shot(`picture-move-handle-${scheme}`);

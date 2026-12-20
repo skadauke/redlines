@@ -683,9 +683,15 @@ describe('edge widgets', () => {
     move(editor, LEFT + 100, TOP + 60);
     const corner = q(editor, '.rl-table-select');
     expect(corner).not.toBeNull();
-    // Close to the table's corner, not over it.
-    expect(parseFloat(corner?.style.left ?? '') + 16).toBeLessThanOrEqual(LEFT);
-    expect(parseFloat(corner?.style.top ?? '') + 16).toBeLessThanOrEqual(TOP);
+    // At the table's corner, its 24 px reach ending there, not over it, on whole pixels (#1893).
+    expect(parseFloat(corner?.style.left ?? '') + 24).toBeLessThanOrEqual(LEFT);
+    expect(parseFloat(corner?.style.top ?? '') + 24).toBeLessThanOrEqual(TOP);
+    expect(corner?.style.left).toMatch(/^-?\d+px$/);
+    // A button VoiceOver names and explains, with the picture's six dots (#1883).
+    expect(corner?.getAttribute('role')).toBe('button');
+    expect(corner?.getAttribute('aria-label')).toBe('Select the table, or drag it');
+    expect(corner?.getAttribute('aria-description')).toMatch(/drag to move it/);
+    expect(corner?.querySelectorAll('svg circle')).toHaveLength(6);
     mouse(corner!, 'mousedown');
     const rect = rectOf(editor.view.state);
     expect(rect?.table.rows.length).toBe(4);
@@ -890,31 +896,50 @@ describe('whole rows through the grip when the last selected row is shorter (#45
 });
 
 describe('the widgets share the look of the app (#672)', () => {
-  it('draws them on the card ground with the theme shadow, and the + and the strips in one rule', async () => {
+  it('draws every handle as a hairline: no shadow, no color of its own, the theme’s tokens (#1893)', async () => {
     const { GRIPS_STYLE } = await import('./grips.ts');
     expect(GRIPS_STYLE).not.toContain('--rl-page');
-    // Only the handles, drawn as the picture's resize handles are (#1199), have a shadow of their own.
-    const own = GRIPS_STYLE.match(/box-shadow:\s*0 [^;]*;/g) ?? [];
-    expect(own).toHaveLength(2);
-    expect(new Set(own).size).toBe(1);
-    expect(GRIPS_STYLE).toMatch(/\.rl-plus, \.rl-col-plus, \.rl-edge-add \{\s*cursor: pointer;/);
+    // No handle, + or strip has a shadow or a color written out: in the dark look a white slab was
+    // brighter than the text.
+    const rules = GRIPS_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .filter((rule) =>
+        /\.rl-(grip|col-grip|table-select|plus|col-plus|edge-add)(?![\w-])/.test(rule),
+      );
+    expect(rules.length).toBeGreaterThan(8);
+    for (const rule of rules) {
+      expect(rule, rule).not.toMatch(/box-shadow/);
+      expect(rule, rule).not.toMatch(/#[0-9a-f]{3,6}\b|rgba?\(/i);
+    }
+    expect(GRIPS_STYLE).toMatch(/\.rl-plus, \.rl-col-plus \{\s*cursor: pointer;/);
+    expect(GRIPS_STYLE).toMatch(/\.rl-edge-add \{\s*cursor: pointer;/);
   });
 
-  it('draws the grips and the select-table handle as the picture handles: white, hairline, shadow (#1199)', async () => {
+  it('draws the pills and the table’s handle alike: the card’s ground and one line of the ink’s gray', async () => {
     const { GRIPS_STYLE } = await import('./grips.ts');
-    const pill =
-      /\.rl-grip::before, \.rl-col-grip::before \{[^}]*background: #fff;[^}]*box-shadow: ([^;]*);/.exec(
+    const rest = /border: 1px solid var\(--rl-ink-3\)[^}]*background: var\(--rl-card\)/;
+    const pill = /\.rl-grip::before, \.rl-col-grip::before \{([^}]*)\}/.exec(GRIPS_STYLE)?.[1];
+    const select = /\.rl-table-select::before \{([^}]*)\}/.exec(GRIPS_STYLE)?.[1];
+    expect(pill, 'the pill').toMatch(rest);
+    expect(select, 'the table’s handle').toMatch(rest);
+    // Under the pointer both take the pressed ground and a darker line; pressed, they fill with it.
+    for (const name of ['.rl-grip:hover::before', '.rl-table-select:hover::before']) {
+      const rule = new RegExp(`${name.replace(/[.:]/g, '\\$&')}[^{]*\\{([^}]*)\\}`).exec(
         GRIPS_STYLE,
+      )?.[1];
+      expect(rule, name).toMatch(
+        /background: var\(--rl-pressed\); border-color: var\(--rl-ink-2\)/,
       );
-    const select =
-      /\.rl-table-select \{\s*cursor: grab;[^}]*background: #fff;[^}]*box-shadow: ([^;]*);/.exec(
+    }
+    for (const name of ['.rl-grip:active::before', '.rl-table-select:active::before']) {
+      const rule = new RegExp(`${name.replace(/[.:]/g, '\\$&')}[^{]*\\{([^}]*)\\}`).exec(
         GRIPS_STYLE,
-      );
-    expect(pill?.[1], 'the pill').toBeDefined();
-    expect(select?.[1], 'the select-table handle has the pill’s shadow').toBe(pill?.[1]);
+      )?.[1];
+      expect(rule, name).toMatch(/background: var\(--rl-ink-2\)/);
+    }
   });
 
-  it('keeps the grips one size under the pointer, where only their ground turns gray (#1369)', async () => {
+  it('keeps the grips one size under the pointer (#1369)', async () => {
     const { GRIPS_STYLE } = await import('./grips.ts');
     expect(GRIPS_STYLE).not.toMatch(/\.rl-(col-)?grip::before[^{]*\{[^}]*transition/);
     const hover = [...GRIPS_STYLE.matchAll(/\.rl-grip:hover::before[^{]*\{([^}]*)\}/g)].map(
@@ -922,8 +947,6 @@ describe('the widgets share the look of the app (#672)', () => {
     );
     expect(hover).toHaveLength(1);
     expect(hover[0]).not.toMatch(/width|height/);
-    // The select-table handle's gray.
-    expect(hover[0]).toMatch(/background: #f0f0f0/);
   });
 });
 

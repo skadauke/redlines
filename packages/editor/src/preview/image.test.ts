@@ -2,6 +2,7 @@
 import { forceParsing } from '@codemirror/language';
 import { EditorView, type WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { baseThemeSpec } from './theme.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { previewDecorations } from './decorations.ts';
 import { imagePress, pictureAt } from './image.ts';
@@ -82,6 +83,42 @@ describe('a picture’s move handle (#1883)', () => {
     // Its alt text alone has no handles.
     const [missing] = drawn(editorWith(DOC, () => null, 0));
     expect(missing?.querySelector('.rl-image-move')).toBeNull();
+  });
+
+  it('is a button VoiceOver names and explains, with six dots (#1893)', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    const handle = own!.querySelector<HTMLElement>('.rl-image-move')!;
+    expect(handle.getAttribute('role')).toBe('button');
+    expect(handle.getAttribute('aria-label')).toBe('Select the picture, or drag it');
+    expect(handle.getAttribute('aria-description')).toMatch(/drag to move it/);
+    expect(handle.querySelectorAll('svg circle')).toHaveLength(6);
+  });
+
+  it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
+    const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
+    expect(rule('.rl-image-move')).toMatchObject({
+      width: '24px',
+      height: '24px',
+      opacity: '0',
+      pointerEvents: 'none',
+    });
+    expect(rule('.rl-image-move::before')).toMatchObject({
+      border: '1px solid var(--rl-ink-3)',
+      backgroundColor: 'var(--rl-card)',
+    });
+    expect(rule('.rl-image-handle::before')).toMatchObject({
+      border: '1px solid var(--rl-ink-3)',
+      backgroundColor: 'var(--rl-card)',
+    });
+    const shown = Object.keys(baseThemeSpec).find((key) =>
+      key.includes('.rl-image-selected .rl-image-move'),
+    )!;
+    expect(rule(shown)).toMatchObject({ opacity: '1', pointerEvents: 'auto' });
+    for (const [selector, style] of Object.entries(baseThemeSpec)) {
+      if (!/\.rl-image-(handle|move)/.test(selector)) continue;
+      const text = JSON.stringify(style);
+      expect(text, selector).not.toMatch(/boxShadow|#[0-9a-f]{3,6}\b|rgba?\(/i);
+    }
   });
 
   it('selects the picture on a press, and the press is the handle’s', () => {

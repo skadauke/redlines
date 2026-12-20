@@ -24,6 +24,7 @@ import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 import { dragBlockAt } from '../blocks/drag.ts';
+import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -475,8 +476,12 @@ class ImageWidget extends WidgetType {
 function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
   const handle = document.createElement('span');
   handle.className = 'rl-image-move';
-  handle.title = 'Select the picture, or drag it';
-  handle.append(moveIcon());
+  // A button VoiceOver names and explains; the keyboard selects and moves the picture without it.
+  handle.setAttribute('role', 'button');
+  handle.setAttribute('aria-label', objectHandleLabel('picture'));
+  handle.setAttribute('aria-description', objectHandleDescription('picture'));
+  handle.title = objectHandleLabel('picture');
+  handle.append(handleDots());
   handle.addEventListener('mousedown', (event) => {
     // The press is the handle's: the caret doesn't come here, and the source stays hidden.
     event.preventDefault();
@@ -495,23 +500,6 @@ function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
     dragBlockAt(view, { from: line.from, to: line.to }, event, () => {});
   });
   return handle;
-}
-
-/** The arrows of a move, the table's handle's icon. */
-function moveIcon(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', 'M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6L2 8l2 2M12 6l2 2-2 2');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.4');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
 }
 
 /** The widget each drawn image shows, for `updateDOM` to tell what changed. */
