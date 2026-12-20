@@ -509,7 +509,7 @@ than the file did.
 lines around it, and for typing, deleting, pasting and replacing text. Not held:
 
 - A comment, a highlight or a format change on text in a cell is written as on any text, with its
-  markers in the cell, and pandoc then reads a paragraph of pluses and pipes. The same goes for a
+  markers in the cell, and pandoc then runs the row's cells together, with their bars as text. The same goes for a
   grid table that is indented, in a list item or a quote, or right under a line of text, which is
   not read as one, and for a table that has a marker on a line already: an edit in it is written as
   before.

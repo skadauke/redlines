@@ -1385,13 +1385,13 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/grid-table.ts',
     'GRID_RULE',
     'keep',
-    'a rule, a bar or a line end of a grid table holds no text: any character typed or deleted there leaves lines that pandoc reads as a paragraph of pluses and pipes, tracked or not (format §9.7, #1901). Text in a cell is fitted instead, and is never refused',
+    'a rule, a bar or a line end of a grid table holds no text: any character typed or deleted there leaves lines that pandoc misreads, the cells of a row run together with their bars as text, tracked or not (format §9.7, #1901). Text in a cell is fitted instead, and is never refused',
   ],
   [
     'packages/format/src/grid-table.ts',
     'GRID_PART',
     'keep',
-    'a selection from outside a grid table into it, deleted or typed over, leaves a part of the grid, which is no table (format §9.7, #1901); no unit holds text and a part of a table, so nothing is widened to. The whole table, or text inside it, is deleted as selected',
+    'a selection from outside a grid table into it, deleted or typed over, leaves a part of the grid, which pandoc misreads (format §9.7, #1901); no unit holds text and a part of a table, so nothing is widened to. The whole table, or text inside it, is deleted as selected',
   ],
   [
     'packages/format/src/grid-table.ts',

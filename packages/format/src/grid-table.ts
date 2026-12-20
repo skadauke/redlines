@@ -1,11 +1,12 @@
 // A grid table of pandoc in a `.qmd` or `.Rmd` file (format §9.7): lines of `+---+` and `| a |`,
 // whose bars stand under the pluses of its rules. Pandoc reads it by following those lines around
-// each cell, so a line that is one character longer than the others, or a marker in a cell, is no
-// table any more: it reads as a paragraph of pluses and pipes. So a grid table holds no markers, and
-// an edit in one is fitted to the grid before it is written: the text goes into the cell, the cell's
+// each cell, so with a line that is one character longer than the others, or a marker in a cell, it
+// reads another table: the row's cells run together, with its bars as text (the Quarto check shows
+// what pandoc makes of each). So a grid table holds no markers, and an edit in one is fitted to the grid before it is written: the text goes into the cell, the cell's
 // padding takes it up, and where there is no room the column is made wider on every line, or the
-// cell gets a line more. What is written is read back as pandoc reads it (`trace`), and an edit
-// whose result is no grid table is not written.
+// cell gets a line more. What is written is read back (`trace`, which follows the lines as pandoc
+// does, and takes no grid that leaves a part of itself in no cell), and an edit whose result is no
+// grid table is not written.
 //
 // Nothing here draws a table or knows what a cell means: the table stays the text it is in the
 // editor (#1901).
@@ -19,13 +20,12 @@ import type { Range, TextChange } from './types.ts';
 
 /** The words for an edit of the grid itself: its rules, bars and line ends hold no text. */
 export const GRID_RULE =
-  "The rules and bars of a grid table can't be typed in or deleted: the table would no longer be read as one. Edit the text in its cells.";
+  "The rules and bars of a grid table can't be typed in or deleted: the table would be misread. Edit the text in its cells.";
 /** The words for an edit that takes a part of a table with text outside it. */
 export const GRID_PART =
-  "A selection that starts or ends inside a grid table can't be deleted or replaced with the text around it: the table would no longer be read as one. Select the whole table, or text inside it.";
+  "A selection that starts or ends inside a grid table can't be deleted or replaced with the text around it: the table would be misread. Select the whole table, or text inside it.";
 /** The words for an edit that no fit keeps a table: the last check, which nothing is known to reach. */
-export const GRID_BREAK =
-  "This edit would leave the grid table unreadable as a table, so it isn't made.";
+export const GRID_BREAK = "This edit would leave a grid table that is misread, so it isn't made.";
 /** The words for a change in a grid table that is not written as a replacement of the table. */
 export const GRID_TRACK = "A change in a grid table can't be tracked here.";
 

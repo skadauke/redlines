@@ -72,5 +72,16 @@ engine only, since the runner has no R or Jupyter set up for it.
 
 ## Results
 
+The grid table probe, in CI (Quarto 1.11.9, the markdown engine, on the pull request that added
+it): the tables as written, the tables edited with Track Changes off, and the tables with tracked
+edits pending (which read as the accepted file) came out as whole tables in HTML, Word and Typst.
+The guards showed what an edit used to make. pandoc reads neither as text: it makes another table.
+With a line one character too long, the row's cells are one cell over all the columns, which
+reads `Applesx | - red | - green |`, and the table has a third, empty column. With a marker in a
+cell, the header row goes into that cell as well, with its rule as text (`Fruit | Notes |
+=========+=========+ Applesx | - red | - green |`), so the table has no header.
+
+The other checks:
+
 Not run yet: the machine where this was written has no Quarto. A person who runs
 `node scripts/quarto-check.ts --markdown` puts the table here, with the version it printed.

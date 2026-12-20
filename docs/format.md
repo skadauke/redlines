@@ -5460,14 +5460,17 @@ longer, and so does one typed letter:
 +---------+---------+          +---------+---------+
 ```
 
-The lines on the right are no table to pandoc: it reads a paragraph of pluses and pipes, in the file
-and in every view. So:
+pandoc makes another table of the lines on the right: it can't follow the row's bars, so the row's
+cells run together into one, with the bars as text, and with a marker in the cell the header goes
+the same way (the Quarto check's guards, [research](research/quarto-check.md), show what Quarto
+1.11.9 makes of each). So:
 
 - **A grid table holds no marker,** and every edit in or beside one leaves it a grid table, in the
   file and in both views. This is tested, not proved (`grid-table.test.ts`, which also draws edits at
   random): what is written is read back by the library's own reader of grid tables, `trace` in
   `grid-table.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
-  bars, and left and up again. The Quarto check ([research](research/quarto-check.md)) has pandoc
+  bars, and left and up again, and which takes no grid that leaves a part of itself in no cell
+  (pandoc does, and misreads it). The Quarto check ([research](research/quarto-check.md)) has pandoc
   itself read what was written.
 - **What is read as one.** Lines at the first column, between two blank lines or the ends of the
   text, each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
@@ -5515,11 +5518,11 @@ and in every view. So:
 - **What is refused,** each with its row in the ledger of refusals (`refusals.ts`):
   - an edit of the grid itself, a character typed in a rule, on a bar or at a line's end, or a
     selection of rules and bars alone deleted: "The rules and bars of a grid table can't be typed in
-    or deleted: the table would no longer be read as one. Edit the text in its cells." No write of it
-    is a grid table, tracked or not.
+    or deleted: the table would be misread. Edit the text in its cells." No write of it is the grid
+    table, tracked or not.
   - a selection from outside a table into it, deleted or typed over: "A selection that starts or
     ends inside a grid table can't be deleted or replaced with the text around it: the table would
-    no longer be read as one. Select the whole table, or text inside it." A whole table, alone or
+    be misread. Select the whole table, or text inside it." A whole table, alone or
     with text around it, is deleted or replaced as any block.
   - a tracked change in or right beside a table that is not written as the replacement, or whose
     replacement would leave a marker against the table: "A change in a grid table can't be tracked
@@ -5528,8 +5531,8 @@ and in every view. So:
     editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
     several carets is not written as a replacement anywhere (§3.12), and is asked about.
   - an edit whose fitted table does not read back as one (none is known), and edits made at once
-    that take each other's text: "This edit would leave the grid table unreadable as a table, so it
-    isn't made."
+    that take each other's text: "This edit would leave a grid table that is misread, so it isn't
+    made."
 
 Comments, highlights and format changes on text in a cell are not covered: they are written as on
 any text, with their markers in the cell (#1901). Nothing here draws a grid table: it is shown as
