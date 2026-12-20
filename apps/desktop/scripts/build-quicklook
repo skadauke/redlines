@@ -594,6 +594,10 @@ def fixture_checks(checks: Checks) -> None:
     page = render(FIXTURES / "math.qmd")
     has(page, "math.qmd", '<span class="rl-math">', 'class="rl-math rl-math-display"', "<msup>", "<mfrac>", '<span class="rl-math-number">(1)</span>', '<span class="rl-xref">Equation 1</span>', "It costs $5 and $6 here")
     lacks(page, "math.qmd", "$$", "{#eq-", "RLMATHQX", "<script")
+    # And in a Markdown file, as the app draws them (#1855).
+    page = render(FIXTURES / "math.md")
+    has(page, "math.md", '<span class="rl-math">', 'class="rl-math rl-math-display"', "<msqrt>", "<mfrac>", "It costs $5 and $6 here", "$HOME and $PATH")
+    lacks(page, "math.md", "$$", "$a^2", "RLMATHQX", "<script")
 
     page = render(FIXTURES / "analysis.Rmd")
     has(page, "analysis.Rmd", 'data-chunk="r, echo=FALSE, message=FALSE"', "<h1>Summary</h1>")
