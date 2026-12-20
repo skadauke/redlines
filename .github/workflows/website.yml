@@ -122,9 +122,47 @@ jobs:
           REQUIRE_EMBED: '1'
         run: npm run build
 
+      # The install of the browsers once sat 19 minutes in one step until the job's limit (#1152),
+      # for a stalled download or apt, and cost a red run. So: the browsers are cached by
+      # Playwright's version, the system packages and the browsers are installed apart, each tries
+      # twice and each try is cut off at two minutes (a normal one takes under a minute), and a
+      # stall fails with a message that names what stalled.
+      - name: Find Playwright's version
+        id: playwright
+        working-directory: website
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
+
+      - name: Install the browsers' system packages
+        working-directory: website
+        timeout-minutes: 6
+        run: |
+          for attempt in 1 2; do
+            timeout -k 10 120 npx playwright install-deps chromium webkit && exit 0
+            echo "::warning::Installing the system packages stalled or failed (try $attempt of 2)"
+          done
+          echo "::error::The browsers' system packages did not install in two tries of two minutes: apt or its mirror is stalled, not the site"
+          exit 1
+
       - name: Install the browsers
         working-directory: website
-        run: npx playwright install --with-deps chromium webkit
+        timeout-minutes: 6
+        env:
+          # Fail a download that goes quiet in 20 seconds, which the default is 30 seconds of.
+          PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '20000'
+        # With the cache restored this finds the browsers and downloads nothing.
+        run: |
+          for attempt in 1 2; do
+            timeout -k 10 120 npx playwright install chromium webkit && exit 0
+            echo "::warning::Downloading the browsers stalled or failed (try $attempt of 2)"
+          done
+          echo "::error::The browsers did not download in two tries of two minutes: Playwright's download is stalled, not the site"
+          exit 1
 
       - name: Smoke-test the built page
         working-directory: website
