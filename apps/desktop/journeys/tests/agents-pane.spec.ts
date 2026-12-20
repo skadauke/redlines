@@ -71,11 +71,11 @@ test.describe('the agents pane @views', () => {
     await shot('agents-pane-update');
 
     // The default agent (#528, #1382): a box in each sheet, which moves it from the other.
-    await expect(rows.first()).toContainText('Answers Ask when no agent is named');
+    await expect(rows.first()).toContainText('Default agent');
     await prefs.getByLabel('Use Codex when no agent is named').check();
     await done.click();
-    await expect(rows.nth(1)).toContainText('Answers Ask when no agent is named');
-    await expect(rows.first()).not.toContainText('Answers Ask when no agent is named');
+    await expect(rows.nth(1)).toContainText('Default agent');
+    await expect(rows.first()).not.toContainText('Default agent');
     await shot('agents-pane-default-agent');
   });
 

@@ -73,6 +73,11 @@ export interface Leaf {
   quote: number;
   /** Of a code line: which code block it is a line of, so that two blocks side by side are two. */
   codeBlock?: number;
+  /**
+   * Where a paragraph that is one picture stands, when its tag says (`<img … align="center">`,
+   * #1866). A picture with no alignment stands at the left, in Word as everywhere.
+   */
+  align?: 'center' | 'right';
 }
 
 interface TableCell {
@@ -204,6 +209,27 @@ function imgAttributes(tag: string): Map<string, string> | null {
     );
   }
   return found;
+}
+
+/** Where an `<img>` tag places its picture: `center` or `right`; undefined for the left. */
+function imgAlign(tag: string): 'center' | 'right' | undefined {
+  const align = imgAttributes(tag)?.get('align')?.trim().toLowerCase();
+  return align === 'center' || align === 'right' ? align : undefined;
+}
+
+/**
+ * A paragraph or a division that holds only pictures, `<p align="center"><img …></p>`, which is how
+ * a file centers a picture for GitHub: its opening tag's attributes and what is inside it.
+ */
+const PICTURE_WRAPPER = /^\s*<(p|div)(\s[^>]*)?>([\s\S]*)<\/\1\s*>\s*$/i;
+
+/** Where a wrapper's `align` places what it holds: `center` or `right`; undefined for the left. */
+function wrapperAlign(attributes: string | undefined): 'center' | 'right' | undefined {
+  const align = /(?:^|\s)align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(
+    attributes ?? '',
+  );
+  const value = (align?.[1] ?? align?.[2] ?? align?.[3])?.trim().toLowerCase();
+  return value === 'center' || value === 'right' ? value : undefined;
 }
 
 /** The image an `<img>` tag is, as an atom; null for any other HTML. */
@@ -412,7 +438,8 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
           if (words.length > 0) {
             const para = startLeaf('paragraph', token);
             for (const piece of words) {
-              // A picture written as a tag, on a line of its own, is the picture.
+              // A picture written as a tag, on a line of its own, is the picture; so is one in a
+              // paragraph or a division of its own, which places it (#1866).
               const tags = [...piece.text.matchAll(/<img\b[^>]*>/gi)];
               const pictures = tags.map((found) =>
                 imgAtom(
@@ -421,12 +448,21 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
                   piece.from + found.index + found[0].length,
                 ),
               );
+              const wrapper = PICTURE_WRAPPER.exec(piece.text);
+              const around = (wrapper ? wrapper[3]! : piece.text).replace(/<img\b[^>]*>/gi, '');
               if (
                 tags.length > 0 &&
                 pictures.every((atom) => atom !== null) &&
-                piece.text.replace(/<img\b[^>]*>/gi, '').trim() === ''
+                around.trim() === ''
               ) {
                 para.atoms.push(...pictures);
+                // A picture alone in its block is placed where its wrapper says, or its own tag.
+                const align = wrapper
+                  ? wrapperAlign(wrapper[2])
+                  : tags.length === 1
+                    ? imgAlign(tags[0]![0])
+                    : undefined;
+                if (align && words.length === 1) para.align = align;
                 continue;
               }
               para.atoms.push({

@@ -59,8 +59,11 @@ interface SheetSpec {
   actions?: HTMLElement[];
 }
 
-/** What Ask does when no agent is named, as a row says it. */
-const ANSWERS_ASK = 'Answers Ask when no agent is named';
+/**
+ * What the row of the agent Ask goes to when no agent is named says, under its model (#1887): a
+ * word or two, which a narrow window never wraps.
+ */
+const DEFAULT_AGENT = 'Default agent';
 
 /**
  * Draws the pane in `container`, after what it holds. Returns a function that stops late answers
@@ -197,7 +200,8 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     const agent = deps.agents.find((other) => other.id === id);
     const chosen = deps.settings().agentModels?.[id];
     const model = agent?.models?.find((one) => one.id === chosen);
-    return model ? model.name : 'Default model';
+    // With no model chosen, the agent's own program chooses, as OpenClaw's Gateway does (#1887).
+    return model ? model.name : `Set by ${agent?.name ?? 'the agent'}`;
   }
 
   function providerEntry(id: string, name: string, card: AgentCard): Entry {
@@ -214,18 +218,16 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
           key: id,
           icon: iconOfAgent(id),
           name,
+          // Its handle and its program's version, the default agent's as every other's (#1887).
           subtitle: [
             handleLabel(id, deps),
-            isDefault
-              ? ANSWERS_ASK
-              : summary.version !== undefined
-                ? `Version ${summary.version}`
-                : undefined,
+            summary.version !== undefined ? `Version ${summary.version}` : undefined,
           ]
             .filter(Boolean)
             .join(' · '),
           chip: { text: summary.chip, kind: summary.kind },
           model: modelOf(id),
+          ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
           open: () => showSheet(providerEntry(id, name, card)),
         };
       },
@@ -255,9 +257,10 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         key: `command:${agent.id}`,
         icon: 'openclaw',
         name: agent.name,
-        subtitle: [`@${agent.name.toLowerCase()}`, isDefault ? ANSWERS_ASK : where].join(' · '),
+        subtitle: [`@${agent.name.toLowerCase()}`, where].join(' · '),
         chip: null,
         model: 'Set by OpenClaw',
+        ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(commandEntry(agent)),
       }),
       sheet: () => {
@@ -356,11 +359,10 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         key,
         icon: 'openclaw',
         name: connection.name,
-        subtitle: [`@${connection.name.toLowerCase()}`, isDefault ? ANSWERS_ASK : where].join(
-          ' · ',
-        ),
+        subtitle: [`@${connection.name.toLowerCase()}`, where].join(' · '),
         chip: chip(),
         model: 'Set by OpenClaw',
+        ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(connectionEntry(connection)),
       }),
       sheet: () => ({
@@ -464,22 +466,16 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   const yoursHead = el('h2', 'rl-pref-section', 'Your agents');
   yoursHead.id = uniqueId();
   yours.setAttribute('aria-labelledby', yoursHead.id);
-  const add = addAgent(
-    () => [
-      ...deps.agents.map(({ id, name }) => ({
-        label: name,
-        run: () => {
-          const found = providers.find((one) => one.id === id);
-          if (found) showSheet(providerEntry(id, name, found.card));
-        },
-      })),
-      ...(guided
-        ? [{ label: 'OpenClaw on another computer…', run: () => guided.openSetup() }]
-        : []),
-    ],
-    deps.openclaw?.guided ? 'Claude, Codex, or OpenClaw on another computer.' : 'Claude and Codex.',
-  );
-  yours.append(yoursHead, list.element, add.element);
+  // Add Agent… adds what isn't listed already (#1887): the agents Redlines runs always have their
+  // rows, which say how to install a program that isn't there, so it adds an OpenClaw agent, on
+  // this Mac or on another computer. Without the guided setup there is nothing to add.
+  const add = guided
+    ? addAgent(
+        () => [{ label: 'OpenClaw…', run: () => guided.openSetup() }],
+        'An OpenClaw agent, on this Mac or another computer.',
+      )
+    : null;
+  yours.append(yoursHead, list.element, ...(add ? [add.element] : []));
   if (guided) yours.append(guided.problem);
 
   const mayDo = mayDoSection({
@@ -528,7 +524,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   }
   // What the palette asked for in opening the pane: the menu of Add Agent…, or another look.
   const action = deps.takeAction?.();
-  if (action === 'add') add.open();
+  if (action === 'add') add?.open();
   else if (action === 'check') for (const { card } of providers) card.check(true);
 
   return () => {

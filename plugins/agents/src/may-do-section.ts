@@ -292,7 +292,10 @@ export function mayDoSection(options: MayDoOptions): {
         deps.update({ consent: rest });
         drawRemembered();
       });
-      item.append(what, ...change, forget);
+      // The controls stay together: under the words, where the row is too narrow for all three.
+      const controls = el('div', 'rl-pref-item-controls');
+      controls.append(...change, forget);
+      item.append(what, controls);
       items.append(item);
     }
     return items;

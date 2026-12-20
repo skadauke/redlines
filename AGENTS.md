@@ -336,6 +336,12 @@ repo root.
   PR that says it is named among the problems, since GitHub would close the issue (#1841). It
   also lists each fixed issue whose newest comment says it isn't done ("still open", "is left",
   "not started"), to read before the merge.
+- **An Epic is closed by `node scripts/epic-close.mjs <n>`** (#1858; Node 24, no install), and by
+  nothing else: one list of every closing step, each proving itself (GitHub and the dev Mac where a
+  script can look, a link to what was seen where a person must judge). It exits 1 while a step
+  isn't done, `--json` gives the Epic page its data, and `scripts/epic-close-hourly.sh <n>` runs it
+  every hour while the Epic is open. How to prove a step, schedule the run and read the data:
+  [docs/epics.md](docs/epics.md).
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
