@@ -5,6 +5,7 @@
 // `apps/desktop/scripts/quarto-check.ts` in CI.
 
 import { describe, expect, it } from 'vitest';
+import { suggestReplace } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -343,6 +344,49 @@ describe('an edit in a grid table of a pandoc file', () => {
     expect(() => untracked(one, typed(one, 'Applesx ', 7, 'y'), bo)).toThrow(
       /^Text in this grid table can't be edited with Track Changes off: the table is in Ada Lovelace's replacement/,
     );
+  });
+
+  it('several edits at once in one table are fitted one after another', () => {
+    // The second widens the first column, which moves the place of the first on the line above.
+    const edits = [typed(text, 'Notes', 5, 'X'), typed(text, 'Apples', 6, ' and plums')];
+    const lines = [
+      '+------------------+---------+',
+      '| Fruit            | NotesX  |',
+      '+==================+=========+',
+      '| Apples and plums | - red   |',
+      '|                  | - green |',
+      '+------------------+---------+',
+      '| Pears            | soft    |',
+      '+------------------+---------+',
+    ];
+    const marked = applyChanges(text, trackedEdits(text, edits, pandoc()).changes);
+    expect(tablesOf(newestView(marked).text)).toEqual([lines.join('\n')]);
+    expect(tablesOf(bodyOf(marked))).toEqual([lines.join('\n')]);
+    expect(originalView(marked).text.trimEnd()).toBe(text.trimEnd());
+    expect(parse(marked).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expectEveryOrderAlike('two edits', marked);
+  });
+
+  it('an agent’s change of words in a table is the table’s replacement', () => {
+    const cases: [string, string, string][] = [
+      ['Apples', 'Oranges', '| Oranges | - red   |'],
+      ['| Pears   | soft    |', '| Plums   | sweet   |', '| Plums   | sweet   |'],
+      ['- green', '- green and yellow', '|         | - green and yellow |'],
+    ];
+    for (const [old, to, line] of cases) {
+      const marked = applyChanges(text, suggestReplace(text, old, to, pandoc()).changes);
+      const tables = tablesOf(newestView(marked).text);
+      expect(tables, old).toHaveLength(1);
+      expect(tables[0], old).toContain(line);
+      expect(tablesOf(bodyOf(marked)), old).toEqual(tables);
+      expect(originalView(marked).text.trimEnd(), old).toBe(text.trimEnd());
+    }
+    // In a `.md` file the lines are a paragraph, and the change is of its words, as before.
+    const plain = applyChanges(
+      text,
+      suggestReplace(text, 'Apples', 'Oranges', context(ada, ['b2b2'])).changes,
+    );
+    expect(bodyOf(plain)).toContain('<!--sub b2b2 Apples-->Oranges<!--/b2b2-->');
   });
 
   it('refuses an edit of the grid itself, and one that takes a part of the table with text outside it', () => {

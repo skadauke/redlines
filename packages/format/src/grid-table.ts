@@ -11,6 +11,7 @@
 // editor (#1901).
 
 import { lineEnd, lineStart } from './blocks.ts';
+import { applyChanges } from './changes.ts';
 import { isPandoc } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
@@ -627,6 +628,42 @@ function gridEdit(
   return { edits: [beside.edit], inside: false, tables: beside.tables };
 }
 
+/**
+ * Several edits in the text of one table (an agent's change of two words of it), fitted one after
+ * another, the last first: each to the table as the ones after it left it, with the places of the
+ * ones still to make moved as its lines grew. Written as one change of the table's lines.
+ */
+function several(
+  text: string,
+  grid: Grid,
+  edits: readonly TextChange[],
+): { edits: TextChange[]; inside: boolean; tables: GridKept[] } {
+  let table = text.slice(grid.from, grid.to);
+  const rest = edits
+    .map((edit) => ({ from: edit.from - grid.from, to: edit.to - grid.from, insert: edit.insert }))
+    .sort((a, b) => b.from - a.from || b.to - a.to);
+  rest.forEach((edit, i) => {
+    const changes = gridEdit(table, edit).edits;
+    for (const earlier of rest.slice(i + 1)) {
+      let by = 0;
+      for (const change of changes) {
+        if (change.from >= earlier.to) continue;
+        // One edit in the text that another takes: no order of them is the one that was meant.
+        if (change.to > earlier.from) throw new EditError(GRID_BREAK, 'not-supported');
+        by += change.insert.length - (change.to - change.from);
+      }
+      earlier.from += by;
+      earlier.to += by;
+    }
+    table = applyChanges(table, changes);
+  });
+  return {
+    edits: [{ from: grid.from, to: grid.to, insert: table }],
+    inside: true,
+    tables: [{ from: grid.from, text: table }],
+  };
+}
+
 /** The changes of a fitted edit; where it changes no character (a space typed onto the padding, the
  * padding deleted), the edit's own text put where it is, so that the caret moves as typed. */
 function changesOrSame(text: string, grid: Grid, edit: TextChange, fit: Fitted): TextChange[] {
@@ -650,18 +687,32 @@ export function changesNothing(text: string, edits: readonly TextChange[]): bool
  * them. Undefined where no edit is in or beside a grid table, which is every edit of a `.md` file.
  * Offsets are the text's, as `cellEdits` has them.
  *
- * @throws EditError (`not-supported`) for an edit of the grid itself, for one that takes a part of
- *   a table with text outside it, and for two edits at once in one table.
+ * @throws EditError (`not-supported`) for an edit of the grid itself, and for one that takes a part
+ *   of a table with text outside it.
  */
 export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits | undefined {
   if (!isPandoc() || !text.includes('+-')) return undefined;
   if (edits.some((edit) => edit.from < 0 || edit.to < edit.from || edit.to > text.length)) {
     return undefined;
   }
-  const made = edits.map((edit) => gridEdit(text, edit));
+  // Edits in the text of one table are fitted together, and every other edit alone.
+  const groups = new Map<number, { grid: Grid; edits: TextChange[] }>();
+  const alone: TextChange[] = [];
+  for (const edit of edits) {
+    const grid = edits.length > 1 ? gridAt(text, edit.from) : undefined;
+    if (grid && grid.from < edit.from && edit.to < grid.to) {
+      const group = groups.get(grid.from) ?? { grid, edits: [] };
+      group.edits.push(edit);
+      groups.set(grid.from, group);
+    } else alone.push(edit);
+  }
+  const made = alone.map((edit) => gridEdit(text, edit));
+  for (const { grid, edits: group } of groups.values()) {
+    made.push(group.length === 1 ? gridEdit(text, group[0]!) : several(text, grid, group));
+  }
   const tables = made.flatMap((each) => each.tables);
   if (tables.length === 0) return undefined;
-  // Two edits in one table would each be fitted to the table as it was.
+  // Two edits that each took a table in, fitted to the table as it was, would not make one table.
   const fittedIn = made.flatMap((each) => (each.inside ? each.tables.map((t) => t.from) : []));
   if (new Set(fittedIn).size < fittedIn.length) throw new EditError(GRID_BREAK, 'not-supported');
   return {

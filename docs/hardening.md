@@ -239,7 +239,8 @@ A **grid table** of pandoc, in a `.qmd` or `.Rmd` file, is read by position, whi
 cell and no longer line survives ([format.md](format.md) §9.7, #1901). `grid-table.test.ts` holds
 that an edit in or beside one leaves it a grid table: its cases (typing into the padding and past
 it, Return, a paste of lines, a deletion across a rule, spans, colons, wide characters, a later key
-by the same person and by another, the empty lines beside the table), and a random suite that puts
+by the same person and by another, several edits at once, an agent's change of words, the empty
+lines beside the table), and a random suite that puts
 one or two of the cases' tables (plain, with spans, with colons and wide characters) in a document,
 with `\n` or `\r\n`, and makes up to five edits in, across and beside them, tracked and
 untracked, by two people in turn. After every edit the table must be
@@ -509,8 +510,6 @@ lines around it, and for typing, deleting, pasting and replacing text. Not held:
   (a table with one is read only if its lines are equally wide by the library's count).
 - A deletion over two lines of one cell takes the text and leaves both lines, the second empty: the
   lines are not joined, and a row never loses a line.
-- Two edits at once in one table are refused ("This edit would leave the grid table unreadable as a
-  table").
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what

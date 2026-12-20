@@ -5470,6 +5470,9 @@ and in every view. So:
   the table. A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
+- **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
+  another, the last first, each to the table as the ones after it left it, and written as one
+  change of the table.
 - **With Track Changes off, the fitted lines are written as they are.** In a table that is the new
   text of a pending insertion or replacement, the typed text would be that change's, so the edit is
   refused in words that name the change and say to accept or reject it first, as §3.10 does beside
@@ -5494,11 +5497,11 @@ and in every view. So:
     replacement would leave a marker against the table: "A change in a grid table can't be tracked
     here.", after which the editor asks whether to make the edit without tracking. The writer that
     is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
-    editor then writes the replacement; several edits at once in a table (a keystroke at several
-    carets) are not written as one, and are asked about.
-  - two edits at once in one table, each of which would be fitted to the table as it was, and any
-    edit whose fitted table does not read back as one (none is known): "This edit would leave the
-    grid table unreadable as a table, so it isn't made."
+    editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
+    several carets is not written as a replacement anywhere (§3.12), and is asked about.
+  - an edit whose fitted table does not read back as one (none is known), and edits made at once
+    that take each other's text: "This edit would leave the grid table unreadable as a table, so it
+    isn't made."
 
 Comments, highlights and format changes on text in a cell are not covered: they are written as on
 any text, with their markers in the cell (#1901). Nothing here draws a grid table: it is shown as

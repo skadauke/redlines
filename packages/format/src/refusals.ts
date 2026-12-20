@@ -1391,7 +1391,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/grid-table.ts',
     'GRID_BREAK',
     'keep',
-    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit of one table is known to reach it; two edits at once in one table do, each fitted to the table as it was',
+    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit is known to reach it but edits made at once that take each other’s text',
   ],
   [
     'packages/format/src/untracked.ts',
