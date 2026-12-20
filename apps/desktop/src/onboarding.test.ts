@@ -19,7 +19,7 @@ function setup(over: Partial<WelcomeDeps> = {}) {
     saveColor: vi.fn(),
     agents: () =>
       Promise.resolve([
-        { id: 'claude', name: 'Claude Code' },
+        { id: 'claude', name: 'Claude' },
         { id: 'codex', name: 'Codex' },
       ]),
     defaultAgent: null,
