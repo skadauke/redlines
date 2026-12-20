@@ -386,7 +386,14 @@ function startsItemAtCarrier(text: string, markers: readonly MarkerRange[], at: 
     const from = start;
     m = markers.find((r) => r.to === from && r.from < from && carries(r));
   }
-  if (!markers.some((marker) => marker.from === start && carries(marker))) return false;
+  // On over the openers that stand one after the other on the line, as a task's do in a loose
+  // list (§2.6), to the one with the carrier.
+  let opener = markers.find((marker) => marker.from === start && marker.role === 'open');
+  while (opener && !carries(opener)) {
+    const to = opener.to;
+    opener = markers.find((marker) => marker.from === to && marker.role === 'open');
+  }
+  if (!opener) return false;
   const before = text.slice(lineStart(text, start), start).replace(/<!--.*?-->/g, '');
   return ENDS_IN_ITEM_START.test(before);
 }

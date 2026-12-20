@@ -192,6 +192,19 @@ describe('a list item that a mark starts, edited at its marker with Track Change
         }
       }
     }
+    // And in front of the openers of a task in a loose list, which stand on the line of its box.
+    const boxed =
+      '- one\n\n- [ ] <!--del k3x9 Text --><!--ins m7w2-->\n  New <!--/m7w2-->here.\n\n- three\n';
+    const loose = cut('- one\n\n- [ ] Text here.\n\n- three\n', 13, 18, bo, 'k3x9');
+    const two = typed(loose, loose.indexOf('here'), 'New ', ada, 'm7w2');
+    const onBoxLine = two.replace('-->\n  <!--ins', '--><!--ins');
+    expect(bodyOf(onBoxLine) + '\n').toBe(boxed);
+    expectSound('a task with its openers on the line of its box', onBoxLine);
+    for (const at of [onBoxLine.indexOf('<!--'), onBoxLine.indexOf('New')]) {
+      expect(untrackedEdit(onBoxLine, { from: at, to: at, insert: ' ' }, { author: ada })).toEqual(
+        [],
+      );
+    }
     // A word typed there is text: the opener no longer starts the item's text.
     const at = task.indexOf('<!--');
     const worded = off(task, { from: at, to: at, insert: 'A ' });
