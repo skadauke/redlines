@@ -57,7 +57,7 @@ Linux do today.
 | Whether git is there | `lib.rs` (`git_available`) | `xcode-select -p`, so the stub `git` never asks to install | Assumed (#1930) |
 | Dragging the file out of the title bar | `drag.rs` (`platform`), `src/main.ts` (`canDragFile`) | An AppKit drag session | No drag yet (#1930) |
 | File names in the watcher | `watch.rs` | Compared in their composed form, as macOS keeps them | The same |
-| Spelling and grammar's checker | `spelling.rs` (`spelling_check`) | NSSpellChecker, with grammar and the learned words | The page's bundled dictionary (#1930) |
+| Spelling and grammar's checker | `spelling.rs` (`spelling_check`) | NSSpellChecker, with grammar and the learned words | The page's bundled dictionary (Windows and Linux: #1930) |
 
 The crates that build only on the Mac (`objc2`, `objc2-app-kit`, `objc2-foundation`, `block2`,
 `dispatch2`, `core-foundation`) are in `src-tauri/Cargo.toml` under `cfg(target_os = "macos")`.
