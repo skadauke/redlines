@@ -1,0 +1,687 @@
+// A grid table of pandoc in a `.qmd` or `.Rmd` file (format §9.7): lines of `+---+` and `| a |`,
+// whose bars stand under the pluses of its rules. Pandoc reads it by following those lines around
+// each cell, so a line that is one character longer than the others, or a marker in a cell, is no
+// table any more: it reads as a paragraph of pluses and pipes. So a grid table holds no markers, and
+// an edit in one is fitted to the grid before it is written: the text goes into the cell, the cell's
+// padding takes it up, and where there is no room the column is made wider on every line, or the
+// cell gets a line more. What is written is read back as pandoc reads it (`trace`), and an edit
+// whose result is no grid table is not written.
+//
+// Nothing here draws a table or knows what a cell means: the table stays the text it is in the
+// editor (#1901).
+
+import { lineEnd, lineStart } from './blocks.ts';
+import { isPandoc } from './dialect.ts';
+import type { MarkdownDialect } from './dialect.ts';
+import { EditError } from './errors.ts';
+import type { Range, TextChange } from './types.ts';
+
+/** The words for an edit of the grid itself: its rules, bars and line ends hold no text. */
+export const GRID_RULE =
+  "The rules and bars of a grid table can't be typed in or deleted: the table would no longer be read as one. Edit the text in its cells.";
+/** The words for an edit that takes a part of a table with text outside it. */
+export const GRID_PART =
+  "A selection that starts or ends inside a grid table can't be deleted or replaced with the text around it: the table would no longer be read as one. Select the whole table, or text inside it.";
+/** The words for an edit that no fit keeps a table: the last check, which nothing is known to reach. */
+export const GRID_BREAK =
+  "This edit would leave the grid table unreadable as a table, so it isn't made.";
+/** The words for a change in a grid table that is not written as a replacement of the table. */
+export const GRID_TRACK = "A change in a grid table can't be tracked here.";
+
+/** A cell: the lines of its top and bottom rules, the columns of its left and right bars. */
+interface Cell {
+  top: number;
+  left: number;
+  bottom: number;
+  right: number;
+}
+
+/** A grid table in a text. A row is a line as columns: one entry for each column of the screen. */
+interface Grid {
+  from: number;
+  to: number;
+  eol: string;
+  /** Where each line starts, and its text without the line break. */
+  lines: { from: number; text: string }[];
+  rows: string[][];
+  cells: Cell[];
+}
+
+/** A fitted table: its rows, which line of the old table each was (none for a new line), and where
+ * the caret stands after the edit. */
+interface Fitted {
+  rows: string[][];
+  origin: (number | null)[];
+  caret: { row: number; col: number };
+}
+
+/** What `gridEdits` makes of the edits. */
+export interface GridEdits {
+  /** The edits as they are written, in offsets of the text. */
+  edits: TextChange[];
+  /** Whether an edit is in a grid table: with Track Changes on, the table is replaced whole. */
+  inside: boolean;
+  /** The tables in or beside the edits, which the file written must hold as grid tables. */
+  tables: GridKept[];
+}
+
+const TOP = /^\+(?::?-+:?\+)+$/;
+const BOTTOM = /^\+(?::?[-=]+:?\+)+$/;
+const LINE = /^[+|].*[+|]$/;
+const BLANK = /^[ \t]*$/;
+
+// Pandoc counts columns as a terminal does: an East Asian wide character is two, a combining mark
+// none. Where its versions differ (some emoji), a table is read only if its lines are equally long
+// by this count, which is then the count its author kept.
+const WIDE =
+  /[\u1100-\u115F\u2E80-\u303E\u3041-\u33FF\u3400-\u4DBF\u4E00-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6\u{1F300}-\u{1F64F}\u{1F900}-\u{1F9FF}\u{20000}-\u{3FFFD}]/u;
+const NO_WIDTH = /[\p{Mn}\p{Me}\p{Cf}]/u;
+
+/** A line as columns: a wide character is followed by an empty entry, and a character with no width
+ * goes with the one before it. */
+function columnsOf(line: string): string[] {
+  const out: string[] = [];
+  for (const char of line) {
+    if (NO_WIDTH.test(char) && out.length > 0) {
+      let last = out.length - 1;
+      while (last > 0 && out[last] === '') last--;
+      out[last] += char;
+    } else {
+      out.push(char);
+      if (WIDE.test(char)) out.push('');
+    }
+  }
+  return out;
+}
+
+/** The column at an offset of a row's text. */
+function colAt(row: readonly string[], index: number): number {
+  let col = 0;
+  for (let at = 0; col < row.length && at < index; col++) at += row[col]!.length;
+  while (col < row.length && row[col] === '') col++;
+  return col;
+}
+
+/** The offset in a row's text of a column. */
+const indexAt = (row: readonly string[], col: number) => row.slice(0, col).join('').length;
+
+const isRule = (char: string | undefined) => char === '-' || char === '=' || char === ':';
+const isBar = (char: string | undefined) => char === '|' || char === '+';
+
+/**
+ * The cells of a grid, found as pandoc finds them: from a plus, right along the rule to a plus, down
+ * the bars to a plus, left along the rule and up the bars to the start, for every corner in turn.
+ * Undefined where the lines close no cell somewhere, or leave a part of the grid in no cell.
+ */
+function trace(rows: readonly (readonly string[])[]): Cell[] | undefined {
+  const bottom = rows.length - 1;
+  const right = (rows[0]?.length ?? 0) - 1;
+  if (bottom < 2 || right < 2 || rows.some((row) => row.length !== right + 1)) return undefined;
+  const at = (row: number, col: number) => rows[row]![col];
+  const up = (top: number, left: number, low: number) => {
+    for (let row = low - 1; row > top; row--) if (!isBar(at(row, left))) return false;
+    return true;
+  };
+  const leftward = (top: number, left: number, low: number, end: number) => {
+    for (let col = end - 1; col > left; col--) {
+      if (at(low, col) !== '+' && !isRule(at(low, col))) return false;
+    }
+    return at(low, left) === '+' && up(top, left, low);
+  };
+  const down = (top: number, left: number, end: number) => {
+    for (let row = top + 1; row <= bottom; row++) {
+      if (at(row, end) === '+') {
+        if (leftward(top, left, row, end)) return row;
+      } else if (at(row, end) !== '|') return undefined;
+    }
+    return undefined;
+  };
+  const cellAt = (top: number, left: number): Cell | undefined => {
+    if (at(top, left) !== '+') return undefined;
+    for (let col = left + 1; col <= right; col++) {
+      if (at(top, col) === '+') {
+        const low = down(top, left, col);
+        if (low !== undefined) return { top, left, bottom: low, right: col };
+      } else if (!isRule(at(top, col))) return undefined;
+    }
+    return undefined;
+  };
+  const done = new Array<number>(right).fill(-1);
+  const cells: Cell[] = [];
+  const corners: [number, number][] = [[0, 0]];
+  while (corners.length > 0) {
+    const [top, left] = corners.shift()!;
+    if (top === bottom || left === right || top <= done[left]!) continue;
+    const cell = cellAt(top, left);
+    if (!cell) continue;
+    for (let col = left; col < cell.right; col++) {
+      if (done[col] !== top - 1) return undefined;
+      done[col] = cell.bottom - 1;
+    }
+    // Two rules with no line between them: a row with no line is not written, and not read.
+    if (cell.bottom === top + 1) return undefined;
+    cells.push(cell);
+    corners.push([top, cell.right], [cell.bottom, left]);
+    corners.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  }
+  return done.every((row) => row === bottom - 1) ? cells : undefined;
+}
+
+/** The cells of lines that are a grid table: a rule first and last, every line as long as the
+ * first, and every part of it in a cell. */
+function cellsOf(lines: readonly string[], rows: readonly string[][]): Cell[] | undefined {
+  if (lines.length < 3 || !TOP.test(lines[0]!) || !BOTTOM.test(lines.at(-1)!)) return undefined;
+  if (lines.some((line) => !LINE.test(line) || line.includes('\t'))) return undefined;
+  return trace(rows);
+}
+
+/**
+ * The grid table that the line at `at` is a line of: the lines between two blank lines, or the ends
+ * of the text, that are a grid table whole. One that is indented, in a list or a quote, under a
+ * line of text or with a marker on a line of it is not read: an edit in it is written as before.
+ */
+function gridAt(text: string, at: number): Grid | undefined {
+  const lineAt = (from: number) => text.slice(from, lineEnd(text, from));
+  let from = lineStart(text, Math.min(at, text.length));
+  if (!LINE.test(lineAt(from))) return undefined;
+  while (from > 0) {
+    const above = lineStart(text, from - 1);
+    const line = lineAt(above);
+    if (BLANK.test(line)) break;
+    if (!LINE.test(line)) return undefined;
+    from = above;
+  }
+  const lines: Grid['lines'] = [];
+  let to = from;
+  for (let start = from; ;) {
+    const line = lineAt(start);
+    if (start > from && BLANK.test(line)) break;
+    if (!LINE.test(line)) return undefined;
+    lines.push({ from: start, text: line });
+    to = start + line.length;
+    const next = text.indexOf('\n', to);
+    if (next < 0) break;
+    start = next + 1;
+  }
+  const rows = lines.map((line) => columnsOf(line.text));
+  const cells = cellsOf(
+    lines.map((line) => line.text),
+    rows,
+  );
+  if (!cells) return undefined;
+  const firstEnd = from + lines[0]!.text.length;
+  return { from, to, eol: text[firstEnd] === '\r' ? '\r\n' : '\n', lines, rows, cells };
+}
+
+/** The range of the grid table that the line at `at` is a line of, if it is one: what the file
+ * written is checked by, and the tests. */
+export function gridTableAt(text: string, at: number): Range | undefined {
+  const grid = gridAt(text, at);
+  return grid && { from: grid.from, to: grid.to };
+}
+
+/** The cell whose text holds the columns `from` to `to` of line `row`. */
+function cellOf(grid: Grid, row: number, from: number, to: number): Cell | undefined {
+  return grid.cells.find(
+    (cell) => cell.top < row && row < cell.bottom && cell.left < from && to <= cell.right,
+  );
+}
+
+/** Whether a column of a line is text of a cell: not a rule, a bar or a corner. */
+function isText(grid: Grid, row: number, col: number): boolean {
+  return grid.cells.some(
+    (cell) => cell.top < row && row < cell.bottom && cell.left < col && col < cell.right,
+  );
+}
+
+/** The columns where a line has a bar or a corner. */
+function barsOf(grid: Grid, row: number): number[] {
+  const bars = new Set<number>();
+  for (const cell of grid.cells) {
+    if (cell.top <= row && row <= cell.bottom) bars.add(cell.left).add(cell.right);
+  }
+  return [...bars].sort((a, b) => a - b);
+}
+
+/** A row with `by` columns more in front of its first bar at or after column `at`: more of the rule
+ * that ends there (before its colon, if it has one), or spaces. */
+function wider(row: readonly string[], bars: readonly number[], at: number, by: number): string[] {
+  const bar = bars.find((col) => col >= at) ?? row.length - 1;
+  let start = bar - 1;
+  while (start >= 0 && isRule(row[start])) start--;
+  const rule = start < bar - 1 && row[start] === '+' && row[bar] === '+';
+  const colon = rule && row[bar - 1] === ':';
+  const dash = rule ? row.slice(start + 1, bar).find((char) => char === '-' || char === '=') : ' ';
+  const fill = dash ?? '-';
+  const where = colon ? bar - 1 : bar;
+  return [...row.slice(0, where), ...new Array<string>(by).fill(fill), ...row.slice(where)];
+}
+
+const spaces = (n: number) => new Array<string>(Math.max(0, n)).fill(' ');
+/** How many columns a cell's line has up to the end of its text. */
+const textLength = (line: readonly string[]) => {
+  let n = line.length;
+  while (n > 0 && line[n - 1] === ' ') n--;
+  return n;
+};
+
+/**
+ * `insert` in place of the columns `from` to `to` of line `row`, which are text of one cell: the
+ * cell's line is padded to its width; where the text is too long, the column is made wider on every
+ * line of the table; and a line break in `insert` starts the next line of the cell, with the lines
+ * under it moved down and, where the cell is full, a line more for its row.
+ */
+function inCell(
+  grid: Grid,
+  cell: Cell,
+  row: number,
+  from: number,
+  to: number,
+  insert: string,
+): Fitted {
+  const width = cell.right - cell.left - 1;
+  const old = grid.rows[row]!.slice(cell.left + 1, cell.right);
+  const before = old.slice(0, from - cell.left - 1);
+  let after = old.slice(to - cell.left - 1);
+  // A tab's width depends on where it stands: it is written as the four spaces pandoc reads it as.
+  const parts = insert.replace(/\t/g, '    ').split(/\r?\n/).map(columnsOf);
+  const first = old.findIndex((char) => char !== ' ');
+  const indent = spaces(first < 0 ? 1 : first);
+  if (parts.length > 1) {
+    while (after[0] === ' ') after = after.slice(1);
+  }
+  const typed = parts.map((part, i) => [
+    ...(i === 0 ? before : indent),
+    ...part,
+    ...(i === parts.length - 1 ? after : []),
+  ]);
+  const caret = (parts.length === 1 ? before.length : indent.length) + parts.at(-1)!.length;
+  // The lines of the cell from this one down: the typed ones, then the ones that were under it,
+  // without the empty ones at the end that there is no line of the row for.
+  const under = grid.rows
+    .slice(row + 1, cell.bottom)
+    .map((r) => r.slice(cell.left + 1, cell.right));
+  const held = [...typed, ...under];
+  const room = cell.bottom - row;
+  while (held.length > room && held.length > typed.length && textLength(held.at(-1)!) === 0) {
+    held.pop();
+  }
+  const more = Math.max(0, held.length - room);
+  // A space stays in front of the bar, and what was typed stays, its last spaces too.
+  const needed = 1 + Math.max(...typed.map(textLength), caret);
+  const by = Math.max(0, needed - width);
+  // A line more for the row, above the cell's bottom rule: the bars that pass there, and spaces.
+  const through = (col: number) =>
+    grid.cells.some(
+      (each) =>
+        (each.left === col || each.right === col) &&
+        each.top <= cell.bottom - 1 &&
+        each.bottom >= cell.bottom,
+    );
+  const added = grid.rows[0]!.map((_, col) => (through(col) ? '|' : ' '));
+  const addedBars = added.flatMap((char, col) => (char === '|' ? [col] : []));
+  const rows: string[][] = [];
+  const origin: (number | null)[] = [];
+  grid.rows.forEach((each, i) => {
+    if (i === cell.bottom) {
+      for (let n = 0; n < more; n++) {
+        rows.push(by > 0 ? wider(added, addedBars, cell.right, by) : [...added]);
+        origin.push(null);
+      }
+    }
+    rows.push(by > 0 ? wider(each, barsOf(grid, i), cell.right, by) : [...each]);
+    origin.push(i);
+  });
+  held.forEach((line, i) => {
+    const text = line.slice(0, Math.max(textLength(line), i === typed.length - 1 ? caret : 0));
+    rows[row + i]!.splice(cell.left + 1, width + by, ...text, ...spaces(width + by - text.length));
+  });
+  return {
+    rows,
+    origin,
+    caret: { row: row + typed.length - 1, col: cell.left + 1 + caret },
+  };
+}
+
+/** The text of the cells between two places of the table made spaces: the rules and bars stay. */
+function emptied(
+  grid: Grid,
+  from: { row: number; col: number },
+  to: { row: number; col: number },
+): { rows: string[][]; first: { row: number; col: number } | undefined; changed: boolean } {
+  const rows = grid.rows.map((row) => [...row]);
+  let first: { row: number; col: number } | undefined;
+  let changed = false;
+  for (let row = from.row; row <= to.row; row++) {
+    const start = row === from.row ? from.col : 0;
+    const end = row === to.row ? to.col : rows[row]!.length;
+    for (let col = start; col < end; col++) {
+      if (!isText(grid, row, col)) continue;
+      first ??= { row, col };
+      if (rows[row]![col] !== ' ') changed = true;
+      rows[row]![col] = ' ';
+    }
+  }
+  return { rows, first, changed };
+}
+
+/** The table that an edit inside it makes, or the refusal. */
+function fitted(grid: Grid, edit: TextChange): Fitted {
+  const place = (offset: number) => {
+    let row = grid.lines.findIndex((line) => offset <= line.from + line.text.length);
+    if (row < 0) row = grid.lines.length - 1;
+    const line = grid.lines[row]!;
+    const index = Math.max(0, Math.min(offset - line.from, line.text.length));
+    return { row, col: colAt(grid.rows[row]!, index) };
+  };
+  const from = place(edit.from);
+  const to = place(edit.to);
+  const origin = grid.rows.map((_, i) => i);
+  // In the text of one line of one cell.
+  const cell = from.row === to.row ? cellOf(grid, from.row, from.col, to.col) : undefined;
+  if (cell) return inCell(grid, cell, from.row, from.col, to.col, edit.insert);
+  if (edit.from === edit.to) throw new EditError(GRID_RULE, 'not-supported');
+  // Across cells, lines or rules: the text of the cells it takes goes, and the grid stays.
+  const gone = emptied(grid, from, to);
+  if (!gone.first) throw new EditError(GRID_RULE, 'not-supported');
+  const kept: Grid = { ...grid, rows: gone.rows };
+  if (edit.insert === '') return { rows: gone.rows, origin, caret: gone.first };
+  // What was typed over them goes where the first of that text was.
+  const target = cellOf(kept, gone.first.row, gone.first.col, gone.first.col);
+  if (!target) throw new EditError(GRID_RULE, 'not-supported');
+  return inCell(kept, target, gone.first.row, gone.first.col, gone.first.col, edit.insert);
+}
+
+/** The changes that make a table's lines the fitted rows: one for each line that differs, with the
+ * new lines under it. */
+function changesOf(grid: Grid, fit: Fitted): TextChange[] {
+  const changes: TextChange[] = [];
+  let i = 0;
+  while (i < fit.rows.length) {
+    const at = fit.origin[i]!;
+    const line = grid.lines[at]!;
+    const now = fit.rows[i]!.join('');
+    let under = '';
+    for (i++; i < fit.rows.length && fit.origin[i] === null; i++) {
+      under += grid.eol + fit.rows[i]!.join('');
+    }
+    let head = 0;
+    while (head < now.length && head < line.text.length && now[head] === line.text[head]) head++;
+    let tail = 0;
+    while (
+      under === '' &&
+      tail < now.length - head &&
+      tail < line.text.length - head &&
+      now[now.length - 1 - tail] === line.text[line.text.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    if (under === '' && head === now.length && head === line.text.length) continue;
+    changes.push({
+      from: line.from + head,
+      to: line.from + line.text.length - tail,
+      insert: now.slice(head, now.length - tail) + under,
+    });
+  }
+  return changes;
+}
+
+/** The fitted table, read back: a table that is no grid table is not written. */
+function checked(grid: Grid, fit: Fitted): Fitted {
+  const lines = fit.rows.map((row) => row.join(''));
+  if (!cellsOf(lines, fit.rows)) throw new EditError(GRID_BREAK, 'not-supported');
+  return fit;
+}
+
+const isSpace = (char: string | undefined) =>
+  char === ' ' || char === '\t' || char === '\n' || char === '\r';
+const breaksIn = (text: string) => (text.match(/\n/g) ?? []).length;
+
+/** A table that an edit must leave a grid table: where it starts, and its text after the edit. */
+export interface GridKept {
+  from: number;
+  text: string;
+}
+
+const keptOf = (grid: Grid): GridKept => ({
+  from: grid.from,
+  text: grid.lines.map((line) => line.text).join(grid.eol),
+});
+
+/**
+ * An edit beside a table, with the blank line that keeps the table apart from the text around it:
+ * text typed at its end, or put where the blank line under it was, starts after a blank line, and
+ * text above it ends with one. The blank line is no part of the edit: its line breaks are not
+ * deleted (a deletion of them alone changes nothing), and an edit that starts at the table's end is
+ * made after the blank line where that reads the same, so that its markers stand away from the table.
+ */
+function apart(text: string, edit: TextChange): { edit: TextChange; tables: GridKept[] } {
+  let { from, to, insert } = edit;
+  const eol = /\r\n/.test(text.slice(Math.max(0, from - 400), to + 400)) ? '\r\n' : '\n';
+  const tables: GridKept[] = [];
+  // The table that ends right in front of the edit, with nothing but white space between.
+  let end = from;
+  while (end > 0 && isSpace(text[end - 1])) end--;
+  const above = end > 0 ? gridAt(text, end) : undefined;
+  if (above && above.to === end) {
+    tables.push(keptOf(above));
+    let have = breaksIn(text.slice(end, from));
+    const lead = /^\s*/.exec(insert)![0];
+    have += breaksIn(lead);
+    if (lead.length === insert.length) {
+      let next = to;
+      while (next < text.length && isSpace(text[next])) next++;
+      have = next === text.length ? 2 : have + breaksIn(text.slice(to, next));
+    }
+    // The line breaks that the edit would delete there stay; the rest are written.
+    for (; have < 2; have++) {
+      const kept = /^[ \t]*\r?\n/.exec(text.slice(from, to));
+      if (kept) from += kept[0].length;
+      else insert = eol + insert;
+    }
+    const blank = /^(?:[ \t]*\r?\n){2}/.exec(text.slice(end, end + 64))?.[0];
+    if (from === end && blank) {
+      const size = blank.length;
+      const rest = text.slice(to, to + size);
+      if (
+        end + insert.length <= to &&
+        text.startsWith(blank, to) &&
+        insert.length < size &&
+        blank.startsWith(insert)
+      ) {
+        // A deletion from the table's end: of the same text after the blank line, with the
+        // blank line after it.
+        to += size - insert.length;
+        from = end + size;
+        insert = '';
+      } else if (to >= end + size && insert.startsWith(blank)) {
+        from = end + size;
+        insert = insert.slice(size);
+      } else if (to >= end + size && insert === '') {
+        from = end + size;
+      } else if (to === end && insert.startsWith(blank) && rest.length === size) {
+        // Text typed at the table's end: typed after the blank line, with a blank line after it.
+        from = to = end + size;
+        insert = insert.slice(size) + blank;
+      }
+    }
+  }
+  // The table that starts right after it.
+  let start = to;
+  while (start < text.length && isSpace(text[start])) start++;
+  const below = start < text.length ? gridAt(text, start) : undefined;
+  if (below && below.from === start) {
+    tables.push(keptOf(below));
+    let have = breaksIn(text.slice(to, start));
+    const trail = /\s*$/.exec(insert)![0];
+    have += breaksIn(trail);
+    if (trail.length === insert.length) {
+      let last = from;
+      while (last > 0 && isSpace(text[last - 1])) last--;
+      have = last === 0 ? 2 : have + breaksIn(text.slice(last, from));
+    }
+    for (; have < 2; have++) {
+      const kept = /\r?\n[ \t]*$/.exec(text.slice(from, to));
+      if (kept) to -= kept[0].length;
+      else insert += eol;
+    }
+    const blank = /\r?\n[ \t]*\r?\n$/.exec(text.slice(Math.max(0, start - 64), start))?.[0];
+    if (to === start && blank) {
+      const size = blank.length;
+      if (
+        from + insert.length <= start &&
+        text.endsWith(blank, from) &&
+        insert.length < size &&
+        blank.endsWith(insert)
+      ) {
+        from -= size - insert.length;
+        to = start - size;
+        insert = '';
+      } else if (from <= start - size && insert.endsWith(blank)) {
+        to = start - size;
+        insert = insert.slice(0, insert.length - size);
+      } else if (from <= start - size && insert === '') {
+        to = start - size;
+      } else if (from === start && insert.endsWith(blank) && start >= size) {
+        from = to = start - size;
+        insert = blank + insert.slice(0, insert.length - size);
+      }
+    }
+  }
+  if (from === edit.from && to === edit.to && insert === edit.insert) return { edit, tables };
+  // Nothing left of it: the edit's own text where it is, which moves the caret and no character.
+  if (from === to && insert === '') {
+    return { edit: { ...edit, insert: text.slice(edit.from, edit.to) }, tables };
+  }
+  return { edit: { from, to, insert }, tables };
+}
+
+/** What one edit is written as, whether it is in a table, and the tables it must keep. */
+function gridEdit(
+  text: string,
+  edit: TextChange,
+): { edits: TextChange[]; inside: boolean; tables: GridKept[] } {
+  const first = gridAt(text, edit.from);
+  const last = edit.to === edit.from ? first : gridAt(text, edit.to);
+  const within = (grid: Grid | undefined, at: number) =>
+    grid !== undefined && grid.from < at && at < grid.to;
+  const fit = (grid: Grid) => {
+    const made = checked(grid, fitted(grid, edit));
+    return {
+      edits: changesOrSame(text, grid, edit, made),
+      inside: true,
+      tables: [{ from: grid.from, text: made.rows.map((row) => row.join('')).join(grid.eol) }],
+    };
+  };
+  if (first && edit.from === edit.to && within(first, edit.from)) return fit(first);
+  const whole = (grid: Grid | undefined) =>
+    grid === undefined || (edit.from <= grid.from && grid.to <= edit.to);
+  const same = first !== undefined && last !== undefined && first.from === last.from;
+  if (edit.from < edit.to && same && !whole(first)) {
+    // Whole lines taken, or text that leaves a grid table as it is typed: written as it is.
+    const plain = text.slice(first.from, edit.from) + edit.insert + text.slice(edit.to, first.to);
+    const lines = plain.split(/\r?\n/);
+    if (cellsOf(lines, lines.map(columnsOf))) {
+      return { edits: [edit], inside: true, tables: [{ from: first.from, text: plain }] };
+    }
+    return fit(first);
+  }
+  // A part of a table with text outside it, or parts of two tables.
+  if (within(first, edit.from) && !whole(first)) throw new EditError(GRID_PART, 'not-supported');
+  if (within(last, edit.to) && !whole(last)) throw new EditError(GRID_PART, 'not-supported');
+  const beside = apart(text, edit);
+  return { edits: [beside.edit], inside: false, tables: beside.tables };
+}
+
+/** The changes of a fitted edit; where it changes no character (a space typed onto the padding, the
+ * padding deleted), the edit's own text put where it is, so that the caret moves as typed. */
+function changesOrSame(text: string, grid: Grid, edit: TextChange, fit: Fitted): TextChange[] {
+  const changes = changesOf(grid, fit);
+  if (changes.length > 0) return changes;
+  const line = grid.lines[fit.caret.row]!;
+  const at = line.from + indexAt(fit.rows[fit.caret.row]!, fit.caret.col);
+  const from = Math.min(edit.from, at);
+  const to = Math.max(edit.to, at);
+  return from === to ? [] : [{ from, to, insert: text.slice(from, to) }];
+}
+
+/** Whether the edits change no character: what `gridEdits` writes to move the caret alone. */
+export function changesNothing(text: string, edits: readonly TextChange[]): boolean {
+  return edits.every((edit) => text.slice(edit.from, edit.to) === edit.insert);
+}
+
+/**
+ * The edits as a file with grid tables holds them (format §9.7), in a file of the pandoc dialect:
+ * an edit in a table is fitted to its grid, and one beside a table keeps the blank line between
+ * them. Undefined where no edit is in or beside a grid table, which is every edit of a `.md` file.
+ * Offsets are the text's, as `cellEdits` has them.
+ *
+ * @throws EditError (`not-supported`) for an edit of the grid itself, for one that takes a part of
+ *   a table with text outside it, and for two edits at once in one table.
+ */
+export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits | undefined {
+  if (!isPandoc() || !text.includes('+-')) return undefined;
+  if (edits.some((edit) => edit.from < 0 || edit.to < edit.from || edit.to > text.length)) {
+    return undefined;
+  }
+  const made = edits.map((edit) => gridEdit(text, edit));
+  const tables = made.flatMap((each) => each.tables);
+  if (tables.length === 0) return undefined;
+  // Two edits in one table would each be fitted to the table as it was.
+  const fittedIn = made.flatMap((each) => (each.inside ? each.tables.map((t) => t.from) : []));
+  if (new Set(fittedIn).size < fittedIn.length) throw new EditError(GRID_BREAK, 'not-supported');
+  return {
+    edits: made.flatMap((each) => each.edits).sort((a, b) => a.from - b.from || a.to - b.to),
+    inside: made.some((each) => each.inside),
+    tables,
+  };
+}
+
+/**
+ * Whether each of the tables that `gridEdits` named stands as a grid table in `after`, the file
+ * that the edit made of `before`: its lines whole, with no marker on one, and a blank line above
+ * and below it. A write that puts a marker on a table's last line, or right under it, fails this.
+ */
+export function gridsStand(before: string, after: string, tables: readonly GridKept[]): boolean {
+  return tables.every(({ from, text }) => {
+    const low = Math.max(0, from + Math.min(0, after.length - before.length));
+    const high = from + Math.max(0, after.length - before.length);
+    for (let at = after.indexOf(text, low); at >= 0 && at <= high;) {
+      const grid = gridAt(after, at);
+      if (grid && grid.from === at && grid.to === at + text.length) return true;
+      at = after.indexOf(text, at + 1);
+    }
+    return false;
+  });
+}
+
+/**
+ * Where the caret stands after `edit`, an edit in a grid table of `before` that was written as
+ * `gridEdits` fits it, in offsets of `after`, the text that holds the fitted table: in the cell,
+ * after what was typed, though the lines above it are longer than they were. Undefined where the
+ * edit was fitted to no grid table (in a `.md` file, always), or the fitted table is not in `after`.
+ */
+export function gridCaret(
+  before: string,
+  edit: TextChange,
+  after: string,
+  dialect: MarkdownDialect | undefined,
+): number | undefined {
+  if (dialect !== 'pandoc' || !before.includes('+-')) return undefined;
+  const grid = gridAt(before, edit.from);
+  if (!grid || edit.from <= grid.from || edit.to >= grid.to) return undefined;
+  let fit: Fitted;
+  try {
+    fit = fitted(grid, edit);
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  const table = fit.rows.map((row) => row.join('')).join(grid.eol);
+  const at = after.indexOf(table, grid.from);
+  if (at < 0) return undefined;
+  const above = fit.rows.slice(0, fit.caret.row).reduce((n, row) => n + row.join('').length, 0);
+  return (
+    at + above + fit.caret.row * grid.eol.length + indexAt(fit.rows[fit.caret.row]!, fit.caret.col)
+  );
+}

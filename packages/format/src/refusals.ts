@@ -1375,4 +1375,41 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'disable',
     'the general reason a structure command is disabled on HTML that has no exact Markdown twin (disabledReason)',
   ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_RULE',
+    'keep',
+    'a rule, a bar or a line end of a grid table holds no text: any character typed or deleted there leaves lines that pandoc reads as a paragraph of pluses and pipes, tracked or not (format §9.7, #1901). Text in a cell is fitted instead, and is never refused',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_PART',
+    'keep',
+    'a selection from outside a grid table into it, deleted or typed over, leaves a part of the grid, which is no table (format §9.7, #1901); no unit holds text and a part of a table, so nothing is widened to. The whole table, or text inside it, is deleted as selected',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_BREAK',
+    'keep',
+    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit of one table is known to reach it; two edits at once in one table do, each fitted to the table as it was',
+  ],
+  [
+    'packages/format/src/untracked.ts',
+    'GRID_BREAK',
+    'keep',
+    'the same check with Track Changes off: an edit beside a grid table that would move another change’s marker onto a line of the table',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_TRACK',
+    'widen',
+    'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',
+  ],
+  ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
+  [
+    'packages/format/src/untracked.ts',
+    "Text in this grid table can't be edited with Tra",
+    'alert',
+    'Track Changes off, in a grid table that is the new text of a pending insertion or replacement: the typed text would be that change’s, and the change can’t be split inside the table. The editor asks to accept the change first, as beside any pending change (design §3.4)',
+  ],
 ];
