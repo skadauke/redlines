@@ -312,15 +312,35 @@ const routeEdits = Prec.lowest(
   }),
 );
 
+/**
+ * The cells the selection has selected, in the tables it has them in: a rectangle's cells, or every
+ * cell of the rows that a selection reaching into a table reaches (and of a table it covers whole).
+ * None for a caret, for text inside one cell, for more than one range, and in Plain.
+ */
+export function cellsSelected(state: EditorState): { table: Table; cells: Cell[] }[] {
+  if (state.field(viewModeField, false) === 'raw') return [];
+  const range = state.selection.main;
+  if (state.selection.ranges.length > 1 || range.empty) return [];
+  const rect = rectOf(state, range);
+  if (rect) return [{ table: rect.table, cells: cellsOfRect(rect) }];
+  const reach = reachOf(state, range);
+  if (!reach) return [];
+  const rows = (table: Table, from: number, to: number) => ({
+    table,
+    cells: table.rows.slice(from, to).flatMap((row) => shownCells(table, row.cells)),
+  });
+  return [
+    ...reach.whole.map((table) => rows(table, 0, table.rows.length)),
+    ...reach.partial.map(({ table, rows: [first, last] }) => rows(table, first, last + 1)),
+  ];
+}
+
 /** The decorations of the cells that a selection reaches: `.rl-sel` on each, a block that fills the
  * cell with the system's selection color. */
 function selectedCells(state: EditorState): DecorationSet {
-  if (state.field(viewModeField, false) === 'raw') return Decoration.none;
-  const range = state.selection.main;
-  if (state.selection.ranges.length > 1 || range.empty) return Decoration.none;
   const marks: ReturnType<ReturnType<typeof Decoration.mark>['range']>[] = [];
-  const mark = (table: Table, cells: readonly Cell[]) => {
-    for (const cell of shownCells(table, cells)) {
+  for (const { cells } of cellsSelected(state)) {
+    for (const cell of cells) {
       if (cell.to <= cell.from) continue;
       marks.push(
         Decoration.mark({ class: 'rl-sel', attributes: { 'data-col': String(cell.col) } }).range(
@@ -329,17 +349,6 @@ function selectedCells(state: EditorState): DecorationSet {
         ),
       );
     }
-  };
-  const rect = rectOf(state, range);
-  if (rect) {
-    mark(rect.table, cellsOfRect(rect));
-    return Decoration.set(marks, true);
-  }
-  const reach = reachOf(state, range);
-  if (!reach) return Decoration.none;
-  for (const table of reach.whole) for (const row of table.rows) mark(table, row.cells);
-  for (const { table, rows } of reach.partial) {
-    for (const row of table.rows.slice(rows[0], rows[1] + 1)) mark(table, row.cells);
   }
   return Decoration.set(marks, true);
 }
