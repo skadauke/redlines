@@ -247,6 +247,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/table/ops.ts',
+    'HEADER_NEEDS_CELLS',
+    'disable',
+    "Delete Row is disabled, with this reason, where the header would go and the row below has not its cells: the format's own refusal of that (`unreadRefusal`), said by the menu before the click and no new refusal (#1877)",
+  ],
+  [
+    'packages/editor/src/table/ops.ts',
     'string',
     'widen',
     'a key plan that refuses today: widened by the lane of its unit (R3, R4, R5)',
