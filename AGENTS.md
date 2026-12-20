@@ -63,7 +63,7 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's check job sets it in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours; a push to main, the Epic-to-main pull request, other pull requests and pushes to an Epic branch skip them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
+- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours; a push to main, the Epic-to-main pull request, other pull requests and pushes to an Epic branch skip them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
@@ -269,19 +269,21 @@ repo root.
   (`apps/desktop/quicklook`, `scripts/build-quicklook`, and on main `packages/format`) and `ui` (the desktop's `src` and `journeys`,
   `plugins`, `packages/editor`, `packages/format`); a change to `.github/workflows/**`, or a diff
   that can't be made, sets all. Then:
-  - `check` always runs typecheck, lint, format:check and the two size budgets (with the Epic's
-    allowance on an Epic's branch and the pull requests into it, as above). **On a pull
-    request** its tests are `vitest run --changed <base sha>`: the tests that import, through any
+  - `check` is the one result of the workspace's checks, which a merge reads: it passes when the
+    three jobs beside it passed or were skipped (#1120). `static` always runs typecheck, lint,
+    format:check and the two size budgets (with the Epic's allowance on an Epic's branch and the
+    pull requests into it, as above). `tests` **on a pull request** is one job,
+    `vitest run --changed <base sha>`: the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
     config or `package.json` changes, plus the tests that read the source files to hold every change
-    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** it runs every test but the timing tests, which the scheduled and dispatched full runs add.
+    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** (and the Epic's pull request to main) it runs every test but the timing tests, split across three runners (`vitest run --shard=<n>/3`). `timing`, only in the scheduled and dispatched full runs, runs every test file that reads `REDLINES_COST` with `REDLINES_COST=check`, on a runner of its own.
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job
     is skipped, which counts as passing. `quicklook` (macOS) runs only in a dispatch with
     `-f mac=true`.
   **A full run** (`schedule`, `23 */2 * * *`, or `workflow_dispatch`, started by
-  `gh workflow run ci.yml --ref <branch>`) sets every flag, runs every test with `REDLINES_COST=check`
-  and, dispatched with `-f mac=true`, the macOS jobs: `quicklook` and `journeys.yml` (the middle tier). It has a concurrency group of its own and is never
+  `gh workflow run ci.yml --ref <branch>`) sets every flag, runs every test (the timing tests in
+  `timing`, with `REDLINES_COST=check`) and, dispatched with `-f mac=true`, the macOS jobs: `quicklook` and `journeys.yml` (the middle tier). It has a concurrency group of its own and is never
   cancelled; a scheduled one is skipped when a finished full run, scheduled or dispatched (not
   cancelled), already tested main's head, meaning nothing has merged since. The workflow **ignores** changes that touch only `docs/**`, `website/**` or `**/*.md`, but for the
   skill's files, which a test checks. The Epic's final sweep runs everything.
@@ -361,7 +363,7 @@ repo root.
   that day and whether main stayed green (`--main-check`), and ticks the checklist's line when it
   did. **An Epic isn't done until its postmortem issue is closed.**
 
-`.syrus.yml` mirrors the `check` job as graders (the full test run).
+`.syrus.yml` mirrors the `check` job and the jobs it gathers as graders (the full test run).
 
 ## Conventions
 
