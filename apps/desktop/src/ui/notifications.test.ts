@@ -263,9 +263,7 @@ describe('a second action', () => {
 });
 
 describe('stayMs', () => {
-  it('is a base time and the words at 200 a minute, and never less than the caller asked', () => {
-    expect(stayMs('', 0)).toBe(READING_BASE_MS);
-    expect(stayMs('one two  three\nfour', 0)).toBe(READING_BASE_MS + 4 * WORD_MS);
+  it('is the one rule of the plugin API, with the notifications’ floor (#1863)', () => {
     // 200 words a minute is 300 ms a word.
     expect(WORD_MS * 200).toBe(60_000);
     // A short text stays as long as it was asked to.

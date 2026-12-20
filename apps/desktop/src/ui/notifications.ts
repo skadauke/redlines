@@ -8,26 +8,16 @@
 // handled, unless it only passes by. Their buttons are on the keyboard's way, Esc dismisses the one
 // that has the keyboard, and the keyboard then goes back to where it was.
 
-import { readingMs, WORD_MS } from '@redlines/plugin-api';
+import { READING_BASE_MS, stayMs, WORD_MS } from '@redlines/plugin-api';
+import { leaveWhenRead, type Leaving } from '@redlines/plugin-api/leaving';
 import { icon } from './icons.ts';
 import { isTopKind, type MessageKind } from './messages.ts';
 
-export { WORD_MS };
+// The one rule for how long a message stays (`reading.ts` of the plugin API, #1863).
+export { READING_BASE_MS, stayMs, WORD_MS };
 
-/** How long a notification that passes by stays, unless the pointer or the keyboard is on it. */
+/** The least a notification that passes by stays, unless the pointer or the keyboard is on it. */
 export const PASSING_MS = 4000;
-
-/** The time a notification is up before its words: the eye finding it, and the hand a moment. */
-export const READING_BASE_MS = 2000;
-
-/**
- * How long a notification that passes by stays on screen: the time to read its text (a base time
- * and its words at 200 a minute), or `timeout`, whichever is longer, so that a short one stays as
- * long as its caller asked and a long one is not gone before it is read.
- */
-export function stayMs(text: string, timeout: number): number {
-  return Math.max(timeout, readingMs(text, READING_BASE_MS));
-}
 
 interface NotificationAction {
   label: string;
@@ -169,15 +159,14 @@ export function createNotifications(
       return b;
     };
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let hovered = false;
+    let leaving: Leaving | undefined;
     let closed = false;
     const notification: Notification = {
       element: card,
       close() {
         if (closed) return;
         closed = true;
-        clearTimeout(timer);
+        leaving?.stop();
         open.delete(entry);
         const hadFocus = card.contains(document.activeElement);
         card.remove();
@@ -211,22 +200,6 @@ export function createNotifications(
     if (action) makeButton('rl-notification-action', action.label, () => action.run(notification));
     if (!action && dismissLabel === undefined) card.classList.add('rl-notification-compact');
 
-    // A notification that passes by waits while the pointer or the keyboard is on it.
-    const wait = () => {
-      clearTimeout(timer);
-      if (options.timeout === undefined || hovered || card.contains(document.activeElement)) return;
-      timer = setTimeout(() => notification.close(), stayMs(options.text, options.timeout));
-    };
-    card.addEventListener('pointerenter', () => {
-      hovered = true;
-      wait();
-    });
-    card.addEventListener('pointerleave', () => {
-      hovered = false;
-      wait();
-    });
-    card.addEventListener('focusin', wait);
-    card.addEventListener('focusout', () => setTimeout(wait));
     card.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -246,7 +219,10 @@ export function createNotifications(
       }
     }
     stack.append(card);
-    wait();
+    // A notification that passes by waits while the pointer or the keyboard is on it.
+    if (options.timeout !== undefined) {
+      leaving = leaveWhenRead(card, options.text, options.timeout, () => notification.close());
+    }
     return notification;
   }
 

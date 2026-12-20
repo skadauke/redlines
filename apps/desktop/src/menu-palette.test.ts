@@ -112,4 +112,15 @@ describe('the menu bar and the command palette (#1192)', () => {
     );
     expect(none?.available?.()).toBe(false);
   });
+
+  it('has Back and Forward, where the window’s history has somewhere to go (#1865)', () => {
+    const line = (current: MenuState, title: string) =>
+      palette(current).find((entry) => entry.title === title);
+    expect(line(state(), 'Back')?.available?.()).toBe(false);
+    expect(line(state(), 'Forward')?.available?.()).toBe(false);
+    expect(line(state({ canGoBack: true }), 'Back')?.available?.()).toBe(true);
+    expect(line(state({ canGoForward: true }), 'Forward')?.available?.()).toBe(true);
+    // Found by the menu's word too, as every row of the menu bar is.
+    expect(line(state(), 'Back')?.synonyms).toContain('File');
+  });
 });
