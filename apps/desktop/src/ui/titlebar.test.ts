@@ -715,17 +715,17 @@ describe('title bar', () => {
 
   it('the files tooltip shows the shortcut', () => {
     const { root, actions, button } = setup();
-    enter(button('Show files'));
+    enter(button('Show Sidebar'));
     const tip = root.querySelector<HTMLElement>('[role="tooltip"]');
     vi.advanceTimersByTime(399);
     expect(tip && shown(tip)).toBe(false);
     vi.advanceTimersByTime(1);
     expect(tip && shown(tip)).toBe(true);
-    expect(tip?.textContent).toContain('Show files');
+    expect(tip?.textContent).toContain('Show Sidebar');
     expect(tip?.textContent).toContain('⌃⌘S');
-    leave(button('Show files'));
+    leave(button('Show Sidebar'));
     expect(tip && shown(tip)).toBe(false);
-    button('Show files').click();
+    button('Show Sidebar').click();
     expect(actions.toggleSidebar).toHaveBeenCalledOnce();
   });
 
@@ -1034,7 +1034,7 @@ describe('a click on the View and Review icons', () => {
 describe('the icons and the document’s keyboard focus', () => {
   it('leaves the caret and the keyboard focus where they were when the pointer presses an icon', () => {
     const { button } = setup();
-    for (const label of ['View', 'Track Changes', 'Show files']) {
+    for (const label of ['View', 'Track Changes', 'Show Sidebar']) {
       const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
       button(label).dispatchEvent(press);
       expect(press.defaultPrevented, label).toBe(true);
@@ -1117,14 +1117,17 @@ describe('what a click on the icons will do, said before it is made', () => {
     const keys: Record<string, string | null> = {
       'View/Clean': 'Alt-Mod-9',
       'Review/Track Changes': null,
-      'View/Show Files': 'Mod-k',
+      'View/Show Sidebar': 'Mod-k',
+      'View/Plain': 'Ctrl-Mod-3',
     };
-    const { root, bar, button } = setup({ view: 'redlines' }, (id) => keys[id] ?? null);
+    const { root, bar, button, menu } = setup({ view: 'redlines' }, (id) => keys[id] ?? null);
     const { view, review } = tips(root);
     expect(view?.textContent).toBe('Show Clean⌥⌘9');
+    // Each by the row's id as it is now: Plain's was the Raw view's, which named no row (#1892).
+    expect(item(menu('View'), 'Plain').textContent).toContain('⌃⌘3');
     expect(button('View').getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+9');
     expect(review?.textContent).toBe('Turn on Track Changes');
-    expect(root.querySelector('#rl-files-tip')?.textContent).toBe('Show files⌘K');
+    expect(root.querySelector('#rl-files-tip')?.textContent).toBe('Show Sidebar⌘K');
     // A change made in Preferences reaches a bar that is already drawn.
     keys['View/Clean'] = 'Ctrl-Mod-9';
     keys['Review/Track Changes'] = 'Shift-Mod-t';
@@ -1160,7 +1163,7 @@ describe('what a click on the icons will do, said before it is made', () => {
     expect(button('View').hasAttribute('aria-pressed')).toBe(false);
   });
 
-  it('shows after a pause on an icon whose menu is not open, as the Show files hint does', () => {
+  it('shows after a pause on an icon whose menu is not open, as the Show Sidebar hint does', () => {
     const { root, button } = setup({ view: 'redlines' });
     const { view } = tips(root);
     // A click that was made before the menu opened: the pointer stays, and what comes next is said.
@@ -1305,10 +1308,10 @@ describe('what a click on the icons will do, said before it is made', () => {
     const { root, bar, button } = setup();
     const files = root.querySelector<HTMLElement>('#rl-files-tip');
     const { view } = tips(root);
-    enter(button('Show files'));
+    enter(button('Show Sidebar'));
     vi.advanceTimersByTime(TOOLTIP_MS);
     expect(files && shown(files)).toBe(true);
-    click(button('Show files'));
+    click(button('Show Sidebar'));
     expect(files && shown(files)).toBe(false);
     // A zoom closes the menus, which were placed for the old layout, and the hints with them.
     button('View').focus();

@@ -112,19 +112,20 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   };
 
   // ---- Redlines' own agents: a card each, which is the sheet's rows.
-  const providers: { id: string; name: string; card: AgentCard }[] = deps.agents.map((agent) => {
-    const card = agentCard(agent, deps, {
-      alive: () => alive,
-      waiting,
-      taken: takenHandles,
-      looked: () => changed(),
-      renamed: () => changed(),
-      changed,
-      isDefault: () => defaultId() === agent.id,
-      makeDefault: (on) => makeDefault(agent.id, on),
+  const providers: { id: string; name: string; program: string; card: AgentCard }[] =
+    deps.agents.map((agent) => {
+      const card = agentCard(agent, deps, {
+        alive: () => alive,
+        waiting,
+        taken: takenHandles,
+        looked: () => changed(),
+        renamed: () => changed(),
+        changed,
+        isDefault: () => defaultId() === agent.id,
+        makeDefault: (on) => makeDefault(agent.id, on),
+      });
+      return { id: agent.id, name: agent.name, program: agent.program ?? agent.name, card };
     });
-    return { id: agent.id, name: agent.name, card };
-  });
 
   // ---- The OpenClaw agents: those added by command, and those the guided setup connected.
   const openclaw = deps.openclaw
