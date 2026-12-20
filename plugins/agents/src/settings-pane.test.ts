@@ -2147,10 +2147,10 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     await settle();
     await settle();
     expect(second.querySelector('[data-agent="connection:moby-ada"]')?.textContent).toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
     expect(second.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
     expect(askBox(second, 'Moby').checked).toBe(true);
   });
@@ -2176,7 +2176,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     }
     // The choice of one that cannot answer is passed over: the first ready agent is the default.
     expect(container.querySelector('[data-agent="claude"]')?.textContent).toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
   });
 
@@ -2208,7 +2208,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
       expect(askBox(container, 'Codex').checked).toBe(true);
       expect(askBox(container, 'Claude').checked).toBe(false);
       expect(container.querySelector('[data-agent="codex"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2227,10 +2227,10 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
       expect(now().defaultAgent).toBe('codex');
       expect(askBox(container, 'Claude').checked).toBe(false);
       expect(container.querySelector('[data-agent="codex"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
       expect(container.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2319,13 +2319,20 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       'Claude',
       'Codex',
     ]);
-    expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe(
-      '@claude · Answers Ask when no agent is named',
-    );
+    // Each says its program's version, the default agent too (#1887).
+    expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe('@claude · Version 2.1.400');
     expect(rows[1]?.querySelector('.rl-agent-sub')?.textContent).toBe('@codex · Version 0.40.0');
     expect(chips(container)).toEqual(['Ready', 'Not signed in']);
-    expect(rows[0]?.querySelector('.rl-agent-model')?.textContent).toBe('Sonnet');
-    expect(rows[1]?.querySelector('.rl-agent-model')?.textContent).toBe('Default model');
+    // On the right, the model, by name or as its program chooses it, and under it Default agent.
+    const right = (row: Element | undefined) =>
+      [row?.querySelector('.rl-agent-model-name'), row?.querySelector('.rl-agent-tag')].map(
+        (cell) => (cell instanceof HTMLElement && !cell.hidden ? cell.textContent : null),
+      );
+    expect(right(rows[0])).toEqual(['Sonnet', 'Default agent']);
+    expect(right(rows[1])).toEqual(['Set by Codex', null]);
+    expect(rows[0]?.getAttribute('aria-label')).toBe(
+      'Claude, @claude · Version 2.1.400, Ready, Sonnet, Default agent',
+    );
     expect(container.querySelector('.rl-pref-section')?.textContent).toBe('Your agents');
   });
 
@@ -2430,72 +2437,40 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
     renderAgentsPane(container, deps);
     await settle();
     open(container, 'Claude');
-    // The pane under the sheet can't be clicked, but Add Agent… can ask for another from the menu.
-    const add = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (b) => b.textContent === 'Add Agent…',
-    )!;
-    add.click();
-    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find((b) => b.textContent === 'Codex')!
-      .click();
+    // The pane under the sheet can't be clicked by a person; a row asked all the same replaces it.
+    container.querySelector<HTMLButtonElement>('[data-agent="codex"]')!.click();
     expect(container.querySelectorAll('.rl-pref-sheet')).toHaveLength(1);
     expect(container.querySelector('.rl-pref-sheet-title')?.textContent).toBe('Codex');
   });
 
   describe('Add Agent…', () => {
-    it('offers the agents Redlines runs, and OpenClaw on another computer, which opens its setup', async () => {
+    it('adds an OpenClaw agent, on this Mac or another computer, by opening its setup (#1887)', async () => {
       const made = setup({ claude: ready, codex: signedOut });
       const openSetup = vi.fn();
-      made.deps.openclaw = {
-        list: () => Promise.resolve([]),
-        add: () => Promise.reject(new Error('Not here.')),
-        remove: () => Promise.resolve([]),
-        guided: {
-          connections: {
-            list: () => Promise.resolve([]),
-            change: () => Promise.resolve([]),
-            remove: () => Promise.resolve([]),
-          },
-          node: {
-            connect: () => Promise.resolve(),
-            status: () => Promise.resolve(null),
-            stop: () => Promise.resolve(),
-          },
-          chooseFolder: () => Promise.resolve(null),
-          openSetup,
-          poll: { node: 1000 },
-        },
-      };
+      made.deps.openclaw = guidedOpenClaw(openSetup);
       renderAgentsPane(made.container, made.deps);
       await settle();
       const add = [...made.container.querySelectorAll<HTMLButtonElement>('button')].find(
         (b) => b.textContent === 'Add Agent…',
       )!;
+      // The agents Redlines runs are listed already: Add Agent… adds the one kind there is to
+      // add, with no menu of one.
       expect(made.container.textContent).toContain(
-        'Claude Code, Codex, or OpenClaw on another computer.',
+        'An OpenClaw agent, on this Mac or another computer.',
       );
+      expect(add.hasAttribute('aria-haspopup')).toBe(false);
       add.click();
-      const items = [...made.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-      expect(items.map((item) => item.textContent)).toEqual([
-        'Claude',
-        'Codex',
-        'OpenClaw on another computer…',
-      ]);
-      items[2]!.click();
+      expect(made.container.querySelector('[role="menuitem"]')).toBeNull();
       expect(openSetup).toHaveBeenCalledTimes(1);
     });
 
-    it('offers the agents Redlines runs alone where the app has no OpenClaw setup', async () => {
+    it('is not there where the app has no OpenClaw setup: there is nothing to add', async () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
       renderAgentsPane(container, deps);
       await settle();
-      expect(container.textContent).toContain('Claude Code and Codex.');
-      [...container.querySelectorAll<HTMLButtonElement>('button')]
-        .find((b) => b.textContent === 'Add Agent…')!
-        .click();
       expect(
-        [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ).toEqual(['Claude', 'Codex']);
+        [...container.querySelectorAll('button')].some((b) => b.textContent === 'Add Agent…'),
+      ).toBe(false);
     });
   });
 
@@ -2574,10 +2549,10 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       box.dispatchEvent(new Event('change'));
       expect(now().defaultAgent).toBe('aria');
       expect(container.querySelector('[data-agent="command:aria"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
       expect(container.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2736,15 +2711,14 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
   });
 
   describe('what the palette asks of the pane in opening it', () => {
-    it('opens the menu of Add Agent…', async () => {
+    it('does what Add Agent… does: opens the OpenClaw setup', async () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
+      const openSetup = vi.fn();
+      deps.openclaw = guidedOpenClaw(openSetup);
       deps.takeAction = () => 'add';
       renderAgentsPane(container, deps);
       await settle();
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(false);
-      expect(
-        [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ).toEqual(['Claude', 'Codex']);
+      expect(openSetup).toHaveBeenCalledTimes(1);
     });
 
     it('looks at every agent again, asking fresh', async () => {
@@ -2754,7 +2728,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       await settle();
       expect(detect).toHaveBeenCalledWith('claude', true);
       expect(detect).toHaveBeenCalledWith('codex', true);
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
     });
 
     it('does nothing more when it asks for nothing', async () => {
@@ -2763,7 +2737,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       renderAgentsPane(container, deps);
       await settle();
       expect(detect.mock.calls.every(([, fresh]) => fresh === undefined)).toBe(true);
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
     });
   });
 
@@ -2780,3 +2754,27 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
     expect(mayDo?.querySelector('[data-row="Web access"]')).not.toBeNull();
   });
 });
+
+/** An OpenClaw host with the guided setup and nothing connected, whose setup is `openSetup`. */
+function guidedOpenClaw(openSetup: () => void): NonNullable<AgentsPaneDeps['openclaw']> {
+  return {
+    list: () => Promise.resolve([]),
+    add: () => Promise.reject(new Error('Not here.')),
+    remove: () => Promise.resolve([]),
+    guided: {
+      connections: {
+        list: () => Promise.resolve([]),
+        change: () => Promise.resolve([]),
+        remove: () => Promise.resolve([]),
+      },
+      node: {
+        connect: () => Promise.resolve(),
+        status: () => Promise.resolve(null),
+        stop: () => Promise.resolve(),
+      },
+      chooseFolder: () => Promise.resolve(null),
+      openSetup,
+      poll: { node: 1000 },
+    },
+  };
+}

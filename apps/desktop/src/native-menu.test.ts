@@ -122,6 +122,8 @@ function commands() {
     open: vi.fn(),
     openRecent: vi.fn(),
     clearRecent: vi.fn(),
+    goBack: vi.fn(),
+    goForward: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
     saveCopyWithPictures: vi.fn(),

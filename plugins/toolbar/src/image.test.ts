@@ -77,14 +77,14 @@ describe('the Image menu', () => {
     expect(image(editor)?.rows[1]?.[0]?.caption).toBe('Size');
   });
 
-  it('checks the alignment the image has, centered by default', () => {
+  it('checks the alignment the image has, the left by default (#1866)', () => {
     const editor = mount();
     at(editor, 'A red');
     const active = () =>
       image(editor)
         ?.rows[0]?.filter((item) => item.active)
         .map((item) => item.label);
-    expect(active()).toEqual(['Center']);
+    expect(active()).toEqual(['Left']);
     editor.commands.run('image.align.right');
     at(editor, 'red.png');
     expect(active()).toEqual(['Right']);

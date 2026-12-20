@@ -882,6 +882,8 @@ export async function exportDocx(source: string, given: ExportOptions = {}): Pro
       if (leaf.type !== 'code') shape.border = { left: QUOTE_RULE };
     }
     if (left > 0 && !shape.numbering) shape.indent = { left, ...(inset ? { right: inset } : {}) };
+    // A picture the file centers, or puts at the right (#1866); any other paragraph is Word's left.
+    if (leaf.align) shape.alignment = ALIGNMENT[leaf.align];
     // A block that was another kind: Word's paragraph property change holds the old kind.
     const changed = blockChange(leaf);
     if (changed) {
