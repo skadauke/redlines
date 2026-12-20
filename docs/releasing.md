@@ -91,8 +91,11 @@ The checks that need cloud files in online-only mode or a clean Mac are steps of
 Actions › Release › Run workflow, on `main`, or:
 
 ```sh
-gh workflow run release.yml --ref main
+gh workflow run release.yml --ref main -f build=25
 ```
+
+`build` is the Test Drive's number (see "The build tag" below); leave it out for a test build that
+has none.
 
 This builds, signs and notarizes exactly as a release does, and attaches the files to the workflow
 run (for 14 days) instead of a release. Nothing is published and the website stays as it is. A test
@@ -102,7 +105,7 @@ move to a release, they install the release.
 Only `main` may use the `release` environment, so a test build of another branch is refused before
 it starts. Merge the branch first, or add it to the environment's deployment branches, knowing that
 its code can then be signed. A test build that lacks a secret is built anyway, and says so in its
-warnings, its summary and its file names (`Redlines-macOS-UNSIGNED.dmg`).
+warnings, its summary and its file names (`Redlines-macOS-build-25-UNSIGNED.dmg`).
 
 ## The build tag
 
@@ -110,12 +113,21 @@ Redlines › About Redlines says which build a copy is, and nothing else in the 
 
 - a release: `Version 0.1.0 (1a2b3c4)`, its version and commit;
 - any other build, from a test build to `pnpm tauri dev`: `Version 0.1.0-dev
-  (1a2b3c4-20261101.1430)`, with the time it was built in UTC.
+  (1a2b3c4-20261101.1430)`, with the time it was built in UTC;
+- a test build for a Test Drive: `Version 0.1.0-dev (build 25 · 1a2b3c4-20261101.1430)`, its
+  number first (#1888).
+
+The Test Drive's number is the release workflow's `build` input, and nowhere else:
+`gh workflow run release.yml --ref main -f build=25`. The disk image is then named for it
+(`Redlines-macOS-build-25.dmg`, or `-build-25-UNSIGNED.dmg` without the secrets), and the run's
+summary says "test build 25". Give the Test Drive's page the same number. A release ignores it: its
+tag is unchanged. A local build takes it from `REDLINES_TEST_BUILD`, which the workflow sets.
 
 `src-tauri/build.rs` makes the tag as the app compiles (`src-tauri/src/build_tag.rs`). The release
 workflow sets `REDLINES_RELEASE=1` for a release, `REDLINES_COMMIT` for the commit, and
-`SOURCE_DATE_EPOCH` once for the run, so that both halves of the universal app carry the same tag;
-otherwise the commit comes from git and the time from the clock.
+`SOURCE_DATE_EPOCH` once for the run, so that both halves of the universal app carry the same tag,
+and `REDLINES_TEST_BUILD` for a test build given a number; otherwise the commit comes from git and
+the time from the clock.
 
 ## Updates
 
