@@ -546,6 +546,8 @@ pub fn run() {
             zoom::zoom_level,
             command_line::install_command_line,
             command_line::install_command_line_at_home,
+            command_line::command_line_status,
+            command_line::remove_command_line,
             default_app::default_app,
             default_app::make_default_app,
             quick_look::open_quick_look_settings,

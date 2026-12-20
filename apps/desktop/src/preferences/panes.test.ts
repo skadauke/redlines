@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../settings.ts';
 import {
   type CommandLineInstall,
   type CommandLineLink,
+  type CommandLineStatus,
   type DefaultApp,
   type DefaultAppChange,
   PANES,
@@ -40,6 +41,9 @@ function setup(extra: Partial<PaneDeps> = {}) {
   document.body.append(container);
   return { deps, container, update, now: () => settings };
 }
+
+/** Lets what the row asked when drawn answer. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 const draw = (pane: PaneId, extra: Partial<PaneDeps> = {}) => {
   const made = setup(extra);
@@ -615,6 +619,110 @@ describe('the panes', () => {
         loseFocus,
       };
     };
+
+    describe('knows whether it is installed (#1890)', () => {
+      const linked = '/usr/local/bin/redlines';
+      const drawn = (status: CommandLineStatus, more: Partial<PaneDeps> = {}) =>
+        commandLine(
+          draw('general', {
+            commandLineStatus: () => Promise.resolve(status),
+            removeCommandLine: () => Promise.resolve(),
+            ...more,
+          }).container,
+        );
+
+      it('says where this copy is installed, with Remove in place of Install', async () => {
+        const row = drawn({ state: 'this', linked, onPath: true, removable: true });
+        await vi.waitFor(() => expect(row.said()).toBe('Installed at /usr/local/bin/redlines.'));
+        expect(row.shown()).toEqual(['Remove']);
+        expect(row.failed()).toBe(false);
+      });
+
+      it('offers no Remove where that would need an administrator', async () => {
+        const row = drawn({ state: 'this', linked, onPath: false, removable: false });
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            'Installed at /usr/local/bin/redlines. Its folder isn’t on your PATH yet.',
+          ),
+        );
+        expect(row.shown()).toEqual([]);
+      });
+
+      it('says another copy is installed, and offers Replace', async () => {
+        const row = drawn({ state: 'other', linked });
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Replace']));
+        expect(row.said()).toBe(
+          'Another copy of Redlines is installed at /usr/local/bin/redlines. Replace links this one.',
+        );
+      });
+
+      it('names somebody else’s redlines, and keeps Install', async () => {
+        const row = drawn({ state: 'notOurs', linked, what: 'a link to /opt/node/bin/redlines' });
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            '/usr/local/bin/redlines is a link to /opt/node/bin/redlines, which Redlines leaves as it is.',
+          ),
+        );
+        expect(row.shown()).toEqual(['Install']);
+      });
+
+      it('offers Install alone when there is none, or when the app can’t be asked', async () => {
+        const none = drawn({ state: 'none' });
+        await settle();
+        expect(none.shown()).toEqual(['Install']);
+        expect(none.said()).toBe('');
+        const unasked = commandLine(
+          draw('general', { commandLineStatus: () => Promise.reject(new Error('no app')) })
+            .container,
+        );
+        await settle();
+        expect(unasked.shown()).toEqual(['Install']);
+        expect(unasked.said()).toBe('');
+      });
+
+      it('Remove takes the link away, says so, and offers Install again', async () => {
+        let now: CommandLineStatus = { state: 'this', linked, onPath: true, removable: true };
+        const removeCommandLine = vi.fn(() => {
+          now = { state: 'none' };
+          return Promise.resolve();
+        });
+        const row = drawn(now, {
+          commandLineStatus: () => Promise.resolve(now),
+          removeCommandLine,
+        });
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Remove']));
+        const removeButton = [
+          ...document.querySelectorAll<HTMLButtonElement>('[data-row="Command line"] button'),
+        ].find((each) => each.textContent === 'Remove')!;
+        removeButton.focus();
+        removeButton.click();
+        expect(row.waiting()).toBe(true);
+        await vi.waitFor(() =>
+          expect(row.said()).toBe('Removed. redlines no longer works in a new Terminal window.'),
+        );
+        expect(removeCommandLine).toHaveBeenCalledTimes(1);
+        expect(row.shown()).toEqual(['Install']);
+        expect(row.focused()).toBe('Install');
+      });
+
+      it('after Install, offers Remove in its place, and keeps what Install said', async () => {
+        let now: CommandLineStatus = { state: 'none' };
+        const row = drawn(now, {
+          commandLineStatus: () => Promise.resolve(now),
+          installCommandLine: () => {
+            now = { state: 'this', linked, onPath: true, removable: true };
+            return Promise.resolve({ outcome: 'linked', linked, onPath: true });
+          },
+          removeCommandLine: () => Promise.resolve(),
+        });
+        await settle();
+        row.install();
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Remove']));
+        expect(row.said()).toBe(
+          'Linked at /usr/local/bin/redlines, so redlines now works in a new Terminal window.',
+        );
+      });
+    });
 
     it('links in /usr/local/bin, and says redlines now works in a new Terminal window', async () => {
       const row = commandLine(draw('general').container);

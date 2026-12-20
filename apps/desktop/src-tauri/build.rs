@@ -70,6 +70,8 @@ const COMMANDS: &[&str] = &[
     "fetch_remote_image",
     "install_command_line",
     "install_command_line_at_home",
+    "command_line_status",
+    "remove_command_line",
     "keep_running",
     "list_folder",
     "make_default_app",

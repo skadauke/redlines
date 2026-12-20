@@ -59,6 +59,7 @@ import {
   renderPane,
   type CommandLineInstall,
   type CommandLineLink,
+  type CommandLineStatus,
   type DefaultApp,
   type DefaultAppChange,
   type PaneDeps,
@@ -227,6 +228,36 @@ function devQuartoClaimed(): Partial<PaneDeps> {
  * files: the row as it was before). The button answers as `&answer=made` (the default) or
  * `&answer=kept` (macOS kept the other app for `.qmd` files) says.
  */
+/**
+ * The command line's row in a plain page in development (#1890), for the journeys: `?cli=this`
+ * (this copy's link), `other` (another copy's), `notOurs` (somebody else's) or `none`. Install
+ * and Remove answer as the app would, and the row asks again after each.
+ */
+function devCommandLine(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri) return {};
+  const state = new URLSearchParams(location.search).get('cli');
+  if (state === null) return {};
+  const linked = '/usr/local/bin/redlines';
+  const states: Record<string, CommandLineStatus> = {
+    this: { state: 'this', linked, onPath: true, removable: true },
+    other: { state: 'other', linked },
+    notOurs: { state: 'notOurs', linked, what: 'a link to /opt/node/bin/redlines' },
+    none: { state: 'none' },
+  };
+  let now = states[state] ?? states['none']!;
+  return {
+    commandLineStatus: () => Promise.resolve(now),
+    installCommandLine: () => {
+      now = states['this']!;
+      return Promise.resolve<CommandLineInstall>({ outcome: 'linked', linked, onPath: true });
+    },
+    removeCommandLine: () => {
+      now = states['none']!;
+      return Promise.resolve();
+    },
+  };
+}
+
 function devDefaultApp(): Partial<PaneDeps> {
   if (!import.meta.env.DEV || isTauri) return {};
   const query = new URLSearchParams(location.search);
@@ -275,6 +306,8 @@ const deps: PaneDeps = {
   installCommandLine: () => installCommandLine<CommandLineInstall>('install_command_line'),
   installCommandLineAtHome: () =>
     installCommandLine<CommandLineLink>('install_command_line_at_home'),
+  commandLineStatus: () => installCommandLine<CommandLineStatus>('command_line_status'),
+  removeCommandLine: () => installCommandLine<void>('remove_command_line'),
   defaultApp: () => defaultAppCommand<DefaultApp>('default_app'),
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.
@@ -286,6 +319,7 @@ const deps: PaneDeps = {
     : {}),
   ...devQuartoClaimed(),
   ...devDefaultApp(),
+  ...devCommandLine(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
