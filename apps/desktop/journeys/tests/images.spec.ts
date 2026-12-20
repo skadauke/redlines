@@ -46,8 +46,11 @@ test.describe('images @blocks', () => {
     test(`an image alone in its paragraph stands at the left, Track Changes ${tracking ? 'on' : 'off'}`, async ({
       start,
     }) => {
-      const j = await start({ doc: 'Intro\n\n', tracking, view: 'redlines' });
+      // The sample document, which has a folder for its pictures (an Untitled one has none).
+      const j = await start({ tracking: false, view: 'redlines' });
       await save(j.page, 'figure.png', 240, 120);
+      await j.page.evaluate(() => window.__redlines!.editor.setDoc('Intro\n\n'));
+      if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
       await j.caretAtEnd();
       await j.paste('![A figure](figure.png)');
       await j.press('Enter', 'Enter');
@@ -91,7 +94,8 @@ test.describe('images @blocks', () => {
         '',
       ].join('\n'),
     );
-    await j.caretAtEnd();
+    // The caret at the start, so that the picture with no alignment is in view at every text size.
+    await j.caretAtStart();
     await expect(j.page.locator('.cm-content .rl-image-own img')).toHaveCount(3);
     await j.settle();
     await j.baseline('image-places');
