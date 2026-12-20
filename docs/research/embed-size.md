@@ -15,7 +15,15 @@ from the map which source file each stretch of the minified text came from
 - **minified**: its bytes in the bundle;
 - **gzipped**: what the gzipped bundle loses when those bytes are taken out of it, which is what
   leaving the module out would save. Gzip has no size "of a part", so this is the honest number
-  for a decision. The rows add up to a little more than the whole.
+  for a decision. The minified rows add up to the bundle exactly; the gzipped rows to a little
+  less than it (0.1% at this commit, within 0.2% in every run so far), since what two modules
+  share in the compressor's window is counted for neither.
+
+Two limits of the method. A mapping holds until the next one on its line, so code the minifier
+inlined into a neighbor or merged with it is counted as the neighbor's. And a gzipped number is
+what deleting the bytes saves, which is the saving of a real cut only when nothing else changes
+with it; the one cut that was built is the check: the grammars' rows said 65.7 KB, and the bundle
+built without them is 66.0 KB smaller.
 
 KB are 1,024 bytes, as in `check-size.ts`. Everything here is `epic/1899` at `9b2765cbd` (build 24
 and the docs after it): **2,119.4 KB minified, 695.5 KB gzipped** (712,202 bytes, the number
@@ -105,10 +113,11 @@ reaches, so splitting it would make the bundle no smaller by itself.
 
 ## The first cut: no second parse of HTML in the embed
 
-The issue's first candidate, built in a pull request of its own (#1937): the embed's build
-resolves `@codemirror/lang-html` to a stand-in that reads nothing (`packages/editor/src/no-html.ts`),
-and the three grammars, `@lezer/lr` and nearly all of `autocomplete` leave the bundle: **170.8 KB
-minified, 66.0 KB gzipped** (67,547 bytes), to 1,948.6 KB and 629.5 KB.
+The issue's first candidate, built in a pull request of its own (#1937), and true of the embed
+when that lands (`no-html.ts` comes with it): the embed's build resolves `@codemirror/lang-html` to
+a stand-in that reads nothing (`packages/editor/src/no-html.ts`), and the three grammars,
+`@lezer/lr` and nearly all of `autocomplete` leave the bundle: **170.8 KB minified, 66.0 KB
+gzipped** (67,547 bytes), to 1,948.6 KB and 629.5 KB.
 
 The issue's condition was "if nothing reads that nested tree". Something does, so the cut is in the
 embed alone, and the app keeps the grammars. What reads the second tree, all of it inside a block
@@ -140,13 +149,13 @@ file gives back a little of it in glue.
 
 | | Change | Saves, gzipped | What it costs |
 | --- | --- | ---: | --- |
-| A | **Read the ledger without `yaml`**: a reader for what the format's own writer writes | 28.9 KB (4.2%) | A ledger a person or another tool has reformatted (other quotes, flow or block style, anchors) is read today and would not be, unless `yaml` stays as the reader of last resort, loaded only when the small one gives up. `docs/research/ids-and-ledger.md` tested YAML in six parser setups; the small reader would need those cases |
-| B | **Load on demand** what the first screen doesn't need: the agents plugin and the scripted Claude until someone asks | 36.3 KB (5.2%) off the first load | `check-size.ts` must allow more than one file and budget the first one; the site must fetch the second before the first click needs it. Asking Claude is the demo's point, so it is fetched on nearly every visit anyway: this moves bytes later, it doesn't remove them |
-| C | **The table layer's editing interface into `plugins/tables`** (`packages/editor/src/table`): grips, ghost rows, cell rectangles, keys, the mouse | up to 23.9 KB (3.4%) in an embed without the plugin | The format's table rules (29.1 KB) stay, since a file with a table must read and write right without the plugin. What an embed without the plugin shows for a table is to be decided (its Markdown, or the drawing without the editing), and the embed saves only while its demos need no table editing. 6,800 lines move, and every table test with them |
+| A | **Read the ledger without `yaml`**: a reader for what the format's own writer writes. **Needs a decision first** | 28.9 KB (4.2%) | It is a second reader of the file format's ledger, so it is a change to the format and goes by [`docs/hardening.md`](../hardening.md). A ledger a person or another tool has reformatted (other quotes, flow or block style, anchors) is read today; a small reader that gives up on it turns a readable file into an unreadable ledger, which is a new refusal, against the second property (widen, don't refuse; `refusals.node.test.ts` holds the list of refusals). Two readers that differ on one file also break the fifth (the ledger reads the same in every copy: the app, the command line and the embed). Keeping `yaml` as the reader of last resort avoids the refusal but costs the saving, unless it is loaded on demand, and that needs two things that don't exist: `ledger-read.ts` is synchronous, and every caller of it would have to wait for the load; and the bundle is one file (the second file is option B's work). `docs/research/ids-and-ledger.md` tested YAML in six parser setups; the small reader would need those cases as its tests, and a differential run against `yaml` |
+| B | **Load on demand** what the first screen doesn't need: the agents plugin and the scripted Claude until someone asks | 36.3 KB (5.2%) off the first load: `plugins/agents` and `packages/agent-tools` are 35.5 KB of it, the demo's scripted Claude (`apps/website-embed/src/claude.ts`) the rest | `check-size.ts` must allow more than one file and budget the first one; the site must fetch the second before the first click needs it. Asking Claude is the demo's point, so it is fetched on nearly every visit anyway: this moves bytes later, it doesn't remove them |
+| C | **The table layer's editing interface into `plugins/tables`** (`packages/editor/src/table`): grips, ghost rows, cell rectangles, keys, the mouse | up to 23.9 KB (3.4%) in an embed without the plugin: the ceiling, the whole folder gone | It is not a clean seam today. The folder is 6,810 lines, with 11,178 lines of tests, and the rest of the editor reaches into it: `index.ts` installs nine of its extensions and exports its model and its writers, and nine more files import it (`tracked/clipboard.ts`, `tracked/break-correction.ts`, `tracked/decorations.ts`, `tracked/intent.ts`, `tracked/rederive-tables.ts`, `images.ts`, `preview/quarto-refs.ts`, `preview/quarto-table-caption.ts`, `spelling/prose.ts`). What those need (the table model, the cells, how a tracked edit in a table is written again) stays in the editor, so less than the ceiling moves, and a study of the seam comes before any move. The format's table rules (29.1 KB) stay too, since a file with a table must read and write right without the plugin. What an embed without the plugin shows for a table is to be decided (its Markdown, or the drawing without the editing), and the embed saves only while its demos need no table editing |
 | D | **Quarto's drawing into a plugin** (`preview/quarto-*`: callouts, cross-references, citations, columns, includes) | 20.5 KB (2.9%) | The embed shows `.md` only and would not load it. The app loads it always, so nothing changes there but the seam: 14 files that read the preview's internals today need an API to stand on |
 | E | **Paste and copy conversion into the planned `paste` plugin** (`clipboard/`) | 14.9 KB (2.1%) | An embed without it pastes plain text only. Design §6.3 already names the package |
-| F | **Pictures on demand** (`images.ts`, `image-size.ts`, `image-crop.ts`, `preview/image*.ts`) | 14.2 KB (2.0%) | Sizing and cropping could load at the first picture; drawing one cannot wait. As B, it needs a second file |
-| G | **Spelling out of the embed** (`spelling/`) | 2.4 KB (0.3%) | The embed passes no spell checker, and the code comes anyway. An option of `createEditor` that takes the extension, in place of the import, drops it |
+| F | **Pictures on demand**: the editor's eight files with `image` in their name (`images.ts`, `image-size.ts`, `image-crop.ts`, `image-commands.ts`, `image-drop.ts`, `image-sources.ts`, `preview/image.ts`, `preview/image-estimate.ts`) | 14.2 KB (2.0%); 13.1 KB without the commands, the drop and the sources | Sizing and cropping could load at the first picture; drawing one cannot wait. As B, it needs a second file |
+| G | **Spelling out of the embed** (`spelling/`) | 2.4 KB (0.3%) | The embed passes no spell checker, and the code comes anyway. An option of `createEditor` that takes the extension, in place of the import, drops it; the app's call must then pass it, and a caller that forgets gets no spelling marks and no error |
 | H | **Split `packages/format`** into reading, writing, deciding and tables | none by itself | For review and for tests, not for size: the bundler already drops what nothing imports. It is also where a regression costs most |
 | I | **The app without the second parse of HTML** too | none in the embed | One parse fewer at each key in a document with HTML, and typing that is the same with tracking on and off. The five readers above would each need an answer first: the last two want the editor's own reading of a comment inside a block of HTML |
 
