@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// An Epic's scorecard, as Markdown: volume and pace, CI, review, issues and the final PR, read
-// from GitHub. `.github/workflows/epic-postmortem.yml` runs it when an Epic's branch merges into
+// An Epic's scorecard, as Markdown: volume and pace, CI, review, issues (with the repository's
+// open issues before and after the Epic, #1856), lead time by each issue's `Size:` line (#1824)
+// and the final PR, read from GitHub. `.github/workflows/epic-postmortem.yml` runs it when an Epic's branch merges into
 // main, and puts what it prints in the Epic's postmortem issue.
 //
 //   node scripts/epic-scorecard.mjs <epic> [--previous <epic>|auto] [--repo <owner/name>]
@@ -16,8 +17,9 @@
 // GITHUB_TOKEN or GH_TOKEN, else `gh auth token`. No dependencies: plain Node 24.
 //
 // `--main-check` prints the 24-hour check instead: every run on main in the day after the Epic
-// merged, and whether main stayed green; nothing until that day has passed. The workflow's hourly
-// run adds it to the postmortem issue.
+// merged, and whether main stayed green; nothing until that day has passed. It also gives the open
+// issues an hour after the merge, which the scorecard, written at the merge, can't. The
+// workflow's hourly run adds it to the postmortem issue.
 //
 // Where GitHub can't tell, the scorecard says "n/a". Weekly usage isn't on GitHub at all, so its
 // line is left for the coordinator.
@@ -25,20 +27,26 @@
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { closedBy } from './epic-fixes.mjs';
 
 /**
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
- *   url: string, sendBacks: number, model?: string | null }} Pr
+ *   url: string, sendBacks: number, model?: string | null, body?: string }} Pr
  * @typedef {{ id: number, workflow: string, event: string, headBranch: string, status: string,
  *   conclusion: string | null, createdAt: string, startedAt: string, updatedAt: string,
  *   url: string }} Run
  * @typedef {{ runId: number, name: string, labels: string[], conclusion: string | null,
  *   createdAt: string, startedAt: string | null, completedAt: string | null }} Job
  * @typedef {{ title: string, state: string, open: number, closed: number }} Milestone
+ * @typedef {{ number: number, createdAt: string, body: string }} ScopeIssue
  * @typedef {{ epic: number, now: string, milestone: Milestone | null, prs: Pr[], lanePrs: Pr[],
  *   runs: Run[], jobs: Job[] | null, foundByReview: number | null,
  *   foundByDeepRun: number | null, finalPr: { number: number, url: string, mergedAt: string } | null,
- *   mainRuns: Run[] | null }} Facts
+ *   mainRuns: Run[] | null, epicStart?: string | null, issues?: ScopeIssue[] | null,
+ *   openBefore?: number | null, openAfter?: number | null, repo?: string }} Facts
+ * `epicStart` is when the Epic's issue was filed; `issues` are its milestone's; `openBefore` and
+ * `openAfter` are the repository's open issues just before the Epic's issue was filed and an hour
+ * after its final PR merged (#1856), null where they couldn't be counted or the hour hasn't come.
  */
 
 const HOUR = 3_600_000;
@@ -166,6 +174,80 @@ export function mainAfterOf(finalPr, mainRuns, now) {
   return { done: true, until, counts, failures };
 }
 
+/** The sizes of #1824, and issues with no `Size:` line. */
+export const SIZES = /** @type {const} */ (['S', 'M', 'L', 'XL', 'unsized']);
+
+/**
+ * How many, the median and the 90th percentile (nearest rank) of some hours; null for none.
+ * @param {number[]} hours @returns {{ n: number, median: number, p90: number } | null}
+ */
+export function spread(hours) {
+  if (!hours.length) return null;
+  const sorted = [...hours].sort((a, b) => a - b);
+  const rank = (/** @type {number} */ q) =>
+    sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? 0;
+  const mid = sorted.length / 2;
+  const median =
+    sorted.length % 2
+      ? (sorted[Math.floor(mid)] ?? 0)
+      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  return { n: sorted.length, median, p90: rank(0.9) };
+}
+
+/**
+ * Each issue of the Epic's milestone that a lane PR fixes, with its lead time (#1824): the hours
+ * from the Epic's start, or the issue's filing if later, to the last merge into the Epic's branch
+ * of a PR that closes it; its size and risk from its `Size:` line, and how many PRs it took.
+ * @param {Facts} facts
+ * @returns {{ number: number, hours: number, size: typeof SIZES[number], risk: boolean, prs: number }[]}
+ */
+export function leadTimes(facts) {
+  const repo = facts.repo ?? 'skadauke/redlines';
+  /** @type {Map<number, string[]>} */
+  const merges = new Map();
+  for (const pr of facts.prs) {
+    for (const issue of closedBy(pr.body ?? '', repo)) {
+      merges.set(issue, [...(merges.get(issue) ?? []), pr.mergedAt]);
+    }
+  }
+  return (facts.issues ?? []).flatMap((issue) => {
+    const at = merges.get(issue.number);
+    if (!at) return [];
+    const start = [issue.createdAt, facts.epicStart ?? issue.createdAt].sort().at(-1) ?? '';
+    const last = [...at].sort().at(-1) ?? start;
+    const size = sizeOf(issue.body);
+    return [
+      {
+        number: issue.number,
+        hours: Math.max(0, span(start, last) / HOUR),
+        size: size?.size ?? 'unsized',
+        risk: size?.risk ?? false,
+        prs: at.length,
+      },
+    ];
+  });
+}
+
+/**
+ * Lead time by size, with the R flag apart, and by the number of PRs an issue took; null when
+ * the milestone's issues weren't read.
+ * @param {Facts} facts
+ */
+export function leadTimeOf(facts) {
+  if (!facts.issues) return null;
+  const rows = leadTimes(facts);
+  const hours = (/** @type {typeof rows} */ some) => spread(some.map((row) => row.hours));
+  return {
+    all: hours(rows),
+    bySize: Object.fromEntries(
+      SIZES.map((size) => [size, hours(rows.filter((row) => row.size === size))]),
+    ),
+    risk: hours(rows.filter((row) => row.risk)),
+    onePr: hours(rows.filter((row) => row.prs === 1)),
+    morePrs: hours(rows.filter((row) => row.prs > 1)),
+  };
+}
+
 /** @param {Facts} facts */
 export function summarize(facts) {
   const merges = facts.prs.map((pr) => pr.mergedAt).sort();
@@ -221,6 +303,9 @@ export function summarize(facts) {
     foundByDeepRun: facts.foundByDeepRun,
     finalPr: facts.finalPr,
     mainAfter: mainAfterOf(facts.finalPr, facts.mainRuns, facts.now),
+    openBefore: facts.openBefore ?? null,
+    openAfter: facts.openAfter ?? null,
+    leadTime: leadTimeOf(facts),
   };
 }
 
@@ -248,8 +333,10 @@ export function rate(part, whole) {
 /**
  * A summary, as summarize makes it or as an earlier scorecard recorded it (before #1342, without
  * the models).
- * @typedef {Omit<ReturnType<typeof summarize>, 'byModel'> &
- *   { byModel?: ReturnType<typeof byModel>, reused?: boolean }} Summary
+ * @typedef {Omit<ReturnType<typeof summarize>, 'byModel' | 'openBefore' | 'openAfter' | 'leadTime'> &
+ *   Partial<Pick<ReturnType<typeof summarize>, 'byModel' | 'openBefore' | 'openAfter' | 'leadTime'>> &
+ *   { reused?: boolean }} Summary
+ * The fields an Epic's scorecard recorded only from #1824 and #1856 on are optional.
  */
 
 /** @param {Summary} s */
@@ -275,6 +362,16 @@ function modelCell(s, cell) {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([model, row]) => `${model}: ${cell(row)}`)
     .join('; ');
+}
+
+/**
+ * "12: 4.1 h, p90 13.9 h", for a spread of hours; n/a for none, "none" for an empty group.
+ * @param {Summary} s @param {(lead: NonNullable<Summary['leadTime']>) => ReturnType<typeof spread>} pick
+ */
+function leadCell(s, pick) {
+  if (!s.leadTime) return NA;
+  const got = pick(s.leadTime);
+  return got ? `${got.n}: ${num(got.median)} h, p90 ${num(got.p90)} h` : 'none';
 }
 
 /** @type {[string, [string, (s: Summary) => string][]][]} */
@@ -319,6 +416,24 @@ const SECTIONS = [
       ['Filed during the Epic, `found-by:deep-run`', (s) => num(s.foundByDeepRun)],
       ['Milestone, closed', (s) => num(s.milestone?.closed)],
       ['Milestone, open', (s) => num(s.milestone?.open)],
+      ["Open issues, just before the Epic's issue was filed", (s) => num(s.openBefore)],
+      ['Open issues, an hour after the final merge', (s) => num(s.openAfter)],
+    ],
+  ],
+  [
+    "Lead time, filed or the Epic's start to fixed on its branch (#1824)",
+    [
+      ['Every fixed issue (how many: median, 90th percentile)', (s) => leadCell(s, (l) => l.all)],
+      ...SIZES.map(
+        (size) =>
+          /** @type {[string, (s: Summary) => string]} */ ([
+            size === 'unsized' ? 'No `Size:` line' : `Size ${size}`,
+            (s) => leadCell(s, (l) => l.bySize[size] ?? null),
+          ]),
+      ),
+      ["With R, a risk to the format's soundness", (s) => leadCell(s, (l) => l.risk)],
+      ['Fixed by one PR', (s) => leadCell(s, (l) => l.onePr)],
+      ['Fixed by two PRs or more', (s) => leadCell(s, (l) => l.morePrs)],
     ],
   ],
   [
@@ -382,6 +497,11 @@ export function formatScorecard(current, previous = null, repo = 'skadauke/redli
       'before they were all read.',
     "- Issues filed during the Epic are those created between its first and last merge. An Epic's " +
       'milestone is the one whose title starts `Epic #<n>`.',
+    '- Open issues are counted as they stood at that moment: filed before it, and open or closed after it. ' +
+      'They are a target, not a gate: a bug that was found is filed, whatever the count (#1856).',
+    "- Lead time is from the Epic's issue being filed, or the issue's own filing if later, to the last " +
+      "merge into the Epic's branch of a PR that closes it. The size is the issue's last `Size:` line " +
+      '(S, M, L or XL, and R for a risk to the format), #1824.',
   );
   if (previous?.reused) {
     lines.push(
@@ -421,8 +541,10 @@ function greenAgain(failed, runs) {
  * final PR merged, and whether main stayed green. Null until that day has passed.
  * @param {number} epic @param {{ number: number, mergedAt: string }} finalPr
  * @param {Run[]} runs @param {string} now @param {string} [repo]
+ * @param {{ before: number | null, after: number | null } | null} [open] The open issues around
+ *   the Epic (#1856), which the scorecard can't have: it is written when the Epic merges.
  */
-export function formatMainCheck(epic, finalPr, runs, now, repo = 'skadauke/redlines') {
+export function formatMainCheck(epic, finalPr, runs, now, repo = 'skadauke/redlines', open = null) {
   const after = mainAfterOf(finalPr, runs, now);
   if (!after?.done) return null;
   const sorted = [...runs].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -464,6 +586,14 @@ export function formatMainCheck(epic, finalPr, runs, now, repo = 'skadauke/redli
     '',
     `Every run: https://github.com/${repo}/actions?query=branch%3Amain+created%3A${finalPr.mergedAt.slice(0, 19)}..${after.until.slice(0, 19)}.`,
   ];
+  if (open) {
+    lines.push(
+      '',
+      `**Open issues:** ${num(open.after)} an hour after #${finalPr.number} merged, against ` +
+        `${num(open.before)} just before the Epic's issue was filed (#1856). The scorecard above ` +
+        'was written before that hour had passed.',
+    );
+  }
   return lines.join('\n') + '\n';
 }
 
@@ -497,11 +627,11 @@ export function readSummary(markdown) {
  * @typedef {{ name: string, labels?: string[], conclusion: string | null, created_at: string,
  *   started_at: string | null, completed_at: string | null }} ApiJob
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
- *   url: string, timelineItems: { nodes: { __typename: string, createdAt?: string,
+ *   url: string, body?: string, timelineItems: { nodes: { __typename: string, createdAt?: string,
  *     label?: { name: string } }[] },
  *   commits: { nodes: { commit: { message: string } }[] } }} ApiPr
  * @typedef {{ pageInfo: { hasNextPage: boolean, endCursor: string | null }, nodes: ApiPr[] }} PrPage
- * @typedef {{ title: string, state: string, open: { totalCount: number },
+ * @typedef {{ number: number, title: string, state: string, open: { totalCount: number },
  *   closed: { totalCount: number } }} ApiMilestone
  * @typedef {{ title: string, body: string, comments: { nodes: { body: string }[] } }} ApiIssue
  */
@@ -594,7 +724,7 @@ export class GitHub {
 }
 
 // A filtered timeline's totalCount counts every item, so the events themselves are counted.
-const PR_FIELDS = `number headRefName createdAt mergedAt url
+const PR_FIELDS = `number headRefName createdAt mergedAt url body
   timelineItems(itemTypes: [CONVERT_TO_DRAFT_EVENT, LABELED_EVENT], first: 100) {
     nodes { __typename ... on ConvertToDraftEvent { createdAt }
       ... on LabeledEvent { createdAt label { name } } } }
@@ -639,6 +769,7 @@ export const toPr = (node) => ({
   url: node.url,
   sendBacks: sendBacksOf(node.timelineItems.nodes),
   model: modelOf(node.commits.nodes.map((c) => c.commit.message)),
+  body: node.body ?? '',
 });
 
 /** @param {ApiRun} run @returns {Run} */
@@ -748,12 +879,12 @@ async function jobsOf(gh, runs) {
 
 /**
  * The milestones titled `Epic #<n>…`, with their Epic's number.
- * @param {GitHub} gh @returns {Promise<(Milestone & { number: number })[]>}
+ * @param {GitHub} gh @returns {Promise<(Milestone & { number: number, id: number })[]>}
  */
 async function epicMilestones(gh) {
   const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
     milestones(first: 100, states: [OPEN, CLOSED], orderBy: { field: NUMBER, direction: DESC }) {
-      nodes { title state open: issues(states: OPEN) { totalCount }
+      nodes { number title state open: issues(states: OPEN) { totalCount }
         closed: issues(states: CLOSED) { totalCount } } } } }`;
   const data = /** @type {{ repository: { milestones: { nodes: ApiMilestone[] } } }} */ (
     await gh.graphql(query, { owner: gh.owner, name: gh.name })
@@ -765,6 +896,7 @@ async function epicMilestones(gh) {
     return [
       {
         number: Number(match[1]),
+        id: m.number,
         title,
         state,
         open: m.open.totalCount,
@@ -772,6 +904,65 @@ async function epicMilestones(gh) {
       },
     ];
   });
+}
+
+/**
+ * Every issue of a milestone, by GitHub's own number for it.
+ * @param {GitHub} gh @param {number} id @returns {Promise<ScopeIssue[]>}
+ */
+async function milestoneIssues(gh, id) {
+  const query = `query($owner: String!, $name: String!, $m: Int!, $after: String) {
+    repository(owner: $owner, name: $name) { milestone(number: $m) {
+      issues(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
+        nodes { number createdAt body } } } } }`;
+  /** @type {ScopeIssue[]} */
+  const out = [];
+  /** @type {string | null} */
+  let after = null;
+  for (;;) {
+    /** @type {{ repository: { milestone: { issues: { pageInfo: { hasNextPage: boolean,
+     *   endCursor: string | null }, nodes: ScopeIssue[] } } | null } }} */
+    const data = /** @type {any} */ (
+      await gh.graphql(query, { owner: gh.owner, name: gh.name, m: id, after })
+    );
+    const page = data.repository.milestone?.issues;
+    if (!page) return out;
+    out.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) return out;
+    after = page.pageInfo.endCursor;
+  }
+}
+
+/**
+ * The repository's issues that were open at `at`: filed before it, and open now or closed after
+ * it (#1856). Pull requests aren't counted.
+ * @param {GitHub} gh @param {string} at
+ */
+async function openAt(gh, at) {
+  const repo = `repo:${gh.owner}/${gh.name} is:issue created:<${at}`;
+  return (await gh.count(`${repo} is:open`)) + (await gh.count(`${repo} closed:>${at}`));
+}
+
+/**
+ * When the Epic's issue was filed, and the open issues just before it and an hour after the
+ * final PR merged (null until that hour has passed).
+ * @param {GitHub} gh @param {number} epic @param {string | null} mergedAt @param {Date} now
+ */
+async function openCounts(gh, epic, mergedAt, now) {
+  const filedAt = /** @type {{ repository: { issue: { createdAt: string } | null } }} */ (
+    await gh.graphql(
+      `query($owner: String!, $name: String!, $n: Int!) {
+        repository(owner: $owner, name: $name) { issue(number: $n) { createdAt } } }`,
+      { owner: gh.owner, name: gh.name, n: epic },
+    )
+  ).repository.issue?.createdAt;
+  const epicStart = filedAt ? iso(Date.parse(filedAt)) : null;
+  const hourAfter = mergedAt ? iso(Date.parse(mergedAt) + HOUR) : null;
+  return {
+    epicStart,
+    openBefore: epicStart ? await openAt(gh, epicStart) : null,
+    openAfter: hourAfter && hourAfter <= iso(now.getTime()) ? await openAt(gh, hourAfter) : null,
+  };
 }
 
 /** @param {GitHub} gh @param {number} epic @param {Date} now @returns {Promise<Facts>} */
@@ -810,6 +1001,9 @@ async function collect(gh, epic, now) {
     if (until <= nowIso) mainRuns = await runsIn(gh, finalPr.mergedAt, until, 'main');
   }
 
+  // The Epic's own issue: its filing starts the lead times and is the moment of the first count.
+  const counts = await openCounts(gh, epic, finalPr?.mergedAt ?? null, now);
+
   return {
     epic,
     now: now.toISOString(),
@@ -822,6 +1016,9 @@ async function collect(gh, epic, now) {
     foundByDeepRun: await foundBy('found-by:deep-run'),
     finalPr,
     mainRuns,
+    repo: `${gh.owner}/${gh.name}`,
+    ...counts,
+    issues: found ? await milestoneIssues(gh, found.id) : null,
   };
 }
 
@@ -911,7 +1108,11 @@ async function main() {
       return;
     }
     const runs = await runsIn(gh, final.mergedAt, until, 'main');
-    process.stdout.write(formatMainCheck(epic, final, runs, now.toISOString(), args.repo) ?? '');
+    const counts = await openCounts(gh, epic, final.mergedAt, now);
+    const open = { before: counts.openBefore, after: counts.openAfter };
+    process.stdout.write(
+      formatMainCheck(epic, final, runs, now.toISOString(), args.repo, open) ?? '',
+    );
     return;
   }
   const previous =

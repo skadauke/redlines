@@ -14,6 +14,9 @@ import {
   previousEpic,
   rate,
   readSummary,
+  leadTimes,
+  sizeOf,
+  spread,
   summarize,
   time,
   toPr,
@@ -238,6 +241,10 @@ describe("main's 24 hours", () => {
         'this was written.',
     );
     expect(formatMainCheck(1500, final, [], facts.now)).toContain('**No runs on main**');
+    // The open issues around the Epic (#1856), known only once the hour after the merge passed.
+    expect(formatMainCheck(1500, final, [], facts.now, 'o/r', { before: 70, after: 58 })).toContain(
+      "**Open issues:** 58 an hour after #1510 merged, against 70 just before the Epic's issue was filed (#1856).",
+    );
   });
 });
 
@@ -265,5 +272,89 @@ describe('arguments', () => {
     ];
     expect(previousEpic(milestones, 1339)).toBe(1155);
     expect(previousEpic(milestones, 900)).toBeNull();
+  });
+});
+
+describe('sizes and lead time (#1824)', () => {
+  it("reads an issue's last Size line: S, M, L or XL, and R for a risk to the format", () => {
+    expect(sizeOf('Text.\n\nSize: S (#1824).')).toEqual({ size: 'S', risk: false });
+    expect(sizeOf('Size: L,R (#1824).')).toEqual({ size: 'L', risk: true });
+    expect(sizeOf('Size: L, R (#1824).')).toEqual({ size: 'L', risk: true });
+    expect(sizeOf('**Size:** M. Read docs/hardening.md first.')).toEqual({
+      size: 'M',
+      risk: false,
+    });
+    expect(sizeOf('Size: XL')).toEqual({ size: 'XL', risk: false });
+    expect(sizeOf('Size: M\n\nResized later.\nSize: S')).toEqual({ size: 'S', risk: false });
+    expect(sizeOf('No size here. The size: of a cell.')).toBeNull();
+  });
+
+  it('takes the median and the 90th percentile, by nearest rank', () => {
+    expect(spread([])).toBeNull();
+    expect(spread([3])).toEqual({ n: 1, median: 3, p90: 3 });
+    expect(spread([4, 1, 3, 2])).toEqual({ n: 4, median: 2.5, p90: 4 });
+    expect(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])).toEqual({ n: 10, median: 5.5, p90: 9 });
+  });
+
+  // The Epic's issue is filed at 08:00. #1601 was filed before it, #1602 at 10:00, after it.
+  const sized: Facts = {
+    ...facts,
+    repo: 'o/r',
+    epicStart: '2026-01-01T08:00:00Z',
+    prs: [
+      { ...facts.prs[0]!, body: 'Fixes #1601\nFixes #1603', mergedAt: '2026-01-01T11:00:00Z' },
+      { ...facts.prs[1]!, body: 'Fixes #1601\nPart of #1604', mergedAt: '2026-01-01T13:00:00Z' },
+    ],
+    issues: [
+      { number: 1601, createdAt: '2025-12-30T00:00:00Z', body: 'Size: L, R (#1824).' },
+      { number: 1602, createdAt: '2026-01-01T10:00:00Z', body: 'Size: S' },
+      { number: 1603, createdAt: '2026-01-01T10:00:00Z', body: 'No line.' },
+      { number: 1604, createdAt: '2026-01-01T09:00:00Z', body: 'Size: M' },
+    ],
+  };
+
+  it("is from the Epic's start, or the issue's filing if later, to its last PR's merge", () => {
+    expect(leadTimes(sized)).toEqual([
+      // Its two PRs merged at 11:00 and 13:00: five hours from the Epic's start.
+      { number: 1601, hours: 5, size: 'L', risk: true, prs: 2 },
+      // Filed at 10:00, fixed at 11:00. #1602 no PR fixes, and #1604's PR is only "Part of" it.
+      { number: 1603, hours: 1, size: 'unsized', risk: false, prs: 1 },
+    ]);
+  });
+
+  it('is shown by size, with R apart, and by the PRs an issue took', () => {
+    const s = summarize(sized);
+    expect(s.leadTime).toMatchObject({
+      all: { n: 2, median: 3, p90: 5 },
+      bySize: { S: null, M: null, L: { n: 1, median: 5, p90: 5 }, XL: null },
+      risk: { n: 1, median: 5, p90: 5 },
+      onePr: { n: 1, median: 1, p90: 1 },
+      morePrs: { n: 1, median: 5, p90: 5 },
+    });
+    const md = formatScorecard(s, summarize(facts), 'o/r');
+    expect(md).toContain("### Lead time, filed or the Epic's start to fixed on its branch (#1824)");
+    expect(md).toContain(
+      '| Every fixed issue (how many: median, 90th percentile) | 2: 3 h, p90 5 h | n/a |',
+    );
+    expect(md).toContain('| Size L | 1: 5 h, p90 5 h | n/a |');
+    expect(md).toContain('| Size S | none | n/a |');
+    expect(md).toContain('| No `Size:` line | 1: 1 h, p90 1 h | n/a |');
+    expect(md).toContain("| With R, a risk to the format's soundness | 1: 5 h, p90 5 h | n/a |");
+  });
+});
+
+describe('open issues before and after (#1856)', () => {
+  it('are shown beside the previous Epic, and n/a where they were not counted', () => {
+    const s = summarize({ ...facts, openBefore: 70, openAfter: 58 });
+    // An earlier scorecard recorded neither: its column says n/a.
+    const old = readSummary(formatScorecard(summarize(facts), null, 'o/r'));
+    const before = { ...old!, epic: 1400 };
+    delete before.openBefore;
+    delete before.openAfter;
+    delete before.leadTime;
+    const md = formatScorecard(s, before, 'o/r');
+    expect(md).toContain("| Open issues, just before the Epic's issue was filed | 70 | n/a |");
+    expect(md).toContain('| Open issues, an hour after the final merge | 58 | n/a |');
+    expect(md).toContain('| Every fixed issue (how many: median, 90th percentile) | n/a | n/a |');
   });
 });

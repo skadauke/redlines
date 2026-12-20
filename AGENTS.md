@@ -351,8 +351,9 @@ repo root.
   --previous <m>|auto` prints it from anywhere `gh` is signed in): PRs and pace, CI minutes, the
   failure rate and macOS minutes, send-backs (PRs made drafts again, or labelled `sent-back`: put
   that label on a PR you send back), all of them by the lanes' model (from the commits'
-  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone and the final
-  PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
+  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone, the open
+  issues before and after the Epic (#1856), lead time by each issue's `Size:` line (#1824) and the
+  final PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
   so the coordinator fills it in. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
   hand, and adds the scorecard as a comment when the issue exists. Every hour, the workflow also
   comments once on each open postmortem whose Epic merged a day ago, with every run on main in
