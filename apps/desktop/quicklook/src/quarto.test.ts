@@ -87,6 +87,19 @@ describe('the preview of a .qmd file', () => {
     ).toContain('<span class="rl-xref">Intro</span>, <strong>?@fig-none</strong>');
   });
 
+  it('reads no reference in an address, or after a letter of any script (#1709)', () => {
+    const body = bodyOf(
+      renderPreview(
+        'See <https://x.org/@sec-x> and https://x.org/@fig-y, ada@sec-x.org and 中@sec-x.\n',
+        'a.qmd',
+      ),
+    );
+    expect(body).toContain('>https://x.org/@sec-x</a>');
+    expect(body).toContain('>https://x.org/@fig-y</a>');
+    expect(body).toContain('中@sec-x');
+    expect(body).not.toContain('?@');
+  });
+
   it('leaves a reference as written in a file that includes others, whose targets it can’t read', () => {
     const body = bodyOf(
       renderPreview('# Report\n\n{{< include _methods.qmd >}}\n\nSee @sec-methods.\n', 'r.qmd'),

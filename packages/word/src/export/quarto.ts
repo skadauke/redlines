@@ -32,7 +32,7 @@ import {
   substituteOfCsl,
 } from '@redlines/citations';
 import type { Bibliography, Piece, StyleName, Substitute } from '@redlines/citations';
-import type { MarkdownDialect } from '@redlines/format';
+import { CROSS_REFERENCE, type MarkdownDialect } from '@redlines/format';
 import { type Formulas, INLINE_MATH } from './math.ts';
 import { Boxes, type CalloutType } from './boxes.ts';
 
@@ -73,7 +73,8 @@ export function codeSpan(text: string): string {
 /** A display formula on one line, and the attributes after it (`{#eq-mass}`). */
 const DISPLAY_IN_LINE = /(?<!\\)\$\$((?:\\.|[^$\\]|\$(?!\$))+?)\$\$(?:[ \t]*(\{[^{}]*\}))?/g;
 const CALLOUT = /\.callout-(note|tip|warning|important|caution)\b/;
-const REFERENCE = /(?<![\w@/.\\])@((?:sec|fig|tbl|eq|lst)-[\w:.-]*\w)/g;
+/** A cross-reference: the one rule of the editor, this export and Quick Look. */
+const REFERENCE = CROSS_REFERENCE;
 
 const NAMES: Record<string, string> = {
   sec: 'Section',
@@ -109,7 +110,7 @@ export function isQuarto(text: string, dialect?: MarkdownDialect): boolean {
     /^[ \t>]*:{3,}\s*\{[^}]*\.(?:callout-|columns?\b)/m.test(prose) ||
     /\{[^{}]*#(?:sec|fig|tbl|eq|lst)-[\w:.-]+[^{}]*\}/.test(prose) ||
     /^[ \t]*\{\{<\s*include\s/m.test(prose) ||
-    (dialect === 'pandoc' && new RegExp(REFERENCE.source).test(prose)) ||
+    (dialect === 'pandoc' && new RegExp(REFERENCE).test(prose)) ||
     // Citations that a bibliography prints.
     (/\[[^\]\n]*@\w/.test(prose) && bibliographyRefs(text) !== undefined)
   );
@@ -328,7 +329,10 @@ export function quartoToMarkdown(
             (_all, tex: string) => formulas?.token({ tex, display: false }) ?? codeSpan(tex),
           ),
       )
-        .replace(REFERENCE, (_all, id: string) => label(id))
+        // An escaped `\@sec-x` is the text, left for the converter to read.
+        .replace(REFERENCE, (all: string, id: string, at: number, whole: string) =>
+          isEscaped(whole, at) ? all : label(id),
+        )
         .replace(/(?<![\\^])\^([^\s^]+)\^/g, '<sup>$1</sup>')
         .replace(/(?<![\\~])~([^\s~]+)~(?!~)/g, '<sub>$1</sub>'),
     );

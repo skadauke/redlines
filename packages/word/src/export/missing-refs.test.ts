@@ -48,6 +48,18 @@ describe('a cross-reference with no target in the file (#1709)', () => {
     }
   });
 
+  it('is no reference in an address, after a letter of any script, or escaped', async () => {
+    const found = await runs(
+      'See <https://x.org/@sec-x> and https://x.org/@fig-y, 中@sec-x, é@sec-x and \\@sec-x; @sec-z.\n',
+      { dialect: 'pandoc' },
+    );
+    const all = marked(found);
+    expect(all).toContain('https://x.org/@sec-x');
+    expect(all).toContain('https://x.org/@fig-y');
+    expect(all).toContain('中@sec-x, é@sec-x and @sec-x; **?@sec-z**.');
+    expect(all).not.toContain('**?@sec-x**');
+  });
+
   it('stays as written in code, in a part of a Quarto document', async () => {
     const found = await runs('A `@sec-methods` in code, and @sec-methods.\n', {
       dialect: 'pandoc',

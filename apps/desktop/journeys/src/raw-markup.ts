@@ -44,7 +44,8 @@ const RULES: readonly Rule[] = [
   { name: 'sub-sup-strike', pattern: /~~?[^\s~][^~]*~~?|\^[^\s^][^^]*\^/ },
   // A cross-reference to a section, figure, table, equation or listing, written as it is typed.
   // (One whose target is in another file is printed as Quarto prints it, `?@sec-x`, #1531.)
-  { name: 'reference', pattern: /(?<!\?)@(?:sec|fig|tbl|eq|lst)-[\w-]+/ },
+  // Not after a letter, a digit, `@`, or an address's `/` or `.`, as CROSS_REFERENCE reads one.
+  { name: 'reference', pattern: /(?<![?\p{L}\p{N}_@/.])@(?:sec|fig|tbl|eq|lst)-[\w-]+/u },
   // A div's fence.
   { name: 'fence', pattern: /^\s*:{3,}/ },
 ];

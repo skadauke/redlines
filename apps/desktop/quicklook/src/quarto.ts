@@ -15,6 +15,8 @@
 // Code is never changed: what is in `<pre>` and `<code>` is skipped, and only the text between the
 // tags is read.
 
+import { CROSS_REFERENCE } from '@redlines/format';
+
 const KINDS: Readonly<Record<string, string>> = {
   fig: 'Figure',
   tbl: 'Table',
@@ -95,8 +97,8 @@ export function targetsOf(source: string): Map<string, string> {
 const escape = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** An `@label` of a kind that Quarto numbers, in HTML text. */
-const REFERENCE = /(?<![\w@])@((?:fig|tbl|eq|lst|sec)-[\w][\w:.-]*)(?<![:.-])/g;
+/** A cross-reference in HTML text: the one rule of the editor, the Word export and this preview (#1709). */
+const REFERENCE = CROSS_REFERENCE;
 /** `~sub~` (not `~~`), and `^sup^` (not `^[`): no space, no mark and no backslash between. */
 const SCRIPT = /(?<![~\\])~([^\s~\\]+)~(?!~)|(?<![\^\\])\^([^\s^\\[][^\s^\\]*)\^/g;
 const MATH = /\$[^$\n]+\$/g;
