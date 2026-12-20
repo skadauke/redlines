@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { iconRotationLabel } from '../dock-icon.ts';
+import type { Election, QuickLookState } from '../quick-look-state.ts';
 import { DEFAULT_SETTINGS, type Settings } from '../settings.ts';
 import {
   type CommandLineInstall,
@@ -11,6 +12,7 @@ import {
   type PaneDeps,
   type PaneId,
   quartoClaimed,
+  quickLookLine,
   renderPane,
   rowLabels,
   renderFilter,
@@ -426,6 +428,9 @@ describe('the panes', () => {
 
   describe('the Quick Look row', () => {
     const LABEL = 'Quick Look previews of Markdown files';
+    /** The row's two buttons. */
+    const SETTINGS = 'button[data-action="settings"]';
+    const TURN_ON = 'button[data-action="turn-on"]';
 
     it('is drawn after the default app, where the app can open the settings', () => {
       const labels = rowLabels(
@@ -493,7 +498,7 @@ describe('the panes', () => {
       const row = container.querySelector<HTMLElement>(`[data-row="${LABEL}"]`);
       const status = row?.querySelector('[role="status"]');
       expect(status?.textContent).toBe(HINT);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       expect(button.textContent).toBe('Open System Settings');
       button.click();
       expect(open).toHaveBeenCalledTimes(1);
@@ -508,7 +513,7 @@ describe('the panes', () => {
         .mockResolvedValue(undefined);
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       button.click();
       await vi.waitFor(() =>
         expect(status?.textContent).toBe(`System Settings didn’t open. ${HINT}`),
@@ -527,7 +532,7 @@ describe('the panes', () => {
         .mockRejectedValue('Quick Look previews are the Mac’s.');
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      control<HTMLButtonElement>(container, LABEL, 'button').click();
+      control<HTMLButtonElement>(container, LABEL, SETTINGS).click();
       await vi.waitFor(() =>
         expect(status?.textContent).toBe(`Quick Look previews are the Mac’s. ${HINT}`),
       );
@@ -543,7 +548,7 @@ describe('the panes', () => {
       );
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       button.click();
       button.click();
       button.click();
@@ -559,6 +564,120 @@ describe('the panes', () => {
       button.click();
       expect(open).toHaveBeenCalledTimes(3);
       expect(status?.textContent).toBe(HINT);
+    });
+
+    describe('the state of the preview and the thumbnails (#1872)', () => {
+      const status = (container: HTMLElement) =>
+        container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`)!;
+      const both = (election: Election): QuickLookState => ({
+        preview: election,
+        thumbnails: election,
+      });
+
+      it('says both are on, naming the two switches, and offers no Turn On', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve(both('on')),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'On: Redlines Quick Look and Redlines Thumbnails. System Settings can turn them off.',
+          ),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('offers Turn On while they aren’t both on, and says so once it took', async () => {
+        const turnOn = vi.fn(() => Promise.resolve(both('on')));
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve({ preview: 'on', thumbnails: 'unset' }),
+          turnOnQuickLook: turnOn,
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        expect(status(container).textContent).toBe(
+          'Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+        );
+        button.focus();
+        button.click();
+        await vi.waitFor(() => expect(button.hidden).toBe(true));
+        expect(turnOn).toHaveBeenCalledTimes(1);
+        expect(open).not.toHaveBeenCalled();
+        expect(status(container).textContent).toContain('On: Redlines Quick Look');
+        // The keyboard goes to the button beside it, not to the page.
+        expect(document.activeElement).toBe(control(container, LABEL, SETTINGS));
+      });
+
+      it('says when one was turned off in System Settings', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve({ preview: 'on', thumbnails: 'off' }),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'Turned off in System Settings. Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+          ),
+        );
+      });
+
+      it('opens System Settings and names the switches where turning them on didn’t take', async () => {
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve(both('unset')),
+          turnOnQuickLook: () => Promise.resolve(both('unset')),
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        button.click();
+        await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'System Settings is open at the Quick Look extensions: turn on Redlines Quick Look and Redlines Thumbnails there.',
+          ),
+        );
+        expect(button.hidden).toBe(false);
+      });
+
+      it('reads the switches again once System Settings has opened', async () => {
+        const state = vi
+          .fn<() => Promise<QuickLookState>>()
+          .mockResolvedValueOnce(both('on'))
+          .mockResolvedValue(both('off'));
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: state,
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() => expect(status(container).textContent).toMatch(/^On:/));
+        control<HTMLButtonElement>(container, LABEL, SETTINGS).click();
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toMatch(/^Turned off in System Settings/),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(false);
+      });
+
+      it('keeps the hint where the app can’t say', async () => {
+        const state = vi.fn(() => Promise.reject(new Error('No pluginkit.')));
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: state,
+        });
+        await vi.waitFor(() => expect(state).toHaveBeenCalled());
+        await Promise.resolve();
+        expect(status(container).textContent).toBe(HINT);
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('says each state in words', () => {
+        expect(quickLookLine(both('missing'))).toBe(
+          'Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+        );
+      });
     });
   });
 

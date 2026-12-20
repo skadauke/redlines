@@ -14,6 +14,13 @@ import {
   type AppearanceChoice,
   type Settings,
 } from '../settings.ts';
+import {
+  QUICK_LOOK_IN_SETTINGS,
+  QUICK_LOOK_SWITCHES,
+  quickLookOn,
+  quickLookTurnedOff,
+  type QuickLookState,
+} from '../quick-look-state.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
 import { stepSize } from '../text-size.ts';
 import { createColorPicker } from '../ui/color-picker.ts';
@@ -128,6 +135,13 @@ export interface PaneDeps {
    * `openQuickLookSettings`. Rejects where the app can't be asked, and the line says nothing.
    */
   quartoQuickLook?: () => Promise<QuartoQuickLook>;
+  /**
+   * Whether the preview and Finder's thumbnails are on (#1872), as the app reads them from
+   * `pluginkit`; given with `openQuickLookSettings`. Rejects where the app can't be asked.
+   */
+  quickLookState?: () => Promise<QuickLookState>;
+  /** Turns both on, as their switches in System Settings do, and says what they are now. */
+  turnOnQuickLook?: () => Promise<QuickLookState>;
   /**
    * Asks for a folder with the system's panel, which opens in `start` when there is one: its full
    * path, or null when the person cancels; rejects with a sentence that says why it couldn't ask,
@@ -395,9 +409,7 @@ function general(deps: PaneDeps): Section[] {
           toggle(current.checkForUpdates, (value) => update({ checkForUpdates: value })),
         ),
         defaultAppRow(deps),
-        ...(deps.openQuickLookSettings
-          ? [quickLookRow(deps.openQuickLookSettings, deps.quartoQuickLook)]
-          : []),
+        ...(deps.openQuickLookSettings ? [quickLookRow(deps.openQuickLookSettings, deps)] : []),
         row('Command line', command, status),
         row(
           iconRotationLabel(),
@@ -519,24 +531,50 @@ export function quartoClaimed(kind: string | null, app: string | null): string {
   );
 }
 
+/** What the Quick Look row says of the two extensions' state (#1872). */
+export function quickLookLine(state: QuickLookState): string {
+  if (quickLookOn(state)) {
+    return `On: ${QUICK_LOOK_SWITCHES}. System Settings can turn them off.`;
+  }
+  if (quickLookTurnedOff(state)) {
+    return `Turned off in System Settings. Turn On switches on ${QUICK_LOOK_SWITCHES}.`;
+  }
+  return `Turn On switches on ${QUICK_LOOK_SWITCHES}.`;
+}
+
 /**
- * Quick Look previews of Markdown files: the app comes with one, which macOS registers by itself
- * and lists in System Settings, so that is where it is turned off. The button opens that list. If
- * it can't, the line under it says why, with the hint still, and goes back to the hint alone on the
- * next press. A second line says when another app's file type claims `.qmd` files, which Quick Look
- * then shows as plain text.
+ * Quick Look previews of Markdown files: the app comes with a preview and Finder's thumbnails,
+ * which macOS registers by itself and lists in System Settings, each with a switch. The row says
+ * whether both are on (#1872); while they aren't, Turn On turns them on, as the switches do, and
+ * where that doesn't take, opens System Settings and names the two switches. Open System Settings
+ * opens that list, where they are turned off. If it can't, the line under it says why, with the
+ * hint still, and goes back to the hint alone on the next press. A second line says when another
+ * app's file type claims `.qmd` files, which Quick Look then shows as plain text.
  */
 function quickLookRow(
   open: () => Promise<void>,
-  quarto?: () => Promise<QuartoQuickLook>,
+  deps: Pick<PaneDeps, 'quartoQuickLook' | 'quickLookState' | 'turnOnQuickLook'>,
 ): HTMLElement {
   const status = el('div', 'rl-pref-note', QUICK_LOOK_HINT);
   status.setAttribute('role', 'status');
+  const turnOn = el('button', 'rl-pref-button', 'Turn On');
+  turnOn.type = 'button';
+  turnOn.dataset['action'] = 'turn-on';
+  turnOn.hidden = true;
   const button = el('button', 'rl-pref-button', 'Open System Settings');
   button.type = 'button';
+  button.dataset['action'] = 'settings';
   const say = (text: string, failed: boolean) => {
     status.classList.toggle('rl-pref-failure', failed);
     status.textContent = text;
+  };
+  /** The line for the state, and Turn On while they aren't both on. */
+  const show = (state: QuickLookState) => {
+    say(quickLookLine(state), false);
+    const on = quickLookOn(state);
+    // The keyboard was on Turn On, which goes: it moves to the button beside it.
+    if (on && document.activeElement === turnOn) button.focus();
+    turnOn.hidden = on;
   };
   // One press at a time: a second while the first is under way would put its answer over the
   // other's, in whichever order they come.
@@ -548,6 +586,29 @@ function quickLookRow(
     open().then(
       () => {
         opening = false;
+        // Back from System Settings, the row reads the switches again.
+        void deps.quickLookState?.().then(show, () => {});
+      },
+      (error: unknown) => {
+        opening = false;
+        say(`${error instanceof Error ? error.message : String(error)} ${QUICK_LOOK_HINT}`, true);
+      },
+    );
+  });
+  turnOn.addEventListener('click', () => {
+    if (opening || !deps.turnOnQuickLook) return;
+    opening = true;
+    deps.turnOnQuickLook().then(
+      async (state) => {
+        if (quickLookOn(state)) {
+          opening = false;
+          show(state);
+          return;
+        }
+        // Where the app couldn't turn them on, System Settings can: it opens there.
+        await open().catch(() => {});
+        opening = false;
+        say(QUICK_LOOK_IN_SETTINGS, false);
       },
       (error: unknown) => {
         opening = false;
@@ -556,10 +617,11 @@ function quickLookRow(
     );
   });
   const control = el('div', 'rl-pref-inline');
-  control.append(button);
+  control.append(turnOn, button);
   const notes = el('div');
   notes.append(status);
-  void quarto?.().then(
+  void deps.quickLookState?.().then(show, () => {});
+  void deps.quartoQuickLook?.().then(
     (found) => {
       if (found.status !== 'claimed') return;
       const claimed = el('div', 'rl-pref-note', quartoClaimed(found.kind, found.app));

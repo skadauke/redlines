@@ -4,6 +4,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type { InstallResult, OnboardingAgent, WelcomeDeps } from './onboarding.ts';
+import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from './quick-look-state.ts';
 
 /** The agents the app writes the Redlines skill for (agents/skills.rs), by id. */
 const SKILL_AGENTS = ['claude', 'codex'];
@@ -22,8 +23,14 @@ export const tauriInstalls: WelcomeDeps['install'] = {
     return { ok: true, line: `Installed for ${names.join(' and ')}.` };
   },
   async quickLook(): Promise<InstallResult> {
+    // The app turns both extensions on itself, as their switches do (#1872); only where that
+    // didn't take does the person go to System Settings, told which two switches.
+    const state = await invoke<QuickLookState>('turn_on_quick_look').catch(() => null);
+    if (state && quickLookOn(state)) {
+      return { ok: true, line: 'On: press Space on a document in Finder.' };
+    }
     await invoke('open_quick_look_settings');
-    return { ok: true, line: 'System Settings is open: turn on Redlines under Quick Look.' };
+    return { ok: true, line: QUICK_LOOK_IN_SETTINGS };
   },
   async commandLine(): Promise<InstallResult> {
     const done = await invoke<CommandLine>('install_command_line');
@@ -48,3 +55,7 @@ export const tauriInstalls: WelcomeDeps['install'] = {
 /** Whether there is a Quick Look preview to turn on: only the app can say. */
 export const quickLookAvailable = (): Promise<boolean> =>
   invoke<boolean>('quick_look_available').catch(() => false);
+
+/** Whether the preview and Finder's thumbnails are both on already (#1872). */
+export const quickLookAlreadyOn = (): Promise<boolean> =>
+  invoke<QuickLookState>('quick_look_state').then(quickLookOn, () => false);

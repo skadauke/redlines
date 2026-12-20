@@ -43,6 +43,11 @@ export interface WelcomeDeps {
   saveDefaultAgent(id: string): void;
   /** Whether there is a Quick Look preview to turn on (only the app can say). */
   quickLook: boolean;
+  /**
+   * Whether the Quick Look preview and Finder's thumbnails are both on already (#1872): the row then
+   * says so, and installs nothing. Resolves false where the app can't tell.
+   */
+  quickLookOn?: () => Promise<boolean>;
   install: {
     skills(agents: readonly OnboardingAgent[]): Promise<InstallResult>;
     quickLook(): Promise<InstallResult>;
@@ -390,7 +395,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
               {
                 key: 'quickLook' as const,
                 title: 'Quick Look preview',
-                text: 'Shows a document’s changes when you press Space on it in Finder. Opens System Settings, where macOS turns it on.',
+                text: 'Shows a document’s changes when you press Space on it in Finder, and its first page as its icon.',
               },
             ]
           : []),
@@ -422,6 +427,19 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         item.append(box, words);
         list.append(item);
       }
+      // Both already on: the row says so and asks for nothing (#1872).
+      const quickLookBox = checks.get('quickLook');
+      if (quickLookBox && deps.quickLookOn) {
+        void deps.quickLookOn().then(
+          (on) => {
+            if (!on || busy || ended) return;
+            quickLookBox.disabled = true;
+            quickLookBox.checked = true;
+            results.get('quickLook')!.textContent = 'Already on.';
+          },
+          () => {},
+        );
+      }
       const install = button('Install and Continue', true);
       const skip = button('Skip');
       let busy = false;
@@ -436,7 +454,9 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         void (async () => {
           const found = await deps.agents().catch(() => []);
           for (const row of rows) {
-            if (!checks.get(row.key)?.checked) continue;
+            const box = checks.get(row.key);
+            // A box that is off, or that says it's done already, installs nothing.
+            if (!box?.checked || box.disabled) continue;
             const result = results.get(row.key)!;
             result.textContent = 'Installing…';
             const done =

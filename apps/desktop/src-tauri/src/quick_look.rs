@@ -300,6 +300,128 @@ pub fn open_quick_look_settings() -> Result<(), String> {
     open(SETTINGS_URL)
 }
 
+/// The two extensions the app carries (#1872): their identifiers, as scripts/build-quicklook gives
+/// them, and where they are in the bundle. System Settings shows them as "Redlines Quick Look" and
+/// "Redlines Thumbnails", each with a switch.
+const EXTENSIONS: [(&str, &str); 2] = [
+    ("md.redlines.editor.preview", EXTENSION),
+    (
+        "md.redlines.editor.thumbnail",
+        "Contents/PlugIns/RedlinesThumbnail.appex",
+    ),
+];
+
+/// What this user chose for one extension, as `pluginkit -m` says it (#1872): turned on (`+`, or
+/// `!` for a debugger), turned off (`-`), never chosen (no mark, or `?`), when the extension point's
+/// own default applies, or not registered at all. System Settings' switch writes the same choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Election {
+    On,
+    Off,
+    Unset,
+    Missing,
+}
+
+/// The state of both extensions: the preview, and Finder's thumbnails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct QuickLookState {
+    preview: Election,
+    thumbnails: Election,
+}
+
+/// The choice for the extension `identifier` in what `pluginkit -m -i <identifier>` printed: the
+/// mark at the start of its line. A superseded copy (`=`) is passed over for the one in use.
+fn election_of(listing: &str, identifier: &str) -> Election {
+    let mut found = Election::Missing;
+    for line in listing.lines() {
+        let Some(at) = line.find(identifier) else {
+            continue;
+        };
+        // The name is the identifier itself, followed by its version in brackets.
+        if !line[at + identifier.len()..].starts_with('(') {
+            continue;
+        }
+        match line[..at].trim() {
+            "+" | "!" => return Election::On,
+            "-" => return Election::Off,
+            "=" => found = Election::Unset,
+            _ => return Election::Unset,
+        }
+    }
+    found
+}
+
+/// The state of both extensions, from what `run` (pluginkit, with its arguments) prints.
+fn state_with(run: &mut impl FnMut(&[&str]) -> Option<String>) -> QuickLookState {
+    let mut election = |identifier: &str| {
+        run(&["-m", "-i", identifier]).map_or(Election::Missing, |listing| {
+            election_of(&listing, identifier)
+        })
+    };
+    QuickLookState {
+        preview: election(EXTENSIONS[0].0),
+        thumbnails: election(EXTENSIONS[1].0),
+    }
+}
+
+/// Turns both extensions on, as their switches in System Settings do: an extension macOS hasn't
+/// registered yet is added from the bundle first (`pluginkit -a`), then each is chosen for use
+/// (`pluginkit -e use`). Answers with the state read again afterwards, which says whether it took.
+fn turn_on_with(bundle: &Path, run: &mut impl FnMut(&[&str]) -> Option<String>) -> QuickLookState {
+    let before = state_with(run);
+    for ((identifier, inside), was) in EXTENSIONS.iter().zip([before.preview, before.thumbnails]) {
+        if was == Election::On {
+            continue;
+        }
+        if was == Election::Missing {
+            let path = bundle.join(inside);
+            if let Some(path) = path.to_str() {
+                run(&["-a", path]);
+            }
+        }
+        run(&["-e", "use", "-i", identifier]);
+    }
+    state_with(run)
+}
+
+/// Whether the two Quick Look extensions are on, for the onboarding and Preferences (#1872).
+#[tauri::command(async)]
+pub fn quick_look_state() -> QuickLookState {
+    state_with(&mut pluginkit)
+}
+
+/// Turns the two Quick Look extensions on, for the person who asked (the onboarding's Quick Look
+/// row, Preferences' Turn On), and says what they are now. Refuses where the app has no extensions
+/// to turn on.
+#[tauri::command(async)]
+pub fn turn_on_quick_look() -> Result<QuickLookState, String> {
+    if !quick_look_available() {
+        return Err("This copy of Redlines has no Quick Look preview to turn on.".to_string());
+    }
+    let bundle = running_bundle().ok_or("Redlines isn’t running from its app.")?;
+    Ok(turn_on_with(&bundle, &mut pluginkit))
+}
+
+/// Runs `/usr/bin/pluginkit` with `args`, for this user, and answers with what it printed; None
+/// where it couldn't run or failed.
+#[cfg(target_os = "macos")]
+fn pluginkit(args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/pluginkit")
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn pluginkit(_args: &[&str]) -> Option<String> {
+    None
+}
+
 /// Whether the app at `bundle` carries the extension.
 fn holds_the_extension(bundle: &Path) -> bool {
     bundle.join(EXTENSION).is_dir()
@@ -407,6 +529,157 @@ mod tests {
                 "scripts/build-quicklook builds no {name}"
             );
         }
+    }
+
+    /// What `pluginkit -m -i md.redlines.editor.preview` prints, with `mark` at its start.
+    fn listed(mark: &str) -> String {
+        format!(
+            "{mark}    md.redlines.editor.preview(0.2.0)\t8AE0960B-7762-41D4-B77E-04B0D4B135B0\t\
+             2026-12-06 17:55:08 +0000\t/Applications/Redlines.app/Contents/PlugIns/RedlinesPreview.appex\n"
+        )
+    }
+
+    #[test]
+    fn reads_the_choice_from_the_mark_pluginkit_puts_before_the_extension() {
+        let id = "md.redlines.editor.preview";
+        assert_eq!(election_of(&listed("+"), id), Election::On);
+        assert_eq!(election_of(&listed("!"), id), Election::On);
+        assert_eq!(election_of(&listed("-"), id), Election::Off);
+        // No mark: nobody chose, and the extension point's default applies.
+        assert_eq!(election_of(&listed(" "), id), Election::Unset);
+        assert_eq!(election_of(&listed("?"), id), Election::Unset);
+        assert_eq!(election_of("(no matches)\n", id), Election::Missing);
+        assert_eq!(election_of("", id), Election::Missing);
+        // Another identifier that starts with this one is not it.
+        let other = listed("+").replace("preview(", "preview.helper(");
+        assert_eq!(election_of(&other, id), Election::Missing);
+        // A superseded copy gives way to the one in use.
+        let both = format!("{}{}", listed("="), listed("-"));
+        assert_eq!(election_of(&both, id), Election::Off);
+    }
+
+    #[test]
+    fn the_extensions_it_turns_on_are_the_ones_the_build_makes() {
+        for (identifier, inside) in EXTENSIONS {
+            assert!(
+                BUILD_SCRIPT.contains(&format!("bundle_id=\"{identifier}\"")),
+                "scripts/build-quicklook builds no {identifier}"
+            );
+            let in_plug_ins = inside.strip_prefix("Contents/").expect("inside Contents");
+            assert!(TAURI_CONF.contains(&format!("\"{in_plug_ins}\"")));
+        }
+        // The names System Settings shows, which the onboarding and Preferences say.
+        assert!(BUILD_SCRIPT.contains("title=\"Redlines Quick Look\""));
+        assert!(BUILD_SCRIPT.contains("title=\"Redlines Thumbnails\""));
+    }
+
+    /// A pluginkit that keeps the choices and the registered extensions, and records each call.
+    struct FakePluginkit {
+        registered: Vec<String>,
+        on: Vec<String>,
+        calls: Vec<String>,
+    }
+
+    impl FakePluginkit {
+        fn run(&mut self, args: &[&str]) -> Option<String> {
+            self.calls.push(args.join(" "));
+            match args {
+                ["-m", "-i", id] => Some(if !self.registered.iter().any(|r| r == id) {
+                    "(no matches)\n".to_string()
+                } else {
+                    let mark = if self.on.iter().any(|o| o == id) {
+                        "+"
+                    } else {
+                        " "
+                    };
+                    format!("{mark}    {id}(1.0)\tUUID\tdate\tpath\n")
+                }),
+                ["-a", path] => {
+                    let id = if path.ends_with("RedlinesPreview.appex") {
+                        "md.redlines.editor.preview"
+                    } else {
+                        "md.redlines.editor.thumbnail"
+                    };
+                    self.registered.push(id.to_string());
+                    Some(String::new())
+                }
+                ["-e", "use", "-i", id] => {
+                    if self.registered.iter().any(|r| r == id) {
+                        self.on.push((*id).to_string());
+                    }
+                    Some(String::new())
+                }
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    fn turns_both_on_registering_one_macos_has_not_seen_yet_and_reads_them_again() {
+        let mut fake = FakePluginkit {
+            registered: vec!["md.redlines.editor.preview".to_string()],
+            on: vec![],
+            calls: vec![],
+        };
+        let before = state_with(&mut |args: &[&str]| fake.run(args));
+        assert_eq!(
+            before,
+            QuickLookState {
+                preview: Election::Unset,
+                thumbnails: Election::Missing
+            }
+        );
+        let bundle = Path::new("/Applications/Redlines.app");
+        let after = turn_on_with(bundle, &mut |args: &[&str]| fake.run(args));
+        assert_eq!(
+            after,
+            QuickLookState {
+                preview: Election::On,
+                thumbnails: Election::On
+            }
+        );
+        assert!(fake.calls.contains(
+            &"-a /Applications/Redlines.app/Contents/PlugIns/RedlinesThumbnail.appex".to_string()
+        ));
+        // Only the missing one is added.
+        assert_eq!(
+            fake.calls.iter().filter(|c| c.starts_with("-a ")).count(),
+            1
+        );
+        assert!(
+            fake.calls
+                .contains(&"-e use -i md.redlines.editor.preview".to_string())
+        );
+        assert!(
+            fake.calls
+                .contains(&"-e use -i md.redlines.editor.thumbnail".to_string())
+        );
+    }
+
+    #[test]
+    fn leaves_alone_an_extension_already_on_and_says_when_turning_on_didnt_take() {
+        let mut fake = FakePluginkit {
+            registered: vec!["md.redlines.editor.preview".to_string()],
+            on: vec!["md.redlines.editor.preview".to_string()],
+            calls: vec![],
+        };
+        // A pluginkit that registers nothing: the thumbnails stay missing, and the state says so.
+        let after = turn_on_with(
+            Path::new("/Applications/Redlines.app"),
+            &mut |args: &[&str]| {
+                if args.first() == Some(&"-a") {
+                    return None;
+                }
+                fake.run(args)
+            },
+        );
+        assert_eq!(after.preview, Election::On);
+        assert_eq!(after.thumbnails, Election::Missing);
+        assert!(
+            !fake
+                .calls
+                .contains(&"-e use -i md.redlines.editor.preview".to_string())
+        );
     }
 
     #[test]

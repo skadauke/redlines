@@ -65,8 +65,8 @@ mod file_scope;
 
 // The app's updates, which no window owns: the checks, the download and the install, whether this
 // copy can update itself, and starting the new version after an update.
-mod crash;
 mod chats;
+mod crash;
 mod dev_log;
 mod recovery;
 mod session;
@@ -550,6 +550,8 @@ pub fn run() {
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
             quick_look::quick_look_available,
+            quick_look::quick_look_state,
+            quick_look::turn_on_quick_look,
             quick_look::quarto_quick_look,
             install::answer_install,
             project::project_root,

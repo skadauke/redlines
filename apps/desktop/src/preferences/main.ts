@@ -47,6 +47,7 @@ import {
 } from './pane-request.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
+import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from '../quick-look-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
 import { devGuided } from './dev-openclaw.ts';
 import { createSetupRegistry } from './setup-registry.ts';
@@ -207,6 +208,31 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
 }
 
 /**
+ * In a plain browser, `?quick-look=<state>` draws the Quick Look rows of the onboarding and of
+ * Preferences › General as on a Mac where the two extensions are `on`, `off` (turned off in System
+ * Settings), `unset` (never chosen) or where turning them on `fails` (#1872). Turn On turns them on
+ * but where it fails, and the dev page's System Settings opens nowhere.
+ */
+function devQuickLook(): {
+  state: () => Promise<QuickLookState>;
+  turnOn: () => Promise<QuickLookState>;
+} | null {
+  if (!import.meta.env.DEV || isTauri) return null;
+  const asked = new URLSearchParams(location.search).get('quick-look');
+  if (asked === null) return null;
+  const election = (['on', 'off', 'unset'] as const).find((e) => e === asked) ?? 'unset';
+  let state: QuickLookState = { preview: election, thumbnails: election };
+  return {
+    state: () => Promise.resolve(state),
+    turnOn: () => {
+      if (asked !== 'fails') state = { preview: 'on', thumbnails: 'on' };
+      return Promise.resolve(state);
+    },
+  };
+}
+const devQuickLookState = devQuickLook();
+
+/**
  * In a plain browser, `?quarto-claimed` draws the Quick Look row as on a Mac where another app's file
  * type claims `.qmd` files (#1359), with made-up names, for a look at its line.
  */
@@ -282,6 +308,15 @@ const deps: PaneDeps = {
     ? {
         openQuickLookSettings: () => invoke<void>('open_quick_look_settings'),
         quartoQuickLook: () => invoke<QuartoQuickLook>('quarto_quick_look'),
+        quickLookState: () => invoke<QuickLookState>('quick_look_state'),
+        turnOnQuickLook: () => invoke<QuickLookState>('turn_on_quick_look'),
+      }
+    : {}),
+  ...(devQuickLookState
+    ? {
+        openQuickLookSettings: () => Promise.resolve(),
+        quickLookState: devQuickLookState.state,
+        turnOnQuickLook: devQuickLookState.turnOn,
       }
     : {}),
   ...devQuartoClaimed(),
@@ -606,7 +641,12 @@ async function startWelcome(): Promise<void> {
       ? (await import('../onboarding-tauri.ts')).tauriInstalls
       : {
           skills: () => pretend('Installed for Claude Code and Codex.'),
-          quickLook: () => pretend('System Settings is open: turn on Redlines under Quick Look.'),
+          quickLook: async () => {
+            const state = await (devQuickLookState?.turnOn() ?? Promise.resolve(null));
+            return state === null || quickLookOn(state)
+              ? pretend('On: press Space on a document in Finder.')
+              : pretend(QUICK_LOOK_IN_SETTINGS);
+          },
           commandLine: () => pretend('Installed: type redlines in Terminal.'),
         };
     const found = async () => {
@@ -642,6 +682,9 @@ async function startWelcome(): Promise<void> {
         settings = updateSettings({ defaultAgent: id });
       },
       quickLook: hasQuickLook || !isTauri,
+      quickLookOn: isTauri
+        ? (await import('../onboarding-tauri.ts')).quickLookAlreadyOn
+        : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
       install: installs,
       restoreFocus: () => {},
     });

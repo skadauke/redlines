@@ -87,6 +87,35 @@ test('the Welcome mode of Preferences: you, your agent, and the extras', async (
   );
 });
 
+test('the extras say the Quick Look preview is on already, and ask nothing for it (#1872)', async ({
+  page,
+}) => {
+  const look = test.info().project.name;
+  // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
+  await open(page, '/preferences.html?welcome&quick-look=on');
+  const sheet = page.locator('.rl-onb');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
+  await expect(box).toBeDisabled();
+  await expect(box).toBeChecked();
+  const row = sheet
+    .locator('.rl-onb-install')
+    .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
+  await expect(row).toContainText('Already on.');
+  await expect(row).not.toContainText('System Settings');
+  await page.mouse.move(2, 790);
+  await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-on-${look}.png`, {
+    timeout: 10_000,
+  });
+  // Install leaves it as it was.
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(row).toContainText('Already on.');
+});
+
 test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
   page,
 }) => {
