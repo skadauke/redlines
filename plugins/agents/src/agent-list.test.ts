@@ -7,7 +7,7 @@ afterEach(() => document.body.replaceChildren());
 const claude = (over: Partial<ListRow> = {}): ListRow => ({
   key: 'claude',
   icon: 'claude',
-  name: 'Claude Code',
+  name: 'Claude',
   subtitle: '@claude · Answers Ask when no agent is named',
   chip: { text: 'Ready', kind: 'ready' },
   model: 'Default model',
@@ -33,7 +33,7 @@ describe('the list of agents', () => {
     expect(list.element.getAttribute('role')).toBe('list');
     const rows = [...list.element.querySelectorAll('.rl-agent-row')];
     expect(rows.map((row) => row.querySelector('.rl-agent-name')?.textContent)).toEqual([
-      'Claude Code',
+      'Claude',
       'Codex',
     ]);
     expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe(
@@ -98,7 +98,7 @@ describe('the list of agents', () => {
     list.show([codex(), claude()]);
     expect([...list.element.querySelectorAll('.rl-agent-name')].map((n) => n.textContent)).toEqual([
       'Codex',
-      'Claude Code',
+      'Claude',
     ]);
     list.show([claude()]);
     expect(list.rowOf('codex')).toBeNull();
@@ -118,11 +118,11 @@ describe('Add Agent…', () => {
     const run = vi.fn<(kind: string) => void>();
     const added = addAgent(
       () => [
-        { label: 'Claude Code', run: () => run('claude') },
+        { label: 'Claude', run: () => run('claude') },
         { label: 'Codex', run: () => run('codex') },
         { label: 'OpenClaw on another computer…', run: () => run('openclaw') },
       ],
-      'Claude Code, Codex, or OpenClaw on another computer.',
+      'Claude, Codex, or OpenClaw on another computer.',
     );
     const root = added.element;
     document.body.append(root);
@@ -137,7 +137,7 @@ describe('Add Agent…', () => {
     expect(open.getAttribute('aria-haspopup')).toBe('menu');
     expect(open.getAttribute('aria-expanded')).toBe('false');
     expect(menu.hidden).toBe(true);
-    expect(root.textContent).toContain('Claude Code, Codex, or OpenClaw on another computer.');
+    expect(root.textContent).toContain('Claude, Codex, or OpenClaw on another computer.');
   });
 
   it('opens a menu of the kinds of agent, with the first one focused, and runs the one chosen', () => {
@@ -147,7 +147,7 @@ describe('Add Agent…', () => {
     expect(open.getAttribute('aria-expanded')).toBe('true');
     const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
     expect(items.map((item) => item.textContent)).toEqual([
-      'Claude Code',
+      'Claude',
       'Codex',
       'OpenClaw on another computer…',
     ]);
