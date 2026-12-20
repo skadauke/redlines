@@ -362,8 +362,11 @@ jobs:
         env:
           REDLINES_COST: check
 
-  # The one result of the workspace's checks, which a pull request's merge reads (#1120): it passes
-  # when `static`, every shard of `tests` and `timing` passed or were skipped, and fails otherwise.
+  # The one result of the workspace's checks, which a pull request's merge reads (#1120). It passes
+  # only when `changes`, `static` and every shard of `tests` succeeded, and `timing` succeeded too,
+  # or was skipped where it doesn't run (anything but a schedule or a dispatch). Anything else, a
+  # part skipped where it should have run included, fails it, so that an edit to a part's `if:`
+  # can't leave it green with nothing tested.
   check:
     needs: [changes, static, tests, timing]
     if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
@@ -372,12 +375,21 @@ jobs:
     steps:
       - name: Every part passed
         run: |
-          echo "changes, static, tests, timing: $RESULTS"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*) exit 1 ;;
+          echo "changes $CHANGES, static $STATIC, tests $TESTS, timing $TIMING ($EVENT)"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$STATIC" = success ] || exit 1
+          [ "$TESTS" = success ] || exit 1
+          case "$EVENT" in
+            schedule | workflow_dispatch) [ "$TIMING" = success ] || exit 1 ;;
+            *) [ "$TIMING" = skipped ] || exit 1 ;;
           esac
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
+          STATIC: ${{ needs.static.result }}
+          # A matrix job has one result: success only when every shard succeeded.
+          TESTS: ${{ needs.tests.result }}
+          TIMING: ${{ needs.timing.result }}
 
   # The Mac app's Quick Look extension is Swift, which no other job compiles: it is built here for
   # both architectures, and its renderer is run in the system's JavaScriptCore on the fixtures of
