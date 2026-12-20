@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acpAgentEdits, agentSetup, setupResult } from './agent-preferences.ts';
+import { updateResult, type SetupOutcome } from './agent-setup-result.ts';
 import {
   acpAgents,
   commandLine,
@@ -460,6 +461,85 @@ describe('setupResult', () => {
       ok: false,
       message: '',
       stopped: true,
+    });
+  });
+
+  describe('an update that failed, in plain words, with what to do (#1889)', () => {
+    const update = (change: Partial<SetupOutcome>): SetupOutcome => ({
+      ran: 'npm install -g @openai/codex@latest',
+      ok: false,
+      code: 1,
+      last_line: '',
+      timed_out: false,
+      stopped: false,
+      quick: false,
+      logged: true,
+      ...change,
+    });
+    const cases: [string, Partial<SetupOutcome>, string][] = [
+      [
+        'no permission to write',
+        { last_line: 'npm error code EACCES' },
+        'It wasn’t allowed to write where the program is installed. Run it in Terminal yourself: npm install -g @openai/codex@latest',
+      ],
+      [
+        'an operation not permitted',
+        { last_line: "Error: EPERM: operation not permitted, rename '/usr/local/lib'" },
+        'It wasn’t allowed to write where the program is installed. Run it in Terminal yourself: npm install -g @openai/codex@latest',
+      ],
+      [
+        'no network',
+        { last_line: 'npm error code ENOTFOUND' },
+        'It couldn’t reach the internet. Check the connection, then press Update again.',
+      ],
+      [
+        'a network that timed out',
+        { last_line: 'npm error code ETIMEDOUT' },
+        'It couldn’t reach the internet. Check the connection, then press Update again.',
+      ],
+      [
+        'a connection reset',
+        { last_line: 'curl: (56) Recv failure: Connection reset by peer ECONNRESET' },
+        'It couldn’t reach the internet. Check the connection, then press Update again.',
+      ],
+      [
+        'the package manager missing',
+        { code: 127, last_line: 'env: npm: No such file or directory' },
+        'npm isn’t on this Mac, and the update needs it. Install npm again, or reinstall the agent its own way.',
+      ],
+      [
+        'the disk full',
+        { last_line: 'npm error code ENOSPC' },
+        'The disk is full. Make room, then press Update again.',
+      ],
+      [
+        'its time up',
+        { timed_out: true, code: null, last_line: 'fetching' },
+        'It took too long, and Redlines stopped it. Press Update again later, or run it in Terminal yourself: npm install -g @openai/codex@latest',
+      ],
+      ['anything else', { last_line: 'npm error code E500' }, 'Show Log has what it printed.'],
+    ];
+    for (const [what, change, said] of cases) {
+      it(`says ${what} in plain words, and keeps the raw line apart`, () => {
+        const result = updateResult(update(change));
+        expect(result.ok).toBe(false);
+        expect(result.message).toBe(said);
+        expect(result.detail).toBe(change.last_line || undefined);
+        expect(result.log).toBe(true);
+      });
+    }
+
+    it('says nothing of a log it doesn’t have, and nothing of one that ended well or was stopped', () => {
+      expect(updateResult(update({ last_line: 'boom', logged: false })).message).toBe('');
+      expect(updateResult(update({ ok: true, code: 0, last_line: 'changed 1 package' }))).toEqual({
+        ok: true,
+        message: 'changed 1 package',
+      });
+      expect(updateResult(update({ stopped: true }))).toEqual({
+        ok: false,
+        message: '',
+        stopped: true,
+      });
     });
   });
 

@@ -4,6 +4,7 @@
 // release build, and never in the app.
 
 import type { SetupResult } from '@redlines/agents';
+import { updateResult } from '../agent-setup-result.ts';
 import type { AgentState } from '@redlines/plugin-api';
 
 const FOUND: Record<string, AgentState> = {
@@ -23,7 +24,19 @@ export const devUpdate = (id: string): Promise<SetupResult> =>
   new Promise((resolve) =>
     setTimeout(() => {
       if (new URLSearchParams(location.search).get('update') === 'fail') {
-        resolve({ ok: false, message: 'npm error code EACCES', log: true });
+        // As the app says it: an updater that may not write where the program is.
+        resolve(
+          updateResult({
+            ran: `npm install -g ${id === 'codex' ? '@openai/codex' : '@anthropic-ai/claude-code'}@latest`,
+            ok: false,
+            code: 243,
+            last_line: 'npm error code EACCES',
+            timed_out: false,
+            stopped: false,
+            quick: false,
+            logged: true,
+          }),
+        );
         return;
       }
       const found = FOUND[id];

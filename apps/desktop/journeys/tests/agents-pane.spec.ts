@@ -112,7 +112,11 @@ test.describe('the agents pane @views', () => {
 
     await open('/preferences.html?update=fail');
     await prefs.getByRole('button', { name: 'Update Codex' }).click();
-    await expect(sheet).toContainText('The update didn’t finish: npm error code EACCES');
+    // In plain words, with what to do; the updater's own line small under it.
+    await expect(sheet).toContainText(
+      'The update didn’t finish. It wasn’t allowed to write where the program is installed. Run it in Terminal yourself: npm install -g @openai/codex@latest',
+    );
+    await expect(sheet.locator('.rl-pref-detail')).toHaveText('npm error code EACCES');
     await expect(
       prefs.getByRole('button', { name: 'Show the log of the update of Codex' }),
     ).toBeEnabled();

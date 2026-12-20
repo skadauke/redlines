@@ -183,6 +183,15 @@ body {
   color: var(--rl-ink-2);
 }
 
+/* A program's own last line under a failure said in plain words (#1889): small, on a line of its
+   own, for a bug report. */
+.rl-pref-detail {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--rl-size-ui-small);
+  overflow-wrap: anywhere;
+}
+
 /* The quiet spinner of a button whose work is under way (#1889): a ring in the text's gray with a
    gap that turns, before the button's words. It stands still for less motion. */
 .rl-pref-spinner {

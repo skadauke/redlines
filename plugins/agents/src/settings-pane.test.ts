@@ -374,6 +374,31 @@ describe('the Agents pane', () => {
       expect(row(container, 'Claude').textContent).toContain('Updated to version 2.1.400.');
     });
 
+    it('says a failure in plain words, with the updater’s own line small under it (#1889)', async () => {
+      const { deps, container, updater } = setup({
+        claude: tooOld,
+        codex: { found: true, signedIn: true },
+      });
+      updater.mockResolvedValueOnce({
+        ok: false,
+        message: 'It couldn’t reach the internet. Check the connection, then press Update again.',
+        detail: 'npm error code <b>ENOTFOUND</b>',
+        log: true,
+      });
+      renderAgentsPane(container, deps);
+      await settle();
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      const said = row(container, 'Claude').querySelector<HTMLElement>('.rl-pref-failure')!;
+      expect(said.firstChild?.textContent).toBe(
+        'The update didn’t finish. It couldn’t reach the internet. Check the connection, then press Update again.',
+      );
+      const detail = said.querySelector<HTMLElement>('.rl-pref-detail')!;
+      // What the updater printed is text, never markup.
+      expect(detail.textContent).toBe('npm error code <b>ENOTFOUND</b>');
+      expect(detail.querySelector('b')).toBeNull();
+    });
+
     it('offers the log of an update that failed, which opens the agent logs (#1889)', async () => {
       const { deps, container, updater, openLogs } = setup({
         claude: tooOld,

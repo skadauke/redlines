@@ -382,7 +382,10 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
         note =
           doing === 'sign-in' && finished.needsTerminal && agent.signInInTerminal
             ? await openTerminal()
-            : `${doing === 'update' ? 'The update didn’t finish' : 'Sign-in didn’t finish'}: ${finished.message}`;
+            : finished.detail !== undefined
+              ? // A failure the host said in plain words (#1889); its own line goes under it.
+                `The update didn’t finish. ${finished.message}`.trim()
+              : `${doing === 'update' ? 'The update didn’t finish' : 'Sign-in didn’t finish'}: ${finished.message}`;
       }
     } catch (error) {
       note = reasonOf(error);
@@ -390,6 +393,8 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     if (!alive()) return;
     activity = null;
     said.textContent = note;
+    // The program's own words, small, for a bug report: text, never markup.
+    if (note !== '' && finished?.detail) said.append(el('span', 'rl-pref-detail', finished.detail));
     check(
       true,
       finished?.ok === true && doing === 'update'

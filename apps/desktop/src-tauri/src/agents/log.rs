@@ -333,6 +333,19 @@ mod tests {
         assert_eq!(lines[2]["text"], "npm error code EACCES");
         assert_eq!(lines[3]["redlines"], "end");
         assert_eq!(lines[3]["code"], 243);
+
+        // One whose time was up says so before its end.
+        let end = RunEnd {
+            code: None,
+            signal: None,
+            stopped: false,
+        };
+        let path =
+            write_update_log(folder.path(), "codex", "codex update", &[], end, true).unwrap();
+        let lines = lines_of(&path);
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].contains("\"timed out\""), "{}", lines[1]);
+        assert!(lines[2].contains("\"end\""), "{}", lines[2]);
     }
 
     #[test]
