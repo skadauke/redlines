@@ -387,14 +387,18 @@ export function parseArgs(argv) {
   return args;
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const epic = /** @type {number} */ (args.epic);
-  const [owner = '', name = ''] = args.repo.split('/');
+/**
+ * What GitHub says of an Epic's Fixes list: its lane PRs, its final PR, the issues labelled
+ * `fixed-on-epic`, the numbers that are pull requests and each fixed issue's newest comment.
+ * The closing check (`epic-close.mjs`) reads it too.
+ * @param {number} epic @param {number | null} final @param {string} repo @returns {Promise<Facts>}
+ */
+export async function gather(epic, final, repo) {
+  const [owner = '', name = ''] = repo.split('/');
   const lanePrs = await prs(owner, name, { base: `epic/${epic}` }, ['MERGED']);
   /** @type {{ number: number, body: string, mergedAt: string | null } | null} */
   let finalPr;
-  if (args.final) {
+  if (final) {
     /** @typedef {{ number: number, body: string, mergedAt: string | null }} FinalPr */
     const data = /** @type {{ repository: { pullRequest: FinalPr } }} */ (
       await graphql(
@@ -409,7 +413,7 @@ async function main() {
             }
           }
         `,
-        { owner, name, n: args.final },
+        { owner, name, n: final },
       )
     );
     finalPr = data.repository.pullRequest;
@@ -421,8 +425,8 @@ async function main() {
     finalPr = finals.find((pr) => pr.state === 'OPEN') ?? finals[0] ?? null;
   }
   // Every number a closing word names, asked of GitHub: a pull request is not an issue (#1534).
-  const named = new Set(lanePrs.flatMap((pr) => closedBy(pr.body, args.repo)));
-  for (const issue of finalPr ? closedBy(finalPr.body, args.repo) : []) named.add(issue);
+  const named = new Set(lanePrs.flatMap((pr) => closedBy(pr.body, repo)));
+  for (const issue of finalPr ? closedBy(finalPr.body, repo) : []) named.add(issue);
   /** @type {Facts} */
   const facts = {
     epic,
@@ -436,8 +440,14 @@ async function main() {
       [...named].sort((a, b) => a - b),
     ),
   };
-  const first = check(facts, args.repo);
+  const first = check(facts, repo);
   facts.notes = await notes(owner, name, first.fixed, finalPr?.mergedAt ?? null);
+  return facts;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const facts = await gather(/** @type {number} */ (args.epic), args.final, args.repo);
   const result = check(facts, args.repo);
   process.stdout.write(format(facts, result));
   if (result.problems.length) process.exitCode = 1;
