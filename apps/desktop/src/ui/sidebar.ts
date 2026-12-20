@@ -212,6 +212,7 @@ export function createSidebar(container: HTMLElement, options: SidebarOptions): 
     report.title = 'Report a problem';
     report.setAttribute('aria-label', 'Report a problem');
     report.append(icon('bug', 16));
+    report.dataset['tour'] = 'report';
     report.addEventListener('click', () => options.foot?.report(report));
     foot.append(footName, settings, report);
     aside.append(foot);
