@@ -167,6 +167,7 @@ import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
+import { closeQuietly } from './close-window.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
@@ -3185,6 +3186,9 @@ if (isTauri) {
       recovery?.discard();
       runs.stopAll();
       ask.close();
+      // Hidden first, destroyed a few frames later: its web view stops drawing before it goes (#1860).
+      event.preventDefault();
+      await closeQuietly(getCurrentWindow());
     }
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it
