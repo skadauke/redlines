@@ -129,6 +129,55 @@ const CLOSER_LINE = /^[ \t>]*(?:<!--\/\w+-->)+\r?$/;
 const leadOf = (text: string, line: number) =>
   /^[ \t>]*/.exec(text.slice(line, lineEnd(text, line)))![0].length;
 
+/** What a line of a body starts with before its text: white space, quote markers, a bullet or a
+ * number with a task box, a heading's `#`s. No marker goes there (format §3.2). */
+const LINE_PREFIX =
+  /^(?:[ \t]*(?:>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d{1,9}[.)][ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+))*[ \t]*/;
+
+/**
+ * Where a range that ends at `end`, in the prefix of a line of a div's body or right at its start,
+ * ends instead: at the end of the text of the last line above it in the body that has text, behind
+ * a hard break's spaces or backslash, as a triple-click's line and its line break end at that line's
+ * end. A closer at the start of the line's text would start that line, and the rest of the line
+ * would be read as HTML (#1704). `bodyStart` is where the body's first line starts; at that line
+ * there is none above, and undefined is returned.
+ */
+function endBack(text: string, end: number, bodyStart: number): number | undefined {
+  const line = lineStart(text, end);
+  const prefix = LINE_PREFIX.exec(text.slice(line, lineEnd(text, line)))![0].length;
+  if (end > line + prefix) return end;
+  for (let at = line; at > bodyStart;) {
+    const above = lineStart(text, at - 1);
+    const content = text.slice(above, lineEnd(text, above)).replace(/\r$/, '');
+    if (!/^[ \t>]*$/.test(content)) {
+      let back = above + content.length;
+      while (back > above && /[ \t]/.test(text[back - 1]!)) back--;
+      if (text[back - 1] === '\\') back--;
+      return back;
+    }
+    at = above;
+  }
+  return undefined;
+}
+
+/**
+ * Where the closer of a range that ends at the end of `div`'s body goes when the closing fence is a
+ * lazy line of the paragraph above it, in a list item or a quote deeper than the fence (a body that
+ * is a list or a quote): at the end of that paragraph's text. On a line of its own above the fence,
+ * the closer would end that list or quote, and the fence would be read outside it. Undefined where
+ * the line above the fence is no such paragraph text: the closer takes a line of its own.
+ */
+function lazyEnd(text: string, div: Div): number | undefined {
+  const line = lineStart(text, div.close.from - 1);
+  const content = text.slice(line, lineEnd(text, line));
+  const prefix = LINE_PREFIX.exec(content)![0];
+  const rest = content.slice(prefix.length);
+  const fenceLead = text.slice(div.close.from, div.close.from + leadOf(text, div.close.from));
+  if (prefix === fenceLead || /^\s*$/.test(rest)) return undefined;
+  if (/^(?:```|~~~|<|\||(?:[-*_][ \t]*){3,}$)/.test(rest)) return undefined;
+  return endBack(text, div.close.from, line);
+}
+
 /** The start of the lines above `at` that hold only the openers of marks around the div that starts
  * there (a change of a callout's type has a blank line under its opener, which goes with it). */
 function outsideOpeners(text: string, at: number): number {
@@ -199,9 +248,17 @@ export function aroundFences(text: string, range: Range): FencedRange {
     const end = range.to - (text[range.to - 2] === '\r' ? 2 : 1);
     if (divs.some((div) => div.close.to === end)) range = { from: range.from, to: end };
   }
+  const bodyStart = (div: Div) => div.open.to + (text[div.open.to] === '\r' ? 2 : 1);
+  // An end in the prefix of a body's line, or at its start, goes back to the end of the text above.
+  const holder = divs
+    .filter((div) => inBody(div, range.to) && !onLine(div.close, range.to))
+    .toSorted((a, b) => b.open.from - a.open.from)[0];
+  if (holder && range.to > range.from && !fenceAt(divs, range.to)) {
+    const back = endBack(text, range.to, bodyStart(holder));
+    range = { from: range.from, to: Math.max(range.from, back ?? range.from) };
+  }
   const first = fenceAt(divs, range.from);
   const last = fenceAt(divs, range.to);
-  const bodyStart = (div: Div) => div.open.to + (text[div.open.to] === '\r' ? 2 : 1);
   const bodyEnd = (div: Div) => lineEnd(text, div.close.from - 1);
   // A start at the first column of a body's first line has the fence above it, where its opener
   // would go: it takes a line of its own under the fence. In a quote or a list item the first column
@@ -219,11 +276,19 @@ export function aroundFences(text: string, range: Range): FencedRange {
     }
     return shared;
   };
+  // (Not a body that starts with a heading: Quarto takes that heading for the callout's title, and
+  // the opener's line in front of it would be a block of its own there, which would cost the callout
+  // its title. The opener goes in the heading, after its `#`s, by the usual rules.)
+  const startsWithHeading = (div: Div) =>
+    /^#{1,6}(?:[ \t]|$)/.test(
+      text.slice(bodyStart(div) + lead(div), lineEnd(text, bodyStart(div))),
+    );
   const under = divs.find(
     (div) =>
       bodyStart(div) < div.close.from &&
       range.from >= bodyStart(div) &&
-      range.from <= bodyStart(div) + lead(div),
+      range.from <= bodyStart(div) + lead(div) &&
+      !startsWithHeading(div),
   );
   // A start in the white space or the quote markers of any other line of a div's body is at that
   // line's text: no marker goes in front of them.
@@ -252,8 +317,13 @@ export function aroundFences(text: string, range: Range): FencedRange {
     startAt = bodyStart(div) + lead(div);
     openerLead = text.slice(bodyStart(div), startAt);
   }
+  // A closer at the end of the text above the fence, where the fence is a lazy line of it.
+  let inline = false;
   if (last) {
-    endAt = inBody(last, range.from) ? bodyEnd(last) : outsideClosers(text, last.close.to);
+    const lazy = inBody(last, range.from) ? lazyEnd(text, last) : undefined;
+    inline = lazy !== undefined;
+    endAt =
+      lazy ?? (inBody(last, range.from) ? bodyEnd(last) : outsideClosers(text, last.close.to));
     closerLead = text.slice(last.close.from, last.close.from + leadOf(text, last.close.from));
   }
   const apply = (placed: AroundInclude): AroundInclude => {
@@ -263,10 +333,10 @@ export function aroundFences(text: string, range: Range): FencedRange {
       from: a,
       to: Math.max(a, b),
       openerLine: startAt !== undefined || placed.openerLine,
-      closerLine: endAt !== undefined || placed.closerLine,
+      closerLine: (endAt !== undefined && !inline) || placed.closerLine,
     };
     if (startAt !== undefined && openerLead !== '') around.openerLead = openerLead;
-    if (endAt !== undefined && closerLead !== '') around.closerLead = closerLead;
+    if (endAt !== undefined && !inline && closerLead !== '') around.closerLead = closerLead;
     return around;
   };
   if (startAt !== undefined && endAt !== undefined) {
