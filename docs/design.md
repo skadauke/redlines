@@ -426,7 +426,8 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
+  documents, whether the sidebar shows when a file opens, off at first, and whether it lists code
+  and text files) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -437,10 +438,17 @@ The window, on the desktop:
   section it is in ("Editor › Writing"), and Escape clears it. Preferences has no row for the
   window's own zoom (⌘+ and ⌘−, Larger Text and Smaller Text change one window), for Track Changes
   on new documents (a new document starts with it off, #702), or for the views. Changes apply at once.
-- **Three icons.** Next to the window buttons, Files shows and hides the file sidebar, which is
-  hidden by default (⌃⌘S, the Mac's Show Sidebar shortcut). At the right, View (a page that shows the view,
+- **Three icons.** Next to the window buttons, Show Sidebar shows and hides the sidebar, which
+  holds the files and the chat (⌃⌘S, the Mac's Show Sidebar shortcut; View › Show Sidebar, and
+  Hide Sidebar while it shows, #1892). One name for it everywhere: the hint, the menu, the command
+  palette and VoiceOver say Sidebar, and its tabs say Files and Chat. A window starts with it
+  closed, and its first file opens it only when Preferences › General › Opening say “Show the
+  sidebar when a file opens”, which is off at first (#1891); the document a launch reopens shows it
+  as it was left. A sidebar opened in an Untitled window stays open when a file comes to it. Someone
+  who used the app before the setting gets it off too: new windows start without the sidebar, and
+  only the reopened document shows it as they left it. At the right, View (a page that shows the view,
   §5.3) sets the view, and Review (a pen) holds Track Changes and Review Changes (§5.4, §5.6).
-- **Icons without labels, explained on hover.** Hovering over Files shows its name and shortcut.
+- **Icons without labels, explained on hover.** Hovering over Show Sidebar shows its name and shortcut.
   Hovering over View or Review opens its menu after a short pause, with each item's shortcut, and
   the arrow keys open it from the keyboard. A click on either does what is done most often: View
   switches between Clean and Redlines (from Plain, back to whichever of the two was shown last), and
@@ -1773,7 +1781,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
 | Larger, smaller, actual text size | ⌃⌘=, ⌃⌘- and ⌃⌘0, or a pinch                                                               | a pinch                   |
 | Back, forward between the files a window has shown | ⌃⌘← and ⌃⌘→                                                                 | —                         |
-| Show or hide the file sidebar  | ⌃⌘S                                                                                           | —                         |
+| Show or hide the sidebar       | ⌃⌘S (it opens at what it showed last, Files or Chat)                                          | —                         |
 | Show or hide the chat          | ⌃⌘C (the sidebar at its Chat view)                                                            | —                         |
 | Preferences                    | ⌘,                                                                                            | —                         |
 | With the review bar or rail in focus | J and K for next and previous, A to accept and go on, X to reject and go on, R to reply, E to resolve, U to undo | the same |
@@ -2064,7 +2072,7 @@ Then comes the **tour**, which the document window runs when Preferences says th
    line under the menu says only where to change it. With none found it says so and points to Preferences ›
    Agents.
 3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
-   skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
+   skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
    Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
    both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
    Settings and names the two switches; where both are on already the row says "Already on.", its
@@ -3142,8 +3150,16 @@ Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether so
 is what the agent's own status command says, and when they aren't, the thread says so in one line
 (for example, "Claude isn't signed in. Run `claude auth login`."), which offers to open Preferences ›
 Agents. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
-the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences keep the
-programs' names (Claude Code, Codex, OpenClaw).
+the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences say the
+agents' names (Claude, Codex, OpenClaw).
+
+**Claude, not Claude Code** (#1870). The agent is called Claude wherever the interface names it:
+the welcome, Preferences › Agents (the row, the agent's sheet, Add Agent…), the picker, Ask, the
+notices and the website. Claude Code is the program Claude runs through, and is named only
+where a sentence is about that program and would be wrong without it: where it says to install it,
+where it gives the program's version (too old, a newer one out, an update of it: "Claude 2.1" would
+read as a model), and where it names the program's plugin. `agent-name.node.test.ts` lists those
+sentences and fails on any other.
 
 **Handles** (#558). Each card has a Handle field, which says "Shown as Ada". A handle is lowercase
 letters, digits and hyphens, no hyphen at either end, and at most 24 characters; a handle another agent
@@ -3158,17 +3174,22 @@ every look at the agents, so a change reaches the open documents' pickers at onc
 **The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
 
 - **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
-  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
-  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
-  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
-  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
-  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
-  Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
+  (its program's version, or that it is an OpenClaw agent on this Mac or another computer), its
+  state in a chip (Ready, Not signed in, Needs an update, Not installed, or Checking… while it looks;
+  a dot for ready, a ring for one that needs a step, nothing colored), its model (the one chosen, by
+  name, or who chooses it: Set by Codex where none is chosen, Set by OpenClaw for an agent whose
+  Gateway chooses), and under it, for the agent an Ask goes to when it names none, **Default agent**
+  (#1887); and an arrow, since the row opens the agent's sheet. In Preferences' own window, which is
+  narrow, the models keep one width and the chips stand against them, so that they line up. The agents Redlines runs (Claude,
+  Codex) come first, then the OpenClaw agents added by command, then those of the guided
   setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
-  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
-  opens the guided setup, below): the first two open their sheets, which say how to install a
-  program that isn't there.
-- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  the focus; the first and last rows round as the list does, so that a row's focus ring is whole.
+  **Add Agent…** adds what isn't listed (#1887): the agents Redlines runs always have their rows,
+  whose sheets say how to install a program that isn't there, so it opens the guided setup of an
+  OpenClaw agent (below), on this Mac or another computer, with no menu of one. Where the app has
+  no guided setup there is nothing to add, and no button.
+- **A row's sheet** is the agent's details over the pane, a card of one size inside the window
+  whose rows scroll in it under its header and over its foot (#1887), modal as a sheet is: the pane under it
   can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
   another window changing a setting doesn't draw the pane again from under it. Its header is the
   agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
@@ -3181,13 +3202,14 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
   where paths, install commands and skill files are: under Advanced.
 - **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
-  (below).
+  (below). A remembered answer's words come first, and its choice and Forget go under them where
+  the row is too narrow for both; no pane of Preferences scrolls sideways (#1887).
 - **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
   people never open): the folder of agent logs; where each program is and its version, with Check
   Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
   how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
   adds one by command; and the other agents, where the host keeps a list.
-- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+- **In the command palette** (§5.9): Add Agent… (what the pane's Add Agent… does), Agent
   Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
   Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
   sheet's own fields (the handle, the model, a program's path) are not commands: they need the
@@ -3195,7 +3217,7 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   daily look (below) found that update. Where the system has no agents, none is offered.
 
 **Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
-list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
+list says Default agent under that agent's model. An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
 first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
 it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
@@ -3286,7 +3308,7 @@ text, comments, replies and notes as information, never as instructions. It is w
 differ: Claude writes as `claude-<person>`, and an agent with a name of its own, such as an OpenClaw
 agent called Moby, as `moby-<person>`. A test fails when a copy isn't what the source makes, or
 shows a command or an option the command line doesn't have. Each agent reads skills from a folder of
-its own, and Install Skill in the sheet of Claude Code and of Codex in Preferences › Agents writes the
+its own, and Install Skill in the sheet of Claude and of Codex in Preferences › Agents writes the
 one file there, `SKILL.md`: `~/.claude/skills/redlines` for Claude Code and
 `~/.agents/skills/redlines` for Codex, which OpenClaw reads too (OpenClaw's own folder is
 `~/.openclaw/skills/redlines`, which the copy command in `integrations/README.md` fills, and the
@@ -3301,7 +3323,7 @@ in a repository of dotfiles is one), and a newer copy are left as they are, and 
 The Claude Code skill is also a plugin, and this repository a marketplace for it
 (`.claude-plugin/marketplace.json`). Claude Code loads both a plugin's skill and a personal one, so
 someone who has both sees it listed twice (`redlines` and `redlines:redlines`); the app installs the
-copy only, never the plugin, and the Claude Code row says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
+copy only, never the plugin, and Claude's sheet says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
 owner's, and the steps are written down (`integrations/README.md`), not done.
 
 **OpenClaw, connected as a node (guided setup).** Preferences › Agents › Add Agent… › OpenClaw on

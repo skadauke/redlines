@@ -43,8 +43,14 @@ interface SkillLook {
 /** An agent Redlines runs, as this looks at it. */
 export interface UpdateAgent {
   id: string;
-  /** What the person knows it as: Claude Code. */
+  /** What the agent is called: Claude. */
   name: string;
+  /**
+   * The program's own name, where it isn't the agent's: Claude Code. An update of the program says
+   * this one, since it gives the program's version, and "Claude 2.2.0" would read as a model
+   * (#1870). The skill is said to be the agent's.
+   */
+  program?: string;
   /** The version of the program found, or none when it isn't there or doesn't say. */
   installed(): Promise<string | undefined>;
 }
@@ -146,7 +152,7 @@ function parse(text: string | null): Kept {
   }
 }
 
-/** The names of what can be updated, for a sentence: "Claude Code and the Redlines skill for Codex". */
+/** The names of what can be updated, for a sentence: "Claude Code and the Redlines skill for Claude". */
 function listOf(offers: readonly Offer[]): string {
   const names = offers.map((offer) =>
     offer.kind === 'program' ? offer.name : `the Redlines skill for ${offer.name}`,
@@ -323,7 +329,7 @@ export function createAgentUpdates(deps: AgentUpdatesDeps): AgentUpdates {
           found.push({
             kind: 'program',
             id: agent.id,
-            name: agent.name,
+            name: agent.program ?? agent.name,
             version: latest,
             unasked: true,
           });

@@ -393,6 +393,12 @@ function general(deps: PaneDeps): Section[] {
       rows: [
         row('On launch', onLaunch),
         newDocumentFolderRow(deps),
+        // Off at first: a file opens with the page alone (#1891). A launch that reopens the last
+        // document shows the sidebar as it was left.
+        row(
+          'Show the sidebar when a file opens',
+          toggle(current.showSidebarOnOpen, (value) => update({ showSidebarOnOpen: value })),
+        ),
         row(
           'Show code and text files in the sidebar',
           toggle(current.showPlainOnlyFiles, (value) => update({ showPlainOnlyFiles: value })),

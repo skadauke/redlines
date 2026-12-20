@@ -265,7 +265,7 @@ describe('the menu model', () => {
       ['Larger Text', 'Ctrl+Cmd+='],
       ['Smaller Text', 'Ctrl+Cmd+-'],
       '---',
-      ['Show Files', 'Ctrl+Cmd+S'],
+      ['Show Sidebar', 'Ctrl+Cmd+S'],
       ['Show Chat', 'Ctrl+Cmd+C'],
       ['Show Word Count', undefined],
       '---',
@@ -389,7 +389,7 @@ describe('the menu model', () => {
     expect(c.zoomOut).toHaveBeenCalledOnce();
     click('Edit', 'Paste as Plain Text');
     expect(c.pastePlain).toHaveBeenCalledOnce();
-    click('View', 'Show Files');
+    click('View', 'Show Sidebar');
     expect(c.toggleSidebar).toHaveBeenCalledOnce();
     click('File', 'Back');
     expect(c.goBack).toHaveBeenCalledOnce();
@@ -458,9 +458,13 @@ describe('the menu model', () => {
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
 
-    const files = actionRow(model, 'View', 'Show Files');
-    expect(files.textFor?.(state({ sidebarOpen: false }))).toBe('Show Files');
-    expect(files.textFor?.(state({ sidebarOpen: true }))).toBe('Hide Files');
+    // One name for the sidebar, which holds the files and the chat (#1892).
+    const sidebar = actionRow(model, 'View', 'Show Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: false }))).toBe('Show Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: true }))).toBe('Hide Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: true, sidebarView: 'chat' }))).toBe(
+      'Hide Sidebar',
+    );
 
     const words = actionRow(model, 'View', 'Show Word Count');
     expect(words.textFor?.(state({ showWordCount: false }))).toBe('Show Word Count');
@@ -589,7 +593,7 @@ describe('the menu model', () => {
     ]);
     // Enter Full Screen closes View, as it does on the Mac: what plugins register comes before it.
     expect(readsAll(model, 'View').slice(-10)).toEqual([
-      ['Show Files', 'Ctrl+Cmd+S'],
+      ['Show Sidebar', 'Ctrl+Cmd+S'],
       ['Show Chat', 'Ctrl+Cmd+C'],
       ['Show Word Count', undefined],
       '---',

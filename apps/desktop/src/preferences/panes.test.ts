@@ -107,12 +107,28 @@ describe('the panes', () => {
     expect(made.now().showPlainOnlyFiles).toBe(false);
   });
 
+  it('opens a file with no sidebar at first, and the row shows it with one (#1891)', () => {
+    const made = draw('general');
+    const open = control<HTMLInputElement>(
+      made.container,
+      'Show the sidebar when a file opens',
+      'input',
+    );
+    expect(open.type).toBe('checkbox');
+    expect(open.checked).toBe(false);
+    open.checked = true;
+    open.dispatchEvent(new Event('change'));
+    expect(made.update).toHaveBeenLastCalledWith({ showSidebarOnOpen: true });
+    expect(made.now().showSidebarOnOpen).toBe(true);
+  });
+
   it('holds exactly the rows of the design, each pane', () => {
     expect(rowLabels(draw('general').container)).toEqual([
       'Name and handle',
       'Color',
       'On launch',
       'Default folder for new documents',
+      'Show the sidebar when a file opens',
       'Show code and text files in the sidebar',
       'Check for updates automatically',
       'Default app for Markdown',

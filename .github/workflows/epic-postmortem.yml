@@ -1,13 +1,16 @@
 # An Epic's postmortem (#1339). When an Epic's branch (`epic/<n>`) merges into main, this opens an
 # issue, `Postmortem: Epic #<n>`, labelled `process` and `area:ci`: the Epic's scorecard
 # (`scripts/epic-scorecard.mjs`, against the previous Epic, the highest-numbered closed milestone
-# titled `Epic #…` below this one) and the checklist the coordinator works through. An Epic isn't
-# done until that issue is closed. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
+# titled `Epic #…` below this one) and the Epic's closing list, printed by `scripts/epic-close.mjs`
+# (#1858), the one list of every closing step. Only that script ticks its boxes, from the proof
+# each step has, and closes the Epic once all are done. An Epic isn't done until that issue is
+# closed. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
 # hand: it opens the issue, or adds the scorecard to it as a comment when there is one already.
 #
 # Every hour, a second job looks at each open postmortem whose Epic merged more than a day ago, and
 # comments once with every run on main in that day and whether main stayed green
-# (`epic-scorecard.mjs <n> --main-check`); when it did, it ticks the checklist's line.
+# (`epic-scorecard.mjs <n> --main-check`). The list's `main-green` step is ticked by the closing
+# check, from the same runs.
 #
 # The scorecard ends with its numbers in an HTML comment, which the next Epic's scorecard reads for
 # its second column instead of asking GitHub again: the token has 1000 requests an hour, about
@@ -98,16 +101,9 @@ jobs:
           merged="Epic #$EPIC"
           if [ -n "$PR" ]; then merged="Epic #$EPIC merged into main in #$PR"; fi
           {
-            echo "$merged. Work through this list, then close the issue: an Epic isn't done until its postmortem is."
+            echo "$merged. An Epic isn't done until every step below is, each with its proof."
             echo
-            echo "- [ ] **What went wrong**, each with its cause"
-            echo "- [ ] **What went right**"
-            echo "- [ ] **The rules to change**, written into the Workflow doc"
-            echo "- [ ] **The scorecard's row** added to the Workflow doc (weekly usage filled in)"
-            echo "- [ ] **The coordinator's memory** updated"
-            echo "- [ ] **Main still green 24 hours after the merge** (the hourly check comments, and ticks this when it was)"
-            echo "- [ ] **The issues left in the milestone** moved out of it, each with a comment"
-            echo "- [ ] **The backlog swept**: every open issue judged against main. What is done is closed with its evidence, a question only Stephan can answer goes on his decisions list with the label needs-stephan, and what is still wanted is labelled lane-ready, with its area"
+            node scripts/epic-close.mjs "$EPIC" --checklist
             echo
             cat "$card"
           } > "$body"
@@ -142,26 +138,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mark='<!-- epic-main-check -->'
-          line='- [ ] **Main still green 24 hours after the merge**'
           gh issue list --repo "$GITHUB_REPOSITORY" --state open --label process \
             --search 'in:title "Postmortem: Epic #"' --json number,title \
             --jq '.[] | select(.title | test("^Postmortem: Epic #[0-9]+$")) | "\(.number) \(.title | ltrimstr("Postmortem: Epic #"))"' |
           while read -r issue epic; do
             check="$RUNNER_TEMP/check-$epic.md"
-            # The check's comment, once; a later run only retries the tick.
+            # The check's comment, once.
             gh api "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --paginate \
               --jq ".[] | select(.body | contains(\"$mark\")) | .body" > "$check"
-            if [ ! -s "$check" ]; then
-              node scripts/epic-scorecard.mjs "$epic" --main-check > "$check"
-              [ -s "$check" ] || continue
-              gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$check"
-            fi
-            grep -q '^\*\*Main stayed green\.\*\*' "$check" || continue
-            body="$RUNNER_TEMP/body-$issue.md"
-            gh api "repos/$GITHUB_REPOSITORY/issues/$issue" --jq .body > "$body"
-            if grep -qF -- "$line" "$body"; then
-              # `gh issue edit` trips over Projects (classic); the REST call doesn't.
-              LINE="$line" perl -0pi -e 's/\Q$ENV{LINE}\E/"- [x]" . substr($ENV{LINE}, 5)/e' "$body"
-              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" -F "body=@$body" > /dev/null
-            fi
+            [ -s "$check" ] && continue
+            node scripts/epic-scorecard.mjs "$epic" --main-check > "$check"
+            [ -s "$check" ] || continue
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$check"
           done
