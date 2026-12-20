@@ -1,0 +1,164 @@
+# What the website embed is made of
+
+Status: December 2026, for [#315](https://github.com/skadauke/redlines/issues/315). The website's
+demos are the real editor, bundled by `apps/website-embed` into one JavaScript file. This note is
+the map the issue asks for first: what is in that file, module by module, what brings each part
+in, and what each way of making it smaller would save. It decides nothing but the first cut, which
+the issue names as the cheapest.
+
+## How it was measured
+
+`pnpm --filter @redlines/website-embed size-report` builds the bundle with a source map and reads
+from the map which source file each stretch of the minified text came from
+(`apps/website-embed/src/size-map.ts`). Two numbers per module:
+
+- **minified**: its bytes in the bundle;
+- **gzipped**: what the gzipped bundle loses when those bytes are taken out of it, which is what
+  leaving the module out would save. Gzip has no size "of a part", so this is the honest number
+  for a decision. The rows add up to a little more than the whole.
+
+KB are 1,024 bytes, as in `check-size.ts`. Everything here is `epic/1899` at `9b2765cbd` (build 24
+and the docs after it): **2,119.4 KB minified, 695.5 KB gzipped** (712,202 bytes, the number
+`size-budget.json` was set to), with 2.0 KB of CSS and 104.8 KB of fonts.
+
+When the issue was written, at `5881f16`, the bundle was 1,277 KB minified and 423 KB gzipped. It
+has grown by two thirds since, nearly all of it in the editor and the format:
+
+| What | At `5881f16` | Now | Now, gzipped |
+| --- | ---: | ---: | ---: |
+| `packages/editor` | 248 KB | 632.4 KB | 205.9 KB |
+| `packages/format` | 324 KB | 551.1 KB | 182.4 KB |
+| CodeMirror and Lezer (`view`, `state`, `@lezer/markdown`, `commands`, `language` and the rest) | 361 KB | 332.0 KB | 105.6 KB |
+| Plugins (`review`, `agents` with `agent-tools`, `formatting`) | 108 KB | 239.9 KB | 78.6 KB |
+| HTML, JavaScript and CSS grammars, with `@lezer/lr` and `@codemirror/autocomplete`, which only they use | 136 KB | 170.4 KB | 65.7 KB |
+| `yaml` | 94 KB | 94.0 KB | 28.9 KB |
+| `micromark` and its extensions | none | 65.8 KB | 18.4 KB |
+| The bundler's own glue between the modules | | 26.6 KB | 7.5 KB |
+| `apps/website-embed` (the demo itself, its two documents, the scripted Claude) | | 6.8 KB | 2.6 KB |
+
+## The modules, and what brings each in
+
+The workspace packages the embed bundles, and what each depends on:
+
+```
+website-embed → editor, format, review, agents, formatting, themes, plugin-api
+agents        → editor, format, review, agent-tools, plugin-api
+review        → editor, format, plugin-api
+formatting    → editor, format, plugin-api
+agent-tools   → format, plugin-api
+editor        → format, citations, word      (the bundler drops both but 0.4 KB of word)
+format        → yaml, micromark
+```
+
+Every arrow is an import at load: nothing in the bundle is loaded on demand, and `check-size.ts`
+refuses a bundle in more than one file.
+
+### `packages/editor` (632.4 KB, 205.9 KB gzipped)
+
+| Folder | Minified | Gzipped | What it is |
+| --- | ---: | ---: | --- |
+| `preview/` | 164.7 KB | 51.0 KB | The drawing of Markdown. Of it `quarto-*` 66.1 KB (20.5 KB gzipped), `theme.ts` 19.3 KB, images 16.4 KB, `decorations.ts` 14.7 KB, HTML blocks and tags 12.3 KB, math 4.5 KB |
+| `blocks/` | 141.9 KB | 42.8 KB | Block editing: Return, Backspace, lists, joins, moves |
+| `tracked/` | 113.3 KB | 37.8 KB | Tracked typing, and the drawing of changes |
+| `table/` | 74.7 KB | 23.9 KB | The table layer: layout, cells, keys, the mouse |
+| files at the top | 65.0 KB | 22.9 KB | `index.ts`, and images (`images.ts`, `image-size.ts`, `image-crop.ts`: 22.6 KB) |
+| `clipboard/` | 39.0 KB | 14.9 KB | Paste from HTML, copy as HTML |
+| `history/` | 21.2 KB | 6.8 KB | Undo |
+| `spelling/`, `likely/` | 12.6 KB | 4.4 KB | The editor's own spelling marks, which the embed never turns on (7.2 KB), and the likely parse that draws a far jump in a long document at once |
+
+`index.ts` imports all of it and hands it to CodeMirror as one list of extensions, so an embed
+gets every folder whatever its documents hold. The demos' two documents have no table, picture,
+code, math, HTML or Quarto in them.
+
+### `packages/format` (551.1 KB, 182.4 KB gzipped)
+
+| Part | Minified | Gzipped |
+| --- | ---: | ---: |
+| Formatting (`formatting.ts`, `format-*.ts`, `inline.ts`, `emphasis-orders.ts`, `html-twin.ts`) | 121.1 KB | 41.0 KB |
+| Tables (`table-*.ts`, `table.ts`) | 92.4 KB | 29.1 KB |
+| `track.ts` | 89.5 KB | 27.7 KB |
+| Blocks (`blocks.ts`, `block-*.ts`, moved and deleted blocks, joins, list runs) | 68.0 KB | 22.9 KB |
+| Widening (`widen*.ts`) | 29.9 KB | 9.9 KB |
+| The ledger (`ledger-*.ts`) | 23.0 KB | 7.9 KB |
+| `untracked.ts`, `decide.ts`, `scan.ts`, `edit-support.ts` and the rest | 127.2 KB | about 42 KB |
+
+It is one package that everything imports whole. The bundler already drops the exports nothing
+reaches, so splitting it would make the bundle no smaller by itself.
+
+### What comes from npm
+
+- **CodeMirror and Lezer**, 332.0 KB: `@codemirror/view` 166.2 KB, `state` 45.7 KB,
+  `@lezer/markdown` 35.5 KB, `@lezer/common` 27.0 KB, `commands` 20.9 KB, `language` 16.0 KB. The
+  editor is built on them; nothing to cut.
+- **The HTML, JavaScript and CSS grammars**, 170.4 KB (65.7 KB gzipped): `@lezer/javascript` 76.0 KB,
+  `@lezer/lr` 26.3 KB, `@lezer/css` 16.8 KB, `@lezer/html` 14.0 KB, `@codemirror/lang-html` 13.6 KB,
+  `lang-css` 9.3 KB, `lang-javascript` 6.2 KB, `autocomplete` 8.2 KB. `@codemirror/lang-markdown`
+  imports `lang-html` when it loads, to read a document's HTML a second time, and `lang-html`
+  brings the other two for `<script>` and `<style>`. See the first cut below.
+- **`yaml`**, 94.0 KB (28.9 KB gzipped): only `ledger-read.ts` uses it, to read the ledger at the end
+  of a file. The ledger's writer is the format's own.
+- **`micromark`**, 65.8 KB (18.4 KB gzipped), new since the issue: the format asks it how CommonMark
+  reads a line before it writes one (`anchors.ts`, `emphasis-orders.ts`, `emptied-formats.ts`,
+  `oracle.ts`, `own-block-oracle.ts`), and so do the editor's `blocks/read-check.ts` and
+  `blocks/script.ts`. It is what keeps a write sound, and stays. (`packages/format/package.json`
+  lists it under `devDependencies` though the code needs it to run.)
+
+## The first cut: no second parse of HTML in the embed
+
+The issue's first candidate, built in a pull request of its own (#1937): the embed's build
+resolves `@codemirror/lang-html` to a stand-in that reads nothing (`packages/editor/src/no-html.ts`),
+and the three grammars, `@lezer/lr` and nearly all of `autocomplete` leave the bundle: **170.8 KB
+minified, 66.0 KB gzipped** (67,547 bytes), to 1,948.6 KB and 629.5 KB.
+
+The issue's condition was "if nothing reads that nested tree". Something does, so the cut is in the
+embed alone, and the app keeps the grammars. What reads the second tree, all of it inside a block
+of HTML:
+
+1. With Track Changes off, typing the `>` of an opening tag writes its closing tag too, and `</`
+   finishes the tag (`lang-html`'s own key). With tracking on it never did.
+2. A `-` counts as part of a word there: a double click on `data-id` takes it whole.
+3. Return after an opening tag indents the new line by one step more, in Plain.
+4. In Plain a comment, a `<?…?>` and a comment in a `<script>` are gray there, and so is a comment
+   that starts a block of its own with text after it. Without the tree they are the block's text,
+   in ink; a comment in a paragraph is gray as before, and so is every marker.
+5. `tracked/smart-typing.ts` keeps the system's own corrections out of a comment (`autocorrects`),
+   and finds a comment inside a block of HTML only by the second tree. The embed turns the
+   browser's spell check off.
+
+The editor's own drawing and editing of HTML (`preview/html-block.ts`, `html-inline.ts`, the
+`<img>` tags of sized pictures) read Markdown's `HTMLBlock` and `HTMLTag` and the text, never the
+second tree: 43 places resolve a position to its innermost node, and each walks up to a node
+of Markdown's, so none of them answers differently. That was checked by running the 116 test files
+of the editor, the plugins and the embeds that hold HTML with the stand-in in place of the
+grammar for every one of them: all pass (4,959 tests). The demos' documents hold no HTML, so a visitor meets the differences only
+in a block of HTML they type themselves.
+
+## What else could be cut
+
+Not built. Each saving is what the bundle measures without those bytes today; a plugin or a second
+file gives back a little of it in glue.
+
+| | Change | Saves, gzipped | What it costs |
+| --- | --- | ---: | --- |
+| A | **Read the ledger without `yaml`**: a reader for what the format's own writer writes | 28.9 KB (4.2%) | A ledger a person or another tool has reformatted (other quotes, flow or block style, anchors) is read today and would not be, unless `yaml` stays as the reader of last resort, loaded only when the small one gives up. `docs/research/ids-and-ledger.md` tested YAML in six parser setups; the small reader would need those cases |
+| B | **Load on demand** what the first screen doesn't need: the agents plugin and the scripted Claude until someone asks | 36.3 KB (5.2%) off the first load | `check-size.ts` must allow more than one file and budget the first one; the site must fetch the second before the first click needs it. Asking Claude is the demo's point, so it is fetched on nearly every visit anyway: this moves bytes later, it doesn't remove them |
+| C | **The table layer's editing interface into `plugins/tables`** (`packages/editor/src/table`): grips, ghost rows, cell rectangles, keys, the mouse | up to 23.9 KB (3.4%) in an embed without the plugin | The format's table rules (29.1 KB) stay, since a file with a table must read and write right without the plugin. What an embed without the plugin shows for a table is to be decided (its Markdown, or the drawing without the editing), and the embed saves only while its demos need no table editing. 6,800 lines move, and every table test with them |
+| D | **Quarto's drawing into a plugin** (`preview/quarto-*`: callouts, cross-references, citations, columns, includes) | 20.5 KB (2.9%) | The embed shows `.md` only and would not load it. The app loads it always, so nothing changes there but the seam: 14 files that read the preview's internals today need an API to stand on |
+| E | **Paste and copy conversion into the planned `paste` plugin** (`clipboard/`) | 14.9 KB (2.1%) | An embed without it pastes plain text only. Design §6.3 already names the package |
+| F | **Pictures on demand** (`images.ts`, `image-size.ts`, `image-crop.ts`, `preview/image*.ts`) | 14.2 KB (2.0%) | Sizing and cropping could load at the first picture; drawing one cannot wait. As B, it needs a second file |
+| G | **Spelling out of the embed** (`spelling/`) | 2.4 KB (0.3%) | The embed passes no spell checker, and the code comes anyway. An option of `createEditor` that takes the extension, in place of the import, drops it |
+| H | **Split `packages/format`** into reading, writing, deciding and tables | none by itself | For review and for tests, not for size: the bundler already drops what nothing imports. It is also where a regression costs most |
+| I | **The app without the second parse of HTML** too | none in the embed | One parse fewer at each key in a document with HTML, and typing that is the same with tracking on and off. The five readers above would each need an answer first: the last two want the editor's own reading of a comment inside a block of HTML |
+
+A, C, D and E together are 88 KB gzipped, an eighth of the bundle; with the first cut the embed
+would be near 540 KB. The rest of the weight is the editor's and the format's own code for tracked
+editing, which is what the demos show.
+
+## Not measured
+
+- **Time to compile**, the issue's fourth point: `website`'s `npm run perf` times the hero editor's
+  load at 4× CPU throttling (limit 250 ms). It was not run for this note: a busy machine can't
+  time it. The cut takes 170.8 KB of JavaScript out of what a phone compiles, 8% of the file.
+- **Brotli**: the numbers are gzip, as the budget is.
+- **`apps/embed-smoke`**, the core's own budget: it already leaves the grammars out (its build
+  marks every `@codemirror/lang-*` but Markdown's as external), so the cut changes nothing there.
