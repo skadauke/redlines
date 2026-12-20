@@ -1068,7 +1068,9 @@ mode has no counterpart in the desktop app.
   (never rejects) and makes the edit, as one step to undo, and it is asked every time. With Track
   Changes on, an edit that another person's pending change is in the way of, which no unit holds,
   asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
-  edit?", and tracks the edit after. A host with no sheet refuses as before, and an agent's edit is
+  edit?", and tracks the edit after. A block key asks first too where accepting another person's
+  change lets it be tracked, whether its own plan or Track Changes would refuse it (Backspace at a
+  file's first item with Bo's split at its end, in any list: #1862). A host with no sheet refuses as before, and an agent's edit is
   never made untracked.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
@@ -2237,7 +2239,11 @@ syntax Markdown needs, and never shows them.
   for the lower side (Backspace, or a click on that side).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
-  at the end of the paragraph above a list takes the first item's marker into it. A list, a quote
+  at the end of the paragraph above a list takes the first item's marker into it. The text reads
+  as it did: a rule right under the item, at its column or up to three spaces in, gets a blank
+  line above it, which keeps it a rule; a line of the item's text that would underline the
+  paragraph (`- one⏎--`, which reads `one --`) is written with a backslash, `one⏎\--`, which keeps
+  it text, tracked as a replacement of the list (#1838). A list, a quote
   or a paragraph under the item moves out with the text, a level up, by as many columns as the
   item's marker and the spaces after it take, so that the depth among them is kept (Word and Google
   Docs promote the items under it the same way): `* note⏎    - a` becomes `note⏎  - a`, where it
