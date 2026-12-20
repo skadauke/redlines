@@ -388,7 +388,12 @@ repo root.
   person's own action did, in a word or two ("Track Changes on"), is passing words
   (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
   makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
-  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update. A message that
+  leaves by itself stays by its number of words, by one rule (#1863): `stayMs(text, floor)` in
+  `packages/plugin-api/src/reading.ts` (two seconds and 0.3 a word, never less than the floor), and
+  `leaveWhenRead` beside it (`leaving.ts`), which holds the message while the pointer rests on it. The passing
+  line, a notification's `timeout` and the review cards' `flash` use them: give a new one that
+  leaves by itself the same, never a timer of its own.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and
