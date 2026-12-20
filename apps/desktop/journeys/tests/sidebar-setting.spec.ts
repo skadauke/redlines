@@ -32,6 +32,7 @@ test.describe('the sidebar’s name and its setting @files', () => {
     await expect(j.page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
     await j.page.mouse.move(640, 500);
     await j.hover(sidebarButton(j));
+    await expect(hint(j)).toBeVisible();
     await expect(hint(j)).toHaveText('Hide Sidebar⌃⌘S');
     await expect(sidebarButton(j)).toHaveAccessibleName('Hide Sidebar');
     await j.shot('sidebar-hint-hide');
