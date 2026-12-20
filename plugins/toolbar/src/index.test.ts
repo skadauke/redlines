@@ -1196,6 +1196,27 @@ describe('docked, by the wrench or the preference', () => {
     expect(toolbar.isOpen()).toBe(true);
   });
 
+  it('is centered on its container, the text column, not on the window (#1896)', () => {
+    // The sidebar open: the column runs from 240 to the window's right edge, less 30 for a panel.
+    const container = document.createElement('div');
+    document.body.append(container);
+    const at = { left: 240, right: window.innerWidth - 30 };
+    container.getBoundingClientRect = () =>
+      ({ left: at.left, right: at.right, top: 0, bottom: 800 }) as DOMRect;
+    const { toolbar } = mount('Hello', { container });
+    toolbar.setAtBottom(true);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('240px');
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('30px');
+    // The CSS centers it between those edges, and keeps it inside them.
+    const css = document.getElementById('rl-toolbar-style')?.textContent ?? '';
+    expect(css).toMatch(/\.rl-toolbar-docked \{[^}]*left: var\(--rl-dock-left, 0px\);/);
+    expect(css).toMatch(/\.rl-toolbar-docked \{[^}]*right: var\(--rl-dock-right, 0px\);/);
+    expect(css).toMatch(/\.rl-toolbar-docked \{[^}]*margin: 0 auto;/);
+    // Put away, it has no edges of its own: a toolbar at the pointer is placed by its left and top.
+    toolbar.setAtBottom(false);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('');
+  });
+
   it('follows the preference, and goes with it', () => {
     const changes: boolean[] = [];
     const { toolbar } = mount('Hello', { onChange: (shown) => changes.push(shown) });
