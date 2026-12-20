@@ -25,3 +25,40 @@ test.describe('Shift-Tab in indented code with a line under it @lists', () => {
     });
   }
 });
+
+// #1321, Stephan's decision: Shift-Tab on the first or a middle line of indented code does nothing
+// (a code block's lines stay code; out of it, the line would start a paragraph that takes the lines
+// under it in as text). To outdent the code, select the whole block.
+const block = 'Intro.\n\n    first line\n    middle line\n    last line\n\nAfter.\n';
+
+test.describe('Shift-Tab on a line of indented code that is not its last (#1321) @lists', () => {
+  for (const tracking of [false, true]) {
+    const name = tracking ? 'tracked' : 'untracked';
+    test(`on a middle line does nothing, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: block, tracking, view: 'redlines' });
+      await j.caretAfter('middle');
+      await j.press('Shift+Tab');
+      await j.settle();
+      await j.shot(`code-outdent-middle-${name}`);
+      expect(await j.cmText(), 'the file is as it was').toBe(block);
+    });
+
+    test(`over the whole block makes a paragraph, Track Changes ${tracking ? 'on' : 'off'}`, async ({
+      start,
+    }) => {
+      const j = await start({ doc: block, tracking, view: 'redlines' });
+      const from = await j.offsetAfter('Intro.\n\n');
+      const to = await j.offsetAfter('last line');
+      await j.place(from, to);
+      await j.press('Shift+Tab');
+      await j.settle();
+      await j.shot(`code-outdent-block-${name}`);
+      const text = await j.cmText();
+      const newest = text.replace(/<!--sub [^]*?-->/g, '').replace(/<!--[^]*?-->/g, '');
+      expect(newest, 'the code is a paragraph').toContain('first line\nmiddle line\nlast line');
+      expect(newest).not.toMatch(/^ {4}\S/m);
+    });
+  }
+});
