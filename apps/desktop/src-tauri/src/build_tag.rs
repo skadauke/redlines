@@ -4,10 +4,13 @@
 //! version and commit: `0.1.0 (1a2b3c4)`. Every other build (`pnpm tauri build`, `pnpm tauri dev`,
 //! a test build of the release workflow) adds `-dev` to the version, and to the commit the time it
 //! was built, so that two builds of one commit can be told apart: `0.1.0-dev
-//! (1a2b3c4-20261101.1430)`.
+//! (1a2b3c4-20261101.1430)`. A test build for a Test Drive also says its number first, the one the
+//! Test Drive's page and the disk image's name use (#1888): `0.1.0-dev (build 25 ·
+//! 1a2b3c4-20261101.1430)`.
 //!
 //! `build.rs` makes the tag as the app compiles, from what the release workflow sets
-//! (`REDLINES_RELEASE`, `REDLINES_COMMIT`, `SOURCE_DATE_EPOCH`), or else from git and the clock.
+//! (`REDLINES_RELEASE`, `REDLINES_COMMIT`, `SOURCE_DATE_EPOCH`, and for a test build
+//! `REDLINES_TEST_BUILD`, the workflow's `build` input), or else from git and the clock.
 //! The time is when the build script last ran: Cargo runs it again when the commit, those
 //! variables or the app's configuration change. A universal app is compiled twice, once for each
 //! processor, so a build that must carry one tag sets `SOURCE_DATE_EPOCH` once for both, as the
@@ -22,23 +25,35 @@ pub struct BuildTag {
     /// The version, `0.1.0`, or `0.1.0-dev` for a build that isn't a release.
     pub version: String,
     /// The commit, `1a2b3c4`, and for a build that isn't a release the time it was built in UTC,
-    /// `1a2b3c4-20261101.1430`.
+    /// `1a2b3c4-20261101.1430`, after the Test Drive's number if it has one,
+    /// `build 25 · 1a2b3c4-20261101.1430`.
     pub build: String,
 }
 
 impl BuildTag {
     /// The tag of a build of `version` from `commit` (as `short_commit` gives it), made at
-    /// `built_at` seconds since 1970.
-    pub fn new(version: &str, commit: &str, built_at: u64, release: bool) -> Self {
+    /// `built_at` seconds since 1970. `test_build` is a test build's number (`test_build_number`);
+    /// a release never shows one.
+    pub fn new(
+        version: &str,
+        commit: &str,
+        built_at: u64,
+        release: bool,
+        test_build: Option<u32>,
+    ) -> Self {
         if release {
             BuildTag {
                 version: version.to_owned(),
                 build: commit.to_owned(),
             }
         } else {
+            let made = format!("{commit}-{}", utc_stamp(built_at));
             BuildTag {
                 version: format!("{version}-dev"),
-                build: format!("{commit}-{}", utc_stamp(built_at)),
+                build: match test_build {
+                    Some(number) => format!("build {number} \u{b7} {made}"),
+                    None => made,
+                },
             }
         }
     }
@@ -53,6 +68,16 @@ impl fmt::Display for BuildTag {
 /// Whether `REDLINES_RELEASE` marks a release build: set to `1` or `true`.
 pub fn is_release(value: Option<&str>) -> bool {
     matches!(value.map(str::trim), Some("1" | "true"))
+}
+
+/// A test build's number from `REDLINES_TEST_BUILD`: a whole number from 1, or none for anything
+/// else (unset, empty, or not a number).
+pub fn test_build_number(value: Option<&str>) -> Option<u32> {
+    let value = value.map(str::trim).unwrap_or_default();
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok().filter(|number| *number > 0)
 }
 
 /// A commit as the tag shows it: its first seven hexadecimal digits, or `unknown`.
@@ -93,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_release_is_tagged_with_its_version_and_commit() {
-        let tag = BuildTag::new("0.1.0", "1a2b3c4", 1_793_543_459, true);
+        let tag = BuildTag::new("0.1.0", "1a2b3c4", 1_793_543_459, true, None);
         assert_eq!(
             tag,
             BuildTag {
@@ -106,10 +131,37 @@ mod tests {
 
     #[test]
     fn any_other_build_is_a_dev_build_with_the_time_it_was_built() {
-        let tag = BuildTag::new("0.1.0", "1a2b3c4", 1_793_543_459, false);
+        let tag = BuildTag::new("0.1.0", "1a2b3c4", 1_793_543_459, false, None);
         assert_eq!(tag.version, "0.1.0-dev");
         assert_eq!(tag.build, "1a2b3c4-20261101.1430");
         assert_eq!(tag.to_string(), "0.1.0-dev (1a2b3c4-20261101.1430)");
+    }
+
+    #[test]
+    fn a_test_build_says_its_number_first_and_a_release_never_does() {
+        let tag = BuildTag::new("0.2.0", "1a2b3c4", 1_793_543_459, false, Some(25));
+        assert_eq!(tag.version, "0.2.0-dev");
+        assert_eq!(tag.build, "build 25 \u{b7} 1a2b3c4-20261101.1430");
+        assert_eq!(
+            tag.to_string(),
+            "0.2.0-dev (build 25 \u{b7} 1a2b3c4-20261101.1430)"
+        );
+        // A release keeps its tag, whatever the workflow was given.
+        let release = BuildTag::new("0.2.0", "1a2b3c4", 1_793_543_459, true, Some(25));
+        assert_eq!(release.to_string(), "0.2.0 (1a2b3c4)");
+    }
+
+    #[test]
+    fn a_test_build_number_is_a_whole_number_from_1() {
+        assert_eq!(test_build_number(Some("25")), Some(25));
+        assert_eq!(test_build_number(Some(" 25\n")), Some(25));
+        assert_eq!(test_build_number(None), None);
+        assert_eq!(test_build_number(Some("")), None);
+        assert_eq!(test_build_number(Some("0")), None);
+        assert_eq!(test_build_number(Some("-3")), None);
+        assert_eq!(test_build_number(Some("25a")), None);
+        assert_eq!(test_build_number(Some("build 25")), None);
+        assert_eq!(test_build_number(Some("99999999999")), None);
     }
 
     #[test]

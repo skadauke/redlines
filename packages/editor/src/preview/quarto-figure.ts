@@ -34,7 +34,7 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { dialectFacet } from '../dialect.ts';
-import { type ImageElement, imageAt, imageOfNode, readBlock } from '../image-size.ts';
+import { figureId, type ImageElement, imageAt, imageOfNode, readBlock } from '../image-size.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { aloneInItsLine, selectionInside } from './image.ts';
 import { includeTextsField } from './include-texts.ts';
@@ -42,9 +42,6 @@ import { CAPTION_LABEL, CAPTION_TEXT } from './quarto-table-caption.ts';
 import { labelOf } from './quarto-refs.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
-
-/** An attribute block that holds a figure's id: `{#fig-sketch width=50%}`. */
-const FIGURE_ID = /\{[^}\n]*?#(fig-[\w][\w:.-]*)(?<![:.-])[^}\n]*\}/;
 
 /** A picture with an attribute block, and the places of what is drawn of it. */
 export interface Picture {
@@ -80,8 +77,8 @@ export function pictureOf(
   const chip = chipOf(block);
   if (chip === '') return null;
   const attrs = { from: node.to, to: node.to + block.length, chip };
-  const id = FIGURE_ID.exec(block)?.[1];
-  if (id === undefined) return { image, attrs, figure: null };
+  const id = figureId(image);
+  if (id === null) return { image, attrs, figure: null };
   const [open, close] = node.getChildren('LinkMark');
   if (!open || !close) return null;
   return { image, attrs, figure: { id, words: { from: open.to, to: close.from } } };
@@ -258,10 +255,11 @@ const pictureKeys = Prec.highest(
  * space before them.
  */
 const theme = EditorView.baseTheme({
-  '.rl-figure, .rl-picture-attrs': { textAlign: 'center' },
-  // The line's own size and gray, as a table caption's line has, so that a formula, a code span or
-  // a link in the words is the size it is in a table's (the picture's sizes are all in px).
-  '.rl-figure': CAPTION_TEXT,
+  // A figure is centered, as Quarto prints one; a picture with attributes alone stands where any
+  // picture does, at the left, with its chip after it (#1866). The line's own size and gray, as a
+  // table caption's line has, so that a formula, a code span or a link in the words is the size it
+  // is in a table's (the picture's sizes are all in px).
+  '.rl-figure': { ...CAPTION_TEXT, textAlign: 'center' },
   '.rl-figure-label': CAPTION_LABEL,
   '.rl-figure .rl-attr-chip': { marginLeft: '0.4em' },
   '.rl-figure .rl-attr-source': { marginLeft: '0.5em' },
