@@ -18,31 +18,45 @@
 //!   (`command_line`), and only where the app may remove it without an administrator.
 //!
 //! What stays: the logs (`~/Library/Logs/<id>`: crash, dev and refusal logs are what a test is
-//! reported from, and a first run reads none of them), the person's documents, and the Quick Look
-//! registration, which macOS makes again for any copy of the app that runs, so the app can't undo
-//! it.
+//! reported from, and a first run reads none of them), the person's documents, which app opens
+//! `.md` files, and the Quick Look registration, which macOS makes again for any copy of the app
+//! that runs, so the app can't undo it.
+//!
+//! **Nothing of the person's is ever deleted, only moved**, and every step can be run again after
+//! any interruption (a crash, a power loss, a failed move) and finishes the job:
+//! - The person's setup is moved into one dated folder below `~/Library/Application Support/Redlines
+//!   Set Aside`, which is made once and never written over. Its `manifest.json` says what was
+//!   where. It is written whole and renamed into place, and an entry is written *before* its move,
+//!   so the folder never holds what the manifest doesn't name.
+//! - What a new install makes is never the person's setup: it is moved into a folder of its own,
+//!   `Test installs/<date time>`, which the app never deletes, by Restore and by a second Start as
+//!   a New Install alike.
+//! - A place is the new install's only when the manifest names it *and* the dated folder still
+//!   holds the person's copy. Anything else at a place is the person's (a first new install that
+//!   stopped halfway, a move that failed), and a second Start as a New Install sets it aside into
+//!   the same dated folder, as the first would have.
+//! - Restore takes each entry off the manifest once it is back. An entry whose copy is no longer
+//!   in the folder is already back. When the manifest is empty, Restore removes the manifest, the
+//!   preferences' export it has imported, and the folder if nothing else is in it; anything else
+//!   stays, and is said.
 //!
 //! The web view writes its storage until its processes end, so nothing is moved while the app
-//! runs. The menu's command writes what to do in `pending`, and the app quits and starts again
-//! (`updates::relaunch_with`); the new process does it first thing, before Tauri or WebKit start
-//! (`on_launch`, from `run`).
-//!
-//! The set-aside copy lives in one dated folder below `~/Library/Application Support/Redlines Set
-//! Aside`, with `manifest.json` saying what was where. Starting as a new install again while one
-//! is set aside clears the new install's state and keeps the setup that was set aside, so Restore
-//! always brings back the person's own. Restore clears the new install's state, puts every place
-//! back, and removes the dated folder; whatever it couldn't put back stays in the folder, and is
-//! said.
+//! runs. The menu's command writes what to do in `pending`, with its process and the time, and
+//! the app quits and starts again (`updates::relaunch_with`). The new process waits for the old one
+//! to end, and a moment more for its web processes, then does it first thing, before Tauri or
+//! WebKit start (`on_launch`, from `run`). A `pending` older than two minutes is ignored.
 //!
 //! Only what is under `$HOME` is touched. When `$HOME` isn't the account's own home folder (a
 //! scratch profile, `HOME=/tmp/rl`), WebKit and `defaults` still use the account's, and
 //! `/usr/local/bin` is the account's too, so those are left alone and the report says so.
 
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
 /// Whether this build has the commands: not in a release.
@@ -53,12 +67,19 @@ const IDENTIFIER: &str = "md.redlines.editor";
 /// Where the set-aside setup is kept, below the home folder: beside the app's support folder,
 /// never in a place that is set aside.
 const SET_ASIDE: &str = "Library/Application Support/Redlines Set Aside";
-/// The file that says what the next start does: `new-install` or `restore`.
+/// What new installs made, below `SET_ASIDE`: never deleted by the app.
+const TEST_INSTALLS: &str = "Test installs";
+/// The file that says what the next start does.
 const PENDING: &str = "pending";
 /// What was where, in the dated folder.
 const MANIFEST: &str = "manifest.json";
-/// The preferences' export, in the dated folder.
+/// The preferences' export, in the dated folder and in a test install's.
 const PREFERENCES: &str = "preferences.plist";
+/// How old a `pending` may be and still be done: a relaunch that failed leaves one behind.
+const PENDING_LASTS: u64 = 120;
+/// How long the new process waits for the old one to end, and then for its web processes.
+const OLD_PROCESS_WAIT: Duration = Duration::from_secs(20);
+const WEB_PROCESS_GRACE: Duration = Duration::from_millis(1500);
 
 /// What the next start does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +97,7 @@ impl Step {
     }
 
     fn from_word(word: &str) -> Option<Step> {
-        match word.trim() {
+        match word {
             "new-install" => Some(Step::NewInstall),
             "restore" => Some(Step::Restore),
             _ => None,
@@ -122,8 +143,14 @@ struct Entry {
 #[serde(rename_all = "camelCase")]
 struct Manifest {
     entries: Vec<Entry>,
-    /// Whether the preferences were exported to `preferences.plist`.
+    /// Whether the person's preferences are in `preferences.plist`, and not yet put back.
     preferences: bool,
+}
+
+impl Manifest {
+    fn entry(&self, path: &Path) -> Option<&Entry> {
+        self.entries.iter().find(|entry| entry.path == path)
+    }
 }
 
 /// What a step did: the places it set aside or put back, and what it couldn't do.
@@ -133,6 +160,8 @@ pub struct Report {
     pub step: String,
     pub done: Vec<String>,
     pub problems: Vec<String>,
+    /// Where what the new install made was moved, when anything was.
+    pub test_install: Option<String>,
 }
 
 /// The app's preferences (`defaults`), which aren't a file the app may move.
@@ -268,12 +297,12 @@ fn present(place: &Place, home: &Path) -> Option<Option<PathBuf>> {
     }
 }
 
-/// The folder that holds the set-aside setup and `pending`.
+/// The folder that holds the set-aside setup, the test installs and `pending`.
 fn root(home: &Path) -> PathBuf {
     home.join(SET_ASIDE)
 }
 
-/// The dated folder of the setup set aside, if there is one.
+/// The dated folder of the setup set aside, if there is one: a folder with a manifest in it.
 fn set_aside(home: &Path) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = fs::read_dir(root(home))
         .ok()?
@@ -281,42 +310,77 @@ fn set_aside(home: &Path) -> Option<PathBuf> {
         .filter(|path| path.join(MANIFEST).is_file())
         .collect();
     found.sort();
-    found.pop()
+    found.into_iter().next()
 }
 
-/// Moves `from` to `to`, which must not be there.
+fn read_manifest(folder: &Path) -> Result<Manifest, String> {
+    let bytes = fs::read(folder.join(MANIFEST)).map_err(|error| error.to_string())?;
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+/// Writes the manifest whole beside it, then renames it into place: a manifest is never torn.
+fn save_manifest(folder: &Path, manifest: &Manifest) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(manifest).map_err(io::Error::other)?;
+    let partial = folder.join(format!("{MANIFEST}.partial"));
+    fs::write(&partial, bytes)?;
+    fs::rename(&partial, folder.join(MANIFEST))
+}
+
+/// Makes a new folder below `parent` named `stamp`, or `stamp 2`, `stamp 3`…: never one that is
+/// there already.
+fn new_folder(parent: &Path, stamp: &str) -> io::Result<PathBuf> {
+    fs::create_dir_all(parent)?;
+    for n in 1.. {
+        let name = if n == 1 {
+            stamp.to_owned()
+        } else {
+            format!("{stamp} {n}")
+        };
+        let folder = parent.join(name);
+        match fs::create_dir(&folder) {
+            Ok(()) => return Ok(folder),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!()
+}
+
+/// Moves `from` to `to`; never onto something that is there.
 fn move_to(from: &Path, to: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} is there already", to.display()),
+        ));
+    }
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::rename(from, to)
 }
 
-/// Removes what is at a path, a link as a link.
-fn remove(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
+fn occupied(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
 }
 
-/// A name in the dated folder for each place: its number and its last part.
-fn kept_name(index: usize, place: &Place) -> String {
-    let last = place
-        .path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let parent = place
-        .path
-        .parent()
-        .and_then(Path::file_name)
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    format!("{index:02} {parent} {last}")
+/// A name in a folder for each place: its number and its last two parts.
+fn kept_name(index: usize, place_path: &Path) -> String {
+    let part = |path: Option<&Path>| {
+        path.and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    format!(
+        "{index:02} {} {}",
+        part(place_path.parent()),
+        part(Some(place_path))
+    )
 }
+
+/// An interruption: in tests, the step stops here, as a crash would stop it.
+#[derive(Debug)]
+struct Halted;
 
 /// The setup in one home folder, with its preferences.
 pub struct Setup<'a> {
@@ -325,244 +389,580 @@ pub struct Setup<'a> {
     /// The shared folder of programs, `/usr/local/bin`: a folder in a temporary home in tests.
     pub shared: PathBuf,
     pub preferences: &'a dyn Preferences,
+    /// How many changes on disk a step may make before it is interrupted (tests), or none.
+    budget: Cell<Option<usize>>,
+    halted: Cell<bool>,
 }
 
 /// The shared folder the command line may be linked in.
 const SHARED: &str = "/usr/local/bin";
 
-impl Setup<'_> {
-    /// The places, for the question and the report.
+/// Where a step is: its report, the test install's folder once made, and the stamp for it.
+struct Run {
+    report: Report,
+    stamp: String,
+    test_install: Option<PathBuf>,
+}
+
+impl<'a> Setup<'a> {
+    pub fn new(
+        home: PathBuf,
+        own_home: bool,
+        shared: PathBuf,
+        preferences: &'a dyn Preferences,
+    ) -> Self {
+        Setup {
+            home,
+            own_home,
+            shared,
+            preferences,
+            budget: Cell::new(None),
+            halted: Cell::new(false),
+        }
+    }
+
+    /// Before each change on disk: stops the step when its budget is spent (tests only).
+    fn change(&self) -> Result<(), Halted> {
+        match self.budget.get() {
+            Some(0) => {
+                self.halted.set(true);
+                Err(Halted)
+            }
+            Some(n) => {
+                self.budget.set(Some(n - 1));
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     fn places(&self) -> Vec<Place> {
         places(&self.home, self.own_home, &self.shared)
     }
 
-    /// Takes away what the last new install made, where a setup is already set aside: what is at
-    /// each place now is the new install's.
-    fn clear(&self, report: &mut Report) {
-        for place in self.places() {
-            if present(&place, &self.home).is_none() {
-                continue;
-            }
-            match remove(&place.path) {
-                Ok(()) => report.done.push(format!("cleared {}", place.name)),
-                Err(error) => report.problems.push(format!(
-                    "{} ({}) couldn’t be cleared: {error}",
-                    place.name,
-                    place.path.display()
-                )),
-            }
+    /// The folder what the new install made goes into, made the first time it is needed.
+    fn test_install(&self, run: &mut Run) -> Result<io::Result<PathBuf>, Halted> {
+        if let Some(folder) = &run.test_install {
+            return Ok(Ok(folder.clone()));
         }
-        if self.own_home
-            && let Err(error) = self.preferences.delete()
-        {
-            report
-                .problems
-                .push(format!("the preferences couldn’t be cleared: {error}"));
+        self.change()?;
+        let made = new_folder(&root(&self.home).join(TEST_INSTALLS), &run.stamp);
+        if let Ok(folder) = &made {
+            run.test_install = Some(folder.clone());
+            run.report.test_install = Some(folder.display().to_string());
+        }
+        Ok(made)
+    }
+
+    /// Moves what the new install made at a place into the test install's folder. A link is
+    /// written down there, with its target, and removed.
+    fn move_new_install(&self, run: &mut Run, index: usize, path: &Path) -> Result<bool, Halted> {
+        let folder = match self.test_install(run)? {
+            Ok(folder) => folder,
+            Err(error) => {
+                run.report.problems.push(format!(
+                    "the new install’s {} stays: no folder for it: {error}",
+                    path.display()
+                ));
+                return Ok(false);
+            }
+        };
+        let name = kept_name(index, path);
+        let moved = match fs::read_link(path) {
+            Ok(target) => {
+                self.change()?;
+                fs::write(
+                    folder.join(format!("{name}.link")),
+                    target.as_os_str().as_encoded_bytes(),
+                )
+                .and_then(|()| {
+                    self.change().map_err(|Halted| io::Error::other("halted"))?;
+                    fs::remove_file(path)
+                })
+            }
+            Err(_) => {
+                self.change()?;
+                move_to(path, &folder.join(&name))
+            }
+        };
+        if self.halted.get() {
+            return Err(Halted);
+        }
+        match moved {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                run.report.problems.push(format!(
+                    "the new install’s {} stays: {error}",
+                    path.display()
+                ));
+                Ok(false)
+            }
         }
     }
 
-    /// Sets the setup aside in a new dated folder named `stamp`, or, when one is set aside
-    /// already, clears the new install's state and keeps it.
+    /// Writes the manifest, saying so when it can't.
+    fn save(&self, run: &mut Run, folder: &Path, manifest: &Manifest) -> Result<bool, Halted> {
+        self.change()?;
+        match save_manifest(folder, manifest) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                run.report
+                    .problems
+                    .push(format!("the manifest couldn’t be written: {error}"));
+                Ok(false)
+            }
+        }
+    }
+
+    /// Sets the person's setup aside in a new dated folder, then starts as a new install. With a
+    /// setup set aside already, what is at each place is the new install's, and moves into a test
+    /// install's folder; but whatever the manifest doesn't hold a copy of is the person's, and is
+    /// set aside as the first time.
     pub fn new_install(&self, stamp: &str) -> Report {
-        let mut report = Report {
-            step: "new install".to_owned(),
-            ..Report::default()
+        let mut run = Run {
+            report: Report {
+                step: "new install".to_owned(),
+                ..Report::default()
+            },
+            stamp: stamp.to_owned(),
+            test_install: None,
         };
-        if set_aside(&self.home).is_some() {
-            self.clear(&mut report);
-            return report;
-        }
-        let folder = root(&self.home).join(stamp);
-        if let Err(error) = fs::create_dir_all(&folder) {
-            report.problems.push(format!(
-                "the folder {} couldn’t be made: {error}",
-                folder.display()
-            ));
-            return report;
-        }
-        let mut manifest = Manifest::default();
-        let write = |manifest: &Manifest| {
-            serde_json::to_vec_pretty(manifest)
-                .map_err(io::Error::other)
-                .and_then(|bytes| fs::write(folder.join(MANIFEST), bytes))
+        // An interruption a test made in the step before is over.
+        self.halted.set(false);
+        let _ = self.new_install_steps(&mut run);
+        run.report
+    }
+
+    fn new_install_steps(&self, run: &mut Run) -> Result<(), Halted> {
+        let (folder, mut manifest) = match set_aside(&self.home) {
+            Some(folder) => match read_manifest(&folder) {
+                Ok(manifest) => (folder, manifest),
+                Err(error) => {
+                    run.report.problems.push(format!(
+                        "nothing was moved: the manifest in {} can’t be read: {error}",
+                        folder.display()
+                    ));
+                    return Ok(());
+                }
+            },
+            None => {
+                self.change()?;
+                let folder = match new_folder(&root(&self.home), &run.stamp) {
+                    Ok(folder) => folder,
+                    Err(error) => {
+                        run.report.problems.push(format!(
+                            "nothing was moved: the folder for your setup couldn’t be made: {error}"
+                        ));
+                        return Ok(());
+                    }
+                };
+                let manifest = Manifest::default();
+                if !self.save(run, &folder, &manifest)? {
+                    return Ok(());
+                }
+                (folder, manifest)
+            }
         };
-        // The manifest is written first, and again after each place, so that a setup set aside
-        // halfway is still one Restore can put back.
-        if let Err(error) = write(&manifest) {
-            report
-                .problems
-                .push(format!("the manifest couldn’t be written: {error}"));
-            return report;
-        }
         for (index, place) in self.places().into_iter().enumerate() {
             let Some(target) = present(&place, &self.home) else {
                 continue;
             };
-            let entry = match place.how {
-                How::Moved => {
-                    let kept_as = kept_name(index, &place);
-                    move_to(&place.path, &folder.join(&kept_as)).map(|()| Entry {
+            let entry = manifest.entry(&place.path).cloned();
+            match (place.how, entry) {
+                // The person's copy is in the folder: what is here is the new install's.
+                (How::Moved, Some(entry))
+                    if entry
+                        .kept_as
+                        .as_ref()
+                        .is_some_and(|kept| occupied(&folder.join(kept))) =>
+                {
+                    if self.move_new_install(run, index, &place.path)? {
+                        run.report
+                            .done
+                            .push(format!("moved the new install’s {}", place.name));
+                    }
+                }
+                // Written down and not yet moved: the person's, still here.
+                (How::Moved, Some(entry)) => {
+                    let kept = folder.join(entry.kept_as.unwrap_or_default());
+                    self.change()?;
+                    match move_to(&place.path, &kept) {
+                        Ok(()) => run.report.done.push(format!("set aside {}", place.name)),
+                        Err(error) => run.report.problems.push(format!(
+                            "{} ({}) stays: {error}",
+                            place.name,
+                            place.path.display()
+                        )),
+                    }
+                }
+                (How::Moved, None) => {
+                    let kept_as = kept_name(index, &place.path);
+                    manifest.entries.push(Entry {
                         name: place.name.to_owned(),
                         path: place.path.clone(),
                         how: How::Moved,
-                        kept_as: Some(kept_as),
+                        kept_as: Some(kept_as.clone()),
                         target: None,
-                    })
-                }
-                How::Link => fs::remove_file(&place.path).map(|()| Entry {
-                    name: place.name.to_owned(),
-                    path: place.path.clone(),
-                    how: How::Link,
-                    kept_as: None,
-                    target,
-                }),
-            };
-            match entry {
-                Ok(entry) => {
-                    manifest.entries.push(entry);
-                    report.done.push(format!("set aside {}", place.name));
-                    if let Err(error) = write(&manifest) {
-                        report
-                            .problems
-                            .push(format!("the manifest couldn’t be written: {error}"));
+                    });
+                    if !self.save(run, &folder, &manifest)? {
+                        manifest.entries.pop();
+                        continue;
+                    }
+                    self.change()?;
+                    match move_to(&place.path, &folder.join(&kept_as)) {
+                        Ok(()) => run.report.done.push(format!("set aside {}", place.name)),
+                        Err(error) => {
+                            run.report.problems.push(format!(
+                                "{} ({}) stays: {error}",
+                                place.name,
+                                place.path.display()
+                            ));
+                            manifest.entries.pop();
+                            self.save(run, &folder, &manifest)?;
+                        }
                     }
                 }
-                Err(error) => report.problems.push(format!(
-                    "{} ({}) stays: {error}",
-                    place.name,
-                    place.path.display()
-                )),
+                // A link the manifest has: its target is written down, so removing it loses
+                // nothing; one with another target is the new install's, and is written down in
+                // the test install's folder first.
+                (How::Link, Some(entry)) => {
+                    if entry.target == target {
+                        self.change()?;
+                        if let Err(error) = fs::remove_file(&place.path) {
+                            run.report.problems.push(format!(
+                                "{} ({}) stays: {error}",
+                                place.name,
+                                place.path.display()
+                            ));
+                        }
+                    } else if self.move_new_install(run, index, &place.path)? {
+                        run.report
+                            .done
+                            .push(format!("moved the new install’s {}", place.name));
+                    }
+                }
+                (How::Link, None) => {
+                    manifest.entries.push(Entry {
+                        name: place.name.to_owned(),
+                        path: place.path.clone(),
+                        how: How::Link,
+                        kept_as: None,
+                        target: target.clone(),
+                    });
+                    if !self.save(run, &folder, &manifest)? {
+                        manifest.entries.pop();
+                        continue;
+                    }
+                    self.change()?;
+                    match fs::remove_file(&place.path) {
+                        Ok(()) => run.report.done.push(format!("set aside {}", place.name)),
+                        Err(error) => {
+                            run.report.problems.push(format!(
+                                "{} ({}) stays: {error}",
+                                place.name,
+                                place.path.display()
+                            ));
+                            manifest.entries.pop();
+                            self.save(run, &folder, &manifest)?;
+                        }
+                    }
+                }
             }
         }
-        if self.own_home {
-            match self.preferences.export(&folder.join(PREFERENCES)) {
-                Ok(true) => match self.preferences.delete() {
-                    Ok(()) => {
-                        manifest.preferences = true;
-                        report.done.push("set aside the preferences".to_owned());
-                    }
-                    Err(error) => report
-                        .problems
-                        .push(format!("the preferences stay: {error}")),
-                },
-                Ok(false) => {}
-                Err(error) => report
-                    .problems
-                    .push(format!("the preferences stay: {error}")),
-            }
-            if let Err(error) = write(&manifest) {
-                report
-                    .problems
-                    .push(format!("the manifest couldn’t be written: {error}"));
-            }
-        } else {
-            report.problems.push(
+        if !self.own_home {
+            run.report.problems.push(
                 "$HOME isn’t the account’s home folder, so the web view’s storage, the \
                  preferences and /usr/local/bin, which are the account’s, stay"
                     .to_owned(),
             );
+            return Ok(());
         }
-        report
+        if manifest.preferences {
+            // The person's are in the folder: these are the new install's.
+            let test_install = match self.test_install(run)? {
+                Ok(folder) => folder,
+                Err(error) => {
+                    run.report.problems.push(format!(
+                        "the new install’s preferences stay: no folder for them: {error}"
+                    ));
+                    return Ok(());
+                }
+            };
+            self.change()?;
+            match self.preferences.export(&test_install.join(PREFERENCES)) {
+                Ok(true) => {
+                    self.change()?;
+                    match self.preferences.delete() {
+                        Ok(()) => run
+                            .report
+                            .done
+                            .push("moved the new install’s preferences".to_owned()),
+                        Err(error) => run
+                            .report
+                            .problems
+                            .push(format!("the new install’s preferences stay: {error}")),
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => run
+                    .report
+                    .problems
+                    .push(format!("the new install’s preferences stay: {error}")),
+            }
+        } else {
+            self.change()?;
+            match self.preferences.export(&folder.join(PREFERENCES)) {
+                Ok(true) => {
+                    manifest.preferences = true;
+                    if !self.save(run, &folder, &manifest)? {
+                        return Ok(());
+                    }
+                    self.change()?;
+                    match self.preferences.delete() {
+                        Ok(()) => run.report.done.push("set aside the preferences".to_owned()),
+                        Err(error) => run
+                            .report
+                            .problems
+                            .push(format!("the preferences stay: {error}")),
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => run
+                    .report
+                    .problems
+                    .push(format!("the preferences stay: {error}")),
+            }
+        }
+        Ok(())
     }
 
-    /// Clears the new install's state and puts the setup set aside back where it was. The dated
-    /// folder is removed when everything went back; what didn't stays in it.
-    pub fn restore(&self) -> Report {
-        let mut report = Report {
-            step: "restore".to_owned(),
-            ..Report::default()
+    /// Puts the setup set aside back, entry by entry, moving what the new install made into a test
+    /// install's folder first. Each entry comes off the manifest once it is back; the dated folder
+    /// goes when nothing is left in it.
+    pub fn restore(&self, stamp: &str) -> Report {
+        let mut run = Run {
+            report: Report {
+                step: "restore".to_owned(),
+                ..Report::default()
+            },
+            stamp: stamp.to_owned(),
+            test_install: None,
         };
+        // An interruption a test made in the step before is over.
+        self.halted.set(false);
+        let _ = self.restore_steps(&mut run);
+        run.report
+    }
+
+    fn restore_steps(&self, run: &mut Run) -> Result<(), Halted> {
         let Some(folder) = set_aside(&self.home) else {
-            report
+            run.report
                 .problems
                 .push("there is no setup set aside".to_owned());
-            return report;
+            return Ok(());
         };
-        let manifest: Manifest = match fs::read(folder.join(MANIFEST))
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|error| error.to_string()))
-        {
+        let mut manifest = match read_manifest(&folder) {
             Ok(manifest) => manifest,
             Err(error) => {
-                report
-                    .problems
-                    .push(format!("the manifest couldn’t be read: {error}"));
-                return report;
+                run.report.problems.push(format!(
+                    "nothing was moved: the manifest in {} can’t be read: {error}",
+                    folder.display()
+                ));
+                return Ok(());
             }
         };
-        self.clear(&mut report);
-        report.done.clear();
-        let mut left = false;
-        for entry in &manifest.entries {
+        let places = self.places();
+        for entry in manifest.entries.clone() {
+            let index = places
+                .iter()
+                .position(|place| place.path == entry.path)
+                .unwrap_or(99);
             let back = match entry.how {
-                How::Moved => entry
-                    .kept_as
-                    .as_ref()
-                    .ok_or_else(|| io::Error::other("no name in the folder"))
-                    .and_then(|kept_as| move_to(&folder.join(kept_as), &entry.path)),
-                How::Link => entry
-                    .target
-                    .as_ref()
-                    .ok_or_else(|| io::Error::other("no target"))
-                    .and_then(|target| {
-                        if let Some(parent) = entry.path.parent() {
-                            fs::create_dir_all(parent)?;
+                How::Moved => {
+                    let kept = folder.join(entry.kept_as.clone().unwrap_or_default());
+                    if occupied(&kept) {
+                        if occupied(&entry.path)
+                            && !self.move_new_install(run, index, &entry.path)?
+                        {
+                            continue;
                         }
-                        std::os::unix::fs::symlink(target, &entry.path)
-                    }),
+                        self.change()?;
+                        move_to(&kept, &entry.path)
+                    } else if occupied(&entry.path) {
+                        // Back already: a restore stopped before it took the entry off.
+                        Ok(())
+                    } else {
+                        Err(io::Error::other(
+                            "it is neither in the folder nor in its place",
+                        ))
+                    }
+                }
+                How::Link => {
+                    let target = entry.target.clone().unwrap_or_default();
+                    if fs::read_link(&entry.path).is_ok_and(|now| now == target) {
+                        Ok(())
+                    } else {
+                        if occupied(&entry.path)
+                            && !self.move_new_install(run, index, &entry.path)?
+                        {
+                            continue;
+                        }
+                        self.change()?;
+                        entry
+                            .path
+                            .parent()
+                            .map_or(Ok(()), fs::create_dir_all)
+                            .and_then(|()| std::os::unix::fs::symlink(&target, &entry.path))
+                    }
+                }
             };
             match back {
-                Ok(()) => report.done.push(format!("put back {}", entry.name)),
-                Err(error) => {
-                    left = true;
-                    report.problems.push(format!(
-                        "{} couldn’t go back to {}: {error}",
-                        entry.name,
-                        entry.path.display()
-                    ));
+                Ok(()) => {
+                    manifest.entries.retain(|kept| kept.path != entry.path);
+                    if self.save(run, &folder, &manifest)? {
+                        run.report.done.push(format!("put back {}", entry.name));
+                    }
                 }
+                Err(error) => run.report.problems.push(format!(
+                    "{} couldn’t go back to {}: {error}",
+                    entry.name,
+                    entry.path.display()
+                )),
             }
         }
         if manifest.preferences {
-            match self.preferences.import(&folder.join(PREFERENCES)) {
-                Ok(()) => report.done.push("put back the preferences".to_owned()),
+            // The new install's preferences are moved aside before the person's come back.
+            let test_install = match self.test_install(run)? {
+                Ok(test_install) => test_install,
                 Err(error) => {
-                    left = true;
-                    report
-                        .problems
-                        .push(format!("the preferences couldn’t go back: {error}"));
+                    run.report.problems.push(format!(
+                        "your preferences weren’t put back: no folder for the new install’s: {error}"
+                    ));
+                    return Ok(());
                 }
+            };
+            self.change()?;
+            let moved = self
+                .preferences
+                .export(&test_install.join(PREFERENCES))
+                .and_then(|there| {
+                    if there {
+                        self.change().map_err(|Halted| "halted".to_owned())?;
+                        self.preferences.delete()
+                    } else {
+                        Ok(())
+                    }
+                });
+            if self.halted.get() {
+                return Err(Halted);
+            }
+            match moved {
+                Ok(()) => {
+                    self.change()?;
+                    match self.preferences.import(&folder.join(PREFERENCES)) {
+                        Ok(()) => {
+                            manifest.preferences = false;
+                            if self.save(run, &folder, &manifest)? {
+                                run.report.done.push("put back the preferences".to_owned());
+                            }
+                        }
+                        Err(error) => run
+                            .report
+                            .problems
+                            .push(format!("the preferences couldn’t go back: {error}")),
+                    }
+                }
+                Err(error) => run.report.problems.push(format!(
+                    "your preferences weren’t put back: the new install’s couldn’t be moved \
+                     aside: {error}"
+                )),
             }
         }
-        if left {
-            report.problems.push(format!(
-                "what didn’t go back is still in {}",
+        if !manifest.entries.is_empty() || manifest.preferences {
+            run.report.problems.push(format!(
+                "what didn’t go back is still in {}, and Restore My Setup can be chosen again",
                 folder.display()
             ));
-        } else if let Err(error) = fs::remove_dir_all(&folder) {
-            report.problems.push(format!(
-                "the empty folder {} stays: {error}",
+            return Ok(());
+        }
+        // Everything is back: the folder's own files go, then the folder if nothing else is in it.
+        for name in [PREFERENCES, &format!("{MANIFEST}.partial"), MANIFEST] {
+            let file = folder.join(name);
+            if occupied(&file) {
+                self.change()?;
+                let _ = fs::remove_file(&file);
+            }
+        }
+        self.change()?;
+        if let Err(error) = fs::remove_dir(&folder) {
+            run.report.problems.push(format!(
+                "{} stays, with what Redlines didn’t put there: {error}",
                 folder.display()
             ));
         }
-        report
+        Ok(())
     }
+}
 
-    /// Asks the next start to do `step`.
-    fn ask(&self, step: Step) -> io::Result<()> {
+/// What `pending` asks: the step, the process that asked, and when.
+#[derive(Debug, PartialEq)]
+struct Pending {
+    step: Step,
+    pid: u32,
+    at: u64,
+}
+
+fn seconds_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+impl Setup<'_> {
+    /// Asks the next start to do `step`, for the process `pid`.
+    fn ask(&self, step: Step, pid: u32, at: u64) -> io::Result<()> {
         let root = root(&self.home);
         fs::create_dir_all(&root)?;
-        fs::write(root.join(PENDING), step.word())
+        fs::write(root.join(PENDING), format!("{} {pid} {at}", step.word()))
     }
 
-    /// The step the next start was asked to do, which is taken: a start that fails halfway
-    /// doesn't do it again.
-    fn take(&self) -> Option<Step> {
-        let pending = root(&self.home).join(PENDING);
-        let word = fs::read_to_string(&pending).ok()?;
-        let _ = fs::remove_file(&pending);
-        Step::from_word(&word)
+    /// What the next start was asked to do, which is taken: a start that fails halfway doesn't do
+    /// it again. One asked more than `PENDING_LASTS` seconds before `now` is dropped.
+    fn take(&self, now: u64) -> Option<Pending> {
+        let file = root(&self.home).join(PENDING);
+        let text = fs::read_to_string(&file).ok()?;
+        let _ = fs::remove_file(&file);
+        let mut words = text.split_whitespace();
+        let pending = Pending {
+            step: Step::from_word(words.next()?)?,
+            pid: words.next()?.parse().ok()?,
+            at: words.next()?.parse().ok()?,
+        };
+        (now.saturating_sub(pending.at) <= PENDING_LASTS).then_some(pending)
     }
+}
+
+/// Whether a process is still running.
+fn running(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+/// Waits for the process that asked to end, then a moment more for its web processes to write
+/// their last. False when it still runs after `OLD_PROCESS_WAIT`.
+fn wait_for(pid: u32) -> bool {
+    let started = Instant::now();
+    while running(pid) && pid != std::process::id() {
+        if started.elapsed() > OLD_PROCESS_WAIT {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(WEB_PROCESS_GRACE);
+    true
 }
 
 /// The home folder, from `$HOME`, and whether it is the account's own.
@@ -629,25 +1029,30 @@ pub fn on_launch() {
     let Some((home, own_home)) = home() else {
         return;
     };
-    let setup = Setup {
-        home,
-        own_home,
-        shared: PathBuf::from(SHARED),
-        preferences: &Defaults,
-    };
-    let Some(step) = setup.take() else {
+    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults);
+    let Some(pending) = setup.take(seconds_now()) else {
         return;
     };
-    let report = match step {
-        Step::NewInstall => setup.new_install(&stamp()),
-        Step::Restore => setup.restore(),
+    let report = if !wait_for(pending.pid) {
+        Report {
+            step: pending.step.word().to_owned(),
+            problems: vec![
+                "nothing was moved: the Redlines that asked for it was still running".to_owned(),
+            ],
+            ..Report::default()
+        }
+    } else {
+        match pending.step {
+            Step::NewInstall => setup.new_install(&stamp()),
+            Step::Restore => setup.restore(&stamp()),
+        }
     };
     eprintln!("redlines: {}: {report:?}", report.step);
     let _ = LAUNCH.set(report);
 }
 
-/// What the page needs: whether a setup is set aside (for Restore My Setup), and what this start
-/// did, if it set one aside or put one back.
+/// What the page needs: whether a setup is set aside (for Restore My Setup and the reminder),
+/// and what this start did, if it set one aside or put one back.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SetupState {
@@ -668,7 +1073,8 @@ pub fn setup_state() -> SetupState {
     }
 }
 
-/// Starts the app again as a new install. The page has asked about every document first.
+/// Starts the app again as a new install. The page has asked, and every window has asked about
+/// its documents, first.
 #[tauri::command]
 pub fn start_as_new_install(app: AppHandle) -> Result<(), String> {
     again(app, Step::NewInstall)
@@ -680,21 +1086,25 @@ pub fn restore_setup(app: AppHandle) -> Result<(), String> {
     again(app, Step::Restore)
 }
 
-fn again(app: AppHandle, step: Step) -> Result<(), String> {
-    if !ENABLED {
-        return Err("Only builds that aren’t releases can do this.".to_owned());
+/// Whether a build may do either: not a release.
+fn allowed(enabled: bool) -> Result<(), String> {
+    if enabled {
+        Ok(())
+    } else {
+        Err("Only builds that aren’t releases can do this.".to_owned())
     }
+}
+
+fn again(app: AppHandle, step: Step) -> Result<(), String> {
+    allowed(ENABLED)?;
     let (home, own_home) = home().ok_or("Redlines can’t tell where your home folder is.")?;
-    let setup = Setup {
-        home,
-        own_home,
-        shared: PathBuf::from(SHARED),
-        preferences: &Defaults,
-    };
+    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults);
     if step == Step::Restore && set_aside(&setup.home).is_none() {
         return Err("There is no setup set aside.".to_owned());
     }
-    setup.ask(step).map_err(|error| error.to_string())?;
+    setup
+        .ask(step, std::process::id(), seconds_now())
+        .map_err(|error| error.to_string())?;
     crate::updates::relaunch_with(&app, Vec::new());
     Ok(())
 }
@@ -704,14 +1114,45 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::os::unix::fs::symlink;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Preferences kept in memory: the domain's text, or none.
+    /// Preferences kept in memory: the domain's text, or none; and failures to make.
     #[derive(Default)]
-    struct Kept(RefCell<Option<String>>);
+    struct Kept {
+        domain: RefCell<Option<String>>,
+        failing_exports: Cell<usize>,
+        failing_imports: Cell<usize>,
+    }
+
+    impl Kept {
+        fn with(text: &str) -> Self {
+            Kept {
+                domain: RefCell::new(Some(text.to_owned())),
+                ..Kept::default()
+            }
+        }
+        fn now(&self) -> Option<String> {
+            self.domain.borrow().clone()
+        }
+        fn set(&self, text: &str) {
+            *self.domain.borrow_mut() = Some(text.to_owned());
+        }
+    }
+
+    fn fails(count: &Cell<usize>) -> bool {
+        let n = count.get();
+        if n > 0 {
+            count.set(n - 1);
+        }
+        n > 0
+    }
 
     impl Preferences for Kept {
         fn export(&self, to: &Path) -> Result<bool, String> {
-            match &*self.0.borrow() {
+            if fails(&self.failing_exports) {
+                return Err("export failed".to_owned());
+            }
+            match &*self.domain.borrow() {
                 Some(text) => fs::write(to, text)
                     .map(|()| true)
                     .map_err(|e| e.to_string()),
@@ -719,23 +1160,38 @@ mod tests {
             }
         }
         fn delete(&self) -> Result<(), String> {
-            *self.0.borrow_mut() = None;
+            *self.domain.borrow_mut() = None;
             Ok(())
         }
         fn import(&self, from: &Path) -> Result<(), String> {
-            *self.0.borrow_mut() = Some(fs::read_to_string(from).map_err(|e| e.to_string())?);
+            if fails(&self.failing_imports) {
+                return Err("import failed".to_owned());
+            }
+            *self.domain.borrow_mut() = Some(fs::read_to_string(from).map_err(|e| e.to_string())?);
             Ok(())
         }
     }
 
+    /// A new temporary home, never a real path.
     fn temp_home(name: &str) -> PathBuf {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
         let home = std::env::temp_dir().join(format!(
-            "redlines-new-install-{name}-{}",
-            std::process::id()
+            "redlines-new-install-{name}-{}-{}",
+            std::process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(&home).unwrap();
         home
+    }
+
+    fn setup<'a>(home: &Path, preferences: &'a Kept) -> Setup<'a> {
+        Setup::new(
+            home.to_path_buf(),
+            true,
+            home.join("usr/local/bin"),
+            preferences,
+        )
     }
 
     fn write(path: &Path, text: &str) {
@@ -743,16 +1199,23 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    /// Every file below `folder` (not the set-aside folder), with its text or link target.
-    fn tree(folder: &Path) -> Vec<(String, String)> {
-        fn walk(base: &Path, at: &Path, out: &mut Vec<(String, String)>) {
+    fn link(target: &str, at: &Path) {
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let _ = fs::remove_file(at);
+        symlink(target, at).unwrap();
+    }
+
+    /// Every file below `folder`, with its text or link target; `skip` leaves out the set-aside
+    /// folder.
+    fn tree_of(folder: &Path, skip: bool) -> Vec<(String, String)> {
+        fn walk(base: &Path, at: &Path, skip: bool, out: &mut Vec<(String, String)>) {
             let Ok(entries) = fs::read_dir(at) else {
                 return;
             };
             for entry in entries.flatten() {
                 let path = entry.path();
                 let shown = path.strip_prefix(base).unwrap().display().to_string();
-                if shown.starts_with(SET_ASIDE) {
+                if skip && shown.starts_with(SET_ASIDE) {
                     continue;
                 }
                 let meta = fs::symlink_metadata(&path).unwrap();
@@ -762,17 +1225,32 @@ mod tests {
                         format!("-> {}", fs::read_link(&path).unwrap().display()),
                     ));
                 } else if meta.is_dir() {
-                    walk(base, &path, out);
+                    walk(base, &path, skip, out);
                 } else {
                     out.push((shown, fs::read_to_string(&path).unwrap_or_default()));
                 }
             }
         }
         let mut out = Vec::new();
-        walk(folder, folder, &mut out);
+        walk(folder, folder, skip, &mut out);
         out.sort();
         out
     }
+
+    fn tree(home: &Path) -> Vec<(String, String)> {
+        tree_of(home, true)
+    }
+
+    /// Every file's text below the test installs' folder.
+    fn test_installs(home: &Path) -> Vec<String> {
+        tree_of(&root(home).join(TEST_INSTALLS), false)
+            .into_iter()
+            .map(|(name, text)| format!("{name}: {text}"))
+            .collect()
+    }
+
+    const APP: &str = "/Applications/Redlines.app/Contents/MacOS/redlines";
+    const TEST_APP: &str = "/Applications/Redlines Test.app/Contents/MacOS/redlines";
 
     /// A home with a whole setup in it, and a few things that aren't the app's.
     fn a_setup(home: &Path) {
@@ -812,13 +1290,50 @@ mod tests {
                 .join("SKILL.md"),
             "---\nname: redlines\ndescription: mine\n---\nMine.\n",
         );
-        fs::create_dir_all(home.join(".local/bin")).unwrap();
-        symlink(
-            "/Applications/Redlines.app/Contents/MacOS/redlines",
-            home.join(".local/bin/redlines"),
-        )
-        .unwrap();
+        link(APP, &home.join(".local/bin/redlines"));
+        link(APP, &home.join("usr/local/bin/redlines"));
         write(&home.join("Documents/plan.md"), "# Plan");
+    }
+
+    /// What a new install writes as it runs: its own settings, storage, skill and link.
+    fn a_new_install_runs(home: &Path, preferences: &Kept, tag: &str) {
+        let lib = home.join("Library");
+        write(
+            &lib.join("Application Support/md.redlines.editor/zoom.json"),
+            tag,
+        );
+        write(&lib.join("WebKit/md.redlines.editor/fresh"), tag);
+        write(
+            &home
+                .join(crate::agents::SkillKind::Claude.relative_folder())
+                .join("SKILL.md"),
+            crate::agents::skill_copy(crate::agents::SkillKind::Claude),
+        );
+        link(TEST_APP, &home.join(".local/bin/redlines"));
+        preferences.set(tag);
+    }
+
+    /// Runs `step` with a budget of `n` changes; true when it was interrupted.
+    fn interrupted(setup: &Setup, n: usize, step: impl FnOnce(&Setup) -> Report) -> bool {
+        setup.budget.set(Some(n));
+        setup.halted.set(false);
+        step(setup);
+        setup.budget.set(None);
+        setup.halted.get()
+    }
+
+    /// For every number of changes a step can make before it stops, a fresh home and `case`.
+    fn at_every_change(name: &str, mut case: impl FnMut(&Path, usize) -> bool) {
+        for n in 0..400 {
+            let home = temp_home(name);
+            let more = case(&home, n);
+            fs::remove_dir_all(&home).unwrap();
+            if !more {
+                assert!(n > 5, "{name}: the step made only {n} changes");
+                return;
+            }
+        }
+        panic!("{name}: the step never finished");
     }
 
     #[test]
@@ -826,18 +1341,12 @@ mod tests {
         let home = temp_home("round");
         a_setup(&home);
         let before = tree(&home);
-        let preferences = Kept(RefCell::new(Some("{ zoom = 2; }".to_owned())));
-        let setup = Setup {
-            home: home.clone(),
-            own_home: true,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
+        let preferences = Kept::with("{ zoom = 2; }");
+        let setup = setup(&home, &preferences);
 
         let report = setup.new_install("2026-12-20 10.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
-        let after = tree(&home);
-        let names: Vec<&str> = after.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<String> = tree(&home).into_iter().map(|(name, _)| name).collect();
         assert_eq!(
             names,
             [
@@ -848,61 +1357,201 @@ mod tests {
             ],
             "what a first run finds"
         );
-        assert_eq!(*preferences.0.borrow(), None);
-        assert!(set_aside(&home).is_some());
+        assert_eq!(preferences.now(), None);
 
-        // The new install makes state of its own, which restore takes away.
-        write(
-            &home.join("Library/Application Support/md.redlines.editor/zoom.json"),
-            "new",
-        );
-        write(&home.join("Library/WebKit/md.redlines.editor/fresh"), "new");
-        *preferences.0.borrow_mut() = Some("{ new = 1; }".to_owned());
-
-        let report = setup.restore();
+        a_new_install_runs(&home, &preferences, "new");
+        let report = setup.restore("2026-12-20 11.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
         assert_eq!(tree(&home), before);
-        assert_eq!(preferences.0.borrow().as_deref(), Some("{ zoom = 2; }"));
+        assert_eq!(preferences.now().as_deref(), Some("{ zoom = 2; }"));
         assert!(set_aside(&home).is_none(), "the dated folder is gone");
-        assert!(!root(&home).join("2026-12-20 10.00.00").exists());
+        // What the new install made is kept, not deleted.
+        let kept = test_installs(&home);
+        assert!(
+            kept.iter().any(|line| line.ends_with("zoom.json: new")),
+            "{kept:?}"
+        );
+        assert!(
+            kept.iter().any(|line| line.contains("fresh: new")),
+            "{kept:?}"
+        );
+        assert!(
+            kept.iter()
+                .any(|line| line.ends_with(&format!(".link: {TEST_APP}")))
+        );
+        assert!(
+            kept.iter()
+                .any(|line| line.ends_with("preferences.plist: new"))
+        );
         fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
-    fn a_second_new_install_clears_the_first_and_keeps_the_setup_set_aside() {
-        let home = temp_home("twice");
+    fn a_new_install_stopped_after_any_change_loses_nothing() {
+        // Then Restore puts back exactly what was there.
+        at_every_change("stopped-then-restore", |home, n| {
+            a_setup(home);
+            let before = tree(home);
+            let preferences = Kept::with("mine");
+            let setup = setup(home, &preferences);
+            let stopped = interrupted(&setup, n, |s| s.new_install("2026-12-20 10.00.00"));
+            if set_aside(home).is_some() {
+                let report = setup.restore("2026-12-20 11.00.00");
+                assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            }
+            assert_eq!(tree(home), before, "after {n} changes");
+            assert_eq!(
+                preferences.now().as_deref(),
+                Some("mine"),
+                "after {n} changes"
+            );
+            stopped
+        });
+        // Or Start as a New Install again finishes the job, and Restore still brings back all.
+        at_every_change("stopped-then-again", |home, n| {
+            a_setup(home);
+            let before = tree(home);
+            let preferences = Kept::with("mine");
+            let setup = setup(home, &preferences);
+            let stopped = interrupted(&setup, n, |s| s.new_install("2026-12-20 10.00.00"));
+            let report = setup.new_install("2026-12-20 10.30.00");
+            assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            assert_eq!(preferences.now(), None, "after {n} changes");
+            a_new_install_runs(home, &preferences, "new");
+            let report = setup.restore("2026-12-20 11.00.00");
+            assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            assert_eq!(tree(home), before, "after {n} changes");
+            assert_eq!(
+                preferences.now().as_deref(),
+                Some("mine"),
+                "after {n} changes"
+            );
+            stopped
+        });
+    }
+
+    #[test]
+    fn a_restore_stopped_after_any_change_loses_nothing() {
+        // Restore again finishes it; what the new install made is in a test install's folder.
+        at_every_change("restore-stopped", |home, n| {
+            a_setup(home);
+            let before = tree(home);
+            let preferences = Kept::with("mine");
+            let setup = setup(home, &preferences);
+            setup.new_install("2026-12-20 10.00.00");
+            a_new_install_runs(home, &preferences, "new");
+            let stopped = interrupted(&setup, n, |s| s.restore("2026-12-20 11.00.00"));
+            if set_aside(home).is_some() {
+                let report = setup.restore("2026-12-20 11.30.00");
+                assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            }
+            assert_eq!(tree(home), before, "after {n} changes");
+            assert_eq!(
+                preferences.now().as_deref(),
+                Some("mine"),
+                "after {n} changes"
+            );
+            let kept = test_installs(home);
+            assert!(
+                kept.iter().any(|line| line.ends_with("zoom.json: new")),
+                "after {n} changes: {kept:?}"
+            );
+            stopped
+        });
+        // Or a new install after it, and a restore after that.
+        at_every_change("restore-stopped-then-new-install", |home, n| {
+            a_setup(home);
+            let before = tree(home);
+            let preferences = Kept::with("mine");
+            let setup = setup(home, &preferences);
+            setup.new_install("2026-12-20 10.00.00");
+            a_new_install_runs(home, &preferences, "new");
+            let stopped = interrupted(&setup, n, |s| s.restore("2026-12-20 11.00.00"));
+            let report = setup.new_install("2026-12-20 11.30.00");
+            assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            a_new_install_runs(home, &preferences, "newer");
+            let report = setup.restore("2026-12-20 12.00.00");
+            assert_eq!(report.problems, Vec::<String>::new(), "after {n} changes");
+            assert_eq!(tree(home), before, "after {n} changes");
+            assert_eq!(
+                preferences.now().as_deref(),
+                Some("mine"),
+                "after {n} changes"
+            );
+            stopped
+        });
+    }
+
+    #[test]
+    fn a_restore_that_failed_partly_can_be_run_again() {
+        let home = temp_home("partly");
         a_setup(&home);
         let before = tree(&home);
-        let preferences = Kept(RefCell::new(Some("mine".to_owned())));
-        let setup = Setup {
-            home: home.clone(),
-            own_home: true,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
         setup.new_install("2026-12-20 10.00.00");
-        write(
-            &home.join("Library/Application Support/md.redlines.editor/zoom.json"),
-            "first test",
-        );
-        *preferences.0.borrow_mut() = Some("first test".to_owned());
-
-        let report = setup.new_install("2026-12-20 11.00.00");
+        a_new_install_runs(&home, &preferences, "new");
+        preferences.failing_imports.set(1);
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems.len(), 2, "{:?}", report.problems);
+        assert!(report.problems[0].contains("import failed"));
+        // The places are back, and off the manifest; only the preferences are left.
+        let manifest = read_manifest(&set_aside(&home).unwrap()).unwrap();
+        assert_eq!(manifest.entries, Vec::<Entry>::new());
+        assert!(manifest.preferences);
+        // A new install now sets the places aside again, and restore brings all of it back.
+        setup.new_install("2026-12-20 11.30.00");
+        let report = setup.restore("2026-12-20 12.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
-        assert!(
-            !home
-                .join("Library/Application Support/md.redlines.editor")
-                .exists()
-        );
-        assert_eq!(*preferences.0.borrow(), None);
-        assert!(
-            !root(&home).join("2026-12-20 11.00.00").exists(),
-            "no second folder"
-        );
-
-        setup.restore();
         assert_eq!(tree(&home), before);
-        assert_eq!(preferences.0.borrow().as_deref(), Some("mine"));
+        assert_eq!(preferences.now().as_deref(), Some("mine"));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn preferences_that_stayed_are_set_aside_by_the_next_new_install() {
+        let home = temp_home("prefs-stayed");
+        a_setup(&home);
+        let preferences = Kept::with("mine");
+        preferences.failing_exports.set(1);
+        let setup = setup(&home, &preferences);
+        let report = setup.new_install("2026-12-20 10.00.00");
+        assert_eq!(report.problems, ["the preferences stay: export failed"]);
+        assert_eq!(preferences.now().as_deref(), Some("mine"));
+        setup.new_install("2026-12-20 10.30.00");
+        assert_eq!(preferences.now(), None);
+        let folder = set_aside(&home).unwrap();
+        assert_eq!(
+            fs::read_to_string(folder.join(PREFERENCES)).unwrap(),
+            "mine"
+        );
+        setup.restore("2026-12-20 11.00.00");
+        assert_eq!(preferences.now().as_deref(), Some("mine"));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn what_redlines_didnt_put_in_the_folder_stays_there() {
+        let home = temp_home("stranger");
+        a_setup(&home);
+        let before = tree(&home);
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        let folder = set_aside(&home).unwrap();
+        write(&folder.join("08 bin redlines-copy"), "somebody's");
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(tree(&home), before);
+        assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+        assert!(report.problems[0].contains("stays"));
+        assert_eq!(
+            fs::read_to_string(folder.join("08 bin redlines-copy")).unwrap(),
+            "somebody's"
+        );
+        assert!(
+            set_aside(&home).is_none(),
+            "its manifest went, so nothing is set aside"
+        );
         fs::remove_dir_all(&home).unwrap();
     }
 
@@ -910,55 +1559,38 @@ mod tests {
     fn a_home_that_isnt_the_accounts_leaves_the_web_view_and_the_preferences_alone() {
         let home = temp_home("scratch");
         a_setup(&home);
-        let preferences = Kept(RefCell::new(Some("account".to_owned())));
-        let setup = Setup {
-            home: home.clone(),
-            own_home: false,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
-        fs::create_dir_all(home.join("usr/local/bin")).unwrap();
-        symlink(
-            "/Applications/Redlines.app/Contents/MacOS/redlines",
-            home.join("usr/local/bin/redlines"),
-        )
-        .unwrap();
+        let before = tree(&home);
+        let preferences = Kept::with("account");
+        let setup = Setup::new(
+            home.clone(),
+            false,
+            home.join("usr/local/bin"),
+            &preferences,
+        );
         let report = setup.new_install("2026-12-20 10.00.00");
         assert!(home.join("Library/WebKit/md.redlines.editor").exists());
-        assert!(
-            fs::symlink_metadata(home.join("usr/local/bin/redlines")).is_ok(),
-            "the shared folder's link stays"
-        );
-        assert!(
-            fs::symlink_metadata(home.join(".local/bin/redlines")).is_err(),
-            "the home's link is set aside"
-        );
-        assert_eq!(preferences.0.borrow().as_deref(), Some("account"));
+        assert_eq!(preferences.now().as_deref(), Some("account"));
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         assert!(report.problems[0].contains("account’s home folder"));
+        assert!(fs::symlink_metadata(home.join("usr/local/bin/redlines")).is_ok());
+        assert!(fs::symlink_metadata(home.join(".local/bin/redlines")).is_err());
         assert!(
             !home
                 .join("Library/Application Support/md.redlines.editor")
                 .exists()
         );
-        setup.restore();
-        assert_eq!(preferences.0.borrow().as_deref(), Some("account"));
+        setup.restore("2026-12-20 11.00.00");
+        assert_eq!(tree(&home), before);
+        assert_eq!(preferences.now().as_deref(), Some("account"));
         fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
     fn links_that_arent_the_apps_stay() {
         let home = temp_home("links");
-        fs::create_dir_all(home.join(".local/bin")).unwrap();
-        symlink("/opt/elsewhere/redlines", home.join(".local/bin/redlines")).unwrap();
+        link("/opt/elsewhere/redlines", &home.join(".local/bin/redlines"));
         let preferences = Kept::default();
-        let setup = Setup {
-            home: home.clone(),
-            own_home: true,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
-        setup.new_install("2026-12-20 10.00.00");
+        setup(&home, &preferences).new_install("2026-12-20 10.00.00");
         assert_eq!(
             fs::read_link(home.join(".local/bin/redlines")).unwrap(),
             Path::new("/opt/elsewhere/redlines")
@@ -971,37 +1603,56 @@ mod tests {
         let home = temp_home("nothing");
         a_setup(&home);
         let before = tree(&home);
-        let preferences = Kept(RefCell::new(Some("mine".to_owned())));
-        let setup = Setup {
-            home: home.clone(),
-            own_home: true,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
-        let report = setup.restore();
+        let preferences = Kept::with("mine");
+        let report = setup(&home, &preferences).restore("2026-12-20 11.00.00");
         assert_eq!(report.problems, ["there is no setup set aside"]);
         assert_eq!(tree(&home), before);
-        assert_eq!(preferences.0.borrow().as_deref(), Some("mine"));
+        assert_eq!(preferences.now().as_deref(), Some("mine"));
         fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]
-    fn the_next_start_takes_its_step_once() {
+    fn the_next_start_takes_its_step_once_and_only_while_it_is_fresh() {
         let home = temp_home("pending");
         let preferences = Kept::default();
-        let setup = Setup {
-            home: home.clone(),
-            own_home: true,
-            shared: home.join("usr/local/bin"),
-            preferences: &preferences,
-        };
-        assert_eq!(setup.take(), None);
-        setup.ask(Step::Restore).unwrap();
-        assert_eq!(setup.take(), Some(Step::Restore));
-        assert_eq!(setup.take(), None);
-        setup.ask(Step::NewInstall).unwrap();
-        assert_eq!(setup.take(), Some(Step::NewInstall));
+        let setup = setup(&home, &preferences);
+        assert_eq!(setup.take(1000), None);
+        setup.ask(Step::Restore, 42, 1000).unwrap();
+        assert_eq!(
+            setup.take(1010),
+            Some(Pending {
+                step: Step::Restore,
+                pid: 42,
+                at: 1000
+            })
+        );
+        assert_eq!(setup.take(1010), None);
+        setup.ask(Step::NewInstall, 42, 1000).unwrap();
+        assert_eq!(
+            setup.take(1000 + PENDING_LASTS + 1),
+            None,
+            "a stale one is dropped"
+        );
+        assert!(!root(&home).join(PENDING).exists());
+        write(&root(&home).join(PENDING), "new-install");
+        assert_eq!(
+            setup.take(1000),
+            None,
+            "one from before has no process and time"
+        );
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_release_build_does_neither() {
+        assert!(allowed(false).is_err());
+        assert!(allowed(true).is_ok());
+    }
+
+    #[test]
+    fn the_new_process_waits_for_none_that_has_ended() {
+        assert!(!running(u32::MAX));
+        assert!(running(std::process::id()));
     }
 
     #[test]

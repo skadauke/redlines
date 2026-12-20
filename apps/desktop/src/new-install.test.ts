@@ -3,6 +3,8 @@ import {
   newInstallCommands,
   problemText,
   questionText,
+  REMINDER,
+  RESTORE_QUESTION,
   type NewInstallDeps,
   type SetupState,
 } from './new-install.ts';
@@ -51,9 +53,13 @@ describe('Start as a New Install and Restore My Setup (#1874)', () => {
   });
 
   it('does nothing when a window keeps its unsaved document', async () => {
-    const { commands, invoked } = rig({ setAside: '/h/set aside/x', report: null }, false);
+    const { commands, invoked, shown, card } = rig(
+      { setAside: '/h/set aside/x', report: null },
+      false,
+    );
     await settle();
     commands.restoreSetup();
+    shown.at(-1)!.action!.run(card);
     await settle();
     expect(invoked).toEqual(['setup_state']);
   });
@@ -67,19 +73,38 @@ describe('Start as a New Install and Restore My Setup (#1874)', () => {
     await settle();
     expect(some.changed).toHaveBeenCalled();
     expect(some.commands.canRestoreSetup()).toBe(true);
+    // Restore asks first, and says nothing is lost.
     some.commands.restoreSetup();
+    const question = some.shown.at(-1)!;
+    expect(question).toMatchObject({ kind: 'ask', text: RESTORE_QUESTION });
+    expect(some.invoked).toEqual(['setup_state']);
+    question.action!.run(some.card);
     await settle();
     expect(some.invoked).toEqual(['setup_state', 'restore_setup']);
     some.commands.startAsNewInstall();
-    expect(some.shown[0]!.text).toBe(questionText(true));
+    expect(some.shown.at(-1)!.text).toBe(questionText(true));
+  });
+
+  it('says on every start while a setup is set aside that this is a new install', async () => {
+    const some = rig({ setAside: '/h/Redlines Set Aside/2026-12-20 10.00.00', report: null });
+    await settle();
+    expect(some.shown).toEqual([{ kind: 'news', key: 'new-install-reminder', text: REMINDER }]);
+    const none = rig({ setAside: null, report: null });
+    await settle();
+    expect(none.shown).toEqual([]);
   });
 
   it('warns when a start couldn’t set aside or put back all of it, and says nothing when it did', async () => {
-    const report = { step: 'restore', done: [], problems: ['the preferences couldn’t go back'] };
+    const report = {
+      step: 'restore',
+      done: [],
+      problems: ['the preferences couldn’t go back'],
+      testInstall: null,
+    };
     const failed = rig({ setAside: null, report });
     await settle();
     expect(failed.shown).toEqual([
-      { kind: 'warning', key: 'new-install', text: problemText(report) },
+      { kind: 'warning', key: 'new-install-problem', text: problemText(report) },
     ]);
     expect(problemText(report)).toBe(
       'Restore My Setup couldn’t do all of it: the preferences couldn’t go back.',

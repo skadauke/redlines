@@ -4,8 +4,10 @@
 // window asks about its unsaved documents, as a restart to update does, and the app quits and
 // starts again. The new process sets the setup aside before anything of WebKit starts
 // (`src-tauri/src/new_install.rs`, which lists every place), and runs the real first run. Restore My
-// Setup puts it all back the same way, and can be chosen only while a setup is set aside. What a
-// start couldn't set aside or put back is said in a warning, which stays until it has been read.
+// Setup asks too, then puts it all back the same way, and can be chosen only while a setup is set
+// aside. Nothing is deleted: what the new install made is moved into a folder of its own. While a
+// setup is set aside, every start says so, so that nobody sets up the test install for real. What
+// a start couldn't set aside or put back is said in a warning, which stays until it has been read.
 
 import type { Notifications } from './ui/notifications.ts';
 
@@ -14,6 +16,8 @@ export interface SetupReport {
   step: string;
   done: string[];
   problems: string[];
+  /** Where what the new install made was moved, when anything was. */
+  testInstall: string | null;
 }
 
 /** Whether a setup is set aside, and what this start did. */
@@ -40,13 +44,22 @@ export interface NewInstallCommands {
 /** The question's words: what is set aside, and how to get it back. */
 export function questionText(setAside: boolean): string {
   return setAside
-    ? 'Start as a new install again? What this install made is cleared, and the setup you set ' +
-        'aside stays for Help › Restore My Setup.'
+    ? 'Start as a new install again? Redlines moves what this install made into Redlines Set ' +
+        'Aside › Test installs, and your setup stays set aside for Help › Restore My Setup.'
     : 'Start as a new install? Redlines sets aside its settings and saved windows, your name, ' +
         'handle and color, the agents’ settings and answers, the skills and the command line it ' +
         'installed, its caches and the web view’s storage, then starts again with its first run. ' +
         'Help › Restore My Setup puts it all back.';
 }
+
+/** The question before Restore My Setup. */
+export const RESTORE_QUESTION =
+  'Restore your setup? Redlines moves what this new install made into Redlines Set Aside › ' +
+  'Test installs, puts your own setup back, and starts again.';
+
+/** What every start says while a setup is set aside. */
+export const REMINDER =
+  'This is a new install, for testing. Help › Restore My Setup brings your own setup back.';
 
 /** What a start couldn't do, in a sentence. */
 export function problemText(report: SetupReport): string {
@@ -64,9 +77,12 @@ export function newInstallCommands(deps: NewInstallDeps): NewInstallCommands {
       if (state.report && state.report.problems.length > 0) {
         deps.notifications.show({
           kind: 'warning',
-          key: 'new-install',
+          key: 'new-install-problem',
           text: problemText(state.report),
         });
+      }
+      if (setAside) {
+        deps.notifications.show({ kind: 'news', key: 'new-install-reminder', text: REMINDER });
       }
     })
     .catch((error: unknown) => console.warn('Could not read the setup set aside', error));
@@ -95,9 +111,20 @@ export function newInstallCommands(deps: NewInstallDeps): NewInstallCommands {
       });
     },
     restoreSetup: () => {
-      void again('restore_setup').catch((error: unknown) =>
-        console.warn('Could not restore the setup', error),
-      );
+      deps.notifications.show({
+        kind: 'ask',
+        key: 'new-install',
+        text: RESTORE_QUESTION,
+        action: {
+          label: 'Restore My Setup',
+          run: (card) => {
+            card.setBusy(true);
+            void again('restore_setup')
+              .catch((error: unknown) => console.warn('Could not restore the setup', error))
+              .finally(() => card.close());
+          },
+        },
+      });
     },
     canRestoreSetup: () => setAside,
   };
