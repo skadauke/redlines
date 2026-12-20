@@ -2235,9 +2235,13 @@ syntax Markdown needs, and never shows them.
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
-  Tab (#1515). Shift-Tab in indented code outdents it
-  to a paragraph, and where a line stands right under the code (an item, or text), which would else
-  join the paragraph, it puts a blank line under the code with the move (#1601).
+  Tab (#1515). Shift-Tab on indented code's last line, or over lines that run through it, outdents
+  them to a paragraph, and where a line stands right under the code (an item, or text), which would
+  else join the paragraph, it puts a blank line under the code with the move (#1601). On the first
+  or a middle line it does nothing, since a code block's lines stay code: out of the code, the line
+  would start a paragraph that takes every line under it in as text. A line indented past the
+  code's four columns loses only what is past them. To outdent the code, select the whole block;
+  with Track Changes on that is one replacement of the block (#1321).
 - **The keys read a list as CommonMark does.** A numbered line other than `1.` right under an
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the
