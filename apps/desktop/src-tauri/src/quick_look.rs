@@ -313,7 +313,9 @@ const EXTENSIONS: [(&str, &str); 2] = [
 
 /// What this user chose for one extension, as `pluginkit -m` says it (#1872): turned on (`+`, or
 /// `!` for a debugger), turned off (`-`), never chosen (no mark, or `?`), when the extension point's
-/// own default applies, or not registered at all. System Settings' switch writes the same choice.
+/// own default applies, or not registered at all (pluginkit prints nothing); or unknown, where
+/// pluginkit couldn't be asked (it failed, or took too long). System Settings' switch writes the
+/// same choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Election {
@@ -321,6 +323,7 @@ pub enum Election {
     Off,
     Unset,
     Missing,
+    Unknown,
 }
 
 /// The state of both extensions: the preview, and Finder's thumbnails.
@@ -355,7 +358,7 @@ fn election_of(listing: &str, identifier: &str) -> Election {
 /// The state of both extensions, from what `run` (pluginkit, with its arguments) prints.
 fn state_with(run: &mut impl FnMut(&[&str]) -> Option<String>) -> QuickLookState {
     let mut election = |identifier: &str| {
-        run(&["-m", "-i", identifier]).map_or(Election::Missing, |listing| {
+        run(&["-m", "-i", identifier]).map_or(Election::Unknown, |listing| {
             election_of(&listing, identifier)
         })
     };
@@ -368,6 +371,8 @@ fn state_with(run: &mut impl FnMut(&[&str]) -> Option<String>) -> QuickLookState
 /// Turns both extensions on, as their switches in System Settings do: an extension macOS hasn't
 /// registered yet is added from the bundle first (`pluginkit -a`), then each is chosen for use
 /// (`pluginkit -e use`). Answers with the state read again afterwards, which says whether it took.
+/// Only for the installed copy (`installed_copy`): `-a` of any other would stand in for it, and
+/// `-e` chooses by identifier, whichever copy macOS holds (docs/releasing.md).
 fn turn_on_with(bundle: &Path, run: &mut impl FnMut(&[&str]) -> Option<String>) -> QuickLookState {
     let before = state_with(run);
     for ((identifier, inside), was) in EXTENSIONS.iter().zip([before.preview, before.thumbnails]) {
@@ -391,30 +396,56 @@ pub fn quick_look_state() -> QuickLookState {
     state_with(&mut pluginkit)
 }
 
+/// What a copy that isn't the installed one says when asked to turn the extensions on: the step and
+/// Preferences show it as it is.
+const NOT_INSTALLED: &str = "Only the Redlines in Applications turns these on, and this copy runs \
+from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines \
+Thumbnails in System Settings.";
+
+/// Whether the app at `bundle` is an installed copy, the one whose extensions macOS registers by
+/// itself (#1872): directly in `/Applications`, or in the Applications folder of the home folder
+/// `home`, where the installer puts it when `/Applications` can't be written. Not a copy on a disk
+/// image (under `/Volumes`), nor one macOS translocated (it runs from a folder of its own), nor a
+/// build (`src-tauri/target/…/bundle`) or a download.
+fn installed_copy(bundle: &Path, home: Option<&Path>) -> bool {
+    if bundle.extension().and_then(|e| e.to_str()) != Some("app") {
+        return false;
+    }
+    let Some(folder) = bundle.parent() else {
+        return false;
+    };
+    folder == Path::new("/Applications")
+        || home.is_some_and(|home| folder == home.join("Applications"))
+}
+
 /// Turns the two Quick Look extensions on, for the person who asked (the onboarding's Quick Look
-/// row, Preferences' Turn On), and says what they are now. Refuses where the app has no extensions
-/// to turn on.
+/// row, Preferences' Turn On), and says what they are now. Refuses, with why, where the app has no
+/// extensions to turn on, and in any copy but the installed one (`installed_copy`).
 #[tauri::command(async)]
 pub fn turn_on_quick_look() -> Result<QuickLookState, String> {
     if !quick_look_available() {
         return Err("This copy of Redlines has no Quick Look preview to turn on.".to_string());
     }
     let bundle = running_bundle().ok_or("Redlines isn’t running from its app.")?;
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if !installed_copy(&bundle, home.as_deref()) {
+        return Err(NOT_INSTALLED.to_string());
+    }
     Ok(turn_on_with(&bundle, &mut pluginkit))
 }
 
+/// How long pluginkit may take to answer before the app stops asking it (its answer is then
+/// unknown), so that a pluginkit that hangs can't hold the step's Install.
+const PLUGINKIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Runs `/usr/bin/pluginkit` with `args`, for this user, and answers with what it printed; None
-/// where it couldn't run or failed.
+/// where it couldn't run, failed or took longer than `PLUGINKIT_TIMEOUT`.
 #[cfg(target_os = "macos")]
 fn pluginkit(args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/pluginkit")
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+    let mut command = std::process::Command::new("/usr/bin/pluginkit");
+    command.args(args);
+    let printed = crate::install::output_within(&mut command, PLUGINKIT_TIMEOUT).ok()?;
+    Some(String::from_utf8_lossy(&printed).into_owned())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -654,6 +685,51 @@ mod tests {
             fake.calls
                 .contains(&"-e use -i md.redlines.editor.thumbnail".to_string())
         );
+    }
+
+    #[test]
+    fn says_unknown_where_pluginkit_couldnt_be_asked_and_missing_where_it_knows_none() {
+        let failed = state_with(&mut |_: &[&str]| None);
+        assert_eq!(failed.preview, Election::Unknown);
+        assert_eq!(failed.thumbnails, Election::Unknown);
+        // pluginkit prints nothing, and succeeds, for an identifier it doesn't know.
+        let none = state_with(&mut |_: &[&str]| Some(String::new()));
+        assert_eq!(none.preview, Election::Missing);
+    }
+
+    #[test]
+    fn only_the_copy_in_applications_is_the_installed_one() {
+        let home = Some(Path::new("/Users/ada"));
+        let installed = |path: &str| installed_copy(Path::new(path), home);
+        assert!(installed("/Applications/Redlines.app"));
+        assert!(installed("/Users/ada/Applications/Redlines.app"));
+        // A build, in either profile.
+        assert!(!installed(
+            "/Users/ada/redlines/apps/desktop/src-tauri/target/debug/bundle/macos/Redlines.app"
+        ));
+        assert!(!installed(
+            "/Users/ada/redlines/apps/desktop/src-tauri/target/release/bundle/macos/Redlines.app"
+        ));
+        // A download, the disk image, and a copy macOS translocated.
+        assert!(!installed("/Users/ada/Downloads/Redlines.app"));
+        assert!(!installed("/Volumes/Redlines/Redlines.app"));
+        assert!(!installed(
+            "/private/var/folders/xy/abc/T/AppTranslocation/0A1B2C3D/d/Redlines.app"
+        ));
+        // Deeper in Applications, or another user's, or no app at all.
+        assert!(!installed("/Applications/Tools/Redlines.app"));
+        assert!(!installed("/Users/grace/Applications/Redlines.app"));
+        assert!(!installed("/Applications"));
+        assert!(!installed("/Applications/Redlines"));
+        // With no home folder, only /Applications.
+        assert!(installed_copy(
+            Path::new("/Applications/Redlines.app"),
+            None
+        ));
+        assert!(!installed_copy(
+            Path::new("/Users/ada/Applications/Redlines.app"),
+            None
+        ));
     }
 
     #[test]

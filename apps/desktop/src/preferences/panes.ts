@@ -19,6 +19,7 @@ import {
   QUICK_LOOK_SWITCHES,
   quickLookOn,
   quickLookTurnedOff,
+  quickLookUnknown,
   type QuickLookState,
 } from '../quick-look-state.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
@@ -537,9 +538,12 @@ export function quickLookLine(state: QuickLookState): string {
     return `On: ${QUICK_LOOK_SWITCHES}. System Settings can turn them off.`;
   }
   if (quickLookTurnedOff(state)) {
-    return `Turned off in System Settings. Turn On switches on ${QUICK_LOOK_SWITCHES}.`;
+    return `Turned off in System Settings. Press Turn On to switch on ${QUICK_LOOK_SWITCHES}.`;
   }
-  return `Turn On switches on ${QUICK_LOOK_SWITCHES}.`;
+  if (quickLookUnknown(state)) {
+    return `Couldn’t read the Quick Look settings. Open System Settings and look for ${QUICK_LOOK_SWITCHES}.`;
+  }
+  return `Press Turn On to switch on ${QUICK_LOOK_SWITCHES}.`;
 }
 
 /**
@@ -571,10 +575,12 @@ function quickLookRow(
   /** The line for the state, and Turn On while they aren't both on. */
   const show = (state: QuickLookState) => {
     say(quickLookLine(state), false);
-    const on = quickLookOn(state);
+    // Turn On goes once they are on, and where the app can't read them, since it couldn't tell
+    // whether it worked.
+    const hide = quickLookOn(state) || quickLookUnknown(state);
     // The keyboard was on Turn On, which goes: it moves to the button beside it.
-    if (on && document.activeElement === turnOn) button.focus();
-    turnOn.hidden = on;
+    if (hide && document.activeElement === turnOn) button.focus();
+    turnOn.hidden = hide;
   };
   // One press at a time: a second while the first is under way would put its answer over the
   // other's, in whichever order they come.
@@ -610,9 +616,10 @@ function quickLookRow(
         opening = false;
         say(QUICK_LOOK_IN_SETTINGS, false);
       },
+      // The app's refusal (a copy that isn't the installed one) says why and where to go.
       (error: unknown) => {
         opening = false;
-        say(`${error instanceof Error ? error.message : String(error)} ${QUICK_LOOK_HINT}`, true);
+        say(error instanceof Error ? error.message : String(error), true);
       },
     );
   });

@@ -267,7 +267,12 @@ The window, on the desktop:
   both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
   first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
   System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
-  Thumbnails". **Open System Settings** opens the list of Quick Look extensions, where they can be
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
   turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
   opens the page nearest to it. An extension nobody chose for counts as not on: the first install
   #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where

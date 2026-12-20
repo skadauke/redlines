@@ -210,8 +210,10 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
 /**
  * In a plain browser, `?quick-look=<state>` draws the Quick Look rows of the onboarding and of
  * Preferences › General as on a Mac where the two extensions are `on`, `off` (turned off in System
- * Settings), `unset` (never chosen) or where turning them on `fails` (#1872). Turn On turns them on
- * but where it fails, and the dev page's System Settings opens nowhere.
+ * Settings), `unset` (never chosen) or `unknown` (pluginkit couldn't be asked), where turning them
+ * on `fails`, or in a copy that isn't the installed one (`elsewhere`), which the app refuses with
+ * the words of quick_look.rs (#1872). Turn On turns them on but in the last two, and the dev page's
+ * System Settings opens nowhere.
  */
 function devQuickLook(): {
   state: () => Promise<QuickLookState>;
@@ -220,12 +222,22 @@ function devQuickLook(): {
   if (!import.meta.env.DEV || isTauri) return null;
   const asked = new URLSearchParams(location.search).get('quick-look');
   if (asked === null) return null;
-  const election = (['on', 'off', 'unset'] as const).find((e) => e === asked) ?? 'unset';
+  const election = (['on', 'off', 'unset', 'unknown'] as const).find((e) => e === asked) ?? 'unset';
   let state: QuickLookState = { preview: election, thumbnails: election };
   return {
     state: () => Promise.resolve(state),
     turnOn: () => {
-      if (asked !== 'fails') state = { preview: 'on', thumbnails: 'on' };
+      if (asked === 'elsewhere') {
+        // NOT_INSTALLED in quick_look.rs, the words of the app's refusal.
+        return Promise.reject(
+          new Error(
+            'Only the Redlines in Applications turns these on, and this copy runs from somewhere ' +
+              'else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines ' +
+              'Thumbnails in System Settings.',
+          ),
+        );
+      }
+      if (asked !== 'fails' && asked !== 'unknown') state = { preview: 'on', thumbnails: 'on' };
       return Promise.resolve(state);
     },
   };
@@ -642,7 +654,15 @@ async function startWelcome(): Promise<void> {
       : {
           skills: () => pretend('Installed for Claude Code and Codex.'),
           quickLook: async () => {
-            const state = await (devQuickLookState?.turnOn() ?? Promise.resolve(null));
+            let state: QuickLookState | null;
+            try {
+              state = await (devQuickLookState?.turnOn() ?? Promise.resolve(null));
+            } catch (refusal) {
+              return {
+                ok: false,
+                line: refusal instanceof Error ? refusal.message : String(refusal),
+              };
+            }
             return state === null || quickLookOn(state)
               ? pretend('On: press Space on a document in Finder.')
               : pretend(QUICK_LOOK_IN_SETTINGS);

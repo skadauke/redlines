@@ -53,7 +53,7 @@ test.describe('the Quick Look row of Preferences @views', () => {
     const prefs = await preferences(j, 'quick-look=off');
     const row = prefs.locator(`[data-row="${LABEL}"]`);
     await expect(row.getByRole('status')).toHaveText(
-      'Turned off in System Settings. Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+      'Turned off in System Settings. Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
     );
     await row.scrollIntoViewIfNeeded();
     await prefs.mouse.move(2, 690);
@@ -76,5 +76,32 @@ test.describe('the Quick Look row of Preferences @views', () => {
     await row.scrollIntoViewIfNeeded();
     await prefs.mouse.move(2, 690);
     await writeShot(prefs, j.info, shotName('preferences-quick-look-fails', j.options));
+  });
+
+  test('says where it couldn’t read them (#1872)', async ({ start }) => {
+    const j = await start({ doc: 'Hello.\n', tracking: false });
+    const prefs = await preferences(j, 'quick-look=unknown');
+    const row = prefs.locator(`[data-row="${LABEL}"]`);
+    await expect(row.getByRole('status')).toHaveText(
+      'Couldn’t read the Quick Look settings. Open System Settings and look for Redlines Quick Look and Redlines Thumbnails.',
+    );
+    await expect(row.getByRole('button', { name: 'Turn On' })).toBeHidden();
+    await row.scrollIntoViewIfNeeded();
+    await writeShot(prefs, j.info, shotName('preferences-quick-look-unknown', j.options));
+  });
+
+  test('says why a copy that isn’t the installed one turns nothing on (#1872)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: 'Hello.\n', tracking: false });
+    const prefs = await preferences(j, 'quick-look=elsewhere');
+    const row = prefs.locator(`[data-row="${LABEL}"]`);
+    await row.getByRole('button', { name: 'Turn On' }).click();
+    await expect(row.getByRole('status')).toHaveText(
+      'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.',
+    );
+    await row.scrollIntoViewIfNeeded();
+    await prefs.mouse.move(2, 690);
+    await writeShot(prefs, j.info, shotName('preferences-quick-look-elsewhere', j.options));
   });
 });

@@ -7,9 +7,10 @@
 
 /**
  * What this user chose for one extension: on, off, never chosen (the system's default applies,
- * which nothing can read), or not registered with macOS at all.
+ * which nothing can read), not registered with macOS at all, or unknown, where the app couldn't
+ * ask (pluginkit failed or took too long).
  */
-export type Election = 'on' | 'off' | 'unset' | 'missing';
+export type Election = 'on' | 'off' | 'unset' | 'missing' | 'unknown';
 
 /** Both extensions, as the app's `quick_look_state` answers. */
 export interface QuickLookState {
@@ -23,6 +24,11 @@ export const QUICK_LOOK_SWITCHES = 'Redlines Quick Look and Redlines Thumbnails'
 /** Whether both are on, chosen so, as nothing else can be told. */
 export function quickLookOn(state: QuickLookState): boolean {
   return state.preview === 'on' && state.thumbnails === 'on';
+}
+
+/** Whether the app couldn't read either one. */
+export function quickLookUnknown(state: QuickLookState): boolean {
+  return state.preview === 'unknown' || state.thumbnails === 'unknown';
 }
 
 /** Whether either was turned off in System Settings. */

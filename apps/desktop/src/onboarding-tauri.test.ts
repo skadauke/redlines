@@ -18,7 +18,7 @@ describe('the onboarding’s Quick Look install (#1872)', () => {
   it('opens System Settings and names the two switches where it didn’t take', async () => {
     for (const answer of [
       () => Promise.resolve({ preview: 'on', thumbnails: 'unset' }),
-      () => Promise.reject(new Error('This copy of Redlines has no Quick Look preview.')),
+      () => Promise.resolve({ preview: 'unknown', thumbnails: 'unknown' }),
     ]) {
       invoke.mockReset();
       invoke.mockImplementationOnce(answer).mockResolvedValue(undefined);
@@ -31,6 +31,15 @@ describe('the onboarding’s Quick Look install (#1872)', () => {
         'System Settings is open at the Quick Look extensions: turn on Redlines Quick Look and Redlines Thumbnails there.',
       );
     }
+  });
+
+  it('says the app’s refusal in the step, and opens nothing, in a copy that isn’t installed', async () => {
+    const refusal =
+      'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.';
+    invoke.mockRejectedValueOnce(refusal);
+    const result = await tauriInstalls.quickLook();
+    expect(result).toEqual({ ok: false, line: refusal });
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['turn_on_quick_look']);
   });
 
   it('tells whether both are on already, and says no where it can’t tell', async () => {

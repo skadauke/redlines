@@ -599,7 +599,7 @@ describe('the panes', () => {
         const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
         await vi.waitFor(() => expect(button.hidden).toBe(false));
         expect(status(container).textContent).toBe(
-          'Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+          'Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
         );
         button.focus();
         button.click();
@@ -619,7 +619,7 @@ describe('the panes', () => {
         });
         await vi.waitFor(() =>
           expect(status(container).textContent).toBe(
-            'Turned off in System Settings. Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+            'Turned off in System Settings. Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
           ),
         );
       });
@@ -673,9 +673,40 @@ describe('the panes', () => {
         expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
       });
 
+      it('says where it couldn’t read them, and offers no Turn On (#1872)', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve({ preview: 'unknown', thumbnails: 'on' }),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'Couldn’t read the Quick Look settings. Open System Settings and look for Redlines Quick Look and Redlines Thumbnails.',
+          ),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('shows the app’s refusal in a copy that isn’t the installed one, and opens nothing', async () => {
+        const refusal =
+          'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.';
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve(both('unset')),
+          turnOnQuickLook: vi.fn<() => Promise<QuickLookState>>().mockRejectedValue(refusal),
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        button.click();
+        await vi.waitFor(() => expect(status(container).textContent).toBe(refusal));
+        expect(status(container).classList.contains('rl-pref-failure')).toBe(true);
+        expect(open).not.toHaveBeenCalled();
+      });
+
       it('says each state in words', () => {
         expect(quickLookLine(both('missing'))).toBe(
-          'Turn On switches on Redlines Quick Look and Redlines Thumbnails.',
+          'Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
         );
       });
     });

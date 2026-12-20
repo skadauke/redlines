@@ -25,8 +25,14 @@ export const tauriInstalls: WelcomeDeps['install'] = {
   async quickLook(): Promise<InstallResult> {
     // The app turns both extensions on itself, as their switches do (#1872); only where that
     // didn't take does the person go to System Settings, told which two switches.
-    const state = await invoke<QuickLookState>('turn_on_quick_look').catch(() => null);
-    if (state && quickLookOn(state)) {
+    let state: QuickLookState;
+    try {
+      state = await invoke<QuickLookState>('turn_on_quick_look');
+    } catch (refusal) {
+      // A copy that isn't the installed one turns nothing on, and says why and where to go.
+      return { ok: false, line: refusal instanceof Error ? refusal.message : String(refusal) };
+    }
+    if (quickLookOn(state)) {
       return { ok: true, line: 'On: press Space on a document in Finder.' };
     }
     await invoke('open_quick_look_settings');
