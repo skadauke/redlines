@@ -244,13 +244,73 @@ export function tableDeleted(change: MarkRange): string | null {
  * changed no text, and has its label instead. */
 export function changeTexts(parsed: Parsed, change: MarkRange): ChangeTexts {
   if (change.kind === 'fmt') {
-    return { old: '', added: '', label: formatLabel(formatChange(parsed, change)) };
+    const ops = formatChange(parsed, change);
+    // A quote taken off its one paragraph is named for what was done, not for what is left (#1882).
+    const [op, ...more] = ops;
+    const lifted =
+      more.length === 0 &&
+      op?.kind === 'block' &&
+      op.to === 'p' &&
+      /(?:^|\s)was=quote(?:\s|$)/.test(change.payload ?? '');
+    const label = formatLabel(lifted ? [{ kind: 'quote', on: false }] : ops);
+    return { old: '', added: '', label };
   }
   const old =
     change.kind === 'del' || change.kind === 'sub' ? plainPayload(change.payload ?? '') : '';
   const added =
     change.kind === 'split' ? '\n' : change.kind === 'del' ? '' : insertedText(parsed, change);
+  // Blocks put in a quote, or taken out of one, as a replacement of their unit (format §2.6,
+  // "Quote levels"): the words are the same, and the change is named as the one it is.
+  const quoted = change.kind === 'sub' ? quoteLevelOf(old, added) : null;
+  if (quoted !== null) {
+    return { old: '', added: '', label: formatLabel([{ kind: 'quote', on: quoted === 'on' }]) };
+  }
   return { old, added };
+}
+
+/** What stands in front of a line's text: the quote marks, bullets and numbers of what holds it. */
+const HELD = /^(?:[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*/;
+/** An alert's type line, which is its quote's and goes with it. */
+const ALERT_TYPE = /^\[![\w-]+\]$/;
+
+/** The lines of a text that have words: the words, without the quote marks in front of them, and
+ * how many quotes hold the line. */
+function quoteDepths(text: string): { words: string; depth: number }[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const held = HELD.exec(line)?.[0] ?? '';
+      const words = `${held.replace(/>/g, ' ')}${line.slice(held.length)}`
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+      return { words, depth: held.split('>').length - 1 };
+    })
+    .filter(({ words }) => words !== '');
+}
+
+/**
+ * Whether a replacement only put lines in a quote (`on`) or took one quote off them (`off`): the
+ * same words on the same lines, each held by the quotes it was or by one more (or one fewer), and
+ * one line at least changed. Null for any other replacement.
+ */
+export function quoteLevelOf(old: string, added: string): 'on' | 'off' | null {
+  const now = quoteDepths(added);
+  let before = quoteDepths(old);
+  // An alert's type line goes with its quote.
+  if (before.length !== now.length) before = before.filter(({ words }) => !ALERT_TYPE.test(words));
+  if (before.length !== now.length || now.length === 0) return null;
+  let on = 0;
+  let off = 0;
+  for (const [n, line] of now.entries()) {
+    const was = before[n];
+    if (was?.words !== line.words) return null;
+    const by = line.depth - was.depth;
+    if (by === 1) on++;
+    else if (by === -1) off++;
+    else if (by !== 0) return null;
+  }
+  if (on > 0 && off === 0) return 'on';
+  return off > 0 && on === 0 ? 'off' : null;
 }
 
 /** Text as a card or a note quotes it, in quotation marks (see `readable`). */
@@ -342,6 +402,8 @@ export function formatLabel(ops: readonly FormatOp[]): string {
         return op.url === null ? 'No link' : 'Link';
       case 'block':
         return BLOCK_NAMES[op.to];
+      case 'quote':
+        return op.on ? 'Quote' : 'Removed quote';
       case 'callout':
         return `Alert: ${calloutName(op.type)}`;
       case 'callout-title':

@@ -1,0 +1,364 @@
+// A quote level put around blocks, or taken off them (format §2.6, "Quote levels"): the lines of
+// the blocks get a `> ` in front, or lose the `>` of the quote they are in, and stay the blocks they
+// were (a heading a heading, a list a list). This file says which lines, as changes of a text; the
+// writers of formatting.ts write them, tracked or not.
+
+import { bodyStart, lineEnd, lineStart, nextLineStart } from './blocks.ts';
+import { ALERT_LINE } from './callout.ts';
+import { eolOf } from './changes.ts';
+import type { Parsed, Range, TextChange } from './types.ts';
+import { unitsOf } from './widen-units.ts';
+import type { Unit } from './widen-units.ts';
+
+/** A quote's marker at the start of what its container holds of a line: up to three spaces, `>`. */
+const MARKER = /^ {0,3}>/;
+/** The line that opens a fenced code block. */
+const FENCE = /^ {0,3}(?:`{3,}|~{3,})/;
+/** The changes that put blocks in a quote or take one off them, and the lines they are made in. */
+export interface QuoteLevel {
+  /** The changes of the text, in its order, none touching another. */
+  changes: TextChange[];
+  /** What the changes are a change of: from the start of the blocks put in a quote, or of the quote
+   * the blocks leave (after what its own containers take of its first line), to their end, and the
+   * line right before or after them where a blank line is written between. */
+  lines: Range;
+}
+
+/** One line of the text: where it starts and ends (before its line break), and what it holds. */
+interface Line {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/** The lines of `text` that start from the line of `from` up to `to`. */
+function linesIn(text: string, from: number, to: number): Line[] {
+  const lines: Line[] = [];
+  for (let at = lineStart(text, from); at <= to;) {
+    const end = lineEnd(text, at);
+    lines.push({ from: at, to: end, text: text.slice(at, end) });
+    const next = nextLineStart(text, at);
+    if (next > text.length) break;
+    at = next;
+  }
+  return lines;
+}
+
+/** The line that holds `at`. */
+function lineOf(text: string, at: number): Line {
+  return linesIn(text, at, at)[0]!;
+}
+
+/** How many columns the white space `space` takes from column `column`, tabs to stops of four. */
+function columnsOf(space: string, column: number): number {
+  let at = column;
+  for (const c of space) at = c === '\t' ? at + 4 - (at % 4) : at + 1;
+  return at - column;
+}
+
+/** Whether a unit is touched by the range: a caret is in the unit whose lines hold it, and a
+ * selection takes the units it holds text of, not one it only ends at the start of. */
+function touches(unit: Unit, { from, to }: Range): boolean {
+  if (from === to) return unit.lineFrom <= from && from <= unit.to;
+  return unit.lineFrom < to && unit.to > from;
+}
+
+/** The lines a range takes of `units`, blocks of one container: from the first block it touches to
+ * the last, and of a list at either end only the items it touches (an item with the lists under
+ * it), so that the list is parted around them, as Word parts one (#754). */
+function blocksTouched(units: readonly Unit[], range: Range): Range | undefined {
+  const touched = units.filter((unit) => touches(unit, range));
+  const first = touched[0];
+  const last = touched.at(-1);
+  if (!first || !last) return undefined;
+  const items = (list: Unit) => list.children.filter((item) => touches(item, range));
+  const head = first.kind === 'list' ? items(first)[0] : undefined;
+  const tail = last.kind === 'list' ? items(last).at(-1) : undefined;
+  return {
+    // The first item's lines start where the list's do: the lines of markers before it are its own.
+    from: head && head !== first.children[0] ? head.lineFrom : first.lineFrom,
+    to: tail && tail !== last.children.at(-1) ? tail.to : last.to,
+  };
+}
+
+/** How much of the line at `line` the containers `unit` is in take, from the outermost in: the
+ * `>` of a quote with its space, the bullet or the indentation of a list item. Undefined for a
+ * line that has no `>` of a quote it is in: a lazy line of a paragraph. */
+function heldBy(text: string, unit: Unit, line: Line): number | undefined {
+  const parent = unit.parent;
+  if (!parent) return 0;
+  const before = heldBy(text, parent, line);
+  if (before === undefined) return undefined;
+  const rest = line.text.slice(before);
+  if (parent.kind === 'quote') {
+    const marker = /^ {0,3}> ?/.exec(rest);
+    return marker ? before + marker[0].length : undefined;
+  }
+  if (parent.kind === 'item') {
+    // On its first line, the item's text starts after its bullet; under it, after its indentation.
+    if (line.from === parent.lineFrom) return parent.from - parent.lineFrom;
+    const first = lineOf(text, parent.lineFrom);
+    const width = parent.from - parent.lineFrom - (heldBy(text, parent, first) ?? 0);
+    const indent = /^[ \t]*/.exec(rest)?.[0] ?? '';
+    return before + Math.min(indent.length, width);
+  }
+  return before;
+}
+
+/** `text` at the start of a line as one change of it, or none where it is there. */
+function lineChange(line: Line, text: string): TextChange[] {
+  if (text === line.text) return [];
+  let same = 0;
+  while (same < text.length && same < line.text.length && text[same] === line.text[same]) same++;
+  let end = 0;
+  while (
+    end < text.length - same &&
+    end < line.text.length - same &&
+    text[text.length - 1 - end] === line.text[line.text.length - 1 - end]
+  ) {
+    end++;
+  }
+  return [
+    {
+      from: line.from + same,
+      to: line.to - end,
+      insert: text.slice(same, text.length - end),
+    },
+  ];
+}
+
+/**
+ * The changes of `text` that put the blocks `range` touches in a quote (`on`), or take one quote off
+ * them. `text` is a file, or a view of one: where it holds markers, a line of markers alone is a
+ * line of the block it stands at.
+ *
+ * - **On.** The blocks are those of the document's top level, and of a list at either end of the
+ *   range only the items it touches, which parts the list around the quote. Every line of them gets
+ *   `> ` in front (`>` alone on a blank line), tabs that indent a line written as the spaces they
+ *   stand for, so that the line reads as it did (the lines of a fenced block keep theirs: they are
+ *   code). A quote among the blocks is a quote in the new one.
+ * - **Off.** The quote is the innermost one that holds all of the range, and the blocks are its
+ *   own that the range touches (of a list, its items), or the blank line of the quote that a caret is
+ *   on. Their lines lose that quote's `>` and its space, and so do its blank lines next to them: the
+ *   quote is parted around the blocks, or goes where they were all it held. The type line of an
+ *   alert, `[!NOTE]`, goes with the alert's quote. A line that has no `>` (a lazy line) stays.
+ *
+ * A blank line is kept, or written, between the blocks and what stands right before and after them,
+ * so that no reader takes a line of one for a line of the other (pandoc starts a quote only after
+ * one). Undefined where there is nothing to do: no block at the range, or no quote around it.
+ */
+export function quoteLevel(
+  text: string,
+  parsed: Parsed,
+  range: Range,
+  on: boolean,
+): QuoteLevel | undefined {
+  const units = unitsOf(text, parsed);
+  const start = bodyStart(text);
+  const limit = parsed.ledgerRange?.from ?? text.length;
+  const eol = eolOf(text, parsed.ledgerRange);
+  /** The line before or after `line`, in the body. */
+  const beside = (line: Line, by: -1 | 1): Line | undefined => {
+    if (by === -1) return line.from > start ? lineOf(text, line.from - 1) : undefined;
+    const next = nextLineStart(text, line.from);
+    return next < limit && next <= text.length ? lineOf(text, next) : undefined;
+  };
+  return on ? quoted(text, units, range, eol, beside) : unquoted(text, units, range, eol, beside);
+}
+
+/** `quoteLevel`'s changes alone: none where there is nothing to do. */
+export function quoteLevelEdits(
+  text: string,
+  parsed: Parsed,
+  range: Range,
+  on: boolean,
+): TextChange[] {
+  return quoteLevel(text, parsed, range, on)?.changes ?? [];
+}
+
+function quoted(
+  text: string,
+  units: readonly Unit[],
+  range: Range,
+  eol: string,
+  beside: (line: Line, by: -1 | 1) => Line | undefined,
+): QuoteLevel | undefined {
+  const blocks = blocksTouched(units, range);
+  if (!blocks) return undefined;
+  const lines = linesIn(text, blocks.from, blocks.to);
+  const first = lines[0]!;
+  const last = lines.at(-1)!;
+  // The lines under the fence of a fenced block at the top level are code, tabs and all.
+  const fenced = units.filter(
+    (unit) =>
+      unit.kind === 'code' && FENCE.test(text.slice(unit.lineFrom, lineEnd(text, unit.from))),
+  );
+  const code = (line: Line) =>
+    fenced.some((unit) => unit.lineFrom < line.from && line.from <= unit.to);
+  const changes: TextChange[] = [];
+  for (const line of lines) {
+    if (line.text.trim() === '') {
+      changes.push(...lineChange(line, '>'));
+      continue;
+    }
+    // A tab that indents the line would reach another column behind `> `: the spaces it stood for.
+    const indent = /^[ \t]*/.exec(line.text)?.[0] ?? '';
+    const spaces = indent.includes('\t') && !code(line) ? ' '.repeat(columnsOf(indent, 0)) : indent;
+    changes.push({ from: line.from, to: line.from + indent.length, insert: `> ${spaces}` });
+  }
+  const held = { from: first.from, to: last.to };
+  const above = beside(first, -1);
+  if (above && above.text.trim() !== '') {
+    changes[0] = { ...changes[0]!, insert: eol + changes[0]!.insert };
+    held.from = above.from;
+  }
+  const below = beside(last, 1);
+  if (below && below.text.trim() !== '') {
+    changes.push({ from: last.to, to: last.to, insert: eol });
+    held.to = below.to;
+  }
+  return { changes, lines: held };
+}
+
+function unquoted(
+  text: string,
+  units: readonly Unit[],
+  range: Range,
+  eol: string,
+  beside: (line: Line, by: -1 | 1) => Line | undefined,
+): QuoteLevel | undefined {
+  // The innermost quote that holds all of the range.
+  let quote: Unit | undefined;
+  for (let level = units; ;) {
+    const holder = level.find((unit) => unit.lineFrom <= range.from && range.to <= unit.to);
+    if (!holder) break;
+    if (holder.kind === 'quote') quote = holder;
+    level = holder.children;
+  }
+  if (!quote) return undefined;
+  return liftedFrom(text, quote, range, eol, beside);
+}
+
+/** `unquoted`, of the quote `quote`. */
+function liftedFrom(
+  text: string,
+  quote: Unit,
+  range: Range,
+  eol: string,
+  beside: (line: Line, by: -1 | 1) => Line | undefined,
+): QuoteLevel | undefined {
+  /** A line of the quote as it reads in it: what its containers take, its `>`, and what follows. */
+  const read = (line: Line) => {
+    const inside = line.from >= quote.lineFrom && line.to <= quote.to;
+    const held = inside ? heldBy(text, quote, line) : undefined;
+    const marker = held === undefined ? null : MARKER.exec(line.text.slice(held));
+    if (held === undefined || !marker) return undefined;
+    const after = line.text.slice(held + marker[0].length);
+    return { held, marker: marker[0], after, blank: after.trim() === '' };
+  };
+  const blocks = blocksTouched(quote.children, range) ?? {
+    // No block of the quote at the range: the quote's blank line a caret is on, or all of a quote
+    // that holds nothing.
+    from: quote.children.length ? lineStart(text, range.from) : quote.lineFrom,
+    to: quote.children.length ? lineEnd(text, range.to) : quote.to,
+  };
+  let lines = linesIn(text, blocks.from, Math.min(blocks.to, quote.to));
+  // The quote's blank lines next to the blocks go with them: they part the blocks from the quote.
+  for (let line = beside(lines[0]!, -1); line && read(line)?.blank; line = beside(line, -1)) {
+    lines = [line, ...lines];
+  }
+  for (let line = beside(lines.at(-1)!, 1); line && read(line)?.blank; line = beside(line, 1)) {
+    lines = [...lines, line];
+  }
+  const first = lines[0]!;
+  const last = lines.at(-1)!;
+  // An alert's type line is syntax of its quote, and goes with it.
+  const typeLine = lineOf(text, quote.from);
+  const typed = read(typeLine);
+  const alert =
+    !quote.parent &&
+    first.from <= typeLine.from &&
+    typed !== undefined &&
+    ALERT_LINE.test(typed.after.trimStart()) &&
+    typed.after.trimStart().replace(ALERT_LINE, '').trim() === '';
+  const changes: TextChange[] = [];
+  for (const line of lines) {
+    const found = read(line);
+    // A lazy line has no `>` to lose.
+    if (!found) continue;
+    if (alert && line.from === typeLine.from) {
+      // With its line break, where a line of the blocks follows it; else it leaves a blank line.
+      const next = Math.min(text.length, nextLineStart(text, line.from));
+      if (line === last) changes.push(...lineChange(line, ''));
+      else changes.push({ from: line.from, to: next, insert: '' });
+      continue;
+    }
+    const before = line.text.slice(0, found.held);
+    let after = found.after;
+    if (after.startsWith(' ')) after = after.slice(1);
+    else if (after.startsWith('\t')) {
+      // A tab after the `>` reached a tab stop from there: the spaces it stood for, less the one
+      // that is the quote's own.
+      const indent = /^[ \t]*/.exec(after)![0];
+      const column = columnsOf(before + found.marker, 0);
+      after = ' '.repeat(Math.max(0, columnsOf(indent, column) - 1)) + after.slice(indent.length);
+    }
+    const written = found.blank ? before.trimEnd() : before + after;
+    changes.push(...lineChange(line, written));
+  }
+  if (changes.length === 0) return undefined;
+  // The container the quote is in, whose lines the blocks are lines of from now on.
+  const holder = quote.parent;
+  const inHolder = (line: Line | undefined): line is Line =>
+    line !== undefined && (!holder || (line.from >= holder.lineFrom && line.to <= holder.to));
+  /** Whether a line next to the blocks has text, as the quote's container reads it. */
+  const hasText = (line: Line): boolean => {
+    const found = read(line);
+    if (found) return !found.blank;
+    const held = holder ? (heldBy(text, quote, line) ?? 0) : 0;
+    return line.text.slice(held).trim() !== '';
+  };
+  /** What the quote's containers take of `line`: what a blank line of theirs starts with. */
+  const held = (line: Line) => line.text.slice(0, heldBy(text, quote, line) ?? 0);
+  const lifted = { from: quote.from, to: quote.to };
+  const above = beside(first, -1);
+  // Not above the first line of the container itself: an item's own line, after its bullet. Nor
+  // where the blocks start with a blank line of the quote, which parts them already.
+  if (inHolder(above) && first.from !== holder?.lineFrom && !read(first)?.blank && hasText(above)) {
+    // On the quote's first line the blank line is written from the quote's `>` on, after what its
+    // containers take of the line, so that the change is one of the quote.
+    const inQuote = first.from > quote.lineFrom;
+    changes.unshift(
+      inQuote
+        ? { from: first.from, to: first.from, insert: held(first).trimEnd() + eol }
+        : {
+            from: first.from + held(first).length,
+            to: first.from + held(first).length,
+            insert: eol + held(first),
+          },
+    );
+    lifted.from = Math.min(lifted.from, above.from);
+  }
+  const below = beside(last, 1);
+  if (inHolder(below) && !read(last)?.blank && hasText(below)) {
+    changes.push({ from: last.to, to: last.to, insert: eol + held(last).trimEnd() });
+    lifted.to = Math.max(lifted.to, below.to);
+  }
+  return { changes: merged(changes), lines: lifted };
+}
+
+/** Changes in the order of the text, those that touch joined into one. */
+function merged(changes: readonly TextChange[]): TextChange[] {
+  const sorted = changes.toSorted((a, b) => a.from - b.from || a.to - b.to);
+  const out: TextChange[] = [];
+  for (const change of sorted) {
+    const last = out.at(-1);
+    // An insertion at the start of a change that follows it is written in front of it.
+    if (last && last.from === last.to && change.from === last.from) {
+      out[out.length - 1] = { ...change, insert: last.insert + change.insert };
+    } else if (last && last.to === change.from && change.from === change.to) {
+      out[out.length - 1] = { ...last, insert: last.insert + change.insert };
+    } else out.push(change);
+  }
+  return out;
+}

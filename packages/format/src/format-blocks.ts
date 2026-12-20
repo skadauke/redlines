@@ -2057,7 +2057,8 @@ export const isBlockOp = (op: FormatOp): boolean =>
   op.kind === 'callout' ||
   op.kind === 'callout-title' ||
   op.kind === 'check' ||
-  op.kind === 'indent';
+  op.kind === 'indent' ||
+  op.kind === 'quote';
 
 /**
  * What a block format change does to the block of `paragraph`: undefined where it has what is asked

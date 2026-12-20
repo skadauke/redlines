@@ -433,8 +433,8 @@ Your own pending changes don't count:
   indent re-indents the split's break (`- two<!--ins k3x9--><!--split d3x9-->\n  - X<!--/k3x9-->`).
   The rule and its limits (#173):
   - *Which changes.* Every block change: the type (Body, Heading 1 to 6, Quote, Bulleted, Numbered
-    and Task List, of which the palette's Quote is the same command, and the type of an alert,
-    #311), an indent or an outdent, and a box checked. A block that has the type asked already is
+    and Task List, and the type of an alert, #311; the editor's Quote is a quote level, below, which
+    is the change of type for one paragraph), an indent or an outdent, and a box checked. A block that has the type asked already is
     left as it is, with no refusal. Code Block, Table and Horizontal Rule are no block changes: the
     editor writes their syntax as typing, which in your own insertion is typed text too.
   - *Where the caret stands.* Anywhere in the block, on either side of the hidden markers at its
@@ -1111,6 +1111,57 @@ away.
   list are pending…". Whether a change is in the region counts every pending change there, apart
   or not.
 - With Track Changes off, the same syntax is typed and deleted, with no mark.
+
+**Quote levels.** A quote put around blocks, or taken off them, changes no block's type (#1882): a
+heading stays a heading, a list a list, code code, and only what holds them changes. It is the
+editor's Quote (`{kind: 'quote', on}`, `quote-level.ts`), one command, which puts the blocks of the
+selection in a quote, or takes one quote off them where one quote holds all of the selection.
+
+- *On.* The blocks are those of the document's top level that the range touches (a caret touches
+  the block its line is in), and of a list at either end of the range only the items it touches,
+  with the lists under them: the list is parted around the quote. Every line of the blocks gets
+  `> ` in front, and a blank line between them `>`. Tabs that indent a line are written as the
+  spaces they stand for, since behind `> ` a tab would reach another column; the lines under the
+  fence of a fenced block at the top level keep theirs, which are code. A quote among the blocks is
+  a quote in the new one.
+- *Off.* The quote is the innermost one that holds all of the range, in a list item or in another
+  quote too, and the blocks are those of the quote that the range touches (of a list at either end,
+  its items), or all of a quote that holds nothing. Their lines lose that quote's `>` and the one
+  space after it (a tab after it is the spaces it stood for, less that one), and so do the quote's
+  blank lines next to them: the quote is parted around the blocks, and goes where they were all it
+  held. A caret on a blank line of the quote parts it there. A line with no `>` (a lazy line) is
+  left as it is. The type line of an alert (`> [!NOTE]`) is its quote's syntax and goes with it,
+  where the alert is at the top level and its first block is among the blocks.
+- *A blank line* is kept, or written, between the blocks and what stands right before and after
+  them in their container, so that no reader takes a line of one for a line of the other: a quote
+  right under text is that text's in pandoc, which starts a quote only after a blank line, and a
+  line right under a quote is a lazy line of it. An item taken out of a tight list and put back
+  leaves the blank lines, and the list loose.
+- *With Track Changes off* the lines are written as they are. Where a marker stands in them or
+  right beside them the edits are checked as any untracked edit is (§3.10): every order of the
+  pending decisions reads as before.
+- *Tracked,* one paragraph at the top level, or the one paragraph of a quote there, is the mark of
+  a change of type above, `was=p` or `was=quote`, where that writes the same text. Anything else
+  (several blocks, a heading, a list or its items, code, a table, a quote in a quote or in an item,
+  a quote with a lazy line or no space after its `>`, an alert) is one widened replacement (§3.12):
+  the edit is made on the newest view, as Track Changes off makes it, and the unit is the blocks
+  put in the quote, or the quote the blocks leave, with the block right before or after where a
+  blank line is written between. The old text is the unit as it was, so rejecting gives its bytes
+  back, and other people's pending changes in the unit are in the old text, as in any replacement.
+  A list may become a list, a quote and a list, and a quote a quote, a paragraph and a quote: the
+  replacement is kept only where micromark reads its file as the newest view, and where rejecting
+  it reads as the original view (tested: `quote-level.test.ts`, on every shape above and on random
+  documents with other people's changes, every order of decisions).
+- *Another person's change that ends at the unit's edge* (their quote's mark on the paragraph
+  above, an insertion right after the blocks) is decided with the block next to it, so the unit
+  takes that block in too, and holds their mark whole in its old text (§3.12, #107).
+- *What isn't tracked is asked about.* More blocks than a replacement holds (eight, §3.12), or
+  such a change that no wider unit holds, has no unit: the editor asks "This quote
+  can't be tracked here. Make the edit without tracking?" (or "Taking these blocks out of their
+  quote can't be tracked here. …", §3.13) and makes it as Track Changes off does on Make Edit. A
+  caller that can't ask is told: "These blocks can't be put in a quote as a tracked change here.
+  Accept or reject the pending changes next to them first, or quote fewer blocks." Nothing is
+  grayed for what holds a block.
 
 **Alerts.** A quote whose first line is a type in brackets, `> [!NOTE]`, is a GitHub alert, and
 the editor draws it as a box with an icon and a title. The type is syntax, not words, as bold's
@@ -3885,6 +3936,15 @@ after the code, which micromark showed as text, and #1692 refused such an edit. 
 follows the quote past a blank line (a paragraph, another quote), the closer standing in that blank
 line would have the paragraph go on from the closer's line; it stands on a line of its own before
 the blank line then, which stays, and the payload ends with the quote's last line.
+
+A change of what holds whole blocks (a quote put around them or taken off them, §2.6 "Quote
+levels") is a replacement by rule, as code is, and not a fine write that was refused. Its ladder
+starts at the blocks themselves, with the syntax of their own first line (a quote's `>`, an item's
+bullet), not at the text inside them: the run of sibling units that the blocks cover, or the one
+unit whose own syntax the edit changes (the quote taken off its blocks, not the paragraph in it).
+The new text need not be one unit of the kind the old one was: a list parted around a quote is a
+list, a quote and a list. Every such write is kept only where micromark reads its file as the newest
+view, and it says nothing when written (`widen`'s `blocks`).
 
 A delimiter (`*`, `_`, `~`) typed, taken out or pasted beside another person's marks is read in every
 order of deciding the marks of its paragraph (four at most), and the unit is replaced where one of

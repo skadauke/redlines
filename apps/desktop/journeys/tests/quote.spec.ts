@@ -1,0 +1,116 @@
+// Quote, the one command (#1882): Paragraph › Quote puts the blocks of the selection in a quote, and
+// takes one quote off them where one holds them, with a check mark while the caret is in a quote.
+// The blocks stay what they are (a heading, list items). With Track Changes on it is one change,
+// whose card says "Quote" or "Removed quote", and what no tracked change holds is asked about.
+
+import { expect, test, type Journey } from '../src/journey.ts';
+
+const DOC = [
+  '## A heading',
+  '',
+  'First paragraph of text.',
+  '',
+  '- One',
+  '- Two',
+  '- Three',
+  '',
+  '> Quoted already.',
+  '>',
+  '> > And a quote in it.',
+  '',
+  'Last.',
+  '',
+].join('\n');
+
+const card = (j: Journey) => j.page.locator('.cm-tooltip .rl-card');
+
+test.describe('Quote @blocks', () => {
+  test('puts blocks in a quote and takes one level off, with a check mark', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+
+    // A caret in a paragraph: that paragraph.
+    await j.caretAfter('First paragraph');
+    expect(await j.menuChecked('Quote')).toBe(false);
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('## A heading\n\n> First paragraph of text.\n\n- One');
+    expect(await j.menuChecked('Quote')).toBe(true);
+    await j.shot('paragraph-quoted');
+
+    // A heading stays a heading, and the two quotes are one.
+    await j.caretAfter('A heading');
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('> ## A heading\n\n> First paragraph of text.\n\n- One');
+
+    // One item of a list: the list is parted around it.
+    await j.caretAfter('Two');
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('- One\n\n> - Two\n\n- Three\n');
+    await j.shot('item-quoted');
+
+    // In a quote in a quote, one level goes.
+    await j.caretAfter('And a quote');
+    expect(await j.menuChecked('Quote')).toBe(true);
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('> Quoted already.\n>\n> And a quote in it.\n\nLast.');
+    expect(await j.menuChecked('Quote')).toBe(true);
+    await j.shot('one-level-off');
+
+    // And again: the paragraph is out of its quote.
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('> Quoted already.\n\nAnd a quote in it.\n\nLast.');
+    expect(await j.menuChecked('Quote')).toBe(false);
+
+    // Undo takes each step back.
+    for (let n = 0; n < 5; n++) await j.press('ControlOrMeta+z');
+    expect(await j.text()).toBe(DOC);
+  });
+
+  test('is one tracked change, with a card that says what it was', async ({ start }) => {
+    const j = await start({ doc: DOC, tracking: true, view: 'redlines' });
+
+    // One paragraph: a format change.
+    await j.caretAfter('First paragraph');
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toContain('> <!--fmt ');
+    await j.click('First paragraph');
+    await expect(card(j)).toContainText('Formatted: Quote');
+    await j.shot('tracked-paragraph');
+    await j.press('Escape');
+
+    // The items of a list: one replacement, labelled the same.
+    await j.selectText('One\n- Two');
+    expect(await j.menu('Quote')).toBe(true);
+    expect(await j.text()).toMatch(/<!--sub \w+ - One\\n- Two\\n- Three-->/);
+    await j.click('Two');
+    await expect(card(j)).toContainText('Formatted: Quote');
+    await j.shot('tracked-items');
+    await j.press('Escape');
+
+    // A level taken off.
+    await j.caretAfter('Quoted already');
+    expect(await j.menuChecked('Quote')).toBe(true);
+    expect(await j.menu('Quote')).toBe(true);
+    await j.click('Quoted already');
+    await expect(card(j)).toContainText('Formatted: Removed quote');
+    await j.shot('tracked-removed');
+  });
+
+  test('asks where no tracked change holds the blocks', async ({ start }) => {
+    const doc = `${Array.from({ length: 10 }, (_, n) => `Paragraph ${n + 1}.`).join('\n\n')}\n`;
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.place(0, doc.length - 1);
+    expect(await j.menu('Quote')).toBe(true);
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(
+      "This quote can't be tracked here. Make the edit without tracking?",
+    );
+    expect(await j.text()).toBe(doc);
+    await j.shot('asked');
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).toBe(
+      `${Array.from({ length: 10 }, (_, n) => `> Paragraph ${n + 1}.`).join('\n>\n')}\n`,
+    );
+  });
+});

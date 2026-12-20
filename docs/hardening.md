@@ -429,7 +429,8 @@ asked about before it is made untracked (#714, #730, format §3.13). A replaceme
 another person's pending marks: they stay in the payload, and every order of accepting and rejecting
 them and the replacement reads alike (the random suites hold it: `widen-random.test.ts`,
 `block-widen.test.ts`, `typing-order.test.ts`, the walks, and `agent-probe.test.ts`, which counts the
-edits that stay refused). The first guard of #808 refused every such replacement; the failures it
+edits that stay refused; `quote-level.test.ts` for a quote put around blocks or taken off them,
+#1882, a replacement by rule whose new text may be blocks of another kind than the old). The first guard of #808 refused every such replacement; the failures it
 was made for (typing-order seeds 12 and 27, the block move of `walk.test.ts`) were in the harness,
 which decided only the marks that were in the file at the start, not the marks that a decision frees
 (`sampleDecisions` of `blocks/script.ts`); with that fixed, no order of decisions fails.

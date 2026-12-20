@@ -32,6 +32,7 @@ import {
   frontMatterEnd,
   lineEnd,
   lineStart,
+  nextLineStart,
   lineStartKind,
   openerRange,
   prefixLength,
@@ -55,6 +56,9 @@ import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from '.
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds } from './edits-widen.ts';
+import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
+import { Untrackable, widen } from './widen.ts';
+import { unitsOf } from './widen-units.ts';
 import { widenedCellFormat } from './table-widen.ts';
 import {
   DELIMITER,
@@ -137,6 +141,14 @@ const IN_CODE_SPAN = "Text inside code can't be formatted. Select the whole code
 const IN_VERBATIM = "Text inside code, an HTML block or an HTML comment can't be formatted.";
 
 const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
+
+/** Why a quote put around blocks isn't tracked: no unit holds the blocks (more than eight, or a
+ * pending change of another person's at their edge). The editor asks to make it without tracking. */
+const QUOTE_NOT_TRACKED =
+  "These blocks can't be put in a quote as a tracked change here. Accept or reject the pending changes next to them first, or quote fewer blocks.";
+/** The same, for a quote taken off blocks. */
+const UNQUOTE_NOT_TRACKED =
+  "These blocks can't be taken out of their quote as a tracked change here. Accept or reject the pending changes next to them first, or take fewer blocks out.";
 
 const HOLDER_UNTRACKED =
   "Text in a pending insertion can't be formatted with Track Changes off. Accept or reject it first, or turn on Track Changes.";
@@ -1006,6 +1018,9 @@ interface Block {
   steps: Step[];
   region: Range;
   typing: boolean;
+  /** For a quote with Track Changes off: its changes, where no marker stands in the lines they
+   * touch, so that no decision reads them and they are written as they are. */
+  plain?: TextChange[];
 }
 
 /** What a change does, block by block. */
@@ -1618,6 +1633,8 @@ const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
   [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
   [SELF_CHECK, "This formatting can't be tracked exactly."],
   [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+  [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
+  [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
   ...BLOCK_UNTRACKED_WHAT,
 ]);
 
@@ -2413,6 +2430,7 @@ export function trackedFormat(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
+    if (op.kind === 'quote') return quoteTracked(text, range, op.on, ctx);
     const recorded = recordIds(ctx);
     try {
       return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
@@ -2437,7 +2455,11 @@ export function fineFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART));
+  return withDialect(ctx.dialect, () =>
+    op.kind === 'quote'
+      ? quoteTracked(text, range, op.on, ctx)
+      : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
+  );
 }
 
 /**
@@ -2458,6 +2480,11 @@ export function trackedFormatRanges(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
+    if (op.kind === 'quote') {
+      const [range, ...more] = ranges;
+      if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
+      return quoteTracked(text, range, op.on, ctx);
+    }
     const recorded = recordIds(ctx);
     try {
       return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
@@ -2470,6 +2497,95 @@ export function trackedFormatRanges(
       );
     }
   });
+}
+
+/** A range that lies in the text, or the error every writer throws for one that doesn't. */
+function assertInText(text: string, range: Range): void {
+  if (range.from < 0 || range.to < range.from || range.to > text.length) {
+    throw new RangeError(
+      `The range ${range.from}-${range.to} is out of order or outside the text (${text.length} characters)`,
+    );
+  }
+}
+
+/** A paragraph's lines as the fine form of a quote takes them: no heading, rule, table or
+ * underline, which a quote keeps and a change of type would not. */
+const PLAIN_LINES = /^(?! {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|=+[ \t]*$))[^|\n]*$/;
+
+/**
+ * A quote put around the blocks of `range`, or taken off them, as a tracked change (format §2.6,
+ * "Quote levels"). One paragraph at the top level, or the one paragraph of a quote there, is the
+ * mark of a change of type, `was=p` or `was=quote`, where that writes the same text. Anything else
+ * (several blocks, a heading, a list, a quote in a quote or in an item) is the replacement of the
+ * unit that holds the blocks (§3.12), which every order of decisions reads alike: the edit is made
+ * on the newest view, as Track Changes off makes it.
+ *
+ * @throws EditError where no unit holds the blocks: the editor asks to make it without tracking.
+ */
+function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext): TrackedEdits {
+  assertInText(text, range);
+  const none: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
+  const view = newestView(text);
+  const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
+  const read = parse(view.text);
+  const level = quoteLevel(view.text, read, at, on);
+  if (!level) return none;
+  const edits = level.changes;
+  const wanted = applyChanges(view.text, edits);
+  const recorded = recordIds(ctx);
+  if (isOneParagraph(view.text, read, at, on)) {
+    try {
+      const to: BlockType = on ? 'quote' : 'p';
+      const fine = formatTracked(
+        text,
+        [range],
+        { kind: 'block', to },
+        recorded.ctx,
+        LEAVING_MARKS_APART,
+      );
+      const written = applyChanges(text, fine.changes);
+      if (fine.changes.length > 0 && newestView(written).text === wanted) return fine;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  try {
+    const done = widen(text, edits, recorded.replay(), true, level.lines);
+    // Another person's mark that ends at the unit's edge is decided with the block next to it, and
+    // the replacement would not read alike in every order with it (#107).
+    if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
+    throw error;
+  }
+}
+
+/** Whether the blocks a quote is asked of are one plain paragraph at the top level (`on`), or the
+ * one plain paragraph that a quote at the top level holds: what a change of type writes as a mark. */
+function isOneParagraph(text: string, parsed: Parsed, range: Range, on: boolean): boolean {
+  const touched = (unit: { lineFrom: number; to: number }) =>
+    range.from === range.to
+      ? unit.lineFrom <= range.from && range.from <= unit.to
+      : unit.lineFrom < range.to && unit.to > range.from;
+  const units = unitsOf(text, parsed).filter(touched);
+  const [unit] = units;
+  if (!unit || units.length > 1) return false;
+  const plain = (block: { kind: string; from: number; to: number }, prefix: RegExp) =>
+    block.kind === 'block' &&
+    text
+      .slice(block.from, block.to)
+      .split('\n')
+      .every((line) => PLAIN_LINES.test(line.replace(prefix, '')));
+  if (on) return plain(unit, /^/);
+  const [only, ...others] = unit.children;
+  return (
+    unit.kind === 'quote' &&
+    only !== undefined &&
+    others.length === 0 &&
+    plain(only, /^ {0,3}> ?/) &&
+    !/^\[!/.test(text.slice(only.from, only.to))
+  );
 }
 
 /** How a change is checked: with the marks apart from it left pending (format §2.6), or, with
@@ -3187,6 +3303,44 @@ export function untrackedFormat(
   return formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
 }
 
+/**
+ * A quote put around the blocks of `range`, or taken off them, with Track Changes off (format §2.6,
+ * "Quote levels"): the changes of the lines as one block's step, in the region that holds them, and
+ * as `plain` where no marker stands in the lines they touch or right beside them.
+ */
+function quotePlan(
+  text: string,
+  range: Range,
+  on: boolean,
+  author: Person | undefined,
+): { blocks: Block[] } {
+  assertInText(text, range);
+  const parsed = parse(text);
+  const changes = quoteLevelEdits(text, parsed, range, on);
+  const first = changes[0];
+  const last = changes.at(-1);
+  if (!first || !last) return { blocks: [] };
+  const limit = parsed.ledgerRange?.from ?? text.length;
+  const lines = {
+    from: lineStart(text, Math.max(0, lineStart(text, first.from) - 1)),
+    to: Math.min(limit, lineEnd(text, Math.min(text.length, nextLineStart(text, last.to)))),
+  };
+  const planning: Planning = {
+    ...formatReader(text, parsed),
+    parsed,
+    me: undefined,
+    owner: author?.handle,
+    author,
+    tracked: false,
+  };
+  const spans = (planning.spans ??= spansOf(planning, parsed));
+  const region = blockRegion(planning, spans, lines, limit, true);
+  const step: Step = { kind: 'block', at: first.from, write: () => changes };
+  const block: Block = { steps: [step], region, typing: false };
+  if (!text.slice(lines.from, lines.to).includes('<!--')) block.plain = changes;
+  return { blocks: [block] };
+}
+
 /** `untrackedFormat`, checked as `checking` says. */
 function formatUntracked(
   text: string,
@@ -3205,7 +3359,13 @@ function formatUntrackedIn(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
-  const { blocks } = planFormat(text, range, op, false, ctx.author);
+  const { blocks } =
+    op.kind === 'quote'
+      ? quotePlan(text, range, op.on, ctx.author)
+      : planFormat(text, range, op, false, ctx.author);
+  // Blocks that hold no marker have no decision to read: the lines are written as they are.
+  const [quote] = op.kind === 'quote' ? blocks : [];
+  if (quote?.plain) return quote.plain;
   const edits: TextChange[] = [];
   for (const step of blocks.flatMap((block) => block.steps)) {
     if (step.kind === 'wrap') {

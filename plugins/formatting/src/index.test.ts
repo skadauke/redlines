@@ -173,7 +173,6 @@ describe('block types grayed for their container (#1601)', () => {
   const cases: [string, string, string, string | undefined][] = [
     ['> one\n>\n> two\n', 'one', 'block.h1', PARAGRAPHS],
     ['> one\n>\n> two\n', 'two', 'block.ul', PARAGRAPHS],
-    ['> - a\n> - b\n', 'a', 'block.quote', INSIDE],
     ['> # Title\n', 'Title', 'block.h2', INSIDE],
     ['- a\n\n  para\n', 'para', 'block.ol', INSIDE],
     ['- a\n\n  para\n', 'para', 'block.ul', INSIDE],
@@ -182,6 +181,8 @@ describe('block types grayed for their container (#1601)', () => {
     ['> quoted text\n', 'quoted', 'block.ul', undefined],
     ['- a\n  - b\n', 'b', 'block.ol', undefined],
     ['- one\n- two\n', 'two', 'block.ol', undefined],
+    // Quote is never grayed for what holds a block: it takes the item out of its quote (#1882).
+    ['> - a\n> - b\n', 'a', 'block.quote', undefined],
   ];
   for (const tracking of [false, true]) {
     it.each(cases)(`%j at %s, %s (tracking ${tracking})`, (doc, at, id, reason) => {
@@ -269,7 +270,8 @@ describe('block types grayed for their container (#1601)', () => {
       '> one\n>\n> two\n',
       '- a\n\n  para\n',
     ];
-    const ids = ['block.body', 'block.h1', 'block.quote', 'block.ul', 'block.ol', 'block.task'];
+    // (Quote changes no block's type, and is never grayed for what holds one, #1882.)
+    const ids = ['block.body', 'block.h1', 'block.ul', 'block.ol', 'block.task'];
     const wrong: string[] = [];
     for (const tracking of [false, true]) {
       for (const doc of docs) {
@@ -675,7 +677,8 @@ describe('a block right under a heading, a thematic break or a closing fence (fo
   it.each([false, true])('changes its kind (tracking %s)', (tracking) => {
     for (const [doc, at, id, after] of [
       ['## Head\nText.\n', 10, 'block.h3', '## Head\n### Text.\n'],
-      ['Intro.\n\n---\nText.\n', 14, 'block.quote', 'Intro.\n\n---\n> Text.\n'],
+      // (A quote keeps a blank line above it, which pandoc starts one after.)
+      ['Intro.\n\n---\nText.\n', 14, 'block.quote', 'Intro.\n\n---\n\n> Text.\n'],
       ['```\ncode\n```\nText.\n', 18, 'block.ul', '```\ncode\n```\n- Text.\n'],
     ] as const) {
       const { editor, notices, refused } = mount(doc, { tracking });
@@ -904,7 +907,7 @@ describe('what formatting says when it does nothing', () => {
     expect(editor.getDoc()).toBe(doc);
   });
 
-  it('takes a list item out of its list to be a heading or a quote (#1601)', () => {
+  it('takes a list item out of its list to be a heading (#1601); a quote holds it as it is', () => {
     const heading = mount('- One\n- Two\n');
     select(heading.editor, 3);
     expect(heading.editor.getUiState().disabledReasons['block.h2']).toBeUndefined();
@@ -913,7 +916,7 @@ describe('what formatting says when it does nothing', () => {
     const quote = mount('Intro.\n\n- One\n- Two\n');
     select(quote.editor, 11);
     expect(quote.editor.commands.run('block.quote')).toBe(true);
-    expect(quote.editor.getDoc()).toBe('Intro.\n\n> One\n- Two\n');
+    expect(quote.editor.getDoc()).toBe('Intro.\n\n> - One\n\n- Two\n');
     const under = mount('- One\n- Two\n- Three\n');
     select(under.editor, 9);
     expect(under.editor.commands.run('block.h3')).toBe(true);
@@ -1031,7 +1034,7 @@ describe('commands in a table', () => {
 
   it('writes nothing when a grayed block command is run past its gray in a cell (#1601)', () => {
     for (const tracking of [false, true]) {
-      for (const id of [...BLOCKS.filter((each) => each !== 'block.table'), 'insert.quote']) {
+      for (const id of BLOCKS.filter((each) => each !== 'block.table')) {
         const { editor, notices } = mount(T, { tracking });
         select(editor, T.indexOf('one') + 1);
         const command = editor.commands.list().find((each) => each.id === id)!;
@@ -1135,8 +1138,8 @@ describe('a refusal said through `refuse`, where the host keeps its refusals (#1
     const doc = 'Intro.\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nEnd.\n';
     const { editor, notices, refusals } = mountHost(doc, { tracking: true });
     select(editor, 2, doc.indexOf('| 1') + 4);
-    // Quote over a table goes below it: said, not refused.
-    expect(editor.commands.run('insert.quote')).toBe(true);
+    // An alert over a table goes below it: said, not refused.
+    expect(editor.commands.run('block.alert')).toBe(true);
     expect(notices).toEqual([expect.stringMatching(/put below it/)]);
     expect(refusals).toEqual([]);
   });

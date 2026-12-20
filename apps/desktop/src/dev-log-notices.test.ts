@@ -235,9 +235,9 @@ describe('a notice that refuses nothing (#1561)', () => {
     // The app's own notices: "Copied the answer.", "Couldn’t open the image.".
     notice.flash('Copied the answer.');
     notice.flash('Couldn’t open the image.');
-    // A command's: Quote over a table goes below it, and says so (not a refusal).
+    // A command's: an alert over a table goes below it, and says so (not a refusal).
     select(editor, 2, doc.indexOf('| 1') + 4);
-    expect(editor.commands.run('insert.quote')).toBe(true);
+    expect(editor.commands.run('block.alert')).toBe(true);
     expect(shown).toHaveLength(3);
     expect(shown[2]).toMatch(/put below it/);
     expect(lines).toEqual(shown.map((text) => ['alert', text]));
