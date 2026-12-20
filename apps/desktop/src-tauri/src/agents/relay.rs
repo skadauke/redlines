@@ -691,6 +691,51 @@ mod tests {
         relays.close_all();
     }
 
+    /// A run at a Gateway answers on its own relay and no other (#976): the first run to name a
+    /// relay of the window claims it, and no other run, no other window and no relay a program is
+    /// already connected to can be claimed.
+    #[test]
+    fn a_run_claims_one_relay_of_its_window_and_no_other_run_takes_it() {
+        let relays = Relays::default();
+        let temp = std::env::temp_dir();
+        let (first, _first_lines) = open_as(&relays, "doc-2", &temp);
+        let (second, _second_lines) = open_as(&relays, "doc-2", &temp);
+        let (busy, busy_lines) = open_as(&relays, "doc-2", &temp);
+        let (elsewhere, _elsewhere_lines) = open_as(&relays, "main", &temp);
+        let socket = |opened: &Opened| socket_of(opened).to_str().unwrap().to_owned();
+        let all = |run: u32| {
+            let mut sockets = relays.sockets_for("doc-2", run);
+            sockets.sort();
+            sockets
+        };
+        let sorted = |mut sockets: Vec<String>| {
+            sockets.sort();
+            sockets
+        };
+
+        // Run 7 claims the first, and may claim it again.
+        assert!(relays.claim("doc-2", &socket(&first), 7));
+        assert!(relays.claim("doc-2", &socket(&first), 7));
+        // Run 8 can neither claim it nor name it.
+        assert!(!relays.claim("doc-2", &socket(&first), 8));
+        assert!(!all(8).contains(&socket(&first)));
+        assert!(all(7).contains(&socket(&first)));
+        // A relay of another window is no run's here, and a relay a program is connected to (a
+        // local agent's toolbox) is that program's.
+        assert!(!relays.claim("doc-2", &socket(&elsewhere), 8));
+        assert!(!relays.claim("main", &socket(&second), 8));
+        let _program = connect(&busy, &busy_lines);
+        assert!(!relays.claim("doc-2", &socket(&busy), 8));
+        // So run 8 claims the one left.
+        assert!(relays.claim("doc-2", &socket(&second), 8));
+        assert!(!relays.claim("doc-2", &socket(&second), 7));
+        assert_eq!(all(8), sorted(vec![socket(&second), socket(&busy)]));
+        assert_eq!(all(7), sorted(vec![socket(&first), socket(&busy)]));
+        // A socket that is no relay at all is nobody's.
+        assert!(!relays.claim("doc-2", "/tmp/not-a-relay", 7));
+        relays.close_all();
+    }
+
     #[test]
     fn closing_a_window_closes_its_relays_and_no_others() {
         let relays = Relays::default();
