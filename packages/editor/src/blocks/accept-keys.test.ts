@@ -4,6 +4,7 @@
 // Make Edit accepts it and makes the key on the text it leaves, tracked with Track Changes on, as
 // one step (design §3.4, #1601). Where accepting doesn't let the key be made, the refusal stands.
 import { forceParsing } from '@codemirror/language';
+import { newestView } from '@redlines/format';
 import { acceptChoices } from '../tracked/typing.ts';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -198,4 +199,45 @@ describe('the smallest set of changes, for a key (#1601)', () => {
       "Making this edit accepts Cy Dee's and Bo Chen's 2 pending changes next to this list item. Make the edit?",
     ]);
   });
+});
+
+// Backspace at a file's first item, where Bo's pending split stands in its way: asked to accept it
+// in every list, as in a numbered one, and on Make Edit the split is accepted and the item is out
+// of its list, tracked, as one step (#1862, the last case of #291).
+describe("Backspace at a file's first item, with another person's split in the way (#1862)", () => {
+  for (const text of [
+    '1. ‸one<!--split k3x9-->\n2. two',
+    '- ‸one<!--split k3x9-->\n- two',
+    '- ‸one\n- two<!--split k3x9-->\n- three',
+    '- ‸one<!--split k3x9-->\n\n  two',
+    '- ‸one<!--split k3x9-->\n\n  two\n- three',
+    '1. ‸one<!--split k3x9-->\n\n   two\n2. three',
+  ]) {
+    const name = JSON.stringify(text);
+    it(`${name}: asks, and on Make Edit accepts it and takes the item out, one step`, async () => {
+      const { editor, asked, notices, doc } = load(text, ['make'], true);
+      press(editor, 'Backspace');
+      expect(editor.getDoc()).toBe(doc);
+      await tick();
+      expect(asked.map((a) => a.reason)).toEqual(['accept-pending']);
+      expect(asked[0]?.title).toMatch(/^Making this edit accepts Bo Chen's 1 pending change/);
+      // No refusal: a note that the edit was written widened, at most.
+      expect(notices.filter((notice) => !notice.startsWith('Tracked as'))).toEqual([]);
+      expect(editor.getParsed().marks.some((mark) => mark.id === 'k3x9')).toBe(false);
+      // Tracked: the item's marker is a pending deletion of Ada's.
+      expect(editor.getParsed().marks.length).toBeGreaterThan(0);
+      expect(editor.getParsed().marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
+      expect(newestView(editor.getDoc()).text.startsWith('one')).toBe(true);
+      editor.undo();
+      expect(editor.getDoc()).toBe(doc);
+    });
+
+    it(`${name}: leaves the file as it was on Cancel`, async () => {
+      const { editor, asked, doc } = load(text, ['cancel'], true);
+      press(editor, 'Backspace');
+      await tick();
+      expect(asked.map((a) => a.reason)).toEqual(['accept-pending']);
+      expect(editor.getDoc()).toBe(doc);
+    });
+  }
 });

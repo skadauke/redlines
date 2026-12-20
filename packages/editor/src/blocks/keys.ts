@@ -247,9 +247,10 @@ export function applyKeyEdit(
   view: EditorView,
   edit: KeyEdit & { isolateBefore?: boolean },
 ): boolean {
+  // Another person's change in the key's way: asked to accept it first (#1601, #1862).
+  if (edit.accepted && askedAccept(view, edit.accepted)) return true;
   if (edit.refusal) {
     if (edit.untracked && askedUntracked(view, edit.refusal, edit.untracked)) return true;
-    if (edit.accepted && askedAccept(view, edit.accepted)) return true;
     view.dispatch({ effects: refusedEditEffect.of(edit.refusal) });
     return true;
   }
@@ -459,20 +460,36 @@ function planOrAsk<T extends unknown[]>(
   ...rest: T
 ): KeyEdit | null {
   const edit = plan(state, ...rest);
-  if (!edit?.refusal || !state.facet(untrackedAskFacet)) return edit;
+  if (!edit || !state.facet(untrackedAskFacet)) return edit;
   // A pending change that accepting lets the key past was what it was refused for: the person is
   // asked to accept it, and the key is made as it is meant to be, tracked with Track Changes on.
   const again = (at: EditorState) => plan(at, ...rest);
-  for (const choice of acceptChoices(state)) {
-    const after = state.update({
-      changes: choice.changes,
-      annotations: trackedEditAnnotation.of(true),
-    }).state;
-    const planned = again(after);
-    if (!planned || planned.refusal || planned.changes.length === 0) continue;
-    if (refusedIn(after, planned)) continue;
-    return { ...edit, accepted: { changes: choice.changes, title: choice.words.title, again } };
+  const acceptable = (choices: ReturnType<typeof acceptChoices>) => {
+    for (const choice of choices) {
+      const after = state.update({
+        changes: choice.changes,
+        annotations: trackedEditAnnotation.of(true),
+      }).state;
+      const planned = again(after);
+      if (!planned || planned.refusal || planned.changes.length === 0) continue;
+      if (refusedIn(after, planned)) continue;
+      return { changes: choice.changes, title: choice.words.title, again };
+    }
+    return null;
+  };
+  if (!edit.refusal) {
+    // A plan the tracked layer would refuse, or ask to make without tracking, where another
+    // person's change is in its way: asked to accept that change first, as for a plan refused
+    // (Backspace at a file's first item, whose line Bo's split ends, #1862). Only around the
+    // pending changes of others, which are few, is the edit tried before it is made.
+    if (edit.changes.length === 0 || edit.final || edit.plain) return edit;
+    const choices = acceptChoices(state);
+    if (!choices.length || !refusedIn(state, edit)) return edit;
+    const accepted = acceptable(choices);
+    return accepted ? { ...edit, accepted } : edit;
   }
+  const accepted = acceptable(acceptChoices(state));
+  if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
   const off = state.update({ effects: setTrackingEffect.of(false) }).state;
   const untracked = plan(off, ...rest);

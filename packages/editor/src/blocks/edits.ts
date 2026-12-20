@@ -124,9 +124,10 @@ export interface KeyEdit {
   /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
   untrackedAnswer?: boolean;
   /**
-   * With a `refusal` that pending changes around the selection are in the way of: the changes that
-   * accept them and the question, which the person is asked instead; Make Edit accepts them and
-   * makes the key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
+   * With a `refusal` that pending changes around the selection are in the way of, or a plan that
+   * the tracked layer would refuse or ask about because of them (#1862): the changes that accept
+   * them and the question, which the person is asked instead; Make Edit accepts them and makes the
+   * key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
    */
   accepted?: {
     changes: ChangeSet;
