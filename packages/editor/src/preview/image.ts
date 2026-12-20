@@ -20,6 +20,7 @@ import {
   readMarkdown,
   setImageLook,
 } from '../image-size.ts';
+import { referenceDefinition, referenceLabel } from '../reference-definitions.ts';
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
@@ -768,7 +769,13 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
   let url: string | null = null;
   let path: string | null = null;
   if (source.kind === 'remote') {
-    url = misread(state) || pending(state, image.from, image.to) ? null : source.url;
+    // A reference-style image's address is in its definition, which a pending change may hold.
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const defined = label === null ? null : referenceDefinition(state, label, false);
+    const held =
+      pending(state, image.from, image.to) ||
+      (defined !== null && pending(state, defined.from, defined.to));
+    url = misread(state) || held ? null : source.url;
   } else if (source.kind === 'data') {
     url = source.url;
   } else if (source.kind === 'local') {

@@ -429,3 +429,38 @@ describe('with Track Changes on', () => {
     );
   });
 });
+
+describe('a reference-style picture (#1849)', () => {
+  const pictureOf = (doc: string) => imageInSelection(load(doc).view.state);
+
+  it('takes its address from its definition, in every form micromark reads', () => {
+    for (const doc of [
+      '![a picture][pic]\n\n[pic]: picture.png\n',
+      '![a picture][PIC]\n\n[pic]: <picture.png> "A title"\n',
+      '![pic][]\n\n[pic]: picture.png\n',
+      '![pic]\n\n[pic]: picture.png\n',
+    ]) {
+      expect(pictureOf(doc), doc).toMatchObject({
+        from: 0,
+        form: 'markdown',
+        src: 'picture.png',
+        base: null,
+        block: null,
+      });
+    }
+    expect(pictureOf('![a picture][pic]\n\n[pic]: picture.png\n')?.alt).toBe('a picture');
+    // The first definition of a label is the one that counts.
+    expect(pictureOf('![a][pic]\n\n[pic]: one.png\n[pic]: two.png\n')?.src).toBe('one.png');
+  });
+
+  it('is the text it reads as where nothing defines its label', () => {
+    expect(pictureOf('![a picture][pic]\n')).toBeNull();
+    expect(pictureOf('![a picture][pic]\n\n[other]: picture.png\n')).toBeNull();
+  });
+
+  it('is given a size as a tag, from its definition’s address', () => {
+    expect(written('![a picture][pic]\n\n[pic]: picture.png\n', { width: 120 })).toBe(
+      '<img src="picture.png" alt="a picture" width="120">',
+    );
+  });
+});

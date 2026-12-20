@@ -15,6 +15,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
+import { referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
@@ -222,13 +223,51 @@ function tagImage(
 }
 
 /** The image that a node is: an `Image`, an `<img>` tag, or a block that is no more than one. */
+/**
+ * A reference-style image (`![alt][label]`, `![alt][]`, `![alt]`) whose label a definition gives a
+ * destination: drawn, copied and listed with it, as micromark reads it. Its own text holds no
+ * destination for a size to go with, so a size or an alignment writes it as a tag or an inline
+ * image (`base` is null). Only what is parsed is read: a definition further on is found once the
+ * parse gets there, when the images are drawn again.
+ */
+function referenceImage(
+  state: EditorState,
+  node: SyntaxNode,
+  altFrom: number,
+  altTo: number,
+): ImageElement | null {
+  const label = referenceLabel(state, node);
+  const found = label === null ? null : referenceDefinition(state, label, false);
+  if (!found) return null;
+  const src = found.written.trim();
+  const unwrapped = src.startsWith('<') && src.endsWith('>') ? src.slice(1, -1) : src;
+  return {
+    from: node.from,
+    to: node.to,
+    form: 'markdown',
+    pandoc: state.facet(dialectFacet) === 'pandoc',
+    block: null,
+    base: null,
+    src: readMarkdown(unwrapped),
+    alt: readMarkdown(state.sliceDoc(altFrom, altTo)),
+    title: null,
+    width: null,
+    widthText: null,
+    align: 'left',
+    attributes: [],
+    inTable: inTableOf(node),
+  };
+}
+
 export function imageOfNode(state: EditorState, node: SyntaxNode): ImageElement | null {
   if (node.name === 'Image') {
     const marks = node.getChildren('LinkMark');
     const url = node.getChild('URL');
     const [open, close] = marks;
-    // A reference-style image has no destination here.
-    if (!url || !open || !close) return null;
+    if (!open || !close) return null;
+    // A reference-style image has its destination in the definition of its label, and is the text
+    // it reads as where nothing defines it (#1849).
+    if (!url) return referenceImage(state, node, open.to, close.from);
     const title = node.getChild('LinkTitle');
     // In a pandoc file the attribute block that follows with no space is the image's own.
     const pandoc = state.facet(dialectFacet) === 'pandoc';

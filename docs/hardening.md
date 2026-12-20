@@ -378,6 +378,11 @@ its case; each is a bug. The list is what has been found, not a count of what is
   file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
   the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
   line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
+- An edit on a link reference definition's own line (Backspace at the end of its address, Return
+  at the end of a definition whose address is on a line of its own) writes its marker on that line,
+  which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
+  loses its address (#1997). Text typed on the line under the definitions opens on a line of its
+  own since #1849 (format §3.2).
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
