@@ -153,7 +153,7 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
   `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
   or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
-  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  go when it moves on (#1579), and ← from there steps into them, a `#` a press (#1861); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
   the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
@@ -2186,7 +2186,12 @@ syntax Markdown needs, and never shows them.
   ⇧← and ⇧→ select across it the same way: from the start of a block's text, the break and the
   syntax in front of the text, never a part of that syntax (the space of a heading's `## `, which
   Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
-  changes nothing and leaves the caret at the start of the text below, as Word does.
+  changes nothing and leaves the caret at the start of the text below, as Word does. A heading's
+  `#`s are the exception for ← alone (#1861): from the heading's first letter, where they show, ←
+  steps over the space to their end, then over one `#` a press, and from their start it leaves for
+  the line above. A `#` typed or deleted anywhere in them changes the heading's level, tracked as
+  a change of the heading when Track Changes is on. → goes back through them a character a press;
+  ⇧← and ⌥← still cross in one.
 
 Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
 Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
