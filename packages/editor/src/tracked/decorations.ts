@@ -91,6 +91,7 @@ import {
   boxChange,
   isDrawnChange,
   isColDeletion,
+  isRowDeletion,
   isColInsertion,
   isTableDeletion,
   lineBreakMarksFacet,
@@ -640,6 +641,18 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
       if (markup && isColDeletion(mark)) {
         const table = tableAbove(state, segment.open.from);
         for (const row of table?.rows ?? []) {
+          model.layers.push({ from: row.from, to: row.from, className: '', color, change: true });
+        }
+      }
+      // A deleted table row: in Redlines its ghost row carries the bar. Simple draws no ghost, so the
+      // bar is on the row that stands where it was, the row below it or else the last row, as the
+      // bar of a block deleted whole is on the block below (#1877: a deleted row left no sign). The
+      // kept copy of a moved row is no change of its own: the row at its new place has the bar.
+      if (mode === 'simple' && isRowDeletion(mark) && mark.entry.move === undefined) {
+        const table = tableAbove(state, segment.open.from);
+        const position = Number(/^row=(\d+)/.exec(mark.payload ?? '')?.[1] ?? 0);
+        const row = table?.rows[position] ?? table?.rows.at(-1);
+        if (row) {
           model.layers.push({ from: row.from, to: row.from, className: '', color, change: true });
         }
       }
