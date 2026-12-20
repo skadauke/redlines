@@ -35,6 +35,28 @@ describe('whose history Undo and Redo take back', () => {
     expect(historyIsDocuments(editor, get('note'), true)).toBe(false);
   });
 
+  it("is a text field's inside the editor's element too: a comment's box in the rail (#1716)", () => {
+    // The rail is in the editor's scroller (plugins/review), so its boxes are inside the editor's
+    // element; the find bar's field is, in a panel. Each keeps its own history.
+    const { editor } = page();
+    const rail = document.createElement('div');
+    const box = document.createElement('textarea');
+    const reply = document.createElement('input');
+    rail.append(box, reply);
+    editor.append(rail);
+    expect(historyIsDocuments(editor, box, true)).toBe(false);
+    expect(historyIsDocuments(editor, reply, true)).toBe(false);
+    // The document's own text, and what isn't a text field, stay the document's.
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    rail.append(check);
+    expect(historyIsDocuments(editor, check, true)).toBe(true);
+    const nested = document.createElement('div');
+    nested.contentEditable = 'true';
+    editor.append(nested);
+    expect(historyIsDocuments(editor, nested, true)).toBe(true);
+  });
+
   it("is another window's field when this window doesn't have the keys (Preferences)", () => {
     const { editor, get } = page();
     expect(historyIsDocuments(editor, get('content'), false)).toBe(false);
@@ -84,6 +106,20 @@ describe("routing the menu's Undo and Redo", () => {
     routeHistory(refused.made, false);
     await vi.waitFor(() => expect(refused.made.beep).toHaveBeenCalledOnce());
     expect(refused.made.editor.undo).not.toHaveBeenCalled();
+  });
+
+  it("asks the app in a comment's box in the rail, and beeps with nothing left there: the document's history is never touched (#1716)", async () => {
+    // ⌘Z and ⇧⌘Z in the app: the page leaves the key, the menu bar's Undo or Redo runs, and the
+    // field's own history has nothing left (`undo_in_field` answers false).
+    const box = document.createElement('textarea');
+    const askApp = vi.fn<(redo: boolean) => Promise<boolean>>(() => Promise.resolve(false));
+    const made = route({ active: () => box, askApp }).made;
+    made.editor.dom.append(box);
+    for (const redo of [false, true, false, false]) routeHistory(made, redo);
+    expect(askApp.mock.calls).toEqual([[false], [true], [false], [false]]);
+    await vi.waitFor(() => expect(made.beep).toHaveBeenCalledTimes(4));
+    expect(made.editor.undo).not.toHaveBeenCalled();
+    expect(made.editor.redo).not.toHaveBeenCalled();
   });
 
   it("says when the app can't be asked", async () => {
