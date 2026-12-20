@@ -699,23 +699,15 @@ describe('typing in a cell with one space of padding or none', () => {
 describe('the keys that clear and delete, in a table that has cells with one space of padding or none', () => {
   const COLUMN = `| a | [b | c |⏎| - | - | - |⏎| 1 | | x |⏎| 2 | ]| y |`;
   const ORIGINAL = '| a | b | c |⏎| - | - | - |⏎| 1 | | x |⏎| 2 | | y |';
-  const CLEARED = '| a |  | c |⏎| - | - | - |⏎| 1 | | x |⏎| 2 | | y |';
   const REMOVED = '| a | c |⏎| - | - |⏎| 1 | x |⏎| 2 | y |';
   scriptRows(
     both([
       {
         // The selection ends at the stop of the empty cell in the last row: it is the column, not the
         // columns of both cells next to the stop.
-        name: '⌫ clears a column selected to the empty cell of its last row, and the column stays',
+        name: '⌫ deletes a column selected to the empty cell of its last row, the caret in the column that is then there',
         doc: COLUMN,
         keys: ['Backspace'],
-        off: { file: CLEARED },
-        on: { newest: CLEARED, original: ORIGINAL },
-      },
-      {
-        name: '⌫ again deletes the column, the caret in the column that is then there',
-        doc: COLUMN,
-        keys: ['Backspace', 'Backspace'],
         off: { file: REMOVED, caret: '| a | c |⏎| - | - |⏎| 1 | x |⏎| 2 | ‸y |' },
         on: { newest: REMOVED, original: ORIGINAL },
       },

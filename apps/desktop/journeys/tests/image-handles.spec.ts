@@ -77,7 +77,8 @@ test.describe('selecting a picture @blocks', () => {
         await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
         const first = await handles(j.page);
         expect(first.pictures, 'one picture is drawn').toBe(1);
-        expect(first.handles, 'with one set of handles: a left one and a right one').toBe(2);
+        // It stands at the left, where its left edge stays: its handle is the right edge's (#1866).
+        expect(first.handles, 'with one handle, at its right edge').toBe(1);
         if (wide) {
           for (const box of first.boxes) {
             const [left, right] = box.split(',').map(Number) as [number, number];

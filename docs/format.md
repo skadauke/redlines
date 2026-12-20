@@ -2249,11 +2249,39 @@ Where the form above isn't taken, the write as before is read too, as any deleti
 text of an item's first line is (#1519): with all its changes pending in micromark, and beside
 another person's change on that line or in the block after it, in every order of deciding. A task
 item, a rule under the item, or a heading as its first block, which read otherwise that way, are
-widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
-their deletion of the block after it with a sibling after that, or their insertion at the end of
-the text, no replacement is written either: the deletion is refused, in the words that name whose
-change to decide first ("This edit can't be tracked beside Bo Chen's change to the block next
-to it."), with Track Changes on in the editor as in the library.
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change that
+no write reads alike beside, as their insertion at the end of the text, or their deletion of the
+block after it with a sibling after that in a file written before the forms below (its opener at
+the left edge, between the two items), no replacement is written either: the deletion is refused,
+in the words that name whose change to decide first ("This edit can't be tracked beside Bo Chen's
+change to the block next to it."), with Track Changes on in the editor as in the library.
+
+**Blocks deleted inside a quote or a list, with a block of it on either side.** The opener of
+deleted blocks, alone on its line, is an HTML block to every reader that doesn't know the markers.
+With the blocks' prefix in its payload it stands at the left edge, where it ends every quote and
+list item above it. Where the block in front of the deleted ones and the block after them are in
+one quote or list (the last paragraph of a loose item, with an item after it; a paragraph of a
+quote, with a heading of the quote after it; a paragraph between two lists, which are one list
+without it), the file would read as two quotes or two lists, and its newest view as one. So there,
+that is where the first line of the block in front and the line of the block after both start with
+white space, a `>` or a list marker, the deletion is written in the first of three forms that
+micromark reads as the newest view (#1519):
+
+1. as above;
+2. with the break in front of the blocks in place of the one after them, the opener at the end of
+   the block in front, as at the end of the text: `- One`, `- Two`, `  Three.`, `- Four` (loose)
+   without `Three.` is `- Two<!--del k3x9 \n\n  Three.-->`⏎⏎`- Four`, and `> One`, `> Two`,
+   `> ## Four` without `Two` is `> One<!--del k3x9 \n>\n> Two-->`⏎`>`⏎`> ## Four`. Not where the
+   break in front holds a setext underline, or the block in front can't hold a marker at its end
+   (code, a rule, a table);
+3. with the opener on the blocks' line, after the white space and quote markers that the line of
+   the block after starts with too, inside the container the two share: under code in an item,
+   `  <!--del k3x9 Two\n\n  -->`⏎⏎`  ## Four`.
+
+Where none reads alike (the last block of an item under code, an item after it), the change is
+widened (§3.12). Before, the first form was written whatever it read as. A view draws the second
+form as the blocks it deletes, after the block above, where the opener ends its line, a blank line
+follows, and the payload starts with one.
 
 The text deleted a key at a time comes to the same write (#1519): the last character, beside the
 author's own pending deletion of the rest of the line (`- T<!--del k3x9 wo-->` and Backspace, or
@@ -2612,11 +2640,18 @@ follows; the pandoc block's is under it.
   `|` too, so that reading the image back gives the text as it was given; in a tag the attribute rules
   above apply. An empty text takes the alt away: `![](src)`, and a tag's `alt=""` (a tag that never had one is left as it is). Under Track Changes it is
   a substitution of the whole image, like any change to an image; it is never refused.
-- **Alignment.** `align="left"` or `align="right"` places an image alone on its line at that side;
-  an image alone on its line is otherwise centered, which is the absence of the attribute, so
-  centering takes it away. Other readers float the image to that side. An image among words is not
-  placed, so the Align commands are disabled for it, with that reason in their hint (#633), and an
-  aligned image has no resize handle on the side it is anchored to.
+- **Alignment.** An image alone on its line stands at the left, which is the absence of the
+  attribute: it is where GitHub, Word and every other reader of Markdown draw an image that says
+  nothing, so the editor, the printed page and PDF, the Word export and a copy, the Quick Look
+  preview and the website's editor all draw it there (#1866). `align="center"` centers it and
+  `align="right"` places it at the right; aligning it at the left takes the attribute away. An
+  `align="left"` that a file already has reads as the left and is kept as written, and any other
+  value is the left too. Other readers float an image with `align="left"` or `align="right"` to
+  that side and do not center one with `align="center"`: a file centers an image for them by
+  wrapping it, `<p align="center"><img …></p>`, which is an HTML block that every surface here
+  draws centered as well. An image among words is not placed, so the Align commands are disabled
+  for it, with that reason in their hint (#633), and an image has no resize handle on the side it
+  is anchored to: the left, unless it is centered or at the right.
 - **Track Changes.** An image is atomic content (above), and its size is its text: a new size or
   alignment is a substitution of the whole image, `![alt](src)` the old text in the payload and the
   tag the new text (or the other way round), which reads the same in every order of decisions. No
@@ -2630,9 +2665,11 @@ follows; the pandoc block's is under it.
   image; a new size replaces the `width` token and takes a `height` away; giving the image its
   own size takes the `width` token away, and the block with it when no token is left. A tag that
   holds only `src`, `alt`, `title`, `width` and `height` and is given a width becomes the Markdown
-  image with the block; any other tag stays a tag. Pandoc has no alignment: aligning an image makes
-  it a tag with the width it had, and an image whose block holds more than a size (`#fig`) is not
-  aligned, and the person is told so. Track Changes writes the new size as the substitution of the
+  image with the block; any other tag stays a tag. Pandoc has no alignment: centering an image, or
+  placing it at the right, makes it a tag with the width it had, and an image whose block holds
+  more than a size (`#fig`) is not aligned, and the person is told so. A figure (an image alone on
+  its line whose block has an id that starts `fig-`) is drawn centered with its caption, as Quarto
+  prints a figure, and no command places it. Track Changes writes the new size as the substitution of the
   whole image, block included, which reads the same in every order of decisions.
 - **A tag alone on a block's first line** is an HTML block (CommonMark's seventh kind), which runs
   on to the next blank line and reads the lines under it as raw HTML. So an image that stands alone
