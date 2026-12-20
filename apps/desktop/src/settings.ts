@@ -70,6 +70,10 @@ export interface Settings {
   theme: ThemeName;
   /** Whether every window is light, dark, or as the system is (Match System, the default). */
   appearance: AppearanceChoice;
+  /**
+   * Whether the sidebar is open: each window's own, and stored as the window that changed it last
+   * left it, which the document a launch reopens shows (`sidebarAtFirstFile`).
+   */
   sidebarOpen: boolean;
   /** The sidebar's width in CSS px, between `SIDEBAR_MIN` and `SIDEBAR_MAX` (#680). */
   sidebarWidth: number;
@@ -130,6 +134,11 @@ export interface Settings {
    * off, it lists only the one that is open.
    */
   showPlainOnlyFiles: boolean;
+  /**
+   * Whether the sidebar shows when a window's first file opens (Preferences › General › Opening,
+   * #1891). Off, a file opens with the page alone.
+   */
+  showSidebarOnOpen: boolean;
   /** Whether the toolbar is shown at the bottom of the window, not only when it is summoned (#504). */
   toolbarAtBottom: boolean;
   /** What agents may read when nothing says otherwise (#1594). */
@@ -214,6 +223,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = {
   showLineBreakMarks: false,
   showWordCount: true,
   showPlainOnlyFiles: true,
+  showSidebarOnOpen: false,
   toolbarAtBottom: false,
   agentAccess: 'ask',
   consent: {},
@@ -249,6 +259,7 @@ export function loadSettings(): Settings {
       | 'showLineBreakMarks'
       | 'showWordCount'
       | 'showPlainOnlyFiles'
+      | 'showSidebarOnOpen'
       | 'toolbarAtBottom',
   ) => (typeof value[key] === 'boolean' ? value[key] : DEFAULT_SETTINGS[key]);
   const typing = (key: 'spellCheck' | 'smartPunctuation' | 'closePairs' | 'emojiSuggestions') =>
@@ -281,6 +292,7 @@ export function loadSettings(): Settings {
     showLineBreakMarks: flag('showLineBreakMarks'),
     showWordCount: flag('showWordCount'),
     showPlainOnlyFiles: flag('showPlainOnlyFiles'),
+    showSidebarOnOpen: flag('showSidebarOnOpen'),
     toolbarAtBottom: flag('toolbarAtBottom'),
     agentAccess: access.level,
     consent: consentOf(value['consent'], access.held),
@@ -305,12 +317,26 @@ export function loadSettings(): Settings {
   };
 }
 
+/**
+ * Rows of the menu bar that were renamed, by their old id (a row's id is its menu and its text):
+ * a key the person gave the row under its old name stays its key.
+ */
+const RENAMED_ROWS: Readonly<Record<string, string>> = {
+  // The sidebar holds the files and the chat (#1892).
+  'View/Show Files': 'View/Show Sidebar',
+};
+
 /** The shortcuts as stored: ids to a key or "" for none; anything else is dropped. */
 function shortcutsOf(value: unknown): Settings['shortcuts'] {
   const shortcuts: Record<string, string> = {};
   if (typeof value !== 'object' || value === null) return shortcuts;
-  for (const [id, key] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof key === 'string' && key.length < 40) shortcuts[id] = key;
+  const entries = Object.entries(value as Record<string, unknown>);
+  for (const [id, key] of entries) {
+    if (typeof key !== 'string' || key.length >= 40) continue;
+    const now = RENAMED_ROWS[id];
+    // One given under the new name wins.
+    if (now === undefined) shortcuts[id] = key;
+    else if (!entries.some(([other]) => other === now)) shortcuts[now] = key;
   }
   return shortcuts;
 }
@@ -594,6 +620,23 @@ export async function reopenLastDocument(
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the sidebar shows as a window's first file opens (#1891): as Preferences say, or, for the
+ * document a launch reopens (`reopened`), as the sidebar was left; never by itself in a window too
+ * narrow for both (`narrow`), where it would cover the page. A sidebar the person opened before the
+ * file came (`openNow`, in an Untitled window) stays open.
+ */
+export function sidebarAtFirstFile(
+  settings: Settings,
+  reopened: boolean,
+  openNow = false,
+  narrow = false,
+): boolean {
+  if (openNow) return true;
+  if (narrow) return false;
+  return reopened ? settings.sidebarOpen : settings.showSidebarOnOpen;
 }
 
 /**

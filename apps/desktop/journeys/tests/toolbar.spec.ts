@@ -49,7 +49,7 @@ test.describe('the toolbar @views', () => {
       return box.x + box.width / 2;
     };
     for (const sidebar of [false, true]) {
-      if (sidebar) await j.page.getByRole('button', { name: 'Show files' }).click();
+      if (sidebar) await j.page.getByRole('button', { name: 'Show Sidebar' }).click();
       for (const width of [640, 900, 1280, 1700]) {
         await j.page.setViewportSize({ width, height: 800 });
         await j.settle();
