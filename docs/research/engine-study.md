@@ -46,7 +46,7 @@ cheap enough to check every write.
 | The largest file | `track.ts`, which writes a tracked edit: 7,225 lines, 184 functions, 721 `if`s, changed in 262 commits (merges not counted) |
 | Readers of Markdown in the format library | 8, of which 5 read blocks, 2 read what is inside a line, and 1 finds the marks. Seven say in their header that they are not a Markdown parser |
 | Places that recognize a list marker by a pattern of their own | 144 lines in 28 files of the format library, 59 lines in 23 files of the editor |
-| Yes-or-no functions that predict how a write will read | about 30 in `track.ts` and `widen.ts`; the one that decides whether to check a write names 10 issues in 82 lines |
+| Yes-or-no functions that predict how a write will read | about 30 in `track.ts` and `widen.ts`; the one that decides whether to check a write is 62 lines and, with its comment, names 10 issues |
 | Places that give up on a fine write and widen | 167 of the 298 entries of `refusals.ts` (141 in the format library) |
 | Tests | about 10,500 in 766 files; 76 files draw random documents; 431 distinct issues are named in the format's and the editor's tests |
 | Rules with a written proof | 2 (hardening.md), both prose |
@@ -69,17 +69,22 @@ asked what would have caught it ([the list](#would-it-have-been-caught)):
 | What would have caught it | Of 36 | Of the 22 reading | Of the 14 boundary | Of the 9 met in a Test Drive |
 | --- | ---: | ---: | ---: | ---: |
 | A row in a table of keys, clicks, pastes and containment (option B) | 10 | 1 | 9 | 7 |
-| Reading every fine write back, with a reader that answers every shape (option C, step 1) | 12 | 12 | 0 | 0 |
+| Reading every fine write back, with a reader that answers every shape (option C, step 1) | 10 | 10 | 0 | 0 |
 | One reader in place of a pattern that answered wrong (option C, step 2) | 4 | 4 | 0 | 0 |
-| Perhaps | 2 | 1 | 1 | 1 |
+| Perhaps | 4 | 3 | 1 | 1 |
 | Neither | 8 | 4 | 4 | 1 |
 
-Three things follow. The tables and the reader catch different bugs: together 26 of 36, and
-neither alone more than 16. The tables catch what a person meets (7 of the 9 bugs from Test
+These counts are one reader's judgment of each issue, and the two for option C are ceilings: at
+most 10 for step 1 (12 if two doubtful ones under "Perhaps" count), at most 4 more for step 2.
+Nothing was built to try them, and the spike of step 1 is the cheap way to measure its number.
+
+Three things follow. The tables and the reader catch different bugs: together at most 24 of 36,
+and neither alone more than 14. The tables catch what a person meets (7 of the 9 bugs from Test
 Drives); the reader catches what reviews and random runs already catch before a person does, at a
-pull request each. And the 12 are narrow: six are **an item whose text was deleted** and four are
-**code indented inside an item or a quote**, the two shapes the format library's block reader
-says in its header that it does not read.
+pull request each (by each issue's own words, none of the 10 was first met by a tester). And the
+10 are narrow: five are **an item whose text was deleted** and three are **code indented inside
+an item or a quote**, the two shapes the format library's block reader says in its header that it
+does not read. The two doubtful ones are of those shapes too.
 
 **The model Stephan describes is the right one, and simpler than it sounds.** Markdown has three
 classes of block: those that hold text (a paragraph, a heading, a table cell), those that hold raw
@@ -120,8 +125,8 @@ the count above.
 | --- | --- | --- | --- | --- | --- | --- |
 | **A** | Leave the engine as it is | 2 to 4 lane-days an Epic, every Epic: about 12 reading and boundary bugs, a pull request each. Three of them a build reach the tester | None | 0 | Everything goes on at today's rate | None new |
 | **B** | Write the tables down as data and generate tests from them: what may hold what, and what each key, click and paste does at each kind of block's start, middle, end and when empty, in and out of a container | 2 to 4 lane-days: 9 to 13 pull requests. Then a pull request for each gap it lists (expect 10 to 30) | New data files and generated tests; the block-editing note (181 rows in 13 tables) and design §5.8 and §5.14; the 7 lists of kinds, as types. No engine code, no existing test moved | 10: 9 of the 14 boundary bugs, 1 of the 22 reading, 7 of the 9 from Test Drives | 21 of the 22 reading bugs; the marks-and-orders bugs; anything it doesn't list (another person's mark at the caret, depth 3, an odd spelling of a block, a run of keys). It lists gaps; it fixes none | Low. A table rots unless a test reads it, so the tests are generated from it |
-| **C, step 1** | Read every fine write back. Make the block reader (`block-read.ts`) answer for every shape, starting with an emptied item and code in an item; after each fine write compare the blocks of the file with the blocks of its newest view; widen where they differ; then take out the per-issue guards it replaces | 1 to 2 lane-days as a spike: 3 to 5 pull requests | `block-read.ts` (341 lines), the guard chain in `track.ts`, `widen.ts`; 1 test file imports the reader; the tests of the 10 issues the guards name are the yardstick | 12 of the 22 reading bugs | The boundary bugs (0 of 14); misreadings inside a line (#1306, #1608); marks and orders; drawing | Medium. It is in `track.ts`. It may widen writes that were sound, which makes larger marks to review |
-| **C, step 2** | Move the other block readers onto that one: widening's units, the indented-code reader, the reading functions of `blocks.ts`, and the yes-or-no predictions. Four readers become one | 4 to 6 lane-days, one lane at a time in `track.ts`, so two or three Epics long | 45 source files (33 use a reading function of `blocks.ts`, 7 widening's units, 5 the indented-code reader); 13 test files import the readers directly | 4 more of the reading bugs, 3 of them only once the reader knows Quarto's fences | The same as step 1. The table reader, the two readers of a line and the mark scanner stay as they are | Medium to high: the most files in the most-changed code |
+| **C, step 1** | Read every fine write back. Make the block reader (`block-read.ts`) answer for every shape, starting with an emptied item and code in an item; after each fine write compare the blocks of the file with the blocks of its newest view; widen where they differ; then take out the per-issue guards it replaces | 1 to 2 lane-days as a spike: 3 to 5 pull requests | `block-read.ts` (341 lines), the guard chain in `track.ts`, `widen.ts`; 1 test file imports the reader; the tests of the 10 issues the guards name are the yardstick | At most 10 of the 22 reading bugs (12 with the two doubtful ones) | The boundary bugs (0 of 14); misreadings inside a line (#1306, #1608); marks and orders; drawing | Medium. It is in `track.ts`. It may widen writes that were sound, which makes larger marks to review |
+| **C, step 2** | Move the other block readers onto that one: widening's units, the indented-code reader, the reading functions of `blocks.ts`, and the yes-or-no predictions. Four readers become one | 4 to 6 lane-days, one lane at a time in `track.ts`, so two or three Epics long | 45 source files (33 use a reading function of `blocks.ts`, 7 widening's units, 5 the indented-code reader); 13 test files import the readers directly | At most 4 more of the reading bugs, 3 of them only once the reader knows Quarto's fences | The same as step 1. The table reader, the two readers of a line and the mark scanner stay as they are | Medium to high: the most files in the most-changed code |
 | **C, steps 3 and 4** | The keys read a block's traits from B's table instead of testing kinds by name; a block is drawn by its kind, whatever holds it | 3 to 6 lane-days | `blocks/`: 17 files with 121 tests of a kind and 87 of a node's name. `preview/`: 38 files. The 230 sets of scripted rows stay as they are; journey baselines are drawn again | None directly. Step 4 closes the 6 drawing gaps of containment | Reading, marks and orders | Low to medium: behavior shouldn't change, and the scripted rows say whether it did |
 | **D** | Rewrite on a tree model of the document | Not estimated. All 243 source files and 420 test files of the two packages are written against text | Everything | None by itself: a tree still has to be written as text that reads back, and that is where the 22 are | Reading | High. A tree that is serialized on save can't keep the file byte for byte, which the format promises |
 
@@ -135,14 +140,14 @@ patches of the text. That is a tree model without a serializer, so the file's by
   least, and it touches no engine code, so nothing waits for it and it can't break a file. Its
   table of keys is also the specification that C's step 3 reads.
 - **Why not C first.** Its bugs are real soundness bugs, the kind the format exists to prevent.
-  But none of the 12 was first met by a person: reviews, lanes and random runs found them, and
-  each cost one pull request. That is a smaller pain than a tester's, and the change is in the
+  But by their issues' words none of its 10 was first met by a tester: reviews, lanes and random
+  runs found them, and each cost one pull request. That is a smaller pain than a tester's, and the change is in the
   file where a regression costs most.
 - **Why the spike all the same, and why now aimed here.** B and the spike share no file, so they
   can run side by side. The spike is small because most of it exists: the check exists
   (micromark, behind guards), the cheap reader exists (it reads a 40-item list in 0.05 ms where
   micromark takes 9.7), and what is missing is that the reader gives no answer for the two shapes
-  that 10 of the 12 bugs have. Its yardstick is not "did it find bugs" but **how many of the
+  that 8 of the 10 bugs have. The spike also measures the 10, which is a ceiling until then. Its yardstick is not "did it find bugs" but **how many of the
   per-issue guards can be deleted with the tests of their issues still green**, and what a key
   then costs. Go on to step 2 only if guards go and the cost gate holds.
 - **Not A,** because the cause is structural: 28 of the 36 are in a list item or a quote, and
@@ -238,11 +243,15 @@ a 40-item list and 114 to 128 ms in a 120-item list. (Measured for this study on
 loaded Mac; the ratios hold, the milliseconds are high. Reading the whole file took 0.1 to 0.4 s
 at 16 KB and over a second at 150 KB; the code's own comment says 380 ms for 100 KB.) So in a
 paragraph the check costs about what the write does, and in a list ten to a hundred times more.
+What a check with `readBlocks` would add to a key is not measured: it also has to build the
+newest view of the stretch, and each state of the decisions near it. The table says only that
+the reading itself is no longer the cost.
 
 That is why the check stands behind guards. `atBlockBoundary` says of itself: "Only these are
 read by micromark… so that a keystroke elsewhere costs what it did." `readsOtherAtBoundary`
-(`track.ts`), which the editor asks before a fine write, is the chain of them: 82 lines, 12 `if`s,
-and 10 issues named (#588, #597, #601, #1104, #1136, #1509, #1517, #1519, #1765, #1831), each a
+(`track.ts`), which the editor asks before a fine write, is the chain of them: 62 lines, 10 `if`s,
+and 10 issues named in it and its comment (#588, #597, #601, #1104, #1136, #1509, #1517, #1519,
+#1765, #1831), each a
 shape where a write had read otherwise, each with a pattern that recognizes the shape and only
 then runs the check. `track.ts` and `widen.ts` hold about 30 yes-or-no functions whose comments
 say they tell how a text will read (`riskyEnd`, `riskyByPrefix`, `emptiesItemInDecisions`,
@@ -385,32 +394,40 @@ would have answered right?
   #1579 (← at a heading's start). #1848 (↓ after a picture in a list item at the document's end).
   #1877 (Delete on whole rows of a table). #1886 (a picture pasted into the open line of an item).
   #1356 (a click on a chip or a formula), if the click rows cover the atoms.
-- **Reading the write back (12).** An item whose text was deleted: #1445, #1508, #1509, #1510,
-  #1519, #1715. Code indented in an item or a quote: #1482, #1518, #1639, #1765. And #1300 (a
-  callout in a list two levels inside a quote) and #1515 (an outdent over a pending indent). For
-  #1509 and parts of #1519 and #1765 the check has to read each state the pending decisions can
-  leave, as `ordersReadOtherwiseNear` does today for up to four marks.
+- **Reading the write back (at most 10).** An item whose text was deleted: #1508, #1509, #1510,
+  #1519, #1715. Code indented in an item or a quote: #1482, #1518, #1765. And #1300 (a callout in
+  a list two levels inside a quote) and #1515 (an outdent over a pending indent). For #1509 and
+  parts of #1519 and #1765 the check has to read each state the pending decisions can leave, as
+  `ordersReadOtherwiseNear` does today for up to four marks. Each of the 10 says that micromark
+  reads the written file otherwise than its newest view; that a check built on `readBlocks`
+  would see every one of those differences is the ceiling, not a result.
 - **One reader in place of a pattern (4 more).** #1704 (an indented `:::` isn't read as the start
   of a block, so a comment is refused), #1766 (the scanner's own reading of a table's header),
   #1777 and #1789 (`riskyByPrefix` "takes any `:::` line in a `.qmd` for a fence"). Three of the
   four need a reader that knows Quarto's fences, which `block-read.ts` doesn't. The same kind of
-  cause is named in three of the 12 above: #1300 ("the tokenizer doesn't know the inner
+  cause is named in three of the 10 above: #1300 ("the tokenizer doesn't know the inner
   indentation"), #1482 (`riskyEnd` "reads the new text's last line with the unit's *old* prefix")
   and #1518.
-- **Perhaps (2).** #1565 (Return copies an item's four spaces and adds one, which makes code: a
+- **Perhaps (4).** #1565 (Return copies an item's four spaces and adds one, which makes code: a
   reader that gives an item's text column would have handed the writer the right prefix, but the
-  check wouldn't have caught it, since the file and the view agree that it is code). #291
+  check wouldn't have caught it, since the file and the view agree that it is code). #1639, the
+  same shape from a deletion: its newest view is code, and the check catches it only if the file
+  as written is not. #1445: the bug as reported is the drawing of an item that another person's
+  deletion emptied; the issue adds that the file reads otherwise than its newest view, which the
+  check would have stopped at the write that made the deletion, if the engine made it. #291
   (Backspace at a file's first item compares prefixes by their length).
 - **Neither (8).** #1306 and #1608 are inside a line (an emphasis run beside a marker, a heading's
   first space). #1372 lacked a widened form. #1849 is drawing, and an existing check found it.
   #1652 is at depth 3, one level beyond the table. #1713 and #1862 need another person's mark at
   the caret, a dimension the table doesn't have. #1838 waits for a decision about lazy lines.
 
-Who found them: the tester met 9 of the 36 in a Test Drive (#1371, #1372, #1565, #1566, #1568, #1579,
-#1876, #1877, #1886), three a build. Seven of those are among B's ten. None of the 12 was first
-met by a person: reviews, lanes' own runs and a journey's pictures found them.
+Who found them, by each issue's own words: the tester met 9 of the 36 in a Test Drive (#1371,
+#1372, #1565, #1566, #1568, #1579, #1876, #1877, #1886), three a build. Seven of those are among
+B's ten. (#1356 names a Test Drive document only as where to look at its fix.) None of the 10
+says a person met it first: reviews and lanes' own runs found them. #1445 was seen in a
+journey's pictures of a Test Drive document.
 
-One more thing the 12 say. Six are the emptied item, and October's study of the edit model
+One more thing these say. Five of the 10, and #1445, are the emptied item, and October's study of the edit model
 ranked what broke its property tests: "1. Empty paragraphs. Word has them; Markdown can't hold
 one." The empty block has been the hard case since before there was an editor.
 
@@ -611,7 +628,7 @@ model and 5,700 of proof for 15,700 lines of code), would be some 150 lines of m
 proof for `decide.ts`'s 1,348; that is a proportion, not a measurement.
 
 **Recommendation:** not before B and the spike of C's step 1, which reach more of the bugs
-(22 of the 36, against about 3 of 84). After them, the spike is worth its week as #1822 bounds it
+(at most 20 of the 84, against about 3 of the 84). After them, the spike is worth its week as #1822 bounds it
 (the decision rules only; stop if it finds nothing the suites don't), and the thing to watch is
 item 3 and the ambiguities in `docs/format.md` it turns up, more than the proofs.
 
@@ -637,7 +654,7 @@ code. Not for this question.
 | --- | --- | --- | --- | --- |
 | Random suites, as today | only shapes the generator draws | no | in place | writers, orders |
 | A table with generated tests (option B) | yes, by listing | yes, for what is listed | 2 to 4 lane-days | 10 of the 36: keys, clicks, pastes, containment |
-| Reading every write back with a total reader (option C, step 1) | yes: it needs no one to think of the case | n/a | 1 to 2 lane-days for the spike | 12 of the 36: reading |
+| Reading every write back with a total reader (option C, step 1) | yes: it needs no one to think of the case | n/a | 1 to 2 lane-days for the spike | at most 10 of the 36: reading |
 | Lean model of the decisions, run against the code | perhaps: where the specification says two things | yes, for the model | a week by #1822's bound, plus a toolchain and a nightly job | about 3 of 84, and the specification |
 | Lean proof of the writers | yes | yes | research | not now |
 | TLA+ of the session protocol | yes, interleavings | n/a | a few days (unsourced) | multiuser, later |
@@ -742,7 +759,7 @@ not by guessing.
 
 1. **Read every fine write back** (the spike). Three parts:
    - `readBlocks` answers for an emptied item and for code indented in an item, the two shapes
-     of 10 of the 12 bugs, held to micromark by its random suite. Then for the rest of its
+     of 8 of the 10 bugs, held to micromark by its random suite. Then for the rest of its
      twelve.
    - After each fine write in a list item or a quote, the blocks of the file as written are
      compared with the blocks of its newest view, and no mark may stand in a raw block. Where
