@@ -80,13 +80,13 @@ function extension(html: Html): HtmlExtension {
   let chunk: string | null = null;
   let options = '';
 
-  function rawHtml(context: CompileContext, text: string) {
+  function rawHtml(context: CompileContext, text: string, flow = false) {
     const shown = withoutComments(text, inComment);
     inComment = shown.inside;
     context.buffer();
     context.tag('<');
     const live = context.resume() === '<';
-    for (const part of html.piece(shown.text, live)) {
+    for (const part of html.piece(shown.text, live, flow)) {
       // Markup goes by `tag`, which micromark drops inside an image's alt text, where only text stays.
       if (part.tag) context.tag(part.html);
       else context.raw(part.html);
@@ -113,7 +113,7 @@ function extension(html: Html): HtmlExtension {
         this.raw(html.flush());
       },
       htmlFlowData(token) {
-        rawHtml(this, this.sliceSerialize(token));
+        rawHtml(this, this.sliceSerialize(token), true);
       },
       htmlTextData(token) {
         rawHtml(this, this.sliceSerialize(token));
@@ -152,9 +152,10 @@ function extension(html: Html): HtmlExtension {
 }
 
 /** An image as micromark writes it: `<img src="…" alt="…"( title="…")? />`, with every quote and
- * bracket inside escaped, and nothing else makes the tag: raw HTML is text. */
+ * bracket inside escaped, and nothing else makes the tag: raw HTML is text. A tag's size and place
+ * are as `html.ts` writes them. */
 const IMAGE =
-  /<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]*")?(?: width="(\d{1,5}%?)")?(?: height="(\d{1,5}%?)")? \/>/g;
+  /<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]*")?(?: width="(\d{1,5}%?)")?(?: height="(\d{1,5}%?)")?(?: align="(center|right)")? \/>/g;
 
 /** The most images that a document is asked about, local and embedded: a preview shows no more. */
 const MAX_IMAGES = 40;
@@ -251,13 +252,16 @@ export function markdownToHtml(
   pandoc = false,
 ): string {
   return classOfItems(rawHtml(source, pandoc))
-    .replace(IMAGE, (_, src: string, alt: string, width?: string, height?: string) => {
-      const key = imageKey(src);
-      const name = key === null ? undefined : images.get(key);
-      return name !== undefined && NAME.test(name)
-        ? `<img class="rl-image" src="cid:${name}" alt="${alt}"${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''}>`
-        : `<span class="rl-image">${alt}</span>`;
-    })
+    .replace(
+      IMAGE,
+      (_, src: string, alt: string, width?: string, height?: string, align?: string) => {
+        const key = imageKey(src);
+        const name = key === null ? undefined : images.get(key);
+        return name !== undefined && NAME.test(name)
+          ? `<img class="rl-image" src="cid:${name}" alt="${alt}"${width ? ` width="${width}"` : ''}${height ? ` height="${height}"` : ''}${align ? ` align="${align}"` : ''}>`
+          : `<span class="rl-image">${alt}</span>`;
+      },
+    )
     .replace(/<table(?=[\s>])/g, '<div class="rl-tbl-scroll"><table')
     .replaceAll('</table>', '</table></div>');
 }

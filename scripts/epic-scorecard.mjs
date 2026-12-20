@@ -129,6 +129,22 @@ export function byModel(prs) {
   return out;
 }
 
+/**
+ * An issue's size, from the last `Size:` line of its text (#1824): S, M, L or XL for effort, and
+ * R when it also carries a risk to the format's soundness, as in "Size: L, R (#1824)."; null when
+ * no line says.
+ * @param {string} text @returns {{ size: 'S' | 'M' | 'L' | 'XL', risk: boolean } | null}
+ */
+export function sizeOf(text) {
+  const lines = [
+    ...text.matchAll(/^[ \t]*\**Size:?\**:?[ \t]*(XL|[SML])\b(?:[ \t]*,[ \t]*(R)\b)?/gim),
+  ];
+  const last = lines.at(-1);
+  if (!last) return null;
+  const size = /** @type {'S' | 'M' | 'L' | 'XL'} */ ((last[1] ?? '').toUpperCase());
+  return { size, risk: last[2] !== undefined };
+}
+
 /** @param {Job} job */
 const isMac = (job) => job.labels.some((label) => /^macos/i.test(label));
 
@@ -503,7 +519,7 @@ const RESERVE = 60;
 /** @param {number} ms */
 const iso = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z';
 
-class GitHub {
+export class GitHub {
   /** @param {string} repo */
   constructor(repo) {
     const [owner, name] = repo.split('/');
@@ -674,7 +690,7 @@ async function mergedPrs(gh, refs, stop = () => false) {
  * @param {GitHub} gh @param {string} from @param {string} to @param {string} [branch]
  * @returns {Promise<Run[]>}
  */
-async function runsIn(gh, from, to, branch) {
+export async function runsIn(gh, from, to, branch) {
   const base = `/repos/${gh.owner}/${gh.name}/actions/runs?per_page=100&created=${from}..${to}`;
   const path = branch ? `${base}&branch=${encodeURIComponent(branch)}` : base;
   const { body } = await gh.fetch(`${path}&page=1`);

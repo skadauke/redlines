@@ -2606,11 +2606,13 @@ const agentUpdates =
           ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
           : {
               agents: [
-                { id: 'claude', name: 'Claude Code' },
+                // The agent is Claude; its program, whose version an update gives, is Claude Code.
+                { id: 'claude', name: 'Claude', program: 'Claude Code' },
                 { id: 'codex', name: 'Codex' },
-              ].map(({ id, name }) => ({
+              ].map(({ id, name, program }) => ({
                 id,
                 name,
+                ...(program === undefined ? {} : { program }),
                 // The program as it is now, not as it was found a minute ago.
                 installed: async () => {
                   agents.forget?.();
