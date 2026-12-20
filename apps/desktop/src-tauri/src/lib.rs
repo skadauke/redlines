@@ -813,7 +813,9 @@ mod tests {
             (build, None)
         } else {
             assert_eq!(version, format!("{}-dev", env!("CARGO_PKG_VERSION")));
-            let (commit, time) = build.split_once('-').unwrap();
+            // A test build for a Test Drive says its number first: "build 25 · 1a2b3c4-…".
+            let made = build.split_once(" \u{b7} ").map_or(build, |(_, made)| made);
+            let (commit, time) = made.split_once('-').unwrap();
             (commit, Some(time))
         };
         assert!(
