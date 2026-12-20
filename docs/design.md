@@ -3162,17 +3162,22 @@ every look at the agents, so a change reaches the open documents' pickers at onc
 **The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
 
 - **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
-  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
-  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
-  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
-  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
-  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
+  (its program's version, or that it is an OpenClaw agent on this Mac or another computer), its
+  state in a chip (Ready, Not signed in, Needs an update, Not installed, or Checking… while it looks;
+  a dot for ready, a ring for one that needs a step, nothing colored), its model (the one chosen, by
+  name, or who chooses it: Set by Codex where none is chosen, Set by OpenClaw for an agent whose
+  Gateway chooses), and under it, for the agent an Ask goes to when it names none, **Default agent**
+  (#1887); and an arrow, since the row opens the agent's sheet. In Preferences' own window, which is
+  narrow, the models keep one width and the chips stand against them, so that they line up. The agents Redlines runs (Claude
   Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
   setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
-  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
-  opens the guided setup, below): the first two open their sheets, which say how to install a
-  program that isn't there.
-- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  the focus; the first and last rows round as the list does, so that a row's focus ring is whole.
+  **Add Agent…** adds what isn't listed (#1887): the agents Redlines runs always have their rows,
+  whose sheets say how to install a program that isn't there, so it opens the guided setup of an
+  OpenClaw agent (below), on this Mac or another computer, with no menu of one. Where the app has
+  no guided setup there is nothing to add, and no button.
+- **A row's sheet** is the agent's details over the pane, a card of one size inside the window
+  whose rows scroll in it under its header and over its foot (#1887), modal as a sheet is: the pane under it
   can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
   another window changing a setting doesn't draw the pane again from under it. Its header is the
   agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
@@ -3185,13 +3190,14 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
   where paths, install commands and skill files are: under Advanced.
 - **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
-  (below).
+  (below). A remembered answer's words come first, and its choice and Forget go under them where
+  the row is too narrow for both; no pane of Preferences scrolls sideways (#1887).
 - **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
   people never open): the folder of agent logs; where each program is and its version, with Check
   Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
   how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
   adds one by command; and the other agents, where the host keeps a list.
-- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+- **In the command palette** (§5.9): Add Agent… (what the pane's Add Agent… does), Agent
   Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
   Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
   sheet's own fields (the handle, the model, a program's path) are not commands: they need the
@@ -3199,7 +3205,7 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   daily look (below) found that update. Where the system has no agents, none is offered.
 
 **Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
-list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
+list says Default agent under that agent's model. An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
 first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
 it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
