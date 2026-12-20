@@ -35,6 +35,28 @@ describe('whose history Undo and Redo take back', () => {
     expect(historyIsDocuments(editor, get('note'), true)).toBe(false);
   });
 
+  it("is a text field's inside the editor's element too: a comment's box in the rail (#1716)", () => {
+    // The rail is in the editor's scroller (plugins/review), so its boxes are inside the editor's
+    // element; the find bar's field is, in a panel. Each keeps its own history.
+    const { editor } = page();
+    const rail = document.createElement('div');
+    const box = document.createElement('textarea');
+    const reply = document.createElement('input');
+    rail.append(box, reply);
+    editor.append(rail);
+    expect(historyIsDocuments(editor, box, true)).toBe(false);
+    expect(historyIsDocuments(editor, reply, true)).toBe(false);
+    // The document's own text, and what isn't a text field, stay the document's.
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    rail.append(check);
+    expect(historyIsDocuments(editor, check, true)).toBe(true);
+    const nested = document.createElement('div');
+    nested.contentEditable = 'true';
+    editor.append(nested);
+    expect(historyIsDocuments(editor, nested, true)).toBe(true);
+  });
+
   it("is another window's field when this window doesn't have the keys (Preferences)", () => {
     const { editor, get } = page();
     expect(historyIsDocuments(editor, get('content'), false)).toBe(false);
