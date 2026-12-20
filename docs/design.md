@@ -1511,6 +1511,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. When the editor loses the focus (another field, another window, the window inactive) they
   turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  A right-click anywhere in a selected cell's box, on its text or beside it, keeps the cells
+  selected and opens the toolbar for them; one on a cell that isn't selected, or beside the table,
+  selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
+  table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
