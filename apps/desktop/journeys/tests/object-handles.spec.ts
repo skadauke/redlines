@@ -163,9 +163,8 @@ test.describe('the handle at the top left, and the object’s menu (#1883) @tabl
       expect(await selection(j)).toEqual([from, from + PICTURE.length]);
       await j.shot(`picture-image-menu-${scheme}`);
       // The menu's items act on the picture.
-      await imageMenu(j).locator('[data-command="image.align.left"]').click();
-      expect(await j.text()).not.toBe(DOC);
-      expect(await j.text()).toMatch(/align="left"|fig-align="left"|\{[^}]*left/);
+      await imageMenu(j).locator('[data-command="image.align.right"]').click();
+      expect(await j.text()).toMatch(/align="right"/);
     });
   }
 

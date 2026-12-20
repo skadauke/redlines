@@ -256,13 +256,17 @@ test.describe('a selection of cells @tables', () => {
     // It is there for the right-click that follows, with no move of the pointer between.
     await j.page.mouse.down({ button: 'right' });
     await j.page.mouse.up({ button: 'right' });
-    await expect(j.page.locator('.rl-grip-menu'), 'the row’s menu opens').toBeVisible();
+    // The row's menu: the toolbar's Table menu (#1883).
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
+    await expect(menu, 'the row’s menu opens').toBeVisible();
     expect((await selection(j)).cells, 'and the row is still selected').toEqual([
       'Wicks',
       '40',
       'Cabinet',
     ]);
     await j.press('Escape');
+    if (await j.page.locator('.rl-toolbar').isVisible()) await j.press('Escape');
+    await expect(j.page.locator('.rl-toolbar')).toBeHidden();
 
     await j.hover('Count');
     const column = j.page.locator('.rl-col-grip');
