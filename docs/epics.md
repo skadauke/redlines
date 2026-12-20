@@ -143,7 +143,7 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 | `head` | The finished code the steps are judged on: the final PR's head, else the branch's |
 | `done`, `stepsDone`, `stepsTotal` | Whether every closing step is done, and how many are |
 | `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet |
-| `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (its `Size:` line, #1824), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
+| `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (the newest `Size:` line, #1824, of its body or a comment by the owner or a collaborator, and `sizeSource`, `body` or `comment`), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
 | `scopeCounts` | How many issues are in each state |
 | `lanes` | Each lane: `id`, `name`, `model`, the scope's `issues` in its row of the Epic's table, its `open` pull requests, how many `merged`, what it does `now`, and `lastActive` |
 | `steps` | Every closing step in order: `id`, `phase` and `phaseTitle`, `title`, `kind` (`looks` or `seen`), what it `wants`, its `state`, and its `proof` and `link`, or what is `missing` and what it `waitsOn` (`time` or `stephan`). A `later` step's `missing` names the steps it waits for: ``after `scope` `` |

@@ -343,7 +343,9 @@ const ISSUE_FIELDS = 'number title state stateReason url body labels(first: 30) 
 
 /**
  * @typedef {{ number: number, title: string, state: 'OPEN' | 'CLOSED', url: string, body: string,
- *   stateReason?: string | null, labels: { nodes: { name: string }[] } }} ApiIssue
+ *   stateReason?: string | null, labels: { nodes: { name: string }[] },
+ *   sizeNotes?: { nodes: { body: string, authorAssociation: string }[] } }} ApiIssue
+ * `sizeNotes`: an issue's newest comments, where a backlog sweep writes its size (#1824).
  */
 
 /** @param {ApiIssue} issue @returns {Issue} */
@@ -355,6 +357,7 @@ const toIssue = (issue) => ({
   body: issue.body,
   stateReason: issue.stateReason ?? null,
   labels: issue.labels.nodes.map((label) => label.name),
+  ...(issue.sizeNotes ? { comments: issue.sizeNotes.nodes } : {}),
 });
 
 /**
@@ -407,7 +410,8 @@ async function milestoneOf(gh, epic) {
   const query = `query($owner: String!, $name: String!, $m: Int!, $after: String) {
     repository(owner: $owner, name: $name) { milestone(number: $m) {
       issues(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-        nodes { ${ISSUE_FIELDS} } } } } }`;
+        nodes { ${ISSUE_FIELDS} sizeNotes: comments(last: 50) { nodes { body authorAssociation } } }
+        } } } }`;
   /** @type {Issue[]} */
   const issues = [];
   /** @type {string | null} */

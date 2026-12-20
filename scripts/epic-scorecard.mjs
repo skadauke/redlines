@@ -38,7 +38,8 @@ import { closedBy } from './epic-fixes.mjs';
  * @typedef {{ runId: number, name: string, labels: string[], conclusion: string | null,
  *   createdAt: string, startedAt: string | null, completedAt: string | null }} Job
  * @typedef {{ title: string, state: string, open: number, closed: number }} Milestone
- * @typedef {{ number: number, createdAt: string, body: string }} ScopeIssue
+ * @typedef {{ number: number, createdAt: string, body: string,
+ *   comments?: { body: string, authorAssociation: string }[] }} ScopeIssue
  * @typedef {{ epic: number, now: string, milestone: Milestone | null, prs: Pr[], lanePrs: Pr[],
  *   runs: Run[], jobs: Job[] | null, foundByReview: number | null,
  *   foundByDeepRun: number | null, finalPr: { number: number, url: string, mergedAt: string } | null,
@@ -138,19 +139,40 @@ export function byModel(prs) {
 }
 
 /**
- * An issue's size, from the last `Size:` line of its text (#1824): S, M, L or XL for effort, and
- * R when it also carries a risk to the format's soundness, as in "Size: L, R (#1824)."; null when
- * no line says.
+ * The last size a text gives (#1824), or null: a `Size: M` line (`Size: L,R` with the risk to
+ * the format), or a backlog sweep's "Size M (under a day)" in a sentence.
  * @param {string} text @returns {{ size: 'S' | 'M' | 'L' | 'XL', risk: boolean } | null}
  */
 export function sizeOf(text) {
-  const lines = [
+  const found = [
     ...text.matchAll(/^[ \t]*\**Size:?\**:?[ \t]*(XL|[SML])\b(?:[ \t]*,[ \t]*(R)\b)?/gim),
-  ];
-  const last = lines.at(-1);
+    ...text.matchAll(/\bSize[ \t]+(XL|[SML])(?:[ \t]*,[ \t]*(R))?[ \t]*\(/g),
+  ].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const last = found.at(-1);
   if (!last) return null;
   const size = /** @type {'S' | 'M' | 'L' | 'XL'} */ ((last[1] ?? '').toUpperCase());
   return { size, risk: last[2] !== undefined };
+}
+
+/** Who may size an issue: the owner and collaborators, never a stranger's comment. */
+const SIZERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+/**
+ * An issue's size: the newest one its body or a comment by the owner or a collaborator gives,
+ * and where it came from. Comments are oldest first, as GitHub gives them.
+ * @param {string} body @param {{ body: string, authorAssociation: string }[]} [comments]
+ * @returns {{ size: 'S' | 'M' | 'L' | 'XL', risk: boolean, source: 'body' | 'comment' } | null}
+ */
+export function sizeIn(body, comments = []) {
+  const inBody = sizeOf(body);
+  /** @type {ReturnType<typeof sizeIn>} */
+  let found = inBody && { ...inBody, source: 'body' };
+  for (const comment of comments) {
+    if (!SIZERS.has(comment.authorAssociation)) continue;
+    const inComment = sizeOf(comment.body);
+    if (inComment) found = { ...inComment, source: 'comment' };
+  }
+  return found;
 }
 
 /** @param {Job} job */
@@ -199,7 +221,8 @@ export function spread(hours) {
  * from the Epic's start, or the issue's filing if later, to the last merge into the Epic's branch
  * of a PR that closes it; its size and risk from its `Size:` line, and how many PRs it took.
  * @param {Facts} facts
- * @returns {{ number: number, hours: number, size: typeof SIZES[number], risk: boolean, prs: number }[]}
+ * @returns {{ number: number, hours: number, early: boolean, size: typeof SIZES[number],
+ *   risk: boolean, source: 'body' | 'comment' | null, prs: number }[]}
  */
 export function leadTimes(facts) {
   const repo = facts.repo ?? 'skadauke/redlines';
@@ -215,13 +238,17 @@ export function leadTimes(facts) {
     if (!at) return [];
     const start = [issue.createdAt, facts.epicStart ?? issue.createdAt].sort().at(-1) ?? '';
     const last = [...at].sort().at(-1) ?? start;
-    const size = sizeOf(issue.body);
+    const size = sizeIn(issue.body, issue.comments);
+    const hours = span(start, last) / HOUR;
     return [
       {
         number: issue.number,
-        hours: Math.max(0, span(start, last) / HOUR),
+        // A fix merged before the Epic began is counted as 0 h, and counted apart.
+        hours: Math.max(0, hours),
+        early: hours < 0,
         size: size?.size ?? 'unsized',
         risk: size?.risk ?? false,
+        source: size?.source ?? null,
         prs: at.length,
       },
     ];
@@ -234,7 +261,8 @@ export function leadTimes(facts) {
  * @param {Facts} facts
  */
 export function leadTimeOf(facts) {
-  if (!facts.issues) return null;
+  // Without the Epic's start there is nothing to measure from.
+  if (!facts.issues || !facts.epicStart) return null;
   const rows = leadTimes(facts);
   const hours = (/** @type {typeof rows} */ some) => spread(some.map((row) => row.hours));
   return {
@@ -245,6 +273,12 @@ export function leadTimeOf(facts) {
     risk: hours(rows.filter((row) => row.risk)),
     onePr: hours(rows.filter((row) => row.prs === 1)),
     morePrs: hours(rows.filter((row) => row.prs > 1)),
+    sources: {
+      body: rows.filter((row) => row.source === 'body').length,
+      comment: rows.filter((row) => row.source === 'comment').length,
+      none: rows.filter((row) => row.source === null).length,
+    },
+    early: rows.filter((row) => row.early).length,
   };
 }
 
@@ -364,6 +398,9 @@ function modelCell(s, cell) {
     .join('; ');
 }
 
+/** The fewest issues a 90th percentile is shown for. */
+const MIN_P90 = 5;
+
 /**
  * "12: 4.1 h, p90 13.9 h", for a spread of hours; n/a for none, "none" for an empty group.
  * @param {Summary} s @param {(lead: NonNullable<Summary['leadTime']>) => ReturnType<typeof spread>} pick
@@ -371,7 +408,9 @@ function modelCell(s, cell) {
 function leadCell(s, pick) {
   if (!s.leadTime) return NA;
   const got = pick(s.leadTime);
-  return got ? `${got.n}: ${num(got.median)} h, p90 ${num(got.p90)} h` : 'none';
+  if (!got) return 'none';
+  // A 90th percentile of fewer than five says nothing.
+  return `${got.n}: ${num(got.median)} h, p90 ${got.n >= MIN_P90 ? `${num(got.p90)} h` : '–'}`;
 }
 
 /** @type {[string, [string, (s: Summary) => string][]][]} */
@@ -427,13 +466,24 @@ const SECTIONS = [
       ...SIZES.map(
         (size) =>
           /** @type {[string, (s: Summary) => string]} */ ([
-            size === 'unsized' ? 'No `Size:` line' : `Size ${size}`,
+            size === 'unsized' ? 'No size given' : `Size ${size}`,
             (s) => leadCell(s, (l) => l.bySize[size] ?? null),
           ]),
       ),
       ["With R, a risk to the format's soundness", (s) => leadCell(s, (l) => l.risk)],
       ['Fixed by one PR', (s) => leadCell(s, (l) => l.onePr)],
       ['Fixed by two PRs or more', (s) => leadCell(s, (l) => l.morePrs)],
+      [
+        'Where the size came from: the body, a comment by us, none',
+        (s) => {
+          const sources = s.leadTime?.sources;
+          return sources ? `${sources.body}, ${sources.comment}, ${sources.none}` : NA;
+        },
+      ],
+      [
+        'Fixed before the Epic began, counted as 0 h',
+        (s) => (s.leadTime?.early === undefined ? NA : num(s.leadTime.early)),
+      ],
     ],
   ],
   [
@@ -500,8 +550,13 @@ export function formatScorecard(current, previous = null, repo = 'skadauke/redli
     '- Open issues are counted as they stood at that moment: filed before it, and open or closed after it. ' +
       'They are a target, not a gate: a bug that was found is filed, whatever the count (#1856).',
     "- Lead time is from the Epic's issue being filed, or the issue's own filing if later, to the last " +
-      "merge into the Epic's branch of a PR that closes it. The size is the issue's last `Size:` line " +
-      '(S, M, L or XL, and R for a risk to the format), #1824.',
+      "merge into the Epic's branch of a PR that closes it; every PR into the branch counts, whoever " +
+      'opened it. The size is the newest `Size:` line, or a backlog sweep\'s "Size M (…)", in the ' +
+      "issue's body or a comment by the owner or a collaborator, never a stranger's (S, M, L or XL, " +
+      'and R for a risk to the format), #1824. A 90th percentile is shown from five issues up.',
+    '- The PR bodies and the open counts are read as they are when the scorecard is written: the ' +
+      "postmortem's copy is fixed at the merge, and a later run can differ by a PR's edited body, " +
+      'or an issue reopened, moved or deleted since.',
   );
   if (previous?.reused) {
     lines.push(
@@ -908,26 +963,30 @@ async function epicMilestones(gh) {
 
 /**
  * Every issue of a milestone, by GitHub's own number for it.
- * @param {GitHub} gh @param {number} id @returns {Promise<ScopeIssue[]>}
+ * @param {Pick<GitHub, 'graphql' | 'owner' | 'name'>} gh @param {number} id
+ * @returns {Promise<ScopeIssue[]>}
  */
-async function milestoneIssues(gh, id) {
+export async function milestoneIssues(gh, id) {
   const query = `query($owner: String!, $name: String!, $m: Int!, $after: String) {
     repository(owner: $owner, name: $name) { milestone(number: $m) {
       issues(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-        nodes { number createdAt body } } } } }`;
+        nodes { number createdAt body
+          comments(last: 50) { nodes { body authorAssociation } } } } } } }`;
   /** @type {ScopeIssue[]} */
   const out = [];
   /** @type {string | null} */
   let after = null;
   for (;;) {
     /** @type {{ repository: { milestone: { issues: { pageInfo: { hasNextPage: boolean,
-     *   endCursor: string | null }, nodes: ScopeIssue[] } } | null } }} */
+     *   endCursor: string | null }, nodes: (Omit<ScopeIssue, 'comments'> &
+     *   { comments: { nodes: { body: string, authorAssociation: string }[] } })[] } } | null } }} */
     const data = /** @type {any} */ (
       await gh.graphql(query, { owner: gh.owner, name: gh.name, m: id, after })
     );
     const page = data.repository.milestone?.issues;
-    if (!page) return out;
-    out.push(...page.nodes);
+    // A milestone that isn't there is no milestone of no issues: the rows must say n/a.
+    if (!page) throw new Error(`milestone ${id} isn't there`);
+    out.push(...page.nodes.map((node) => ({ ...node, comments: node.comments.nodes })));
     if (!page.pageInfo.hasNextPage) return out;
     after = page.pageInfo.endCursor;
   }
@@ -936,9 +995,9 @@ async function milestoneIssues(gh, id) {
 /**
  * The repository's issues that were open at `at`: filed before it, and open now or closed after
  * it (#1856). Pull requests aren't counted.
- * @param {GitHub} gh @param {string} at
+ * @param {Pick<GitHub, 'count' | 'owner' | 'name'>} gh @param {string} at
  */
-async function openAt(gh, at) {
+export async function openAt(gh, at) {
   const repo = `repo:${gh.owner}/${gh.name} is:issue created:<${at}`;
   return (await gh.count(`${repo} is:open`)) + (await gh.count(`${repo} closed:>${at}`));
 }
