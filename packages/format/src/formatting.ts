@@ -56,6 +56,7 @@ import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds } from './edits-widen.ts';
 import { widenedCellFormat } from './table-widen.ts';
+import { ordersReadOtherwiseNear, readsOtherMicromark } from './widen.ts';
 import {
   DELIMITER,
   INLINE_FORMATS,
@@ -339,7 +340,13 @@ type Step =
   /** A format change of the author's own changed in place. */
   | { kind: 'edit'; at: number; changes: TextChange[]; id: string; kept: boolean }
   /** A block format change: its changes, with the markers given, or with none the syntax alone. */
-  | { kind: 'block'; at: number; write: (open: string, close: string) => TextChange[] };
+  | {
+      kind: 'block';
+      at: number;
+      write: (open: string, close: string) => TextChange[];
+      /** With Track Changes off: changes written as they are, of a block that ends at `end`. */
+      direct?: { changes: TextChange[]; end: number };
+    };
 
 /** What the planning of one change works with. */
 interface Planning extends FormatReader {
@@ -1529,7 +1536,12 @@ function planFormat(
       };
       const step: Step =
         plan.kind === 'mark'
-          ? { kind: 'block', at: plan.at, write: plan.write }
+          ? {
+              kind: 'block',
+              at: plan.at,
+              write: plan.write,
+              ...(plan.direct ? { direct: plan.direct } : {}),
+            }
           : { kind: 'edit', at: plan.at, changes: plan.changes, id: plan.id, kept: plan.kept };
       if (!block || lines.from < block.from || lines.to > block.to) {
         block = blockRegion(planning, spans, lines, limit, true);
@@ -3198,6 +3210,39 @@ function formatUntracked(
   return withDialect(ctx.dialect, () => formatUntrackedIn(text, range, op, ctx, checking));
 }
 
+/**
+ * A change of the type of blocks whose type change of your own is pending, every one of them, with
+ * Track Changes off: the pending change is changed in place, as with Track Changes on (format
+ * §2.6, "The author's own change of the type"), and no mark is made. It stays one change with the
+ * first old type, and goes where the block gets that type back. Undefined where it isn't so, or
+ * where that is refused: the change is then made, or refused, as any other.
+ */
+function ownTypeChanged(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: UntrackedContext,
+  checking: Checking,
+): TextChange[] | undefined {
+  const { author } = ctx;
+  if (op.kind !== 'block' || !author || !/<!--fmt [a-z0-9]+ was=/.test(text)) return undefined;
+  try {
+    const steps = planFormat(text, range, op, true, author).blocks.flatMap((block) => block.steps);
+    if (steps.length === 0 || steps.some((step) => step.kind !== 'edit')) return undefined;
+    // No mark is made, so the time and the ids of one are never read.
+    const tracked: EditContext = {
+      author,
+      time: '',
+      ...(ctx.random ? { random: ctx.random } : {}),
+    };
+    const written = formatTracked(text, [range], op, tracked, checking);
+    return written.markIds.length === 0 ? written.changes : undefined;
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
 function formatUntrackedIn(
   text: string,
   range: Range,
@@ -3205,8 +3250,12 @@ function formatUntrackedIn(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
+  const folded = ownTypeChanged(text, range, op, ctx, checking);
+  if (folded) return folded;
   const { blocks } = planFormat(text, range, op, false, ctx.author);
-  const edits: TextChange[] = [];
+  const edits: (TextChange & { was?: string })[] = [];
+  /** The blocks whose text a mark starts, which the change writes around (format §3.3). */
+  const led: Range[] = [];
   for (const step of blocks.flatMap((block) => block.steps)) {
     if (step.kind === 'wrap') {
       edits.push(
@@ -3219,14 +3268,27 @@ function formatUntrackedIn(
       edits.push({ ...step.url, insert: step.insert });
     } else if (step.kind === 'block') {
       edits.push(...step.write('', ''));
+      // The first line of a block whose text a mark starts, and the mark's carrier, are written as
+      // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
+      if (step.direct) {
+        led.push({ from: step.at, to: step.direct.end });
+        edits.push(
+          ...step.direct.changes.map((change) => ({
+            ...change,
+            was: text.slice(change.from, change.to),
+          })),
+        );
+      }
     }
   }
   // From the end, so that what comes first is where it was, unless a repair moved it.
-  let todo = inOrder(edits);
+  let todo: (TextChange & { was?: string })[] = inOrder(edits);
   let changes: TextChange[] = [];
   let current = text;
   for (let edit = todo.pop(); edit; edit = todo.pop()) {
-    const step = untrackedEdit(current, edit, ctx);
+    const { was, ...plain } = edit;
+    if (was !== undefined && current.slice(edit.from, edit.to) !== was) throw refused(SELF_CHECK);
+    const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
     changes = spliceRepairs(text, changes, current, step);
     current = applyChanges(current, step);
     todo = todo.map((later) => ({
@@ -3234,6 +3296,22 @@ function formatUntrackedIn(
       from: positionAfter(step, later.from),
       to: positionAfter(step, later.to),
     }));
+  }
+  // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
+  // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in
+  // the file as it is, which is read whole: the blocks around it decide how it reads (in a loose
+  // list an item's lines are paragraphs, and a second opener's line under a task's box ends the
+  // box's paragraph, so the box would be text of its own).
+  if (led.length > 0) {
+    if (readsOtherMicromark(text, changes, true)) throw refused(READS_OTHERWISE);
+    const after = applyChanges(text, changes);
+    for (const { from, to } of led) {
+      if (
+        ordersReadOtherwiseNear(after, positionAfter(changes, from), positionAfter(changes, to))
+      ) {
+        throw refused(READS_OTHERWISE);
+      }
+    }
   }
   // What the syntax stands against can be decided later, as with Track Changes on: every order of
   // the decisions in the block reads as it would without it.
