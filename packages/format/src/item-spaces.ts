@@ -7,6 +7,10 @@
 // and off, the editor's keys, a paste, an agent) therefore keeps a space it starts with there only
 // after a bare marker, which needs one, and keeps one; an edit that is nothing but such spaces
 // writes nothing.
+//
+// White space at the start of an ATX heading's text shows in no view either, and harms nothing
+// until a tracked change's marker stands in front of it, which makes it text of the heading
+// (#1608): `headingStartSpaces`, for the tracked writers only.
 
 import { HTML_STARTS } from './block-read.ts';
 import { frontMatterEnd } from './blocks.ts';
@@ -141,6 +145,68 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   if (indentedCodeBlocks(text).some(inside)) return edit;
   if (inHtmlBlock(text, start, markers)) return edit;
   return { ...edit, to: edit.to + take, insert: edit.insert.slice(Math.max(0, lead - keep)) };
+}
+
+/** The containers of a line (quote markers, the markers of the items it is nested in), then the
+ * `#`s of an ATX heading and the white space after them: what stands in front of a heading's text. */
+const ENDS_IN_HEADING = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))* {0,3}#{1,6}[ \t]+$/;
+
+/**
+ * `edit` without the white space that it would leave at the start of the text of an ATX heading
+ * (format §3.2, #1608). Markdown shows none of the white space between a heading's `#`s and its
+ * text, so a space there is in no view; but the marker of a tracked change, which stands after the
+ * `#`s and their space, is the first thing of the heading's text to a reader of the file, and a
+ * space after it is text: `## <!--del k3x9 gamma--> 42` reads as ` 42` where its newest view,
+ * `##  42`, reads as `42`. So an edit that starts with white space there is written without it, one
+ * that is nothing else writes nothing, and a deletion (or what is only white space in its place)
+ * takes the white space right after it too. Only for a tracked write, where a marker comes to stand
+ * there: without one the spaces show nowhere and stay as typed. The edit as it was anywhere else:
+ * past the first text of the heading, across a line break, after `#`s that have no space yet (the
+ * one that makes them a heading), in front matter, code, an HTML block or a comment.
+ */
+export function headingStartSpaces(text: string, edit: TextChange): TextChange {
+  if (edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
+  const deleted = text.slice(edit.from, edit.to);
+  if (/[\r\n]/.test(edit.insert) || /[\r\n]/.test(deleted)) return edit;
+  // White space that the edit takes and writes again in front of the rest (an agent's edit, compared
+  // word by word, replaces ` gamma ` by two spaces) is no change: the edit starts after it.
+  let same = 0;
+  while (
+    same < deleted.length &&
+    deleted[same] === edit.insert[same] &&
+    (deleted[same] === ' ' || deleted[same] === '\t')
+  ) {
+    same++;
+  }
+  const from = edit.from + same;
+  const insert = edit.insert.slice(same);
+  const lead = /^[ \t]*/.exec(insert)![0].length;
+  const clears = from < edit.to && insert.trim() === '';
+  if (lead === 0 && !clears) return edit;
+  const start = startOfLine(text, from);
+  // Cheap first: a `#` on the line, before the edit.
+  if (!text.slice(start, from).includes('#')) return edit;
+  const markers = markerRanges(parse(text));
+  if (!ENDS_IN_HEADING.test(withoutMarkersIn(text, start, from, markers))) return edit;
+  const left = clears
+    ? /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length
+    : 0;
+  if (lead === 0 && left === 0) return edit;
+  // Front matter, code, raw HTML and comments are no heading, and take every space as typed.
+  if (from <= frontMatterEnd(text)) return edit;
+  const inside = (range: { from: number; to: number }) => range.from < from && from <= range.to;
+  if (scan(text).verbatim.some(inside)) return edit;
+  if (indentedCodeBlocks(text).some(inside)) return edit;
+  if (inHtmlBlock(text, start, markers)) return edit;
+  return { from, to: edit.to + left, insert: insert.slice(lead) };
+}
+
+/** `edits` through `headingStartSpaces`, without those that it leaves writing nothing. */
+export function headingStartSpacesAll(text: string, edits: readonly TextChange[]): TextChange[] {
+  return edits.flatMap((edit) => {
+    const spaced = headingStartSpaces(text, edit);
+    return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
+  });
 }
 
 /** `edits` through `itemStartSpaces`, without those that it leaves writing nothing. */

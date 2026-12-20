@@ -1500,6 +1500,23 @@ on a line that is only Markdown syntax: "A line that is only Markdown syntax tak
 Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
 `item-spaces.spec.ts` of the journeys.
 
+**White space at the start of a heading's text.** Markdown shows none of the white space between
+the `#`s of an ATX heading and its text: `##  42` reads as `## 42` does. The marker of a tracked
+change stands after the `#`s and their space, and is the first thing of the heading's text to a
+reader of the file, so that a space after it is text: `## <!--del k3x9 gamma--> 42` reads as ` 42`
+where its newest view, `##  42`, reads as `42` (micromark 4.0.2). So a tracked edit at the start of
+a heading's text leaves out the white space it starts with, as one at the start of an item's text
+does, and one that is nothing else writes nothing; a deletion there (the first word selected and
+deleted, or replaced by white space) takes the white space right after it too:
+`## <!--del k3x9 gamma -->42`, whose newest view is `## 42` (#1608). An agent's edit, compared word
+by word, is written the same way: `## gamma 42` to `##  42` is that deletion, not a substitution of
+`gamma ` by a space. The rule holds where nothing but the line's containers, the `#`s, white space
+and the markers of changes that show no text stand before the edit on its line, for an edit within
+the line. After `#`s that have no space yet, the space that makes them a heading is typed as it
+is; past the heading's first text every space is text; and front matter, code, an HTML block and a
+comment take every space as typed. With Track Changes off no marker is written, the space shows
+nowhere, and it stays as typed. Tested: `heading-spaces.test.ts` of `packages/format`.
+
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and
 micromark 4.0.2 reads `<li>a⏎2. b</li>`. The editor's parse reads a sublist there, because it lets

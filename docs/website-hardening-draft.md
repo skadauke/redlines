@@ -203,8 +203,6 @@ in one of them that was wrong. Everything else here is *tested*.
   - A change's marker between a letter and a run of underscores can make the file read emphasis that
     the newest view does not have. A decision among one author's own changes can leave that shape
     behind (#1306, #1926).
-  - An agent's edit that deletes the first word of a heading and keeps its space writes a heading
-    that reads with a leading space where the view has none (#1608).
   - Deleting a list item's first paragraph beside a rule, a task box, a heading or another person's
     deletion can write a file that does not read as its view, or is refused. A few more shapes are
     listed in #1519 and #1943.
