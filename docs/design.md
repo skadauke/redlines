@@ -479,7 +479,8 @@ The window, on the desktop:
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
   elsewhere, a scroll, a resize or Esc, and one at the pointer also when you type. Preferences ›
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
-  always shown. Nothing else is drawn at the bottom
+  always shown. Docked, it is centered under the text column, not the window, with the sidebar
+  open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
   small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
   Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
@@ -2157,10 +2158,10 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading and a table cell
-  are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
-  selection there it refuses before it deletes anything. At a heading's start or end it does what
-  Return does (an empty paragraph beside it).
+  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  and over a selection there it refuses before it deletes anything. At a heading's start or end it
+  does what Return does (an empty paragraph beside it). A table cell is one line too, and there
+  Return and Shift-Return write a line break as `<br>` (§5.8).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
@@ -2246,8 +2247,9 @@ syntax Markdown needs, and never shows them.
   a change of the heading when Track Changes is on. → goes back through them a character a press;
   ⇧← and ⌥← still cross in one.
 
-Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
-Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
+Where Redlines departs from Word, and why: Return in an empty paragraph at the top level writes a
+line that holds only `&nbsp;` (above), because Markdown has no form for an empty paragraph; a hard
+break is a backslash, not two trailing
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
