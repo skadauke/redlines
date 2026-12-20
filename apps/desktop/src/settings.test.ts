@@ -846,6 +846,14 @@ describe('settings', () => {
       sidebarAtFirstFile({ ...DEFAULT_SETTINGS, sidebarOpen, showSidebarOnOpen }, true);
     expect(left(true, false)).toBe(true);
     expect(left(false, true)).toBe(false);
+    // A sidebar opened in an Untitled window before its first file stays open, setting off or not.
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, false, true)).toBe(true);
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, true, true)).toBe(true);
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, false, true, true)).toBe(true);
+    // Never by itself over the page of a narrow window.
+    const on = { ...DEFAULT_SETTINGS, showSidebarOnOpen: true, sidebarOpen: true };
+    expect(sidebarAtFirstFile(on, false, false, true)).toBe(false);
+    expect(sidebarAtFirstFile(on, true, false, true)).toBe(false);
     // Kept, and read back as it was stored.
     updateSettings({ showSidebarOnOpen: true });
     expect(loadSettings().showSidebarOnOpen).toBe(true);

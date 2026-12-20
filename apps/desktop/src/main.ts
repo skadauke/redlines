@@ -1564,9 +1564,12 @@ function showDocument(state: DocumentState): void {
   }
   if (moved && state.path !== null && !firstFileShown) {
     firstFileShown = true;
-    // Not over the page: in a window too narrow for both, the sidebar would cover it.
-    const open =
-      sidebarAtFirstFile(loadSettings(), reopening) && !matchMedia(SIDEBAR_COVERS).matches;
+    const open = sidebarAtFirstFile(
+      loadSettings(),
+      reopening,
+      settings.sidebarOpen,
+      matchMedia(SIDEBAR_COVERS).matches,
+    );
     if (open !== settings.sidebarOpen) settings = { ...settings, sidebarOpen: open };
   }
   if (moved) void showInSidebar(state.path);

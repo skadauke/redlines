@@ -624,9 +624,18 @@ export async function reopenLastDocument(
 
 /**
  * Whether the sidebar shows as a window's first file opens (#1891): as Preferences say, or, for the
- * document a launch reopens (`reopened`), as the sidebar was left.
+ * document a launch reopens (`reopened`), as the sidebar was left; never by itself in a window too
+ * narrow for both (`narrow`), where it would cover the page. A sidebar the person opened before the
+ * file came (`openNow`, in an Untitled window) stays open.
  */
-export function sidebarAtFirstFile(settings: Settings, reopened: boolean): boolean {
+export function sidebarAtFirstFile(
+  settings: Settings,
+  reopened: boolean,
+  openNow = false,
+  narrow = false,
+): boolean {
+  if (openNow) return true;
+  if (narrow) return false;
   return reopened ? settings.sidebarOpen : settings.showSidebarOnOpen;
 }
 

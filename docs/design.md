@@ -432,7 +432,9 @@ The window, on the desktop:
   palette and VoiceOver say Sidebar, and its tabs say Files and Chat. A window starts with it
   closed, and its first file opens it only when Preferences › General › Opening say “Show the
   sidebar when a file opens”, which is off at first (#1891); the document a launch reopens shows it
-  as it was left. At the right, View (a page that shows the view,
+  as it was left. A sidebar opened in an Untitled window stays open when a file comes to it. Someone
+  who used the app before the setting gets it off too: new windows start without the sidebar, and
+  only the reopened document shows it as they left it. At the right, View (a page that shows the view,
   §5.3) sets the view, and Review (a pen) holds Track Changes and Review Changes (§5.4, §5.6).
 - **Icons without labels, explained on hover.** Hovering over Show Sidebar shows its name and shortcut.
   Hovering over View or Review opens its menu after a short pause, with each item's shortcut, and
