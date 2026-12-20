@@ -446,6 +446,23 @@ describe('setupResult', () => {
     expect(setupResult({ ...failed, timed_out: true }, true)).not.toHaveProperty('needsTerminal');
   });
 
+  it('says a failure whose output was logged has a log, and nothing else does (#1889)', () => {
+    expect(setupResult({ ...failed, quick: false, logged: true }, false)).toEqual({
+      ok: false,
+      message: 'stdin is not a TTY',
+      log: true,
+    });
+    expect(setupResult({ ...failed, ok: true, code: 0, logged: true }, false)).toEqual({
+      ok: true,
+      message: 'stdin is not a TTY',
+    });
+    expect(setupResult({ ...failed, stopped: true, logged: true }, false)).toEqual({
+      ok: false,
+      message: '',
+      stopped: true,
+    });
+  });
+
   it('says how it ended when it printed nothing', () => {
     const silent = { ...failed, last_line: '', quick: false };
     expect(setupResult(silent, false).message).toBe('claude auth login ended with code 1.');

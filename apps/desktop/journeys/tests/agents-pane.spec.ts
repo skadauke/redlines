@@ -79,6 +79,46 @@ test.describe('the agents pane @views', () => {
     await shot('agents-pane-default-agent');
   });
 
+  // An update shows that it runs (#1889): Update becomes a spinner and Updating…, waiting, and the
+  // sheet ends with the version it came to; one that failed says so and offers its log. The page's
+  // update takes a moment and brings Codex to 0.41.0; `?update=fail` makes it fail.
+  test('an update shows that it runs, and how it ended (#1889)', async ({ start }) => {
+    const j = await start({ doc: 'Hello world, this is a sentence.\n', tracking: false });
+    const prefs = await j.page.context().newPage();
+    await prefs.setViewportSize({ width: 560, height: 440 });
+    const shot = (name: string) => writeShot(prefs, j.info, shotName(name, j.options));
+    const open = async (url: string) => {
+      await prefs.goto(url);
+      await prefs.emulateMedia({ colorScheme: j.options.scheme });
+      await prefs.getByRole('tab', { name: 'Agents' }).click();
+      await prefs.locator('.rl-agent-row').nth(1).click();
+    };
+
+    await open('/preferences.html');
+    const sheet = prefs.locator('.rl-pref-sheet');
+    await prefs.getByRole('button', { name: 'Update Codex' }).click();
+    const running = prefs.getByRole('button', { name: 'Updating Codex' });
+    await expect(running).toBeDisabled();
+    await expect(running).toHaveText('Updating…');
+    await expect(running.locator('.rl-pref-spinner')).toBeVisible();
+    await expect(prefs.getByRole('button', { name: 'Check Codex again' })).toBeDisabled();
+    // The chip says it too; the Account line keeps its state.
+    await expect(sheet.getByText('Updating…', { exact: true })).toHaveCount(2);
+    await shot('agents-update-running');
+    await expect(sheet).toContainText('Updated to version 0.41.0.');
+    await expect(running).toHaveCount(0);
+    await expect(sheet).not.toContainText('is available');
+    await shot('agents-update-done');
+
+    await open('/preferences.html?update=fail');
+    await prefs.getByRole('button', { name: 'Update Codex' }).click();
+    await expect(sheet).toContainText('The update didn’t finish: npm error code EACCES');
+    await expect(
+      prefs.getByRole('button', { name: 'Show the log of the update of Codex' }),
+    ).toBeEnabled();
+    await shot('agents-update-failed');
+  });
+
   // Web access (#529): one switch for every agent, off by default. With it off, an agent that
   // wants the web asks; Allow Always turns the switch on, and the Ask bubble says the web was used.
   test('web access: the switch, the ask, and the bubble’s note', async ({ start }) => {

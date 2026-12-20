@@ -183,6 +183,34 @@ body {
   color: var(--rl-ink-2);
 }
 
+/* The quiet spinner of a button whose work is under way (#1889): a ring in the text's gray with a
+   gap that turns, before the button's words. It stands still for less motion. */
+.rl-pref-spinner {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0.7;
+  animation: rl-pref-spin 0.9s linear infinite;
+}
+
+@keyframes rl-pref-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-pref-spinner {
+    animation: none;
+  }
+}
+
 .rl-pref-empty {
   margin: 56px 0 0;
   color: var(--rl-ink-2);

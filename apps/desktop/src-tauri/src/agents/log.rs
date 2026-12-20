@@ -151,6 +151,33 @@ impl RunLog {
     }
 }
 
+/// The log of an update of an agent's program (#1889): what was run, what it printed as the pane
+/// shows a last line (escapes out, anything like a secret left out: `setup::plain_lines`), and how
+/// it ended. The pane's Show Log opens the folder it is in. Returns where it is.
+pub fn write_update_log(
+    folder: &Path,
+    agent: &str,
+    ran: &str,
+    printed: &[String],
+    end: RunEnd,
+    timed_out: bool,
+) -> io::Result<PathBuf> {
+    let log = RunLog::create(folder, &format!("update-{agent}"), SystemTime::now())?;
+    log.write(&json!({
+        "redlines": "update",
+        "time": log_time(SystemTime::now()),
+        "ran": ran,
+    }));
+    for line in printed {
+        log.write(&json!({ "redlines": "output", "text": line }));
+    }
+    if timed_out {
+        log.write(&json!({ "redlines": "timed out" }));
+    }
+    log.ended(end);
+    Ok(log.path().to_owned())
+}
+
 /// Makes the log folder if it isn't there, and makes sure only this user can look inside. Logs quote
 /// the document and the repository.
 pub fn make_private_folder(folder: &Path) -> io::Result<()> {
@@ -266,6 +293,46 @@ mod tests {
             .lines()
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn an_update_log_says_what_ran_what_it_printed_and_how_it_ended() {
+        let folder = TempFolder::new("update-log");
+        let printed = [
+            "Updating Claude Code…".to_owned(),
+            "npm error code EACCES".to_owned(),
+        ];
+        let end = RunEnd {
+            code: Some(243),
+            signal: None,
+            stopped: false,
+        };
+        let path = write_update_log(
+            folder.path(),
+            "claude",
+            "npm install -g x",
+            &printed,
+            end,
+            false,
+        )
+        .unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(name.ends_with("-update-claude.jsonl"), "{name}");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let lines: Vec<serde_json::Value> = lines_of(&path)
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0]["redlines"], "update");
+        assert_eq!(lines[0]["ran"], "npm install -g x");
+        assert_eq!(lines[1]["text"], "Updating Claude Code…");
+        assert_eq!(lines[2]["text"], "npm error code EACCES");
+        assert_eq!(lines[3]["redlines"], "end");
+        assert_eq!(lines[3]["code"], 243);
     }
 
     #[test]

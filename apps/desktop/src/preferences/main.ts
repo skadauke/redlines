@@ -344,8 +344,9 @@ const deps: PaneDeps = {
         // A plain page in development says a newer Codex is out, so that Update can be seen.
         ...(!isTauri && import.meta.env.DEV
           ? {
-              // Nothing to update here: an update ends well, and changes nothing.
-              update: () => Promise.resolve({ ok: true, message: '' }),
+              // The page's update takes a moment and brings the agent to the newest (#1889).
+              update: () =>
+                import('./dev-detect.ts').then(({ devUpdate }) => devUpdate(provider.id)),
               latest: () =>
                 import('./dev-detect.ts').then(({ devLatest }) => devLatest(provider.id)),
             }

@@ -17,6 +17,8 @@ export interface SetupOutcome {
   stopped: boolean;
   /** It failed at once, as a login that wants a terminal does. */
   quick: boolean;
+  /** What it printed went to a log in the agent logs (an update's, #1889); absent from an older app. */
+  logged?: boolean;
 }
 
 /**
@@ -37,5 +39,7 @@ export function setupResult(outcome: SetupOutcome, terminal: boolean): SetupResu
     ok: false,
     message,
     ...(terminal && outcome.quick && !outcome.timed_out ? { needsTerminal: true } : {}),
+    // A failure whose output is in the agent logs offers Show Log (#1889).
+    ...(outcome.logged === true ? { log: true } : {}),
   };
 }

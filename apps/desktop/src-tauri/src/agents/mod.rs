@@ -494,8 +494,32 @@ pub fn agent_update(app: AppHandle, agent: String) -> Result<Outcome, String> {
     let programs = app.state::<Programs>();
     let line = setup::update_line_for(&programs, agent, &program)?;
     let environment = programs.environment_for(Path::new(&line.program));
-    app.state::<Setups>()
-        .run(agent, &line, &environment, UPDATE_TIME)
+    let mut outcome = app
+        .state::<Setups>()
+        .run(agent, &line, &environment, UPDATE_TIME)?;
+    // What it printed goes to the agent logs, so that a failure can offer Show Log (#1889). A log
+    // that can't be written changes nothing else.
+    if !outcome.stopped {
+        let end = log::RunEnd {
+            code: outcome.code,
+            signal: None,
+            stopped: false,
+        };
+        outcome.logged = log_folder(&app)
+            .and_then(|folder| {
+                log::write_update_log(
+                    &folder,
+                    agent.name(),
+                    &outcome.ran,
+                    &outcome.printed,
+                    end,
+                    outcome.timed_out,
+                )
+                .map_err(|error| error.to_string())
+            })
+            .is_ok();
+    }
+    Ok(outcome)
 }
 
 /// The newest version of an agent's program, for Preferences' Update button: the version npm's
