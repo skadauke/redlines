@@ -486,7 +486,8 @@ The window, on the desktop:
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
   elsewhere, a scroll, a resize or Esc, and one at the pointer also when you type. Preferences ›
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
-  always shown. Nothing else is drawn at the bottom
+  always shown. Docked, it is centered under the text column, not the window, with the sidebar
+  open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
   small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
   Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
@@ -517,8 +518,8 @@ The window, on the desktop:
   dims with the Column side, since it changes the columns the selection touches. The header row and the last column
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
-  Align (Left | Center | Right, the image's own checked, centered by default; disabled on an image
-  among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -717,10 +718,11 @@ Redlines covers everything in the Markdown Guide's
   to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
   and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
   the text. The source shows while the caret is on the line. Editing in place is a later step.
-- **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
-  one on its right edge, standing just outside it (inside it, where the image is as wide as the
-  column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
-  anchored to (#798); the image follows the pointer as it is dragged, and
+- **Image size:** while the pointer is over an image or it is selected, a handle on its right edge,
+  standing just outside it (inside it, where the image is as wide as the column), resizes it, with
+  its aspect kept; a centered image has one on each edge, and one at the right has it on its left:
+  an image has no handle on the edge it is anchored to (#798, #1866); the image follows the pointer
+  as it is dragged, and
   one Undo takes the size back. A large image fits the text column and a small one keeps its own
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
@@ -736,8 +738,13 @@ Redlines covers everything in the Markdown Guide's
   selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
-  and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
-  right) is the tag's `align`. A new size is tracked as a substitution of the whole image
+  and the image's own size, which a drag to it also gives, turns it back. An image alone on its
+  line stands at the left, as GitHub, Word and Quick Look draw one that has no alignment, and so it
+  does in the editor, in print and PDF, in the Word export and a copy, in the Quick Look preview and
+  in the website's editor (#1866); centered and at the right are the tag's `align`
+  (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
+  centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
+  with its caption. A new size is tracked as a substitution of the whole image
   ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
@@ -2166,10 +2173,10 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading and a table cell
-  are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
-  selection there it refuses before it deletes anything. At a heading's start or end it does what
-  Return does (an empty paragraph beside it).
+  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  and over a selection there it refuses before it deletes anything. At a heading's start or end it
+  does what Return does (an empty paragraph beside it). A table cell is one line too, and there
+  Return and Shift-Return write a line break as `<br>` (§5.8).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
@@ -2255,8 +2262,9 @@ syntax Markdown needs, and never shows them.
   a change of the heading when Track Changes is on. → goes back through them a character a press;
   ⇧← and ⌥← still cross in one.
 
-Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
-Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
+Where Redlines departs from Word, and why: Return in an empty paragraph at the top level writes a
+line that holds only `&nbsp;` (above), because Markdown has no form for an empty paragraph; a hard
+break is a backslash, not two trailing
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
