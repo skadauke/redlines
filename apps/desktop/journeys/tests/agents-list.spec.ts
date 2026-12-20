@@ -25,12 +25,7 @@ test.describe('the list of agents @views', () => {
     // The list: the agents Redlines runs, then the OpenClaw agents.
     const rows = prefs.locator('.rl-agent-row');
     await expect(rows).toHaveCount(4);
-    await expect(rows.locator('.rl-agent-name')).toHaveText([
-      'Claude Code',
-      'Codex',
-      'Aria',
-      'Moby',
-    ]);
+    await expect(rows.locator('.rl-agent-name')).toHaveText(['Claude', 'Codex', 'Aria', 'Moby']);
     await expect(rows.nth(0)).toContainText('Ready');
     await expect(rows.nth(2)).toContainText('OpenClaw on another computer');
     await expect(rows.nth(3)).toContainText('Ready');
@@ -45,7 +40,7 @@ test.describe('the list of agents @views', () => {
     const sheet = prefs.locator('.rl-pref-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('Runs on this Mac');
-    await expect(sheet.getByLabel('Use Claude Code when no agent is named')).toBeChecked();
+    await expect(sheet.getByLabel('Use Claude when no agent is named')).toBeChecked();
     await shot('agents-sheet-claude');
     // Esc closes it, and the focus is back on its row.
     await prefs.keyboard.press('Escape');
