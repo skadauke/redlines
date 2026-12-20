@@ -833,6 +833,8 @@ mod tests {
     }
 
     /// #357: Stop ends the agent's update under way, which says it was stopped, and no other's.
+    /// It waits on what happens, never on the clock: the stub has started, and a signal ended it
+    /// (its own end, ten minutes on, would give a code).
     #[test]
     fn the_stop_command_stops_that_agents_update_and_nothing_more() {
         let temp = TempFolder::new("agents-stop-command");
@@ -840,7 +842,7 @@ mod tests {
         let (programs, _) = programs_with(
             temp.path(),
             "claude",
-            &format!("echo going; : > '{}'; exec sleep 30", started.display()),
+            &format!("echo going; : > '{}'; exec sleep 600", started.display()),
         );
         let (_app, handle) = app_with(programs);
         // Nothing under way: nothing to stop, and no error.
@@ -850,16 +852,15 @@ mod tests {
             "Redlines doesn't know that agent."
         );
 
-        let began = std::time::Instant::now();
         let update = {
             let handle = handle.clone();
             std::thread::spawn(move || agent_update(handle, "claude".to_owned()))
         };
+        // Until the stub has started; an update that ended first never ran it.
         while !started.exists() {
-            assert!(
-                began.elapsed() < Duration::from_secs(10),
-                "it never started"
-            );
+            if update.is_finished() {
+                panic!("it never started: {:?}", update.join().unwrap());
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         // Another agent's Stop leaves it running.
@@ -874,8 +875,9 @@ mod tests {
         let outcome = update.join().unwrap().unwrap();
         assert!(outcome.stopped, "{outcome:?}");
         assert!(!outcome.ok && !outcome.timed_out);
+        // Ended by the signal, not by its own end.
+        assert_eq!(outcome.code, None, "{outcome:?}");
         assert_eq!(outcome.last_line, "going");
-        assert!(began.elapsed() < Duration::from_secs(10));
     }
 
     /// #357: the sign-in in Terminal writes the agent's own login into a script of the person's
