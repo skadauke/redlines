@@ -1862,7 +1862,7 @@ Export as PDF are built.
   at the end of the block above instead, set apart by a blank line. The empty line the caret is on
   after Return or Shift-Return is no blank line between blocks: the image is written on it, in the
   list item or the quote the line is in, and takes the place of the no-break space that holds
-  Shift-Return's line, as the first character typed does (#1886). Pictures pasted as HTML, from
+  Shift-Return's line, as the first character typed does, and text pasted there (#1886). Pictures pasted as HTML, from
   another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the

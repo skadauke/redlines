@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-// A picture written on the empty line a Return key opened (#1886, build 24's Test Drive): a pasted
+// What is pasted on the empty line a Return key opened (#1886, build 24's Test Drive): a pasted
 // picture goes where the caret is. The empty line looks like a blank line between blocks, where a
 // link would join the block after it, so the picture went to the gap after the whole top-level
 // block instead: after the list, which is the document's end when the list is last. One row per
 // place, each played with Track Changes off and on: the picture is on the caret's line, in its
 // item or quote at its indent, the caret after it; the no-break space that held Shift-Return's
-// line goes with it; and the line stays when the caret leaves it.
+// line goes with it, as it does with text pasted there; and the line stays when the caret leaves.
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, notation, runScript, type Step } from './script.ts';
 
@@ -14,6 +14,8 @@ interface Row {
   doc: string;
   /** The keys before the picture. */
   keys: Step[];
+  /** What is written there, where it is not the picture. */
+  write?: Step;
   /** The file with the caret after the picture, Track Changes off. */
   off: string;
   /** The same with Track Changes on: the tracked change. */
@@ -27,12 +29,13 @@ function places(rows: Row[]): void {
     for (const tc of [false, true]) {
       it(`${row.name}, Track Changes ${tc ? 'on' : 'off'}`, () => {
         const script = { name: row.name, doc: row.doc, tc, expect: {} };
-        const result = runScript({ ...script, keys: [...row.keys, PICTURE] });
+        const keys = [...row.keys, row.write ?? PICTURE];
+        const result = runScript({ ...script, keys });
         expect(result.caret, 'the file, with the caret').toBe(tc ? row.on : row.off);
         expect(result.file, 'no no-break space in the file').not.toContain('\u00a0');
         checkInvariants(result);
-        // The caret leaves the line: the picture's line is the document's, and nothing is taken back.
-        const left = runScript({ ...script, keys: [...row.keys, PICTURE, 'ArrowUp'] });
+        // The caret leaves the line: it is the document's now, and nothing is taken back.
+        const left = runScript({ ...script, keys: [...keys, 'ArrowUp'] });
         expect(left.caret, 'the caret has left the line').not.toBe(result.caret);
         expect(notation(left.file), 'the file once the caret has left').toBe(notation(result.file));
         checkInvariants(left);
@@ -105,6 +108,27 @@ describe('a picture on the empty line Shift-Return opened', () => {
       keys: ['Shift-Enter'],
       off: 'last\\⏎![](picture.png)‸',
       on: 'last<ins><split>\\⏎![](picture.png)‸</ins>',
+    },
+  ]);
+});
+
+describe('text pasted on the empty line Shift-Return opened', () => {
+  places([
+    {
+      name: 'in a list item',
+      doc: '- one‸⏎- two⏎',
+      keys: ['Shift-Enter'],
+      write: { paste: 'abc' },
+      off: '- one\\⏎  abc‸⏎- two⏎',
+      on: '- one<ins><split>\\⏎  abc‸</ins>⏎- two',
+    },
+    {
+      name: 'in a paragraph',
+      doc: 'para‸⏎⏎next⏎',
+      keys: ['Shift-Enter'],
+      write: { paste: 'abc' },
+      off: 'para\\⏎abc‸⏎⏎next⏎',
+      on: 'para<ins><split>\\⏎abc‸</ins>⏎⏎next',
     },
   ]);
 });
