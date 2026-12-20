@@ -249,6 +249,10 @@ describe('#1838: what is left, Track Changes on', () => {
     ['- ‸one⏎  ===', 'one⏎  ==='],
     ['- ‸one⏎  --', 'one⏎  --'],
     ['---⏎title: T⏎---⏎- ‸one⏎--', '---⏎title: T⏎---⏎one⏎\\--'],
+    // From the review of #1951: a sublist between the item and the line, and a quote's list whose
+    // line under it is lazy (no quote marker).
+    ['- ‸one⏎  - a⏎--', 'one⏎  - a⏎--'],
+    ['> - ‸one⏎--', '> one⏎--'],
   ] as const) {
     it(`${doc}: kept, as before, and out of the list with Track Changes off`, () => {
       const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
