@@ -294,4 +294,40 @@ describe('renderCommentText', () => {
     await settle();
     expect(links(el)).toEqual([]);
   });
+
+  it('links an agent’s web addresses and Markdown links, never a person’s (#1881)', async () => {
+    const openLink = vi.fn();
+    const text =
+      'See [the format](https://example.org/format), https://example.org/a.md and [notes](format.md:7).';
+    const d = deps({ openLink });
+    const mine = renderCommentText({ by: 'bo', text }, bo, d);
+    const theirs = renderCommentText({ by: 'claude-bo', text }, agent, d);
+    await settle();
+    // A person's comment is as they wrote it: a file it names is a link, and nothing else.
+    expect(links(mine).map((a) => a.textContent)).toEqual(['format.md:7']);
+    expect(mine.textContent).toBe(text);
+    // An agent's: the words of a Markdown link, and the address in one isn't a file.
+    expect(links(theirs).map((a) => [a.textContent, a.title])).toEqual([
+      ['the format', 'https://example.org/format'],
+      ['https://example.org/a.md', 'https://example.org/a.md'],
+      ['notes', '/proj/docs/format.md'],
+    ]);
+    expect(theirs.textContent).toBe('See the format, https://example.org/a.md and notes.');
+    links(theirs)[0]?.click();
+    expect(openLink).toHaveBeenCalledWith('https://example.org/format');
+    links(theirs)[2]?.click();
+    expect(d.opened).toEqual(['/proj/docs/format.md:7']);
+  });
+
+  it('keeps an agent’s links once the files it names are found', async () => {
+    const d = deps({ openLink: vi.fn() });
+    const el = renderCommentText(
+      { by: 'claude-bo', text: 'Read https://example.org/x then importer.ts:3.' },
+      agent,
+      d,
+    );
+    expect(links(el).map((a) => a.textContent)).toEqual(['https://example.org/x']);
+    await settle();
+    expect(links(el).map((a) => a.textContent)).toEqual(['https://example.org/x', 'importer.ts:3']);
+  });
 });
