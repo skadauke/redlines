@@ -919,24 +919,30 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   const block = blockAt(state, main.head);
   if (!block || block.kind === 'table') return null;
   const quoted = block.containers.some((c) => c.kind === 'quote');
-  const written = block.kind === 'paragraph' ? state.sliceDoc(block.text.from, block.text.to) : '';
-  // An image alone: `![…](…)`, or a tag (an image with a size, format §3.5.1) that is a paragraph
-  // where a closer follows it on its line (#633).
+  const written = ['paragraph', 'html'].includes(block.kind)
+    ? state.sliceDoc(block.text.from, block.text.to)
+    : '';
+  // An image alone: `![…](…)`, or a tag (an image with a size, format §3.5.1), an HTML block, or a
+  // paragraph where a closer follows it on its line (#633).
   const picture = /^!\[[^\]]*\]\([^)]*\)\s*$/.test(written) || readTag(written) !== null;
   if (!quoted && !picture && !['code', 'rule', 'html'].includes(block.kind)) return null;
   // Code with no closing fence runs to the end of the file: a line after it is code (Return writes
   // a plain line break there). ↓ there writes the closing fence first (`closeFenceAtEnd`).
   const unclosed = block.kind === 'code' && !shapeOf(state, block).closes;
   if (unclosed && !shapeOf(state, block).opens) return null;
-  // A block in an item stays with its list's keys (Return leaves it).
-  if (block.containers.some((c) => c.kind === 'item')) return null;
+  // A block in an item stays with its list's keys (Return leaves it), but for a picture: a line
+  // under it, at the end of the file, goes on the picture's paragraph in the file while the view
+  // draws it below the list, and CodeMirror's ↓ from a picture drawn alone can land at the
+  // document's start. ↓ there opens the paragraph below the list (#1848).
+  if (!picture && block.containers.some((c) => c.kind === 'item')) return null;
   if (neighbours(state, block).next) return null;
   const { doc } = state;
   const last = doc.lineAt(block.lines.to);
   // On the block's last line; the lines above it are CodeMirror's.
   if (main.head < last.from) return null;
+  // A row of the block below the caret's: ↓ moves to it. A move back is no row below (#1848).
   const moved = view.moveVertically(main, true).head;
-  if (moved !== main.head && moved <= last.to) return null;
+  if (moved > main.head && moved <= last.to) return null;
   // Lines already there to go to: the file's last line break, and the lines of a gap, each a line
   // the caret can rest in once there are two (a blank one and the one to type in). The ledger's
   // gap is one line shorter, since the ledger's own line is no place for the caret.

@@ -22,6 +22,15 @@ describe('↓ at the end of a picture block', () => {
       expect(down(doc)).not.toBe(doc);
     });
   }
+  // Below a list whose last item ends in the picture; the caret never goes back (#1848).
+  for (const [doc, caret] of [
+    ['- item⏎⏎  ![a](a.png)‸⏎', '- item⏎⏎  ![a](a.png)⏎⏎‸⏎'],
+    ['- ![a](a.png)‸⏎', '- ![a](a.png)⏎⏎‸⏎'],
+  ]) {
+    it(`opens the paragraph below the list from ${doc}`, () => {
+      expect(down(doc)).toBe(caret);
+    });
+  }
 });
 
 /** The body of a file, without its ledger. */
@@ -81,6 +90,36 @@ describe('↓ then a letter at the end of the document, Track Changes on (#514, 
       decided: {
         azbb9: 'Intro⏎⏎<img src="a.png" width="100">⏎⏎x',
         rzbb9: 'Intro⏎⏎<img src="a.png" width="100">⏎⏎',
+      },
+    },
+    // The picture is the last line of a list item: the text goes in a paragraph below the list, as
+    // the view draws it, never at the document's start or under the picture's line, where it would
+    // go on the picture's paragraph (#1848).
+    {
+      name: 'an image in a list item',
+      doc: '- item⏎⏎  ![a picture](picture.png)‸⏎',
+      file: '- item⏎⏎  ![a picture](picture.png)⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: '- item⏎⏎  ![a picture](picture.png)⏎⏎x⏎',
+        rzbb9: '- item⏎⏎  ![a picture](picture.png)⏎⏎⏎',
+      },
+    },
+    {
+      name: "an image on a list item's own line",
+      doc: 'Intro⏎⏎- ![a picture](picture.png)‸⏎',
+      file: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎⏎',
+      },
+    },
+    {
+      name: 'an image as a tag in a list item',
+      doc: '- item⏎⏎  <img src="a.png" width="100">‸⏎',
+      file: '- item⏎⏎  <img src="a.png" width="100">⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎x⏎',
+        rzbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎⏎',
       },
     },
     {
