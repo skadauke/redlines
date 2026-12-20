@@ -6,6 +6,7 @@ import {
   type Editor,
   type EditorCommand,
   type EditorOptions,
+  rectOf,
   type SpellChecker,
 } from '@redlines/editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1668,6 +1669,78 @@ describe('what a right-click selects (#1576)', () => {
     toolbar.show();
     expect(rangeAt).not.toHaveBeenCalled();
     expect(selected(editor)).toEqual([6, 6]);
+  });
+});
+
+// #1885: selected cells are a selection by their boxes. The cells are laid out on a grid: column c
+// of row r (the header is 0) is at (100c, 30r), 100 by 30; the engine's own hit-test (`posAtCoords`)
+// finds whatever the test says, as WebKit finds another cell's text beside a short one.
+describe('what a right-click selects over selected cells (#1885)', () => {
+  const TABLE =
+    '| Item | Count | Where |\n| - | - | - |\n| Oil | 12 | Shed |\n| Wicks | 40 | Cabinet |\n';
+  const at = (text: string) => TABLE.indexOf(text);
+  const box = (left: number, top: number, width: number, height: number) =>
+    ({
+      left,
+      top,
+      width,
+      height,
+      right: left + width,
+      bottom: top + height,
+      x: left,
+      y: top,
+    }) as DOMRect;
+
+  function table(): Editor {
+    const { editor } = mount(TABLE);
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.classList.contains('rl-tbl')) return box(0, 0, 300, 90);
+      const row = this.closest('.rl-trow');
+      if (this.classList.contains('rl-tc') && row) {
+        const r = [...document.querySelectorAll('.rl-trow')].indexOf(row);
+        return box(100 * Number(this.dataset['col']), 30 * r, 100, 30);
+      }
+      return box(0, 0, 0, 0);
+    });
+    // Item to 40: two columns of three rows.
+    editor.view.dispatch({ selection: { anchor: at('Item'), head: at('40') + 2 } });
+    expect(rectOf(editor.view.state)?.cols).toEqual([0, 1]);
+    return editor;
+  }
+  const selection = (editor: Editor) => {
+    const { anchor, head } = editor.view.state.selection.main;
+    return TABLE.slice(Math.min(anchor, head), Math.max(anchor, head));
+  };
+  const clickAt = (editor: Editor, x: number, y: number, found: number) => {
+    vi.spyOn(editor.view, 'posAtCoords').mockReturnValue(found);
+    return rightClick(editor, { clientX: x, clientY: y });
+  };
+
+  it('keeps them for a right-click in a selected cell’s empty part, where the engine finds the next cell', () => {
+    const editor = table();
+    const before = selection(editor);
+    // Right of 40, where the engine finds Cabinet.
+    clickAt(editor, 190, 75, at('Cabinet') + 2);
+    expect(selection(editor)).toBe(before);
+    expect(rectOf(editor.view.state)?.rows).toEqual([0, 2]);
+    expect(panelOf()?.hidden).toBe(false);
+  });
+
+  it('selects the word of a cell that is not selected, though it lies between their ends in the text', () => {
+    const editor = table();
+    clickAt(editor, 250, 15, at('Where') + 2);
+    expect(selection(editor)).toBe('Where');
+    expect(rectOf(editor.view.state)).toBeNull();
+  });
+
+  it('selects the row’s first word for a right-click beside the table, where the place is inside their range', () => {
+    const editor = table();
+    clickAt(editor, -20, 75, at('Wicks'));
+    expect(selection(editor)).toBe('Wicks');
+    expect(rectOf(editor.view.state)).toBeNull();
   });
 });
 

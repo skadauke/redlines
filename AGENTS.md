@@ -332,8 +332,10 @@ repo root.
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
   `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
   word names, and leaves off the list, and names, one that is a pull request: prose can name one
-  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
-  open", "is left", "not started"), to read before the merge.
+  (#1534). A closing word right after a negation ("does **not** close #N") closes nothing, and the
+  PR that says it is named among the problems, since GitHub would close the issue (#1841). It
+  also lists each fixed issue whose newest comment says it isn't done ("still open", "is left",
+  "not started"), to read before the merge.
 - **An Epic is closed by `node scripts/epic-close.mjs <n>`** (#1858; Node 24, no install), and by
   nothing else: one list of every closing step, each proving itself (GitHub and the dev Mac where a
   script can look, a link to what was seen where a person must judge). It exits 1 while a step
