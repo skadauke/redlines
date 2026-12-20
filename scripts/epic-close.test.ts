@@ -8,6 +8,7 @@ import {
   LIST_END,
   LIST_START,
   LOOKS,
+  SCHEMA_VERSION,
   STEPS,
   formatChecklist,
   formatProof,
@@ -28,7 +29,17 @@ import {
   withList,
 } from './epic-close.mjs';
 import type { Facts, Proof } from './epic-close.mjs';
-import { isBundled, readCwds, readLedger, readWorktrees, strays } from './epic-close-facts.mjs';
+import {
+  blindFacts,
+  isBundled,
+  readCwds,
+  readLedger,
+  readWorktrees,
+  SIGNING_STEPS,
+  strays,
+  unsignedIn,
+  whyFailed,
+} from './epic-close-facts.mjs';
 
 const HEAD = 'a'.repeat(40);
 const MERGE = 'b'.repeat(40);
@@ -92,7 +103,17 @@ function finished(): Facts {
       proof('matrix'),
       proof('quicklook', { sha: HEAD }),
       proof('look-review', { sha: HEAD }),
-      proof('journeys', { sha: HEAD, looks: LOOKS, passed: 40, failed: 0, link: undefined }),
+      proof('journeys', {
+        sha: HEAD,
+        looks: LOOKS,
+        listed: 40,
+        passed: 40,
+        flaky: 0,
+        failed: 0,
+        skipped: 0,
+        absent: 0,
+        link: undefined,
+      }),
       proof('walk'),
       proof('test-drive', { names: MERGE.slice(0, 7) }),
       proof('tidy'),
@@ -149,6 +170,7 @@ function finished(): Facts {
         headSha: MERGE,
         url: `${URL}/actions/runs/3`,
         event: 'workflow_dispatch',
+        unsigned: [],
       },
     ],
     deployRuns: [
@@ -180,7 +202,8 @@ function finished(): Facts {
       number: 130,
       url: `${URL}/issues/130`,
       state: 'OPEN',
-      body: 'Epic #100 merged.\n\n## Scorecard: Epic #100\n',
+      body: 'Epic #100 merged.\n\n## Scorecard: Epic #100\n\n<!-- epic-scorecard {"epic":100} -->\n',
+      author: 'github-actions',
     },
     remoteBranches: ['main', 'pr-screenshots'],
     openHeads: [],
@@ -268,7 +291,7 @@ describe('a finished Epic', () => {
     const report = formatReport(facts, judge(facts));
     expect(report).toContain(`${STEPS.length} of ${STEPS.length} steps are done`);
     expect(report).not.toContain('- [ ]');
-    expect(report).toContain('40 passed in all four looks at aaaaaaaaa');
+    expect(report).toContain('all 40 journeys of the four looks passed at aaaaaaaaa');
     expect(report).toContain(`(${URL}/pull/110)`);
   });
 
@@ -440,6 +463,153 @@ describe('a finished Epic', () => {
   });
 });
 
+describe('thin evidence ticks nothing (the review of #1917)', () => {
+  const journeys = (more: Partial<Proof>) => {
+    const facts = finished();
+    facts.records = facts.records.map((record) =>
+      record.step === 'journeys' ? { ...record, ...more } : record,
+    );
+    return judge(facts)['journeys'];
+  };
+
+  it('takes a journeys run only if it was held against the whole list and all of it passed', () => {
+    // Recorded before the check counted the suite: no `listed`.
+    expect(journeys({ listed: undefined })).toMatchObject({
+      state: 'missing',
+      missing: expect.stringContaining("wasn't held against the suite's list") as string,
+    });
+    // A `-g` run: most journeys absent.
+    expect(journeys({ passed: 4, absent: 36 })?.missing).toContain(
+      'of 40 journeys in the four looks, 4 passed, 36 didn',
+    );
+    expect(journeys({ passed: 0, skipped: 40 })?.state).toBe('missing');
+    expect(journeys({ passed: 0 })?.state).toBe('missing');
+    expect(journeys({ looks: ['light'] })?.missing).toContain('left out dark, light-200, dark-200');
+    expect(journeys({ passed: 38, flaky: 2 })?.state).toBe('done');
+    expect(journeys({ passed: 38, failed: 2 })?.missing).toContain('2 journeys failed');
+  });
+
+  it('takes a test build only if it was signed, notarized and checked', () => {
+    const facts = finished();
+    facts.releaseRuns![0]!.unsigned = [
+      'Notarize and staple the disk image',
+      'Check the signatures',
+    ];
+    expect(judge(facts)['test-build']).toMatchObject({
+      state: 'missing',
+      missing: expect.stringContaining("these didn't run: Notarize and staple") as string,
+    });
+    // Nothing seen after a build that isn't one, either.
+    expect(judge(facts)['walk']?.state).toBe('later');
+    facts.releaseRuns![0]!.unsigned = null;
+    expect(judge(facts)['test-build']?.state).toBe('unseen');
+  });
+
+  it('reads the signing steps from the run', () => {
+    const steps = (skip: string[]) => [
+      {
+        steps: SIGNING_STEPS.map((name) => ({
+          name,
+          conclusion: skip.includes(name) ? 'skipped' : 'success',
+        })),
+      },
+    ];
+    expect(unsignedIn(steps([]))).toEqual([]);
+    expect(unsignedIn(steps(['Staple the app']))).toEqual(['Staple the app']);
+    expect(unsignedIn([{}])).toEqual(SIGNING_STEPS);
+  });
+
+  it("takes the postmortem only as the workflow's, with its scorecard's numbers", () => {
+    const facts = finished();
+    facts.postmortem = { ...facts.postmortem!, author: 'o' };
+    expect(judge(facts)['postmortem']?.missing).toContain(
+      "wasn't opened by the postmortem workflow",
+    );
+    facts.postmortem = { ...facts.postmortem, author: 'github-actions', body: '## Scorecard' };
+    expect(judge(facts)['postmortem']?.missing).toContain('has no scorecard');
+  });
+
+  it('takes main as green only from finished runs, and at least one', () => {
+    const facts = finished();
+    facts.mainRuns = [];
+    expect(judge(facts)['main-green']?.missing).toContain('no run on main finished');
+    facts.mainRuns = [{ ...finished().mainRuns![0]!, status: 'in_progress', conclusion: null }];
+    expect(judge(facts)['main-green']?.state).toBe('running');
+  });
+
+  it("judges nothing when GitHub didn't give the ground, and still prints the state", () => {
+    const facts = blindFacts(
+      100,
+      parseArgs(['100', '--json']),
+      new Date('2026-01-10T12:00:00Z'),
+      whyFailed(new Error('401 Unauthorized: https://api.github.com/graphql')),
+      null,
+      null,
+    );
+    const verdicts = judge(facts);
+    expect(new Set(Object.values(verdicts).map((verdict) => verdict.state))).toEqual(
+      new Set(['unseen']),
+    );
+    const state = stateOf(facts, verdicts);
+    expect(state).toMatchObject({ open: null, done: false, stepsDone: 0, generatedAt: facts.now });
+    expect(state.warnings).toEqual(['401 Unauthorized: https://api.github.com/graphql']);
+  });
+
+  it('tells a spent rate limit from other failures', () => {
+    expect(
+      whyFailed(new Error('403 Forbidden: x\n{"message":"API rate limit exceeded"}')),
+    ).toContain("GitHub's rate limit is spent");
+    expect(whyFailed(new Error('403 Forbidden: x\nResource not accessible'))).toBe(
+      '403 Forbidden: x',
+    );
+  });
+
+  it('dates a proof by its last edit, so an old comment edited after the build is no earlier', () => {
+    const [proof] = readProofs([
+      {
+        body: formatProof({ step: 'walk', link: 'https://x' }),
+        createdAt: '2026-01-01T00:00:00Z',
+        lastEditedAt: '2026-01-11T00:00:00Z',
+        url: 'u',
+        authorAssociation: 'OWNER',
+      },
+    ]);
+    expect(proof?.at).toBe('2026-01-11T00:00:00Z');
+  });
+
+  it("pins the page's data: its version and its top-level keys", () => {
+    const facts = finished();
+    const state = stateOf(facts, judge(facts));
+    expect(SCHEMA_VERSION).toBe(1);
+    expect(Object.keys(state)).toEqual([
+      'schemaVersion',
+      'epic',
+      'title',
+      'url',
+      'open',
+      'repo',
+      'branch',
+      'generatedAt',
+      'head',
+      'done',
+      'stepsDone',
+      'stepsTotal',
+      'milestone',
+      'finalPr',
+      'postmortem',
+      'scope',
+      'scopeCounts',
+      'lanes',
+      'steps',
+      'lastFullRun',
+      'needsStephan',
+      'usage',
+      'ledger',
+      'warnings',
+    ]);
+  });
+});
+
 describe('an Epic under way', () => {
   /** An Epic at its opening: one lane PR open, nothing merged. */
   function opening(): Facts {
@@ -487,8 +657,16 @@ describe('an Epic under way', () => {
 
   it("tells each issue's state: waiting, in a lane, in review, on the Epic, on main", () => {
     const facts = opening();
-    facts.milestone!.issues.push(issue(104, { state: 'OPEN', labels: [] }));
-    facts.prs.push(pr(112, 'Part of #104', { state: 'OPEN', isDraft: true }));
+    facts.milestone!.issues.push(
+      issue(104, { state: 'OPEN', labels: [] }),
+      issue(105, { state: 'CLOSED', stateReason: 'COMPLETED', labels: [] }),
+      issue(106, { state: 'CLOSED', stateReason: 'NOT_PLANNED', labels: [] }),
+      issue(107, { state: 'OPEN', labels: [] }),
+    );
+    facts.prs.push(
+      pr(112, 'Part of #104', { state: 'OPEN', isDraft: true }),
+      pr(113, 'Fixes #107'),
+    );
     facts.ledger = {
       dir: '/l',
       lanes: [],
@@ -501,9 +679,13 @@ describe('an Epic under way', () => {
     const states = Object.fromEntries(scopeOf(facts).map((row) => [row.number, row.state]));
     expect(states).toEqual({
       101: 'in a lane',
-      102: 'merged on the Epic',
+      // A label, or a close as done, is no proof: a merged lane PR that fixes it is.
+      102: 'without a PR',
       103: 'waiting',
       104: 'in review',
+      105: 'without a PR',
+      106: 'closed',
+      107: 'merged on the Epic',
     });
     expect(scopeOf(finished()).map((row) => row.state)).toEqual(['on main', 'on main', 'on main']);
   });
@@ -563,7 +745,7 @@ describe('an Epic under way', () => {
       head: HEAD,
       stepsTotal: STEPS.length,
       usage: '41% of the week, 2026-01-09 11:00 UTC',
-      scopeCounts: { waiting: 1, 'in a lane': 1, 'merged on the Epic': 1 },
+      scopeCounts: { waiting: 1, 'in a lane': 1, 'merged on the Epic': 0, 'without a PR': 1 },
     });
     expect(state.needsStephan).toEqual([
       { key: '#103', issue: 103, step: null, text: 'which of the two?' },
@@ -626,20 +808,77 @@ describe('proofs', () => {
     expect(readProofs([fake])).toEqual([]);
   });
 
-  it("are a journeys run's numbers, from Playwright's JSON report", () => {
+  it("are a journeys run's numbers, held against the suite's own list", () => {
+    // Playwright's JSON: a file's suite, a describe in it, specs with a test per look.
+    const suite = (status: (look: string, n: number) => string, specs = 3) => ({
+      suites: [
+        {
+          title: 'a.spec.ts',
+          suites: [
+            {
+              title: 'typing',
+              specs: Array.from({ length: specs }, (_, n) => ({
+                title: `journey ${n}`,
+                file: 'a.spec.ts',
+                line: 10 + n,
+                column: 3,
+                tests: LOOKS.map((look) => ({ projectName: look, status: status(look, n) })),
+              })),
+            },
+          ],
+        },
+      ],
+      stats: { startTime: '2026-01-10T10:00:00Z' },
+    });
+    const list = suite(() => 'skipped');
     expect(
-      journeysOf({
-        config: { projects: LOOKS.map((name) => ({ name })) },
-        stats: { expected: 2800, unexpected: 2, flaky: 3, startTime: '2026-01-10T10:00:00Z' },
-      }),
+      journeysOf(
+        suite(() => 'expected'),
+        list,
+      ),
     ).toEqual({
       looks: LOOKS,
-      passed: 2800,
-      failed: 2,
-      flaky: 3,
+      listed: 12,
+      passed: 12,
+      flaky: 0,
+      failed: 0,
+      skipped: 0,
+      absent: 0,
       startedAt: '2026-01-10T10:00:00Z',
     });
-    expect(() => journeysOf({})).toThrow("Playwright's JSON report");
+    // One journey flaky, one failed in the dark look.
+    expect(
+      journeysOf(
+        suite((look, n) =>
+          n === 0 ? 'flaky' : look === 'dark' && n === 1 ? 'unexpected' : 'expected',
+        ),
+        list,
+      ),
+    ).toMatchObject({ looks: ['light', 'light-200', 'dark-200'], passed: 7, flaky: 4, failed: 1 });
+    // A `-g` run of one journey, or the light look alone: the rest is absent, its looks short.
+    expect(
+      journeysOf(
+        suite(() => 'expected', 1),
+        list,
+      ),
+    ).toMatchObject({
+      looks: [],
+      passed: 4,
+      absent: 8,
+    });
+    const light = suite(() => 'expected');
+    light.suites[0]!.suites[0]!.specs.forEach((spec) => {
+      spec.tests = spec.tests.filter((test) => test.projectName === 'light');
+    });
+    expect(journeysOf(light, list)).toMatchObject({ looks: ['light'], passed: 3, absent: 9 });
+    // A run with nothing passed has no look.
+    expect(
+      journeysOf(
+        suite(() => 'skipped'),
+        list,
+      ),
+    ).toMatchObject({ looks: [], skipped: 12 });
+    expect(() => journeysOf({}, list)).toThrow("Playwright's JSON report");
   });
 
   it('are taken only for a step a person judges, and only as a link', () => {
