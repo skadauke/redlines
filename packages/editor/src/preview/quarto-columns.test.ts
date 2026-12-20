@@ -241,9 +241,12 @@ describe('a picture in a column (#1539)', () => {
     folder = 'docs';
     editor.refreshImages();
     expect(picture()?.getAttribute('src')).toBe('https://files.test/docs/sketch.png');
-    // In its frame, with the handles the others have.
+    // In its frame, with the handle the others have: at the left, with no alignment, it has the
+    // right edge's alone (#1866).
     const handles = columns(editor)[0]?.querySelectorAll('.rl-image-frame .rl-image-handle');
-    expect(handles).toHaveLength(2);
+    expect([...(handles ?? [])].map((handle) => handle.className)).toEqual([
+      expect.stringContaining('rl-image-handle-right'),
+    ]);
   });
 });
 

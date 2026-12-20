@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
@@ -10,6 +11,7 @@ import {
   markdownToHtml,
   withoutComments,
 } from './markdown.ts';
+import { ruleBody } from './theme.ts';
 
 describe('markdownToHtml', () => {
   it('draws Markdown, with GitHub’s extensions', () => {
@@ -229,6 +231,36 @@ describe('markdownToHtml', () => {
       );
       expect(html).toContain('<p align="center">');
       expect(html).toContain('<img class="rl-image" src="cid:img-0" alt="" height="40">');
+    });
+
+    it('stands at the left with no alignment, and keeps the file’s own centering (#1866)', () => {
+      // A dragged-in picture, as the editor writes it: a tag that places nothing.
+      const plain = markdownToHtml('<img src="pics/a b.png" width="311">\n', loaded);
+      expect(plain).toContain('<img class="rl-image" src="cid:img-0" alt="" width="311">');
+      expect(plain).not.toContain('align');
+      // The sheet reads `align` (document.css), since the page has no style attribute.
+      const centered = markdownToHtml(
+        '<img src="pics/a b.png" width="311" align="center">\n',
+        loaded,
+      );
+      expect(centered).toMatch(/<img class="rl-image" src="cid:img-0"[^>]* align="center"/);
+      const css = readFileSync(new URL('./document.css', import.meta.url), 'utf8');
+      expect(ruleBody(css, "img[align='center']")).toMatch(/display: block;\s*margin-inline: auto/);
+      expect(markdownToHtml('<img src="pics/a b.png" align="Right">\n', loaded)).toContain(
+        '<img class="rl-image" src="cid:img-0" alt="" align="right">',
+      );
+      // Among words, and inside another element, a picture is in its line: nothing places it.
+      for (const source of [
+        'Words <img src="pics/a b.png" align="center"> more.\n',
+        '<p><img src="pics/a b.png" align="center"></p>\n',
+        '<img src="pics/a b.png" align="left">\n',
+      ]) {
+        expect(markdownToHtml(source, loaded)).not.toContain('align=');
+      }
+      // Nothing of the sheet centers a picture that says nothing.
+      for (const selector of ['.rl-image', 'img.rl-image', 'figure']) {
+        expect(ruleBody(css, selector)).not.toMatch(/text-align: center|margin[^;]*auto/);
+      }
     });
 
     it('keeps a size that is a number, and no other', () => {

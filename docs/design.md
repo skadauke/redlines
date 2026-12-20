@@ -511,8 +511,8 @@ The window, on the desktop:
   dims with the Column side, since it changes the columns the selection touches. The header row and the last column
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
-  Align (Left | Center | Right, the image's own checked, centered by default; disabled on an image
-  among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -711,10 +711,11 @@ Redlines covers everything in the Markdown Guide's
   to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
   and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
   the text. The source shows while the caret is on the line. Editing in place is a later step.
-- **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
-  one on its right edge, standing just outside it (inside it, where the image is as wide as the
-  column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
-  anchored to (#798); the image follows the pointer as it is dragged, and
+- **Image size:** while the pointer is over an image or it is selected, a handle on its right edge,
+  standing just outside it (inside it, where the image is as wide as the column), resizes it, with
+  its aspect kept; a centered image has one on each edge, and one at the right has it on its left:
+  an image has no handle on the edge it is anchored to (#798, #1866); the image follows the pointer
+  as it is dragged, and
   one Undo takes the size back. A large image fits the text column and a small one keeps its own
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
@@ -730,8 +731,13 @@ Redlines covers everything in the Markdown Guide's
   selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
-  and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
-  right) is the tag's `align`. A new size is tracked as a substitution of the whole image
+  and the image's own size, which a drag to it also gives, turns it back. An image alone on its
+  line stands at the left, as GitHub, Word and Quick Look draw one that has no alignment, and so it
+  does in the editor, in print and PDF, in the Word export and a copy, in the Quick Look preview and
+  in the website's editor (#1866); centered and at the right are the tag's `align`
+  (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
+  centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
+  with its caption. A new size is tracked as a substitution of the whole image
   ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
