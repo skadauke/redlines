@@ -91,7 +91,7 @@ export function renderPreview(
   const pandoc = /\.(?:qmd|rmd)$/i.test(name);
   // Formulas are taken out before the text is read, which would read their TeX as emphasis, and put
   // back typeset (math.ts): in any file, as the app draws them (#1855).
-  const math = takeMath(shown);
+  const math = takeMath(shown, !pandoc);
   const drawn = markdownToHtml(math.text, images, pandoc);
   const whole = `${frontMatter ?? ''}${shown}`;
   return page({

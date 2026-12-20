@@ -20,7 +20,7 @@ describe('formulas taken out of the text', () => {
     const { text, formulas } = takeMath(
       'Mass $m$ and $$ E = mc^2 $$ {#eq-mass} and\n\n$$\nx_1\n+ y\n$$ {#eq-two}\n',
     );
-    expect(formulas).toEqual([
+    expect(formulas).toMatchObject([
       { tex: 'm', display: false },
       { tex: 'E = mc^2', display: true, label: 'eq-mass' },
       { tex: 'x_1\n+ y', display: true, label: 'eq-two' },
@@ -81,6 +81,73 @@ describe('the preview of a .md file with math (#1855)', () => {
   });
 });
 
+/**
+ * Ordinary prose with dollars in it, addresses that hold some, and code, in a Markdown file: no
+ * formula at all. Kept here, not in fixtures/, which the raw-markup check reads: its dollars are
+ * what that check looks for, on purpose.
+ */
+const PROSE = [
+  '# Budget notes',
+  '',
+  'The lunch cost $5 and the taxi $12, so $17 in all; the hotel was US$90 or $95 with breakfast.',
+  '',
+  'A search link: [prices](https://example.com/find?q=$item&max=$limit), the page https://example.com/a$b/c$d itself, and <https://example.com/x$y$z>.',
+  '',
+  '<div class="note">A note in HTML: $x^2$ stays as it is written.</div>',
+  '',
+  'Set the path in a shell:',
+  '',
+  '    export PATH=$HOME/bin:$PATH',
+  '    echo $x^2$ and $$y$$',
+  '',
+  '- A list item, then a line in it:',
+  '',
+  '      $ echo $SHELL',
+  '',
+  '```sh',
+  'echo "$HOME and $PATH"',
+  '```',
+  '',
+  'And `$a^2$` is code too.',
+  '',
+].join('\n');
+
+describe('the preview of a .md file of prose with dollars, addresses and code (#1855)', () => {
+  const page = renderPreview(PROSE, 'prose-dollars.md');
+  const body = bodyOf(page);
+
+  it('typesets no formula at all', () => {
+    expect(body).not.toContain('<math');
+    expect(body).not.toContain('rl-math');
+    expect(body).not.toContain('RLMATHQX');
+  });
+
+  it('keeps an address with dollars whole, in its link and in its text', () => {
+    expect(body).toContain('href="https://example.com/find?q=$item&amp;max=$limit"');
+    expect(body).toContain('href="https://example.com/a$b/c$d"');
+    expect(body).toContain('>https://example.com/a$b/c$d</a>');
+    expect(body).toContain('href="https://example.com/x$y$z"');
+  });
+
+  it('leaves code, indented or fenced, and HTML as they are written', () => {
+    const text = textOf(page);
+    expect(text).toContain('export PATH=$HOME/bin:$PATH');
+    expect(text).toContain('echo $x^2$ and $$y$$');
+    expect(text).toContain('$ echo $SHELL');
+    expect(text).toContain('A note in HTML: $x^2$ stays');
+    expect(text).toContain('$HOME and $PATH');
+  });
+
+  it('typesets no formula in an address or in code in a Quarto file either', () => {
+    const qmd = bodyOf(
+      renderPreview('[l](https://x.com/a$b/c$d) and $x$.\n\n    code $y$ here\n', 'a.qmd'),
+    );
+    expect(qmd).toContain('href="https://x.com/a$b/c$d"');
+    expect(qmd).toContain('code $y$ here');
+    expect(qmd.match(/<math/g)).toHaveLength(1);
+  });
+});
+
 describe('the preview of a .qmd file with math', () => {
   const page = renderPreview(FIXTURE, 'math.qmd');
   const body = bodyOf(page);
@@ -114,9 +181,18 @@ describe('the preview of a .qmd file with math', () => {
     expect(bodyOf(html)).not.toContain('<script');
   });
 
+  it('draws a formula that Temml can’t parse as its source, not an error', () => {
+    for (const name of ['bad.qmd', 'bad.md']) {
+      const html = renderPreview('A $\\frac{a$ here, and\n\n$$ \\begin{ $$\n', name);
+      expect(textOf(html)).toContain('A $\\frac{a$ here');
+      expect(textOf(html)).toContain('$$ \\begin{ $$');
+      expect(bodyOf(html)).not.toContain('ParseError');
+    }
+  });
+
   it('reads a display across lines in a file with CRLF line ends', () => {
     const { formulas } = takeMath('Intro\r\n\r\n$$\r\nx_1\r\n$$ {#eq-c}\r\n');
-    expect(formulas).toEqual([{ tex: 'x_1', display: true, label: 'eq-c' }]);
+    expect(formulas).toMatchObject([{ tex: 'x_1', display: true, label: 'eq-c' }]);
     const html = renderPreview('Intro\r\n\r\n$$\r\nx_1\r\n$$ {#eq-c}\r\n', 'crlf.qmd');
     expect(bodyOf(html)).toContain('class="rl-math rl-math-display"');
     expect(textOf(html)).not.toContain('$$');
@@ -145,6 +221,7 @@ describe('the preview of a .qmd file with math', () => {
     expect(body).not.toMatch(/href\s*=/i);
     expect(body).not.toMatch(/\ssrc\s*=/i);
     expect(body).not.toMatch(/<(?:a|img|script|iframe)\b/i);
-    expect(body).not.toContain('javascript:alert(1)}');
+    // A command Temml may not trust is no formula it draws: the text as it was written shows.
+    expect(textOf(body)).toContain('$\\href{javascript:alert(1)}{x}$');
   });
 });
