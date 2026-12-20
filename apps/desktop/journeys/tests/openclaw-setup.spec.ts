@@ -270,11 +270,10 @@ test.describe('the OpenClaw setup window @views', () => {
     await moby.click();
     await expect(prefs.locator('.rl-pref-sheet .rl-oc-card')).toBeVisible();
     await prefs.getByRole('button', { name: 'Done' }).click();
-    // In the app Add Agent… › OpenClaw on another computer opens the window; in a page it opens
-    // the setup page in a tab.
+    // In the app Add Agent… opens the setup window (#1887: OpenClaw is the one kind to add, with
+    // no menu of one); in a page it opens the setup page in a tab.
     const opened = prefs.context().waitForEvent('page');
     await prefs.getByRole('button', { name: 'Add Agent…' }).click();
-    await prefs.getByRole('menuitem', { name: 'OpenClaw on another computer…' }).click();
     const setup = await opened;
     await expect(setup.locator('.rl-oc-sheet')).toBeVisible();
     await expect(prefs.locator('.rl-oc-sheet')).toHaveCount(0);

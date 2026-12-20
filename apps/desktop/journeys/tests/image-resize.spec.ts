@@ -23,6 +23,12 @@ const DOC = [
   '',
 ].join('\n');
 
+/** The same picture, centered: it grows at both edges, and has a handle on each (#1866). */
+const CENTERED = DOC.replace(
+  '![A red square](red.png)',
+  '<img src="red.png" alt="A red square" align="center">',
+);
+
 /** Saves a flat-colored image `width` × `height` at `path`, as another app would. */
 async function save(page: Page, path: string, color: string, width: number, height: number) {
   await page.evaluate(
@@ -71,6 +77,8 @@ async function drag(j: Journey, side: 'left' | 'right', dx: number) {
   const image = j.page.locator('.rl-image img');
   await image.hover({ force: true });
   const handle = j.page.locator(`.rl-image-handle-${side}`);
+  // The handle shows once the pointer is over the picture, where its last layout put it.
+  await expect(handle).toBeVisible();
   // Where the handle is now: the picture's line can be drawn again just after an edit (its room
   // counted again), and the box read in between is none, so it is read again, as a hand aims again.
   let box = await handle.boundingBox();
@@ -99,7 +107,7 @@ test.describe('resizing an image @blocks', () => {
     test(`the handles show just outside the two edges while the pointer is over the image (${scheme})`, async ({
       start,
     }) => {
-      const { j, image } = await open(start, false, DOC, scheme);
+      const { j, image } = await open(start, false, CENTERED, scheme);
       const handles = j.page.locator('.rl-image-handle');
       await expect(handles).toHaveCount(2);
       // Away from the image they are drawn but not shown.
@@ -132,7 +140,7 @@ test.describe('resizing an image @blocks', () => {
   }) => {
     const j = await start({ tracking: false, view: 'redlines' });
     await save(j.page, 'red.png', '#c0392b', 1600, 300);
-    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), DOC);
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), CENTERED);
     await j.caretAtEnd();
     const image = j.page.locator('.rl-image img');
     await expect.poll(() => width(image)).toBeGreaterThan(600);
@@ -178,11 +186,17 @@ test.describe('resizing an image @blocks', () => {
     const before = await width(image);
     expect(await j.text()).toContain('![A red square](red.png)');
 
-    // A centered image grows at both edges, so its edge follows the pointer at half the width.
-    const held = await drag(j, 'right', -100);
+    // An image with no alignment stands at the left and has one handle, at its right edge, which
+    // follows the pointer (#1866).
+    await image.hover({ force: true });
+    await expect(j.page.locator('.rl-image-handle')).toHaveCount(1);
+    await expect(j.page.locator('.rl-image-handle')).toHaveClass(/rl-image-handle-right/);
+    // Half the width it is drawn at, whatever the text size.
+    const less = Math.round(before / 2);
+    const held = await drag(j, 'right', -less);
     await j.shot('image-resize-dragging');
     // Live: the image is narrower before anything is written, and the file is as it was.
-    await expect.poll(() => width(image)).toBeCloseTo(before - 200, -1);
+    await expect.poll(() => width(image)).toBeCloseTo(before - less, -1);
     expect(await j.text()).toContain('![A red square](red.png)');
     await held.release();
 
@@ -191,7 +205,7 @@ test.describe('resizing an image @blocks', () => {
     expect(written, `the file holds the tag: ${text}`).not.toBeNull();
     const size = Number(written![1]);
     expect(
-      Math.abs(size * scale - (before - 200)),
+      Math.abs(size * scale - (before - less)),
       'the width written, at the text size, is the width drawn',
     ).toBeLessThan(4 * scale);
     await expect.poll(() => width(image)).toBeCloseTo(size * scale, -1);
@@ -220,7 +234,10 @@ test.describe('resizing an image @blocks', () => {
     const { j, image, scale } = await open(
       start,
       false,
-      DOC.replace('![A red square](red.png)', '<img src="red.png" alt="A red square" width="150">'),
+      DOC.replace(
+        '![A red square](red.png)',
+        '<img src="red.png" alt="A red square" width="150" align="center">',
+      ),
     );
     await expect.poll(() => width(image)).toBeCloseTo(150 * scale, -1);
     // Dragging the left handle to the left makes it wider.
@@ -228,10 +245,12 @@ test.describe('resizing an image @blocks', () => {
     await held.release();
     const wider = Number(/width="(\d+)"/.exec(await j.text())![1]) * scale;
     expect(wider).toBeGreaterThan(250);
-    // Dragged back to 400 px, the size of the picture, it is `![]()` again.
+    // Its handles stand where the new width puts them before the next drag takes one.
+    await expect.poll(() => width(image)).toBeCloseTo(wider, -1);
+    // Dragged back to 400 px, the size of the picture, it has no width again; centered, it stays a tag.
     held = await drag(j, 'right', (400 - wider) / 2);
     await held.release();
-    expect(await j.text()).toContain('![A red square](red.png)');
+    expect(await j.text()).toContain('<img src="red.png" alt="A red square" align="center">');
     await j.shot('image-resize-own-size');
   });
 
@@ -261,7 +280,7 @@ test.describe('resizing an image @blocks', () => {
 
   test('with Track Changes on the new size is a substitution of the image', async ({ start }) => {
     const { j, image } = await open(start, true);
-    const held = await drag(j, 'right', -80);
+    const held = await drag(j, 'right', -160);
     await held.release();
     const text = await j.text();
     expect(text).toMatch(/<!--sub \w{4} !\[A red square\]\(red\.png\)-->/);

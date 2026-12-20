@@ -17,8 +17,8 @@
 //
 // No other place in a table's lines is a stop: text typed before a row's first pipe would add a cell
 // to the header and unmake the table, and text after its last pipe is a cell GFM doesn't show. A caret
-// or a selection's end that lands there anyway (Find, Undo, an agent's edit, a reload) moves to the
-// nearest stop of the nearest cell, and an edit that would put text there is refused, a guard that
+// or a selection's end that lands there anyway (Find, Undo, an agent's edit, a reload, a parse that
+// goes on and finds a table where the caret is) moves to the nearest stop of the nearest cell, and an edit that would put text there is refused, a guard that
 // should never fire. A selection whose two ends are in two cells of one table is a rectangle of cells
 // (`cells.ts`).
 
@@ -311,11 +311,17 @@ const guard = Prec.lowest(
   }),
 );
 
-/** The selection's ends on stops, after everything else has had its say. */
+/**
+ * The selection's ends on stops, after everything else has had its say: after an edit, a selection,
+ * and a parse that went on and read a table that wasn't known (#1843), which can find the caret where
+ * that table's hidden syntax is. A parse that stopped short of a table, which a slow machine's time
+ * budget makes, put no stops there for the step that placed the caret.
+ */
 const onStopsFilter = Prec.high(
   EditorState.transactionFilter.of((tr) => {
     if (tr.startState.field(viewModeField, false) === 'raw') return tr;
-    if (!tr.selection && !tr.docChanged) return tr;
+    const read = tr.startState.field(tablesField, false) !== tr.state.field(tablesField, false);
+    if (!tr.selection && !tr.docChanged && !read) return tr;
     const next = tr.state;
     if (!(next.field(tablesField, false) ?? []).length) return tr;
     const selection = onStops(next, next.selection);

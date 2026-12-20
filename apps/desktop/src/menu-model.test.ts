@@ -18,6 +18,8 @@ function commands() {
     open: vi.fn(),
     openRecent: vi.fn(),
     clearRecent: vi.fn(),
+    goBack: vi.fn(),
+    goForward: vi.fn(),
     save: vi.fn(),
     saveAs: vi.fn(),
     saveCopyWithPictures: vi.fn(),
@@ -218,6 +220,9 @@ describe('the menu model', () => {
       ['Open…', 'CmdOrCtrl+O'],
       'Open Recent ›',
       '---',
+      ['Back', 'Ctrl+Cmd+ArrowLeft'],
+      ['Forward', 'Ctrl+Cmd+ArrowRight'],
+      '---',
       ['Save', 'CmdOrCtrl+S'],
       ['Save As…', 'Shift+CmdOrCtrl+S'],
       ['Save a Copy with Pictures Inside…', undefined],
@@ -386,6 +391,10 @@ describe('the menu model', () => {
     expect(c.pastePlain).toHaveBeenCalledOnce();
     click('View', 'Show Files');
     expect(c.toggleSidebar).toHaveBeenCalledOnce();
+    click('File', 'Back');
+    expect(c.goBack).toHaveBeenCalledOnce();
+    click('File', 'Forward');
+    expect(c.goForward).toHaveBeenCalledOnce();
     click('Review', 'Track Changes');
     expect(c.toggleTracking).toHaveBeenCalledOnce();
     click('Review', 'Accept All Changes and Stop Tracking');
@@ -439,6 +448,15 @@ describe('the menu model', () => {
     const next = actionRow(model, 'Review', 'Next Change');
     expect(next.enabled?.(state({ hasRedlines: false }))).toBe(false);
     expect(next.enabled?.(state({ hasRedlines: true }))).toBe(true);
+
+    // Back and Forward are gray where the window's history has nowhere to go (#1865).
+    const back = actionRow(model, 'File', 'Back');
+    const forward = actionRow(model, 'File', 'Forward');
+    expect(back.enabled?.(state())).toBe(false);
+    expect(forward.enabled?.(state())).toBe(false);
+    expect(back.enabled?.(state({ canGoBack: true }))).toBe(true);
+    expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
+    expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
 
     const files = actionRow(model, 'View', 'Show Files');
     expect(files.textFor?.(state({ sidebarOpen: false }))).toBe('Show Files');
