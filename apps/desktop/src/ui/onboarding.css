@@ -1,7 +1,7 @@
 /*
  * The first-launch onboarding (onboarding.ts, design §5.11a): the alert's sheet, a little wider, with
- * the step's place above its title, and after the last screen a card of the tour that points at a
- * button of the title bar. The grays and sizes are the theme's.
+ * the step's place above its title, and after the last screen the cards of the tour, each pointing
+ * at a button of the window, or standing in its middle. The grays and sizes are the theme's.
  */
 
 /* Higher than the alert's, and never taller than the Preferences window it is in: its words scroll
@@ -142,6 +142,25 @@
   border-left: 1px solid var(--rl-rule);
   background: var(--rl-card, Canvas);
   transform: rotate(45deg);
+}
+
+/* Above what it points at, where there is no room under it: the arrow on the lower edge. */
+.rl-tour-card-above::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+
+/* Beside what it points at (the sidebar's tabs): the arrow on the left edge. */
+.rl-tour-card-right::before {
+  top: calc(var(--rl-tour-arrow, 24px) - 5px);
+  left: -6px;
+  transform: rotate(-45deg);
+}
+
+/* With nothing to point at (the palette, which opens in the middle of the window): no arrow. */
+.rl-tour-card-free::before {
+  display: none;
 }
 
 /*
