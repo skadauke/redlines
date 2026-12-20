@@ -9,6 +9,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { Range } from '@redlines/format';
+import { dialectFacet } from '../dialect.ts';
 import { mathOf } from '../preview/math.ts';
 import { tablesField } from '../table/model.ts';
 import { shownRuns } from '../tracked/corrections.ts';
@@ -91,7 +92,7 @@ function leftOut(state: EditorState, from: number, to: number): { range: Range; 
     },
   });
   // Math, inline or a display, as the preview reads it (preview/math.ts).
-  for (const math of mathOf(state.doc)) {
+  for (const math of mathOf(state.doc, state.facet(dialectFacet))) {
     if (math.to > from && math.from < to)
       out.push({ range: { from: math.from, to: math.to }, mark: false });
   }

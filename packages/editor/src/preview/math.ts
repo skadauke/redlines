@@ -27,7 +27,9 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import type { MarkdownDialect } from '../api.ts';
 import { wholeBlocks } from '../block-selection.ts';
+import { dialectFacet } from '../dialect.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { leadAt, pressToSource, sourcePresses } from './press-source.ts';
 import { blanked, targetsOf } from './quarto-refs.ts';
@@ -60,7 +62,7 @@ export interface MathRange {
 
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const ATTRIBUTE = /^[ \t]*\{[^}\n]*#(eq-[\w][\w:.-]*)[^}\n]*\}/;
-const kept = new WeakMap<Text, MathRange[]>();
+const kept = { gfm: new WeakMap<Text, MathRange[]>(), pandoc: new WeakMap<Text, MathRange[]>() };
 
 /** The index of the unescaped `$$` at or after `from`, or -1. */
 function closingDisplay(text: string, from: number): number {
@@ -87,8 +89,29 @@ function closingInline(text: string, from: number): number {
   return -1;
 }
 
-function read(doc: Text): MathRange[] {
-  const known = kept.get(doc);
+/** A line that opens an HTML block (`<div>`, `</p>`), whose text is HTML and no Markdown's. */
+const HTML_BLOCK = /^ {0,3}<\/?[A-Za-z][\w-]*(?:[\s/>]|$)/;
+/** A line indented as code is: four spaces, or a tab. */
+const INDENTED = /^(?: {4}|\t| {1,3}\t)/;
+/** A list item's first line. */
+const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+/**
+ * What in a line is no prose, where a dollar is no formula's: a link's destination, an autolink, a
+ * bare address, a tag, and a link reference's definition (#1965).
+ */
+const NOT_PROSE =
+  /\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|<[A-Za-z][\w+.-]*:[^\s<>]*>|<[^\s<>@]+@[^\s<>]+>|(?:https?:\/\/|www\.)[^\s<]*|<\/?[A-Za-z][^<>]*>|^ {0,3}\[[^\]]+\]:[ \t]*\S+/g;
+
+/** `text` with what is no prose blanked, in its place. */
+const prose = (text: string): string =>
+  text.includes('$') ? text.replace(NOT_PROSE, (part) => ' '.repeat(part.length)) : text;
+
+/**
+ * The formulas of `doc`. In GitHub's dialect an HTML block is HTML, where a dollar is text; pandoc
+ * reads the Markdown inside it (`markdown_in_html_blocks`), math too.
+ */
+function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
+  const known = kept[dialect].get(doc);
   if (known) return known;
   const found: MathRange[] = [];
   const comment = { open: false };
@@ -102,12 +125,42 @@ function read(doc: Text): MathRange[] {
       }
     }
   }
+  // Where the lines are: in an indented code block, in an HTML block, in a list (whose indented
+  // lines are its items' paragraphs), and whether the line before was blank.
+  let indented = false;
+  let html = false;
+  let list = false;
+  let afterBlank = true;
   for (; n <= doc.lines; n++) {
     const line = doc.line(n);
-    const text = blanked(line.text, comment);
+    const text = prose(blanked(line.text, comment));
     const fence = FENCE.exec(line.text);
+    const blank = line.text.trim() === '';
+    const wasBlank = afterBlank;
+    afterBlank = blank;
     if (code !== null) {
       if (fence?.[1] && fence[1][0] === code[0] && fence[1].length >= code.length) code = null;
+      continue;
+    }
+    if (html) {
+      html = !blank;
+      continue;
+    }
+    if (indented) {
+      if (blank || INDENTED.test(line.text)) continue;
+      indented = false;
+    }
+    if (blank) continue;
+    if (INDENTED.test(line.text)) {
+      // Code only where a paragraph doesn't go on and no list holds it.
+      if (wasBlank && !list) {
+        indented = true;
+        continue;
+      }
+    } else if (ITEM.test(line.text)) list = true;
+    else if (wasBlank) list = false;
+    if (dialect === 'gfm' && HTML_BLOCK.test(line.text)) {
+      html = true;
       continue;
     }
     if (fence?.[1]) {
@@ -182,13 +235,13 @@ function read(doc: Text): MathRange[] {
       i = close;
     }
   }
-  kept.set(doc, found);
+  kept[dialect].set(doc, found);
   return found;
 }
 
 /** The formulas of a document, in order. */
-export function mathOf(doc: Text): readonly MathRange[] {
-  return read(doc);
+export function mathOf(doc: Text, dialect: MarkdownDialect = 'gfm'): readonly MathRange[] {
+  return read(doc, dialect);
 }
 
 const setEngine = StateEffect.define<MathEngine | null>();
@@ -213,9 +266,19 @@ class MathWidget extends WidgetType {
   /** A display in a block of a selection that covers whole blocks: it is in the band (#1571). */
   readonly selected: boolean;
 
-  constructor(range: MathRange, engine: MathEngine, number: string | undefined, selected: boolean) {
+  /** The formula as it is written, dollars and all: what shows where the engine can't read it. */
+  readonly source: string;
+
+  constructor(
+    range: MathRange,
+    engine: MathEngine,
+    number: string | undefined,
+    selected: boolean,
+    source: string,
+  ) {
     super();
     this.range = range;
+    this.source = source;
     this.engine = engine;
     this.number = number;
     this.selected = selected;
@@ -225,6 +288,7 @@ class MathWidget extends WidgetType {
     return (
       other.engine === this.engine &&
       other.range.tex === this.range.tex &&
+      other.source === this.source &&
       other.range.display === this.range.display &&
       other.range.block === this.range.block &&
       other.number === this.number &&
@@ -244,13 +308,14 @@ class MathWidget extends WidgetType {
     box.setAttribute('aria-label', tex);
     const drawn = document.createElement('span');
     drawn.className = 'rl-math-formula';
+    // A formula the engine can't read shows as it is written, never as the engine's error (#1965).
     try {
       drawn.innerHTML = this.engine.renderToString(tex, {
         displayMode: display,
-        throwOnError: false,
+        throwOnError: true,
       });
     } catch {
-      drawn.textContent = tex;
+      drawn.textContent = this.source;
     }
     box.append(drawn);
     if (this.number) {
@@ -275,7 +340,7 @@ function mathDecorations(state: EditorState): DecorationSet {
   if (state.field(viewModeField, false) === 'raw') return Decoration.none;
   const engine = state.field(engineField, false);
   if (!engine) return Decoration.none;
-  const formulas = read(state.doc);
+  const formulas = read(state.doc, state.facet(dialectFacet));
   if (formulas.length === 0) return Decoration.none;
   const ledger = state.field(parsedField, false)?.ledgerRange;
   const targets = formulas.some((formula) => formula.label) ? targetsOf(outerDoc(state)) : null;
@@ -290,7 +355,8 @@ function mathDecorations(state: EditorState): DecorationSet {
     // A display that fills its lines, in a run of whole blocks of the selection: drawn in its band.
     const selected =
       formula.block && runs.some((run) => run.from <= formula.from && formula.to <= run.to);
-    const widget = new MathWidget(formula, engine, number, selected);
+    const source = state.sliceDoc(formula.from, formula.to);
+    const widget = new MathWidget(formula, engine, number, selected, source);
     ranges.push(
       Decoration.replace({ widget, block: formula.block }).range(formula.from, formula.to),
     );
@@ -332,7 +398,8 @@ const loader = ViewPlugin.fromClass(
     check() {
       if (this.started) return;
       const load = this.view.state.facet(mathFacet);
-      if (!load || read(this.view.state.doc).length === 0) return;
+      const { state } = this.view;
+      if (!load || read(state.doc, state.facet(dialectFacet)).length === 0) return;
       this.started = true;
       load().then(
         (engine) => this.view.dispatch({ effects: setEngine.of(engine) }),
