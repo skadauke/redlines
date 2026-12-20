@@ -129,6 +129,50 @@ describe('documentHtml', () => {
     expect(html).toContain('<img src="asset://a.png" alt="Pic" width="120">');
   });
 
+  it('leaves a picture with no alignment at the left, and says where the file places one (#1866)', () => {
+    const page = (source: string) =>
+      documentHtml(source, 'clean', { resolveImage: (path) => `asset://${path}` });
+    // No alignment: a paragraph that says nothing, which the page's sheet starts at the left.
+    expect(page('<img src="a.png" width="311">\n')).toContain(
+      '<p><img src="asset://a.png" alt="" width="311"></p>',
+    );
+    expect(page('![A](a.png)\n')).toContain('<p><img src="asset://a.png" alt="A"></p>');
+    expect(page('<img src="a.png" align="left">\n')).toContain('<p><img src="asset://a.png"');
+    // The file's own centering, and its right.
+    expect(page('<img src="a.png" width="311" align="center">\n')).toContain(
+      '<p style="text-align:center"><img src="asset://a.png" alt="" width="311"></p>',
+    );
+    expect(page('<img src="a.png" align="Right">\n')).toContain(
+      '<p style="text-align:right"><img src="asset://a.png" alt=""></p>',
+    );
+    // A picture among words is in its line, whatever its tag says.
+    expect(page('Words <img src="a.png" align="center"> more.\n')).not.toContain('text-align');
+  });
+
+  it('places a copied picture for Word and Docs as the file does (#1866)', () => {
+    // As a selection is copied (`tracked/clipboard.ts`): for a program that pastes, a clip.
+    const copy = (source: string) =>
+      documentHtml(source, 'clean', {
+        office: true,
+        clip: true,
+        resolveImage: (path) => `asset://${path}`,
+      });
+    expect(copy('<img src="a.png" width="311">\n')).not.toContain('text-align');
+    expect(copy('![A](a.png)\n')).not.toContain('text-align');
+    expect(copy('<img src="a.png" width="311" align="center">\n')).toMatch(
+      /<p style="[^"]*;text-align:center"><img src="asset:\/\/a\.png" alt="" width="311">/,
+    );
+    expect(copy('<img src="a.png" align="right">\n')).toMatch(/<p style="[^"]*;text-align:right">/);
+    // The paragraph a README centers its logo in: the picture, centered, and none of the tags as text.
+    const logo = copy('<p align="center">\n  <img src="a.png" alt="Logo" width="120">\n</p>\n');
+    expect(logo).toMatch(
+      /<p style="[^"]*;text-align:center"><img src="asset:\/\/a\.png" alt="Logo" width="120">/,
+    );
+    expect(logo).not.toContain('&lt;');
+    // Any other HTML block is as it was.
+    expect(copy('<p align="center">Words <img src="a.png"></p>\n')).toContain('&lt;p align');
+  });
+
   it('keeps a link as a link and its words as its text', () => {
     expect(documentHtml('See [the docs](https://example.org/d).')).toContain(
       '<a href="https://example.org/d">the docs</a>',

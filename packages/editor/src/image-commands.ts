@@ -1,10 +1,11 @@
 // The commands of an image's size and alignment (#526), for a host's Image menu: Small, Medium and
 // Large are a fraction of the text column, Original size takes the width away, and each of the
-// alignments writes where the image stands in its line. All of them act on the image under the
+// alignments writes where the image stands in its line (the left is no alignment). All of them act on the image under the
 // caret or in the selection (`image-size.ts`).
 
 import type { EditorCommand } from './api.ts';
 import {
+  figureId,
   IMAGE_ATTRIBUTES,
   type ImageAlign,
   type ImageLook,
@@ -12,7 +13,7 @@ import {
   keepsAttributes,
   setImageLook,
 } from './image-size.ts';
-import { aloneInItsLine, columnWidth } from './preview/image.ts';
+import { aloneInItsLine, columnWidth, drawnAlign } from './preview/image.ts';
 
 /** The sizes a menu offers, as the part of the text column the image fills. */
 const IMAGE_SIZES = [
@@ -69,9 +70,16 @@ export function imageSizeCommands(notice?: (message: string) => void): EditorCom
         if (!aloneInItsLine(state, image)) {
           return 'An image among words stays in its line; put it on a line of its own to align it.';
         }
-        return align !== 'center' && !keepsAttributes(image) ? IMAGE_ATTRIBUTES : undefined;
+        // A figure is centered with its caption, and no tag can hold what makes it one; any other
+        // image is placed by a tag, which must hold all it has. The left is no tag's.
+        if (figureId(image) !== null) return IMAGE_ATTRIBUTES;
+        return align !== 'left' && !keepsAttributes(image) ? IMAGE_ATTRIBUTES : undefined;
       },
-      isActive: (state: Parameters<typeof here>[0]) => imageInSelection(state)?.align === align,
+      // The alignment that is drawn: the left for an image that has none (#1866).
+      isActive: (state: Parameters<typeof here>[0]) => {
+        const image = imageInSelection(state);
+        return image !== null && aloneInItsLine(state, image) && drawnAlign(state, image) === align;
+      },
       run: run({ align }),
     })),
   ];
