@@ -6,34 +6,15 @@
 
 import { html } from '@codemirror/lang-html';
 import type { LanguageSupport } from '@codemirror/language';
-import { NodeType, Parser, Tree } from '@lezer/common';
+import { Parser } from '@lezer/common';
 import type { Input, PartialParse, TreeFragment } from '@lezer/common';
+import { Nothing } from './no-html.ts';
 
 /** Whether the text is one comment and nothing after it but white space. */
 function onlyComment(text: string): boolean {
   if (!text.startsWith('<!--')) return false;
   const close = text.indexOf('-->', 4);
   return close !== -1 && text.slice(close + 3).trim() === '';
-}
-
-/** Parses nothing: a tree with no nodes, as long as the ranges. */
-class Nothing implements PartialParse {
-  readonly parsedPos: number;
-  stoppedAt: number | null = null;
-  private readonly length: number;
-
-  constructor(from: number, to: number) {
-    this.parsedPos = to;
-    this.length = to - from;
-  }
-
-  advance(): Tree {
-    return new Tree(NodeType.none, [], [], this.length);
-  }
-
-  stopAt(pos: number): void {
-    this.stoppedAt = pos;
-  }
 }
 
 class SkipComments extends Parser {

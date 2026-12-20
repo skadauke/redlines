@@ -166,6 +166,26 @@ describe('Simple', () => {
     expect(dom(deleted).textContent).toBe(dom(load('clean', DELETED)).textContent);
     expect(dom(deleted).textContent).not.toContain('Pears');
   });
+
+  // #1877: Delete Row with Track Changes on left no sign in the simple look, where a deleted
+  // paragraph, table and column each have a bar.
+  it('draws the bar of a deleted row on the row that stands where it was', () => {
+    const rows = (e: Editor) => [...dom(e).querySelectorAll<HTMLElement>('.cm-line.rl-trow')];
+    const barred = (e: Editor) =>
+      rows(e)
+        .filter((row) => row.classList.contains('rl-bar'))
+        .map((row) => row.textContent?.trim().slice(0, 6));
+    // Between Apples and Plums: the row below it, Plums.
+    expect(barred(load('simple', DELETED))).toEqual(['Plums7']);
+    // The last row: the row above it, which is the last one now.
+    expect(barred(load('simple', DELETED.replace('row=2', 'row=3')))).toEqual(['Plums7']);
+    // The header: the row that is the header now.
+    expect(barred(load('simple', DELETED.replace('row=2', 'row=0')))).toEqual(['FruitC']);
+    // Redlines draws it on the ghost row, and Clean draws none.
+    expect(barred(load('redlines', DELETED))).toEqual([]);
+    expect(ghosts(load('redlines', DELETED))[0]?.matches('.rl-bar')).toBe(true);
+    expect(barred(load('clean', DELETED))).toEqual([]);
+  });
 });
 
 describe('ghosts and other changes', () => {

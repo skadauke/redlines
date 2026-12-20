@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, setViewModeEffect } from '../index.ts';
 import { rectOf } from './cells.ts';
 import { tablesOf } from './model.ts';
+import { cellPosAt, onSelectedCells } from './mouse.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -218,6 +219,71 @@ describe('a press in a cell', () => {
     expect(press(editor, 500, 500, { shiftKey: true }).style).toBeNull();
     editor.view.dispatch({ effects: setViewModeEffect.of('raw') });
     expect(press(editor, 20, 45).style).toBeNull();
+  });
+});
+
+// #1885: a right-click is judged by the cells' boxes, as a press is. The grid: `a` and `b` in the
+// header at y 0-30, `one two` and `dd` at 30-60, the empty cell and `last` at 60-90.
+describe('a point over selected cells', () => {
+  it('is in the cell whose box holds it: at the end of a short text, in an empty cell', () => {
+    const editor = load();
+    // The engine finds the next cell's text for both.
+    hitTest(editor, at('dd'));
+    expect(cellPosAt(editor.view, 90, 45)).toBe(at('one two') + 'one two'.length);
+    hitTest(editor, at('last'));
+    const empty = tablesOf(editor.view.state)[0]!.rows[2]!.cells[0]!;
+    expect(cellPosAt(editor.view, 50, 75)).toBe(empty.textFrom);
+    // Outside every cell, and in Plain, it is the editor's to say.
+    expect(cellPosAt(editor.view, 500, 500)).toBeNull();
+    editor.view.dispatch({ effects: setViewModeEffect.of('raw') });
+    expect(cellPosAt(editor.view, 90, 45)).toBeNull();
+  });
+
+  it('is on the selection anywhere in a selected cell’s box, and nowhere else on the table', () => {
+    const editor = load();
+    // `one two` and the empty cell under it: the first column's two body cells.
+    const empty = tablesOf(editor.view.state)[0]!.rows[2]!.cells[0]!;
+    editor.view.dispatch({ selection: { anchor: at('one two'), head: empty.textFrom } });
+    expect(rectOf(editor.view.state)?.cols).toEqual([0, 0]);
+    hitTest(editor, at('dd'));
+    // Right of the short text, and in the empty cell: selected cells, though the engine finds `dd`.
+    expect(onSelectedCells(editor.view, 90, 45)).toBe(true);
+    expect(onSelectedCells(editor.view, 50, 75)).toBe(true);
+    // `dd` lies between the selection's two ends in the text, and is not selected.
+    expect(onSelectedCells(editor.view, 150, 45)).toBe(false);
+    expect(onSelectedCells(editor.view, 150, 10)).toBe(false);
+  });
+
+  it('is off the selection beside the table, where the nearest place is inside its range', () => {
+    const editor = load();
+    const empty = tablesOf(editor.view.state)[0]!.rows[2]!.cells[0]!;
+    editor.view.dispatch({ selection: { anchor: at('one two'), head: empty.textFrom } });
+    // Left of the table at the last row: the engine finds that row's start, between the two ends.
+    hitTest(editor, empty.textFrom);
+    expect(onSelectedCells(editor.view, -20, 45)).toBe(false);
+  });
+
+  it('is the range’s to say with no cells selected, and away from the table', () => {
+    const editor = load(`${DOC}\nAfter.\n`);
+    hitTest(editor, at('one two', 2));
+    // A caret, and text inside one cell.
+    expect(onSelectedCells(editor.view, 20, 45)).toBeNull();
+    editor.view.dispatch({ selection: { anchor: at('one two'), head: at('one two', 3) } });
+    expect(onSelectedCells(editor.view, 20, 45)).toBeNull();
+    // Cells selected, and a point on the paragraph after the table.
+    editor.view.dispatch({ selection: { anchor: at('one two'), head: at('last', 4) } });
+    hitTest(editor, editor.view.state.doc.length - 2);
+    expect(onSelectedCells(editor.view, 20, 300)).toBeNull();
+  });
+
+  it('holds for the rows a selection from outside the table reaches', () => {
+    const editor = load(`Before.\n\n${DOC}`);
+    const doc = editor.view.state.doc.toString();
+    // From the paragraph into the header: the header's cells are selected, the body's are not.
+    editor.view.dispatch({ selection: { anchor: 2, head: doc.indexOf('a |') + 1 } });
+    hitTest(editor, doc.indexOf('dd'));
+    expect(onSelectedCells(editor.view, 150, 10)).toBe(true);
+    expect(onSelectedCells(editor.view, 150, 45)).toBe(false);
   });
 });
 

@@ -289,6 +289,7 @@ export { tablesOf } from './table/model.ts';
 export { clearCells, rectSelection } from './table/cells.ts';
 export type { Cell as TableCell, Row as TableRow, Table } from './table/model.ts';
 export { headInTable, selectionInTable } from './table/stops.ts';
+export { cellPosAt, onSelectedCells } from './table/mouse.ts';
 export {
   type Rect as TableRect,
   type Scope as TableScope,

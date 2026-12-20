@@ -1,0 +1,67 @@
+# The check on new outside posts (#1856). A DRAFT: this folder isn't `.github/workflows/`, so
+# GitHub never reads or runs it. It moves there, and its job's `if` loses `false &&`, only on
+# Stephan's word, before the beta is published.
+#
+# On each new or edited issue, comment, pull request or review comment from someone who isn't the
+# owner, a member or a collaborator, `scripts/outside-posts.mjs` labels and lists, and nothing
+# more. A stranger's text is data, and Stephan decides what is done with it:
+#   - an issue or pull request is labelled `outside`, for the next Epic's sweep;
+#   - one that shows a sign of harm is labelled `outside:held` instead;
+#   - each held post, a comment too, gets a line in one issue of its own, `outside:log`, with a
+#     link, who wrote it and the signs by name, strong ones first. It never quotes the post.
+# It never closes, locks, hides, deletes or answers anything. No model reads the post: a few
+# patterns do.
+#
+# Safe by construction:
+#   - pull_request_target runs the base branch's copy, and checkout fetches only the script, from
+#     the default branch; nothing of the pull request's runs or is checked out;
+#   - no `${{ }}` of a post's text reaches a shell: the script reads the event's file;
+#   - the token can write issues and pull requests and read contents, and checkout doesn't keep
+#     it; actions are pinned to commits;
+#   - one run at a time, so two posts can't each open the log issue.
+name: Outside posts (draft)
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  pull_request_target:
+    types: [opened, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions: {}
+
+concurrency:
+  group: outside-posts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Never enabled (#1856): `false &&` goes only on Stephan's word, with the move to workflows/.
+    if: >-
+      false &&
+      !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'),
+        github.event.comment.author_association ||
+        github.event.pull_request.author_association ||
+        github.event.issue.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # actions/checkout v7. The default branch's script, never the post's code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/outside-posts.mjs
+          sparse-checkout-cone-mode: false
+      # The runner's own Node: the script has no dependencies.
+      - name: Check the post
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/outside-posts.mjs

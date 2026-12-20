@@ -67,6 +67,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { createFileHistory } from './file-history.ts';
 import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
@@ -147,12 +148,13 @@ import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
 import { displayKey } from './shortcuts.ts';
-import { placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
+import { placeAt, placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
 import {
   authorFrom,
   meetPeopleInSettings,
   loadSettings,
   reopenLastDocument,
+  sidebarAtFirstFile,
   updateSettings,
   keepWindowOwn,
   watchSettings,
@@ -165,6 +167,7 @@ import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
+import { closeQuietly } from './close-window.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
@@ -238,6 +241,13 @@ function element(selector: string): HTMLElement {
 // The theme first, so the window never shows unstyled, and the window itself in its appearance;
 // both follow every window's changes to them, and the system's (window-theme.ts).
 let settings = loadSettings();
+// A window starts with its sidebar closed: its first file opens it if Preferences say so, and the
+// document a launch reopens shows it as it was left (#1891, `sidebarAtFirstFile`).
+settings = { ...settings, sidebarOpen: false };
+/** The window's first file has opened, and the sidebar is as it said. */
+let firstFileShown = false;
+/** The document a launch reopens is opening. */
+let reopening = false;
 // Whether this launch is the first, which shows the onboarding (onboarding.ts). Worked out before
 // anything can save a setting, which would make the app look as if it had been used before.
 const firstLaunch = shouldOnboard(localStorage);
@@ -1274,6 +1284,37 @@ const documentHost: Host = {
   },
 };
 
+/** Where the person is in a file: the selection, and the line at the top of what shows. */
+interface FilePlace {
+  anchor: number;
+  head: number;
+  top: ReadingPlace;
+}
+
+// File › Back and Forward (#1865): the files this window has shown, as a browser keeps its pages.
+// Every document that takes the window is told to it (`showDocument`), whoever opened it.
+const fileHistory = createFileHistory<FilePlace>({
+  // As a click in the sidebar opens a file: the question about unsaved edits, then the keyboard.
+  open: (path) => openHere(path),
+  exists: (path) => host.exists(path),
+  // A run's tools act on this window's document: the file opens in a new window, as from the sidebar.
+  opensElsewhere: () => runs.isLive(),
+  openInNewWindow: (path) => void openInNewWindow(path),
+  onChange: () => render(),
+});
+
+/** Puts the caret and the scroll of a file gone back to where they were left. */
+function putBack(place: FilePlace): void {
+  const { length } = editor.view.state.doc;
+  // The file may have changed meanwhile: a place past its end is its end.
+  editor.view.dispatch({
+    selection: { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) },
+    effects: placeBack(editor.view, scroller, place.top),
+  });
+  // Drafts that come back for the document leave the place as it is.
+  review.keepPlace();
+}
+
 // A run's document is the editor's: only another document in the editor stops it
 // (`documentReplaced`).
 const controller = new DocumentController(documentHost, editor, showDocument, {
@@ -1284,6 +1325,9 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   // The editor draws a new document before `showDocument` hears of it: until then its images
   // would be looked for in the folder of the document it replaces.
   onLoading: (path) => {
+    // The place in the document that goes, for Back and Forward to come back to (#1865).
+    const { anchor, head } = editor.view.state.selection.main;
+    fileHistory.leaving({ anchor, head, top: placeAt(editor.view, scroller, null) });
     if (path === imageDocument) return;
     imageDocument = path;
     imageFolder = null;
@@ -1511,10 +1555,23 @@ function showDocument(state: DocumentState): void {
   }
   doc = state;
   imageDocument = state.path;
+  // A step of the window's history (#1865); one that Back or Forward brought has its place back.
+  const leftAt = fileHistory.shows(state.path, controller.generation);
+  if (leftAt) putBack(leftAt);
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
   if (moved || controller.generation !== chatGeneration) {
     chatGeneration = controller.generation;
     chat.follow(state.path, controller.generation, state.name);
+  }
+  if (moved && state.path !== null && !firstFileShown) {
+    firstFileShown = true;
+    const open = sidebarAtFirstFile(
+      loadSettings(),
+      reopening,
+      settings.sidebarOpen,
+      matchMedia(SIDEBAR_COVERS).matches,
+    );
+    if (open !== settings.sidebarOpen) settings = { ...settings, sidebarOpen: open };
   }
   if (moved) void showInSidebar(state.path);
   if (moved) void showImages(state.path);
@@ -2391,10 +2448,9 @@ const toggleWordCount = () => {
   render();
 };
 
+/** Show Sidebar (⌃⌘S): the sidebar open at what it showed last, Files or Chat; again, closed. */
 const toggleSidebar = () => {
-  // Showing the chat, the sidebar shows the files first, and closes at the next press.
-  if (settings.sidebarOpen && sidebar.view === 'chat') sidebar.setView('files');
-  else changeSettings({ sidebarOpen: !settings.sidebarOpen });
+  changeSettings({ sidebarOpen: !settings.sidebarOpen });
   render();
 };
 
@@ -2557,11 +2613,13 @@ const agentUpdates =
           ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
           : {
               agents: [
-                { id: 'claude', name: 'Claude Code' },
+                // The agent is Claude; its program, whose version an update gives, is Claude Code.
+                { id: 'claude', name: 'Claude', program: 'Claude Code' },
                 { id: 'codex', name: 'Codex' },
-              ].map(({ id, name }) => ({
+              ].map(({ id, name, program }) => ({
                 id,
                 name,
+                ...(program === undefined ? {} : { program }),
                 // The program as it is now, not as it was found a minute ago.
                 installed: async () => {
                   agents.forget?.();
@@ -2613,7 +2671,10 @@ async function runOnboarding(): Promise<void> {
   }
 }
 
-/** The tour: the Welcome document in this untouched window, and a card for each of three buttons. */
+/**
+ * The tour: the Welcome document in this untouched window, and a card for each of the pen, the views
+ * button, the palette, the sidebar and the report button.
+ */
 async function runWelcomeTour(): Promise<void> {
   // The Preferences window is in front: the tour is in this one.
   if (isTauri)
@@ -2629,11 +2690,38 @@ async function runWelcomeTour(): Promise<void> {
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
       views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      // The palette has no button: ⇧⌘P opens it at the caret.
+      // The palette has no button: its card stands in the middle of the window, where it opens.
       palette: () => null,
+      sidebar: () => document.querySelector<HTMLElement>('[data-tour="sidebar"]'),
+      sidebarTabs: () => document.querySelector<HTMLElement>('.rl-sidebar-tabs'),
+      report: () => document.querySelector<HTMLElement>('[data-tour="report"]'),
     },
+    sidebar: tourSidebar(),
     restoreFocus: () => editor.focus(),
   });
+}
+
+/**
+ * The sidebar as the tour opens it (#1873): at a view, and then as it was before the tour, closed
+ * again if it was closed.
+ */
+function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } {
+  let before: { open: boolean; view: 'files' | 'chat' } | null = null;
+  return {
+    show(view) {
+      before ??= { open: settings.sidebarOpen, view: sidebar.view };
+      sidebar.setView(view);
+      if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
+      render();
+    },
+    restore() {
+      if (!before) return;
+      sidebar.setView(before.view);
+      if (settings.sidebarOpen !== before.open) changeSettings({ sidebarOpen: before.open });
+      render();
+      before = null;
+    },
+  };
 }
 
 const commands: MenuCommands = {
@@ -2641,6 +2729,8 @@ const commands: MenuCommands = {
   open: () => void controller.openWithDialog().then(focusEditor),
   // Opens as Open does: in this window while it is untouched, else in a new one.
   openRecent: (path) => (controller.untouched ? void openHere(path) : void openInNewWindow(path)),
+  goBack: () => void fileHistory.back(),
+  goForward: () => void fileHistory.forward(),
   clearRecent: () => {
     settings = { ...settings, recent: updateSettings({ recent: [] }).recent };
     void refreshRecent();
@@ -3018,6 +3108,8 @@ function render(): void {
     hasFile: doc.path !== null,
     quartoRender: quartoFound && isQuartoFile(doc.path),
     recent: recentShown,
+    canGoBack: fileHistory.canGoBack,
+    canGoForward: fileHistory.canGoForward,
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,
@@ -3052,6 +3144,9 @@ if (isTauri) {
       recovery?.discard();
       runs.stopAll();
       ask.close();
+      // Hidden first, destroyed a few frames later: its web view stops drawing before it goes (#1860).
+      event.preventDefault();
+      await closeQuietly(getCurrentWindow());
     }
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it
@@ -3143,7 +3238,13 @@ if (isTauri) {
   if (controller.untouched && getCurrentWindow().label === 'main') {
     await reopenLastDocument(settings, async (path) => {
       await host.read(path);
-      await controller.open(path);
+      // It shows the sidebar as it was left (#1891).
+      reopening = true;
+      try {
+        await controller.open(path);
+      } finally {
+        reopening = false;
+      }
     });
   }
   // A new document always starts with Track Changes off (#660): the switch is the document's own,

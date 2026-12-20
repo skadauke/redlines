@@ -39,6 +39,38 @@ test.describe('the toolbar @views', () => {
     await expect(toolbar(j)).toBeHidden();
   });
 
+  test('docked, it is centered on the text column with the sidebar open and closed, at every width (#1896)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.dockToolbar();
+    const middle = async (selector: string) => {
+      const box = (await j.page.locator(selector).first().boundingBox())!;
+      return box.x + box.width / 2;
+    };
+    for (const sidebar of [false, true]) {
+      if (sidebar) await j.page.getByRole('button', { name: 'Show Sidebar' }).click();
+      for (const width of [640, 900, 1280, 1700]) {
+        await j.page.setViewportSize({ width, height: 800 });
+        await j.settle();
+        // The sidebar slides open; the bar follows the column once it has.
+        await expect
+          .poll(async () => Math.abs((await middle('.rl-toolbar')) - (await middle('.cm-line'))), {
+            message: `centered on the text at ${width}, sidebar ${sidebar ? 'open' : 'closed'}`,
+          })
+          .toBeLessThan(2);
+        // And inside the column: never under the sidebar.
+        const [bar, main] = await Promise.all([
+          toolbar(j).boundingBox(),
+          j.page.locator('.rl-main').boundingBox(),
+        ]);
+        expect(bar!.x).toBeGreaterThanOrEqual(main!.x);
+        expect(bar!.x + bar!.width).toBeLessThanOrEqual(main!.x + main!.width);
+        if (width === 1280) await j.shot(`docked-${sidebar ? 'sidebar' : 'no-sidebar'}`);
+      }
+    }
+  });
+
   test('⇧⌘P shows it at the caret', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
     await j.caretAfter('brown');
@@ -261,7 +293,8 @@ test.describe('the toolbar @views', () => {
     const menu = toolbar(j).locator('.rl-toolbar-menu:not([hidden])');
     await expect(menu.locator('.rl-toolbar-menu-head')).toHaveText('Image');
     expect(await isOpaque(menu)).toBe(true);
-    await expect(menu.locator('[data-command="image.align.center"]')).toHaveAttribute(
+    // A picture with no alignment stands at the left, and the menu checks where it is drawn (#1866).
+    await expect(menu.locator('[data-command="image.align.left"]')).toHaveAttribute(
       'aria-checked',
       'true',
     );
