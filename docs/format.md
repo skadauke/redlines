@@ -3948,7 +3948,8 @@ view's, `x ca*f*` with the run typed, and the old text keeps their mark (#1136).
 body takes the view's last delimiter into its new text. An edit at the end of the file's last line
 is in that line's unit, whatever markers the line ends in: its point is the one in front of them,
 before the ledger (#1306; it was read as past the ledger, so that such an edit had no replacement,
-and was written as its fine form whatever that read as, or refused). Where no unit holds it and the fine write is
+and was written as its fine form whatever that read as, or refused). A table's last row at the end
+of the file keeps what it did (#1983). Where no unit holds it and the fine write is
 refused (a run typed inside their italic, or after it, which would change how it reads), the
 refusal stays, in words that say what to do. The three tests are read only where a delimiter stands
 in a paragraph that holds a mark.
