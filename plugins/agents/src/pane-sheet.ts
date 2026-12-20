@@ -54,7 +54,10 @@ export function openPaneSheet(options: PaneSheetOptions): PaneSheet {
   if (options.note) lead.append(el('span', 'rl-pref-note', options.note));
   foot.append(lead, done);
 
-  sheet.append(header, body, foot);
+  // The rows scroll inside the sheet, under a header and over a foot that stay (#1887).
+  const scroller = el('div', 'rl-pref-sheet-body');
+  scroller.append(body);
+  sheet.append(header, scroller, foot);
   backdrop.append(sheet);
   host.append(backdrop);
   over.setAttribute('inert', '');

@@ -169,7 +169,12 @@ const COMMANDS: &[&str] = &[
 mod build_tag;
 
 fn main() {
-    for name in ["REDLINES_RELEASE", "REDLINES_COMMIT", "SOURCE_DATE_EPOCH"] {
+    for name in [
+        "REDLINES_RELEASE",
+        "REDLINES_COMMIT",
+        "SOURCE_DATE_EPOCH",
+        "REDLINES_TEST_BUILD",
+    ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let release = build_tag::is_release(std::env::var("REDLINES_RELEASE").ok().as_deref());
@@ -183,6 +188,7 @@ fn main() {
         &build_tag::short_commit(commit.as_deref()),
         built_at,
         release,
+        build_tag::test_build_number(std::env::var("REDLINES_TEST_BUILD").ok().as_deref()),
     );
     println!("cargo:rustc-env=REDLINES_VERSION={}", tag.version);
     println!("cargo:rustc-env=REDLINES_BUILD={}", tag.build);

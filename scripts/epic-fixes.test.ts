@@ -1,7 +1,15 @@
 // The final PR's Fixes list (#1344): which issues lane PRs close, and what the check flags. No
 // network; the cases are #930's and #1155's, cut down.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { check, closedBy, format, notDone, parseArgs, pullRequestsAmong } from './epic-fixes.mjs';
+import {
+  check,
+  closedBy,
+  format,
+  negatedIn,
+  notDone,
+  parseArgs,
+  pullRequestsAmong,
+} from './epic-fixes.mjs';
 
 const REPO = 'skadauke/redlines';
 
@@ -50,6 +58,72 @@ describe('closedBy', () => {
       'Fixes #9a',
     ].join('\n');
     expect(closedBy(body, REPO)).toEqual([]);
+  });
+});
+
+describe('a closing word after a negation (#1841)', () => {
+  // #1702's own sentence: #401 stays open for two of Stephan's decisions.
+  const sentence =
+    'So this does **not** close #401: it stays open for the two decisions above, or can be ' +
+    'closed with them as written here.\n\nFixes #1690\nRefs #401';
+
+  it("closes nothing: #1702's sentence leaves #401 open", () => {
+    expect(closedBy(sentence, REPO)).toEqual([1690]);
+    expect(negatedIn(sentence, REPO)).toEqual([401]);
+  });
+
+  it('reads "not", "doesn\'t", "does not", "never" and "no longer", with emphasis between', () => {
+    const body = [
+      'This does not close #11.',
+      "This doesn't fix #12, and this doesn’t resolve #13.",
+      'It never closes #14; it no longer fixes #15.',
+      'It does _not_ fix #16, and ~~not~~ resolves #17, and *__not__* closes: #18.',
+      "It won't close #19 and isn't fixing #20 (no closing word).",
+      'Not closing #21 either.',
+      'Fixes #22. Notably closes #23, and nothing closes #24.',
+    ].join('\n');
+    expect(negatedIn(body, REPO)).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    // "Notably" and "nothing" aren't negations of the word after them; "Not closing" is no
+    // closing word.
+    expect(closedBy(body, REPO)).toEqual([22, 23, 24]);
+  });
+
+  it('reads "cannot", "can\'t" and "without", an aside, a soft line break and a joined word', () => {
+    const body = [
+      'This cannot close #31, and it can not close #32, and it can’t fix #33.',
+      'Merged without fixes #34, and without fixing #35 (no closing word).',
+      'It does not, however, close #36. It does not (yet) close #37.',
+      'It does not',
+      'close #38.',
+      '',
+      'It does not close #39 or fix #40, nor resolve #41, and closes #42 later on.',
+      '',
+      'close #43 starts a paragraph after one that ends with not',
+    ].join('\n');
+    expect(negatedIn(body, REPO)).toEqual([31, 32, 33, 34, 36, 37, 38, 39, 40, 41]);
+    expect(closedBy(body, REPO)).toEqual([42, 43]);
+  });
+
+  it('is named among the problems, for a lane PR and for the final PR', () => {
+    const facts = {
+      epic: 1563,
+      lanePrs: [
+        { number: 1702, body: sentence },
+        { number: 1703, body: 'Fixes #1691' },
+      ],
+      labelled: [],
+      finalPr: { number: 1839, body: 'Fixes #1690\nFixes #1691\nThis does not close #1692.' },
+      notes: [],
+    };
+    const result = check(facts, REPO);
+    expect(result.fixed).toEqual([1690, 1691]);
+    expect(result.problems).toEqual([
+      "#1702 names #401 after a negation, so it is left off the list (into the Epic's branch " +
+        "it closes nothing on GitHub either): check by hand that it isn't done.",
+      'The final PR #1839 names #1692 after a negation, which GitHub reads as closing it: ' +
+        'reword it.',
+    ]);
+    expect(format(facts, result)).not.toContain('Fixes #401');
   });
 });
 

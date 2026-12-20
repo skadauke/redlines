@@ -26,11 +26,6 @@ export function rowMarker(text: string, row: TableRowRead): { from: number; to: 
   return { from: open.from, to };
 }
 
-/** The line of a row, as written. */
-export function rowTextOf(text: string, row: TableRowRead): string {
-  return text.slice(row.from, row.to);
-}
-
 /** Closers and splits after the closing pipe of a line, and nothing else. */
 const TAIL = /(?:^|[^\\])(?:\\\\)*\|((?:<!--\/\w+-->|<!--split \w+-->)+)$/;
 

@@ -495,6 +495,25 @@ describe('a Quarto page’s own syntax', () => {
     expect(page.querySelector('em')?.textContent).toBe('picture  inside');
   });
 
+  it('centers a figure, as Quarto prints one, and leaves any other picture at the left (#1866)', () => {
+    const page = pageOf(
+      [
+        '![A sketch](a.png){#fig-a width=300}',
+        '',
+        '![Sized](b.png){width=300}',
+        '',
+        '![Plain](c.png)',
+        '',
+        '![Among](d.png){#fig-d} words.',
+        '',
+      ].join('\n'),
+    );
+    const placed = [...page.querySelectorAll('img')].map(
+      (picture) => (picture.parentElement as HTMLElement).style.textAlign,
+    );
+    expect(placed).toEqual(['center', '', '', '']);
+  });
+
   it('reads no subscript or superscript in a footnote’s mark, an inline note, an escape or code', () => {
     const page = pageOf(
       [

@@ -28,11 +28,16 @@ export const TOOLBAR_STYLE = `
   animation: rl-toolbar-appear 100ms ease-out;
 }
 .rl-toolbar[hidden] { display: none; }
-/* Docked: the bottom center, above the word count's corner. It has no left or top of its own. */
+/*
+ * Docked: the bottom center of the text column, above the word count's corner, with the sidebar
+ * open or closed (#1896). It has no left or top of its own: the toolbar gives it the column's edges
+ * (--rl-dock-left and --rl-dock-right, from its container) and it is centered between them.
+ */
 .rl-toolbar-docked {
-  left: 0;
-  right: 0;
+  left: var(--rl-dock-left, 0px);
+  right: var(--rl-dock-right, 0px);
   bottom: 16px;
+  max-width: calc(100vw - var(--rl-dock-left, 0px) - var(--rl-dock-right, 0px) - 16px);
   margin: 0 auto;
 }
 /* The bar: Ask, a rule, and a button for each menu, side by side. */
