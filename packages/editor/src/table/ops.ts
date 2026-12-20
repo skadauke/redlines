@@ -389,9 +389,19 @@ export function moveRowsReason(state: EditorState, up: boolean): string | undefi
 export function deleteRowsReason(state: EditorState): string | undefined {
   const touched = touchedRows(state);
   if (!touched) return NOT_IN_TABLE;
-  const everyRow = touched.first === 0 && touched.last === touched.table.rows.length - 1;
-  return everyRow ? 'A table keeps at least one row. Delete the table instead.' : undefined;
+  const { table, first, last } = touched;
+  if (first === 0 && last === table.rows.length - 1) {
+    return 'A table keeps at least one row. Delete the table instead.';
+  }
+  // The header goes, and the row below is the header then (format §3.7, "The header"): with another
+  // number of cells the table would be read no more, which the format refuses, tracked or not.
+  const next = first === 0 ? table.rows[last + 1] : undefined;
+  return next && next.cells.length !== table.columns ? HEADER_NEEDS_CELLS : undefined;
 }
+
+/** Why the header can't be deleted while the row that would be the header has not its cells. */
+const HEADER_NEEDS_CELLS =
+  'The row below has a different number of cells than the header, so the table would stop reading as a table. Make its cells match the header first.';
 
 /** Moves the rows the selection touches one place up or down; they stay selected. At the top or the
  * bottom there is no place: it says so. */

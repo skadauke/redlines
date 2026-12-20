@@ -611,6 +611,32 @@ describe('Deleted blocks', () => {
     expect(editor.view.contentDOM.querySelector('.cm-line .rl-del')).toBeNull();
   });
 
+  // #1519: a block deleted inside a quote or a list item whose opener, on a line of its own, would
+  // end the quote or the list for other readers, is written with the break in front of it, the
+  // opener at the end of the block above (format §3.4). It is drawn as the block it is, after that
+  // block, as at the end of the text, not as struck text on the line of the block above.
+  it('draws a block deleted with the break in front of it after the block above', () => {
+    const item = load(
+      withLedger('- One\n\n- Two<!--del b2b2 \\n\\n  Three.-->\n\n- Four\n\nAfter.', {
+        b2b2: 'bo',
+      }),
+    );
+    // (The caret is on the first line, which shows its marker as source.)
+    expect(page(item)).toEqual(['- One', '•Two', '~Three.~', '•Four', 'After.']);
+    expect(blocksOf(item)[0]?.mark).toBe('b2b2');
+    expect(item.view.contentDOM.querySelector('.cm-line .rl-del')).toBeNull();
+    const quote = load(
+      withLedger('> One<!--del b2b2 \\n>\\n> Two-->\n>\n> ## Four\n\nAfter.', { b2b2: 'bo' }),
+    );
+    expect(page(quote).filter((text) => text?.startsWith('~'))).toEqual(['~Two~']);
+    // A deletion of a break and of text that isn't whole blocks, or with text after it on its line,
+    // stays the struck text it is.
+    const part = load(withLedger('One.<!--del b2b2 \\n\\nTwo-->. Three.', { b2b2: 'bo' }));
+    expect(blocksOf(part)).toEqual([]);
+    const join = load(withLedger('One.<!--del b2b2 \\n\\n-->Two.\n\nThree.', { b2b2: 'bo' }));
+    expect(blocksOf(join)).toEqual([]);
+  });
+
   it('draws a block of its own kind: a heading at its level, an item with its bullet, a quote', () => {
     const heading = load(withLedger('<!--del b2b2 ## Head\\n\\n-->\n\nPara.', { b2b2: 'bo' }));
     expect(blocksOf(heading)).toEqual([

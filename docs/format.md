@@ -2267,11 +2267,39 @@ Where the form above isn't taken, the write as before is read too, as any deleti
 text of an item's first line is (#1519): with all its changes pending in micromark, and beside
 another person's change on that line or in the block after it, in every order of deciding. A task
 item, a rule under the item, or a heading as its first block, which read otherwise that way, are
-widened to a replacement of their unit (§3.12). Where the unit holds another person's change, as
-their deletion of the block after it with a sibling after that, or their insertion at the end of
-the text, no replacement is written either: the deletion is refused, in the words that name whose
-change to decide first ("This edit can't be tracked beside Bo Chen's change to the block next
-to it."), with Track Changes on in the editor as in the library.
+widened to a replacement of their unit (§3.12). Where the unit holds another person's change that
+no write reads alike beside, as their insertion at the end of the text, or their deletion of the
+block after it with a sibling after that in a file written before the forms below (its opener at
+the left edge, between the two items), no replacement is written either: the deletion is refused,
+in the words that name whose change to decide first ("This edit can't be tracked beside Bo Chen's
+change to the block next to it."), with Track Changes on in the editor as in the library.
+
+**Blocks deleted inside a quote or a list, with a block of it on either side.** The opener of
+deleted blocks, alone on its line, is an HTML block to every reader that doesn't know the markers.
+With the blocks' prefix in its payload it stands at the left edge, where it ends every quote and
+list item above it. Where the block in front of the deleted ones and the block after them are in
+one quote or list (the last paragraph of a loose item, with an item after it; a paragraph of a
+quote, with a heading of the quote after it; a paragraph between two lists, which are one list
+without it), the file would read as two quotes or two lists, and its newest view as one. So there,
+that is where the first line of the block in front and the line of the block after both start with
+white space, a `>` or a list marker, the deletion is written in the first of three forms that
+micromark reads as the newest view (#1519):
+
+1. as above;
+2. with the break in front of the blocks in place of the one after them, the opener at the end of
+   the block in front, as at the end of the text: `- One`, `- Two`, `  Three.`, `- Four` (loose)
+   without `Three.` is `- Two<!--del k3x9 \n\n  Three.-->`⏎⏎`- Four`, and `> One`, `> Two`,
+   `> ## Four` without `Two` is `> One<!--del k3x9 \n>\n> Two-->`⏎`>`⏎`> ## Four`. Not where the
+   break in front holds a setext underline, or the block in front can't hold a marker at its end
+   (code, a rule, a table);
+3. with the opener on the blocks' line, after the white space and quote markers that the line of
+   the block after starts with too, inside the container the two share: under code in an item,
+   `  <!--del k3x9 Two\n\n  -->`⏎⏎`  ## Four`.
+
+Where none reads alike (the last block of an item under code, an item after it), the change is
+widened (§3.12). Before, the first form was written whatever it read as. A view draws the second
+form as the blocks it deletes, after the block above, where the opener ends its line, a blank line
+follows, and the payload starts with one.
 
 The text deleted a key at a time comes to the same write (#1519): the last character, beside the
 author's own pending deletion of the rest of the line (`- T<!--del k3x9 wo-->` and Backspace, or
