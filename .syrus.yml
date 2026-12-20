@@ -4,7 +4,8 @@
 prepare:
   - pnpm install --frozen-lockfile
 
-# Mirrors the `check` job in .github/workflows/ci.yml.
+# Mirrors the `check` job in .github/workflows/ci.yml and the jobs it gathers (`static`, `tests`,
+# `timing`, #1120), in one run of every test.
 # The `desktop` job (Rust/clippy) is deliberately not a grader: it needs Tauri's Linux
 # system dependencies, so CI covers it.
 graders:
