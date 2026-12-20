@@ -58,6 +58,7 @@ function setup(
     agents: ['claude', 'codex'].map((id) => ({
       id,
       name: id === 'claude' ? 'Claude' : 'Codex',
+      ...(id === 'claude' ? { program: 'Claude Code' } : {}),
       detect: (fresh) => detect(id, fresh),
       update: () => updater(id),
       signIn: () => signer(id),
@@ -168,7 +169,7 @@ describe('the Agents pane', () => {
     expect(statusOf(container, 'Claude')).toBe('Checking…');
     await settle();
     expect(statusOf(container, 'Claude')).toBe('Signed in');
-    expect(program(container, 'Claude')).toBe(`${claude} · 2.1.400`);
+    expect(program(container, 'Claude Code')).toBe(`${claude} · 2.1.400`);
     expect(statusOf(container, 'Codex')).toBe('Signed out');
     expect(program(container, 'Codex')).toBe('/opt/homebrew/bin/codex · 0.170.0');
   });
@@ -223,7 +224,7 @@ describe('the Agents pane', () => {
       expect(buttons(container, label)).toEqual(['Update', 'Check Again']);
     }
     expect(row(container, 'Claude').textContent).toContain('Update it to 2.1.318 or newer.');
-    expect(program(container, 'Claude')).toBe(`${claude} · 2.1.201`);
+    expect(program(container, 'Claude Code')).toBe(`${claude} · 2.1.201`);
   });
 
   it('offers only an update to a program too old that says it is signed out', async () => {
@@ -317,7 +318,7 @@ describe('the Agents pane', () => {
     expect(statusOf(container, 'Claude')).toBe('Checking…');
     await settle();
     expect(detect).toHaveBeenLastCalledWith('claude', true);
-    expect(program(container, 'Claude')).toBe('9.9.9');
+    expect(program(container, 'Claude Code')).toBe('9.9.9');
     expect(statusOf(container, 'Claude')).toBe('Signed in');
   });
 
@@ -355,7 +356,7 @@ describe('the Agents pane', () => {
       const running = buttonOf(container, 'Claude', 'Updating…');
       expect(running.disabled).toBe(true);
       expect(running.querySelector('.rl-pref-spinner')).not.toBeNull();
-      expect(running.getAttribute('aria-label')).toBe('Updating Claude');
+      expect(running.getAttribute('aria-label')).toBe('Updating Claude Code');
       // Asking twice at once would run the updater twice.
       running.click();
       expect(updater).toHaveBeenCalledTimes(1);
@@ -367,7 +368,7 @@ describe('the Agents pane', () => {
       await settle();
       expect(detect).toHaveBeenLastCalledWith('claude', true);
       expect(statusOf(container, 'Claude')).toBe('Signed in');
-      expect(program(container, 'Claude')).toContain('2.1.400');
+      expect(program(container, 'Claude Code')).toContain('2.1.400');
       expect(buttons(container, 'Claude')).toEqual(['Check Again']);
       // It ends with the version it came to (#1889).
       expect(row(container, 'Claude').textContent).toContain('Updated to version 2.1.400.');
@@ -387,7 +388,7 @@ describe('the Agents pane', () => {
         'The update didn’t finish: npm error code EACCES',
       );
       const show = buttonOf(container, 'Claude', 'Show Log');
-      expect(show.getAttribute('aria-label')).toBe('Show the log of the update of Claude');
+      expect(show.getAttribute('aria-label')).toBe('Show the log of the update of Claude Code');
       show.click();
       expect(openLogs).toHaveBeenCalledTimes(1);
       // A failure with no log, or one stopped, offers none.
@@ -617,7 +618,7 @@ describe('the Agents pane', () => {
       await settle();
       expect(detect).toHaveBeenLastCalledWith('claude', true);
       expect(statusOf(container, 'Claude')).toBe('Signed in');
-      expect(program(container, 'Claude')).toContain('2.1.400');
+      expect(program(container, 'Claude Code')).toContain('2.1.400');
     });
 
     it('offers Cancel while an update or a sign-in runs, and nothing is said of one that was stopped', async () => {
@@ -673,14 +674,14 @@ describe('the Agents pane', () => {
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old. It said: Already up to date.',
+        'The update ran, but version 2.1.201 is still too old. It said: Already up to date.',
       );
       // With nothing said, nothing is quoted.
       updater.mockResolvedValueOnce({ ok: true, message: '' });
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old.',
+        'The update ran, but version 2.1.201 is still too old.',
       );
       expect(row(container, 'Claude').textContent).not.toContain('It said');
     });
@@ -2679,10 +2680,44 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       expect(programs.textContent).toContain('Not found on this Mac');
       detect.mockClear();
       [...programs.querySelectorAll('button')]
-        .find((b) => b.getAttribute('aria-label') === 'Check Claude again')!
+        .find((b) => b.getAttribute('aria-label') === 'Check Claude Code again')!
         .click();
       await settle();
       expect(detect).toHaveBeenCalledWith('claude', true);
+    });
+
+    it('names the programs as they are installed: Claude Code, where the agent is Claude (#1870)', async () => {
+      const { deps, container } = setup({
+        claude: {
+          found: false,
+          help: 'x',
+          install: 'curl -fsSL https://claude.ai/install.sh | bash',
+        },
+        codex: signedOut,
+      });
+      renderAgentsPane(container, deps);
+      await settle();
+      const labels = (name: string) =>
+        [...block(container, name)!.querySelectorAll('.rl-pref-arow')].map(
+          (row) => row.firstElementChild?.textContent,
+        );
+      expect(labels('programs')).toEqual(['Claude Code', 'Codex']);
+      expect(labels('install')).toEqual(['Claude Code']);
+      const buttons = [...container.querySelectorAll('button')].map((b) =>
+        b.getAttribute('aria-label'),
+      );
+      expect(buttons).toContain('Check Claude Code again');
+      expect(buttons).toContain('Copy the command that installs Claude Code');
+      // The list and the sheet are the agent's: Claude.
+      expect(container.querySelector('[data-agent="claude"] .rl-agent-name')?.textContent).toBe(
+        'Claude',
+      );
+      open(container, 'Claude');
+      const sheet = container.querySelector<HTMLElement>('.rl-pref-sheet')!;
+      expect(sheet.querySelector('.rl-pref-sheet-title')?.textContent).toBe('Claude');
+      expect(
+        [...sheet.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+      ).toContain('Copy the command that installs Claude Code');
     });
 
     it('lists what installs a program that is not found, with Copy, and nothing for one that is', async () => {

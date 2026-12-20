@@ -21,7 +21,7 @@ test.describe('the agents pane @views', () => {
     // The list first: a row for each agent, with its state and its model.
     const rows = prefs.locator('.rl-agent-row');
     await expect(rows).toHaveCount(2);
-    await expect(rows.first()).toContainText('Claude Code');
+    await expect(rows.first()).toContainText('Claude');
     await shot('agents-pane');
     const done = prefs.getByRole('button', { name: 'Done' });
 
@@ -29,19 +29,19 @@ test.describe('the agents pane @views', () => {
     await rows.first().click();
     const claude = prefs.locator('[data-handle-of="claude"]');
     await expect(claude).toBeVisible();
-    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude')).toHaveValue('claude');
     await expect(claude).toContainText('Shown as Claude');
     await shot('agents-pane-sheet');
 
     // Another agent's handle is refused, with a note, and the old one comes back.
-    await claude.getByLabel('Handle for Claude Code').fill('codex');
-    await claude.getByLabel('Handle for Claude Code').blur();
+    await claude.getByLabel('Handle for Claude').fill('codex');
+    await claude.getByLabel('Handle for Claude').blur();
     await expect(claude).toContainText('Another agent is @codex.');
-    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude')).toHaveValue('claude');
     await shot('agents-pane-handle-refused');
 
-    await claude.getByLabel('Handle for Claude Code').fill('ada');
-    await claude.getByLabel('Handle for Claude Code').blur();
+    await claude.getByLabel('Handle for Claude').fill('ada');
+    await claude.getByLabel('Handle for Claude').blur();
     await expect(claude).toContainText('Shown as Ada');
     await shot('agents-pane-handle-ada');
 
@@ -56,7 +56,7 @@ test.describe('the agents pane @views', () => {
 
     // The Model of an agent (#530): Default, then the models its program takes.
     await prefs.bringToFront();
-    const model = prefs.getByLabel('Model for Claude Code');
+    const model = prefs.getByLabel('Model for Claude');
     await expect(model.locator('option')).toHaveText(['Default', 'Opus', 'Sonnet', 'Haiku']);
     await model.selectOption('opus');
     await shot('agents-pane-model');

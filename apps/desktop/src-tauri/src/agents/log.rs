@@ -299,7 +299,7 @@ mod tests {
     fn an_update_log_says_what_ran_what_it_printed_and_how_it_ended() {
         let folder = TempFolder::new("update-log");
         let printed = [
-            "Updating Claude Code…".to_owned(),
+            "changed 1 package in 3s".to_owned(),
             "npm error code EACCES".to_owned(),
         ];
         let end = RunEnd {
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(lines.len(), 4);
         assert_eq!(lines[0]["redlines"], "update");
         assert_eq!(lines[0]["ran"], "npm install -g x");
-        assert_eq!(lines[1]["text"], "Updating Claude Code…");
+        assert_eq!(lines[1]["text"], "changed 1 package in 3s");
         assert_eq!(lines[2]["text"], "npm error code EACCES");
         assert_eq!(lines[3]["redlines"], "end");
         assert_eq!(lines[3]["code"], 243);
