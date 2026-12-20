@@ -3327,7 +3327,16 @@ differences:
   `/var`, `/etc` are in `/private`) are no reason to refuse it. The question says where the document and the thread go, warns of a `ws://`
   address, which isn't encrypted, unless it is on this Mac (`localhost`, `127.0.0.1`, `[::1]`: what
   goes there stays on it, or goes through a tunnel its owner made), and of a token file that other
-  people on the Mac can read.
+  people on the Mac can read. For such a file a question of its own comes first, **Make the token
+  file private?**, with Not Now, the default, and Make Private, which makes the file the person's
+  alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
+  file, and only that click does it: the file is opened without following a link, nothing is read
+  from it, and the mode is set on the open file once the system says again that it is a file of
+  the person's own with one name and no larger than a token file. The file is looked at again after
+  the question, whatever the answer, and the question that allows the agent then says what is
+  true: that the file is private now, that others can still read it, or that it couldn't be made
+  private and why. Not Now changes nothing, and an agent that is already listed is offered it when
+  it is added again under its name.
 - **Commands the Gateway asks to run** (its exec approvals, relayed as `session/request_permission`)
   are refused, as for any agent of this kind; the Gateway's default mode asks nothing.
 - **Skill.** The section offers Install Skill for OpenClaw when an agent's Gateway is on this Mac
