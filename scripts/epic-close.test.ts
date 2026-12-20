@@ -1,0 +1,798 @@
+// The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
+// fixture, finished in every step, and each test takes one proof away.
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  LIST_END,
+  LIST_START,
+  LOOKS,
+  STEPS,
+  formatChecklist,
+  formatProof,
+  formatReport,
+  isInert,
+  journeysOf,
+  judge,
+  laneOfBranch,
+  lanesInBody,
+  lanesOf,
+  leftOf,
+  parseArgs,
+  partOf,
+  readProofs,
+  scopeOf,
+  stateOf,
+  wake,
+  withList,
+} from './epic-close.mjs';
+import type { Facts, Proof } from './epic-close.mjs';
+import { isBundled, readCwds, readLedger, readWorktrees, strays } from './epic-close-facts.mjs';
+
+const HEAD = 'a'.repeat(40);
+const MERGE = 'b'.repeat(40);
+const MERGED_AT = '2026-01-10T12:00:00Z';
+const BUILT_AT = '2026-01-10T13:00:00Z';
+const URL = 'https://github.com/o/r';
+
+/** A proof as `--prove` writes it, seen after the test build. */
+const proof = (step: string, more: Partial<Proof> = {}): Proof => ({
+  step,
+  at: '2026-01-10T15:00:00Z',
+  url: `${URL}/issues/100#issuecomment-1`,
+  link: `${URL}/issues/100#issuecomment-${step.length}`,
+  ...more,
+});
+
+const issue = (number: number, more: Partial<Facts['milestone'] & object> | object = {}) => ({
+  number,
+  title: `Issue ${number}`,
+  state: 'CLOSED' as 'OPEN' | 'CLOSED',
+  url: `${URL}/issues/${number}`,
+  labels: ['fixed-on-epic'],
+  body: `Something.\n\nSize: M (#1824).`,
+  ...more,
+});
+
+const pr = (number: number, body: string, more: object = {}) => ({
+  number,
+  title: `PR ${number}`,
+  body,
+  state: 'MERGED' as 'OPEN' | 'MERGED' | 'CLOSED',
+  isDraft: false,
+  headRefName: `e100-l2-topic${number}`,
+  url: `${URL}/pull/${number}`,
+  createdAt: '2026-01-09T10:00:00Z',
+  updatedAt: '2026-01-09T11:00:00Z',
+  mergedAt: '2026-01-09T11:00:00Z',
+  labels: [],
+  author: 'o',
+  crossRepository: false,
+  ...more,
+});
+
+/** An Epic in which every closing step is done, a day and a half after its merge. */
+function finished(): Facts {
+  return {
+    epic: 100,
+    repo: 'o/r',
+    now: '2026-01-12T00:00:00Z',
+    issue: {
+      number: 100,
+      title: 'Epic: a fixture',
+      state: 'OPEN',
+      url: `${URL}/issues/100`,
+      labels: [],
+      body: '| Lane | Issues |\n| --- | --- |\n| Scrolling | #101, #102 |\n| Tables, the format | #103 |',
+    },
+    records: [
+      proof('sweep', { at: '2026-01-01T00:00:00Z' }),
+      proof('docs', { link: `${URL}/pull/110` }),
+      proof('matrix'),
+      proof('quicklook', { sha: HEAD }),
+      proof('look-review', { sha: HEAD }),
+      proof('journeys', { sha: HEAD, looks: LOOKS, passed: 40, failed: 0, link: undefined }),
+      proof('walk'),
+      proof('test-drive', { names: MERGE.slice(0, 7) }),
+      proof('tidy'),
+      proof('memory'),
+      proof('findings'),
+      proof('rules'),
+      proof('scorecard'),
+    ],
+    milestone: {
+      number: 7,
+      title: 'Epic #100: a fixture',
+      state: 'OPEN',
+      url: `${URL}/milestone/7`,
+      issues: [issue(101), issue(102), issue(103)],
+    },
+    prs: [pr(110, 'Fixes #101\nFixes #102'), pr(111, 'Fixes #103')],
+    finalPr: {
+      number: 120,
+      url: `${URL}/pull/120`,
+      state: 'MERGED',
+      isDraft: false,
+      headSha: HEAD,
+      mergeSha: MERGE,
+      mergedAt: MERGED_AT,
+      checks: 'SUCCESS',
+    },
+    branchSha: null,
+    fixes: { fixed: [101, 102, 103], problems: [], toRead: [] },
+    fullCi: [{ state: 'success', url: `${URL}/actions/runs/1`, at: '2026-01-10T10:00:00Z' }],
+    ciRuns: [],
+    deepRuns: [
+      {
+        id: 2,
+        status: 'completed',
+        conclusion: 'success',
+        createdAt: '2026-01-10T09:00:00Z',
+        headSha: HEAD,
+        url: `${URL}/actions/runs/2`,
+        event: 'workflow_dispatch',
+        jobs: [
+          { name: 'plan', conclusion: 'success' },
+          { name: 'deep (packages/a/src/walk.test.ts)', conclusion: 'success' },
+          { name: 'deep (packages/b/src/real.test.ts)', conclusion: 'success' },
+        ],
+      },
+    ],
+    deepSuites: ['packages/a/src/walk.test.ts', 'packages/b/src/real.test.ts'],
+    releaseRuns: [
+      {
+        id: 3,
+        status: 'completed',
+        conclusion: 'success',
+        createdAt: BUILT_AT,
+        headSha: MERGE,
+        url: `${URL}/actions/runs/3`,
+        event: 'workflow_dispatch',
+      },
+    ],
+    deployRuns: [
+      {
+        id: 4,
+        status: 'completed',
+        conclusion: 'success',
+        createdAt: BUILT_AT,
+        headSha: MERGE,
+        url: `${URL}/actions/runs/4`,
+        event: 'push',
+      },
+    ],
+    mainRuns: [
+      {
+        id: 5,
+        workflow: 'CI',
+        event: 'push',
+        headBranch: 'main',
+        status: 'completed',
+        conclusion: 'success',
+        createdAt: '2026-01-10T12:01:00Z',
+        startedAt: '2026-01-10T12:01:00Z',
+        updatedAt: '2026-01-10T12:30:00Z',
+        url: `${URL}/actions/runs/5`,
+      },
+    ],
+    postmortem: {
+      number: 130,
+      url: `${URL}/issues/130`,
+      state: 'OPEN',
+      body: 'Epic #100 merged.\n\n## Scorecard: Epic #100\n',
+    },
+    remoteBranches: ['main', 'pr-screenshots'],
+    openHeads: [],
+    budgets: [
+      {
+        file: 'apps/website-embed/size-budget.json',
+        sha: HEAD,
+        date: '2026-01-10T08:00:00Z',
+        changed: [],
+      },
+    ],
+    inert: {},
+    local: {
+      root: '/r',
+      worktrees: [{ path: '/r', branch: 'main', head: MERGE, merged: false }],
+      branches: [{ name: 'main', merged: true, own: false, date: MERGED_AT }],
+      reviewRefs: 0,
+      processes: [],
+    },
+    ledger: null,
+    warnings: [],
+  };
+}
+
+/** The steps that aren't done, with their state. */
+const notDone = (facts: Facts) =>
+  Object.fromEntries(
+    Object.entries(judge(facts))
+      .filter(([, verdict]) => verdict.state !== 'done')
+      .map(([id, verdict]) => [id, verdict.state]),
+  );
+
+describe('the list', () => {
+  it('has each step once, and every step it follows comes before it', () => {
+    const ids = STEPS.map((step) => step.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    STEPS.forEach((step, at) => {
+      for (const first of step.after) expect(ids.indexOf(first)).toBeGreaterThanOrEqual(0);
+      for (const first of step.after) expect(ids.indexOf(first)).toBeLessThan(at);
+    });
+  });
+
+  it("covers the closing steps the Workflow doc and #1563's postmortem list", () => {
+    const ids = STEPS.map((step) => step.id);
+    for (const id of [
+      'sweep',
+      'scope',
+      'docs',
+      'matrix',
+      'budgets',
+      'final-pr',
+      'full-ci',
+      'deep',
+      'journeys',
+      'look-review',
+      'test-build',
+      'walk',
+      'test-drive',
+      'screenshots',
+      'worktrees',
+      'local-branches',
+      'remote-branches',
+      'processes',
+      'memory',
+      'postmortem',
+      'main-green',
+    ]) {
+      expect(ids).toContain(id);
+    }
+  });
+
+  it('prints the postmortem checklist with nothing ticked, between its marks', () => {
+    const list = formatChecklist(100);
+    expect(list.startsWith(LIST_START)).toBe(true);
+    expect(list.endsWith(LIST_END)).toBe(true);
+    expect(list).not.toContain('[x]');
+    for (const step of STEPS) expect(list).toContain(`(\`${step.id}\`)`);
+  });
+});
+
+describe('a finished Epic', () => {
+  it('is done in every step, and its report ticks every box with its proof', () => {
+    const facts = finished();
+    expect(notDone(facts)).toEqual({});
+    const report = formatReport(facts, judge(facts));
+    expect(report).toContain(`${STEPS.length} of ${STEPS.length} steps are done`);
+    expect(report).not.toContain('- [ ]');
+    expect(report).toContain('40 passed in all four looks at aaaaaaaaa');
+    expect(report).toContain(`(${URL}/pull/110)`);
+  });
+
+  it('takes no tick without its proof: each step that only a person can judge', () => {
+    for (const step of STEPS.filter((each) => each.kind === 'seen')) {
+      const facts = finished();
+      facts.records = facts.records.filter((record) => record.step !== step.id);
+      const left = notDone(facts);
+      expect(left[step.id], step.id).toBe('missing');
+    }
+  });
+
+  it('takes no tick from a proof seen on other code', () => {
+    const facts = finished();
+    facts.records = facts.records.map((record) =>
+      record.step === 'quicklook' ? { ...record, sha: 'c'.repeat(40) } : record,
+    );
+    expect(judge(facts)['quicklook']).toMatchObject({ state: 'missing' });
+    expect(judge(facts)['quicklook']?.missing).toContain('seen at ccccccccc');
+  });
+
+  it('takes a proof seen at a commit after which only docs changed', () => {
+    const facts = finished();
+    const before = 'c'.repeat(40);
+    facts.records = facts.records.map((record) =>
+      record.step === 'quicklook' || record.step === 'journeys'
+        ? { ...record, sha: before }
+        : record,
+    );
+    facts.inert = { [before]: true };
+    expect(notDone(facts)).toEqual({});
+  });
+
+  it('wants a walk and a page made after the test build, and a page that names it', () => {
+    const early = finished();
+    early.records = early.records.map((record) =>
+      record.step === 'walk' ? { ...record, at: '2026-01-10T12:30:00Z' } : record,
+    );
+    expect(judge(early)['walk']?.missing).toContain('before the test build');
+    const wrong = finished();
+    wrong.records = wrong.records.map((record) =>
+      record.step === 'test-drive' ? { ...record, names: 'ddddddd' } : record,
+    );
+    expect(judge(wrong)['test-drive']?.missing).toContain('names build ddddddd');
+  });
+
+  it('wants a docs PR, when the proof is one, to have merged', () => {
+    const facts = finished();
+    facts.prs.push(pr(112, 'Docs sweep', { state: 'OPEN' }));
+    facts.records = facts.records.map((record) =>
+      record.step === 'docs' ? { ...record, link: `${URL}/pull/112` } : record,
+    );
+    expect(judge(facts)['docs']?.missing).toBe("its pull request #112 isn't merged");
+  });
+
+  it('wants every deep suite to have passed on the finished code', () => {
+    const facts = finished();
+    facts.deepSuites = [...(facts.deepSuites ?? []), 'plugins/c/src/new.test.ts'];
+    expect(judge(facts)['deep']?.missing).toContain("1 deep suite of 3 hasn't passed");
+    expect(judge(facts)['deep']?.missing).toContain('plugins/c/src/new.test.ts');
+    facts.deepRuns = [];
+    expect(judge(facts)['deep']?.missing).toContain('gh workflow run deep.yml --ref epic/100');
+  });
+
+  it('takes a deep or full run of a commit before the head when only inert files changed', () => {
+    const facts = finished();
+    const before = 'c'.repeat(40);
+    facts.deepRuns = (facts.deepRuns ?? []).map((run) => ({ ...run, headSha: before }));
+    facts.fullCi = [];
+    facts.ciRuns = [
+      {
+        id: 9,
+        status: 'completed',
+        conclusion: 'success',
+        createdAt: '2026-01-10T09:00:00Z',
+        headSha: before,
+        url: `${URL}/actions/runs/9`,
+        event: 'workflow_dispatch',
+      },
+    ];
+    expect(notDone(facts)).toMatchObject({ deep: 'missing', 'full-ci': 'missing' });
+    facts.inert = { [before]: true };
+    expect(notDone(facts)).toEqual({});
+    expect(judge(facts)['deep']?.proof).toContain('as good as aaaaaaaaa');
+  });
+
+  it('wants the journeys recorded in all four looks, none failing, on the finished code', () => {
+    const three = finished();
+    three.records = three.records.map((record) =>
+      record.step === 'journeys' ? { ...record, looks: ['light', 'dark', 'light-200'] } : record,
+    );
+    expect(judge(three)['journeys']?.missing).toContain('left out dark-200');
+    const failing = finished();
+    failing.records = failing.records.map((record) =>
+      record.step === 'journeys' ? { ...record, failed: 8 } : record,
+    );
+    expect(judge(failing)['journeys']?.missing).toContain('8 journeys failed');
+  });
+
+  it("names what is left on this machine: the Epic's worktrees, branches and processes", () => {
+    const facts = finished();
+    const local = facts.local!;
+    local.worktrees.push({
+      path: '/r/.claude/worktrees/e100-l2',
+      branch: 'e100-l2-x',
+      head: HEAD,
+      merged: true,
+    });
+    local.branches.push({ name: 'e100-l3-y', merged: false, own: true, date: MERGED_AT });
+    local.processes = [
+      { pid: 42, command: '/usr/bin/node vitest', cwd: '/r/.claude/worktrees/gone' },
+    ];
+    const left = judge(facts);
+    expect(left['worktrees']?.missing).toContain('1 worktree left');
+    expect(left['processes']?.missing).toContain('42 node');
+    // The branches are judged once the worktrees are gone.
+    expect(left['local-branches']?.state).toBe('later');
+    local.worktrees.pop();
+    expect(judge(facts)['local-branches']?.missing).toContain(
+      "1 with commits main doesn't have (e100-l3-y)",
+    );
+    facts.openHeads = ['e100-l3-y'];
+    expect(judge(facts)['local-branches']?.state).toBe('done');
+  });
+
+  it('says "not seen" for this machine when it runs elsewhere', () => {
+    const facts = finished();
+    facts.local = null;
+    // After the merge a step stands on its own: the clean-up's proof is still a proof.
+    expect(notDone(facts)).toEqual({
+      worktrees: 'unseen',
+      'local-branches': 'later',
+      processes: 'unseen',
+    });
+  });
+
+  it("keeps the Epic's branch until main's 24 hours have passed, and a branch with an open PR", () => {
+    const facts = finished();
+    facts.remoteBranches = ['main', 'epic/100', 'e100-l2-kept'];
+    facts.openHeads = ['e100-l2-kept'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`epic/100` is still on GitHub: delete it, last',
+    );
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']).toMatchObject({ state: 'waiting', waitsOn: 'time' });
+    expect(judge(facts)['main-green']).toMatchObject({ state: 'waiting', waitsOn: 'time' });
+    facts.remoteBranches = ['main', 'e100-l2-kept'];
+    expect(judge(facts)['remote-branches']?.proof).toContain(
+      '1 branch with an open pull request kept',
+    );
+  });
+
+  it('wants main green for the 24 hours after the merge', () => {
+    const facts = finished();
+    facts.mainRuns?.push({
+      ...facts.mainRuns[0]!,
+      id: 6,
+      conclusion: 'failure',
+      url: `${URL}/actions/runs/6`,
+    });
+    expect(judge(facts)['main-green']?.missing).toContain('1 of 2 runs on main failed');
+  });
+
+  it('flags a pull request into the Epic from a fork or from someone else', () => {
+    const facts = finished();
+    facts.prs.push(pr(113, 'Fixes #101', { crossRepository: true, author: 'stranger' }));
+    expect(judge(facts)['ours']?.missing).toContain('#113');
+  });
+});
+
+describe('an Epic under way', () => {
+  /** An Epic at its opening: one lane PR open, nothing merged. */
+  function opening(): Facts {
+    const facts = finished();
+    facts.now = '2026-01-09T12:00:00Z';
+    facts.records = [];
+    facts.milestone!.issues = [
+      issue(101, { state: 'OPEN', labels: [] }),
+      issue(102, { state: 'OPEN', labels: ['fixed-on-epic'] }),
+      issue(103, { state: 'OPEN', labels: ['needs-stephan'] }),
+    ];
+    facts.prs = [pr(111, 'Fixes #101', { state: 'OPEN', isDraft: true })];
+    facts.finalPr = null;
+    facts.branchSha = HEAD;
+    facts.releaseRuns = [];
+    facts.deployRuns = [];
+    facts.mainRuns = null;
+    facts.postmortem = null;
+    facts.remoteBranches = ['main', 'epic/100', 'e100-l2-topic111'];
+    return facts;
+  }
+
+  it('ticks nothing out of order: the code still moves until the scope has landed', () => {
+    const verdicts = judge(opening());
+    // A full run and the budgets of the opening head (main's) are no proof of the Epic's code.
+    expect(verdicts['full-ci']?.state).toBe('later');
+    expect(verdicts['budgets']?.state).toBe('later');
+    expect(verdicts['screenshots']?.state).toBe('later');
+    expect(verdicts['scope']).toMatchObject({ state: 'running' });
+    expect(verdicts['scope']?.missing).toContain('2 issues of 3 left: 0 in review, 1 in a lane');
+    expect(verdicts['sweep']?.state).toBe('missing');
+  });
+
+  it('says when the scope waits on Stephan alone, and when nothing works on it', () => {
+    const facts = opening();
+    facts.prs = [];
+    facts.milestone!.issues = [
+      issue(102),
+      issue(103, { state: 'OPEN', labels: ['needs-stephan'] }),
+    ];
+    expect(judge(facts)['scope']).toMatchObject({ state: 'waiting', waitsOn: 'stephan' });
+    facts.milestone!.issues.push(issue(104, { state: 'OPEN', labels: [] }));
+    expect(judge(facts)['scope']?.missing).toContain('no lane has pushed for 90 minutes: #104');
+  });
+
+  it("tells each issue's state: waiting, in a lane, in review, on the Epic, on main", () => {
+    const facts = opening();
+    facts.milestone!.issues.push(issue(104, { state: 'OPEN', labels: [] }));
+    facts.prs.push(pr(112, 'Part of #104', { state: 'OPEN', isDraft: true }));
+    facts.ledger = {
+      dir: '/l',
+      lanes: [],
+      lanePrs: [],
+      fixes: [],
+      needsStephan: [],
+      reviewed: [112],
+      usage: null,
+    };
+    const states = Object.fromEntries(scopeOf(facts).map((row) => [row.number, row.state]));
+    expect(states).toEqual({
+      101: 'in a lane',
+      102: 'merged on the Epic',
+      103: 'waiting',
+      104: 'in review',
+    });
+    expect(scopeOf(finished()).map((row) => row.state)).toEqual(['on main', 'on main', 'on main']);
+  });
+
+  it('reads the lanes from the ledger, with what each does now', () => {
+    const facts = opening();
+    facts.ledger = {
+      dir: '/l',
+      lanes: [
+        { id: 'l2', name: 'Scrolling', model: 'fable' },
+        { id: 'l3', name: 'Tables, the format', model: 'fable' },
+        { id: 'l4', name: 'Paste' },
+      ],
+      lanePrs: [],
+      fixes: [],
+      needsStephan: [],
+      reviewed: [],
+      usage: null,
+    };
+    facts.local!.branches.push({
+      name: 'e100-l3-x',
+      merged: false,
+      own: true,
+      date: '2026-01-09T11:30:00+00:00',
+    });
+    facts.local!.branches.push({
+      name: 'e100-l4-x',
+      merged: false,
+      own: false,
+      date: '2026-01-09T11:59:00+00:00',
+    });
+    const lanes = lanesOf(facts, scopeOf(facts));
+    expect(lanes.map((lane) => [lane.id, lane.issues, lane.now, lane.lastActive])).toEqual([
+      ['l2', [101, 102], '#111 PR 111', '2026-01-09T11:00:00.000Z'],
+      ['l3', [103], 'what is left waits on Stephan', '2026-01-09T11:30:00.000Z'],
+      // A branch with no commits of its own has done nothing yet.
+      ['l4', [], 'nothing yet', null],
+    ]);
+  });
+
+  it('gives the Epic page its state as data', () => {
+    const facts = opening();
+    facts.ledger = {
+      dir: '/l',
+      lanes: [{ id: 'l2', name: 'Scrolling' }],
+      lanePrs: ['L2 — #111 (draft) — a line'],
+      fixes: [],
+      needsStephan: ['#103 — which of the two?'],
+      reviewed: [],
+      usage: '41% of the week, 2026-01-09 11:00 UTC',
+    };
+    const state = stateOf(facts, judge(facts));
+    expect(state).toMatchObject({
+      epic: 100,
+      open: true,
+      done: false,
+      head: HEAD,
+      stepsTotal: STEPS.length,
+      usage: '41% of the week, 2026-01-09 11:00 UTC',
+      scopeCounts: { waiting: 1, 'in a lane': 1, 'merged on the Epic': 1 },
+    });
+    expect(state.needsStephan).toEqual([
+      { key: '#103', issue: 103, step: null, text: 'which of the two?' },
+    ]);
+    expect(state.scope[0]).toMatchObject({
+      number: 101,
+      lane: 'Scrolling',
+      size: 'M',
+      risk: false,
+    });
+    expect(state.steps.find((step) => step.id === 'sweep')).toMatchObject({
+      phaseTitle: 'When the Epic opens',
+      kind: 'seen',
+      state: 'missing',
+    });
+    expect(state.lastFullRun).toMatchObject({ sha: HEAD, state: 'success', ofHead: true });
+    // The page's data is JSON as it is.
+    expect(JSON.parse(JSON.stringify(state))).toEqual(state);
+  });
+
+  it('wakes the coordinator for what nothing works on, and says what waits on Stephan once', () => {
+    const facts = opening();
+    const first = wake(facts, judge(facts), []);
+    expect(first.idle).toEqual(['sweep']);
+    expect(first.text).toContain('The opening sweep (`sweep`)');
+    expect(first.text).toContain('#103: Issue 103');
+    const again = wake(facts, judge(facts), first.said);
+    expect(again.fresh).toEqual([]);
+    expect(again.text).not.toContain('#103');
+  });
+});
+
+describe('proofs', () => {
+  it('are read back from the comment that holds them, from the owner alone', () => {
+    const written = formatProof({
+      step: 'walk',
+      link: 'https://example.com/walk',
+      note: 'every step -- but 3.6 --> tried',
+    });
+    expect(written).toContain(
+      '**Closing step `walk` (The Test Drive walked in the built app): seen.**',
+    );
+    const comment = { body: written, createdAt: '2026-01-10T15:00:00Z', url: 'u' };
+    expect(readProofs([{ ...comment, authorAssociation: 'OWNER' }])).toEqual([
+      {
+        step: 'walk',
+        link: 'https://example.com/walk',
+        note: 'every step -- but 3.6 --> tried',
+        at: '2026-01-10T15:00:00Z',
+        url: 'u',
+      },
+    ]);
+    expect(readProofs([{ ...comment, authorAssociation: 'NONE' }])).toEqual([]);
+    expect(readProofs([{ ...comment, authorAssociation: 'CONTRIBUTOR' }])).toEqual([]);
+    const fake = {
+      ...comment,
+      body: '<!-- epic-close {"step":"no-such-step"} -->',
+      authorAssociation: 'OWNER',
+    };
+    expect(readProofs([fake])).toEqual([]);
+  });
+
+  it("are a journeys run's numbers, from Playwright's JSON report", () => {
+    expect(
+      journeysOf({
+        config: { projects: LOOKS.map((name) => ({ name })) },
+        stats: { expected: 2800, unexpected: 2, flaky: 3, startTime: '2026-01-10T10:00:00Z' },
+      }),
+    ).toEqual({
+      looks: LOOKS,
+      passed: 2800,
+      failed: 2,
+      flaky: 3,
+      startedAt: '2026-01-10T10:00:00Z',
+    });
+    expect(() => journeysOf({})).toThrow("Playwright's JSON report");
+  });
+
+  it('are taken only for a step a person judges, and only as a link', () => {
+    expect(parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'all'])).toMatchObject({
+      epic: 100,
+      mode: 'prove',
+      step: 'walk',
+      words: ['https://x/y'],
+      note: 'all',
+    });
+    expect(() => parseArgs(['100', '--prove', 'full-ci', 'https://x'])).toThrow(
+      'a step the script looks at for itself',
+    );
+    expect(() => parseArgs(['100', '--prove', 'walk', 'done'])).toThrow('takes a link');
+    expect(() => parseArgs(['100', '--prove', 'nope', 'https://x'])).toThrow('no closing step');
+    expect(() => parseArgs(['100', '--record', 'deep'])).toThrow('--record takes `journeys`');
+    expect(parseArgs(['#100', '--hourly'])).toMatchObject({
+      mode: 'hourly',
+      write: true,
+      close: true,
+    });
+  });
+});
+
+describe('the postmortem issue', () => {
+  it('has its list written between the marks, and nothing else changed', () => {
+    const facts = finished();
+    const body = `Intro.\n\n${formatChecklist(100)}\n\n## Scorecard: Epic #100\n`;
+    const written = withList(body, facts, judge(facts));
+    expect(written.startsWith('Intro.\n\n')).toBe(true);
+    expect(written.endsWith('\n\n## Scorecard: Epic #100\n')).toBe(true);
+    expect(written).toContain('- [x] **The Test Drive walked in the built app** (`walk`)');
+    expect(written).not.toContain('- [ ]');
+    expect(withList(written, facts, judge(facts))).toBe(written);
+  });
+
+  it('gets the list above the scorecard when it was opened before the marks', () => {
+    const facts = finished();
+    const written = withList(
+      '- [ ] **What went wrong**\n\n## Scorecard: Epic #100\n',
+      facts,
+      judge(facts),
+    );
+    expect(written.indexOf(LIST_START)).toBeLessThan(written.indexOf('## Scorecard'));
+    expect(written.startsWith('- [ ] **What went wrong**')).toBe(true);
+  });
+});
+
+describe('reading the Epic', () => {
+  it("reads the scope table's lanes, and a branch's lane", () => {
+    const lanes = lanesInBody(
+      '| Lane | Issues |\n| --- | --- |\n| Process | #1858, #1897 |\n| Tables, the format | #1877, #1475 (rule: #1755) |\n| Clean-up | the slow clean-up |',
+    );
+    expect(Object.fromEntries(lanes)).toEqual({
+      1858: 'Process',
+      1897: 'Process',
+      1877: 'Tables, the format',
+      1475: 'Tables, the format',
+      1755: 'Tables, the format',
+    });
+    expect(laneOfBranch('e1899-p1-epic-close', 1899)).toBe('p1');
+    expect(laneOfBranch('claude/e1899-l14-3625a5', 1899)).toBe('l14');
+    expect(laneOfBranch('e1563-l2-x', 1899)).toBeNull();
+  });
+
+  it('reads "Part of" and "Refs" as naming an issue, not closing it', () => {
+    expect(partOf('Part of #1899. Refs #12, refs: #13\n`Part of #14`')).toEqual([12, 13, 1899]);
+  });
+
+  it('counts only bundled code as changing a budget, and only docs as inert', () => {
+    expect(isBundled('packages/format/src/x.ts')).toBe(true);
+    expect(isBundled('plugins/review/src/a.test.ts')).toBe(false);
+    expect(isBundled('apps/website-embed/size-budget.json')).toBe(false);
+    expect(isBundled('apps/desktop/src/main.ts')).toBe(false);
+    expect(
+      [
+        'docs/format.md',
+        'AGENTS.md',
+        'website/app/page.tsx',
+        'apps/embed-smoke/size-budget.json',
+        'plugins/x/README.md',
+      ].every(isInert),
+    ).toBe(true);
+    expect(
+      ['apps/desktop/src/sample.md', 'integrations/skill/body.md', 'scripts/x.mjs'].some(isInert),
+    ).toBe(false);
+  });
+});
+
+describe('this machine', () => {
+  it("reads git's worktrees and lsof's folders", () => {
+    expect(
+      readWorktrees(
+        'worktree /r\nHEAD 1111\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/rv1\nHEAD 2222\ndetached\n',
+      ),
+    ).toEqual([
+      { path: '/r', head: '1111', branch: 'main' },
+      { path: '/r/.claude/worktrees/rv1', head: '2222', branch: null },
+    ]);
+    expect(readCwds('p10\nfcwd\nn/a/b\np11\nfcwd\nn/c\n')).toEqual([
+      { pid: 10, cwd: '/a/b' },
+      { pid: 11, cwd: '/c' },
+    ]);
+  });
+
+  it("counts a process that runs from one of the Epic's worktrees, or from one that is gone", () => {
+    const trees = '/r/.claude/worktrees';
+    const cwds = [
+      { pid: 1, cwd: `${trees}/e100-l2-x/apps/desktop` },
+      { pid: 2, cwd: `${trees}/gone` },
+      { pid: 3, cwd: `${trees}/other-work` },
+      { pid: 4, cwd: '/somewhere/else' },
+      { pid: 5, cwd: `${trees}/e100-p1` },
+    ];
+    const exists = (folder: string) => !folder.endsWith('/gone');
+    expect(strays(cwds, '/r', 100, exists, new Set([5])).map((p) => p.pid)).toEqual([1, 2]);
+  });
+
+  it("finds the Epic's ledger by its number, and reads its lanes, reviews and questions", () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'epic-close-'));
+    const old = path.join(root, '.superpowers', 'sdd', '2026-01-01-epic-a');
+    const dir = path.join(root, '.superpowers', 'sdd', '2026-01-09-epic-b');
+    for (const folder of [old, path.join(dir, 'reviews')]) mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(old, 'epic.txt'), '99\n');
+    writeFileSync(path.join(dir, 'epic.txt'), '100\n');
+    writeFileSync(
+      path.join(dir, 'lanes.json'),
+      JSON.stringify([{ id: 'p1', name: 'Process', model: 'fable' }, { nonsense: true }]),
+    );
+    writeFileSync(path.join(dir, 'needs-stephan.md'), '#103 — which?\n\n');
+    writeFileSync(path.join(dir, 'usage.txt'), '30%\n41%\n');
+    for (const name of ['1903.md', '1903-r2.md', 'notes.md']) {
+      writeFileSync(path.join(dir, 'reviews', name), '');
+    }
+    expect(readLedger(100, null, root)).toEqual({
+      dir,
+      lanes: [{ id: 'p1', name: 'Process', model: 'fable' }],
+      lanePrs: [],
+      fixes: [],
+      needsStephan: ['#103 — which?'],
+      reviewed: [1903],
+      usage: '41%',
+    });
+    expect(readLedger(101, null, root)).toBeNull();
+  });
+});
+
+describe('what is left', () => {
+  it('is every step not done, in order', () => {
+    const facts = finished();
+    facts.records = facts.records.filter(
+      (record) => record.step !== 'memory' && record.step !== 'sweep',
+    );
+    expect(leftOf(judge(facts)).map((step) => step.id)).toEqual(['sweep', 'memory']);
+  });
+});
