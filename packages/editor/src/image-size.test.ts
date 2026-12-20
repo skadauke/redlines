@@ -13,7 +13,13 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
-import { IMAGE_IN_HEADING, imageInSelection, imageText, lookEdit } from './image-size.ts';
+import {
+  IMAGE_IN_HEADING,
+  imageInSelection,
+  imageText,
+  lookEdit,
+  setImageAlt,
+} from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 import { isWidenedNotice } from './tracked/intent.ts';
 
@@ -456,6 +462,17 @@ describe('a reference-style picture (#1849)', () => {
   it('is the text it reads as where nothing defines its label', () => {
     expect(pictureOf('![a picture][pic]\n')).toBeNull();
     expect(pictureOf('![a picture][pic]\n\n[other]: picture.png\n')).toBeNull();
+  });
+
+  it('keeps its label when its alt text changes, where the label was its text', () => {
+    const altered = (doc: string) => {
+      const { view } = load(doc);
+      setImageAlt(view, 'A new alt');
+      return view.state.doc.toString().split('\n')[0];
+    };
+    expect(altered('![a picture][pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic][]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
   });
 
   it('is given a size as a tag, from its definition’s address', () => {

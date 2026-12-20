@@ -643,10 +643,14 @@ function altEdit(state: EditorState, image: ImageElement, alt: string): TextEdit
     while (node && node.name !== 'Image') node = node.parent;
     const [open, close] = node?.getChildren('LinkMark') ?? [];
     if (!node || !open || !close) return null;
+    // A reference-style image whose label is its text (`![pic]`, `![pic][]`) keeps its label, now
+    // written after the new text: else the new alt would be a label that nothing defines (#1849).
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const ownLabel = label !== null && label === state.sliceDoc(open.to, close.from);
     insert =
       state.sliceDoc(image.from, open.to) +
       escapeAlt(wanted, image.inTable) +
-      state.sliceDoc(close.from, image.to);
+      (ownLabel ? `][${label}]` : state.sliceDoc(close.from, image.to));
   }
   return insert === state.sliceDoc(image.from, image.to)
     ? null
