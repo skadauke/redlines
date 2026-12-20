@@ -347,25 +347,110 @@ fn private_offer(agent: &AcpAgent, file: &str) -> Question {
 /// file is looked at once more (a file of the person's own, with one name, no larger than a token
 /// file), and the mode is set on the open file, never on the path: a file put in its place since
 /// the look is refused or, at the worst, is such a file too.
+///
+/// A file the person can't read themself can't be opened, and is changed by its name in its
+/// folder instead (`private_by_name`), under the same checks.
 fn make_private(path: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
-    let because = |error: io::Error| error.to_string();
-    let file = fs::OpenOptions::new()
+    let opened = fs::OpenOptions::new()
         .read(true)
         // No link is followed, and a pipe put there can't keep the open waiting.
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(because)?;
-    let found = file.metadata().map_err(because)?;
-    let still_the_file = found.is_file()
-        && found.uid() == unsafe { libc::geteuid() }
-        && found.nlink() == 1
-        && (1..=MAX_TOKEN_FILE).contains(&found.len());
-    if !still_the_file {
-        return Err("the file changed while Redlines was asking".to_owned());
+        .open(path);
+    let file = match opened {
+        Ok(file) => file,
+        // A file the person can't read themself (mode 044, say) can't be opened: its mode is set
+        // by its name in its folder instead.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            return private_by_name(path);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let found = file.metadata().map_err(|error| error.to_string())?;
+    if !is_token_shaped(found.is_file(), found.uid(), found.nlink(), found.len()) {
+        return Err(CHANGED.to_owned());
     }
     file.set_permissions(fs::Permissions::from_mode(0o600))
-        .map_err(because)
+        .map_err(|error| error.to_string())
+}
+
+/// Why a token file wasn't made private when it is no longer the file that was asked about.
+const CHANGED: &str = "the file changed while Redlines was asking";
+
+/// Whether what the system says of a file is a token file of the person's own: a regular file, of
+/// one name, holding from a byte to what a token file can.
+fn is_token_shaped(is_file: bool, uid: u32, links: u64, len: u64) -> bool {
+    is_file
+        && uid == unsafe { libc::geteuid() }
+        && links == 1
+        && (1..=MAX_TOKEN_FILE).contains(&len)
+}
+
+/// `make_private` for a file that can't be opened: its folder is opened, without following a
+/// link, and the file is looked at and changed by its name in that folder, never following a link
+/// at its end (`fstatat` and `fchmodat` with `AT_SYMLINK_NOFOLLOW`). It is looked at again after
+/// the change, and a file put in its place in between is said, though by then that file, which
+/// had to be the person's own to be changed at all, is private too.
+fn private_by_name(path: &str) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let path = Path::new(path);
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(CHANGED.to_owned());
+    };
+    let folder = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(folder)
+        .map_err(|error| error.to_string())?;
+    let name = CString::new(name.as_bytes()).map_err(|_| CHANGED.to_owned())?;
+    let look = || {
+        let mut found = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: the folder is open, the name ends in a nul, and `found` is written whole when
+        // the call says it succeeded.
+        let done = unsafe {
+            libc::fstatat(
+                folder.as_raw_fd(),
+                name.as_ptr(),
+                found.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if done != 0 {
+            return Err(io::Error::last_os_error().to_string());
+        }
+        // SAFETY: written by `fstatat`, which succeeded.
+        Ok(unsafe { found.assume_init() })
+    };
+    let before = look()?;
+    #[allow(clippy::unnecessary_cast)] // The types differ between systems.
+    let shaped = is_token_shaped(
+        before.st_mode & libc::S_IFMT == libc::S_IFREG,
+        before.st_uid,
+        before.st_nlink as u64,
+        before.st_size as u64,
+    );
+    if !shaped {
+        return Err(CHANGED.to_owned());
+    }
+    // SAFETY: as for `fstatat` above.
+    let changed = unsafe {
+        libc::fchmodat(
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            0o600,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if changed != 0 {
+        return Err(io::Error::last_os_error().to_string());
+    }
+    let after = look()?;
+    if (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino) {
+        return Err(CHANGED.to_owned());
+    }
+    Ok(())
 }
 
 /// What the native question says, and its two answers. The first answer is the yes.
@@ -1689,6 +1774,97 @@ mod tests {
     }
 
     #[test]
+    fn a_token_file_its_owner_cant_read_is_made_private_too() {
+        // #1907's review: only others could read it, so Redlines couldn't open it, and the
+        // person, who can't read their own token, needed the change most.
+        for open in [0o044, 0o004, 0o040, 0o244] {
+            let temp = TempFolder::new("acp-openclaw-owner-cant-read");
+            let agents = store(&temp);
+            let token = token_in(&temp);
+            with_mode(&token, open);
+            let (added, asked) = add_moby(&agents, &token, |_| true);
+            assert_eq!(added.unwrap().len(), 1, "{open:o}");
+            assert_eq!(asked.len(), 2, "{open:o}: {asked:?}");
+            assert_eq!(mode_of(&token), 0o600, "{open:o}");
+            assert_eq!(fs::read_to_string(&token).unwrap(), "not-a-real-token\n");
+            assert!(
+                asked[1].contains("Redlines made the token file private"),
+                "{open:o}: {}",
+                asked[1]
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_cant_be_opened_is_changed_by_its_name_and_never_through_a_link() {
+        let temp = TempFolder::new("acp-private-by-name");
+        let token = token_in(&temp);
+        let path = |name: &str| temp.path().join(name).to_str().unwrap().to_owned();
+        with_mode(&token, 0o044);
+        // A link to it, unreadable or not, is never followed: the file keeps its mode.
+        let link = path("link");
+        std::os::unix::fs::symlink(&token, &link).unwrap();
+        assert!(make_private(&link).is_err());
+        assert!(private_by_name(&link).is_err());
+        assert_eq!(mode_of(&token), 0o044);
+        // Nor is a folder on the way that is a link.
+        let folder = path("folder");
+        fs::create_dir(&folder).unwrap();
+        let through = path("through");
+        std::os::unix::fs::symlink(&folder, &through).unwrap();
+        let inside = format!("{folder}/token");
+        fs::write(&inside, "x").unwrap();
+        with_mode(&inside, 0o044);
+        assert!(private_by_name(&format!("{through}/token")).is_err());
+        assert_eq!(mode_of(&inside), 0o044);
+        // A second name, an empty file, and one too large are left as they are.
+        let second = path("second");
+        fs::hard_link(&token, &second).unwrap();
+        assert_eq!(make_private(&token), Err(CHANGED.to_owned()));
+        assert_eq!(mode_of(&token), 0o044);
+        fs::remove_file(&second).unwrap();
+        for (name, bytes) in [("empty", 0), ("large", 16 * 1024 + 1)] {
+            let file = path(name);
+            fs::write(&file, vec![b'x'; bytes]).unwrap();
+            with_mode(&file, 0o044);
+            assert_eq!(make_private(&file), Err(CHANGED.to_owned()), "{name}");
+            assert_eq!(mode_of(&file), 0o044, "{name}");
+        }
+        // And the token file itself is made private.
+        assert_eq!(make_private(&token), Ok(()));
+        assert_eq!(mode_of(&token), 0o600);
+    }
+
+    /// A change the system refuses (a file locked with `chflags uchg`, which its owner may do and
+    /// which no chmod gets past) goes through `add` to the question, and the file is as it was.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_token_file_that_cant_be_made_private_is_said_so_in_the_question() {
+        let temp = TempFolder::new("acp-openclaw-locked");
+        let agents = store(&temp);
+        let token = token_in(&temp);
+        with_mode(&token, 0o644);
+        let lock = |flags: libc::c_uint| {
+            let name = std::ffi::CString::new(token.as_str()).unwrap();
+            // SAFETY: a path that ends in a nul.
+            assert_eq!(unsafe { libc::chflags(name.as_ptr(), flags) }, 0);
+        };
+        lock(libc::UF_IMMUTABLE);
+        let (added, asked) = add_moby(&agents, &token, |_| true);
+        lock(0);
+        assert_eq!(added.unwrap().len(), 1, "Allow still adds it");
+        assert_eq!(mode_of(&token), 0o644);
+        assert!(
+            asked[1].contains(
+                "Other people on this Mac can still read the token file: Redlines couldn't make \
+                 it private (Operation not permitted (os error 1))."
+            ),
+            "{}",
+            asked[1]
+        );
+    }
+
+    #[test]
     fn make_private_stays_and_the_agent_is_not_added_when_allow_is_refused() {
         let temp = TempFolder::new("acp-openclaw-private-only");
         let agents = store(&temp);
@@ -1756,7 +1932,7 @@ mod tests {
         // A file with a second name, an empty one, one too large for a token, and a folder.
         let second = path("second");
         fs::hard_link(&token, &second).unwrap();
-        let changed = Err("the file changed while Redlines was asking".to_owned());
+        let changed = Err(CHANGED.to_owned());
         assert_eq!(make_private(&token), changed);
         assert_eq!(make_private(&second), changed);
         assert_eq!(mode_of(&token), 0o644);

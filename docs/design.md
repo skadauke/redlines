@@ -3387,7 +3387,10 @@ differences:
   alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
   file, and only that click does it: the file is opened without following a link, nothing is read
   from it, and the mode is set on the open file once the system says again that it is a file of
-  the person's own with one name and no larger than a token file. The file is looked at again after
+  the person's own with one name and no larger than a token file. A file the person can't read
+  themself (mode 044) can't be opened, so it is changed by its name in its folder, which is opened
+  without following a link, under the same checks and without following a link at the name. The
+  file is looked at again after
   the question, whatever the answer, and the question that allows the agent then says what is
   true: that the file is private now, that others can still read it, or that it couldn't be made
   private and why. Not Now changes nothing, and an agent that is already listed is offered it when
