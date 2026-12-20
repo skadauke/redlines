@@ -3,6 +3,7 @@
 // lines is the quote's, hidden as on its other lines, and the file is never changed by drawing.
 
 import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 
@@ -160,5 +161,94 @@ describe('a quote in a quote (#1904)', () => {
     );
     expect(classesOf(editor, 'Quoted in it.')).toContain('rl-quote');
     expect(classesOf(editor, 'Quoted in it.')).not.toContain('rl-quote-2');
+  });
+});
+
+describe('an HTML block in a quote or a list item (#1904)', () => {
+  const quoted = [
+    '> In a quote:',
+    '>',
+    '> <p align="center">',
+    '> Centered.',
+    '> </p>',
+    '>',
+    '> After it.',
+    '',
+    'End.',
+  ].join('\n');
+
+  it('is drawn in its quote’s line, from its text without the quote’s marks', () => {
+    const editor = editorAt(quoted);
+    const block = editor.view.contentDOM.querySelector<HTMLElement>('.rl-html-block');
+    expect(block, 'drawn').not.toBeNull();
+    expect(block!.closest('.cm-line')?.classList.contains('rl-quote')).toBe(true);
+    const p = block!.querySelector('.rl-html-body p');
+    expect(p?.getAttribute('align')).toBe('center');
+    expect(p?.textContent?.trim()).toBe('Centered.');
+    expect(block!.textContent).not.toContain('>');
+    // What follows is the quote's text, drawn as it is.
+    expect(classesOf(editor, 'After it.')).toContain('rl-quote');
+    expect(editor.view.state.doc.toString(), 'drawing changes no byte').toBe(quoted);
+  });
+
+  it('stands for the block’s own range: the arrow from its start selects it whole', () => {
+    const from = quoted.indexOf('<p');
+    const to = quoted.indexOf('</p>') + 4;
+    const editor = editorAt(quoted, from);
+    expect(
+      runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key: 'ArrowRight' }), 'editor'),
+    ).toBe(true);
+    const main = editor.view.state.selection.main;
+    expect([main.from, main.to]).toEqual([from, to]);
+    expect(editor.view.contentDOM.querySelector('.rl-html-block-selected')).not.toBeNull();
+    // Return on it opens the source, the quote's marks on its lines hidden as on the quote's
+    // others, and the caret at the end of its first line.
+    expect(
+      runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor'),
+    ).toBe(true);
+    expect(editor.view.contentDOM.querySelector('.rl-html-block')).toBeNull();
+    expect(drawn(editor, 'rl-html-source')).toEqual(['<p align="center">', 'Centered.', '</p>']);
+    expect(editor.view.state.selection.main.head).toBe(quoted.indexOf('\n', from));
+    expect(editor.view.state.doc.toString()).toBe(quoted);
+  });
+
+  it('is drawn in a quote in a quote, and in a list item', () => {
+    const nested = editorAt(
+      ['> > <p align="center">', '> > Deep.', '> > </p>', '', 'End.'].join('\n'),
+    );
+    const deep = nested.view.contentDOM.querySelector('.rl-html-block');
+    expect(deep?.closest('.cm-line')?.classList.contains('rl-quote-2')).toBe(true);
+    expect(deep?.textContent).not.toContain('>');
+    const item = editorAt(
+      ['- An item:', '', '  <p align="center">', '  In the item.', '  </p>', '', 'End.'].join('\n'),
+    );
+    const inItem = item.view.contentDOM.querySelector('.rl-html-block');
+    expect(inItem?.querySelector('.rl-html-body p')?.textContent?.trim()).toBe('In the item.');
+  });
+
+  it('lets the picture and the quote after it be drawn as they are (the study’s document)', () => {
+    const editor = editorAt(
+      [
+        '> HTML block:',
+        '>',
+        '> <p align="center">centered</p>',
+        '>',
+        '> picture:',
+        '>',
+        '> ![alt](picture.png)',
+        '>',
+        '> alert:',
+        '>',
+        '> > [!NOTE]',
+        '> > noted',
+        '',
+        'End.',
+      ].join('\n'),
+    );
+    expect(editor.view.contentDOM.querySelectorAll('.rl-html-block')).toHaveLength(1);
+    expect(editor.view.contentDOM.querySelector('.rl-image')).not.toBeNull();
+    // GitHub reads a quote in a quote that starts with `[!NOTE]`: its text, in a second bar.
+    expect(classesOf(editor, '[!NOTE]')).toContain('rl-quote-2');
+    expect(drawn(editor, 'rl-quote-2')).toEqual(['[!NOTE]', 'noted']);
   });
 });

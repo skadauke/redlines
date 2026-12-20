@@ -316,6 +316,21 @@ export const baseThemeSpec: ThemeSpec = {
     borderRadius: '6px',
     cursor: 'default',
   },
+  // In a quote's or an item's line (#1904), after the marks and the indentation there: the line's
+  // only box, so that the line is the drawing's height, and as wide as the line's text.
+  '.rl-html-block.rl-html-block-in-line': {
+    display: 'inline-block',
+    width: '100%',
+    boxSizing: 'border-box',
+    verticalAlign: 'top',
+    textIndent: '0',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+  },
+  // Selected, it is drawn with its outline alone, as a selected picture is: none of the browser's
+  // own selection tint over it.
+  '.rl-html-block-in-line::selection, .rl-html-block-in-line *::selection, .cm-line:has(> .rl-html-block-selected)::selection':
+    { backgroundColor: 'transparent' },
   '.rl-html-block:hover, .rl-html-block-selected': {
     boxShadow: '0 0 0 1px var(--rl-rule)',
   },

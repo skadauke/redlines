@@ -622,6 +622,17 @@ function sharedQuotes(state: EditorState, line: Line, dir: 1 | -1): number {
   return shared;
 }
 
+/**
+ * An HTML block, drawn (`htmlBlock`): true when it is. While its source is open in a quote, the
+ * quote's marks on its lines are hidden as on the quote's other lines, as in code (#1904); drawn,
+ * the drawing stands for them.
+ */
+function quotedHtmlBlock(b: Builder, node: SyntaxNode): boolean {
+  const drawn = htmlBlock(b, node);
+  if (drawn === 'source') for (const mark of node.getChildren('QuoteMark')) quoteMark(b, mark);
+  return !!drawn;
+}
+
 function codeBlock(b: Builder, node: SyntaxNode): void {
   // Runs after any list item around the block, so it can take back that item's hang, and start the
   // box where the item's text does, as a callout's does (#1551).
@@ -844,7 +855,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         b.syntax(node.from, node.to, revealsSource(state, node.from, node.to));
       else if (name === 'HtmlChip') htmlChip(b, node);
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
-      else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
+      else if (name === 'HTMLBlock' && quotedHtmlBlock(b, node.node)) return false;
       else if (name === 'Image' || name === 'HTMLTag' || name === 'HTMLBlock') {
         // An image inside a figure's words is text of the caption, as it is written.
         if (name === 'Image' && node.parent?.name === 'Image') return false;

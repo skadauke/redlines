@@ -60,6 +60,10 @@ const QUOTED = [
   'Centered in HTML.',
   '</p>',
   '',
+  '- In a list item:',
+  '',
+  '  <p align="center">Centered in the item.</p>',
+  '',
   'End.',
   '',
 ].join('\n');
@@ -159,6 +163,49 @@ test.describe('blocks in a quote @blocks', () => {
     expect(Math.abs(quoted.right - outside.right), 'the same right edge').toBeLessThan(1.5);
     await j.caretAfter('End.');
     await j.shot('quote-blocks-top-level');
+  });
+
+  test('an HTML block in a quote is selected by a click, and opens its source', async ({
+    start,
+  }) => {
+    const doc = [
+      '> Quoted:',
+      '>',
+      '> <p align="center">',
+      '> Centered.',
+      '> </p>',
+      '',
+      'After.',
+      '',
+    ].join('\n');
+    const j = await start({ doc, file: 'quote-html.md', tracking: false, view: 'redlines' });
+    await j.caretAfter('After.');
+    const block = j.page.locator('.rl-html-block');
+    await expect(block).toHaveCount(1);
+    await expect(block.locator('p[align="center"]')).toHaveText('Centered.');
+    await block.click();
+    await j.settle();
+    const range = await j.page.evaluate(() => {
+      const { from, to } = window.__redlines!.editor.view.state.selection.main;
+      return [from, to];
+    });
+    expect(range, 'the block’s own range').toEqual([doc.indexOf('<p'), doc.indexOf('</p>') + 4]);
+    await j.shot('quote-html-selected');
+    await block.dblclick();
+    await j.settle();
+    await expect(j.page.locator('.rl-html-source-head')).toHaveCount(1);
+    const source = await j.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.cm-line.rl-html-source')].map(
+        (line) => line.innerText,
+      ),
+    );
+    expect(source, 'the source, without the quote’s marks').toEqual([
+      '<p align="center">',
+      'Centered.',
+      '</p>',
+    ]);
+    await j.shot('quote-html-source');
+    expect(await j.page.evaluate(() => window.__redlines!.editor.getDoc())).toBe(doc);
   });
 
   test('a code block in a quote opens and takes the caret where its text is', async ({ start }) => {
