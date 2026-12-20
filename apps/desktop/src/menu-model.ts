@@ -17,6 +17,12 @@ export interface MenuCommands {
   openRecent(path: string): void;
   /** Empties Open Recent. */
   clearRecent(): void;
+  /**
+   * File › Back and Forward (#1865): the file this window showed before the one it shows, and the
+   * one it went back from, as a browser steps through its pages (file-history.ts).
+   */
+  goBack(): void;
+  goForward(): void;
   save(): void;
   saveAs(): void;
   saveCopyWithPictures(): void;
@@ -139,6 +145,10 @@ export interface MenuState {
   quartoRender?: boolean;
   /** The files Open Recent lists, newest first: those that are still there. */
   recent: readonly string[];
+  /** Whether this window has shown a file before the one it shows, for File › Back (#1865). */
+  canGoBack?: boolean;
+  /** Whether Back left a file ahead, for File › Forward. */
+  canGoForward?: boolean;
   /** The editor's `EditorUiState.activeCommands`. */
   activeCommands: readonly string[];
   /** The editor's `EditorUiState.enabledCommands`. */
@@ -409,6 +419,21 @@ export function appMenuModel(
               },
             ],
           },
+        },
+        SEPARATOR,
+        // Between the files this window has shown (#1865), with no button on screen. ⌃⌘← and ⌃⌘→:
+        // ⌥⌘← and ⌥⌘→ are a table's Insert Column Left and Right, and ⌘[ and ⌘] Outdent and Indent.
+        {
+          text: 'Back',
+          accelerator: 'Ctrl+Cmd+ArrowLeft',
+          action: () => commands.goBack(),
+          enabled: (state) => state.canGoBack === true,
+        },
+        {
+          text: 'Forward',
+          accelerator: 'Ctrl+Cmd+ArrowRight',
+          action: () => commands.goForward(),
+          enabled: (state) => state.canGoForward === true,
         },
         SEPARATOR,
         { text: 'Save', accelerator: 'CmdOrCtrl+S', action: () => commands.save() },
