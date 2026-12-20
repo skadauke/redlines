@@ -576,10 +576,15 @@ another's, each carrier is written so. These are written as they are, and not as
 would leave the text of an item in the middle of a list at the old marker's column, out of its item
 to a Markdown reader. Every order of deciding the marks in the block must then read as its newest
 view does, to a Markdown reader, and so must the file as it is, read whole, or the change is
-refused as above. One form is: a task in a loose list whose text two marks start, one opener under
-the other. In a loose list an item's lines are paragraphs, and the second opener's line ends the
-paragraph of the box, which would be text of its own (`[ ]`, then the item's text). Tracked, the
-list is replaced (§3.12). The block changes exactly where
+refused as above. One form reads otherwise: a task in a loose list whose text two marks start, one
+opener under the other. In a loose list an item's lines are paragraphs, and the second opener's
+line ends the paragraph of the box, which would be text of its own (`[ ]`, then the item's text).
+There, and only there, the openers are written one after the other on the line of the box, with
+the carrier after the last (`- [ ] <!--del k3x9 Text --><!--ins m7w2-->⏎  New…`), which reads as
+its view in every order. Where the last of them is a comment's or a highlight's, deleting it
+would take the line break from the opener before it, and the change is refused: "This formatting
+can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
+reject them first." Tracked, the list is replaced (§3.12). The block changes exactly where
 it would without the mark, and each view is that view with the type changed: with Bo's insertion
 `New ` at the start of a paragraph pending, Numbered List writes
 `1. <!--ins k3x9-->⏎   New <!--/k3x9-->Text here.`, which is `1. New Text here.` accepted and
