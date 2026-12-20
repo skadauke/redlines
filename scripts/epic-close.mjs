@@ -33,7 +33,7 @@
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { closedBy, proseOf } from './epic-fixes.mjs';
-import { mainAfterOf, sizeOf, time } from './epic-scorecard.mjs';
+import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
 /**
  * @typedef {'opening' | 'before' | 'finished' | 'merged' | 'cleanup' | 'postmortem'} Phase
@@ -44,7 +44,9 @@ import { mainAfterOf, sizeOf, time } from './epic-scorecard.mjs';
  *   after: string[], onHead?: boolean, judge: (facts: Facts) => Verdict }} Step
  *
  * @typedef {{ number: number, title: string, state: 'OPEN' | 'CLOSED', url: string,
- *   labels: string[], body: string, stateReason?: string | null }} Issue
+ *   labels: string[], body: string, stateReason?: string | null,
+ *   comments?: { body: string, authorAssociation: string }[] }} Issue
+ * `comments`: a milestone issue's newest, where a size may be (#1824).
  * `stateReason`: GitHub's, for a closed issue: COMPLETED, NOT_PLANNED or DUPLICATE.
  * @typedef {{ number: number, title: string, body: string, state: 'OPEN' | 'MERGED' | 'CLOSED',
  *   isDraft: boolean, headRefName: string, url: string, createdAt: string, updatedAt: string,
@@ -261,7 +263,8 @@ export function laneOfBranch(branch, epic) {
  * @typedef {'waiting' | 'in a lane' | 'in review' | 'merged on the Epic' | 'on main' | 'closed' |
  *   'without a PR'} ScopeState
  * @typedef {{ number: number, title: string, url: string, state: ScopeState, lane: string | null,
- *   size: string | null, risk: boolean, needsStephan: boolean,
+ *   size: string | null, risk: boolean, sizeSource: 'body' | 'comment' | null,
+ *   needsStephan: boolean,
  *   prs: { number: number, url: string, state: string, draft: boolean, fixes: boolean }[] }} ScopeRow
  */
 
@@ -307,7 +310,7 @@ export function scopeOf(facts) {
         state = 'in review';
       else if (open.length) state = 'in a lane';
       else state = 'waiting';
-      const size = sizeOf(issue.body);
+      const size = sizeIn(issue.body, issue.comments);
       return {
         number: issue.number,
         title: issue.title,
@@ -316,6 +319,7 @@ export function scopeOf(facts) {
         lane: lanes.get(issue.number) ?? null,
         size: size?.size ?? null,
         risk: size?.risk ?? false,
+        sizeSource: size?.source ?? null,
         needsStephan: issue.labels.includes(NEEDS_STEPHAN),
         prs: prs.map(({ pr, fixes }) => ({
           number: pr.number,

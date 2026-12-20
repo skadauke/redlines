@@ -472,19 +472,14 @@ describe('selecting a column that the last row does not reach', () => {
         editor.view.state.sliceDoc(cell.textFrom, cell.textTo),
       );
 
-    it(`selects exactly that column, and ⌫⌫ takes only its cells, ${mode}`, () => {
+    it(`selects exactly that column, and ⌫ takes only its cells, ${mode}`, () => {
       const editor = load(SHORT_LAST, SHORT_LAST.indexOf('c'), tracking);
       expect(selectRect(editor.view, 'column')).toBe(true);
       const rect = rectOf(editor.view.state)!;
       expect(rect.cols).toEqual([2, 2]);
       expect(texts(editor)).toEqual(['c', '3']);
       expect(whole(rect)).toBe('column');
-      // ⌫ clears the column's cells and no other's, and keeps the column selected.
-      press(editor, 'Backspace');
-      const cleared = newestView(editor.getDoc()).text;
-      expect(cleared).toBe('| a | b |  |\n| - | - | - |\n| 1 | 2 |  |\n| 4 | 5 |');
-      expect(rectOf(editor.view.state)?.cols).toEqual([2, 2]);
-      // ⌫ again deletes the column: with Track Changes off the cells go, and with it on the column's
+      // ⌫ deletes the column (#1877): with Track Changes off the cells go, and with it on the column's
       // deletion is written as a replacement of the table, which no row's lack of a cell refuses.
       press(editor, 'Backspace');
       if (tracking) {
@@ -577,7 +572,7 @@ describe('selecting a column that no body row reaches', () => {
     }
   });
 
-  it('selects the cells of several columns that no body row reaches, and ⌫⌫ takes only those', () => {
+  it('selects the cells of several columns that no body row reaches, and ⌫ takes only those', () => {
     const doc = '| a | b | c | d |\n| - | - | - | - |\n| 1 | 2 |\n| 4 | 5 |';
     for (const tracking of [false, true]) {
       const editor = load(doc, 0, tracking);
@@ -592,10 +587,6 @@ describe('selecting a column that no body row reaches', () => {
         [2, 3],
       ]);
       expect(whole(rect)).toBe('column');
-      press(editor, 'Backspace');
-      expect(newestView(editor.getDoc()).text).toBe(
-        '| a | b |  |  |\n| - | - | - | - |\n| 1 | 2 |\n| 4 | 5 |',
-      );
       press(editor, 'Backspace');
       if (tracking) {
         // The columns' deletion, which rows lack, is written as a replacement of the table.

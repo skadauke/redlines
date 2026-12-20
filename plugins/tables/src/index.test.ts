@@ -354,6 +354,66 @@ describe('the row commands', () => {
     expect(tracked.getDoc()).toMatch(/row=2 /);
   });
 
+  // #1877: by the menu, by the command's key, and by ⌫ and ⌦ on the rows selected whole, with Track
+  // Changes on the rows are deleted rows of the format (§3.7), kept below the table.
+  it('writes the same tracked deletion by the menu, by its key and by ⌫ or ⌦ on the selected rows', () => {
+    const written = (act: (editor: Editor) => void, rows: [string, string] = ['21', '32']) => {
+      const editor = mount(doc, true);
+      selectRows(editor, rows[0], rows[1]);
+      act(editor);
+      expect(notices).toEqual([]);
+      // The ids are drawn anew each time: the same text but for them.
+      const text = editor.getDoc();
+      return text.slice(0, text.indexOf('<!-- redlines')).replace(/<!--del \w+ /g, '<!--del ID ');
+    };
+    const menu = written((editor) => editor.commands.run('table.deleteRow'));
+    expect(menu).toContain(
+      '<!--del ID row=2 \\| 21 \\| 22 \\|-->\n<!--del ID row=2 \\| 31 \\| 32 \\|-->',
+    );
+    expect(menu).toContain('| 11 | 12 |\n| 41 | 42 |');
+    expect(
+      written((editor) =>
+        [{ metaKey: true }, { ctrlKey: true }].some((mod) =>
+          press(editor, 'Backspace', { altKey: true, ...mod }),
+        ),
+      ),
+    ).toBe(menu);
+    expect(written((editor) => press(editor, 'Backspace'))).toBe(menu);
+    expect(written((editor) => press(editor, 'Delete'))).toBe(menu);
+    // The header too: the first body row is the header then, and the old one a deleted row 0.
+    const header = written((editor) => press(editor, 'Delete'), ['a ', 'b ']);
+    expect(header).toContain('| 11 | 12 |\n| - | - |\n| 21 | 22 |');
+    expect(header).toContain('<!--del ID row=0 \\| a \\| b \\|-->');
+  });
+
+  it('is gray, with the reason, where the header can’t go: the row below has not its cells', () => {
+    const ragged = doc.replace('| 11 | 12 |', '| 11 |');
+    for (const tracking of [false, true]) {
+      const editor = mount(ragged, tracking);
+      select(editor, ragged.indexOf('| a') + 2);
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBe(
+        'The row below has a different number of cells than the header, so the table would stop reading as a table. Make its cells match the header first.',
+      );
+      expect(editor.commands.run('table.deleteRow')).toBe(false);
+      expect(editor.getDoc()).toBe(ragged);
+      notices.length = 0;
+      // Selected whole, ⌫ on the header says the format's words, and writes nothing.
+      editor.commands.run('table.selectRow');
+      press(editor, 'Backspace');
+      expect(editor.getDoc()).toBe(ragged);
+      expect(notices.splice(0)).toEqual([
+        'This row has a different number of cells than the header, so the table would stop reading as a table. Make its cells match the header first.',
+      ]);
+      // Another row of the table goes, and the header with the row below it.
+      select(editor, ragged.indexOf('21'));
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBeUndefined();
+      editor.view.dispatch({
+        selection: { anchor: ragged.indexOf('| a') + 2, head: ragged.indexOf('| 11') + 3 },
+      });
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBeUndefined();
+    }
+  });
+
   it('moves rows one place and keeps them selected, and refuses at the top and bottom', () => {
     const editor = mount(doc);
     selectRows(editor, '21', '31');
@@ -667,14 +727,10 @@ describe('Delete Table', () => {
     expect(plain.getDoc()).not.toContain('| a |');
   });
 
-  it('has a keyboard path too: Select Table, then ⌫ twice', () => {
+  it('has a keyboard path too: Select Table, then ⌫', () => {
     const editor = mount(doc);
     select(editor, inCell);
     editor.commands.run('table.selectTable');
-    press(editor, 'Backspace');
-    // The cells are cleared, and the table is still there.
-    expect(editor.getDoc()).not.toBe(doc);
-    expect(editor.getDoc()).toContain('| - | - |');
     press(editor, 'Backspace');
     expect(editor.getDoc()).toBe('Intro.\n\nAfter.\n');
   });

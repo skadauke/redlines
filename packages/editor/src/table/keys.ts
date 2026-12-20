@@ -29,15 +29,7 @@ import {
   insertRows,
   moveRows,
 } from './ops.ts';
-import {
-  cellIsEmpty,
-  cellOfRef,
-  cellsOfRect,
-  clearCells,
-  rectOf,
-  selectRect,
-  whole,
-} from './cells.ts';
+import { cellOfRef, cellsOfRect, clearCells, rectOf, selectRect, whole } from './cells.ts';
 import { deleteReach, deleteWholeTableSelection } from './reach.ts';
 import { selectionInTable, shownCellAt } from './stops.ts';
 
@@ -498,25 +490,23 @@ const lineBreak: Command = (view) => {
 };
 
 /**
- * ⌫ and ⌦ with cells selected: their text goes, as one change. Pressed again, with whole rows, whole
- * columns or the whole table selected and every one of their cells empty (they show no text), the rows,
- * the columns or the table go, by the operation that Delete Row, Delete Column or Delete Table runs,
- * and the notice says what refuses it. Text is only ever cleared by the key: a row that has some is
- * never deleted by one keystroke. Only a rectangle is asked, and only its own cells are read.
+ * ⌫ and ⌦ with cells selected. Whole rows, whole columns or the whole table go, as a selected
+ * picture does (#1877): by the operation that Delete Row, Delete Column or Delete Table runs, tracked
+ * with Track Changes on, and the notice says what refuses it. Any other rectangle of cells loses its
+ * text, as one change, and the cells stay (Clear Contents, in a handle's menu, does that for whole
+ * rows and columns too).
  */
 function clearOrDeleteCells(view: EditorView, onDeleted?: () => void): boolean {
-  const { state } = view;
-  const rect = rectOf(state);
+  const rect = rectOf(view.state);
   if (!rect) return false;
-  const cells = cellsOfRect(rect);
   const kind = whole(rect);
-  if (kind && cells.length > 0 && cells.every((cell) => cellIsEmpty(state, cell))) {
+  if (kind) {
     const done =
       kind === 'table' ? deleteTable(view) : kind === 'row' ? deleteRows(view) : deleteCols(view);
     if (done) onDeleted?.();
     return done;
   }
-  return clearCells(view, cells);
+  return clearCells(view, cellsOfRect(rect));
 }
 
 /** ⌫: nothing at a cell's start, a `<br>` whole after it; a selection or a character is the

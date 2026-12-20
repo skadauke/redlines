@@ -217,16 +217,16 @@ const openFind = async (j: Journey) => {
 /** The sidebar's list of files, from the button that opens it. */
 const openSidebar = async (j: Journey) => {
   await rest(j);
-  // The button says which it is: Show files, or Hide files.
-  const show = j.page.getByRole('button', { name: 'Show files' });
+  // The button says which it is: Show Sidebar, or Hide Sidebar.
+  const show = j.page.getByRole('button', { name: 'Show Sidebar' });
   if (await show.count()) await show.click();
-  await j.page.getByRole('button', { name: 'Hide files' }).waitFor();
+  await j.page.getByRole('button', { name: 'Hide Sidebar' }).waitFor();
   await j.page.waitForTimeout(250);
 };
 const closeSidebar = async (j: Journey) => {
-  const hide = j.page.getByRole('button', { name: 'Hide files' });
+  const hide = j.page.getByRole('button', { name: 'Hide Sidebar' });
   if (await hide.count()) await hide.click();
-  await j.page.getByRole('button', { name: 'Show files' }).waitFor();
+  await j.page.getByRole('button', { name: 'Show Sidebar' }).waitFor();
 };
 
 /** The outline's list of headings, from the pointer on its ticks. */
