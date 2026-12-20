@@ -480,4 +480,4 @@ export function definePlugin<T>(plugin: T): T {
   return plugin;
 }
 
-export { readingMs, WORD_MS, wordsIn } from './reading.ts';
+export { READING_BASE_MS, readingMs, stayMs, WORD_MS, wordsIn } from './reading.ts';
