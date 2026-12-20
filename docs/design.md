@@ -399,7 +399,8 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
+  documents, whether the sidebar shows when a file opens, off at first, and whether it lists code
+  and text files) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -410,10 +411,15 @@ The window, on the desktop:
   section it is in ("Editor › Writing"), and Escape clears it. Preferences has no row for the
   window's own zoom (⌘+ and ⌘−, Larger Text and Smaller Text change one window), for Track Changes
   on new documents (a new document starts with it off, #702), or for the views. Changes apply at once.
-- **Three icons.** Next to the window buttons, Files shows and hides the file sidebar, which is
-  hidden by default (⌃⌘S, the Mac's Show Sidebar shortcut). At the right, View (a page that shows the view,
+- **Three icons.** Next to the window buttons, Show Sidebar shows and hides the sidebar, which
+  holds the files and the chat (⌃⌘S, the Mac's Show Sidebar shortcut; View › Show Sidebar, and
+  Hide Sidebar while it shows, #1892). One name for it everywhere: the hint, the menu, the command
+  palette and VoiceOver say Sidebar, and its tabs say Files and Chat. A window starts with it
+  closed, and its first file opens it only when Preferences › General › Opening say “Show the
+  sidebar when a file opens”, which is off at first (#1891); the document a launch reopens shows it
+  as it was left. At the right, View (a page that shows the view,
   §5.3) sets the view, and Review (a pen) holds Track Changes and Review Changes (§5.4, §5.6).
-- **Icons without labels, explained on hover.** Hovering over Files shows its name and shortcut.
+- **Icons without labels, explained on hover.** Hovering over Show Sidebar shows its name and shortcut.
   Hovering over View or Review opens its menu after a short pause, with each item's shortcut, and
   the arrow keys open it from the keyboard. A click on either does what is done most often: View
   switches between Clean and Redlines (from Plain, back to whichever of the two was shown last), and
@@ -1709,7 +1715,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
 | Larger, smaller, actual text size | ⌃⌘=, ⌃⌘- and ⌃⌘0, or a pinch                                                               | a pinch                   |
-| Show or hide the file sidebar  | ⌃⌘S                                                                                           | —                         |
+| Show or hide the sidebar       | ⌃⌘S (it opens at what it showed last, Files or Chat)                                          | —                         |
 | Show or hide the chat          | ⌃⌘C (the sidebar at its Chat view)                                                            | —                         |
 | Preferences                    | ⌘,                                                                                            | —                         |
 | With the review bar or rail in focus | J and K for next and previous, A to accept and go on, X to reject and go on, R to reply, E to resolve, U to undo | the same |

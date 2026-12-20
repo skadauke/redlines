@@ -153,6 +153,7 @@ import {
   meetPeopleInSettings,
   loadSettings,
   reopenLastDocument,
+  sidebarAtFirstFile,
   updateSettings,
   keepWindowOwn,
   watchSettings,
@@ -238,6 +239,13 @@ function element(selector: string): HTMLElement {
 // The theme first, so the window never shows unstyled, and the window itself in its appearance;
 // both follow every window's changes to them, and the system's (window-theme.ts).
 let settings = loadSettings();
+// A window starts with its sidebar closed: its first file opens it if Preferences say so, and the
+// document a launch reopens shows it as it was left (#1891, `sidebarAtFirstFile`).
+settings = { ...settings, sidebarOpen: false };
+/** The window's first file has opened, and the sidebar is as it said. */
+let firstFileShown = false;
+/** The document a launch reopens is opening. */
+let reopening = false;
 // Whether this launch is the first, which shows the onboarding (onboarding.ts). Worked out before
 // anything can save a setting, which would make the app look as if it had been used before.
 const firstLaunch = shouldOnboard(localStorage);
@@ -1516,6 +1524,13 @@ function showDocument(state: DocumentState): void {
     chatGeneration = controller.generation;
     chat.follow(state.path, controller.generation, state.name);
   }
+  if (moved && state.path !== null && !firstFileShown) {
+    firstFileShown = true;
+    // Not over the page: in a window too narrow for both, the sidebar would cover it.
+    const open =
+      sidebarAtFirstFile(loadSettings(), reopening) && !matchMedia(SIDEBAR_COVERS).matches;
+    if (open !== settings.sidebarOpen) settings = { ...settings, sidebarOpen: open };
+  }
   if (moved) void showInSidebar(state.path);
   if (moved) void showImages(state.path);
   // The next launch can reopen it (Preferences, General).
@@ -2391,10 +2406,9 @@ const toggleWordCount = () => {
   render();
 };
 
+/** Show Sidebar (⌃⌘S): the sidebar open at what it showed last, Files or Chat; again, closed. */
 const toggleSidebar = () => {
-  // Showing the chat, the sidebar shows the files first, and closes at the next press.
-  if (settings.sidebarOpen && sidebar.view === 'chat') sidebar.setView('files');
-  else changeSettings({ sidebarOpen: !settings.sidebarOpen });
+  changeSettings({ sidebarOpen: !settings.sidebarOpen });
   render();
 };
 
@@ -3143,7 +3157,13 @@ if (isTauri) {
   if (controller.untouched && getCurrentWindow().label === 'main') {
     await reopenLastDocument(settings, async (path) => {
       await host.read(path);
-      await controller.open(path);
+      // It shows the sidebar as it was left (#1891).
+      reopening = true;
+      try {
+        await controller.open(path);
+      } finally {
+        reopening = false;
+      }
     });
   }
   // A new document always starts with Track Changes off (#660): the switch is the document's own,
