@@ -41,6 +41,8 @@ test.describe('grid tables @blocks', () => {
         '| Pears            | soft    |',
         '+------------------+---------+',
       ]);
+      const notice = j.page.getByText('Tracked as a replacement of the whole table');
+      if (tracking) await expect(notice, 'the first key says what was written').toBeVisible();
       await j.shot(`grid-table-typed-${mode}`);
       // The last one in the text: with Track Changes on, the old table is in the marker above.
       const after = async (needle: string) =>
@@ -63,6 +65,23 @@ test.describe('grid tables @blocks', () => {
         /\| so$/,
       );
       await j.shot(`grid-table-return-${mode}`);
+    });
+
+    test(`Backspace under the table, and Return at its end, ${mode}`, async ({ start }) => {
+      const j = await start({ doc: DOC, file: 'fruit.qmd', tracking, view: 'redlines' });
+      // Backspace at the start of the paragraph under the table joins nothing to the table: the
+      // caret goes to the table's end, where typed text is a paragraph of its own.
+      await j.caretBefore('After.');
+      await j.press('Backspace');
+      await j.type('x');
+      await j.caretAfter(TABLE.join('\n'));
+      await j.press('Enter');
+      await j.type('Plums too.');
+      const text = await j.cmText();
+      expect(tableOf(text), 'the table as it was').toEqual(TABLE);
+      const plain = text.replace(/<!--[^]*?-->/g, '').replace(/\n{2,}/g, '\n\n');
+      expect(plain).toContain(`${TABLE.at(-1)}\n\nPlums too.\n\nx\n\nAfter.`);
+      await j.shot(`grid-table-beside-${mode}`);
     });
   }
 });

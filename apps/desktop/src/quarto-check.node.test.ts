@@ -5,7 +5,7 @@
 
 import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { probe, withMarks } from '../scripts/quarto-check.ts';
+import { gridProbe, probe, showsGrid, withMarks } from '../scripts/quarto-check.ts';
 
 describe('the Quarto check’s probe', () => {
   for (const engine of ['markdown', 'knitr', 'jupyter'] as const) {
@@ -29,4 +29,47 @@ describe('the Quarto check’s probe', () => {
       expect(rejected).toContain('old code');
     });
   }
+});
+
+describe('the Quarto check’s grid table probe', () => {
+  /** The blocks of lines that start with a plus or a bar: the grid tables, or what is left of one. */
+  const grids = (text: string) =>
+    text
+      .split(/\n{2,}/)
+      .filter((block) => /^[+|]/.test(block))
+      .map((block) => block.split('\n'));
+  const files = gridProbe();
+
+  it('holds two tables whose lines are equally long, with no marker on one, in every file', () => {
+    for (const name of ['plain', 'edited', 'marked', 'accepted'] as const) {
+      const found = grids(files[name]);
+      expect(found, name).toHaveLength(2);
+      for (const lines of found) {
+        expect(new Set(lines.map((line) => line.length)).size, `${name}: ${lines.join('\n')}`).toBe(
+          1,
+        );
+        expect(lines.join('\n'), name).not.toContain('<!--');
+        expect(lines[0], name).toMatch(/^\+[-+]+\+$/);
+      }
+    }
+  });
+
+  it('has the edits it says: text typed past the padding, a line more, a cell emptied', () => {
+    expect(files.edited).toContain('| Apples and plums | - red   |');
+    expect(files.edited).toContain('| Pe               | soft    |');
+    expect(files.edited).toContain('| Propertyx ');
+    expect(files.edited).not.toContain('min');
+    expect(files.marked).toMatch(/<!--sub /);
+    expect(files.accepted).not.toMatch(/<!--(?:ins|del|sub|fmt|split)/);
+    expect(files.accepted).toContain('| Apples and plums | - red   |');
+    expect(files.accepted).toContain('| Mars ');
+    expect(newestView(files.marked).text.trim()).toBe(newestView(files.accepted).text.trim());
+  });
+
+  it('has a broken table for its guard, and can tell rules in a text', () => {
+    expect(grids(files.broken)[0]!.some((line) => line.length !== 21)).toBe(true);
+    expect(showsGrid('+———+———+ | Fruit | Notes |')).toBe(true);
+    expect(showsGrid('+\\-\\-\\-\\-+')).toBe(true);
+    expect(showsGrid('Fruit Notes Apples - red')).toBe(false);
+  });
 });

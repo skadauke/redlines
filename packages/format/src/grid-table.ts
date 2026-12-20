@@ -343,7 +343,8 @@ function inCell(
   };
 }
 
-/** The text of the cells between two places of the table made spaces: the rules and bars stay. */
+/** The text of the cells between two places of the table made spaces: the rules and bars stay, and
+ * what is left of the last line's text moves to where that text began. */
 function emptied(
   grid: Grid,
   from: { row: number; col: number },
@@ -360,6 +361,26 @@ function emptied(
       first ??= { row, col };
       if (rows[row]![col] !== ' ') changed = true;
       rows[row]![col] = ' ';
+    }
+  }
+  // What is left of the last line's text starts where that line's text did: left where it stood, it
+  // would be indented, which in a cell can make it code.
+  const cell = grid.cells.find(
+    (each) =>
+      each.top < to.row && to.row < each.bottom && each.left < to.col && to.col < each.right,
+  );
+  if (cell) {
+    const was = grid.rows[to.row]!.slice(cell.left + 1, cell.right).findIndex((c) => c !== ' ');
+    const line = rows[to.row]!.slice(cell.left + 1, cell.right);
+    const now = line.findIndex((c) => c !== ' ');
+    if (was >= 0 && now > was) {
+      rows[to.row]!.splice(
+        cell.left + 1,
+        line.length,
+        ...line.slice(0, was),
+        ...line.slice(now),
+        ...spaces(now - was),
+      );
     }
   }
   return { rows, first, changed };
@@ -474,11 +495,18 @@ function apart(text: string, edit: TextChange): { edit: TextChange; tables: Grid
       have = next === text.length ? 2 : have + breaksIn(text.slice(to, next));
     }
     // The line breaks that the edit would delete there stay; the rest are written.
+    let added = '';
     for (; have < 2; have++) {
       const kept = /^[ \t]*\r?\n/.exec(text.slice(from, to));
       if (kept) from += kept[0].length;
-      else insert = eol + insert;
+      else added += eol;
     }
+    if (added !== '' && from === to && from > end && text.startsWith(added, to)) {
+      // Text typed on the empty line under the table: typed after the line break that follows it,
+      // with that line break after it, which reads the same and keeps its markers off that line.
+      from = to = to + added.length;
+      insert += added;
+    } else insert = added + insert;
     const blank = /^(?:[ \t]*\r?\n){2}/.exec(text.slice(end, end + 64))?.[0];
     if (from === end && blank) {
       const size = blank.length;
@@ -520,11 +548,17 @@ function apart(text: string, edit: TextChange): { edit: TextChange; tables: Grid
       while (last > 0 && isSpace(text[last - 1])) last--;
       have = last === 0 ? 2 : have + breaksIn(text.slice(last, from));
     }
+    let added = '';
     for (; have < 2; have++) {
       const kept = /\r?\n[ \t]*$/.exec(text.slice(from, to));
       if (kept) to -= kept[0].length;
-      else insert += eol;
+      else added += eol;
     }
+    if (added !== '' && from === to && to < start && text.endsWith(added, from)) {
+      // On the empty line above the table: typed before the line break in front of it.
+      from = to = from - added.length;
+      insert = added + insert;
+    } else insert += added;
     const blank = /\r?\n[ \t]*\r?\n$/.exec(text.slice(Math.max(0, start - 64), start))?.[0];
     if (to === start && blank) {
       const size = blank.length;

@@ -282,6 +282,17 @@ export function drainWidenings(): WidenedUnit[] {
   return heard.splice(0, heard.length);
 }
 
+/**
+ * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
+ * parser, and a table to the person who is told what was replaced (format §9.7).
+ */
+export function heardAsTables<T>(write: () => T): T {
+  const from = heard.length;
+  const done = write();
+  for (let i = from; i < heard.length; i++) heard[i] = { ...heard[i]!, kind: 'table' };
+  return done;
+}
+
 function widenIn(
   text: string,
   parsed: Parsed,

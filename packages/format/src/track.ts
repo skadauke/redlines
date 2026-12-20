@@ -150,6 +150,7 @@ import {
   atDelimiter,
   breakAfterIndent,
   delimiterBesideBreak,
+  heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
@@ -5976,7 +5977,9 @@ function editsWidening(
   const stands = (done: TrackedEdits) =>
     gridsStand(text, applyChanges(text, done.changes), grid.tables);
   const whole = (): TrackedEdits => {
-    const done = widening ? widenedAtOnce(text, grid.edits, ctx) : undefined;
+    // Heard as a table only where the edit is in one: beside it, the unit is the text's own.
+    const write = () => widenedAtOnce(text, grid.edits, ctx);
+    const done = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
     if (done && stands(done)) return done;
     throw new EditError(GRID_TRACK, 'no-legal-placement');
   };

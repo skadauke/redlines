@@ -1461,7 +1461,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
   **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
   paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
-  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
+  text is fitted to the grid, the column made wider where there is no room, and a tracked change is
+  a replacement of the whole table ([format §9.7](format.md)). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
   pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a

@@ -32,6 +32,7 @@ import {
   newestView,
   rejectAll,
   trackedEdits,
+  untrackedEdit,
 } from '@redlines/format';
 import type { EditContext, TextChange } from '@redlines/format';
 
@@ -109,6 +110,81 @@ export function withMarks(engine: Engine): string {
   const range = { from: view.map.toSource(at, -1), to: view.map.toSource(at + 5, -1) };
   const { changes } = addComment(text, range, 'Is this the right title?', CTX);
   return applyChanges(text, changes);
+}
+
+const FRUIT = [
+  '+---------+---------+',
+  '| Fruit   | Notes   |',
+  '+=========+=========+',
+  '| Apples  | - red   |',
+  '|         | - green |',
+  '+---------+---------+',
+  '| Pears   | soft    |',
+  '+---------+---------+',
+].join('\n');
+const SPANS = [
+  '+---------------------+----------+',
+  '| Property            | Earth    |',
+  '+=============+=======+==========+',
+  '|             | min   | -89.2 °C |',
+  '| Temperature +-------+----------+',
+  '| 1961-1990   | mean  | 14 °C    |',
+  '|             +-------+----------+',
+  '|             | max   | 56.7 °C  |',
+  '+-------------+-------+----------+',
+].join('\n');
+
+/**
+ * The grid table probe (format §9.7, #1901): pandoc reads a grid table by its lines, so an edit in
+ * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
+ * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
+ * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
+ * is `marked` with them accepted. `broken` is what an edit used to write, a line one character
+ * longer: the check's guard, which must show its pluses and dashes.
+ */
+export function gridProbe(): Record<'plain' | 'broken' | 'edited' | 'marked' | 'accepted', string> {
+  const plain = [
+    '---',
+    'title: "Grid probe"',
+    '---',
+    '',
+    'Before the tables.',
+    '',
+    FRUIT,
+    '',
+    'Between the tables.',
+    '',
+    SPANS,
+    '',
+    'After the tables.',
+    '',
+  ].join('\n');
+  const off = (text: string, find: string, to: string, at = find.length, length = 0): string => {
+    const from = text.indexOf(find);
+    if (from < 0) throw new Error(`The grid probe has no "${find}"`);
+    const change = { from: from + at, to: from + at + length, insert: to };
+    return applyChanges(text, untrackedEdit(text, change, { ...CTX }));
+  };
+  let edited = off(plain, 'Apples', ' and plums');
+  edited = off(edited, 'Pears', '\n', 2);
+  edited = off(edited, 'min', '', 0, edited.indexOf('mean') + 2 - edited.indexOf('min'));
+  edited = off(edited, 'Property', 'x');
+  let marked = edit(plain, 'Apples', ' and plums', 6, 0);
+  marked = edit(marked, 'Pears', '\n', 2, 0);
+  marked = edit(marked, 'Earth', 'Mars');
+  return {
+    plain,
+    broken: plain.replace('| Apples  |', '| Applesx  |'),
+    edited,
+    marked,
+    accepted: applyChanges(marked, acceptAll(marked)),
+  };
+}
+
+/** Whether a rendered text shows the rules of a grid table: pandoc read a paragraph, not a table. */
+export function showsGrid(text: string): boolean {
+  // pandoc writes three hyphens as a dash, and some writers put a backslash in front of each.
+  return /\+[-—–=:]{3,}|[-—–=:]{3,}\+/.test(text.replace(/\\/g, ''));
 }
 
 /** The text of a rendered file, as one line, to compare two renders of the same words. */
@@ -269,6 +345,59 @@ function checkInclude(dir: string, format: Format): Result[] {
   }
 }
 
+/** An edited grid table is still a table to pandoc, with Track Changes off and on. */
+function checkGrid(dir: string, format: Format): Result[] {
+  const files = gridProbe();
+  const results: Result[] = [];
+  const say = (probeName: string, status: Result['status'], detail: string): void => {
+    results.push({ probe: probeName, format, engine: 'markdown', status, detail });
+  };
+  try {
+    const text = {} as Record<keyof typeof files, string>;
+    for (const name of Object.keys(files) as (keyof typeof files)[]) {
+      writeFileSync(join(dir, `grid-${name}.qmd`), files[name]);
+      text[name] = textOf(format, render(dir, `grid-${name}.qmd`, format, `g-${name}`));
+    }
+    if (!showsGrid(text.broken) || showsGrid(text.plain)) {
+      // The check can't tell a table from its lines in this format's text: no verdict.
+      say(
+        'a grid table',
+        showsGrid(text.plain) ? 'fail' : 'skip',
+        showsGrid(text.plain)
+          ? 'the tables as written show their rules: pandoc reads no grid table here'
+          : 'a broken grid shows no rules in this format, so the check can’t tell',
+      );
+      return results;
+    }
+    const whole = !showsGrid(text.edited) && text.edited.includes('Apples and plums');
+    say(
+      'a grid table edited with Track Changes off is a table',
+      whole ? 'pass' : 'fail',
+      whole
+        ? 'no rule shows, and the typed text is there'
+        : `the output: ${text.edited.slice(0, 300)}`,
+    );
+    const same = text.marked === text.accepted;
+    const table = !showsGrid(text.marked) && text.marked.includes('Mars');
+    say(
+      'a tracked edit in a grid table renders as accepted, as a table',
+      same && table ? 'pass' : 'fail',
+      !same
+        ? `differs: ${firstDifference(text.marked, text.accepted)}`
+        : table
+          ? 'same text, and no rule shows'
+          : `the output: ${text.marked.slice(0, 300)}`,
+    );
+  } catch (error) {
+    say(
+      'a grid table',
+      'fail',
+      error instanceof Error ? error.message.split('\n')[0]! : String(error),
+    );
+  }
+  return results;
+}
+
 function probePart(): string {
   return '# Part\n\nThis is the part that is included.\n';
 }
@@ -305,6 +434,7 @@ function run(argv: string[]): number {
     }
   }
   for (const format of formats) results.push(...checkInclude(dir, format));
+  for (const format of formats) results.push(...checkGrid(dir, format));
   if (argv.includes('--markdown')) {
     process.stdout.write(
       `Quarto ${version.stdout.trim()}\n\n| Probe | Format | Engine | Result |\n| --- | --- | --- | --- |\n`,

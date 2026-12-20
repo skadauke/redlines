@@ -242,9 +242,10 @@ describe('an edit in a grid table of a pandoc file', () => {
       '| App     |         |',
       '|         |         |',
       '+---------+---------+',
-      '|   ars   | soft    |',
+      '| ars     | soft    |',
       '+---------+---------+',
     ]);
+    // (What is left of the last line starts where its text did: indented, it could read as code.)
     // Text typed over such a selection goes where the first of its text was.
     expectTable(text, { ...across, insert: 'ricots' }, [
       '+-----------+---------+',
@@ -253,7 +254,7 @@ describe('an edit in a grid table of a pandoc file', () => {
       '| Appricots |         |',
       '|           |         |',
       '+-----------+---------+',
-      '|   ars     | soft    |',
+      '| ars       | soft    |',
       '+-----------+---------+',
     ]);
   });
@@ -401,6 +402,20 @@ describe('an edit beside a grid table', () => {
     expect(newestView(marked).text).toContain(`Before.\n\nx\n\n${FRUIT}`);
     expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
     expectEveryOrderAlike('typed above', marked);
+  });
+
+  it('text typed on the empty line next to the table keeps a blank line there', () => {
+    const under = { from: end + 1, to: end + 1, insert: 'x' };
+    expect(untracked(text, under)).toBe(text.replace('\n\nAfter', '\n\nx\nAfter'));
+    const above = { from: start - 1, to: start - 1, insert: 'x' };
+    expect(untracked(text, above)).toBe(text.replace('Before.\n\n', 'Before.\nx\n\n'));
+    for (const edit of [under, above]) {
+      const marked = tracked(text, edit);
+      expect(newestView(marked).text.trimEnd()).toBe(untracked(text, edit).trimEnd());
+      expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
+      expect(originalView(marked).text.trimEnd()).toBe(text.trimEnd());
+      expectEveryOrderAlike('typed on the empty line', marked);
+    }
   });
 
   it('the blank line next to the table is not deleted', () => {

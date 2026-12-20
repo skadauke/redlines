@@ -3850,7 +3850,8 @@ an edit that would read differently in some order of decisions: it is written th
 guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
-table), and nothing about its markers differs from theirs.
+table), and nothing about its markers differs from theirs. In a pandoc file a grid table is a unit
+too, and every tracked edit in one is written this way (§9.7).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer
@@ -5280,7 +5281,8 @@ Agents edit the newest view, and the library turns their edits into tracked chan
   (`dialectOfName`: `qmd` and `rmd` are pandoc's, every other name GitHub's) in the edit's context
   (`EditContext.dialect`, `UntrackedContext.dialect`), and it is GitHub's when left out. Rules that
   only pandoc has are held in a pandoc file alone: no marker on a `:::` fence line, in an `@fig-x`
-  or `[@a; @b]` token, or in `^x^`, and a typed div is one insertion (rule 9, §9.4). The same text
+  or `[@a; @b]` token, or in `^x^`, and a typed div is one insertion (rule 9, §9.4); no marker in a
+  grid table, whose edits are fitted to its grid (§9.7). The same text
   in a `.md` file is text, which takes marks as any other. The library reads the file's text in both
   alike, so the views, decisions and the ledger don't depend on the dialect.
 - Emoji are the character itself in every file type. Shortcodes (`:tent:`) don't render in pandoc,
@@ -5410,6 +5412,97 @@ A file changes only when its content does.
 Markers are hidden, not removed. A renderer that passes HTML through publishes deleted text and
 comment threads in the page source; GitHub strips them. Marp exports them into speaker notes.
 When a document leaves review, publish the newest view.
+
+### 9.7 Grid tables
+
+A grid table is pandoc's (`grid_tables`): rules of `+---+`, lines of `| a | b |`, a header rule of
+`=`, colons in a rule for alignment, and cells that hold blocks and may span rows and columns. Only
+a `.qmd` or `.Rmd` file has one (§9.1). In a `.md` file the same lines are a paragraph, as GitHub
+reads them, and nothing in this section applies.
+
+pandoc reads a grid table by position: it follows the rules and bars around each cell, so every line
+must be equally wide, with its bars under the pluses of the rules. A marker in a cell makes its line
+longer, and so does one typed letter:
+
+```
++---------+---------+          +---------+---------+
+| Fruit   | Notes   |          | Fruit   | Notes   |
++=========+=========+          +=========+=========+
+| Apples  | - red   |          | Apples<!--ins k3x9-->x<!--/k3x9-->  | - red   |
++---------+---------+          +---------+---------+
+```
+
+The lines on the right are no table to pandoc: it reads a paragraph of pluses and pipes, in the file
+and in every view. So:
+
+- **A grid table holds no marker,** and every edit in or beside one leaves it a grid table, in the
+  file and in both views. This is tested, not proved (`grid-table.test.ts`, which also draws edits at
+  random): what is written is read back by the library's own reader of grid tables, `trace` in
+  `grid-table.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
+  bars, and left and up again. The Quarto check ([research](research/quarto-check.md)) has pandoc
+  itself read what was written.
+- **What is read as one.** Lines at the first column, between two blank lines or the ends of the
+  text, each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
+  rule, all equally wide, whose rules and bars close every cell and leave no part of the grid in no
+  cell and no row without a line. Width is counted as a terminal counts it: an East Asian wide
+  character is two columns, a combining mark none. A table that is indented, in a list item or a
+  quote, right under a line of text, or that has a marker on one of its lines already, is not read:
+  an edit in it is written as an edit of any text.
+- **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
+  cell's text take it up, one space staying in front of the bar. Where there is no room, the column
+  is made wider on every line of the table, by more of the rule (in front of its colon, if it has
+  one) or by spaces. A tab is written as four spaces. Deleted text gives its room back as spaces: a
+  column is never made narrower. A space typed onto the padding, and padding deleted, change no
+  character and move the caret.
+- **A line break in a cell** (Return, or pasted lines) starts the next line of the cell, at the
+  indent of the line it was typed in: the cell's lines under it move down, into the cell's empty last
+  lines if it has them, and otherwise the row gets a line more above the cell's bottom rule, with the
+  bars that pass there. Whether pandoc then reads two paragraphs or one in the cell is the cell's
+  Markdown, as anywhere.
+- **A deletion or a replacement across cells, lines or rules** takes the text of the cells it covers
+  and leaves the grid: the text becomes spaces, what is left of the last line's text moves to where
+  that text began (left indented, it could read as code), and what was typed over the selection goes
+  where the first of its text was. Whole lines deleted that leave a grid table (a row with its rule) are deleted as
+  selected.
+- **With Track Changes on, the edit is a replacement of the whole table** (§3.12), the table as it
+  was as the old text and the fitted table as the new, in the block form of §3.3: the opener alone on
+  a line above the table and the closer alone on a line below it, with a blank line between each and
+  the table. A later edit by the same person in the new table is part of that replacement and adds no
+  mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
+  substitution of a block.
+- **With Track Changes off, the fitted lines are written as they are.** In a table that is the new
+  text of a pending insertion or replacement, the typed text would be that change's, so the edit is
+  refused in words that name the change and say to accept or reject it first, as §3.10 does beside
+  any pending change.
+- **The blank line beside a table is kept.** A deletion that would join a table to the text above or
+  below it leaves the blank line, and text typed right at a table's first or last line starts or ends
+  with one. A tracked edit that starts at a table's end, or on the empty line beside it, is written
+  on the far side of that line's break where that reads the same, so that its markers stand away
+  from the table. After every write, each table in or
+  beside the edit is looked for in the file as written; where a marker would stand on a line of a
+  table or right against it, the edit is written as the replacement above instead.
+- **What is refused,** each with its row in the ledger of refusals (`refusals.ts`):
+  - an edit of the grid itself, a character typed in a rule, on a bar or at a line's end, or a
+    selection of rules and bars alone deleted: "The rules and bars of a grid table can't be typed in
+    or deleted: the table would no longer be read as one. Edit the text in its cells." No write of it
+    is a grid table, tracked or not.
+  - a selection from outside a table into it, deleted or typed over: "A selection that starts or
+    ends inside a grid table can't be deleted or replaced with the text around it: the table would
+    no longer be read as one. Select the whole table, or text inside it." A whole table, alone or
+    with text around it, is deleted or replaced as any block.
+  - a tracked change in or right beside a table that is not written as the replacement, or whose
+    replacement would leave a marker against the table: "A change in a grid table can't be tracked
+    here.", after which the editor asks whether to make the edit without tracking. The writer that
+    is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
+    editor then writes the replacement; several edits at once in a table (a keystroke at several
+    carets) are not written as one, and are asked about.
+  - two edits at once in one table, each of which would be fitted to the table as it was, and any
+    edit whose fitted table does not read back as one (none is known): "This edit would leave the
+    grid table unreadable as a table, so it isn't made."
+
+Comments, highlights and format changes on text in a cell are not covered: they are written as on
+any text, with their markers in the cell (#1901). Nothing here draws a grid table: it is shown as
+its lines.
 
 ## 10. Word
 

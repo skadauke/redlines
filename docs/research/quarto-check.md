@@ -46,9 +46,21 @@ The checks, for every format and engine:
    marks are comments to Quarto too. (Whether Quarto expands an include that stands inside a mark
    is not tested: no mark holds an include, which stands alone on its line.)
 
+6. **A grid table** (markdown engine; format §9.7, #1901). pandoc reads a grid table by its lines, so
+   an edit in one must leave lines it still reads as a table. A second probe has two grid tables,
+   one with cells over several rows and columns, and five files of it are rendered: the tables as
+   written; with edits made with Track Changes off (text typed past a cell's padding, Return in a
+   cell, a deletion across a rule, a letter in a cell over two columns); with tracked edits pending;
+   with those accepted; and one with a line a character too long, which is what an edit used to
+   write. The check reads the output's text for the rules of a table (`+---`, which pandoc writes
+   as dashes): the broken file must show them, or the check gives no verdict for that format
+   (a skip), and the others must not. The file with tracked edits must also read as the accepted
+   one.
+
 `src/quarto-check.node.test.ts` holds the part that needs no Quarto: the probe is marked at those
 places, no marker stands on a fence line or inside the reference, and accept and reject give files
-that differ.
+that differ; and the grid probe's tables have lines of one length with no marker on them, in every
+file but the broken one.
 
 ## In CI
 
