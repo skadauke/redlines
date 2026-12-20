@@ -176,8 +176,9 @@ were run once, at the time, by the reviewer. The ordinary test runs do not repea
   40,000.
 - **14,755 cases** of random edits and block changes beside a file that already reads otherwise than
   its newest view (#1441). 1,594 were written, and none of those read worse than the file did.
-- **Live sessions.** On 627 edits made in seeded sessions, the editor wrote what the code behind the command line writes, byte
-  for byte, but for one that drew other names for its changes. Not one of 960 sessions ended with copies that differed.
+- **Live sessions.** On 627 edits made in seeded sessions, the editor wrote what the code behind
+  the command line writes, byte for byte, but for one that drew other names for its changes. Not one
+  of 960 sessions ended with copies that differed.
 
 What is *proved* is smaller, and written out in prose in the format's specification. There are two
 places.
