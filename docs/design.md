@@ -2051,7 +2051,15 @@ Then comes the **tour**, which the document window runs when Preferences says th
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
+   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
+   Mac's account." when the account did, and "The name is from this Mac's account, the handle from
+   your git settings." when the handle is git's email and the name the account's. The app's
+   `identity` command says where the name came from (`source`); the page doesn't guess it. There
+   is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty, and it goes as soon as either field is
+   edited, since it would no longer be true. Preferences › General › You shows the same guess as
+   placeholders, with no caption. And **your color** (#1316): the theme's eight author colors as a row of swatches, red
    chosen, with a line under them that shows a change in it ("Your changes will look like this and
    this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
    on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.

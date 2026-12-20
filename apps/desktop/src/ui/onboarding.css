@@ -62,6 +62,11 @@
   font-size: var(--rl-size-ui-small);
 }
 
+.rl-onb-fields .rl-onb-from {
+  /* Close under the fields it speaks of (#1869): the grid's gap and the note's margin less this. */
+  margin-top: -6px;
+}
+
 .rl-onb-installs {
   display: grid;
   gap: 10px;

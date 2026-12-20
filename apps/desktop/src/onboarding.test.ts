@@ -136,6 +136,36 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
   });
 
+  it('says under the fields where they came from, until either is edited (#1869)', () => {
+    for (const field of ['Name', 'Handle']) {
+      const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });
+      void runWelcome(deps);
+      const from = () => container.querySelector('.rl-onb-from');
+      expect(from()?.textContent).toBe('Filled in from your git settings.');
+      // Under the two fields, before the color.
+      const fields = container.querySelector('.rl-onb-fields')!;
+      expect(fields.children[2]).toBe(from());
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${field}"]`)!;
+      input.value += 'x';
+      input.dispatchEvent(new Event('input'));
+      // Edited, the line would no longer be true.
+      expect(from()).toBeNull();
+      container.replaceChildren();
+    }
+  });
+
+  it('says nothing of where they came from when nothing does, or the fields are empty', () => {
+    const plain = setup();
+    void runWelcome(plain.deps);
+    expect(plain.container.querySelector('.rl-onb-from')).toBeNull();
+    const empty = setup({
+      identity: { name: '', handle: '' },
+      identityFrom: 'Filled in from this Mac’s account.',
+    });
+    void runWelcome(empty.deps);
+    expect(empty.container.querySelector('.rl-onb-from')).toBeNull();
+  });
+
   it('says so when no agent is found, and leaves the Quick Look row out when there is no preview', async () => {
     const { container, deps, click, step } = setup({
       agents: () => Promise.resolve([]),

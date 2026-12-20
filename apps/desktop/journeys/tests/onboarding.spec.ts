@@ -87,6 +87,41 @@ test('the Welcome mode of Preferences: you, your agent, and the extras', async (
   );
 });
 
+for (const [source, said] of [
+  ['git', 'Filled in from your git settings.'],
+  ['account', 'Filled in from this Mac’s account.'],
+  ['mixed', 'The name is from this Mac’s account, the handle from your git settings.'],
+  ['none', null],
+] as const) {
+  test(`the first step says where the name and handle came from (${source}, #1869)`, async ({
+    page,
+  }) => {
+    const look = test.info().project.name;
+    // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
+    // where they come from `source`.
+    await open(page, `/preferences.html?welcome&identity-from=${source}`);
+    const sheet = page.locator('.rl-onb');
+    await expect(sheet).toContainText('Who are you?');
+    const from = sheet.locator('.rl-onb-from');
+    if (said === null) {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Me');
+      await expect(from).toHaveCount(0);
+    } else {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Ada Lovelace');
+      await expect(from).toHaveText(said);
+    }
+    await page.mouse.move(2, 790);
+    await expect.soft(page).toHaveScreenshot(`onboarding-1-you-from-${source}-${look}.png`, {
+      timeout: 10_000,
+    });
+    if (said === null) return;
+    // Edited, the line goes: it would no longer be true.
+    await sheet.getByLabel('Handle').press('End');
+    await page.keyboard.type('x');
+    await expect(from).toHaveCount(0);
+  });
+}
+
 test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
   page,
 }) => {

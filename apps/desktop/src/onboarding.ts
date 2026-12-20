@@ -28,6 +28,12 @@ export interface WelcomeDeps {
   container: HTMLElement;
   /** What the fields start with: what Preferences hold, else git's. */
   identity: { name: string; handle: string };
+  /**
+   * Where `identity` came from, said under the fields (#1869): absent when it is what Preferences
+   * hold, or when the app found nothing. It goes once either field is edited, when it is no
+   * longer true.
+   */
+  identityFrom?: string;
   saveIdentity(name: string, handle: string): void;
   /** The author color of your changes now, 1 to 8: the first, red, until you pick another (#1316). */
   color: number;
@@ -245,11 +251,20 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       handle.autocomplete = 'off';
       // The handle follows the name until the person writes one of their own.
       let own = deps.identity.handle !== '' && deps.identity.handle !== deriveHandle(name.value);
+      // Where the two came from, under them, until either is edited (#1869). Nothing when they
+      // start empty: then nothing was filled in.
+      const from =
+        deps.identityFrom && (name.value || handle.value)
+          ? el('div', 'rl-onb-note rl-onb-from', deps.identityFrom)
+          : null;
+      const edited = () => from?.remove();
       name.addEventListener('input', () => {
         if (!own) handle.value = deriveHandle(name.value);
+        edited();
       });
       handle.addEventListener('input', () => {
         own = true;
+        edited();
       });
       const fields = el('div', 'rl-onb-fields');
       const label = (text: string, input: HTMLElement) => {
@@ -258,6 +273,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         return l;
       };
       fields.append(label('Name', name), label('Handle', handle));
+      if (from) fields.append(from);
       // The color your changes and comments are drawn in, picked from the theme's eight (#1316).
       let color = deps.color;
       const sample = el('div', 'rl-color-sample');
