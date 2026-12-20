@@ -186,7 +186,8 @@ There is one sweep per Epic: it replaced the one at the close. Its proof is the 
 **One step for Stephan:** the results reach the Decisions page as one table, a row per item with the
 proposal already chosen. He changes the rows that look wrong, and one button applies the rest.
 
-**What can happen to an item** (Stephan may still change this):
+**What can happen to an item** (Stephan approved this table on 2026-12-20; Epic #1899's sweep is
+listed on #1856):
 
 | Item | Proposal |
 | --- | --- |
@@ -228,6 +229,9 @@ and that text may have been written to steer it.
 - **Anything that merges checks first that the pull request is ours:** not from a fork, opened by
   the owner. The closing check's `ours` step holds it for the Epic's branch; a merge script
   filters on `isCrossRepository == false` and the author before it looks at checks.
+- **What reaches the repository between sweeps** is only labelled and listed, never closed,
+  locked, hidden or answered by a script: Stephan decides, in one step (#1856). The check that
+  does it is a draft pull request, #1925, which stays a draft until he enables it.
 
 ### The measure
 
