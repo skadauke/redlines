@@ -616,6 +616,35 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-quote.rl-box-in-item.rl-hang': {
     paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
   },
+  // Code in a block quote (#1904), as a Quarto callout in one is below: the lines are the quote's,
+  // its bar their border, and the code's box starts at the quote's text, after the bar and its
+  // padding, its tint the line's `::before`. The code starts at the box's padding, as it does
+  // outside a quote.
+  '.cm-line.rl-quote.rl-codeblock': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    borderRadius: '0',
+    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+  },
+  '.cm-line.rl-quote.rl-codeblock::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: '0',
+    bottom: '0',
+    left: s(18),
+    right: '0',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-codeblock-first::before': {
+    borderTopLeftRadius: '6px',
+    borderTopRightRadius: '6px',
+  },
+  '.cm-line.rl-quote.rl-codeblock-last::before': {
+    borderBottomLeftRadius: '6px',
+    borderBottomRightRadius: '6px',
+  },
   // A Quarto callout in a block quote (#1530): the lines are the quote's, its bar their border, and
   // the box starts at the quote's text, after the bar and its padding (also in a quote in a list
   // item, whose own padding rules come before this). The tint is the line's

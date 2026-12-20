@@ -604,6 +604,9 @@ function codeBlock(b: Builder, node: SyntaxNode): void {
   for (const mark of node.getChildren('CodeMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
+  // In a quote, the `>` that starts each of the code's lines is the quote's, not the code's: it is
+  // hidden as it is on the quote's other lines (#1904).
+  for (const mark of node.getChildren('QuoteMark')) quoteMark(b, mark);
 }
 
 function horizontalRule(b: Builder, node: SyntaxNode): void {
