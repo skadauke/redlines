@@ -10,7 +10,7 @@ import {
   trackedFormat as trackedFormatOne,
   untrackedFormat,
 } from './formatting.ts';
-import { readHtml } from './micromark-read.ts';
+import { readHtml, readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -24,7 +24,7 @@ import {
   expectEveryOrderAlike,
   file,
 } from './test-helpers.ts';
-import type { EditContext, Range } from './types.ts';
+import type { EditContext, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
 const ctx = (...ids: string[]): EditContext =>
@@ -2573,6 +2573,72 @@ describe('a block type on a block whose whole text one pending insertion holds, 
           );
           expect(applyChanges(text, quoted)).toBe(after);
         }
+      }
+    }
+  });
+
+  it('gives the opener of your own paragraph in the older form its line first (#2150 review)', () => {
+    // `<!--ins k3x9-->New para.` starts its line with the opener, an HTML block to Markdown: the
+    // syntax right after it would read as text. The opener gets its line (format §3.3), as an
+    // inline format gives it (#2112), with Track Changes off and on, and so does your own
+    // substitution's.
+    const exactly = (text: string) =>
+      readHtmlExactly(text) === readHtmlExactly(newestView(text).text);
+    for (const [above, opener] of [
+      ['One.\n\n', '<!--ins k3x9-->'],
+      ['', '<!--ins k3x9-->'],
+      ['One.\n\n', '<!--sub k3x9 Old para.-->'],
+    ] as const) {
+      for (const eol of ['\n', '\r\n']) {
+        for (const [to, syntax] of [
+          ['h1', '# '],
+          ['ul', '- '],
+          ['ol', '1. '],
+          ['task', '- [ ] '],
+          ['quote', '> '],
+        ] as const) {
+          const text = file(`${above}${opener}New para.<!--/k3x9-->`, { k3x9: 'ada' }).replaceAll(
+            '\n',
+            eol,
+          );
+          const range = rangeOf(text, 'New para.');
+          const writes: [string, () => TextChange[]][] = [
+            ['on', () => trackedFormat(text, range, block(to), ctx()).changes],
+          ];
+          // With Track Changes off your own substitution keeps its syntax in front, as before.
+          if (opener.startsWith('<!--ins')) {
+            writes.push(['off', () => untrackedFormat(text, range, block(to), { author: ada })]);
+          }
+          for (const [how, write] of writes) {
+            const after = applyChanges(text, write());
+            const label = `${JSON.stringify(above + opener)} ${to} ${how} ${JSON.stringify(eol)}`;
+            expect(body(after).replaceAll('\r\n', '\n'), label).toBe(
+              `${above}${opener}\n\n${syntax}New para.<!--/k3x9-->\n`,
+            );
+            for (const state of [after, accepted(after, 'k3x9'), rejected(after, 'k3x9')]) {
+              expect(exactly(state), label).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('writes a box on a nested item whose text an insertion holds, as before (#2150 review)', () => {
+    // Rejecting the insertion leaves `  - ` under `one`, which a Markdown reader takes for the
+    // underline of a heading: the empty block is judged on the lines, not on that reading.
+    for (const who of ['ada', 'bo']) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = file('- one\n  - <!--ins k3x9-->\n    New item<!--/k3x9-->', {
+          k3x9: who,
+        }).replaceAll('\n', eol);
+        const after = applyChanges(
+          text,
+          untrackedFormat(text, rangeOf(text, 'New item'), block('task'), { author: ada }),
+        );
+        expect(body(after).replaceAll('\r\n', '\n'), `${who} ${JSON.stringify(eol)}`).toBe(
+          '- one\n  - [ ] <!--ins k3x9-->\n    New item<!--/k3x9-->\n',
+        );
       }
     }
   });
