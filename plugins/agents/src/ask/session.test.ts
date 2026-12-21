@@ -380,6 +380,36 @@ describe('an Ask', () => {
     expect(seen.at(-1)?.[1]).toBe('failed');
   });
 
+  it('puts a failed question’s line away under its own id when the next is asked (review of #2103)', async () => {
+    const seen: [string, string][] = [];
+    let asked = 0;
+    const { session } = setup({
+      onLine: (run, line) => seen.push([run, line?.kind ?? 'none']),
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        if (asked++ === 0) {
+          yield { type: 'error', message: "Claude isn't signed in.", cause: 'signed-out' };
+          return;
+        }
+        yield { type: 'done', finalText: 'Answer.' };
+      },
+    });
+    session.ask('What?');
+    await done(session);
+    const first = seen.at(-1)?.[0];
+    expect(seen.at(-1)?.[1]).toBe('failed');
+    session.ask('And now?');
+    await done(session);
+    // The failed line is put away under the id it was told with, and every line told is put away.
+    expect(seen).toContainEqual([first, 'none']);
+    const open = new Set<string>();
+    for (const [run, kind] of seen) {
+      if (kind === 'none') open.delete(run);
+      else open.add(run);
+    }
+    expect([...open]).toEqual([]);
+  });
+
   it('sends the question to the agent it names, without the name', async () => {
     const { session, claude, codex } = setup();
     session.ask('@Codex what does this mean?');

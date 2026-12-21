@@ -4,19 +4,24 @@
 // run is one line with the agent, the kind of failure and the run's id: never the text of the
 // document, the question or the answer, nor the failure's own words.
 
-import type { LiveLine } from '@redlines/agents';
+import { FAILURE_CAUSES, type LiveLine } from '@redlines/agents';
 
-/** The kind of a failure as the log says it: its cause, or `other` where it has none. */
+/**
+ * The kind of a failure as the log says it: its cause, one of the fixed set, or `other` where it
+ * has none or a provider handed over anything else, which could be words (review of #2103).
+ */
 function failureKind(line: LiveLine & { kind: 'failed' }): string {
   if (line.final === true) return 'final';
-  return line.cause ?? 'other';
+  const cause: unknown = line.cause;
+  return FAILURE_CAUSES.some((known) => known === cause) ? String(cause) : 'other';
 }
 
 /** What the log says of a run's state: the same words for the same state. */
 function stateOf(line: LiveLine): string {
-  return line.kind === 'failed'
-    ? `${line.agentName} failed (${failureKind(line)})`
-    : `${line.agentName} ${line.kind}`;
+  if (line.kind !== 'failed') return `${line.agentName} ${line.kind}`;
+  const kind = failureKind(line);
+  // A run the person stopped didn't fail.
+  return kind === 'stopped' ? `${line.agentName} stopped` : `${line.agentName} failed (${kind})`;
 }
 
 export interface RunLog {

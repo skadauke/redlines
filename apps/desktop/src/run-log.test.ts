@@ -52,6 +52,27 @@ describe('the dev log of agent runs (#2100)', () => {
     expect(lines).toEqual(['run a Codex failed (other)', 'run b Codex failed (final)']);
   });
 
+  it('writes other for a cause outside the fixed set, which could be words (review of #2103)', () => {
+    const lines: string[] = [];
+    const log = createRunLog((text) => lines.push(text));
+    const words = 'the secret plan' as unknown as 'network';
+    log.seen('a', { kind: 'failed', agent: 'x', agentName: 'X', message: '', cause: words });
+    expect(lines).toEqual(['run a X failed (other)']);
+  });
+
+  it('writes a run the person stopped as stopped, not as a failure', () => {
+    const lines: string[] = [];
+    const log = createRunLog((text) => lines.push(text));
+    log.seen('a', {
+      kind: 'failed',
+      agent: 'claude',
+      agentName: 'Claude',
+      message: 'Stopped.',
+      cause: 'stopped',
+    });
+    expect(lines).toEqual(['run a Claude stopped']);
+  });
+
   it('writes each change of state, and a run that is over once', () => {
     const lines: string[] = [];
     const log = createRunLog((text) => lines.push(text));
