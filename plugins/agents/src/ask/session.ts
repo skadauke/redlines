@@ -125,6 +125,11 @@ export interface AskDeps {
    */
   onBlocked?: (notice: BlockedNotice) => void;
   /**
+   * The question's line, each time it changes, with the question's own id (#2100): the window's dev
+   * log writes a line when its state changes.
+   */
+  onLine?: (run: string, line: LiveLine | null) => void;
+  /**
    * What lets a question suggest changes (#1593). Without it a question changes nothing, as before:
    * the agent is given the tools that read, and the document it reads refuses a write.
    */
@@ -422,7 +427,15 @@ export function createAskSession(
 
   const set = (next: Partial<AskState>) => {
     if (closed) return;
+    const before = state.line;
     state = { ...state, ...next };
+    if (deps.onLine && state.line !== before) {
+      try {
+        deps.onLine(`ask-${tag}-${epoch}`, state.line);
+      } catch (error) {
+        console.error('An Ask line listener failed', error);
+      }
+    }
     for (const listener of [...listeners]) {
       try {
         listener(state);

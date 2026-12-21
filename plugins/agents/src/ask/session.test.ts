@@ -1,7 +1,7 @@
 import { newestView, parse } from '@redlines/format';
 import type { AgentAccess, AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
-import type { BlockedNotice } from '../runs.ts';
+import type { BlockedNotice, LiveLine } from '../runs.ts';
 import {
   events,
   fakeProvider,
@@ -71,6 +71,8 @@ interface Options {
   onTurn?: (turn: AskTurn) => void;
   /** Hears each read the agent couldn't make (#383). */
   onBlocked?: (notice: BlockedNotice) => void;
+  /** Hears each change of the question's line, with its id (#2100). */
+  onLine?: (run: string, line: LiveLine | null) => void;
   /** The words the selection starts with, in the text; it follows the agent's own changes. */
   selected?: string;
 }
@@ -155,6 +157,7 @@ function setup(options: Options = {}) {
       },
       ...(options.onTurn ? { onTurn: options.onTurn } : {}),
       ...(options.onBlocked ? { onBlocked: options.onBlocked } : {}),
+      ...(options.onLine ? { onLine: options.onLine } : {}),
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
       ...(options.documentAgent ? { documentAgent: () => options.documentAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
@@ -355,6 +358,26 @@ describe('an Ask', () => {
     session.ask('Again?');
     await done(session);
     expect(told).toHaveLength(4);
+  });
+
+  it('tells each change of its line with the question’s id, and nothing when it doesn’t change (#2100)', async () => {
+    const seen: [string, string][] = [];
+    const { session } = setup({
+      onLine: (run, line) => seen.push([run, line?.kind ?? 'none']),
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        yield { type: 'status', text: 'Reading plan.md' };
+        yield { type: 'status', text: 'Reading notes.md' };
+        yield { type: 'error', message: "Claude isn't signed in.", cause: 'signed-out' };
+      },
+    });
+    session.ask('What?');
+    await done(session);
+    const runs = new Set(seen.map(([run]) => run));
+    expect(runs.size).toBe(1);
+    expect([...runs][0]).toMatch(/^ask-/);
+    expect(seen.map(([, kind]) => kind)).toContain('running');
+    expect(seen.at(-1)?.[1]).toBe('failed');
   });
 
   it('sends the question to the agent it names, without the name', async () => {
