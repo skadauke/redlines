@@ -486,8 +486,11 @@ const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
 /** Words for a join onto a setext heading in a list or a quote with Track Changes on: its underline
  * would have to be written again after the new text, behind a marker, where it would no longer be an
- * underline. The key asks whether to join them without tracking (#1601). */
-const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
+ * underline. The same for a quote's mark taken off above its dashes where the format can't write
+ * the lines kept (the second look at #2067). The key asks whether to make it without tracking
+ * (#1601). */
+const SETEXT_JOIN =
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 
 /**
  * The join of `below` onto `above`: the break between them goes, and `above` keeps its kind. A
@@ -1027,13 +1030,12 @@ function unquote(
       }
     }
     // Where the format would write it otherwise (the quote at the file's first line, which it
-    // keeps), the edit is never made without the lines kept, which would make the heading: the
-    // person is asked to make it without tracking (#1601).
-    return {
-      ...nothing(state),
-      refusal: DEEP_AT_START,
-      untracked: unquote(state, block, quote, true, false),
-    };
+    // keeps, or a closer that could only stand on the dashes), the edit is never made without the
+    // lines kept, which would make the heading: the person is asked to make it without tracking
+    // (#1601), in words that say which.
+    const untracked = unquote(state, block, quote, true, false);
+    if (first.number === 1) return { ...nothing(state), refusal: DEEP_AT_START, untracked };
+    return { ...nothing(state), refusal: SETEXT_JOIN, untracked };
   }
   if (before && prev) {
     return {

@@ -42,3 +42,24 @@ describe('Backspace at the start of a quote above dashes: the file (#1979)', () 
     expect(result.file.replace(/\n+$/, '')).toBe(wanted.replaceAll('⏎', '\n'));
   });
 });
+
+describe('Backspace at a quote above dashes that asks: the words say what is the case', () => {
+  // With Track Changes on, where the format can't write the lines kept, the key asks to make the
+  // edit without tracking, and makes nothing until it is answered. A quote on the file's first line
+  // says so; elsewhere the words say why (the second look at #2067).
+  const FIRST_LINE =
+    "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
+  const DASHES_READ =
+    "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
+  it.each([
+    ['> ‸two⏎--', FIRST_LINE],
+    ['- > ‸two⏎  ---', FIRST_LINE],
+    ['| a |⏎| - |⏎| b |⏎⏎> ‸two⏎---', DASHES_READ],
+    ['| a |⏎| - |⏎| b |⏎⏎> > ‸two⏎> -', DASHES_READ],
+    ['- Above.⏎⏎- > ‸two⏎  ---', DASHES_READ],
+  ])('%s', (doc, words) => {
+    const result = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+    expect(result.file).toBe(result.start);
+    expect(result.refusals).toEqual([words]);
+  });
+});
