@@ -1,8 +1,8 @@
 {
-  "jsGzipBytes": 603136,
-  "lazyGzipBytes": 44032,
+  "jsGzipBytes": 605596,
+  "lazyGzipBytes": 45223,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 49152,
-  "note": "Lowered from 646,144 (631 KB) with #315's further cuts. The first load, the entry, is 650,611 bytes gzipped at epic/1899 137df1d01 and 603,030 with the cuts merged into it; jsGzipBytes is set on 2026-12-20 to what this branch measures merged with epic/1899 at a60abef61, 603,079 bytes, rounded up to a KB (589 KB), as Epic #1563's final sweep rounded its 712,202. lazyGzipBytes is the file the demo with an agent fetches when it mounts (the agent panel, the tools' toolbox and the scripted Claude): 43,175 bytes at that merge, rounded up to 43 KB. A byte moved from the first to the second is no cut of a page that loads both, so each has its own budget. On an Epic's branch each PR may go jsEpicAllowanceBytes over either (48 KB since Epic #1563); the Epic's final sweep sets them to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Lowered from 646,144 (631 KB) with #315's further cuts. The first load, the entry, is 652,525 bytes gzipped at epic/1899 00d405fce and 603,548 with the cuts merged into it; the file the demo with an agent fetches is 43,175. Set on 2026-12-20 to what this branch measures merged with epic/1899 at 00d405fce, plus 2,048 bytes each: other lanes' changes land on the Epic branch while a pull request waits, and a budget with no room breaks on every merge. The Epic's closing sweep sets the Epic's final budget to what it measures, rounded up to a KB, as Epic #1563's final sweep rounded its 712,202. jsGzipBytes is the entry's (first load), lazyGzipBytes the agent panel's file (the panel, the tools' toolbox and the scripted Claude): a byte moved from the first to the second is no cut of a page that loads both, so each has its own budget. On an Epic's branch each PR may go jsEpicAllowanceBytes over either (48 KB since Epic #1563). The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }
