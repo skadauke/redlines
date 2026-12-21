@@ -124,6 +124,20 @@ describe('a picture drawn again', () => {
     expect(oldWrap!.classList.contains('rl-image-missing')).toBe(false);
   });
 
+  it('gives the moved image its width times the text size when it came before its load event', () => {
+    // An image is complete, with its size, before its load event is dispatched: handed over in
+    // between, it lost the listener that would have set its width times the text size, and was
+    // drawn at its own pixels at 200% text (#1857).
+    const editor = editorOf();
+    const before = loaded(editor);
+    editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+    const after = pictures(editor);
+    expect(after[0], 'the image is the one that moved').toBe(before[0]);
+    expect(after[0]!.style.getPropertyValue('width')).toBe('calc(120px * var(--rl-text-scale, 1))');
+    after[0]!.dispatchEvent(new Event('load'));
+    expect(after[0]!.style.getPropertyValue('width')).toBe('calc(120px * var(--rl-text-scale, 1))');
+  });
+
   it('takes the new element when the old one has not loaded, or the picture is not the same', () => {
     const editor = editorOf();
     // Nothing loaded: the page has none, as a picture whose file is still being read.
