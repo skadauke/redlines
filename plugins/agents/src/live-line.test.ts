@@ -175,6 +175,16 @@ describe('renderLiveLine', () => {
     expect(links.map((link) => link.textContent)).toEqual(['Preferences › Agents']);
     links[0]?.click();
     expect(opened).toEqual(['Agents may read']);
+    // A name with "›" alone, or with markup, is text too: one link, the app's own.
+    for (const agentName of ['Moby › Work', '›', '<b>Preferences</b> › Agents']) {
+      const named = renderLiveLine({ ...ASK, agentName }, actions());
+      const own = named.querySelector('.rl-ask-note')!;
+      expect(own.textContent, agentName).toContain(`${agentName} reads files here`);
+      expect([...own.querySelectorAll('button')].map((link) => link.textContent)).toEqual([
+        'Preferences › Agents',
+      ]);
+      expect(own.querySelector('b')).toBeNull();
+    }
   });
 
   it('says a question changes nothing, where a run says it changes this document', () => {
