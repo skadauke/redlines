@@ -985,6 +985,26 @@ describe('Cut, Copy and Paste', () => {
     }
   });
 
+  it('Alt Text… shows both its note and its key (#1884)', () => {
+    const alt: EditorCommand = {
+      id: 'image.altText',
+      title: 'Alt Text…',
+      shortcut: 'Ctrl-Meta-a',
+      run: () => true,
+    };
+    const { editor } = mount('![A red square](red.png)\n', {}, [...COMMANDS, alt], {
+      openImage: () => {},
+    });
+    editor.view.dispatch({ selection: { anchor: 4 } });
+    mounted.at(-1)?.toolbar.show();
+    tops()
+      .find((top) => top.textContent === 'Image')
+      ?.click();
+    expect(itemFor('image.altText')?.querySelector('.rl-toolbar-keys')?.textContent).toBe(
+      'Added · ⌃⌘A',
+    );
+  });
+
   it('show the system’s keys', () => {
     mount('Hello', { clipboard: clipboard() });
     mounted.at(-1)?.toolbar.show();

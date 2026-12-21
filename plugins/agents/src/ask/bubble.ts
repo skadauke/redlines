@@ -13,6 +13,7 @@ import { icon } from '@redlines/review';
 import { createAgentMenu } from '../agent-menu.ts';
 import { changeLine, totalOf, type ChangeCount } from '../change-line.ts';
 import { attachSuggestion, fitField } from '../field.ts';
+import type { PreferencesPlace } from '../failure.ts';
 import type { LinkDeps } from '../links.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
@@ -86,13 +87,18 @@ interface BubbleHandlers extends LinkDeps {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  /** Opens Preferences › Agents, for a failure they can put right, at `setting` if one (#1879). */
-  openPreferences?: (setting?: string) => void;
+  /** Opens Preferences › Agents, for a failure they can put right, at `place` in it. */
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
    * the question it asked, or null when there was none.
    */
   askInstead?: (agent: string) => string | null;
+  /**
+   * Asks the question that failed again, as a failure's Try Again does (#1878): returns the
+   * question it asked, or null when there was none.
+   */
+  askAgain?: () => string | null;
   makeComment(): void;
   openWindow(): void;
   /** Opens the sidebar at the chat, where this exchange is. */
@@ -401,27 +407,30 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
+  /**
+   * The question that failed was asked again, from the failure's line. It came back into the field
+   * when it failed, to be asked once more: it is asked, so it goes, and is not asked twice. What
+   * the person has written since stays.
+   */
+  const asked = (question: string | null) => {
+    if (question !== null && field.value.trim() === question.trim()) {
+      field.value = '';
+      size();
+    }
+  };
+
   const liveActions: LiveLineActions = {
     answer: (answer) => handlers.consent(answer),
     stop: () => handlers.stop(),
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
     ...(handlers.openPreferences
-      ? { openPreferences: (setting?: string) => handlers.openPreferences?.(setting) }
+      ? { openPreferences: (place) => handlers.openPreferences?.(place) }
       : {}),
     ...(handlers.askInstead
-      ? {
-          askInstead: (agent: string) => {
-            const asked = handlers.askInstead?.(agent) ?? null;
-            // The question came back into the field when it failed, to be asked once more: it is
-            // asked, so it goes, and is not asked twice. What the person has written since stays.
-            if (asked !== null && field.value.trim() === asked.trim()) {
-              field.value = '';
-              size();
-            }
-          },
-        }
+      ? { askInstead: (agent: string) => asked(handlers.askInstead?.(agent) ?? null) }
       : {}),
+    ...(handlers.askAgain ? { tryAgain: () => asked(handlers.askAgain?.() ?? null) } : {}),
     focusDocument: () => handlers.focusDocument(),
   };
 

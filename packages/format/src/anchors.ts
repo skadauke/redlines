@@ -159,36 +159,80 @@ function widenToHtmlBlocks(
 }
 
 /**
- * Where a marker at `position` may stand when pending deletions are rejected: out of an entity, a
- * tag or a link's syntax that rejecting them puts together around it (#467). Deleted text is read
- * as it was written, so `&a` deleted, `m`, then the marker, then `p`, then `;` deleted is the entity
- * `&amp;` with the marker inside it. The marker goes to the nearest edge of that construct, the
- * left one where the edges are as near; the file's own offset of the edge is returned, or undefined
- * where the position is in no construct that a deletion takes part in.
+ * Where a marker at `position` may stand when pending deletions and replacements are rejected: out of
+ * an entity, a tag or a link's syntax that rejecting them puts together around it (#467), and out of
+ * a code span that it puts together (#1757). Old text is read as it was written, and a replacement's
+ * new text goes, so `&a` deleted, `m`, then the marker, then `p`, then `;` deleted is the entity
+ * `&amp;` with the marker inside it, and `` `x `` replaced, then `y`, then the marker, then `` ` `` is
+ * the code span `` `xy` `` with the marker inside it. Two readings are taken: every change rejected,
+ * where a change in a replacement's new text goes with that text, and the changes in a replacement's
+ * new text rejected with that new text kept, since a change in new text is decided on its own (review
+ * of #2014). From an entity, a tag or a link the marker goes to the nearest edge, the left one where
+ * the edges are as near; from a code span the start of a range goes to the span's start and its end
+ * to the span's end (`side`), so that the range takes the whole span in, as it does for a span of the
+ * file's own (format §3.1). The file's own offset of the edge is returned (the outermost of the two
+ * readings'), or undefined where the position is in no construct that old text takes part in.
  */
 function outOfRejected(
   text: string,
   markers: readonly MarkerRange[],
   position: number,
   end: number,
+  side: 'start' | 'end',
 ): number | undefined {
-  // Most files have no deletion before the position: nothing to read then.
-  if (
-    !markers.some(
-      (m) => m.from < end && m.role === 'open' && m.mark?.kind === 'del' && m.segment?.payload,
-    )
-  ) {
+  const old = (m: MarkerRange) => m.mark?.kind === 'del' || m.mark?.kind === 'sub';
+  // Most files have no old text before the position: nothing to read then.
+  if (!markers.some((m) => m.from < end && m.role === 'open' && old(m) && m.segment?.payload)) {
     return undefined;
   }
-  // The text as it reads with every deletion rejected: each character with where it stands in the
-  // file; the characters of a deletion's payload stand at its marker, before or after as a whole.
+  const edges = [
+    inRejected(text, markers, position, end, side, true),
+    inRejected(text, markers, position, end, side, false),
+  ].filter((edge) => edge !== undefined);
+  if (edges.length === 0) return undefined;
+  return side === 'start' ? Math.min(...edges) : Math.max(...edges);
+}
+
+/** `outOfRejected` in one reading: with `all`, every change rejected; without, every change but a
+ * replacement that holds other changes in its new text, which is kept. */
+function inRejected(
+  text: string,
+  markers: readonly MarkerRange[],
+  position: number,
+  end: number,
+  side: 'start' | 'end',
+  all: boolean,
+): number | undefined {
+  const closeOf = (open: MarkerRange) =>
+    markers.find((m) => m.role === 'close' && m.segment === open.segment);
+  /** A replacement with another change's old text in its new text. */
+  const holds = (open: MarkerRange) => {
+    const close = closeOf(open);
+    return markers.some(
+      (m) =>
+        m !== open &&
+        m.role === 'open' &&
+        (m.mark?.kind === 'del' || m.mark?.kind === 'sub') &&
+        m.from >= open.to &&
+        close !== undefined &&
+        m.to <= close.from,
+    );
+  };
+  const old = (m: MarkerRange) =>
+    m.mark?.kind === 'del' || (m.mark?.kind === 'sub' && (all || !holds(m)));
+  // The text as it reads with those changes rejected: each character with where it stands in the
+  // file; the characters of old text stand at its marker, before or after as a whole, and a rejected
+  // replacement's new text is gone, with any old text in it.
   const chars: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
   let payloads = 0;
   let cursor = 0;
+  // Where the new text of the replacement that the reading is in ends.
+  let gone = -1;
   const visibleTo = (to: number) => {
     for (; cursor < to; cursor++) {
+      if (cursor < gone) continue;
       chars.push(text[cursor] ?? '');
       starts.push(cursor);
       ends.push(cursor + 1);
@@ -199,31 +243,39 @@ function outOfRejected(
     if (marker.to <= cursor) continue;
     visibleTo(Math.max(marker.from, cursor));
     cursor = Math.max(cursor, marker.to);
-    const payload =
-      marker.mark?.kind === 'del' ? plainPayload(marker.segment?.payload ?? '') : undefined;
-    if (marker.role === 'open' && payload) {
-      for (const c of payload) {
-        chars.push(c);
-        starts.push(marker.from);
-        ends.push(marker.to);
-        payloads++;
-      }
+    if (marker.role !== 'open' || !old(marker) || marker.from < gone) continue;
+    // By UTF-16 units, as the file's own text is read: an emoji is two, as it is in `rest`.
+    const payload = plainPayload(marker.segment?.payload ?? '');
+    for (let k = 0; k < payload.length; k++) {
+      chars.push(payload[k] ?? '');
+      starts.push(marker.from);
+      ends.push(marker.to);
+      payloads++;
+    }
+    if (marker.mark?.kind === 'sub') {
+      const close = closeOf(marker);
+      if (close) gone = Math.max(gone, close.from);
     }
   }
   if (payloads === 0) return undefined;
   visibleTo(end);
   const rest = chars.join('');
-  // The characters in front of the position: a deletion's payload is before it when its marker is.
+  // The characters in front of the position: old text is before it when its marker is.
   let q = 0;
   while (q < starts.length && (ends[q] ?? 0) <= position) q++;
-  const { hits } = hitsIn(rest, text);
+  // Only a construct that old text is part of: the others are the newest view's.
+  const madeByOld = (from: number, to: number) => {
+    for (let i = from; i < to; i++) if ((ends[i] ?? 0) - (starts[i] ?? 0) !== 1) return true;
+    return false;
+  };
+  const { hits, code } = hitsIn(rest, text);
+  for (const span of code) {
+    if (q <= span.from || q >= span.to || !madeByOld(span.from, span.to)) continue;
+    return side === 'start' ? starts[span.from] : ends[span.to - 1];
+  }
   for (const hit of hits) {
     if (q < hit.lo || q > hit.hi || hit.refuse !== undefined) continue;
-    // Only a construct that a deletion's text is part of: the others are the newest view's.
-    let part = false;
-    for (let i = hit.from; i < hit.to; i++)
-      if ((ends[i] ?? 0) - (starts[i] ?? 0) !== 1) part = true;
-    if (!part) continue;
+    if (!madeByOld(hit.from, hit.to)) continue;
     const edge = q - hit.from <= hit.to - q ? hit.from : hit.to;
     return edge === hit.from ? starts[edge] : ends[edge - 1];
   }
@@ -269,9 +321,11 @@ function placeAnchor(
       const closeSpan = codeSpanAt(text, markers, to);
       if (clean(closeSpan)) to = closeSpan.to;
     }
-    // Not inside an entity, a tag or a link that rejecting pending deletions puts together (#467).
-    from = outOfRejected(text, markers, from, end) ?? from;
-    if (to > from) to = outOfRejected(text, markers, to, end) ?? to;
+    // Not inside an entity, a tag, a link (#467) or a code span (#1757) that rejecting pending
+    // deletions and replacements puts together.
+    from = outOfRejected(text, markers, from, end, 'start') ?? from;
+    if (point) to = from;
+    else if (to > from) to = outOfRejected(text, markers, to, end, 'end') ?? to;
     if (to < from) to = from;
     const open = inspectPlace(text, markers, from);
     if (open.kind === 'refuse') refuse(open.reason);

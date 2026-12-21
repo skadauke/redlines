@@ -14,6 +14,7 @@ import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/edit
 import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
+import type { PreferencesPlace } from '../failure.ts';
 import type { LinkDeps } from '../links.ts';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
@@ -81,10 +82,10 @@ export interface AskOptions extends AskDeps, LinkDeps {
   showLog?: (path: string) => void;
   /**
    * Opens Preferences › Agents, where an agent is updated or signed in: what a failed line offers
-   * when Preferences can put the failure right. Without it, such a failure offers no way there.
-   * `setting` is the row to show, for a sentence's link to it (#1879).
+   * when Preferences can put the failure right, at `place` in it. Without it, such a failure offers
+   * no way there.
    */
-  openPreferences?: (setting?: string) => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Where the size the person gives the bubble by its edges is kept, for the next bubble and the
    * next launch (#1378). Without it, the size is kept for as long as Ask is.
@@ -605,6 +606,8 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // The agent that failed is never answered for: the failure offers the built-in agent, and
       // the question is asked again of it only when the person presses (#1595).
       askInstead: (agent) => session.askInstead(agent),
+      // A failure's Try Again asks the same question once more (#1878).
+      askAgain: () => session.askAgain(),
       answerReach: (answer) => session.answerReach(answer),
       showChange,
       ...(options.showLog ? { showLog: options.showLog } : {}),
