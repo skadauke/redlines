@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { pictureRoom, pictureRooms } from './image-estimate.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -42,13 +43,15 @@ describe('the room a picture adds to a line of text', () => {
 function mount(doc: string, sizes: Record<string, { width: number; height: number }>): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    tracking: false,
-    resolveImage: (src) => `blob:${src}`,
-    imageSize: (src) => sizes[src] ?? null,
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking: false,
+      resolveImage: (src) => `blob:${src}`,
+      imageSize: (src) => sizes[src] ?? null,
+    }),
+  );
   mounted.push(editor);
   return editor;
 }

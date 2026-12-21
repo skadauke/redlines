@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { list } from './test-helpers.ts';
 import { tintRanges } from './tint-ranges.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -81,10 +82,12 @@ describe('the tint a comment over list items draws (#1570)', () => {
   it('starts each line’s band at its text: no mark over an item’s indent or marker', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc,
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc,
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+      }),
+    );
     open.push(editor);
     const tints = list(editor).filter(
       (found) => found.kind === 'mark' && /rl-cmt\b/.test(found.className),

@@ -6,6 +6,7 @@ import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { type Script, scriptRows, type Step } from './script.ts';
+import { parsed } from '../test-editors.ts';
 
 interface Row {
   name: string;
@@ -422,11 +423,13 @@ describe('the file around Return', () => {
       const file = 'One two.\r\n\r\nNext.\r\n';
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc: file,
-        author: { handle: 'ada', name: 'Ada Lovelace' },
-        tracking,
-      });
+      const editor = parsed(
+        createEditor(parent, {
+          doc: file,
+          author: { handle: 'ada', name: 'Ada Lovelace' },
+          tracking,
+        }),
+      );
       mounted.push(editor);
       // At the end: the file never gets the empty paragraph; leaving takes it back.
       editor.view.dispatch({ selection: { anchor: 'One two.'.length } });

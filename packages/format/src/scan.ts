@@ -425,14 +425,14 @@ export function scanPayload(text: string): Scan {
 const recentPayloads: { text: string; scanned: Scan }[] = [];
 
 /** The kinds of mark whose payload can hold other people's marks (format §3.12): the old text of a
- * substitution, and the text of a deletion (a table's deletion, which holds the table). The lines of
- * a deleted row or column are no such text. */
+ * substitution, and the text of a deletion (a table's deletion, which holds the table). The line of
+ * a deleted row or column holds the comments and highlights that were in it, and no change (format
+ * §3.7, rule 4), which the reader of the payload sees to (`readPayloads` in `parse.ts`). */
 export function holdsMarks(marker: Extract<Marker, { type: 'open' }>): boolean {
   return (
     (marker.kind === 'sub' || marker.kind === 'del') &&
     marker.payload !== undefined &&
-    marker.payload.includes('<!--') &&
-    !/^(?:row|col)=/.test(marker.payload)
+    marker.payload.includes('<!--')
   );
 }
 

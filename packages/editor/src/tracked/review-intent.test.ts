@@ -10,6 +10,7 @@ import { createEditor, type Editor } from '../index.ts';
 import { intentOf } from './intent.ts';
 import type { ReviewIntent, ReviewRequest } from './review-intent.ts';
 import { deriveReview, writeReview } from './review-intent.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const time = '2026-11-17T10:00Z';
@@ -185,25 +186,27 @@ describe('in the editor', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const seen: { before: string; intent: ReviewIntent; changes: number }[] = [];
-    const editor = createEditor(parent, {
-      doc,
-      author: ada,
-      tracking: false,
-      extensions: [
-        EditorView.updateListener.of((update) => {
-          for (const tr of update.transactions) {
-            const intent = intentOf(tr);
-            if (intent?.kind === 'review') {
-              seen.push({
-                before: tr.startState.doc.toString(),
-                intent,
-                changes: tr.changes.length,
-              });
+    const editor = parsed(
+      createEditor(parent, {
+        doc,
+        author: ada,
+        tracking: false,
+        extensions: [
+          EditorView.updateListener.of((update) => {
+            for (const tr of update.transactions) {
+              const intent = intentOf(tr);
+              if (intent?.kind === 'review') {
+                seen.push({
+                  before: tr.startState.doc.toString(),
+                  intent,
+                  changes: tr.changes.length,
+                });
+              }
             }
-          }
-        }),
-      ],
-    });
+          }),
+        ],
+      }),
+    );
     open.push(editor);
     return { editor, seen };
   }

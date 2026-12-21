@@ -9,7 +9,7 @@ import { forceParsing } from '@codemirror/language';
 import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
-import { mathOf } from './math.ts';
+import { displayEstimate, mathOf } from './math.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -274,5 +274,19 @@ describe('drawing math', () => {
     });
     open.push(editor);
     expect(await drawn(editor, 1)).toHaveLength(1);
+  });
+});
+
+describe('a display not drawn yet', () => {
+  it('is counted in lines of the text, so that it follows the text’s size (#1972)', () => {
+    const fraction = 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}';
+    // Drawn at about 60 px with lines of 27, and 121 with lines of 54.
+    expect(displayEstimate(fraction, 27)).toBe(61);
+    expect(displayEstimate(fraction, 54)).toBe(122);
+    expect(displayEstimate('E = mc^2', 27)).toBe(41);
+    // Each row of an aligned display is another.
+    expect(displayEstimate('a &= b \\\\ c &= d', 27)).toBe(68);
+    // Until the line is known, as before.
+    expect(displayEstimate(fraction, 0)).toBe(48);
   });
 });

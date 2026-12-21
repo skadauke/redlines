@@ -9,6 +9,7 @@ import type { AskTurn } from '../ask/session.ts';
 import { createChat } from './index.ts';
 import { memoryStore, recordText } from './history.ts';
 import { documentKeeper, KEEP_BYTES, KEEP_TURNS, planKeep, type ChatKeeper } from './keep.ts';
+import { parsed } from '@redlines/editor/test-editors';
 
 const REPO: ProjectRoot = { folder: '/repo', isRepo: true, tooBroad: false };
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -67,7 +68,7 @@ describe('the document keeper', () => {
   const make = (doc = DOC) => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc, author: ada });
+    const editor = parsed(createEditor(parent, { doc, author: ada }));
     const shown: string[] = [];
     const keeper = documentKeeper({
       editor: () => editor,

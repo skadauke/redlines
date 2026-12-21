@@ -13,6 +13,8 @@ import {
   cachedMeasure,
   BOLD_OFF,
   BOLD_ON,
+  CODE_OFF,
+  CODE_ON,
   cellShows,
   columnWidths,
   type Measured,
@@ -145,6 +147,23 @@ describe('columnWidths', () => {
       `x${BOLD_ON}y${BOLD_OFF}z`,
     ]);
     expect(cells.map((cell) => shownText(now, cell))).toEqual(['bold and it', 'xyz']);
+  });
+
+  it('marks the code of a cell for the measure the rows’ lines are counted with (#1972)', () => {
+    const doc = ['| a | b |', '| - | - |', '| `view` and **b** | x\uE002y |'].join('\n');
+    const state = EditorState.create({
+      doc,
+      extensions: [markdown({ extensions: GFM }), tablesField],
+    });
+    ensureSyntaxTree(state, doc.length, 5000);
+    const now = state.update({}).state;
+    const cells = tablesOf(now)[0]!.rows[1]!.cells;
+    expect(cells.map((cell) => shownText(now, cell, true, true))).toEqual([
+      `${CODE_ON}view${CODE_OFF} and ${BOLD_ON}b${BOLD_OFF}`,
+      'xy',
+    ]);
+    // Without `code`, as the columns are measured.
+    expect(shownText(now, cells[0]!, true)).toBe(`view and ${BOLD_ON}b${BOLD_OFF}`);
   });
 
   it('takes the marking characters out of a cell’s own text', () => {
