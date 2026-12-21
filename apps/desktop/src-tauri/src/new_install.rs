@@ -30,7 +30,8 @@
 //!   so the folder never holds what the manifest doesn't name.
 //! - What a new install makes is never the person's setup: it is moved into a folder of its own,
 //!   `Test installs/<date time>`, which the app never deletes, by Restore and by a second Start as
-//!   a New Install alike.
+//!   a New Install alike. It grows by a folder with each test install; it holds nothing of the
+//!   person's own setup, and is safe to delete by hand.
 //! - A place is the new install's only when the manifest names it *and* the dated folder still
 //!   holds the person's copy. Anything else at a place is the person's (a first new install that
 //!   stopped halfway, a move that failed), and a second Start as a New Install sets it aside into

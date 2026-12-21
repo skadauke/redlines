@@ -2106,7 +2106,9 @@ and the command line's link it installed, its caches, the web view's storage and
 in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
 Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
 starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
-installs`, and each step can be run again after any interruption and finishes the job. While a
+installs`, and each step can be run again after any interruption and finishes the job. The app
+never empties `Test installs`, which grows by a folder with each test install: it holds nothing
+of the person's own setup, and is safe to delete by hand. While a
 setup is set aside, every start says that this is a new install. The logs stay, and so do which
 app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
 runs. `src-tauri/src/new_install.rs` lists every place.

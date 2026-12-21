@@ -111,7 +111,7 @@ describe('Start as a New Install and Restore My Setup (#1874)', () => {
     );
     const fine = rig({
       setAside: null,
-      report: { step: 'new install', done: ['x'], problems: [] },
+      report: { step: 'new install', done: ['x'], problems: [], testInstall: null },
     });
     await settle();
     expect(fine.shown).toEqual([]);
