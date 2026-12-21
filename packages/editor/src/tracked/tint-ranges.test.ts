@@ -3,12 +3,12 @@
 // where the line's text does, and leaves bare what is drawn before it: the indent, the quote's
 // marks, a list's marker and a task's box, where it was drawn twice (a light box and a darker one
 // at each marker) when the comment was over list items.
-import { forceParsing } from '@codemirror/language';
 import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { list } from './test-helpers.ts';
 import { tintRanges } from './tint-ranges.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -82,11 +82,12 @@ describe('the tint a comment over list items draws (#1570)', () => {
   it('starts each line’s band at its text: no mark over an item’s indent or marker', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc,
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc,
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+      }),
+    );
     open.push(editor);
     const tints = list(editor).filter(
       (found) => found.kind === 'mark' && /rl-cmt\b/.test(found.className),

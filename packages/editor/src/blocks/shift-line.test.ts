@@ -2,12 +2,12 @@
 // The empty line Shift-Return opens at a block's end: what the page can be asked of it that a
 // keystroke script can't say (the view it holds, an input method's text, the file the host is
 // given). The rows of the Shift-Return table are `shift-return.test.ts`.
-import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { openBlock, textWithoutOpen } from './open.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -21,19 +21,20 @@ function mount(doc: string, tracking: boolean, changes: string[] = []): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   let n = 0;
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    tracking,
-    onChange: (text) => changes.push(text),
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking,
+      onChange: (text) => changes.push(text),
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   mounted.push(editor);
   editor.view.dispatch({ selection: { anchor: doc.indexOf('.') + 1 } });
   return editor;

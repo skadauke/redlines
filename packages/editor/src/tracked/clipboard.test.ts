@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
@@ -7,6 +6,7 @@ import { htmlToMarkdown } from '../clipboard/paste-html.ts';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { loadedMathEngine } from '../preview/math.ts';
 import { plainText } from './clipboard.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -46,8 +46,7 @@ const doc = [
 function load(text: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc: text, author: ada, ...options });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(createEditor(parent, { doc: text, author: ada, ...options }));
   open.push(editor);
   return editor;
 }

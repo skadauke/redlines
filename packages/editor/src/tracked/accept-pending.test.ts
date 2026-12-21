@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer, type UntrackedWords } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -20,24 +20,25 @@ function load(doc: string, answers: UntrackedAnswer[], asking = true, skip = fal
   const asked: { reason: string; words: UntrackedWords | undefined }[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada' },
-    tracking: false,
-    view: 'redlines',
-    ...(asking
-      ? {
-          askUntracked: {
-            ask: (reason, words) => {
-              asked.push({ reason, words });
-              return Promise.resolve(answers.shift() ?? 'cancel');
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada' },
+      tracking: false,
+      view: 'redlines',
+      ...(asking
+        ? {
+            askUntracked: {
+              ask: (reason, words) => {
+                asked.push({ reason, words });
+                return Promise.resolve(answers.shift() ?? 'cancel');
+              },
+              skip: () => skip,
             },
-            skip: () => skip,
-          },
-        }
-      : {}),
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+          }
+        : {}),
+    }),
+  );
   open.push(editor);
   return { editor, asked };
 }

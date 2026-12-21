@@ -3,7 +3,6 @@
 // offsets. With the place unchanged it is what the filter wrote; with text added, moved or
 // deleted around it, it lands where its words are, keeps text whose paragraph is gone, and does
 // nothing for a deletion whose text is gone. Never a new refusal, never a change to the original.
-import { forceParsing } from '@codemirror/language';
 import type { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { newestView, originalView, parse } from '@redlines/format';
@@ -12,6 +11,7 @@ import { createEditor, type Editor } from '../index.ts';
 import { intentOf, type TypingIntent } from './intent.ts';
 import { anchorIntent, rederiveIntent } from './rederive.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -35,23 +35,24 @@ function editor(doc: string, tracking = true, seed = 7) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const intents: { start: EditorState; intent: TypingIntent; changes: ChangeSet }[] = [];
-  const made = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking,
-    extensions: [
-      editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z'), random: source(seed) }),
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) {
-          const intent = intentOf(tr);
-          if (intent?.kind === 'typing') {
-            intents.push({ start: tr.startState, intent, changes: tr.changes });
+  const made = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking,
+      extensions: [
+        editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z'), random: source(seed) }),
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) {
+            const intent = intentOf(tr);
+            if (intent?.kind === 'typing') {
+              intents.push({ start: tr.startState, intent, changes: tr.changes });
+            }
           }
-        }
-      }),
-    ],
-  });
-  forceParsing(made.view, made.view.state.doc.length, 5000);
+        }),
+      ],
+    }),
+  );
   open.push(made);
   return { editor: made, intents };
 }

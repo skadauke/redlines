@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 // ⌥↑ on a code block that nothing closes writes its closing fence and moves the block (#1203),
 // tracked with Track Changes on, plain with it off.
-import { forceParsing } from '@codemirror/language';
 import { describe } from 'vitest';
 import { afterEach, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 import { moveBlocks } from './move.ts';
 import { scriptRows } from './script.ts';
+import { parsed } from '../test-editors.ts';
 
 describe('⌥↑ on code with no closing fence', () => {
   scriptRows([
@@ -102,19 +102,20 @@ describe('where the move can not be tracked (#1236 review)', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const asked: string[] = [];
-    const editor = createEditor(parent, {
-      doc: DOC,
-      author: { handle: 'ada', name: 'Ada' },
-      tracking: true,
-      askUntracked: {
-        ask: (reason) => {
-          asked.push(reason);
-          return Promise.resolve(answer);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: DOC,
+        author: { handle: 'ada', name: 'Ada' },
+        tracking: true,
+        askUntracked: {
+          ask: (reason) => {
+            asked.push(reason);
+            return Promise.resolve(answer);
+          },
+          skip: () => false,
         },
-        skip: () => false,
-      },
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      }),
+    );
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: DOC.length } });
     return { editor, asked };
