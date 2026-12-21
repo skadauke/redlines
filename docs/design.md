@@ -2504,8 +2504,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
+offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
