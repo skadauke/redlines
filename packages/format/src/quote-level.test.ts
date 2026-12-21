@@ -500,6 +500,27 @@ describe('a quote level, as a tracked change', () => {
   });
 });
 
+describe('a quote level off over quotes side by side (#1958)', () => {
+  // Quote with Track Changes on puts two paragraphs in a quote each; Quote again takes each off.
+  for (const doc of ['> One.\n\n> Two.\n', 'Intro.\n\n> One.\n>\n> More.\n\n> Two.\n\nEnd.\n']) {
+    it(`${JSON.stringify(doc)}, untracked: each quote off`, () => {
+      const range = at(doc, 'One', 'Two.');
+      const want = doc.replace(/^> ?/gm, '').replace(/^>$/gm, '');
+      expect(applyChanges(doc, untrackedFormat(doc, range, OFF))).toBe(want);
+    });
+    it(`${JSON.stringify(doc)}, tracked: each quote off, and it holds`, () => {
+      const range = at(doc, 'One', 'Two.');
+      const after = tracked(doc, range, OFF);
+      expect(newestView(after).text).toBe(doc.replace(/^> ?/gm, ''));
+      expectHolds(doc, doc, trackedFormat(doc, range, OFF, context(ada, IDS)).changes);
+    });
+  }
+  it('a quote beside a paragraph is not all quotes: Quote puts them in one', () => {
+    const doc = '> One.\n\nTwo.\n';
+    expect(quoteLevelEdits(doc, parse(doc), at(doc, 'One', 'Two.'), false)).toEqual([]);
+  });
+});
+
 describe('a quote level over random documents', () => {
   const runs = fuzzCount(60);
 

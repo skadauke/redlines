@@ -240,6 +240,19 @@ function computeActiveBlocks(state: EditorState): Set<string> {
   const inQuote = (node: SyntaxNode) =>
     node.name === 'Blockquote' && node.from <= from && to <= node.to;
   if (chain(from, 1).some(inQuote) || chain(from, -1).some(inQuote)) on.add('block.quote');
+  // Or where every block of the top level that the selection touches is a quote: two paragraphs
+  // that Quote with Track Changes on made a quote each, which it then takes off again (#1958).
+  if (!empty && !on.has('block.quote')) {
+    const touched: SyntaxNode[] = [];
+    for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+      if (node.to > from && node.from < to && !/^(?:Comment|CommentBlock)$/.test(node.name)) {
+        touched.push(node);
+      }
+    }
+    if (touched.length > 1 && touched.every((node) => node.name === 'Blockquote')) {
+      on.add('block.quote');
+    }
+  }
   let list = false;
   for (const { name } of nodes) {
     const heading = HEADING.exec(name)?.[1];

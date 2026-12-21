@@ -236,8 +236,40 @@ function unquoted(
     if (holder.kind === 'quote') quote = holder;
     level = holder.children;
   }
-  if (!quote) return undefined;
-  return liftedFrom(text, quote, range, eol, beside);
+  if (quote) return liftedFrom(text, quote, range, eol, beside);
+  return liftedEach(text, units, range, eol, beside);
+}
+
+/**
+ * `unquoted` where no one quote holds the range but every block of the top level it touches is a
+ * quote (two paragraphs that Quote with Track Changes on made a quote each, #1958): each quote is
+ * taken off the part of it the range touches, so that Quote pressed again takes back what it did.
+ */
+function liftedEach(
+  text: string,
+  units: readonly Unit[],
+  range: Range,
+  eol: string,
+  beside: (line: Line, by: -1 | 1) => Line | undefined,
+): QuoteLevel | undefined {
+  const touched = units.filter((unit) => unit.lineFrom < range.to && unit.to > range.from);
+  if (touched.length < 2 || !touched.every((unit) => unit.kind === 'quote')) return undefined;
+  const changes: TextChange[] = [];
+  let lines: Range | undefined;
+  for (const quote of touched) {
+    const part = {
+      from: Math.max(range.from, quote.lineFrom),
+      to: Math.min(range.to, quote.to),
+    };
+    const level = liftedFrom(text, quote, part, eol, beside);
+    if (!level) return undefined;
+    // None may touch another: the quotes are apart, with a blank line between.
+    const before = changes.at(-1);
+    if (before && level.changes[0] && level.changes[0].from <= before.to) return undefined;
+    changes.push(...level.changes);
+    lines = lines ? { from: lines.from, to: level.lines.to } : level.lines;
+  }
+  return lines ? { changes, lines } : undefined;
 }
 
 /** `unquoted`, of the quote `quote`. */
