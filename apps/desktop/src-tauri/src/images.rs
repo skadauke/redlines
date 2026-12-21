@@ -1303,7 +1303,10 @@ mod tests {
         ] {
             assert!(own_page(&url.parse().unwrap(), false), "{url}");
         }
-        for url in ["http://localhost:1420/install.html", "http://127.0.0.1:1420/"] {
+        for url in [
+            "http://localhost:1420/install.html",
+            "http://127.0.0.1:1420/",
+        ] {
             assert!(own_page(&url.parse().unwrap(), true), "{url}");
             assert!(!own_page(&url.parse().unwrap(), false), "{url}");
         }
