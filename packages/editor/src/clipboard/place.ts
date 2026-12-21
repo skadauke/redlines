@@ -65,6 +65,105 @@ function inTableByLines(state: EditorState, number: number): boolean {
   return false;
 }
 
+/** The quote marks at the start of a line, each with the one space it may take. */
+const QUOTES = /^(?:[ \t]{0,3}>[ \t]?)*/;
+
+/** A list item's marker, after up to 3 spaces. */
+const MARKER = /^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/** A fence's opener: three or more backticks (with none in the info) or tildes. */
+const FENCE = /^(?:(`{3,})(?!.*`)|(~{3,}))/;
+
+/** The HTML blocks that end at a line holding their closer, not at a blank line, and the closer. */
+const HTML_TO_CLOSER: [RegExp, RegExp][] = [
+  [/^<(?:script|pre|style|textarea)(?:[\s>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<![A-Za-z]/, />/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+];
+
+/** The HTML blocks that end at a blank line: a known block tag, or (not in a paragraph) any tag. */
+const HTML_TO_BLANK =
+  /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)/i;
+const HTML_TAG_LINE =
+  /^(?:<[A-Za-z][\w-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][\w-]*\s*>)\s*$/;
+
+/**
+ * Whether line `number` is inside a code fence, an HTML block or indented code, read from the
+ * lines from `start`, the start of a block outside any of them (#2133). Where the parser hasn't
+ * reached the caret, a paste there goes in as written, as code is the caller's. A list's own
+ * indented lines are never taken for code here, nor a one-line comment, which the line reading
+ * then reads as it would any line.
+ */
+function inRawByLines(state: EditorState, start: number, number: number): boolean {
+  let fence: { mark: string; length: number } | null = null;
+  let closer: RegExp | null = null;
+  let toBlank = false;
+  let code = false;
+  let inList = false;
+  let afterBlank = true;
+  let inParagraph = false;
+  let n = start;
+  for (const text of state.doc.iterLines(start, number + 1)) {
+    const last = n++ === number;
+    // The common lines, quickly: blank, or prose that starts with a letter, outside code and HTML.
+    if (!last && !fence && !closer && !toBlank && /^(?:$|[A-Za-z])/.test(text)) {
+      if (text) {
+        if (afterBlank) inList = false;
+        code = false;
+      }
+      inParagraph = !!text;
+      afterBlank = !text;
+      continue;
+    }
+    const body = text.slice(QUOTES.exec(text)![0].length);
+    const blank = body.trim() === '';
+    const indent = /^[ \t]*/.exec(body)![0].replace(/\t/g, '    ').length;
+    const trimmed = body.trimStart().replace(MARKER, '').trimStart();
+    let raw = false;
+    if (fence) {
+      raw = true;
+      const close = /^(`+|~+)[ \t]*$/.exec(trimmed);
+      if (close && close[1]![0] === fence.mark && close[1]!.length >= fence.length) fence = null;
+    } else if (closer) {
+      raw = true;
+      if (closer.test(body)) closer = null;
+    } else if (toBlank && !blank) {
+      raw = true;
+    } else if (code && (blank || indent >= 4)) {
+      raw = !blank;
+    } else if (blank) {
+      toBlank = false;
+      code = false;
+    } else if (indent >= 4 && !inList && !inParagraph) {
+      raw = code = true;
+    } else {
+      code = false;
+      toBlank = false;
+      if (indent === 0 && afterBlank && !MARKER.test(body)) inList = false;
+      if (MARKER.test(body)) inList = true;
+      const open = FENCE.exec(trimmed);
+      const html = indent < 4 ? body.trimStart() : '';
+      const toCloser = html && HTML_TO_CLOSER.find(([opener]) => opener.test(html));
+      if (open) {
+        raw = true;
+        const mark = open[1] ?? open[2]!;
+        fence = { mark: mark[0]!, length: mark.length };
+      } else if (toCloser) {
+        // One line, opened and closed: kept to the line reading (a change's marks start lines).
+        if (!toCloser[1].test(html.slice(2))) raw = !!(closer = toCloser[1]);
+      } else if (html && (HTML_TO_BLANK.test(html) || (!inParagraph && HTML_TAG_LINE.test(html)))) {
+        raw = toBlank = true;
+      }
+    }
+    if (last) return raw;
+    inParagraph = !raw && !blank && !/^[ \t]{0,3}#{1,6}(?:[ \t]|$)/.test(body);
+    afterBlank = blank;
+  }
+  return false;
+}
+
 export function place(
   state: EditorState,
   text: string,
@@ -91,10 +190,18 @@ export function place(
   const tree = ensureSyntaxTree(state, lineEnd, clock.left()) ?? syntaxTree(state);
   const leading = LEADING.exec(before);
   if (tree.length < lineEnd) {
-    inCell = inTableByLines(state, line.number);
-    inHeading = !inCell && ATX.test(line.text.slice(LEADING.exec(line.text)?.[0].length ?? 0));
-    if (inHeading) blockEnd = line.to;
-    inContainer = !!leading && (leading[1]!.includes('>') || leading[2] !== undefined);
+    // Code and HTML are read first, from the last block the parse began, which is outside them:
+    // a paste there is text as it is.
+    const start = state.doc.lineAt(tree.topNode.lastChild?.from ?? 0).number;
+    if (!inRawByLines(state, start, line.number)) {
+      inCell = inTableByLines(state, line.number);
+      // After an item's marker, or after the quote marks only: 4 spaces there are no heading.
+      const marked = LEADING.exec(line.text)!;
+      const head = marked[2] !== undefined ? marked[0] : QUOTES.exec(line.text)![0];
+      inHeading = !inCell && ATX.test(line.text.slice(head.length));
+      if (inHeading) blockEnd = line.to;
+      inContainer = !!leading && (leading[1]!.includes('>') || leading[2] !== undefined);
+    }
   } else {
     for (
       let node: { name: string; to: number; parent: unknown } | null = tree.resolveInner(from, -1);

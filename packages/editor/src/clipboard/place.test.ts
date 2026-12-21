@@ -63,3 +63,57 @@ describe("past the paste's budget, the caret's line is read (#2109)", () => {
     });
   }
 });
+
+describe("past the paste's budget, in code or HTML the paste goes in as written (#2133)", () => {
+  const spent = { left: () => 0 };
+  const rows = 'a | b\n--|--\nc | d‸';
+  const targets: [string, string][] = [
+    ['table rows in a backtick fence', `\`\`\`\n${rows}\n\`\`\`\n`],
+    ['table rows in a tilde fence', `~~~\n${rows}\n~~~\n`],
+    ['table rows in an HTML block', `<div>\n${rows}\n</div>\n`],
+    ['table rows in a comment', `<!--\n${rows}\n-->\n`],
+    ['table rows in indented code', '    a | b\n    --|--\n    c | d‸\n'],
+    ['a heading line in a fence', '```\n# not‸ a heading\n```\n'],
+    ['a heading line in an HTML block', '<div>\n# not‸ a heading\n</div>\n'],
+    ['a heading line in indented code', '    # not‸ heading\n'],
+    ['an item line in a fence', '```\n- not‸ item\n```\n'],
+    ['an item line in an HTML block', '<div>\n- not‸ item\n</div>\n'],
+    ['a quote line in a fence', '```\n> not‸ quote\n```\n'],
+    ['a fence holding a shorter fence and a blank line', '````\n```\n\n# not‸\n````\n'],
+    ['indented code after a blank line', 'para\n\n    x\n\n    # not‸\n'],
+    // Outside code, the line reading still holds.
+    ['a heading after a closed fence', '```\nx\n```\n\n## He‸ad\n'],
+    ['table rows after an HTML block', `<div>\n\n${rows}\n`],
+    ['a heading after a one-line comment', '<!-- c -->\n\n## He‸ad\n'],
+    ['a paragraph line indented under a paragraph', 'para\n    # not‸\n'],
+    ['a table in a list item, indented', '- one\n\n    a | b\n    --|--\n    c | d‸\n'],
+  ];
+  const pastes = ['x | y\n\nz', '| p | q |\n| - | - |\n| 1 | 2 |', 'x\n\ny', 'x\n\n- y'];
+  for (const [name, target] of targets) {
+    it(name, () => {
+      const caret = target.indexOf('‸');
+      const doc = target.replace('‸', '');
+      const long = stateOf(above + doc);
+      const at = above.length + caret;
+      expect(syntaxTree(long).length).toBeLessThan(at);
+      for (const paste of pastes) {
+        const short = place(stateOf(doc), paste, caret, caret);
+        const placed = place(long, paste, at, at, spent);
+        expect(placed).toEqual('at' in short ? { ...short, at: short.at + above.length } : short);
+      }
+    });
+  }
+
+  it("gives the bytes the Epic's head gave", () => {
+    const doc = '```\na | b\n--|--\nc | d\n```\n';
+    const long = stateOf(above + doc);
+    const at = above.length + '```\na | b\n--|--\nc | d'.length;
+    expect(place(long, 'x | y\n\nz', at, at, spent)).toEqual({ text: 'x | y\n\nz' });
+    expect(place(long, '| p | q |\n| - | - |\n| 1 | 2 |', at, at, spent)).toEqual({
+      text: '\n\n| p | q |\n| - | - |\n| 1 | 2 |',
+    });
+    const heading = stateOf(`${above}\`\`\`\n# not a heading\n\`\`\`\n`);
+    const in2 = above.length + '```\n# not'.length;
+    expect(place(heading, 'x\n\ny', in2, in2, spent)).toEqual({ text: 'x\n\ny' });
+  });
+});
