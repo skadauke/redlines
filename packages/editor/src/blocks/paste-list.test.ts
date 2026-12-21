@@ -493,12 +493,12 @@ describe('pastes that are not list items go in as text', () => {
       },
       {
         // Its marker stood in the item's text (`- two- a`, #1876): the item is an item, and the
-        // paragraph after it goes with it.
-        name: 'but an item and a paragraph after the list are an item and its second paragraph',
+        // paragraph after it follows the list.
+        name: 'but an item and a paragraph after the list are an item, and a paragraph after the list',
         doc: '- one⏎- two‸⏎',
         paste: '- a⏎⏎more',
-        off: { file: '- one⏎- two⏎- a⏎⏎  more⏎' },
-        on: { newest: '- one⏎- two⏎- a⏎⏎  more⏎' },
+        off: { file: '- one⏎- two⏎- a⏎⏎more⏎' },
+        on: { newest: '- one⏎- two⏎- a⏎⏎more⏎' },
       },
       {
         name: 'a paragraph and then items: the first line is text at the caret',

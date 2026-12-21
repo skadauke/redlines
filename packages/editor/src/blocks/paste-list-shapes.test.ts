@@ -39,6 +39,10 @@ interface Row {
   on: string;
   /** The newest view with Track Changes on, where it is not the file with Track Changes off. */
   newest?: string;
+  /** Another person's marks in `doc`, by the handle given (`bo`). */
+  others?: string;
+  /** The list stays tight: no item of the newest view is read as paragraphs. */
+  tight?: boolean;
 }
 
 const text = (notated: string) => notated.replaceAll('⏎', '\n').replaceAll('→', '\t');
@@ -47,15 +51,21 @@ const text = (notated: string) => notated.replaceAll('⏎', '\n').replaceAll('�
  * A list marker that reads as text in front of a pasted word (every pasted word here starts with
  * `pq`), or an item that holds nothing but a list: what `- - Example` reads as.
  */
-function markerAsText(markdown: string): string | null {
-  const html = micromark(markdown, {
+const html = (markdown: string) =>
+  micromark(markdown, {
     allowDangerousHtml: true,
     extensions: [gfm()],
     htmlExtensions: [gfmHtml()],
   });
-  const marker = /(?:[-+*•]|\d+[.)])\s*(?:\[[ xX]\]\s*)?(?:<[^>]+>)*pq[a-z]/.exec(html);
+
+/** The checkboxes a reader with GFM's task lists draws. */
+const boxes = (markdown: string) => html(markdown).split('type="checkbox"').length - 1;
+
+function markerAsText(markdown: string): string | null {
+  const read = html(markdown);
+  const marker = /(?:[-+*•]|\d+[.)])\s*(?:\[[ xX]\]\s*)?(?:<[^>]+>)*pq[a-z]/.exec(read);
   if (marker) return `a marker read as text: ${marker[0]}`;
-  return /<li>\s*<[uo]l>/.test(html) ? 'an item that holds only a list' : null;
+  return /<li>\s*<[uo]l>/.test(read) ? 'an item that holds only a list' : null;
 }
 
 function shapes(rows: Row[]): void {
@@ -71,6 +81,7 @@ function shapes(rows: Row[]): void {
           ],
           tc,
           expect: {},
+          ...(row.others ? { others: row.others } : {}),
         });
         const newest = notation(newestView(result.file).text);
         expect(result.caret, 'the file, with the caret').toBe(tc ? row.on : row.off);
@@ -78,6 +89,13 @@ function shapes(rows: Row[]): void {
           expect(newest, 'the newest view').toBe(row.newest ?? row.off.replace('‸', ''));
         }
         expect(markerAsText(newestView(result.file).text), 'no marker as text').toBeNull();
+        // The file read whole, its marks as HTML comments, as a reader with GFM's task lists reads
+        // it: a box is a checkbox in it as in the newest view (format §3.3).
+        const file = result.file.replace(/\n<!-- redlines[^]*$/, '\n');
+        expect(boxes(file), 'the checkboxes of the file').toBe(boxes(newestView(result.file).text));
+        if (row.tight) {
+          expect(html(newestView(result.file).text), 'a tight list').not.toMatch(/<li>\s*<p>/);
+        }
         checkInvariants(result);
       });
     }
@@ -490,63 +508,71 @@ describe('a list from Word', () => {
 // The caret at every place of lists with line breaks, later paragraphs and quotes, with the pastes
 // above that are read as items now: whatever the paste writes reads as its newest view and agrees
 // in every order of decisions (the suite's invariants), with Track Changes on and off.
-describe('a list and what follows it in the paste: it goes with the last item, and no marker is text', () => {
+describe('a list and what follows it in the paste: the items are items, and what follows goes after the list, which stays tight', () => {
   shapes([
     {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- three⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>⏎- three',
+      off: '- one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: 'at the end of an item',
       doc: '- one⏎- two‸⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- two⏎- pqa⏎- pqb⏎⏎  pqc‸⏎',
-      on: '- one⏎- two<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>',
+      off: '- one⏎- two⏎- pqa⏎- pqb‸⏎⏎pqc⏎',
+      on: '- one⏎- two<ins><split>⏎- pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- two⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb<split>⏎⏎  pqc</ins><split>⏎- ‸two',
+      off: '- one⏎- pqa⏎- pqb‸⏎- two⏎⏎pqc⏎',
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb</ins><split>⏎- ‸two<ins><split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: "in the middle of an item's text",
       doc: '- one⏎- t‸wo⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- t⏎- pqa⏎- pqb⏎⏎  pqc‸⏎- wo⏎- three⏎',
-      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc</ins><split>⏎- ‸wo⏎- three',
+      off: '- one⏎- t⏎- pqa⏎- pqb‸⏎- wo⏎- three⏎⏎pqc⏎',
+      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb</ins><split>⏎- ‸wo⏎- three<ins><split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: 'into a numbered list',
       doc: '1. one⏎2. ‸⏎3. three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '1. one⏎2. pqa⏎3. pqb⏎⏎   pqc‸⏎3. three⏎',
-      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb<split>⏎⏎   pqc‸</ins>⏎3. three',
+      off: '1. one⏎2. pqa⏎3. pqb‸⏎3. three⏎⏎pqc⏎',
+      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb‸</ins>⏎3. three<ins><split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: 'into an empty task',
       doc: '- [ ] one⏎- [ ] ‸⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- [ ] one⏎- [ ] pqa⏎- [ ] pqb⏎⏎  pqc‸⏎',
-      on: '- [ ] one⏎- [ ] <ins>⏎  pqa<split>⏎- [ ] pqb<split>⏎⏎  pqc‸</ins>',
+      off: '- [ ] one⏎- [ ] pqa⏎- [ ] pqb‸⏎⏎pqc⏎',
+      on: '- [ ] one⏎- [ ] <ins>⏎  pqa<split>⏎- [ ] pqb‸<split>⏎⏎pqc</ins>',
+      tight: true,
     },
     {
       name: 'into an item in a quote',
       doc: '> - one⏎> - ‸⏎> - three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '> - one⏎> - pqa⏎> - pqb⏎>⏎>   pqc‸⏎> - three⏎',
-      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb<split>⏎>⏎>   pqc‸</ins>⏎> - three',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>',
+      tight: true,
     },
     {
       name: 'into a nested item',
       doc: '- one⏎  - ‸⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎  - pqa⏎  - pqb⏎⏎    pqc‸⏎- three⏎',
-      on: '- <sub one⏎  - >⏎  one⏎  - pqa⏎  - pqb⏎⏎    pqc‸</sub>⏎- three',
+      off: '- one⏎  - pqa⏎  - pqb‸⏎- three⏎⏎pqc⏎',
+      on: '- one<sub ⏎  - ><split>⏎  - pqa<split>⏎  - pqb‸</sub>⏎- three<ins><split>⏎⏎pqc</ins>',
+      tight: true,
     },
   ]);
 });
@@ -557,15 +583,15 @@ describe('a list, a heading and more bullets after it', () => {
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
-      off: '- one⏎- pqa⏎⏎  ## pqb⏎⏎  - pqc‸⏎- three⏎',
-      on: '- one⏎- <ins>⏎  pqa<split>⏎⏎  ## pqb<split>⏎⏎  - pqc‸</ins>⏎- three',
+      off: '- one⏎- pqa‸⏎- three⏎⏎## pqb⏎⏎- pqc⏎',
+      on: '- one⏎- <ins>⏎  pqa‸</ins>⏎- three<ins><split>⏎⏎## pqb<split>⏎⏎- pqc</ins>',
     },
     {
       name: 'at the end of an item',
       doc: '- one⏎- two‸⏎',
       paste: '- pqa⏎⏎## pqb⏎⏎- pqc',
-      off: '- one⏎- two⏎- pqa⏎⏎  ## pqb⏎⏎  - pqc‸⏎',
-      on: '- one⏎- two<ins><split>⏎- pqa<split>⏎⏎  ## pqb<split>⏎⏎  - pqc‸</ins>',
+      off: '- one⏎- two⏎- pqa‸⏎⏎## pqb⏎⏎- pqc⏎',
+      on: '- one⏎- two<ins><split>⏎- pqa‸<split>⏎⏎## pqb<split>⏎⏎- pqc</ins>',
     },
   ]);
 });
@@ -576,30 +602,143 @@ describe('an item that holds code where it has no fine form: the list is replace
       name: 'into an empty item between two others',
       doc: '- one⏎- ‸⏎- three⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- three⏎',
-      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
+      off: '- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- three⏎',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
     },
     {
       name: 'into an empty task',
       doc: '- [ ] one⏎- [ ] ‸⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- [ ] one⏎- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '- [ ] one⏎- <sub [ ] >⏎  [ ] pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
-      newest: '- [ ] one⏎- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '<sub - [ ] one⏎- [ ] >⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
+      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
     },
     {
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- one⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- two⏎',
-      on: '- one⏎- <sub two>⏎  pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>',
+      off: '- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- two⏎',
+      on: '- one⏎- <sub two>⏎  pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>',
     },
     {
       name: "in the middle of an item's text",
       doc: '- one⏎- t‸wo⏎- three⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- one⏎- t⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- wo⏎- three⏎',
-      on: '- one⏎- <sub two>⏎  t⏎- pqa⏎⏎  ```⏎  pqb⏎  ```‸⏎- wo</sub>⏎- three',
+      off: '- one⏎- t⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- wo⏎- three⏎',
+      on: '- one⏎- <sub two>⏎  t⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- wo</sub>⏎- three',
+    },
+  ]);
+});
+
+describe('a task list replaced where the items have no fine form: its boxes stay in front of the opener', () => {
+  shapes([
+    {
+      name: 'an item with code into an empty task',
+      doc: '- [ ] one⏎- [ ] ‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '<sub - [ ] one⏎- [ ] >⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
+      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
+    },
+    {
+      name: 'an item with code at the end of a task',
+      doc: '- [ ] one⏎- [x] two‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '<sub - [ ] one⏎- [x] two>⏎- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
+      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
+    },
+    {
+      name: 'a list and then code at the end of a task',
+      doc: '- [ ] one⏎- [x] two‸⏎',
+      paste: '- pqa⏎⏎```⏎pqb⏎```',
+      off: '- [ ] one⏎- [x] two⏎- [ ] pqa‸⏎⏎```⏎pqb⏎```⏎',
+      on: '- [ ] one⏎- [x] two<ins><split>⏎- [ ] pqa‸<split>⏎⏎```⏎pqb⏎```⏎</ins>',
+      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎⏎```⏎pqb⏎```⏎⏎',
+    },
+    {
+      name: 'nested items and a sentence at the end of a task',
+      doc: '- [ ] one⏎- [x] two‸⏎',
+      paste: '- pqa⏎  - pqb⏎⏎pqc',
+      off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  - pqb‸⏎⏎pqc⏎',
+      on: '- [ ] one⏎- [x] two<ins><split>⏎- [ ] pqa<split>⏎  - pqb‸<split>⏎⏎pqc</ins>',
+      tight: true,
+    },
+    {
+      name: 'an item with code into an empty nested task',
+      doc: '- [ ] one⏎  - [ ] ‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```‸⏎',
+      on: '- [ ] one⏎  <sub - [ ] >⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```‸⏎  </sub>',
+      newest: '- [ ] one⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```⏎  ⏎',
+    },
+  ]);
+});
+
+describe("nested items and a sentence beside another person's mark: items, never text", () => {
+  shapes([
+    {
+      name: 'after his insertion at the end of an item',
+      doc: '- one⏎- two<ins>bob</ins>‸⏎',
+      others: 'bo',
+      paste: '- pqa⏎  - pqb⏎⏎pqc',
+      off: '- one⏎- two<ins>bob</ins>⏎- pqa⏎  - pqb‸⏎⏎pqc',
+      on: '- one⏎- two<ins>bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸<split>⏎⏎pqc</ins>',
+      newest: '- one⏎- twobob⏎- pqa⏎  - pqb⏎⏎pqc⏎',
+      tight: true,
+    },
+    {
+      name: 'into an empty item after his deleted item',
+      doc: '- one<del ⏎- zz>⏎- ‸⏎',
+      others: 'bo',
+      paste: '- pqa⏎  - pqb⏎⏎pqc',
+      off: '- one<del ⏎- zz>⏎- pqa⏎  - pqb‸⏎⏎pqc',
+      on: '- one<del ⏎- zz>⏎- <ins>⏎  pqa<split>⏎  - pqb‸<split>⏎⏎pqc</ins>',
+      newest: '- one⏎- pqa⏎  - pqb⏎⏎pqc⏎',
+      tight: true,
+    },
+    {
+      name: 'at the end of an item he inserted',
+      doc: '- one<ins><split>⏎- bob‸</ins>⏎- three⏎',
+      others: 'bo',
+      paste: '- pqa⏎  - pqb⏎⏎pqc',
+      off: '- one<ins><split>⏎- bob</ins>⏎- pqa⏎  - pqb‸⏎- three⏎⏎pqc',
+      on: '- one<ins><split>⏎- bob</ins><ins><split>⏎- pqa<split>⏎  - pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      newest: '- one⏎- bob⏎- pqa⏎  - pqb⏎- three⏎⏎pqc⏎',
+      tight: true,
+    },
+    {
+      name: 'into an empty item, his insertion starting the item above',
+      doc: '- <ins>bob</ins>one⏎- ‸⏎- three⏎',
+      others: 'bo',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '- <ins>bob</ins>one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc',
+      on: '- <ins>bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      newest: '- bobone⏎- pqa⏎- pqb⏎- three⏎⏎pqc⏎',
+      tight: true,
+    },
+    {
+      name: 'a list and then code in front of his insertion',
+      doc: '- one⏎- ‸<ins>bob</ins>⏎',
+      others: 'bo',
+      paste: '- pqa⏎⏎```⏎pqb⏎```',
+      off: '- one⏎- pqa⏎- ‸<ins>bob</ins>⏎⏎```⏎pqb⏎```',
+      on: '- one⏎- <ins>⏎  pqa</ins><split>⏎- ‸<ins>bob</ins><ins><split>⏎⏎```⏎pqb⏎```⏎</ins>',
+      newest: '- one⏎- pqa⏎- bob⏎⏎```⏎pqb⏎```⏎⏎',
+      tight: true,
+    },
+  ]);
+});
+
+describe('what follows the list in a quote: after the list, in the quote', () => {
+  shapes([
+    {
+      name: 'a sentence, with a paragraph after the quote',
+      doc: '> - one⏎> - ‸⏎> - three⏎⏎after⏎',
+      paste: '- pqa⏎- pqb⏎⏎pqc',
+      off: '> - one⏎> - pqa⏎> - pqb‸⏎> - three⏎>⏎> pqc⏎⏎after⏎',
+      on: '> - one⏎> - <ins>⏎>   pqa<split>⏎> - pqb‸</ins>⏎> - three<ins><split>⏎>⏎> pqc</ins>⏎⏎after',
+      tight: true,
     },
   ]);
 });
@@ -617,8 +756,8 @@ describe('a paste right behind a code span in an item: text again, not code', ()
       name: 'at the end of the item',
       doc: '- one⏎- `co`‸⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- one⏎- `co`⏎- pqa⏎- pqb⏎⏎  pqc‸⏎',
-      on: '- one⏎- `co`<ins><split>⏎- pqa<split>⏎- pqb<split>⏎⏎  pqc‸</ins>',
+      off: '- one⏎- `co`⏎- pqa⏎- pqb‸⏎⏎pqc⏎',
+      on: '- one⏎- `co`<ins><split>⏎- pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins>',
     },
   ]);
 });

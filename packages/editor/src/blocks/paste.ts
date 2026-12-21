@@ -20,13 +20,14 @@
 // and an item that holds more than text (a second paragraph, code, a quote) keeps its lines; and
 // an empty item is one whatever stands behind its marker (white space after the caret, the closer
 // of the insertion that a marker typed with Track Changes on is in). What follows the list in the
-// paste (the sentence after the bullets, a heading, code) goes with the last pasted item, under
-// it at the depth of its text: it stays with the items it came with, in their order, and the
-// list it is pasted into stays one list. Where Track Changes has no fine form for the items (an
-// item that holds code), the list is replaced with the items written as items (`pasteListItems`).
+// paste (the sentence after the bullets, a heading, code) goes after the list the caret is in
+// (`planRest`), so that the list stays as tight as it was. Where Track Changes has no fine form for
+// the items (an item that holds code), the tracked layer replaces the unit that holds them, with
+// the items written as items (`pasteListItems`).
 
 import { GFM, parser } from '@lezer/markdown';
 import { EditorSelection, type EditorState } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import {
   type Item,
   type KeyEdit,
@@ -61,8 +62,7 @@ interface PastedItem {
   more?: string[];
   /**
    * What followed the list in the paste (a paragraph, a heading, code), on the last item only:
-   * its lines, a blank one first, written after the item and the items nested in it at the depth
-   * of the item's text, so that they stay with the items they came with.
+   * its lines, without the blank line before them (`planListPaste` writes them after the list).
    */
   trailing?: string[];
 }
@@ -218,7 +218,7 @@ export function pastedItems(raw: string): PastedItem[] | null {
       if (!last) return null;
       const from = text.lastIndexOf('\n', list.from - 1) + 1;
       const lines = text.slice(from).trimEnd().split('\n');
-      items.push({ ...last, trailing: ['', ...lines.map((line) => (line.trim() ? line : ''))] });
+      items.push({ ...last, trailing: lines.map((line) => (line.trim() ? line : '')) });
       break;
     }
     for (let li = list.firstChild; li; li = li.nextSibling) {
@@ -249,10 +249,6 @@ function chunk(
   for (const kid of item.kids) {
     out.push(chunk(kid, `${indent}${width}`, kid.marker, ' ', kid.box));
   }
-  // What followed the list in the paste, under its last item.
-  for (const line of item.trailing ?? []) {
-    out.push(line ? `${indent}${width}${line}` : blankOf(indent));
-  }
   return out.join('\n');
 }
 
@@ -275,8 +271,88 @@ export function bareMarkerAt(state: EditorState): number | null {
   return /(?:[-+*]|\d{1,9}[.)])$/.test(line.text) ? line.to : null;
 }
 
-/** A Return's plan for a paste of `pasted` at the caret of `state`, or null where it declines. */
+/**
+ * A Return's plan for a paste of the items of `pasted` at the caret of `state`, or null where it
+ * declines. What followed the list in the paste is `planRest`'s, made after it. In a tight list a
+ * blank line of a pasted item in front of a block that may follow a line of text with none (code,
+ * a quote, a heading, a list) goes: the list stays tight, as every pasted item takes the target's
+ * spacing (in a loose list, where a mark starts an item's text, a Markdown reader takes it for
+ * HTML, #1974).
+ */
 export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
+  const list = outermostList(state, state.selection.main.head);
+  const tight =
+    !!list &&
+    !state
+      .sliceDoc(state.doc.lineAt(list.from).from, list.to)
+      .split('\n')
+      .some((line) => /^[ \t>]*$/.test(line));
+  return planItems(
+    state,
+    pasted.map((item) => itemOnly(item, tight)),
+  );
+}
+
+/** A block that follows a line of text with no blank line between: a fence, a quote, a heading, a list. */
+const INTERRUPTS = /^(?:`{3,}|~{3,}|>|#{1,6}(?:[ \t]|$)|[-+*][ \t]|1[.)][ \t])/;
+
+/** `item` without what followed the list, and, in a tight list, without the blank lines that
+ * `INTERRUPTS` makes needless. */
+function itemOnly(item: PastedItem, tight: boolean): PastedItem {
+  const more = tight
+    ? item.more?.filter((line, i, all) => line !== '' || !INTERRUPTS.test(all[i + 1] ?? ''))
+    : item.more;
+  return {
+    marker: item.marker,
+    box: item.box,
+    text: item.text,
+    kids: item.kids,
+    ...(more ? { more } : {}),
+  };
+}
+
+/**
+ * What followed the list in the paste (a paragraph, a heading, code), as an insertion after the
+ * list the caret is in, the outermost one, as blocks of their own (in its quote, where it is in
+ * one), made after the items: under the last pasted item it would make the person's whole list
+ * loose, and every item of it would take paragraph spacing. Null where nothing followed.
+ */
+export function planRest(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
+  const trailing = pasted.at(-1)?.trailing;
+  const list = trailing && outermostList(state, state.selection.main.head);
+  if (!trailing || !list) return null;
+  const { doc } = state;
+  const first = doc.lineAt(list.from);
+  // The containers outside the list (quotes) are written in front of every line, as on its first.
+  const prefix = state.sliceDoc(first.from, list.from);
+  const blank = prefix.trimEnd();
+  const end = doc.lineAt(list.to);
+  const next = end.number < doc.lines ? doc.line(end.number + 1) : null;
+  const rest = trailing.map((line) => (line ? prefix + line : blank)).join('\n');
+  // A blank line after the rest, where a block follows right under the list.
+  const follows = next && next.text.trim() !== '' && next.text.trim() !== blank.trim();
+  const insert = `\n${blank}\n${rest}${follows ? `\n${blank}` : ''}`;
+  return {
+    changes: [{ from: end.to, insert }],
+    // The caret stays after the last pasted item.
+    selection: state.selection,
+    userEvent: 'input.paste',
+  };
+}
+
+/** The outermost list that holds `pos`, or null. */
+export function outermostList(
+  state: EditorState,
+  pos: number,
+): { from: number; to: number } | null {
+  let list: { from: number; to: number } | null = null;
+  for (let node: Node | null = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === 'BulletList' || node.name === 'OrderedList') list = node;
+  }
+  return list;
+}
+
+function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;

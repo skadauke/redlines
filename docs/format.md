@@ -3878,7 +3878,11 @@ an edit that would read differently in some order of decisions: it is written th
 guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
-table), and nothing about its markers differs from theirs.
+table), and nothing about its markers differs from theirs. A unit whose text starts with a task's
+box (a task item, its first paragraph) is never the one replaced: its opener would stand between
+the item's marker and the box, which a reader with task lists then takes for text (§3.3, "A task
+item's box stays in front of the opener"). The unit around it is replaced instead, its list or the
+item it is nested in (`widen.ts`).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer

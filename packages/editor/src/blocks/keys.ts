@@ -81,7 +81,7 @@ import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
 import { readTag } from '../image-size.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
-import { bareMarkerAt, pastedItems, planListPaste } from './paste.ts';
+import { bareMarkerAt, pastedItems, planListPaste, planRest } from './paste.ts';
 import {
   closeOpen,
   locateOf,
@@ -502,24 +502,17 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
-  /**
-   * The edit, where the tracked layer takes it: as it is, or, where it has no fine form (an item
-   * that holds code, with Track Changes on), widened to the list, replaced with the items written
-   * as items, which is what the paste as text would be widened to with its markers in an item's
-   * text. Null where neither is taken.
-   */
-  const taken = (at: EditorState, edit: KeyEdit): KeyEdit | null => {
-    if (!refused(at, edit)) return edit;
-    const wide = at.update({
-      changes: edit.changes,
-      selection: edit.selection,
-      userEvent: edit.userEvent,
-    });
-    const held = wide.effects.some(
-      (effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect),
-    );
-    return wide.docChanged && !held ? edit : null;
+  /** What followed the list in the paste, after the list, in the same step to undo: only where the
+   * items went in (the text was `before` them). */
+  const rest = (before: Text): void => {
+    if (view.state.doc.eq(before)) return;
+    const edit = planRest(view.state, pasted);
+    if (edit) applyKeyEdit(view, { ...edit, joinsNewest: true });
   };
+  // The plan is made as it is. Where the tracked layer has no fine form for it (an item that holds
+  // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
+  // that holds it, written with the items as items, or asks, as for any edit: a paste of items
+  // never goes in as text, which would leave its first marker in the item (#1876).
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -540,12 +533,15 @@ export function pasteListItems(view: EditorView, text: string): boolean {
       if (!planned || refused(after, planned)) return false;
       applyKeyEdit(view, space);
       const edit = planListPaste(view.state, pasted);
+      const spaced = view.state.doc;
       if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
+      rest(spaced);
       return true;
     }
     const planned = planListPaste(state, pasted);
-    const edit = planned && taken(state, planned);
-    return edit ? applyKeyEdit(view, edit) : false;
+    if (!planned || !applyKeyEdit(view, planned)) return false;
+    rest(state.doc);
+    return true;
   }
   // Over a selection: planned on the text without it first, so that nothing is deleted for a paste
   // that then goes in as text.
@@ -569,7 +565,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   if (refused(state, deletion)) return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted);
-  if (!planned || !taken(without, planned)) return false;
+  if (!planned) return false;
   const before = state.doc;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
@@ -582,6 +578,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   // The text goes in rather than lose the paste.
   if (!edit) console.error('A list paste that planned before its deletion has no plan after it');
   const at = view.state.selection.main.head;
+  const deleted = view.state.doc;
   applyKeyEdit(view, {
     ...(edit ?? {
       changes: [{ from: at, insert: text }],
@@ -590,6 +587,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
     userEvent: 'delete.selection',
     join: true,
   });
+  if (edit) rest(deleted);
   return true;
 }
 
