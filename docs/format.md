@@ -2199,6 +2199,14 @@ write it otherwise (at the file's start it keeps the quote's `>` as the prefix o
 text, §3.4), the editor never takes the `>` out without the lines kept: it asks to make the edit
 without tracking (§3.13).
 
+Delete at the end of a paragraph right above a quote joins the quote's first text to it and keeps
+the same lines as they read, by the same rule (#2056): `Above.‸⏎⏎> two⏎--` leaves `Above.two⏎\--`,
+and `Above.‸⏎⏎> two⏎---` leaves `Above.two⏎⏎---`, never a heading; under a heading above too (`# Above.‸⏎⏎> two⏎more⏎--` leaves
+`# Above.two⏎more⏎\--`). With Track Changes on they are
+one replacement of the lines, which takes in the line or two after them where its closer would
+otherwise stand on a rule in a quote or an item. Where a rule ends the file in a quote or an item,
+the closer can only stand on it, and the editor asks to make the edit without tracking (§3.13).
+
 The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
 on or off, taking its marker away (the first item of a list at the top level going out of its list,
@@ -2303,7 +2311,11 @@ an empty `-` right under the text, which Markdown reads as the text's underline.
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
 takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
 it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
-with Track Changes on the item's text replaced (§3.12).
+with Track Changes on the item's text replaced (§3.12). In an empty item of any kind it is a line
+break in the item too, the marker (and a task's box) given its space first, since a bare marker
+with text right after it is no item (§3.3): `- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, in a quote
+`> - \⏎>   x` (#2065). With Track Changes on, between two items, that is the list's replacement
+(§3.12), whose old text is the bare marker.
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put
