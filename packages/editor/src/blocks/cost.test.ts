@@ -1236,10 +1236,10 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a lon
     return editor;
   }
 
-  // At three parses it was over now and then under load, before #1904's quotes in quotes and
-  // after alike (2.3 to 3.3 parses on the dev Mac at a load of 20 to 50): four holds a key in a
-  // quote to the cost it had, and catches work that grows with the quote's lines again.
-  it('is at most four times the document’s parse plus 2 ms, Track Changes off', () => {
+  // A key here measured 1.96 to 2.36 parses before #1904's quotes in quotes (`epic/1899` at
+  // 88e489101, on the dev Mac at a load of 19, four runs) and 2.11 to 2.27 after: the bound is three
+  // parses, a quarter over the most before, which catches work that grows with the quote's lines.
+  it('is at most three times the document’s parse plus 2 ms, Track Changes off', () => {
     const inside = quoteEditor(true);
     const doc = quoteDocument(true);
     lastTime(inside);
@@ -1248,11 +1248,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a lon
       againstParse(
         () => lastTime(inside),
         () => doc,
-        4,
+        3,
       );
     const result = held(attempt(), attempt);
     console.log(
-      `cost: a key in a long quote: bound ${result.limit.toFixed(2)} ms (four parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+      `cost: a key in a long quote: bound ${result.limit.toFixed(2)} ms (three parses, plus 2), now ${result.ours.toFixed(2)} ms`,
     );
     expect(result.ours, 'in a long quote').toBeLessThan(result.limit);
   }, 120_000);

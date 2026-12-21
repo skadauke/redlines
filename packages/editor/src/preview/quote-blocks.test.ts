@@ -145,9 +145,9 @@ describe('a quote in a quote (#1904)', () => {
       ['> Text.', '>', '> ```', '> code', '> ```', '', '```', 'out', '```'].join('\n'),
     );
     // The space above code is below the text's line, and the code is in the quote.
-    expect(classesOf(editor, 'Text.')).toEqual(
-      expect.arrayContaining(['rl-quote-down', 'rl-quote-down-1']),
-    );
+    expect(classesOf(editor, 'Text.')).toContain('rl-quote-down');
+    // Its one quote goes on: no inner bar stops at the space, and no class says which.
+    expect(classesOf(editor, 'Text.')).not.toContain('rl-quote-down-1');
     // Code outside the quote, under it: the quote's bar stops at its last line.
     const outside = editorAt(['> Text.', '>', '> More.', '', '```', 'out', '```'].join('\n'));
     expect(classesOf(outside, 'More.')).toEqual(
