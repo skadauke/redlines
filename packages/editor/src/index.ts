@@ -94,6 +94,8 @@ import {
 } from './line-breaks.ts';
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
+import { guardCoords } from './coords-guard.ts';
+import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
 import { bibliographyUnreadFacet, citationsFacet } from './preview/quarto-cites.ts';
@@ -735,6 +737,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       } else view.update([view.state.update({ effects: refusedEditEffect.of(refused) })]);
     },
   });
+  // The lines not drawn are counted from a plain line of text, never from one of the document's
+  // (#1875), from the first measure on.
+  steadyTextSize(view);
+  // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
+  guardCoords(view);
   shownLook = lookOf(view.state);
   /** The caret is in your color, the one you picked, through the editor's own variable. */
   const showOwnColor = () =>

@@ -106,6 +106,15 @@ describe('an escaped reference is text (#1628)', () => {
   });
 });
 
+describe('a reference is read by the rule the exports share (#1709)', () => {
+  it('reads none in an address or after a letter of any script', () => {
+    const text =
+      'See <https://x.org/@sec-x> and https://x.org/@fig-y, ada@sec-x.org, 中@sec-x and @sec-z.\n';
+    const editor = editorAt(text, text.length);
+    expect(chips(editor)).toEqual([['@sec-z', '?@sec-z']]);
+  });
+});
+
 describe('what a document says of its targets', () => {
   it('numbers sections only where the file asks, and reads setext headings', () => {
     // Without the setting a section is named by its title, not numbered.
