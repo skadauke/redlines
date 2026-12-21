@@ -318,8 +318,9 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
 
   it('keeps the tracked box off a heading whose underline is an empty item (#2027)', () => {
     // The change's own opener would stand after the box, and its carrier's line break in the
-    // heading, which the newest view reads without it: the fine form is refused as with Track
-    // Changes off, and the change is the replacement of the list that holds it (format §3.12).
+    // heading, which the newest view reads without it: the fine form is refused, in words true
+    // where no pending change is, and the change is the replacement of the list that holds it
+    // (format §3.12).
     for (const eol of ['\n', '\r\n']) {
       const doc = '- a\n  - \n  - c\n- d\n'.replaceAll('\n', eol);
       for (const [from, to] of [
@@ -332,7 +333,9 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
         expect(
           refusal(() => fineFormat(doc, range, block('task'), context(ada, ['p4q8']))),
           `${from}..${to}`,
-        ).toMatch(/^A pending change or a comment starts this block/);
+        ).toBe(
+          "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.",
+        );
         const after = tracked(doc, 'task', from, to);
         expect(bodyOf(after).replaceAll('\r\n', '\n').trimEnd()).toBe(
           '<!--sub p4q8 - a\\n  - \\n  - c\\n- d-->\n- [ ] a\n  - \n  - c\n- d<!--/p4q8-->',

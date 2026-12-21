@@ -89,6 +89,10 @@ const NARROWER =
   "This item can't get a narrower bullet: lines under it that are not part of it now would be read as part of it.";
 const AT_START =
   'A pending change or a comment starts this block, and would have to move. Decide it first.';
+/** Why a task's box can't be tracked in front of a heading's text in an item (#2027): the change's
+ * own opener would stand after the box, and its carrier's line break in the heading. */
+const BOX_IN_HEADING =
+  "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.";
 const AT_START_OWN =
   'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
 const OWN_FIRST = 'Accept or reject your other change to this block first.';
@@ -131,6 +135,7 @@ export const BLOCK_UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
     "A pending change or comment starts this block, so its type can't be changed with tracking.",
   ],
   [AT_START_OWN, "Your new text starts this block, so its type can't be changed with tracking."],
+  [BOX_IN_HEADING, "A box in front of this item's heading can't be tracked."],
   [ALERT_END, "This alert's type can't be changed with tracking."],
 ]);
 
@@ -1307,8 +1312,9 @@ function planType(
       throw refused(width > old ? UNDER_IT : NARROWER);
     // A box in front of a mark that starts a heading's text would put the mark's carrier, a line
     // break, in the heading, which the newest view reads without it: with Track Changes off another
-    // mark's, and with it on the change's own (#2027).
-    if (underline && to === 'task' && (block.leads || tracked)) throw refused(AT_START);
+    // mark's, and with it on the change's own (#2027), where no pending change need be.
+    if (underline && to === 'task' && block.leads) throw refused(AT_START);
+    if (underline && to === 'task' && tracked) throw refused(BOX_IN_HEADING);
     if (width > old && (children || between)) {
       // A wider marker moves the item's text: the lines under it move with it, as one change, and
       // rejecting moves them back (`was=column=N`, format §2.6).

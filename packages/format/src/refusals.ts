@@ -496,6 +496,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
+    'BOX_IN_HEADING',
+    'alert',
+    "#2027: tracked, a box in front of an item's text that a line under it makes a heading would put the change's carrier in the heading; the list's replacement takes over where it reads alike (no words shown), else the editor asks to make it without tracking",
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
     'AT_START_OWN',
     'widen',
     'inventory #38: tracked only: with Track Changes off the type is written around your new text (#1601)',
