@@ -460,8 +460,15 @@ function swallows(
   return block !== null && block.to > change.from + change.insert.length;
 }
 
-/** Split markers, and nothing else, up to the end of a line. */
-const SPLITS_TO_END = /^(?:<!--split [a-z0-9]{4}-->)+[ \t]*$/;
+/**
+ * The openers of changes, and nothing else, up to the end of a line: a split, a deletion, a
+ * substitution or an insertion whose text starts on the next line. Never a closer, which ends a
+ * mark that holds the image, and that a break written after it would stand in; nor a comment's or a
+ * highlight's opener, which the untracked writer would put back in front of the image, its range
+ * then holding the image (#2022).
+ */
+const OPENERS_TO_END =
+  /^(?:<!--(?:split|del|sub|ins) [a-z0-9]{4}(?:[ \t](?:(?!-->)[^])*)?-->)+[ \t]*$/;
 
 /** Whether the image is in the text of a setext heading, which a tag on its line would end. */
 function inSetextHeading(state: EditorState, image: ImageElement): boolean {
@@ -488,6 +495,9 @@ interface LookEdit {
   changes: TextEdit[];
   /** The edit parts the paragraph below the image from it, which Track Changes may refuse. */
   parts?: boolean;
+  /** The parting goes in front of the openers of marks after the image (#1332), which the
+   * editing rules may not move to a line of their own. */
+  past?: boolean;
   /** Why the image can't have the look, said to the person; no change is made. */
   blocked?: string;
 }
@@ -508,11 +518,11 @@ export function lookEdit(
   // A Markdown image alone at the start of a block, with lines under it that a tag there would
   // take as raw HTML, parts the paragraph after it instead: the line break is the one it had, and
   // the blank line after it the new one. Any marker on the image's line stays in front of it.
-  // Splits that stand after the image, at the end of its line, are no text of the line: in the
-  // newest view the tag is alone on it as without them (#1332).
+  // The openers of marks that stand after the image, at the end of its line, are no text of the
+  // line: in the newest view the tag is alone on it as without them (#1332).
   const line = state.doc.lineAt(image.to);
-  const splits = SPLITS_TO_END.exec(state.sliceDoc(image.to, line.to))?.[0].length ?? 0;
-  const behind: TextEdit[] = splits > 0 ? [{ from: image.to, to: line.to, insert: '' }] : [];
+  const openers = OPENERS_TO_END.test(state.sliceDoc(image.to, line.to));
+  const behind: TextEdit[] = openers ? [{ from: image.to, to: line.to, insert: '' }] : [];
   if (image.form === 'markdown' && insert.startsWith('<img') && swallows(state, change, behind)) {
     if (inSetextHeading(state, image)) return { changes: [], blocked: IMAGE_IN_HEADING };
     const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
@@ -520,15 +530,17 @@ export function lookEdit(
       // The blank line has the quote markers of the line below it, and none of its indent.
       const prefix = /^[\s>]*/.exec(next.text)![0];
       const blank = prefix.includes('>') ? prefix.trimEnd() : '';
-      // Splits after the image go to a line of their own under the blank line, each line of a
-      // marker alone an HTML block that ends there, as a closer after a tag alone (format §3.3):
-      // after the tag on its line, they would make it a paragraph, which the newest view doesn't
-      // read (#1332). Their breaks stay after them.
-      const at = splits > 0 ? image.to : line.to;
-      const tail = splits > 0 ? `\n${prefix.includes('>') ? prefix : ''}` : '';
+      // Openers after the image go to a line of their own under the blank line, in the container
+      // (a quote's `> `, a list item's indent), a line of markers alone being an HTML block that
+      // ends there, as a closer after a tag alone (format §3.3): after the tag on its line, they
+      // would make it a paragraph, which the newest view doesn't read (#1332). The line breaks
+      // they hold or stand before stay after them.
+      const at = openers ? image.to : line.to;
+      const tail = openers ? `\n${prefix}` : '';
       return {
         changes: [change, { from: at, to: at, insert: `\n${blank}${tail}` }],
         parts: true,
+        ...(openers ? { past: true } : {}),
       };
     }
   }
@@ -536,12 +548,15 @@ export function lookEdit(
 }
 
 /**
- * What is said when Track Changes can't write the new size of an image whose paragraph goes on
- * under it: the tag would be an HTML block, and the lines under it would be raw HTML, so the
- * paragraph is parted after the image, and a break that parts a paragraph is not yet tracked there.
+ * What is said when the editing rules refuse the new size of an image whose paragraph goes on
+ * under it, because of a pending change after it on its line: the tag would be an HTML block, and
+ * the lines under it would be raw HTML, so the paragraph is parted after the image, in front of
+ * the change's marker, which can't go to a line of its own (a deletion or a replacement, with
+ * Track Changes off). Deciding the change lets the image be sized. It names nothing that is true of
+ * one state of Track Changes only (the review of #2008).
  */
-const IMAGE_PARTS_PARAGRAPH =
-  'Resizing this image would turn the lines under it into HTML. Press Return after the image first, or turn off Track Changes.';
+export const IMAGE_PARTS_PARAGRAPH =
+  'Changing the size or the place of this image would turn the lines under it into HTML, and the change right after the image keeps them from being parted. Accept or reject that change first.';
 
 /**
  * Gives the image at `at` (default: the one under the caret or in the selection) the look, as one
@@ -564,15 +579,16 @@ export function setImageLook(
     return false;
   }
   const before = view.state.doc;
-  const { parts, changes } = edit;
+  const { past, changes } = edit;
   const spec = {
     changes,
     userEvent: 'input.image.size',
     annotations: isolateHistory.of('full'),
   };
-  // The editing rules' words for a refusal of this one are about line breaks, which the person
-  // didn't type: it is asked first, and said in words about the image.
-  if (parts && notice && view.state.update(spec).effects.some((e) => e.is(refusedEditEffect))) {
+  // The editing rules' words for a refusal of a parting in front of a mark's opener are about
+  // that mark and an edit the person didn't make: it is asked first, and said in words about the
+  // image. Any other refusal is the rules', in their words for the state of Track Changes.
+  if (past && notice && view.state.update(spec).effects.some((e) => e.is(refusedEditEffect))) {
     notice(IMAGE_PARTS_PARAGRAPH);
     return false;
   }

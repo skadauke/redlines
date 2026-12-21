@@ -13,7 +13,13 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
-import { IMAGE_IN_HEADING, imageInSelection, imageText, lookEdit } from './image-size.ts';
+import {
+  IMAGE_IN_HEADING,
+  IMAGE_PARTS_PARAGRAPH,
+  imageInSelection,
+  imageText,
+  lookEdit,
+} from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 import { isWidenedNotice } from './tracked/intent.ts';
 
@@ -301,6 +307,38 @@ describe('where the tag would be an HTML block', () => {
       tc: false,
       others: 'bo',
       expect: { file: '> <img src="b.png" alt="a" width="360">⏎>⏎> <split>⏎> more' },
+    },
+    {
+      // The review of #2008: at column 0 the split would leave the list, and was refused.
+      name: 'in a list item, the split goes under the blank line in the item’s indent',
+      doc: '- one⏎- ‸![a](b.png)<split>⏎  more text⏎- three',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: {
+        file: '- one⏎- <img src="b.png" alt="a" width="360">⏎⏎  <split>⏎  more text⏎- three',
+      },
+    },
+    {
+      // A deletion's or a replacement's opener alone on a line is what the untracked writer refuses:
+      // the person is told to decide it, in words true with Track Changes off.
+      name: 'another person’s deletion after the image is asked to be decided first',
+      doc: '‸![a](b.png)<del  gone>⏎more text',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: {
+        file: '![a](b.png)<del  gone>⏎more text',
+        refusal: IMAGE_PARTS_PARAGRAPH,
+      },
+    },
+    {
+      name: 'and so is their insertion at the next line’s start, written as a replacement',
+      doc: '‸![a](b.png)<sub ⏎>⏎New </sub>more text',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: { file: '![a](b.png)<sub ⏎>⏎New </sub>more text', refusal: IMAGE_PARTS_PARAGRAPH },
     },
     {
       name: 'the author’s own split too',

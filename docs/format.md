@@ -2741,15 +2741,20 @@ follows; the pandoc block's is under it.
   on to the next blank line and reads the lines under it as raw HTML. So an image that stands alone
   on the first line of a paragraph with more lines under it is not turned into a tag as it is: the
   paragraph is parted after the image, with a blank line (the container's, in a quote), and that
-  is the edit; a marker that follows the image on its line stays where it is, but for splits. It
-  is asked of the parse of the changed text, read without the splits that stand after the image
-  at the end of its line, so a tight list's next item, which ends the block, is not parted. Splits
-  there (another person's or the author's own) go under the blank line, on a line of their own:
+  is the edit; a marker that follows the image on its line stays where it is, but for the openers
+  of changes. It is asked of the parse of the changed text, read without the openers of changes
+  (a split, a deletion, a replacement or an insertion) that stand after the image at the end of
+  its line, so a tight list's next item, which ends the block, is not parted. Those openers go under
+  the blank line, on a line of their own in the container (a quote's `> `, a list item's indent):
   `![a](b.png)<!--split k3x9-->⏎more` becomes `<img …>⏎⏎<!--split k3x9-->⏎more`. After the tag on
   its line they would make the line a paragraph, which the newest view, where the tag is alone,
-  doesn't read; on a line of their own each is an HTML block that ends there, as a closer after a
-  tag alone is (§3.3), and their breaks stay after them (#1332). An image that is the whole text of
-  a setext heading can't be a tag on its line (the line would end the heading), and the person is
+  doesn't read; on a line of their own they are an HTML block that ends there, as a closer after a
+  tag alone is (§3.3), and the line breaks they hold or stand before stay after them (#1332). With
+  Track Changes off, a deletion's or a replacement's opener can't be left alone on a line (the
+  untracked writer refuses it), and the person is told to accept or reject that change first,
+  after which the image is sized. A comment's or a highlight's opener there stays where it is, and
+  the file reads otherwise for now (#2022). An image that is the whole text of a setext heading
+  can't be a tag on its line (the line would end the heading), and the person is
   told so. With Track Changes on, the image and the paragraph under it are written as a
   replacement of the paragraph (§3.12), which reads the same in every order of decisions.
 - **Known: a lone tag in the file.** Where the tag stands alone in its paragraph (an HTML block)
