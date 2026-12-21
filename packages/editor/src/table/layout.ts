@@ -41,6 +41,8 @@ import {
 import { type Dirty, dirtyOf, dirtyOfParse, type Span } from './dirty.ts';
 import { type Cell, type Row, type Table, cellAt, tablesField } from './model.ts';
 import { type MissingCaret, missingCaret } from './missing.ts';
+import { dialectFacet } from '../dialect.ts';
+import { cellLists } from './cell-lists.ts';
 import { BR } from './stops.ts';
 
 /** What the layout builds for a state. */
@@ -152,6 +154,76 @@ class BreakWidget extends WidgetType {
   }
 }
 
+/** The start of an item of a list written as HTML in a cell (#1900): its marker, on a line of its own. */
+class ItemWidget extends WidgetType {
+  readonly marker: string;
+  readonly breakBefore: boolean;
+
+  constructor(marker: string, breakBefore: boolean) {
+    super();
+    this.marker = marker;
+    this.breakBefore = breakBefore;
+  }
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof ItemWidget &&
+      other.marker === this.marker &&
+      other.breakBefore === this.breakBefore
+    );
+  }
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'rl-tli';
+    if (this.breakBefore) span.append(document.createElement('br'));
+    const marker = document.createElement('span');
+    marker.className = 'rl-tli-marker';
+    marker.textContent = this.marker;
+    span.append(marker);
+    return span;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The end of a list written as HTML in a cell: a line break where the cell's text goes on, and in a
+ * Quarto file, a note that Quarto drops the list.
+ */
+class ListEndWidget extends WidgetType {
+  readonly breakAfter: boolean;
+  readonly note: boolean;
+
+  constructor(breakAfter: boolean, note: boolean) {
+    super();
+    this.breakAfter = breakAfter;
+    this.note = note;
+  }
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof ListEndWidget &&
+      other.breakAfter === this.breakAfter &&
+      other.note === this.note
+    );
+  }
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'rl-tli-end';
+    if (this.note) {
+      span.append(document.createElement('br'));
+      const note = document.createElement('span');
+      note.className = 'rl-tli-note';
+      note.textContent = 'Quarto drops a list in a table cell';
+      span.append(note);
+    }
+    if (this.breakAfter) span.append(document.createElement('br'));
+    return span;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
 const HIDDEN = Decoration.replace({});
 /** An empty cell's filler, at its stop, between the padding that is hidden before it and after it. */
 const FILLER = Decoration.widget({ widget: new FillerWidget(), side: 1 });
@@ -203,6 +275,8 @@ function rowDecorations(
   caretOf: () => MissingCaret | null,
 ): void {
   layoutStats.rows++;
+  // pandoc drops a list written as HTML in a cell: a Quarto file's says so (#1900).
+  const quarto = state.facet(dialectFacet) === 'pandoc';
   // The deleted columns drawn in the table, each in the place of the pipe in front of the cell it comes
   // back before (the cell's own mark starts after it), or of the closing pipe for one that comes
   // back after the last (Redlines only).
@@ -340,6 +414,20 @@ function rowDecorations(
       for (const found of text.matchAll(BR)) {
         const at = cell.textFrom + found.index;
         out.push(BREAK.range(at, at + found[0].length));
+      }
+      // A list written as HTML: its tags hidden, an item's start drawn as its marker (#1900).
+      for (const list of cellLists(text)) {
+        for (const run of list.runs) {
+          const from = cell.textFrom + run.from;
+          const to = cell.textFrom + run.to;
+          if (run.marker !== null) {
+            const widget = new ItemWidget(run.marker, run.breakBefore);
+            out.push(Decoration.replace({ widget }).range(from, to));
+          } else if (run.closes && (run.breakAfter || quarto)) {
+            const widget = new ListEndWidget(run.breakAfter, quarto);
+            out.push(Decoration.replace({ widget }).range(from, to));
+          } else out.push(HIDDEN.range(from, to));
+        }
       }
     }
   });
