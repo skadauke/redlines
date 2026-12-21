@@ -14,6 +14,14 @@ import {
   type AppearanceChoice,
   type Settings,
 } from '../settings.ts';
+import {
+  QUICK_LOOK_IN_SETTINGS,
+  QUICK_LOOK_SWITCHES,
+  quickLookOn,
+  quickLookTurnedOff,
+  quickLookUnknown,
+  type QuickLookState,
+} from '../quick-look-state.ts';
 import type { ShortcutEntry } from '../shortcuts.ts';
 import { stepSize } from '../text-size.ts';
 import { createColorPicker } from '../ui/color-picker.ts';
@@ -35,6 +43,22 @@ interface Section {
   title: string;
   rows: HTMLElement[];
 }
+
+/** A path as a shell takes it: as it is when it holds nothing a shell reads, else in quotes. */
+function shellWord(path: string): string {
+  return /^[\w/.+-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Whether the command line is linked, and whose it is (#1890, `Present` in command_line.rs): this
+ * copy's, with whether Remove can take it away without an administrator; another copy of
+ * Redlines', which Install replaces; somebody else's, which Install leaves; or none.
+ */
+export type CommandLineStatus =
+  | { state: 'this'; linked: string; onPath: boolean; removable: boolean; shared: boolean }
+  | { state: 'other'; linked: string; gone: boolean; shared: boolean }
+  | { state: 'notOurs'; linked: string; what: string; shared: boolean }
+  | { state: 'none' };
 
 /** Where the command line's link is, and whether its folder is on the shell's PATH. */
 export interface CommandLineLink {
@@ -110,6 +134,12 @@ export interface PaneDeps {
   installCommandLine: () => Promise<CommandLineInstall>;
   /** Links it in the home folder instead, which needs no administrator; rejects as above. */
   installCommandLineAtHome: () => Promise<CommandLineLink>;
+  /** Whether it is linked, and whose it is, asked when the pane is drawn (#1890). */
+  commandLineStatus?: () => Promise<CommandLineStatus>;
+  /** Takes away this copy's link, without an administrator; rejects with why it couldn't. */
+  removeCommandLine?: () => Promise<void>;
+  /** Puts text on the clipboard: the command that removes the command line in Terminal. */
+  copyText?: (text: string) => Promise<void>;
   /** Which app opens Markdown files now; rejects where the app can't be asked. */
   defaultApp: () => Promise<DefaultApp>;
   /**
@@ -128,6 +158,13 @@ export interface PaneDeps {
    * `openQuickLookSettings`. Rejects where the app can't be asked, and the line says nothing.
    */
   quartoQuickLook?: () => Promise<QuartoQuickLook>;
+  /**
+   * Whether the preview and Finder's thumbnails are on (#1872), as the app reads them from
+   * `pluginkit`; given with `openQuickLookSettings`. Rejects where the app can't be asked.
+   */
+  quickLookState?: () => Promise<QuickLookState>;
+  /** Turns both on, as their switches in System Settings do, and says what they are now. */
+  turnOnQuickLook?: () => Promise<QuickLookState>;
   /**
    * Asks for a folder with the system's panel, which opens in `start` when there is one: its full
    * path, or null when the person cancels; rejects with a sentence that says why it couldn't ask,
@@ -293,6 +330,16 @@ function general(deps: PaneDeps): Section[] {
   const atHome = el('button', 'rl-pref-button', 'Install in Your Home Folder');
   atHome.type = 'button';
   atHome.hidden = true;
+  // Remove takes away this copy's link, where that needs no administrator (#1890).
+  const remove = el('button', 'rl-pref-button', 'Remove');
+  remove.type = 'button';
+  remove.setAttribute('aria-label', 'Remove the command line');
+  remove.hidden = true;
+  // Where removing needs an administrator, the row says the command, and Copy takes it (#1890).
+  const copyRemove = el('button', 'rl-pref-button', 'Copy Command');
+  copyRemove.type = 'button';
+  copyRemove.setAttribute('aria-label', 'Copy the command that removes the command line');
+  copyRemove.hidden = true;
   const say = (text: string, failed: boolean) => {
     status.classList.toggle('rl-pref-failure', failed);
     status.textContent = text;
@@ -304,9 +351,9 @@ function general(deps: PaneDeps): Section[] {
         : `Linked at ${linked}. Its folder isn’t on your PATH yet.`,
       false,
     );
-  /** Runs one of the two with both buttons off. Says a refusal; gives back what it did otherwise. */
+  /** Runs one of them with the buttons off. Says a refusal; gives back what it did otherwise. */
   const attempt = async <T>(linking: () => Promise<T>): Promise<T | undefined> => {
-    install.disabled = atHome.disabled = true;
+    install.disabled = atHome.disabled = remove.disabled = copyRemove.disabled = true;
     say('', false);
     try {
       return await linking();
@@ -314,9 +361,94 @@ function general(deps: PaneDeps): Section[] {
       say(error instanceof Error ? error.message : String(error), true);
       return undefined;
     } finally {
-      install.disabled = atHome.disabled = false;
+      install.disabled = atHome.disabled = remove.disabled = copyRemove.disabled = false;
     }
   };
+  /** Whether anything was pressed since the row was drawn, whose answer is then the newer. */
+  let touched = false;
+  /** What the app found last, for what Remove says it removed. */
+  let last: CommandLineStatus | null = null;
+  /** The command that removes a link only an administrator may, as it is typed. */
+  let removing = '';
+  /**
+   * The row as the app finds it (#1890), each state with its action: this copy's link says where it
+   * is, with Remove, or where that needs an administrator, the command that removes it in Terminal
+   * and Copy; another copy's is replaced (Replace, in its own folder); somebody else's is named,
+   * and where it has the name in /usr/local/bin, the home folder is offered at once. `quiet` keeps
+   * what a press just said.
+   */
+  const show = (found: CommandLineStatus, quiet: boolean) => {
+    last = found;
+    const here = found.state === 'this';
+    // Where only the home folder can take this copy's link: somebody else's has the name in
+    // /usr/local/bin, or another copy's link to replace is in the home folder.
+    const homeOnly =
+      (found.state === 'notOurs' && found.shared) || (found.state === 'other' && !found.shared);
+    install.hidden = here || homeOnly;
+    install.textContent = found.state === 'other' ? 'Replace' : 'Install';
+    install.setAttribute(
+      'aria-label',
+      found.state === 'other'
+        ? 'Replace the other copy’s command line'
+        : 'Install the command line',
+    );
+    if (here) atHome.hidden = true;
+    else if (homeOnly) atHome.hidden = false;
+    atHome.textContent = found.state === 'other' ? 'Replace' : 'Install in Your Home Folder';
+    atHome.setAttribute(
+      'aria-label',
+      found.state === 'other'
+        ? 'Replace the other copy’s command line'
+        : 'Install the command line in your home folder',
+    );
+    remove.hidden = !(here && found.removable && deps.removeCommandLine);
+    removing = here && !found.removable ? `sudo rm ${shellWord(found.linked)}` : '';
+    copyRemove.hidden = removing === '' || !deps.copyText;
+    copyRemove.textContent = 'Copy Command';
+    if (quiet) return;
+    switch (found.state) {
+      case 'this': {
+        const where = found.onPath
+          ? `Installed at ${found.linked}.`
+          : `Installed at ${found.linked}. Its folder isn’t on your PATH yet.`;
+        say(removing ? `${where} To remove it, open Terminal and run: ${removing}` : where, false);
+        break;
+      }
+      case 'other':
+        say(
+          found.gone
+            ? `${found.linked} is a link to a copy of Redlines that has moved or gone. Replace links this one.`
+            : `Another copy of Redlines is installed at ${found.linked}. Replace links this one.`,
+          false,
+        );
+        break;
+      case 'notOurs':
+        say(
+          found.shared
+            ? `Another program called redlines is at ${found.linked} (${found.what}), which Redlines leaves as it is. Install in Your Home Folder puts this one in ~/.local/bin.`
+            : `${found.linked} is ${found.what}, which Redlines leaves as it is.`,
+          false,
+        );
+        break;
+      case 'none':
+        say('', false);
+        break;
+    }
+  };
+  /** Asks the app again, after a press: the buttons follow, and the words stay. */
+  const lookAgain = () => {
+    void deps.commandLineStatus?.().then(
+      (found) => show(found, true),
+      () => {},
+    );
+  };
+  void deps.commandLineStatus?.().then(
+    (found) => {
+      if (!touched) show(found, false);
+    },
+    // Where the app can't be asked, the row offers Install, as it did.
+    () => {},
+  );
   /**
    * Gives the focus back once a wait is over. A button loses it while it is disabled, as both are
    * while one waits, and when it is hidden. It goes back to the button that was pressed, or to
@@ -328,11 +460,13 @@ function general(deps: PaneDeps): Section[] {
     (pressed.hidden ? install : pressed).focus();
   };
   install.addEventListener('click', () => {
+    touched = true;
     void attempt(deps.installCommandLine).then((result) => {
       atHome.hidden = result?.outcome !== 'cancelled' && result?.outcome !== 'failed';
       switch (result?.outcome) {
         case 'linked':
           sayLinked(result);
+          lookAgain();
           break;
         case 'cancelled':
           say(
@@ -348,16 +482,43 @@ function general(deps: PaneDeps): Section[] {
     });
   });
   atHome.addEventListener('click', () => {
+    touched = true;
     void attempt(deps.installCommandLineAtHome).then((linked) => {
       if (linked) {
         atHome.hidden = true;
         sayLinked(linked);
+        lookAgain();
       }
       refocus(atHome);
     });
   });
+  remove.addEventListener('click', () => {
+    const removing = deps.removeCommandLine;
+    if (!removing) return;
+    touched = true;
+    void attempt(async () => {
+      await removing();
+      return true;
+    }).then((removed) => {
+      if (removed) {
+        say(last?.state === 'this' ? `Removed ${last.linked}.` : 'Removed.', false);
+        remove.hidden = true;
+        install.hidden = false;
+        lookAgain();
+      }
+      refocus(remove);
+    });
+  });
+  copyRemove.addEventListener('click', () => {
+    void deps.copyText?.(removing).then(
+      () => {
+        copyRemove.textContent = 'Copied';
+      },
+      () => say('Couldn’t copy the command.', true),
+    );
+  });
   const command = el('div', 'rl-pref-inline');
-  command.append(install, atHome);
+  command.append(install, atHome, remove, copyRemove);
 
   return [
     {
@@ -401,9 +562,7 @@ function general(deps: PaneDeps): Section[] {
           toggle(current.checkForUpdates, (value) => update({ checkForUpdates: value })),
         ),
         defaultAppRow(deps),
-        ...(deps.openQuickLookSettings
-          ? [quickLookRow(deps.openQuickLookSettings, deps.quartoQuickLook)]
-          : []),
+        ...(deps.openQuickLookSettings ? [quickLookRow(deps.openQuickLookSettings, deps)] : []),
         row('Command line', command, status),
         row(
           iconRotationLabel(),
@@ -525,24 +684,55 @@ export function quartoClaimed(kind: string | null, app: string | null): string {
   );
 }
 
+/** What the Quick Look row says of the two extensions' state (#1872). */
+export function quickLookLine(state: QuickLookState): string {
+  if (quickLookOn(state)) {
+    return `On: ${QUICK_LOOK_SWITCHES}. System Settings can turn them off.`;
+  }
+  if (quickLookTurnedOff(state)) {
+    return `Turned off in System Settings. Press Turn On to switch on ${QUICK_LOOK_SWITCHES}.`;
+  }
+  if (quickLookUnknown(state)) {
+    return `Couldn’t read the Quick Look settings. Open System Settings and look for ${QUICK_LOOK_SWITCHES}.`;
+  }
+  return `Press Turn On to switch on ${QUICK_LOOK_SWITCHES}.`;
+}
+
 /**
- * Quick Look previews of Markdown files: the app comes with one, which macOS registers by itself
- * and lists in System Settings, so that is where it is turned off. The button opens that list. If
- * it can't, the line under it says why, with the hint still, and goes back to the hint alone on the
- * next press. A second line says when another app's file type claims `.qmd` files, which Quick Look
- * then shows as plain text.
+ * Quick Look previews of Markdown files: the app comes with a preview and Finder's thumbnails,
+ * which macOS registers by itself and lists in System Settings, each with a switch. The row says
+ * whether both are on (#1872); while they aren't, Turn On turns them on, as the switches do, and
+ * where that doesn't take, opens System Settings and names the two switches. Open System Settings
+ * opens that list, where they are turned off. If it can't, the line under it says why, with the
+ * hint still, and goes back to the hint alone on the next press. A second line says when another
+ * app's file type claims `.qmd` files, which Quick Look then shows as plain text.
  */
 function quickLookRow(
   open: () => Promise<void>,
-  quarto?: () => Promise<QuartoQuickLook>,
+  deps: Pick<PaneDeps, 'quartoQuickLook' | 'quickLookState' | 'turnOnQuickLook'>,
 ): HTMLElement {
   const status = el('div', 'rl-pref-note', QUICK_LOOK_HINT);
   status.setAttribute('role', 'status');
+  const turnOn = el('button', 'rl-pref-button', 'Turn On');
+  turnOn.type = 'button';
+  turnOn.dataset['action'] = 'turn-on';
+  turnOn.hidden = true;
   const button = el('button', 'rl-pref-button', 'Open System Settings');
   button.type = 'button';
+  button.dataset['action'] = 'settings';
   const say = (text: string, failed: boolean) => {
     status.classList.toggle('rl-pref-failure', failed);
     status.textContent = text;
+  };
+  /** The line for the state, and Turn On while they aren't both on. */
+  const show = (state: QuickLookState) => {
+    say(quickLookLine(state), false);
+    // Turn On goes once they are on, and where the app can't read them, since it couldn't tell
+    // whether it worked.
+    const hide = quickLookOn(state) || quickLookUnknown(state);
+    // The keyboard was on Turn On, which goes: it moves to the button beside it.
+    if (hide && document.activeElement === turnOn) button.focus();
+    turnOn.hidden = hide;
   };
   // One press at a time: a second while the first is under way would put its answer over the
   // other's, in whichever order they come.
@@ -554,6 +744,8 @@ function quickLookRow(
     open().then(
       () => {
         opening = false;
+        // Back from System Settings, the row reads the switches again.
+        void deps.quickLookState?.().then(show, () => {});
       },
       (error: unknown) => {
         opening = false;
@@ -561,11 +753,34 @@ function quickLookRow(
       },
     );
   });
+  turnOn.addEventListener('click', () => {
+    if (opening || !deps.turnOnQuickLook) return;
+    opening = true;
+    deps.turnOnQuickLook().then(
+      async (state) => {
+        if (quickLookOn(state)) {
+          opening = false;
+          show(state);
+          return;
+        }
+        // Where the app couldn't turn them on, System Settings can: it opens there.
+        await open().catch(() => {});
+        opening = false;
+        say(QUICK_LOOK_IN_SETTINGS, false);
+      },
+      // The app's refusal (a copy that isn't the installed one) says why and where to go.
+      (error: unknown) => {
+        opening = false;
+        say(error instanceof Error ? error.message : String(error), true);
+      },
+    );
+  });
   const control = el('div', 'rl-pref-inline');
-  control.append(button);
+  control.append(turnOn, button);
   const notes = el('div');
   notes.append(status);
-  void quarto?.().then(
+  void deps.quickLookState?.().then(show, () => {});
+  void deps.quartoQuickLook?.().then(
     (found) => {
       if (found.status !== 'claimed') return;
       const claimed = el('div', 'rl-pref-note', quartoClaimed(found.kind, found.app));
