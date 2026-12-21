@@ -1144,7 +1144,9 @@ function sameFrame(
     single &&
     (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
     top.every(
-      (unit, i) => unit.kind === 'list' || (paragraphFirst && i === 0 && unit.kind === 'block'),
+      (unit, i) =>
+        unit.kind === 'list' ||
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
     )
   ) {
     return true;
