@@ -2252,7 +2252,10 @@ syntax Markdown needs, and never shows them.
   item or a quote, under another block of it, its lines go in as blank lines at the end of that
   block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
   that a letter then typed in the block below is written as it is with nothing open, and the file
-  is the one Track Changes off gives (#2003). With Track Changes on, what is typed in
+  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  list, it is the same text as with Track Changes off, a blank line either side, which the format
+  writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
+  read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
   it is written against the file, as the empty item's text is: the Return's break and the text in
   one insertion at the end of the block above, the break as the author's split
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
