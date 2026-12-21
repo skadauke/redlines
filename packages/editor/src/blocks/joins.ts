@@ -1406,9 +1406,13 @@ function outOfList(
 ): KeyEdit {
   const plan = outOfListPlan(state, taken, item, above);
   // With Track Changes on, where the item's later paragraph needs a backslash or a blank line
-  // (#2062) and the format can't write the plan's finer form as planned, the marker's removal and
-  // those lines are one replacement of the list, written at once, as for the item's first paragraph
-  // (#1838); where the format can't write that either, the plan stands, as before.
+  // (#2062), the plan's finer form is written as planned at the top level with no mark in the item's
+  // lines, which the lines themselves tell. In a quote the format writes it otherwise: the marker's
+  // removal and those lines are one replacement of the list, written at once, as for the item's
+  // first paragraph (#1838). Beside a mark in the item's lines (another person's or the author's
+  // own), a replacement that took their markers in would write them as the author's text: where the
+  // finer form isn't written as planned, the key keeps the item, in its words, as it does elsewhere
+  // for this Backspace (the review of #2146).
   if (
     plan.refusal !== undefined ||
     plan.final ||
@@ -1417,6 +1421,13 @@ function outOfList(
   ) {
     return plan;
   }
+  const line = state.doc.lineAt(taken.lines.from);
+  const outer = state.sliceDoc(line.from, taken.containers.at(-1)!.prefix.from);
+  // (The item's lines and the line under them, where a blank line goes above a rule.)
+  const last = state.doc.lineAt(item.to).number;
+  const lines = state.sliceDoc(line.from, state.doc.line(Math.min(last + 1, state.doc.lines)).to);
+  const marked = lines.replace(MARKER, '') !== lines;
+  if (!marked && !outer.includes('>')) return plan;
   const userEvent = 'delete.backward.block';
   const tr = state.update({
     changes: plan.changes,
@@ -1432,6 +1443,7 @@ function outOfList(
   ) {
     return plan;
   }
+  if (marked) return { ...nothing(state), refusal: FIRST_NUMBERED };
   const ranges = plan.changes.map((c) => c as { from: number; to?: number });
   const from = Math.min(...ranges.map((c) => c.from));
   const to = Math.max(...ranges.map((c) => c.to ?? c.from));
@@ -1444,8 +1456,6 @@ function outOfList(
   if (!trackedAsPlanned(state, widened, userEvent)) return plan;
   // The caret at the start of the text, after the opener's line where the replacement starts on
   // the item's line, or after the break written in front of it under a block.
-  const line = state.doc.lineAt(taken.lines.from);
-  const outer = state.sliceDoc(line.from, taken.containers.at(-1)!.prefix.from);
   const after = mapped
     .apply(state.doc)
     .sliceString(mapped.mapPos(from, -1), mapped.mapPos(taken.text.from, 1));
@@ -1720,7 +1730,14 @@ function outOfListPlan(
     } else if (tracked && escapes.length) {
       // A backslash alone on a line of syntax is no change the format writes: the paragraph's text
       // up to the last line it touches is one replacement, with them in (and the blank line).
-      const from = tail.textFrom;
+      // It starts after the last mark's marker in front of those lines (a mark is no text the
+      // replacement may write again), where text is left on that line to replace.
+      const escLine = doc.lineAt(Math.min(...tail.escapes)).from;
+      let from = tail.textFrom;
+      for (const found of state.sliceDoc(from, escLine).matchAll(MARKER)) {
+        from = tail.textFrom + found.index + found[0].length;
+      }
+      if (from >= escLine - 1) from = tail.textFrom;
       const to = Math.max(doc.lineAt(Math.max(...tail.escapes)).to, tail.blankAt ?? 0);
       const inner = state.changes([...escapes, ...blank]);
       changes.push({ from, to, insert: inner.apply(doc).sliceString(from, inner.mapPos(to, 1)) });

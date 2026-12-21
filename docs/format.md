@@ -2192,6 +2192,9 @@ that line so that it reads as it did (#1838):
   finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
   the list at once. Where neither is written as planned (a backslash in both paragraphs, a
   backslash and a blank line in the last, lines that move by the item's offset), the item is kept.
+  The replacement never writes a mark's marker again as new text: beside a pending change in the
+  paragraph it starts after the change's last marker, where text is left on that line
+  (`more<!--ins k3x9--> y<!--/k3x9--> and⏎--`), and otherwise the item is kept.
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.

@@ -104,3 +104,75 @@ describe('#2062: Backspace at a file’s first item, a lazy underline or a rule 
     });
   }
 });
+
+// Another person's pending change in the item's lines (the review of #2146): the replacement of the
+// later paragraph's text never takes their markers in as the author's text. It starts after them
+// where text is left on that line; otherwise the key keeps the item, in the words it gives elsewhere
+// for this Backspace (never a paste's words). Track Changes off writes the backslash beside them.
+describe('#2062: Bo’s pending change in the item’s lines', () => {
+  const KEPT = "Taking this item out of its list can't be tracked.";
+  const WRITTEN: [string, string][] = [
+    ['- ‸one⏎⏎  more<ins> y</ins> and⏎--', 'one⏎⏎  more y and⏎\\--'],
+    ['- ‸one⏎⏎  mo<del x>re and⏎x⏎--', 'one⏎⏎  more and⏎x⏎\\--'],
+    ['- ‸one⏎⏎  mo<del x>re⏎--', 'one⏎⏎  more⏎\\--'],
+  ];
+  const HELD = [
+    '- ‸one⏎⏎  more<ins> y</ins>⏎--',
+    '- ‸one⏎⏎  more<split>⏎--',
+    '- ‸one⏎⏎  more<split>⏎---',
+    'Above.⏎⏎- ‸one<ins> z</ins>⏎⏎  more⏎--',
+    '> - ‸one⏎>⏎>   more<ins> y</ins>⏎> --',
+  ];
+  for (const [doc, newest] of WRITTEN) {
+    scriptRows([
+      {
+        name: `${doc}, Track Changes on`,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        others: 'bo',
+        expect: {},
+      },
+    ]);
+    it(`${doc}, Track Changes on: written after Bo's marks, which stay his`, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        others: 'bo',
+        expect: {},
+      });
+      expect(on.refusals).toEqual([]);
+      expect(newestView(on.file).text.replace(/\n$/, '')).toBe(text(newest));
+      expect(on.file).toMatch(/<!--(?:del zbb9 x|\/zbb9)-->/);
+    });
+  }
+  for (const doc of HELD) {
+    it(`${doc}, Track Changes on: kept, in the key's words`, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        others: 'bo',
+        expect: {},
+      });
+      expect(on.refusals).toEqual([KEPT]);
+      expect(on.file).toBe(on.start);
+    });
+    it(`${doc}, Track Changes off: no heading made`, () => {
+      const off = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        others: 'bo',
+        expect: {},
+      });
+      expect(off.refusals).toEqual([]);
+      const before = micromark(newestView(off.start).text);
+      expect(tags(micromark(newestView(off.file).text))).toEqual(tags(before));
+    });
+  }
+});
