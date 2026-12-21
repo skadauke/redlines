@@ -352,6 +352,7 @@ function scaffolds(
   before: Parsed,
   eol: string,
   removing: boolean,
+  blankLines: boolean,
 ): TextChange[] {
   const warned = new Set(
     before.warnings.flatMap((warning) =>
@@ -361,14 +362,33 @@ function scaffolds(
   const hidden = hiddenRanges(parsed);
   const spots = markerSpots(parsed);
   const repairs: TextChange[] = [];
+  // A marker that started a line of text before the edit is left where it stands, but for an opener
+  // that starts an item's text, which reads as the text's start only while its list is tight: once
+  // the list is loose, the item's text is a paragraph, and a line that starts with a marker is an
+  // HTML block instead (#1974). Where the file reads otherwise for it, it gets its line (§3.3).
+  let otherwise: boolean | undefined;
+  // (Read only where the changes write or take away a blank line, which is what makes a list loose:
+  // a keystroke pays nothing for an old marker in a tight list.)
+  const itemOpenerReadsOtherwise = (at: number) =>
+    blankLines &&
+    /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(
+      current.slice(lineStart(current, at), at).replace(/<!--[^]*?-->/g, ''),
+    ) &&
+    (otherwise ??= readsOtherwise(current, []));
   for (const warning of parsed.warnings) {
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
-    if (warned.has(warning.id) || current.startsWith('<!--split', range.from)) continue;
+    if (current.startsWith('<!--split', range.from)) continue;
+    const old = warned.has(warning.id);
+    if (old && !itemOpenerReadsOtherwise(range.from)) continue;
     const read = lineStartKind(current, range.from, hidden);
     // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    // An old opener after a bullet is at its item's start, where the reader of line starts may take
+    // a numbered line under a paragraph for a lazy one (#446): micromark decides it below.
     const kind =
-      read === 'continuation' && afterDefinitions(current, range.from, hidden) ? 'block' : read;
+      read === 'continuation' && (old || afterDefinitions(current, range.from, hidden))
+        ? 'block'
+        : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
     const chain = markersFrom(spots, range.from);
     const stop = chain.findIndex((spot) => !spot.closes && !spot.carries);
@@ -404,6 +424,12 @@ function scaffolds(
           { from: range.from, to: last.to, insert: '' },
         ]
       : [];
+    // (An old marker is put right only where that reads as the newest view.)
+    if (old) {
+      if (above || readsOtherwise(current, each)) continue;
+      repairs.push(...each);
+      continue;
+    }
     if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
       repairs.push(...up);
     } else {
@@ -480,5 +506,26 @@ export function placementRepairs(
   // of a block are only known when none is left.
   const stale = staleCarriers(text, changes, current, before, bodyEnd);
   if (stale.length > 0) return stale.sort((a, b) => a.from - b.from);
-  return scaffolds(current, parsed, before, eol, removing).sort((a, b) => a.from - b.from);
+  const blankLines = changes.some((change) => changesBlankLines(text, change));
+  return scaffolds(current, parsed, before, eol, removing, blankLines).sort(
+    (a, b) => a.from - b.from,
+  );
+}
+
+/** A blank line, after the quote markers, read where a line break ends the line before it. */
+const BLANK_LINE = /\n(?=[ \t>]*\r?\n)/g;
+
+/**
+ * Whether a change writes or takes away a blank line, which is what makes a list loose or tight: the
+ * lines around it hold as many blank lines before the change as after it, or not.
+ */
+export function changesBlankLines(text: string, change: TextChange): boolean {
+  const from = lineStart(text, Math.max(0, lineStart(text, change.from) - 1));
+  const next = text.indexOf('\n', change.to);
+  const after = next < 0 ? text.length : text.indexOf('\n', next + 1);
+  const to = after < 0 ? text.length : after + 1;
+  const old = text.slice(from, to);
+  const made = text.slice(from, change.from) + change.insert + text.slice(change.to, to);
+  const count = (lines: string) => lines.match(BLANK_LINE)?.length ?? 0;
+  return count(old) !== count(made);
 }

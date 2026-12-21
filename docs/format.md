@@ -1849,7 +1849,15 @@ The importer ships in April.
 - At top level, a blank line follows the opener. In a tight list none does, because a blank line
   would make the list loose.
 - For a list item's first block, the opener follows the bullet, and the content starts on the next
-  line at the item's content column.
+  line at the item's content column. A file may hold the older form, the opener with the item's text
+  after it on the bullet's line (`- <!--ins k3x9-->bob`), which reads as the text's start only while
+  the list is tight: once an item has a second block, the list is loose, every item's text is a
+  paragraph, and a line that starts with a marker is an HTML block (`<li>bob</li>` where the newest
+  view has `<li><p>bob</p></li>`). An edit, with Track Changes on or off, that writes or takes away
+  a blank line in such a file gives each of these openers its line, in this form, where micromark
+  then reads the file as its newest view; the views and the decisions are the same in both forms,
+  so nothing else changes (#1974). A keystroke that writes no blank line leaves the older form as
+  it stands, and a file that is loose already reads otherwise until such an edit.
 - In a GitHub alert, the opener is appended to the `[!NOTE]` line. A mark that starts at the start
   of the alert's body is written as any mark at the start of a wrapped line is (§3.2): its opener
   goes at the end of the `[!TYPE]` line and the line break is in the change, so that no marker
