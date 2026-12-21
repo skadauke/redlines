@@ -11,6 +11,8 @@ import { type EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
+  acceptChoices,
+  askAccept,
   askUntrackedEdit,
   type Author,
   boxChange,
@@ -23,6 +25,7 @@ import {
   commandsSettled,
   type Editor,
   isAskingAhead,
+  joinsNewestStep,
   markupViewFacet,
   parsedField,
   pastHidden,
@@ -164,6 +167,41 @@ const INLINE_WORD: Record<InlineFormat, string> = {
   sub: 'subscript',
   sup: 'superscript',
 };
+
+/** What a format is called, for a sentence that takes it away. */
+const INLINE_NOUN: Record<InlineFormat, string> = {
+  bold: 'bold',
+  italic: 'italic',
+  strike: 'strikethrough',
+  code: 'code',
+  sub: 'subscript',
+  sup: 'superscript',
+};
+
+/**
+ * What the question of accepting asks last, for a format change (#2080): the keys' "Make the
+ * edit?" with the format's name, "Make the text bold?".
+ */
+function askOf(op: FormatOp): string {
+  switch (op.kind) {
+    case 'inline':
+      return op.on
+        ? `Make the text ${INLINE_WORD[op.format]}?`
+        : `Remove the ${INLINE_NOUN[op.format]}?`;
+    case 'clear':
+      return 'Clear the formatting?';
+    case 'link':
+      return op.url === null ? 'Remove the link?' : 'Make the link?';
+    case 'check':
+      return op.checked ? 'Check the box?' : 'Uncheck the box?';
+    case 'quote':
+      return op.on ? 'Put the text in a quote?' : 'Take the text out of its quote?';
+    case 'indent':
+      return op.by > 0 ? 'Indent the item?' : 'Outdent the item?';
+    default:
+      return 'Make the edit?';
+  }
+}
 
 /** Whether the text of a cell is inside one node of `name` from end to end (hidden markers aside). */
 function wholeIn(state: EditorState, cell: { textFrom: number; textTo: number }, name: string) {
@@ -841,6 +879,72 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     });
   };
 
+  /**
+   * A format change that `error` refused with Track Changes off, where pending changes are in its
+   * way (#2080, design §3.4): the smallest set of them whose acceptance lets it be written is
+   * offered, in the keys' words with the format's name ("Making this edit accepts Bo Chen's 1
+   * pending change in this paragraph. Make the text bold?"), and Make Edit accepts them and makes
+   * it. False where no set does, and the refusal stands.
+   */
+  const askedAccept = (
+    request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
+    userEvent: string,
+  ): boolean => {
+    const { state } = view;
+    if (state.field(trackingField)) return false;
+    const written = (doc: string, ranges: readonly Range[]) => {
+      try {
+        const made = writeFormat(doc, {
+          ...request,
+          ranges,
+          tracking: false,
+          author: personOf(options.author),
+          time: ledgerTime(new Date()),
+          dialect: view.state.facet(dialectFacet),
+          ...sourceOf(),
+        });
+        return made.changes.length > 0 ? made : undefined;
+      } catch (error) {
+        if (error instanceof EditError) return undefined;
+        throw error;
+      }
+    };
+    for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
+      const ranges = request.ranges.map((range) => ({
+        from: choice.changes.mapPos(range.from, 1),
+        to: choice.changes.mapPos(range.to, -1),
+      }));
+      // A range inside text that accepting takes away has nowhere to go.
+      if (ranges.some((range) => range.from > range.to)) continue;
+      if (!written(choice.changes.apply(state.doc).toString(), ranges)) continue;
+      return askAccept(view, {
+        title: choice.words.title,
+        make: (at) => {
+          at.dispatch({
+            changes: choice.changes,
+            annotations: [isolateHistory.of('before'), trackedEditAnnotation.of(true)],
+            userEvent,
+          });
+          // Written again on the text the acceptance left, with ids drawn now, and one step with it
+          // to undo, as a key's is.
+          const made = written(at.state.doc.toString(), ranges);
+          if (!made) return;
+          at.dispatch({
+            changes: made.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+            annotations: [
+              joinsNewestStep.of(true),
+              trackedEditAnnotation.of(true),
+              recordedAs(made.intent),
+            ],
+            userEvent,
+            scrollIntoView: true,
+          });
+        },
+      });
+    }
+    return false;
+  };
+
   /** Changes the format of `range`: tracked, or written directly with Track Changes off. */
   const format = (
     range: Range,
@@ -867,6 +971,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -1027,6 +1132,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }

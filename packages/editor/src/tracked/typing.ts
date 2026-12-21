@@ -1792,6 +1792,8 @@ function acceptWords(
   marks: readonly MarkRange[],
   where: string,
   why?: EditError,
+  /** What the question asks last, for a command that names what it does ("Make the text bold?"). */
+  ask = 'Make the edit?',
 ): UntrackedWords {
   const who = ownersOf(state, parsed, marks);
   const n = marks.length;
@@ -1812,11 +1814,11 @@ function acceptWords(
   if (marks.every((mark) => mark.entry.by === 'unknown')) {
     const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
     return {
-      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. Make the edit?`,
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. ${ask}`,
     };
   }
   const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. Make the edit?` };
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. ${ask}` };
 }
 
 /** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
@@ -1853,12 +1855,17 @@ function acceptPlan(
  * #1601): the changes to accept, in the order `acceptPlan` tries them, each as the changes that
  * accept them and the words of the question. The key is planned again on the text they leave.
  */
-export function acceptChoices(state: EditorState): { changes: ChangeSet; words: UntrackedWords }[] {
-  const { main } = state.selection;
+export function acceptChoices(
+  state: EditorState,
+  /** Where the edit is: the selection, for a key; a command's ranges, for a format (#2080). */
+  ranges: readonly Range[] = [state.selection.main],
+  /** What the question asks last, where the command names what it does ("Make the text bold?"). */
+  ask?: string,
+): { changes: ChangeSet; words: UntrackedWords }[] {
   const text = state.doc.toString();
   const parsed = state.field(parsedField);
   const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
-  for (const { marks, where } of acceptLadder(text, parsed, [main])) {
+  for (const { marks, where } of acceptLadder(text, parsed, ranges)) {
     try {
       const decided = acceptMarks(
         text,
@@ -1866,7 +1873,7 @@ export function acceptChoices(state: EditorState): { changes: ChangeSet; words: 
       );
       choices.push({
         changes: ChangeSet.of(decided, text.length),
-        words: acceptWords(state, parsed, marks, where),
+        words: acceptWords(state, parsed, marks, where, undefined, ask),
       });
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
