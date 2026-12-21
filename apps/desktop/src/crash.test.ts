@@ -485,9 +485,10 @@ describe('timers that run late in a window nobody is using (#2081)', () => {
     const t = setup();
     current = t.watch;
     window.dispatchEvent(new Event('keydown'));
-    // Just under a minute, it still counts.
+    // Just under a minute, it still counts; at the minute it stops.
     onTime(t, 59);
     expect(lines(t)).toEqual([]);
+    onTime(t, 1);
     throttled(t, 1000);
     expect(t.link.slow).not.toHaveBeenCalled();
     expect(lines(t)).toEqual(['stops: no input for 60 s']);
@@ -521,6 +522,76 @@ describe('timers that run late in a window nobody is using (#2081)', () => {
     t.focus(true);
     throttled(t, 1);
     expect(t.link.slow).not.toHaveBeenCalled();
+  });
+
+  it('say at most once in ten minutes that a window flapping between used and not stopped, and started', () => {
+    const t = setup();
+    current = t.watch;
+    // The person switches between this window and another, every two seconds, for 25 minutes.
+    for (let i = 0; i < 25 * 30; i++) {
+      t.focus(false);
+      onTime(t, 1);
+      t.focus(true);
+      onTime(t, 1);
+    }
+    expect(t.link.slow).not.toHaveBeenCalled();
+    // A stop and a start at once, then one of each when ten minutes have passed, twice: six lines,
+    // not the 1,500 changes, each later one with how many it stands for.
+    expect(lines(t)).toHaveLength(6);
+    expect(lines(t).slice(0, 2)).toEqual(['stops: not focused', 'again: in use']);
+    expect(lines(t)[2]).toMatch(/^stops: not focused; changed \d+ times since the last line$/);
+    // The start right after it stands for that one change alone.
+    expect(lines(t)[3]).toBe('again: in use');
+  });
+
+  it('never write a stall after a line that says the window stopped counting', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    t.focus(false);
+    onTime(t, 99);
+    t.focus(true);
+    onTime(t, 1);
+    // Ten minutes after the first stop it stops again, which is written; the start that follows
+    // within ten minutes of the first start is not yet.
+    onTime(t, 450);
+    window.dispatchEvent(new Event('keydown'));
+    onTime(t, 50);
+    t.focus(false);
+    onTime(t, 2);
+    t.focus(true);
+    onTime(t, 1);
+    // It went idle and was typed in between, so the stop says it changed three times.
+    expect(lines(t)).toEqual([
+      'stops: not focused',
+      'again: in use',
+      'stops: not focused; changed 3 times since the last line',
+    ]);
+    // A stall: the line that says it counts again comes first.
+    t.advance(1900);
+    t.tick();
+    expect(lines(t).at(-1)).toMatch(/^again: in use/);
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    expect(t.link.watching.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      t.link.slow.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('are slow work when a hang began within the minute after the last input and ended past it', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    onTime(t, 55);
+    // The page hangs for ten seconds: the person who typed is waiting on it.
+    t.advance(11_000);
+    t.tick();
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    expect((t.link.slow.mock.calls[0] as unknown as [number])[0]).toBe(10_000);
+    // Then the window has had no input for a minute, and says so after the stall.
+    expect(lines(t)).toEqual(['stops: no input for 60 s']);
+    expect(t.link.watching.mock.invocationCallOrder[0]).toBeGreaterThan(
+      t.link.slow.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('say once that a hidden window stopped counting, and once that it started again', () => {

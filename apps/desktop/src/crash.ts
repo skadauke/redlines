@@ -75,6 +75,12 @@ const SLOW_MS = 200;
 /** A window with no input for this long is not being used, and its late timers aren't counted. */
 const IDLE_MS = 60_000;
 /**
+ * A window writes at most one line that it stopped counting, and one that it started again, in this
+ * time, with the number of changes since its last line (#2081): one that keeps changing, as when
+ * the person switches between two windows, would otherwise fill the log as its timers did.
+ */
+const LINE_EVERY_MS = 10 * 60_000;
+/**
  * What the browser says when a ResizeObserver's callback changed what the observer watches: its
  * notifications wait for the next frame, and the page is told by an `error` event with no error in
  * it. WebKit's words, and Chrome's. Nothing was thrown, and there is nothing to report (#1600).
@@ -374,13 +380,16 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   // someone is using: shown, focused, and with input in the last minute. A stall in a window nobody
   // uses is one nobody waits on; a hang is still the app's to see, from the beat. So is the first
   // timer after the window was used again, which was still on that schedule, and a timer whose wait
-  // the window was hidden or lost the focus in. One line says when the window stops counting and one
-  // when it starts again, so that a stall can be told from a window that wasn't counting.
+  // the window was hidden or lost the focus in. Whether the person had stopped using it is judged at
+  // the start of the wait: a hang that began within the minute is one someone is waiting on. One
+  // line says when the window stops counting and one when it starts again, at most one of each in
+  // LINE_EVERY_MS, so that a stall can be told from a window that wasn't counting; a stall is never
+  // written after a line that says the window stopped.
   const hidden = () => target.document.visibilityState === 'hidden';
-  const unused = (): string | null => {
+  const unused = (at = now()): string | null => {
     if (hidden()) return 'hidden';
     if (!focused()) return 'not focused';
-    if (now() - lastInput >= IDLE_MS) return `no input for ${IDLE_MS / 1000} s`;
+    if (at - lastInput >= IDLE_MS) return `no input for ${IDLE_MS / 1000} s`;
     return null;
   };
   let counting = unused() === null;
@@ -391,17 +400,39 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   };
   target.document.addEventListener('visibilitychange', onAway);
   target.addEventListener('blur', onAway);
+  // What the log last said of this window, when it last said each, why it last stopped, and how many
+  // times it changed since the last line.
+  let said = counting;
+  const saidAt = { stops: -Infinity, again: -Infinity };
+  let stoppedWhy = 'in use';
+  let changes = 0;
+  const say = (always: boolean) => {
+    if (said === counting) return;
+    const kind = counting ? 'again' : 'stops';
+    if (!always && now() - saidAt[kind] < LINE_EVERY_MS) return;
+    const why = counting ? 'in use' : stoppedWhy;
+    const more = changes > 1 ? `; changed ${changes} times since the last line` : '';
+    void link.watching(counting, `${why}${more}`).catch(() => {});
+    said = counting;
+    saidAt[kind] = now();
+    changes = 0;
+  };
   const timer = timers.setInterval(() => {
+    const waited = expected - 1000;
     const late = now() - expected;
     expected = now() + 1000;
+    if (late > SLOW_MS && counting && !interrupted && unused(waited) === null) {
+      say(true);
+      void link.slow(late, doingText()).catch(() => {});
+    }
     const why = unused();
-    const steady = counting && !interrupted && why === null;
     if (counting !== (why === null)) {
       counting = why === null;
-      void link.watching(counting, why ?? 'in use').catch(() => {});
+      if (why !== null) stoppedWhy = why;
+      changes++;
     }
     interrupted = false;
-    if (late > SLOW_MS && steady) void link.slow(late, doingText()).catch(() => {});
+    say(false);
     if (++ticks % (BEAT_MS / 1000) === 0) beat();
   }, 1000);
   // The page is awake again: the app counts its silence from now. A window someone brings to the

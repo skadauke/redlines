@@ -658,7 +658,9 @@ fn watching_line(at: &str, window: &str, counting: bool, why: &str) -> String {
     } else {
         "stops counting late timers"
     };
-    format!("{at} window {window} {what}: {}\n", cut(why, 200))
+    // One line, whatever the page sent.
+    let why = why.replace(['\n', '\r'], " ");
+    format!("{at} window {window} {what}: {}\n", cut(&why, 200))
 }
 
 /// A window stopped counting its late timers, or started again, for `slow.log` (#2081).
@@ -810,6 +812,11 @@ mod tests {
         assert_eq!(
             watching_line("2026-12-21T07:02:11Z", "doc-4", true, "in use"),
             "2026-12-21T07:02:11Z window doc-4 counts late timers again: in use\n"
+        );
+        // A line break the page sends stays in its line.
+        assert_eq!(
+            watching_line("t", "w", true, "in use\n2026 window w late by 5000 ms\r"),
+            "t window w counts late timers again: in use 2026 window w late by 5000 ms \n"
         );
         // What the page says is cut, as `doing` is.
         let long = "x".repeat(500);

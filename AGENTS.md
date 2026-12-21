@@ -144,7 +144,7 @@ repo root.
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
   the report of a `cargo test` binary is neither, whatever its name starts with) and a page that
   stops answering are written to `crash.log` in the app's log folder
-  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`, counted only in a window someone is using: shown, focused, input in the last minute, with a line when a window stops counting and one when it starts again, #2081), and a gray notification
+  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`, counted only in a window someone is using: shown, focused, input in the last minute, with a line when a window stops counting and one when it starts again, at most one of each in ten minutes, #2081), and a gray notification
   offers **Report…** (a filled-in GitHub issue with the build, system, trace and the document's
   shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
