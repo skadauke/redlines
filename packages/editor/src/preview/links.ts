@@ -6,7 +6,7 @@
 // `javascript:` and its kin into plain text (clipboard/copy-html.ts). A link that doesn't open is
 // left to the editor like any text: nothing is taken, nothing is promised.
 
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import {
   type EditorState,
   type Extension,
@@ -22,8 +22,9 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-import type { SyntaxNode, Tree } from '@lezer/common';
+import type { SyntaxNode } from '@lezer/common';
 import { destination } from '../clipboard/copy-html.ts';
+import { referenceDefinition } from '../reference-definitions.ts';
 
 /** What an address has after its scheme: no white space or control character. */
 const REST = '[^\\s\\u0000-\\u001f\\u007f-\\u009f]+';
@@ -55,40 +56,10 @@ function mailed(address: string): string {
   return /^[^\s@/:]+@[^\s@/:]+$/.test(address) ? `mailto:${address}` : address;
 }
 
-/** A reference label as definitions and uses agree on it. */
-const labelKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
-
-/** The definitions of each tree, by label: read once for a tree, then looked up. */
-const definitions = new WeakMap<Tree, Map<string, string>>();
-/** The most time (ms) a reference link may spend finishing the parse to find its definition. */
-const PARSE_BUDGET = 20;
-
 /** The destination that the definition of `label` gives, or null where nothing defines it. */
 function definition(state: EditorState, label: string): string | null {
-  // The tree may cover only the start of a large document right after load: a definition at its end
-  // is found by finishing the parse, within a small budget, and else not yet.
-  const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET) ?? syntaxTree(state);
-  let found = definitions.get(tree);
-  if (!found) {
-    const map = new Map<string, string>();
-    tree.iterate({
-      enter(node) {
-        if (node.name !== 'LinkReference') return true;
-        const labelNode = node.node.getChild('LinkLabel');
-        const url = node.node.getChild('URL');
-        if (labelNode && url) {
-          const key = labelKey(state.sliceDoc(labelNode.from + 1, labelNode.to - 1));
-          // The first definition of a label is the one that counts.
-          if (!map.has(key)) map.set(key, destination(state.sliceDoc(url.from, url.to)));
-        }
-        return false;
-      },
-    });
-    // A partial tree is not remembered: the parse goes on, and the next look reads more of it.
-    if (tree.length >= state.doc.length) definitions.set(tree, map);
-    found = map;
-  }
-  return found.get(labelKey(label)) ?? null;
+  const found = referenceDefinition(state, label);
+  return found ? destination(found.written) : null;
 }
 
 /** The destination of a `Link` node: its own, or the one its reference label gives. */

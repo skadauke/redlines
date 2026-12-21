@@ -57,6 +57,7 @@ export {
   setFold,
 } from './blocks/containers.ts';
 import { tabItems } from './blocks/tab-items.ts';
+import { quotedHtmlBlocks } from './blocks/quoted-html.ts';
 import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
 export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
@@ -117,7 +118,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
-import { imageInSelection, selectedImage } from './image-size.ts';
+import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { noticeFacet } from './image-size.ts';
@@ -229,6 +230,8 @@ export { QUARTO_CALLOUTS } from './preview/divs.ts';
 export { includedHeadings, type IncludedHeading } from './preview/quarto-include.ts';
 export { includeTextsField } from './preview/include-texts.ts';
 export { columnsPosAt } from './preview/quarto-columns.ts';
+export { pictureAt } from './preview/image.ts';
+export { handleDots, objectHandleDescription, objectHandleLabel } from './preview/handles.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -481,7 +484,16 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         ]
       : [];
   const markdownSupport = markdown({
-    extensions: [GFM, tabItems, tableMarkers, frontMatter, scriptTags, htmlInline, emojiCodes],
+    extensions: [
+      GFM,
+      tabItems,
+      quotedHtmlBlocks,
+      tableMarkers,
+      frontMatter,
+      scriptTags,
+      htmlInline,
+      emojiCodes,
+    ],
     codeLanguages: options.codeLanguages,
     htmlTagLanguage: htmlWithoutComments() as unknown as LanguageSupport,
   });
@@ -1229,7 +1241,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
           if (state.field(viewModeField) === 'raw') return CROP_RAW;
-          if (imageInSelection(state) === null) return CROP_NO_IMAGE;
+          const image = imageInSelection(state);
+          if (image === null) return CROP_NO_IMAGE;
+          // A crop points the picture at a copy, and its address is in a link definition (#1849).
+          if (image.definition) return IMAGE_IN_DEFINITION;
           return localImageAt(state) === null ? CROP_REMOTE : undefined;
         },
         run: ({ view }) =>

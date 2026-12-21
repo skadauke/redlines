@@ -15,6 +15,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
+import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
@@ -68,7 +69,17 @@ export interface ImageElement {
   attributes: Attribute[];
   /** The image is in a table cell, where a `|` in a value would end the cell. */
   inTable: boolean;
+  /**
+   * A reference-style image's address, where its definition writes it (`[pic]: picture.png`), which
+   * other images may use too: a command that would write its address or its size is disabled
+   * (`IMAGE_IN_DEFINITION`). Absent for an image whose text holds its address.
+   */
+  definition?: { from: number; to: number };
 }
+
+/** Why an image whose address is in a link definition has no size, alignment or crop (#1849). */
+export const IMAGE_IN_DEFINITION =
+  'This picture’s address is in a link definition, which other pictures may share. Write the address in the picture, as ![alt](address), to change its size, alignment or crop.';
 
 /** A change to the document's text. */
 interface TextEdit {
@@ -122,8 +133,13 @@ export function readMarkdown(written: string): string {
 }
 
 const TAG = /^<img((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>$/i;
-/** A lone tag's block that a change's closer on the next line ends: the tag is the first group. */
-const TAG_CLOSER = /^([^\n]*)\n<!--\/[bcdfghjkmnpqrstvwxz][bcdfghjkmnpqrstvwxz2-9]{3}-->\s*$/;
+/**
+ * A lone tag's block that a change's closer on the next line ends: the tag is the first group. The
+ * closer's line starts with what its container gives every line: a list item's indent, a quote's
+ * marks.
+ */
+const TAG_CLOSER =
+  /^([^\n]*)\n[ \t>]*<!--\/[bcdfghjkmnpqrstvwxz][bcdfghjkmnpqrstvwxz2-9]{3}-->\s*$/;
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
 /** The attributes of an `<img>` tag as it is written, or null when `text` is no one whole tag. */
@@ -222,13 +238,52 @@ function tagImage(
 }
 
 /** The image that a node is: an `Image`, an `<img>` tag, or a block that is no more than one. */
+/**
+ * A reference-style image (`![alt][label]`, `![alt][]`, `![alt]`) whose label a definition gives a
+ * destination: drawn, copied and listed with it, as micromark reads it. Its own text holds no
+ * destination for a size to go with, so a size or an alignment writes it as a tag or an inline
+ * image (`base` is null). Only what is parsed is read: a definition further on is found once the
+ * parse gets there, when the images are drawn again.
+ */
+function referenceImage(
+  state: EditorState,
+  node: SyntaxNode,
+  altFrom: number,
+  altTo: number,
+): ImageElement | null {
+  const label = referenceLabel(state, node);
+  const found = label === null ? null : referenceDefinition(state, label, false);
+  if (!found) return null;
+  const src = found.written.trim();
+  const unwrapped = src.startsWith('<') && src.endsWith('>') ? src.slice(1, -1) : src;
+  return {
+    from: node.from,
+    to: node.to,
+    form: 'markdown',
+    pandoc: state.facet(dialectFacet) === 'pandoc',
+    block: null,
+    base: null,
+    src: readMarkdown(unwrapped),
+    alt: readMarkdown(state.sliceDoc(altFrom, altTo)),
+    title: null,
+    width: null,
+    widthText: null,
+    align: 'left',
+    attributes: [],
+    inTable: inTableOf(node),
+    definition: { from: found.from, to: found.to },
+  };
+}
+
 export function imageOfNode(state: EditorState, node: SyntaxNode): ImageElement | null {
   if (node.name === 'Image') {
     const marks = node.getChildren('LinkMark');
     const url = node.getChild('URL');
     const [open, close] = marks;
-    // A reference-style image has no destination here.
-    if (!url || !open || !close) return null;
+    if (!open || !close) return null;
+    // A reference-style image has its destination in the definition of its label, and is the text
+    // it reads as where nothing defines it (#1849).
+    if (!url) return referenceImage(state, node, open.to, close.from);
     const title = node.getChild('LinkTitle');
     // In a pandoc file the attribute block that follows with no space is the image's own.
     const pandoc = state.facet(dialectFacet) === 'pandoc';
@@ -460,13 +515,27 @@ export function imageText(image: ImageElement, look: ImageLook): string {
  * (a tag alone on its line, at the start of a block, is CommonMark's seventh kind, which runs to the
  * next blank line and reads what is in it as raw HTML), asked of the parse of the changed text.
  */
-function swallows(state: EditorState, change: { from: number; insert: string }): boolean {
-  const trial = state.update({ changes: change }).state;
+function swallows(
+  state: EditorState,
+  change: { from: number; to?: number; insert: string },
+  more: readonly TextEdit[] = [],
+): boolean {
+  const trial = state.update({ changes: [change, ...more] }).state;
   const tree = ensureSyntaxTree(trial, trial.doc.length, 500) ?? syntaxTree(trial);
   let block: SyntaxNode | null = tree.resolveInner(change.from + 1, 1);
   while (block && block.name !== 'HTMLBlock') block = block.parent;
   return block !== null && block.to > change.from + change.insert.length;
 }
+
+/**
+ * The openers of changes, and nothing else, up to the end of a line: a split, a deletion, a
+ * substitution or an insertion whose text starts on the next line. Never a closer, which ends a
+ * mark that holds the image, and that a break written after it would stand in; nor a comment's or a
+ * highlight's opener, which the untracked writer would put back in front of the image, its range
+ * then holding the image (#2022).
+ */
+const OPENERS_TO_END =
+  /^(?:<!--(?:split|del|sub|ins) [a-z0-9]{4}(?:[ \t](?:(?!-->)[^])*)?-->)+[ \t]*$/;
 
 /** Whether the image is in the text of a setext heading, which a tag on its line would end. */
 function inSetextHeading(state: EditorState, image: ImageElement): boolean {
@@ -493,6 +562,9 @@ interface LookEdit {
   changes: TextEdit[];
   /** The edit parts the paragraph below the image from it, which Track Changes may refuse. */
   parts?: boolean;
+  /** The parting goes in front of the openers of marks after the image (#1332), which the
+   * editing rules may not move to a line of their own. */
+  past?: boolean;
   /** Why the image can't have the look, said to the person; no change is made. */
   blocked?: string;
 }
@@ -503,6 +575,8 @@ export function lookEdit(
   image: ImageElement,
   look: ImageLook,
 ): LookEdit | null {
+  // Its text holds no address for a size or an alignment to go with (#1849).
+  if (image.definition) return { changes: [], blocked: IMAGE_IN_DEFINITION };
   const aligning = look.align !== undefined && look.align !== 'left';
   if (aligning && !keepsAttributes(image)) {
     return { changes: [], blocked: IMAGE_ATTRIBUTES };
@@ -513,17 +587,29 @@ export function lookEdit(
   // A Markdown image alone at the start of a block, with lines under it that a tag there would
   // take as raw HTML, parts the paragraph after it instead: the line break is the one it had, and
   // the blank line after it the new one. Any marker on the image's line stays in front of it.
-  if (image.form === 'markdown' && insert.startsWith('<img') && swallows(state, change)) {
+  // The openers of marks that stand after the image, at the end of its line, are no text of the
+  // line: in the newest view the tag is alone on it as without them (#1332).
+  const line = state.doc.lineAt(image.to);
+  const openers = OPENERS_TO_END.test(state.sliceDoc(image.to, line.to));
+  const behind: TextEdit[] = openers ? [{ from: image.to, to: line.to, insert: '' }] : [];
+  if (image.form === 'markdown' && insert.startsWith('<img') && swallows(state, change, behind)) {
     if (inSetextHeading(state, image)) return { changes: [], blocked: IMAGE_IN_HEADING };
-    const line = state.doc.lineAt(image.to);
     const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
     if (next) {
       // The blank line has the quote markers of the line below it, and none of its indent.
       const prefix = /^[\s>]*/.exec(next.text)![0];
       const blank = prefix.includes('>') ? prefix.trimEnd() : '';
+      // Openers after the image go to a line of their own under the blank line, in the container
+      // (a quote's `> `, a list item's indent), a line of markers alone being an HTML block that
+      // ends there, as a closer after a tag alone (format §3.3): after the tag on its line, they
+      // would make it a paragraph, which the newest view doesn't read (#1332). The line breaks
+      // they hold or stand before stay after them.
+      const at = openers ? image.to : line.to;
+      const tail = openers ? `\n${prefix}` : '';
       return {
-        changes: [change, { from: line.to, to: line.to, insert: `\n${blank}` }],
+        changes: [change, { from: at, to: at, insert: `\n${blank}${tail}` }],
         parts: true,
+        ...(openers ? { past: true } : {}),
       };
     }
   }
@@ -531,12 +617,15 @@ export function lookEdit(
 }
 
 /**
- * What is said when Track Changes can't write the new size of an image whose paragraph goes on
- * under it: the tag would be an HTML block, and the lines under it would be raw HTML, so the
- * paragraph is parted after the image, and a break that parts a paragraph is not yet tracked there.
+ * What is said when the editing rules refuse the new size of an image whose paragraph goes on
+ * under it, because of a pending change after it on its line: the tag would be an HTML block, and
+ * the lines under it would be raw HTML, so the paragraph is parted after the image, in front of
+ * the change's marker, which can't go to a line of its own (a deletion or a replacement, with
+ * Track Changes off). Deciding the change lets the image be sized. It names nothing that is true of
+ * one state of Track Changes only (the review of #2008).
  */
-const IMAGE_PARTS_PARAGRAPH =
-  'Resizing this image would turn the lines under it into HTML. Press Return after the image first, or turn off Track Changes.';
+export const IMAGE_PARTS_PARAGRAPH =
+  'Changing the size or the place of this image would turn the lines under it into HTML, and the change right after the image keeps them from being parted. Accept or reject that change first.';
 
 /**
  * Gives the image at `at` (default: the one under the caret or in the selection) the look, as one
@@ -559,15 +648,16 @@ export function setImageLook(
     return false;
   }
   const before = view.state.doc;
-  const { parts, changes } = edit;
+  const { past, changes } = edit;
   const spec = {
     changes,
     userEvent: 'input.image.size',
     annotations: isolateHistory.of('full'),
   };
-  // The editing rules' words for a refusal of this one are about line breaks, which the person
-  // didn't type: it is asked first, and said in words about the image.
-  if (parts && notice && view.state.update(spec).effects.some((e) => e.is(refusedEditEffect))) {
+  // The editing rules' words for a refusal of a parting in front of a mark's opener are about
+  // that mark and an edit the person didn't make: it is asked first, and said in words about the
+  // image. Any other refusal is the rules', in their words for the state of Track Changes.
+  if (past && notice && view.state.update(spec).effects.some((e) => e.is(refusedEditEffect))) {
     notice(IMAGE_PARTS_PARAGRAPH);
     return false;
   }
@@ -637,10 +727,14 @@ function altEdit(state: EditorState, image: ImageElement, alt: string): TextEdit
     while (node && node.name !== 'Image') node = node.parent;
     const [open, close] = node?.getChildren('LinkMark') ?? [];
     if (!node || !open || !close) return null;
+    // A reference-style image whose label is its text (`![pic]`, `![pic][]`) keeps its label, now
+    // written after the new text: else the new alt would be a label that nothing defines (#1849).
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const ownLabel = label !== null && label === state.sliceDoc(open.to, close.from);
     insert =
       state.sliceDoc(image.from, open.to) +
       escapeAlt(wanted, image.inTable) +
-      state.sliceDoc(close.from, image.to);
+      (ownLabel ? `][${label}]` : state.sliceDoc(close.from, image.to));
   }
   return insert === state.sliceDoc(image.from, image.to)
     ? null
@@ -697,6 +791,17 @@ function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit
     : { from: url.from, to: url.to, insert: address };
 }
 
+/**
+ * Whether the image at `at` has its address in its own text, where `setImageSrc` can point it at
+ * another file: false for none there, and for a reference-style image, whose address is in a
+ * definition (#1849). Asked before a file is written for it (Crop), so that no copy is left that
+ * nothing points to.
+ */
+export function canPointImage(state: EditorState, at: number): boolean {
+  const image = imageAt(state, at);
+  return image !== null && !image.definition && srcEdit(state, image, `${image.src}#`) !== null;
+}
+
 /** An address as a destination: a path is encoded as a link writes it, and a `data:` picture is as it is. */
 const addressOf = (src: string): string => (src.startsWith('data:') ? src : destination(src));
 
@@ -745,9 +850,6 @@ interface ImageDefinition {
   from: number;
   to: number;
 }
-
-/** A label as references match it: case and runs of space don't count (CommonMark). */
-const labelKey = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The link definitions the document's reference-style images use, in order. */
 function imageDefinitions(state: EditorState): ImageDefinition[] {

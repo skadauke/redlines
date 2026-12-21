@@ -1,9 +1,10 @@
 // What the agent providers share: checking a program, and following a run of it to one ending
 // event. Nothing here knows an agent's flags or events; the providers pass those in.
 
-import { knownFailure } from './failures.ts';
+import { failureSentence, knownFailureOf, type FailureReach } from './failures.ts';
 import type {
   AgentEvent,
+  AgentFailure,
   AgentRequest,
   AgentState,
   HostProcesses,
@@ -170,8 +171,17 @@ interface RunCommon<S> {
    * line is shown as it is, clipped.
    */
   allowlistStderr?: boolean;
-  /** Whether Preferences › Agents can put right the failure that `message` says (signed out). */
-  setup?(message: string): boolean;
+  /**
+   * Where the agent is, which decides what a refused token means (#1878): `connection` for
+   * OpenClaw's bridge, whose connection Redlines holds; else `program`, the default, which signs
+   * itself in.
+   */
+  reach?: FailureReach;
+  /**
+   * Which of the failures Redlines knows the failure that `message` says is (signed out, a limit,
+   * no network), where the provider's own words say it: the failure's line acts on it (#1878).
+   */
+  cause?(message: string): AgentFailure | undefined;
   /** Stop was asked for: what to tell the program, before it is stopped. */
   cancel?(state: S): void;
 }
@@ -226,7 +236,11 @@ export async function* runAgent<S>(
     if ('binary' in spec) {
       const program = await processes.which(spec.binary);
       if (program === null) {
-        yield { type: 'error', message: `${spec.name} isn't installed on this Mac.` };
+        yield {
+          type: 'error',
+          message: `${spec.name} isn't installed on this Mac.`,
+          cause: 'not-installed',
+        };
         return;
       }
       launch = async (asked, folder, log) =>
@@ -254,7 +268,15 @@ export async function* runAgent<S>(
       ...(spec.version === undefined ? {} : { version: spec.version }),
     });
   } catch (error) {
-    yield { type: 'error', message: `${spec.name} couldn't be started: ${reasonOf(error)}` };
+    // The system's words for it can hold a path: only a known failure is said (#1878).
+    const known = knownFailureOf([reasonOf(error)], spec.reach ?? 'program');
+    yield {
+      type: 'error',
+      message: known
+        ? failureSentence(spec.name, "couldn't be started", known)
+        : `${spec.name} couldn't be started.`,
+      ...(known?.cause === undefined ? {} : { cause: known.cause }),
+    };
     await tidy(processes, options, made);
     return;
   }
@@ -319,11 +341,12 @@ async function* follow<S>(
     },
   );
   const state = spec.newState();
-  /** An error the person can put right in Preferences says so: the line offers to open them. */
-  const flagged = (event: AgentEvent): AgentEvent =>
-    event.type === 'error' && spec.setup?.(event.message) === true
-      ? { ...event, setup: true }
-      : event;
+  /** An error whose cause the provider knows says so: the line offers what puts it right. */
+  const flagged = (event: AgentEvent): AgentEvent => {
+    if (event.type !== 'error' || event.cause !== undefined) return event;
+    const cause = spec.cause?.(event.message);
+    return cause === undefined ? event : { ...event, cause };
+  };
   const stop = () => stopQuietly(handle);
   // Stop says so to the program first, for one that can be told, and then stops it.
   const abort = () => {
@@ -375,7 +398,7 @@ async function* follow<S>(
     const end = await ended;
     const failure = spec.failure?.(state);
     if (signal.aborted) {
-      yield { type: 'error', message: 'Stopped.' };
+      yield { type: 'error', message: 'Stopped.', cause: 'stopped' };
     } else if (failure !== undefined) {
       yield flagged({ type: 'error', message: failure });
     } else {
@@ -384,29 +407,30 @@ async function* follow<S>(
         .map((text) => text.trim())
         .filter((text) => text && !text.startsWith('Reading additional input'))
         .at(-1);
-      if (spec.allowlistStderr === true) {
-        // The process's last line is its own words, which can carry an address or a token: only the
-        // failure Redlines knows it is is said (#401).
-        const known = last ? knownFailure([last]) : undefined;
-        yield {
-          type: 'error',
-          message: known
-            ? `${spec.name} stopped: ${known}.`
-            : last
+      // The process's last line is its own words, which can carry a path, an address or a token:
+      // only the failure Redlines knows it is is said (#401). The run's log, which Show log opens,
+      // has the line as it was (#1878).
+      const known = last ? knownFailureOf([last], spec.reach ?? 'program') : undefined;
+      yield {
+        type: 'error',
+        message: known
+          ? failureSentence(spec.name, 'stopped', known)
+          : last
+            ? spec.allowlistStderr === true
               ? `${spec.name} stopped.`
-              : `${spec.name} ended without an answer.`,
-        };
-      } else {
-        yield {
-          type: 'error',
-          message: last
-            ? `${spec.name} stopped: ${clip(last, 200)}`
+              : `${spec.name} stopped. Show log has what it said.`
             : `${spec.name} ended without an answer.`,
-        };
-      }
+        ...(known?.cause === undefined ? {} : { cause: known.cause }),
+      };
     }
   } catch (error) {
-    yield { type: 'error', message: `${spec.name} stopped: ${reasonOf(error)}` };
+    // A failure to run the program at all, in the system's words: only a known one is said.
+    const known = knownFailureOf([reasonOf(error)], spec.reach ?? 'program');
+    yield {
+      type: 'error',
+      message: known ? failureSentence(spec.name, 'stopped', known) : `${spec.name} stopped.`,
+      ...(known?.cause === undefined ? {} : { cause: known.cause }),
+    };
   } finally {
     signal.removeEventListener('abort', abort);
     clearTimeout(timer);
@@ -414,5 +438,6 @@ async function* follow<S>(
   }
 }
 
-export { knownFailure } from './failures.ts';
+export { failureSentence, knownFailure, knownFailureOf } from './failures.ts';
+export type { FailureReach } from './failures.ts';
 export { blockedRead, blockedStatus, homeScope, type RunReach } from './blocked.ts';

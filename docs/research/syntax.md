@@ -116,8 +116,9 @@ renders as expected everywhere.
 - **pandoc files:**
   - `<br>` works in HTML output only, so Redlines' pandoc filter turns it into a real line break.
   - pandoc deletes an HTML list in a pipe-table cell from every output (tested on 3.5 and 3.9).
-    The plan was that the editor warns and offers a grid table instead. Neither is built: the
-    editor shows such a list's tags as text (#1900) and doesn't read or write grid tables (#1901).
+    The plan was that the editor warns and offers a grid table instead. The editor draws the list,
+    with a gray note under it that Quarto drops it (#1900); it doesn't read or write grid tables
+    (#1901).
 
 ## Tracked changes for each element
 

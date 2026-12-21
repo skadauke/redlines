@@ -27,7 +27,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'item',
     place: 'start',
     file: '- outer⏎  First.⏎⏎  xapples pears⏎⏎  Last.⏎- after⏎',
-    known: { on: { issue: 2003, file: '- outer⏎  First.⏎⏎  ⏎⏎  xapples pears⏎⏎  Last.⏎- after⏎' } },
   },
   {
     kind: 'paragraph',
@@ -46,7 +45,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'quote',
     place: 'start',
     file: '> First.⏎>⏎> xapples pears⏎>⏎> Last.⏎',
-    known: { on: { issue: 2003, file: '> First.⏎>⏎> ⏎>⏎> xapples pears⏎>⏎> Last.⏎' } },
   },
   {
     kind: 'paragraph',
@@ -74,9 +72,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'item',
     place: 'start',
     file: '- outer⏎  First.⏎⏎  ## xapples pears⏎⏎  Last.⏎- after⏎',
-    known: {
-      on: { issue: 2003, file: '- outer⏎  First.⏎⏎  ## ⏎⏎  xapples pears⏎⏎  Last.⏎- after⏎' },
-    },
   },
   {
     kind: 'heading',
@@ -96,7 +91,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'quote',
     place: 'start',
     file: '> First.⏎>⏎> ## xapples pears⏎>⏎> Last.⏎',
-    known: { on: { issue: 2003, file: '> First.⏎>⏎> ## ⏎>⏎> xapples pears⏎>⏎> Last.⏎' } },
   },
   {
     kind: 'heading',
@@ -129,7 +123,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'top',
     place: 'empty',
     file: '- first⏎⏎x⏎⏎- last⏎',
-    known: { on: { issue: 2004, file: '- first⏎x⏎⏎- last⏎' } },
   },
   {
     kind: 'bullet',
@@ -178,7 +171,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'quote',
     place: 'empty',
     file: '> - first⏎>⏎> x⏎>⏎> - last⏎',
-    known: { on: { issue: 2004, file: '> - first⏎>⏎>x⏎> - last⏎' } },
   },
   {
     kind: 'numbered',
@@ -203,7 +195,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'top',
     place: 'empty',
     file: '1. first⏎⏎x⏎⏎3. last⏎',
-    known: { on: { issue: 2004, file: '1. first⏎⏎⏎x⏎3. last⏎' } },
   },
   {
     kind: 'numbered',
@@ -228,13 +219,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'item',
     place: 'empty',
     file: '- outer⏎  1. first⏎- x⏎⏎  3. last⏎- after⏎',
-    known: {
-      on: {
-        issue: 2004,
-        file: '- outer⏎  1. first⏎- ⏎  3. last⏎- after⏎',
-        refusal: "These changes can't be tracked together.",
-      },
-    },
   },
   {
     kind: 'numbered',
@@ -259,7 +243,6 @@ export const SHIFT_RETURN: Row[] = [
     container: 'quote',
     place: 'empty',
     file: '> 1. first⏎>⏎> x⏎>⏎> 3. last⏎',
-    known: { on: { issue: 2004, file: '> 1. first⏎>⏎>x⏎> 3. last⏎' } },
   },
   {
     kind: 'task',

@@ -26,7 +26,7 @@ import {
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { openerPastNewItem } from './opener-nested.ts';
-import { itemStartSpaces } from './item-spaces.ts';
+import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
 import { encodePayload } from './payload.ts';
 import { readLine } from './table.ts';
@@ -913,6 +913,12 @@ function editedIn(
     to = Math.max(from, snapOut(markers, edit.to, false));
   }
   if (from === to && typed === '') return [];
+  // Spaces typed at the start of an item's text write nothing where a mark starts the text, as
+  // they do where none does (format §3.2, `itemStartSpaces`, which reads one line and so not the
+  // text under the opener's line, nor past a task's box): no view shows them. In the file they
+  // would go in front of the opener, on the marker's line and apart from the text, where they
+  // move the column of the item, or after a box are read as no text at all (#1948).
+  if (from === to && /^[ \t]+$/.test(typed) && startsItemAtCarrier(text, markers, from)) return [];
   // All the text of a wrapped line goes with the line break in front of it, as it does with Track
   // Changes on (`wrappedLineStart`): the line left empty would part the paragraph (#427).
   if (typed === '' && !half) {

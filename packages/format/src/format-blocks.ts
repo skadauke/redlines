@@ -432,7 +432,11 @@ function readBlock(
         if (read.has(segment)) continue;
         const opener = segment.open.from;
         const after = segment.carrier?.to ?? segment.open.to;
-        const starts = opener === head || (segment.carrier !== undefined && after === head);
+        // With Track Changes off, also an opener right in front of the one read last, on its line:
+        // the openers of a task in a loose list stand one after the other on the line of the box.
+        const chained = under !== undefined && !segment.carrier && segment.open.to === head;
+        const starts =
+          opener === head || (segment.carrier !== undefined && after === head) || chained;
         if (!starts) continue;
         read.add(segment);
         found = true;
@@ -464,11 +468,11 @@ function readBlock(
             if (opener < line) {
               line = lineStart(text, opener);
               container = containerAt(text, line, items);
-              if (line + container.lead + container.syntax.length !== opener) {
-                throw refused(AT_START);
-              }
               leads.unshift({ from: segment.open.to, to: after });
               under ??= head;
+              head = opener;
+            } else if (chained) {
+              leads.unshift({ from: segment.open.to, to: after });
               head = opener;
             }
             continue;
@@ -511,6 +515,10 @@ function readBlock(
   // The text under the opener is a paragraph's: a heading, an item or a quote that a pending
   // change holds whole is that change's block, which is decided first.
   if (under !== undefined && BLOCK_START.test(lineAt(text, under))) throw refused(AT_START);
+  // The first of the openers stands right after the container's syntax.
+  if (under !== undefined && !own && head !== line + container.lead + container.syntax.length) {
+    throw refused(AT_START);
+  }
   let { type, syntax } = container;
   const indent = line + container.lead;
   const prefix = indent + syntax.length;
@@ -786,9 +794,13 @@ type BlockPlan =
       /**
        * With Track Changes off, of a block whose text a pending change or a comment starts: the
        * changes of its first line and of the marks' carriers, which are written as they are, and
-       * not as typed text (`write` leaves them out); `end` is where the block ends.
+       * not as typed text (`write` leaves them out); `end` is where the block ends. `onBoxLine`
+       * is the same for a task that more marks than one start, with their openers one after the
+       * other on the line of the box and the carrier after the last: in a loose list an item's
+       * lines are paragraphs, and an opener on a line of its own under the box ends the box's
+       * paragraph, so that the box is text of its own. Written where `changes` reads so.
        */
-      direct?: { changes: TextChange[]; end: number };
+      direct?: { changes: TextChange[]; end: number; onBoxLine?: TextChange[] };
     }
   | { kind: 'edit'; at: number; extent: Range; id: string; kept: boolean; changes: TextChange[] };
 
@@ -1375,7 +1387,7 @@ function planType(
   // written as the new type has it (format §3.3): none in a heading, a blank line in a paragraph,
   // a line of `>` in a quote, and the column of the text in a list item.
   const led = block.leads?.length ? block.leads : undefined;
-  const start = (): TextChange[] => {
+  const start = (onBoxLine = false): TextChange[] => {
     const [lead] = led ?? [];
     if (!led || !lead) return [];
     const eol = /\r?\n/.exec(text.slice(lead.from, lead.to))?.[0] ?? eolOf(text);
@@ -1392,9 +1404,10 @@ function planType(
         to: block.prefix,
         insert: container + (isHeading(to) ? SYNTAX[to] : ''),
       },
+      // On the box's line, the openers stand one after the other and the last has the carrier.
       ...led
-        .filter(({ from, to }) => text.slice(from, to) !== carrier)
-        .map((range) => ({ ...range, insert: carrier })),
+        .map((range, i) => ({ ...range, insert: onBoxLine && i < led.length - 1 ? '' : carrier }))
+        .filter(({ from, to, insert }) => text.slice(from, to) !== insert),
     ]);
   };
   const write = (open: string, close: string): TextChange[] => {
@@ -1458,7 +1471,16 @@ function planType(
         open.replace('{op}', moved ? `${was} was=column=${columnOf(block.syntax)}` : was),
         close,
       ),
-    ...(block.leads ? { direct: { changes: start(), end } } : {}),
+    ...(block.leads
+      ? {
+          direct: {
+            changes: start(),
+            end,
+            // A task under more openers than one (see `Step`).
+            ...(to === 'task' && led && led.length > 1 ? { onBoxLine: start(true) } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -2167,7 +2189,8 @@ export const isBlockOp = (op: FormatOp): boolean =>
   op.kind === 'callout' ||
   op.kind === 'callout-title' ||
   op.kind === 'check' ||
-  op.kind === 'indent';
+  op.kind === 'indent' ||
+  op.kind === 'quote';
 
 /**
  * What a block format change does to the block of `paragraph`: undefined where it has what is asked

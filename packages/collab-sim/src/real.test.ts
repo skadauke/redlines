@@ -9,7 +9,7 @@
 //   (`REDLINES_REAL_OUT=<file>` keeps the numbers). Deep runs stay off CI.
 
 import { writeFileSync } from 'node:fs';
-import { applyChanges, parse } from '@redlines/format';
+import { applyChanges, newestView, parse } from '@redlines/format';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { derive, formatWriters, useWriters } from './intents.ts';
 import type { Intent } from './intents.ts';
@@ -315,3 +315,77 @@ test('an attach of a detached thread: the same from both writers, and the oracle
   const again = derive(after, { ...intent, id: 'i1' });
   expect(again.ok).toBe(false);
 });
+
+test('a quote put around blocks and taken off them: the same from both writers, and the oracle holds (#1882)', () => {
+  const [ada, bo, cy] = [
+    { handle: 'ada', name: 'Ada' },
+    { handle: 'bo', name: 'Bo' },
+    { handle: 'cy', name: 'Cy' },
+  ] as const;
+  let n = 0;
+  const intent = (author: { handle: string; name: string }, body: Intent['body']): Intent => ({
+    id: `i${n}`,
+    author,
+    time: '2026-11-01T10:00Z',
+    seed: 2000 + n++,
+    at: n * 1000,
+    body,
+  });
+  // A heading and three paragraphs: u000 u001; u002–u007; u008–u013; u014–u019.
+  const steps: Intent[] = [
+    // One paragraph: the mark of a change of type.
+    intent(ada, { kind: 'quote', tokens: ['u003'], on: true }),
+    // Bo types in the heading.
+    intent(bo, { kind: 'type', anchors: [{ token: 'u000', side: 'after' }], words: ['eb000'] }),
+    // Two plain paragraphs selected: a change of kind each, and a quote each, which leave Ada's
+    // quote beside them as it is (format §2.6, "Quote levels").
+    intent(cy, {
+      kind: 'quote',
+      tokens: ['u009', 'u010', 'u011', 'u012', 'u013', 'u014'],
+      on: true,
+    }),
+    // The heading, right above Ada's quote and Cy's two: a replacement takes in the block next to
+    // it where another person's mark starts there, and only that one, so no tracked change holds
+    // it, and the editor asks to make it without tracking (format §2.6, §3.12).
+    intent(bo, { kind: 'quote', tokens: ['u000'], on: true }),
+    // Ada takes her quote off again: her own change of kind, taken back.
+    intent(ada, { kind: 'quote', tokens: ['u003'], on: false }),
+    // Not in a quote: nothing to take off.
+    intent(ada, { kind: 'quote', tokens: ['u003'], on: false }),
+    // Cy takes the last paragraph out of its quote again.
+    intent(cy, { kind: 'quote', tokens: ['u016'], on: false }),
+  ];
+  const oracle = new Oracle({ render: true });
+  let text = baseDocument(3, 6);
+  const done: string[] = [];
+  steps.forEach((step, version) => {
+    useWriters(formatWriters);
+    const expected = derive(text, step);
+    useWriters(real);
+    const actual = derive(text, step);
+    useWriters(formatWriters);
+    const label = `step ${version} ${step.body.kind}`;
+    expect(actual.ok, label).toBe(expected.ok);
+    done.push(expected.ok ? 'written' : expected.reason);
+    if (!expected.ok || !actual.ok) return;
+    const after = applyChanges(text, expected.changes);
+    expect(applyChanges(text, actual.changes), label).toBe(after);
+    expect(oracle.step(version, text, after, expected.summary), label).toEqual([]);
+    expect(oracle.state(version, after), label).toEqual([]);
+    text = after;
+  });
+  expect(done).toEqual([
+    'written',
+    'written',
+    'written',
+    'no-legal-placement',
+    'written',
+    'no-change',
+    'written',
+  ]);
+  // The heading as it was, Ada's paragraph out of its quote again, and Cy's last one out of its
+  // own.
+  expect(newestView(text).text).toBe(
+    '# u000 eb000 u001\n\nu002 u003 u004 u005 u006 u007\n\n> u008 u009 u010 u011 u012 u013\n\nu014 u015 u016 u017 u018 u019\n',
+  );
+}, 60_000);

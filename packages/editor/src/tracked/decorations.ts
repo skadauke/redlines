@@ -29,6 +29,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import type { SyntaxNode } from '@lezer/common';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import {
   type DeletedBlockKind,
@@ -43,6 +44,7 @@ import {
   type Segment,
   plainPayload,
   pictureOf,
+  quoteLevelChange,
 } from '@redlines/format';
 import {
   blankLines,
@@ -74,7 +76,7 @@ import {
   ghostTableOf,
   type GhostTable,
 } from '../table/ghost-table.ts';
-import { textPx } from '../preview/theme.ts';
+import { QUOTE_DEPTHS, textPx } from '../preview/theme.ts';
 import { colorClass, colorsOf, colorTheme } from './colors.ts';
 import { tintRanges } from './tint-ranges.ts';
 import {
@@ -224,6 +226,8 @@ interface Struck {
   at: number;
   colors: Set<number>;
   blocks: StruckBlock[];
+  /** The quotes the blocks were in (#1904): they are drawn in them, inside their bars. */
+  quotes: number;
 }
 
 /** The span in `spans`, in document order and apart, that holds `pos`, ends included. */
@@ -251,11 +255,30 @@ const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
  * or into the text beside it, as a whole paragraph deleted would into the next.
  */
-const deletedText = (payload: string, marks: boolean) => {
-  const text = plainPayload(payload);
+const deletedText = (payload: string, marks: boolean, inCell = false) => {
+  const text = inCell ? cellBreaks(plainPayload(payload)) : plainPayload(payload);
   if (marks) return text.replace(LINE_BREAK, '¶');
   return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
 };
+
+/**
+ * The breaks a table's cell writes as tags, in deleted text: a `<br>`, and the tags between two items
+ * of a list written as HTML (#1900), each a line break, drawn as one is (above), never as tags.
+ */
+const CELL_BREAK = /[ \t]*(?:<br\s*\/?>|(?:<\/?(?:li|ul|ol)\b[^<>]*>[ \t]*)+)[ \t]*/gi;
+const cellBreaks = (text: string) => text.replace(CELL_BREAK, '\n');
+
+/** Whether `pos` is in a table, whose cells write their line breaks as tags. */
+function inTable(state: EditorState, pos: number): boolean {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    if (node.name === 'Table') return true;
+  }
+  return false;
+}
 
 /** A line of whitespace and block quote markers only: blank, also inside a quote. */
 const BLANK = /^[ \t>]*$/;
@@ -264,6 +287,62 @@ const BREAK_FIRST = /^\r?\n[ \t>]*\r?\n/;
 /** What may come before a marker on its line without being text (format §3.2). */
 const CONTAINER_PREFIX =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*$/;
+
+/** One quote's marker at the start of a line: up to three spaces, `>` and a space. */
+const QUOTE_LEVEL = /^[ \t]{0,3}>[ \t]?/;
+
+/** How many quotes a line stands in: the `>` its prefix starts with. */
+function quoteDepth(text: string): number {
+  let depth = 0;
+  for (let found = QUOTE_LEVEL.exec(text); found; found = QUOTE_LEVEL.exec(text)) {
+    text = text.slice(found[0].length);
+    depth++;
+  }
+  return depth;
+}
+
+/** How long the markers of `depth` quotes are at the start of `text`, or of as many as it has. */
+function quoteMarks(text: string, depth: number): number {
+  let length = 0;
+  for (let level = 0; level < depth; level++) {
+    const found = QUOTE_LEVEL.exec(text.slice(length));
+    if (!found) break;
+    length += found[0].length;
+  }
+  return length;
+}
+
+/**
+ * Text of `depth` quotes as it reads in them (#1904): the markers of those quotes gone from the
+ * start of each line after the first (the first starts after its line's prefix). `texts` are the
+ * pieces of one text, the payloads of a deletion's segments in order, and each piece is given back
+ * without its markers, so that a stretch keeps whose it is.
+ */
+function unquoted(texts: readonly string[], depth: number): string[] {
+  if (depth === 0) return [...texts];
+  const all = texts.join('');
+  const gone = new Uint8Array(all.length);
+  for (let i = all.indexOf('\n'); i !== -1; i = all.indexOf('\n', i + 1)) {
+    gone.fill(1, i + 1, i + 1 + quoteMarks(all.slice(i + 1, i + 1 + 5 * depth), depth));
+  }
+  let at = 0;
+  return texts.map((text) => {
+    let kept = '';
+    for (let k = 0; k < text.length; k++) if (!gone[at + k]) kept += text[k];
+    at += text.length;
+    return kept;
+  });
+}
+
+/** The segments of a deletion with their payloads read inside `depth` quotes (`unquoted`). */
+function unquotedSegments<T extends { segment: Segment }>(list: readonly T[], depth: number): T[] {
+  if (depth === 0) return [...list];
+  const texts = unquoted(
+    list.map(({ segment }) => plainPayload(segment.payload ?? '')),
+    depth,
+  );
+  return list.map((item, i) => ({ ...item, segment: { ...item.segment, payload: texts[i]! } }));
+}
 
 /** How many segments the search for the deletions around whole-block deletions has visited, for tests. */
 export const struckStats = { visited: 0 };
@@ -388,11 +467,13 @@ function struckBlocks(
     return low;
   };
   for (const mark of parsed.marks) {
+    // The quotes the change is in, whose markers its payload's lines carry and its blocks don't.
+    const quotes = mark.segments[0] ? quoteDepth(doc.lineAt(mark.segments[0].open.from).text) : 0;
     // A deletion of whole blocks, or a substitution of one block of code (format §3.5).
+    const sub = mark.segments[0] && unquotedSegments([{ segment: mark.segments[0] }], quotes)[0];
     const replaced =
-      mark.kind === 'sub' && mark.segments.length === 1 && !!mark.segments[0]?.carrier
-        ? (replacedCode(plainPayload(mark.segments[0].payload ?? '')) ??
-          replacedTable(mark.segments[0]))
+      mark.kind === 'sub' && mark.segments.length === 1 && !!sub?.segment.carrier
+        ? (replacedCode(plainPayload(sub.segment.payload ?? '')) ?? replacedTable(sub.segment))
         : null;
     if (
       (mark.kind !== 'del' && !replaced) ||
@@ -485,11 +566,18 @@ function struckBlocks(
       alone = BLANK.test(lead) && line.number === 1;
       if (alone) where = 'before';
     }
+    // Read inside the quotes they are in, with no marker of those quotes (#1904).
+    segments = unquotedSegments(segments, quotes);
     const blocks = replaced
       ? [replaced]
       : deletedBlocks(
           segments.map(({ segment }) => segment),
-          { lead, atEnd: where === 'after' || alone, alone, tableRows: GHOST_ROWS },
+          {
+            lead: lead.slice(quoteMarks(lead, quotes)),
+            atEnd: where === 'after' || alone,
+            alone,
+            tableRows: GHOST_ROWS,
+          },
         );
     if (!blocks) continue;
     // Of the text that is all the text, only a table is drawn as a block: any other stays as the text
@@ -538,6 +626,7 @@ function struckBlocks(
       at: where === 'before' ? line.from : where === 'after' ? line.to : first.open.from,
       colors: drawn,
       blocks: struckBlock,
+      quotes,
     };
     struck.set(mark, item);
     for (const other of hold) if (other !== mark) absorbed.add(other);
@@ -581,6 +670,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
     const color = colors.get(mark.entry.by) ?? 0;
     const author = colorClass(color);
     const change = isDrawnChange(mark);
+    // Blocks put in a quote, or taken out of one, as a replacement of them (format §2.6, "Quote
+    // levels", #1882): the words are the same, so it is drawn as the format change it is, with no
+    // text struck and none underlined as new. The bar and the card mark it.
+    const quoteLevel = mark.kind === 'sub' && quoteLevelChange(parsed, mark) !== null;
     // A resolved comment is settled, and its text is no longer tinted.
     const tinted = mark.kind === 'hl' || (mark.kind === 'cmt' && !threads.get(mark.id)?.resolved);
     for (const segment of mark.segments) {
@@ -605,7 +698,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
-          const text = redlines && !picture ? deletedText(segment.payload, marks) : '';
+          const text =
+            redlines && !picture && !quoteLevel
+              ? deletedText(segment.payload, marks, inTable(state, from))
+              : '';
           const whole =
             redlines &&
             text !== '' &&
@@ -721,7 +817,13 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
           const moved = mark.kind === 'ins' && mark.entry.move !== undefined ? ' rl-moved' : '';
-          const className = redlines ? `rl-ins${moved} ${author}` : `rl-ins-plain ${author}`;
+          const className = quoteLevel
+            ? redlines
+              ? `rl-fmt ${author}`
+              : ''
+            : redlines
+              ? `rl-ins${moved} ${author}`
+              : `rl-ins-plain ${author}`;
           // A substitution's text starts after the carrier of an opener alone on its line, which
           // its old text is drawn after: struck text is no inserted text.
           const start =
@@ -1231,6 +1333,7 @@ class StruckWidget extends WidgetType {
       other.deleted.every(
         (item, i) =>
           item.id === this.deleted[i]!.id &&
+          item.quotes === this.deleted[i]!.quotes &&
           JSON.stringify(item.blocks) === JSON.stringify(this.deleted[i]!.blocks) &&
           [...item.colors].join() === [...this.deleted[i]!.colors].join(),
       )
@@ -1267,7 +1370,10 @@ class StruckWidget extends WidgetType {
         if (kind.kind !== 'item') indents.length = 0;
         const div = document.createElement('div');
         div.dataset['mark'] = deleted.id;
-        const classes = ['rl-struck', bar];
+        // In a quote (#1904), the block is drawn in a shell that is the quote's lines: its bars, its
+        // padding and the space above the block, as a line of the quote is (below).
+        const quoted = deleted.quotes > 0;
+        const classes = quoted ? [] : ['rl-struck', bar];
         if (kind.kind === 'heading') classes.push(`rl-h${kind.level}`);
         else if (kind.kind === 'quote') classes.push('rl-quote');
         // Code: its lines apart, in the code font, as the preview draws it, with no fence.
@@ -1275,7 +1381,10 @@ class StruckWidget extends WidgetType {
           classes.push('rl-codeblock', 'rl-codeblock-first', 'rl-codeblock-last');
           div.style.whiteSpace = 'pre-wrap';
         } else if (kind.kind === 'item') classes.push('rl-hang', 'rl-li');
-        classes.push(kind.kind === 'item' && item ? 'rl-space-item' : 'rl-space-block');
+        const space = kind.kind === 'item' && item ? 'rl-space-item' : 'rl-space-block';
+        // Code takes the space above it inside its tint, as it does outside a quote.
+        const spaced = !quoted || kind.kind === 'code';
+        if (spaced) classes.push(space);
         item = kind.kind === 'item';
         div.className = classes.join(' ');
         if (kind.kind === 'item') {
@@ -1313,7 +1422,16 @@ class StruckWidget extends WidgetType {
           span.textContent = run.text;
           div.append(span);
         }
-        wrap.append(div);
+        if (quoted) {
+          const shell = document.createElement('div');
+          shell.dataset['mark'] = deleted.id;
+          const depth = Math.min(deleted.quotes, QUOTE_DEPTHS);
+          shell.className = ['rl-struck', bar, 'rl-quote', 'rl-quote-shell', `rl-quote-${depth}`]
+            .concat(spaced ? [] : [space])
+            .join(' ');
+          shell.append(div);
+          wrap.append(shell);
+        } else wrap.append(div);
       }
     }
     return wrap;
@@ -2395,6 +2513,9 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // A deleted row, a ghost at its place (`table/ghosts.ts`): struck text in the author's color on
   // the author's tint; a moved row's old place has a double strikethrough. Not editable.
   '.rl-trow.rl-ghost': { display: 'table-row', cursor: 'default', userSelect: 'none' },
+  // The deleted headers of a table, drawn first: a table's header group stands above its rows
+  // wherever it is (`table/ghosts.ts`, #1946).
+  '.rl-ghost-head': { display: 'table-header-group' },
   '.rl-trow.rl-ghost > .rl-tc': { backgroundColor: 'var(--rl-color-tint)' },
   '.rl-trow.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // A deleted column, a ghost cell in each row (`table/colghosts.ts`): the same, a cell among cells.

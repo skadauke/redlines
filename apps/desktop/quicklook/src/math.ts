@@ -7,6 +7,7 @@
 // $6" is no math); `\$` is a dollar; code, a fence or a span, is text. A display's label
 // (`{#eq-mass}`) becomes its number.
 
+import { htmlBlockStart } from '@redlines/format';
 import temml from 'temml';
 
 /** A formula taken out of the text. */
@@ -121,9 +122,6 @@ interface TakenMath {
   mark: string;
 }
 
-/** A line that starts an HTML block (`<div>`, `</p>`, `<!--`), which runs to a blank line. */
-const HTML_BLOCK = /^ {0,3}<(?:[A-Za-z][\w-]*|\/[A-Za-z][\w-]*|!--)(?:[\s/>]|$)/;
-
 /**
  * `source` with its formulas taken out, and the formulas. In a Markdown file (`markdown`), an HTML
  * block is HTML, whose text is not read as Markdown, so its dollars are left as they are; Quarto
@@ -137,12 +135,23 @@ export function takeMath(source: string, markdown = false): TakenMath {
   const lines = source.split(/\r\n|\r|\n/);
   const out: string[] = [];
   let code: string | null = null;
-  let html = false;
+  // The end of the HTML block the lines are in (null: a blank line), as CommonMark starts and ends
+  // one (`htmlBlockStart`, the editor's rule too): `<b>Note:</b> $x$` is a paragraph's text.
+  let html: RegExp | null | undefined;
+  let afterBlank = true;
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n] ?? '';
     const fence = FENCE.exec(line);
-    if (html || (markdown && code === null && HTML_BLOCK.test(line))) {
-      html = line.trim() !== '';
+    const wasBlank = afterBlank;
+    afterBlank = line.trim() === '';
+    if (html !== undefined) {
+      if (html === null ? afterBlank : html.test(line)) html = undefined;
+      out.push(line);
+      continue;
+    }
+    const opens = markdown && code === null ? htmlBlockStart(line, !wasBlank) : undefined;
+    if (opens !== undefined) {
+      if (opens === null || !opens.test(line)) html = opens;
       out.push(line);
       continue;
     }

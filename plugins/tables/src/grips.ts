@@ -23,6 +23,7 @@ import {
   deleteRows,
   deleteTable,
   dragBlockAt,
+  handleDots,
   insertCols,
   insertColsAt,
   insertRows,
@@ -33,6 +34,8 @@ import {
   canMoveRows,
   moveRows,
   moveRowsTo,
+  objectHandleDescription,
+  objectHandleLabel,
   rectOf,
   rectSelection,
   rowTitles,
@@ -43,7 +46,7 @@ import {
   type Table,
   type TableCell,
 } from '@redlines/editor';
-import { offerContextMenu } from '@redlines/plugin-api/context-menu';
+import { offerContextMenu, openObjectMenu } from '@redlines/plugin-api/context-menu';
 import { beginDrag, DRAG_SLOP, type Drag } from './drag.ts';
 import { boundariesOf, colBoundariesOf, PLUS_REACH, plusBoundary } from './plus.ts';
 
@@ -73,7 +76,9 @@ const GRIP_GAP = 2;
 const EDGE_SIZE = 20;
 const EDGE_GAP = 4;
 const EDGE_REACH = EDGE_GAP + EDGE_SIZE + 4;
-const CORNER_SIZE = 20;
+/** The table's object handle: its reach, a square whose drawn square is 2 px in, at the table's
+ * corner, as a picture's (#1883, #1893). */
+const CORNER_SIZE = 24;
 
 export const GRIPS_STYLE = `
 .rl-grips { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: visible; }
@@ -86,31 +91,46 @@ export const GRIPS_STYLE = `
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   user-select: none; font-size: var(--rl-size-ui); line-height: 1;
 }
-/* The + between rows and columns and the strips at the table's edge are one
-   widget: the card's ground, a rule, the ink's gray, and under the pointer the pressed ground (docs/widgets.md). */
-.rl-plus, .rl-col-plus, .rl-edge-add {
+/* Every handle is drawn one way, a hairline (#1893, docs/widgets.md): the card's ground and one 1 px
+   line in the ink's lightest gray, darker with the pressed ground under the pointer, filled with that
+   gray when pressed. No shadow, the theme's tokens, and whole pixels. The + between rows and columns
+   and the strips at the table's edge are drawn so too, with the rule's line for the strips. */
+.rl-plus, .rl-col-plus {
+  cursor: pointer; border: 1px solid var(--rl-ink-3); border-radius: 6px;
+  background: var(--rl-card); color: var(--rl-ink-2);
+}
+.rl-edge-add {
   cursor: pointer; border: 1px solid var(--rl-rule); border-radius: 6px;
   background: var(--rl-card); color: var(--rl-ink-2);
 }
-.rl-plus:hover, .rl-col-plus:hover, .rl-edge-add:hover {
-  background: var(--rl-pressed); color: var(--rl-ink); border-color: var(--rl-ink-3);
+.rl-plus:hover, .rl-col-plus:hover {
+  background: var(--rl-pressed); border-color: var(--rl-ink-2); color: var(--rl-ink);
 }
-.rl-edge-add:hover { background: color-mix(in srgb, var(--rl-pressed) 60%, var(--rl-card)); }
+.rl-plus:active, .rl-col-plus:active {
+  background: var(--rl-ink-2); border-color: var(--rl-ink-2); color: var(--rl-card);
+}
+.rl-edge-add:hover {
+  background: color-mix(in srgb, var(--rl-pressed) 60%, var(--rl-card));
+  border-color: var(--rl-ink-3); color: var(--rl-ink);
+}
+.rl-edge-add:active { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
+.rl-plus svg, .rl-col-plus svg, .rl-edge-add svg { pointer-events: none; }
 .rl-edge-col { width: ${EDGE_SIZE}px; }
-.rl-table-select { width: ${CORNER_SIZE}px; height: ${CORNER_SIZE}px; }
-/* The select-table handle is the grips' white with the same hairline and shadow, and a move icon: a
-   drag from it moves the whole table. */
-.rl-table-select {
-  cursor: grab; border: 0; border-radius: 4px; background: #fff; color: rgba(0, 0, 0, 0.7);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
+/* The table's object handle (#1883): a ${CORNER_SIZE} px reach at its top left whose square, 2 px in,
+   is drawn as every handle is, with six dots. A drag from it moves the whole table. */
+.rl-table-select { width: ${CORNER_SIZE}px; height: ${CORNER_SIZE}px; cursor: grab; color: var(--rl-ink-2); }
+.rl-table-select::before {
+  content: ''; position: absolute; inset: 2px; box-sizing: border-box;
+  border: 1px solid var(--rl-ink-3); border-radius: 6px; background: var(--rl-card);
 }
-.rl-table-select:hover { background: #f0f0f0; color: #000; border-color: transparent; }
-.rl-table-select:active { cursor: grabbing; }
-.rl-table-select svg { width: 14px; height: 14px; pointer-events: none; }
-/* A handle is a small pill at the table's edge, drawn as the picture's resize handle is: white with a
-   dark hairline and a soft shadow, on any ground. The element is its reach (wider than the pill, so it
-   is easy to hit), the pill is its ::before. A row's and a column's are the same pill, turned; the
-   cursor says it can be dragged. */
+.rl-table-select svg { position: relative; pointer-events: none; }
+.rl-table-select:hover { color: var(--rl-ink); }
+.rl-table-select:hover::before { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
+.rl-table-select:active { cursor: grabbing; color: var(--rl-card); }
+.rl-table-select:active::before { background: var(--rl-ink-2); border-color: var(--rl-ink-2); }
+/* A row's or a column's handle is a pill at the table's edge, drawn as the others. The element is its
+   reach (wider than the pill, so it is easy to hit), the pill is its ::before; the cursor says it can be
+   dragged. */
 .rl-grip, .rl-col-grip {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   cursor: grab; user-select: none;
@@ -118,13 +138,14 @@ export const GRIPS_STYLE = `
 .rl-grip { width: ${GRIP_REACH}px; height: ${GRIP_SPAN}px; }
 .rl-col-grip { width: ${GRIP_SPAN}px; height: ${GRIP_REACH}px; }
 .rl-grip::before, .rl-col-grip::before {
-  content: ''; box-sizing: border-box; border-radius: 3px; background: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35);
+  content: ''; box-sizing: border-box; border: 1px solid var(--rl-ink-3); border-radius: 3px;
+  background: var(--rl-card);
 }
 .rl-grip::before { width: 6px; height: 22px; }
 .rl-col-grip::before { width: 22px; height: 6px; }
-/* Under the pointer it keeps its size and takes the select-table handle's gray (#1369). */
-.rl-grip:hover::before, .rl-col-grip:hover::before { background: #f0f0f0; }
+/* Under the pointer it keeps its size (#1369). */
+.rl-grip:hover::before, .rl-col-grip:hover::before { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
+.rl-grip:active::before, .rl-col-grip:active::before { background: var(--rl-ink-2); border-color: var(--rl-ink-2); }
 .rl-grip:active, .rl-col-grip:active { cursor: grabbing; }
 .rl-plus-line, .rl-col-plus-line { position: absolute; height: 1px; background: var(--rl-ink-3); pointer-events: none; }
 .rl-col-plus-line { width: 1px; }
@@ -179,19 +200,20 @@ export function captionEnd(state: EditorState, to: number): number {
   return line.to;
 }
 
-/** The select-table handle's icon: four arrows, for a table that moves. */
-function moveIcon(): SVGSVGElement {
+/** The + of the buttons and strips: two 1 px lines on the pixel grid (#1893), not a font's glyph. */
+function plusGlyph(): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
+  // Eleven units, so that each 1 px line is centred on a half pixel and covers one whole pixel.
+  svg.setAttribute('width', '11');
+  svg.setAttribute('height', '11');
+  svg.setAttribute('viewBox', '0 0 11 11');
   svg.setAttribute('aria-hidden', 'true');
   const path = document.createElementNS(ns, 'path');
-  path.setAttribute('d', 'M8 2v12M2 8h12M6 4l2-2 2 2M6 12l2 2 2-2M4 6L2 8l2 2M12 6l2 2-2 2');
+  path.setAttribute('d', 'M5.5 1v9M1 5.5h9');
   path.setAttribute('fill', 'none');
   path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.4');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
+  path.setAttribute('stroke-width', '1');
   svg.append(path);
   return svg;
 }
@@ -225,8 +247,8 @@ export function plusLeft(tableLeft: number, editorLeft: number): number {
 
 /** Whether the pointer is over the table's corner square, which a + at the first boundary would cover. */
 function inCorner(drawn: { left: number; top: number }, x: number, y: number): boolean {
-  const left = drawn.left - GRIP_GAP - CORNER_SIZE;
-  const top = drawn.top - GRIP_GAP - CORNER_SIZE;
+  const left = drawn.left - CORNER_SIZE;
+  const top = drawn.top - CORNER_SIZE;
   return x >= left && x <= left + CORNER_SIZE && y >= top && y <= top + CORNER_SIZE;
 }
 
@@ -676,12 +698,14 @@ class Grips {
       el = document.createElement('div');
       if (which === 'selectAll') {
         el.className = 'rl-table-select';
-        el.append(moveIcon());
-        this.hint(el, 'Select the table, or drag it');
+        el.append(handleDots());
+        el.setAttribute('role', 'button');
+        this.hint(el, objectHandleLabel('table'));
+        el.setAttribute('aria-description', objectHandleDescription('table'));
         el.addEventListener('contextmenu', (event) => this.tableMenu(event));
       } else {
         el.className = `rl-edge-add ${which === 'addCol' ? 'rl-edge-col' : 'rl-edge-row'}`;
-        el.textContent = '+';
+        el.append(plusGlyph());
         this.hint(el, which === 'addCol' ? 'Add a column' : 'Add a row');
       }
       el.addEventListener('mousedown', (event) => {
@@ -713,21 +737,21 @@ class Grips {
     const base = this.view.dom.getBoundingClientRect();
     if (which === 'addCol') {
       // Just right of the table's visible end, as tall as it, and never off the window.
-      el.style.left = `${colStripLeft(drawn, base.right) - base.left}px`;
-      el.style.top = `${drawn.top - base.top}px`;
-      el.style.height = `${Math.max(0, drawn.bottom - drawn.top)}px`;
+      el.style.left = `${Math.round(colStripLeft(drawn, base.right) - base.left)}px`;
+      el.style.top = `${Math.round(drawn.top - base.top)}px`;
+      el.style.height = `${Math.round(Math.max(0, drawn.bottom - drawn.top))}px`;
     } else if (which === 'addRow') {
-      el.style.left = `${drawn.left - base.left}px`;
+      el.style.left = `${Math.round(drawn.left - base.left)}px`;
       const height = rowStripHeight(drawn);
-      el.style.top = `${drawn.bottom + EDGE_GAP - base.top}px`;
-      el.style.width = `${Math.max(0, drawn.right - drawn.left)}px`;
-      el.style.height = `${height}px`;
+      el.style.top = `${Math.round(drawn.bottom + EDGE_GAP - base.top)}px`;
+      el.style.width = `${Math.round(Math.max(0, drawn.right - drawn.left))}px`;
+      el.style.height = `${Math.round(height)}px`;
       // Too low for the glyph: the strip is a thin bar, and the hint says what it is.
-      const glyph = height >= 16 ? '+' : '';
-      if (el.textContent !== glyph) el.textContent = glyph;
+      const glyph = height >= 16;
+      if (!!el.querySelector('svg') !== glyph) el.replaceChildren(...(glyph ? [plusGlyph()] : []));
     } else {
-      el.style.left = `${Math.max(4, drawn.left - GRIP_GAP - CORNER_SIZE) - base.left}px`;
-      el.style.top = `${Math.max(visibleTop(this.view), drawn.top - GRIP_GAP - CORNER_SIZE) - base.top}px`;
+      el.style.left = `${Math.round(Math.max(4, drawn.left - CORNER_SIZE) - base.left)}px`;
+      el.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - CORNER_SIZE) - base.top)}px`;
     }
   }
 
@@ -743,8 +767,9 @@ class Grips {
 
   /**
    * A right-click on the corner widget (#1575; WebKit's own menu, Writing Tools and Speech, showed
-   * there): the whole table is selected, as a press does, and its menu is offered to the app, which
-   * draws it at the pointer in the row and column handles' look.
+   * there): the whole table is selected, as a press does, and the toolbar opens at the pointer with
+   * the Table menu down (#1883). Where there is no toolbar, a menu of its own is offered to the app,
+   * which draws it at the pointer in the row and column handles' look.
    */
   private tableMenu(event: MouseEvent): void {
     const at = this.edgeOf;
@@ -753,12 +778,16 @@ class Grips {
     // A Control-click is a press and a right-click: the press is no drag or click now.
     this.press = null;
     const view = this.view;
+    this.selectTable(table);
+    if (openObjectMenu(view.dom, event, 'table')) {
+      this.hide();
+      return;
+    }
     // The rows are a command each, run when one is chosen, on the selection as it is then.
     const offered = offerContextMenu(event, [
       { label: 'Clear Contents', run: () => clearCells(view, cellsToClear(view.state)) },
       { label: 'Delete Table', run: () => deleteTable(view) },
     ]);
-    this.selectTable(table);
     if (offered) this.hide();
   }
 
@@ -796,9 +825,9 @@ class Grips {
         // Under a small widget; by the pointer on a long one (the strips are as long as the table).
         const long = box.width > 48 || box.height > 48;
         const left = long ? pointer.x - 12 : box.left;
-        this.tip.style.left = `${Math.max(4, Math.min(left - base.left, room))}px`;
+        this.tip.style.left = `${Math.round(Math.max(4, Math.min(left - base.left, room)))}px`;
         const below = (long ? pointer.y + 20 : box.bottom + 6) - base.top;
-        this.tip.style.top = `${Math.max(0, Math.min(below, base.height - this.tip.offsetHeight - 4))}px`;
+        this.tip.style.top = `${Math.round(Math.max(0, Math.min(below, base.height - this.tip.offsetHeight - 4)))}px`;
       }, this.tooltipMs);
     });
     const hide = () => this.hideHint();
@@ -828,9 +857,9 @@ class Grips {
     // Above the column, just over the table's edge, and never above the window's top.
     const span = Math.max(8, Math.min(GRIP_SPAN, rect.right - rect.left));
     const centered = rect.left + (rect.right - rect.left - span) / 2 - base.left;
-    grip.style.width = `${span}px`;
-    grip.style.left = `${Math.max(4, Math.min(centered, base.width - span - 4))}px`;
-    grip.style.top = `${Math.max(visibleTop(this.view), colGripTop(at.drawn.top)) - base.top}px`;
+    grip.style.width = `${Math.round(span)}px`;
+    grip.style.left = `${Math.round(Math.max(4, Math.min(centered, base.width - span - 4)))}px`;
+    grip.style.top = `${Math.round(Math.max(visibleTop(this.view), colGripTop(at.drawn.top)) - base.top)}px`;
     grip.dataset['col'] = String(at.col);
   }
 
@@ -842,7 +871,7 @@ class Grips {
     if (!this.colPlus) {
       const plus = document.createElement('div');
       plus.className = 'rl-col-plus';
-      plus.textContent = '+';
+      plus.append(plusGlyph());
       this.hint(plus, 'Add a column');
       plus.addEventListener('mousedown', (event) => {
         event.preventDefault();
@@ -857,12 +886,12 @@ class Grips {
       this.colPlus = plus;
       this.colPlusLine = line;
     }
-    this.colPlus.style.left = `${x - 9 - base.left}px`;
-    this.colPlus.style.top = `${Math.max(visibleTop(this.view), drawn.top - COL_STRIP + 2) - base.top}px`;
+    this.colPlus.style.left = `${Math.round(x - 9 - base.left)}px`;
+    this.colPlus.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - COL_STRIP + 2) - base.top)}px`;
     if (this.colPlusLine) {
-      this.colPlusLine.style.left = `${x - base.left}px`;
-      this.colPlusLine.style.top = `${drawn.top - base.top}px`;
-      this.colPlusLine.style.height = `${Math.max(0, drawn.bottom - drawn.top)}px`;
+      this.colPlusLine.style.left = `${Math.round(x - base.left)}px`;
+      this.colPlusLine.style.top = `${Math.round(drawn.top - base.top)}px`;
+      this.colPlusLine.style.height = `${Math.round(Math.max(0, drawn.bottom - drawn.top))}px`;
     }
     this.colPlus.dataset['boundary'] = String(index);
   }
@@ -907,7 +936,10 @@ class Grips {
     return { first: index, last: index };
   }
 
-  /** A right-click on a grip: its row or column is selected, and the menu opens at the pointer. */
+  /**
+   * A right-click on a grip: its row or column is selected, and the toolbar opens at the pointer with
+   * the Table menu down, for them (#1883); where there is no toolbar, the grip's own menu opens there.
+   */
   private menuOf(event: MouseEvent, axis: 'row' | 'col'): void {
     event.preventDefault();
     // A Control-click is a press and a right-click: the press is no drag or click now.
@@ -918,6 +950,10 @@ class Grips {
     const { first, last } = this.spanOf(axis, at.drawn, index, event.shiftKey);
     this.closeMenu();
     this.select(axis, at.drawn.table, first, last);
+    if (openObjectMenu(this.view.dom, event, 'table')) {
+      this.hide();
+      return;
+    }
     this.openMenu(event.clientX, event.clientY, { row: index, axis, drawn: at.drawn });
   }
 
@@ -1021,9 +1057,9 @@ class Grips {
     const left = gripLeft(at.drawn.left, base.left);
     // As tall as its row when the row is shorter than the usual reach, so it never stands over the next.
     const span = Math.max(8, Math.min(GRIP_SPAN, rect.bottom - rect.top));
-    grip.style.left = `${left}px`;
-    grip.style.height = `${span}px`;
-    grip.style.top = `${rect.top + (rect.bottom - rect.top - span) / 2 - base.top}px`;
+    grip.style.left = `${Math.round(left)}px`;
+    grip.style.height = `${Math.round(span)}px`;
+    grip.style.top = `${Math.round(rect.top + (rect.bottom - rect.top - span) / 2 - base.top)}px`;
     grip.dataset['row'] = String(at.row);
   }
 
@@ -1035,7 +1071,7 @@ class Grips {
     if (!this.plus) {
       const plus = document.createElement('div');
       plus.className = 'rl-plus';
-      plus.textContent = '+';
+      plus.append(plusGlyph());
       this.hint(plus, 'Add a row');
       plus.addEventListener('mousedown', (event) => {
         event.preventDefault();
@@ -1050,12 +1086,12 @@ class Grips {
       this.plus = plus;
       this.plusLine = line;
     }
-    this.plus.style.left = `${plusLeft(drawn.left, base.left)}px`;
-    this.plus.style.top = `${y - 11 - base.top}px`;
+    this.plus.style.left = `${Math.round(plusLeft(drawn.left, base.left))}px`;
+    this.plus.style.top = `${Math.round(y - 11 - base.top)}px`;
     if (this.plusLine) {
-      this.plusLine.style.left = `${drawn.left - base.left}px`;
-      this.plusLine.style.width = `${Math.max(0, drawn.right - drawn.left)}px`;
-      this.plusLine.style.top = `${y - base.top}px`;
+      this.plusLine.style.left = `${Math.round(drawn.left - base.left)}px`;
+      this.plusLine.style.width = `${Math.round(Math.max(0, drawn.right - drawn.left))}px`;
+      this.plusLine.style.top = `${Math.round(y - base.top)}px`;
     }
     this.plus.dataset['boundary'] = String(index);
   }
@@ -1252,7 +1288,7 @@ class Grips {
     }
     const base = this.view.dom.getBoundingClientRect();
     const rect = press.drawn.rects[press.row];
-    menu.style.left = `${Math.max(4, x - base.left)}px`;
+    menu.style.left = `${Math.round(Math.max(4, x - base.left))}px`;
     menu.style.top =
       press.axis === 'col'
         ? `${press.drawn.top - base.top + 2}px`
