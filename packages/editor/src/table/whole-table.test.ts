@@ -4,14 +4,23 @@
 // in the refusal, your own are folded into the deletion, a comment becomes a point comment.
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { deleteTable } from './ops.ts';
 import { isWidenedNotice } from '../tracked/intent.ts';
 
+const NOW = '2026-11-17T10:00:30Z';
+
 const open: Editor[] = [];
 const notices: string[] = [];
+// One time for the whole test: each test writes the file twice, by Delete Table and by the key, and
+// compares them, ledger times and all. On the real clock a minute that turned between the two wrote
+// two times (`23:00Z` and `23:01Z`, CI run 50918819895).
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) });
+});
 afterEach(() => {
+  vi.useRealTimers();
   notices.length = 0;
   for (const editor of open.splice(0)) editor.destroy();
   document.body.replaceChildren();
