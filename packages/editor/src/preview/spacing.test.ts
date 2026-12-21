@@ -64,7 +64,7 @@ describe('the space around a quote', () => {
 });
 
 describe('a table under a table', () => {
-  it('has a spacer between them, which no other pair of blocks has', () => {
+  it('has the space above its first row, in its box, and no block between the two (#1875)', () => {
     const table = '| a | b |\n| - | - |\n| 1 | 2 |\n';
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -76,7 +76,14 @@ describe('a table under a table', () => {
     open.push(editor);
     forceParsing(editor.view, editor.view.state.doc.length, 10_000);
     editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
-    expect(editor.view.contentDOM.querySelectorAll('.rl-space-widget')).toHaveLength(1);
+    // A block between them stood in a box of its own with no line in it, which CodeMirror left
+    // out when it measured the lines drawn from there on (`scroll-steady.spec.ts`).
+    const spaced = [...editor.view.contentDOM.querySelectorAll('.rl-space-block-table')];
+    expect(spaced.map((line) => line.textContent)).toEqual(['ab']);
+    expect(spaced[0]!.matches('.rl-tbl > .cm-line.rl-th')).toBe(true);
+    const tables = [...editor.view.contentDOM.querySelectorAll('.rl-tbl')];
+    expect(tables.map((table) => table.querySelectorAll('.rl-trow').length)).toEqual([2, 2]);
+    expect(tables[1]!.contains(spaced[0]!)).toBe(true);
   });
 });
 

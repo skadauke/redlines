@@ -190,12 +190,12 @@ export function addHighlight(
       {
         from,
         to: from,
-        insert: `<!--hl ${id}-->${around.openerLine ? eol : ''}${around.openerBlank ? eol : ''}`,
+        insert: `<!--hl ${id}-->${around.openerLine ? eol + (around.openerBlank ? eol : '') + (around.openerLead ?? '') : ''}`,
       },
       {
         from: to,
         to,
-        insert: `${around.closerLine ? eol : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
       },
     ];
     const changes = commitEdit(text, anchors, ledger, {

@@ -5,7 +5,15 @@
 
 import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { GRID_WORDS, gridProblem, gridProbe, probe, withMarks } from '../scripts/quarto-check.ts';
+import {
+  calloutProbe,
+  calloutsCommented,
+  GRID_WORDS,
+  gridProbe,
+  gridProblem,
+  probe,
+  withMarks,
+} from '../scripts/quarto-check.ts';
 
 describe('the Quarto check’s probe', () => {
   for (const engine of ['markdown', 'knitr', 'jupyter'] as const) {
@@ -87,5 +95,21 @@ describe('the Quarto check’s grid table probe', () => {
     expect(gridProblem(around('+\\-\\-\\-\\-+ Fruit'), ['Fruit'])).toMatch(/^a rule shows/);
     expect(gridProblem(around('Fruit | Apples'), ['Fruit', 'Apples'])).toMatch(/^a bar shows/);
     expect(gridProblem('Fruit Apples', ['Fruit'])).toMatch(/^the paragraphs around/);
+  });
+});
+
+describe('the Quarto check’s callout probe (#1704)', () => {
+  it('has a comment at the start of each callout body, none on a fence and none before a title', () => {
+    const marked = calloutsCommented();
+    expect(newestView(marked).text).toBe(calloutProbe());
+    expect(marked.match(/<!--cmt /g)).toHaveLength(3);
+    for (const line of marked.split('\n')) {
+      if (/^ *:::/.test(line)) expect(line).not.toContain('<!--');
+    }
+    // In the item, the opener has a line of the item's own under the fence.
+    expect(marked).toContain('  ::: {.callout-note}\n  <!--cmt ');
+    // A heading at the start of a body is the callout's title: the opener stands in it.
+    expect(marked).toMatch(/\n## <!--cmt \w{4}-->A title<!--\/\w{4}-->\n/);
+    expect(marked).toMatch(/\n {2}## <!--cmt \w{4}-->An item title<!--\/\w{4}-->\n/);
   });
 });

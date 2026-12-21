@@ -142,14 +142,14 @@ export function addComment(
       {
         from,
         to: from,
-        insert: `<!--cmt ${id}-->${around.openerLine ? eol : ''}${around.openerBlank ? eol : ''}`,
+        insert: `<!--cmt ${id}-->${around.openerLine ? eol + (around.openerBlank ? eol : '') + (around.openerLead ?? '') : ''}`,
       },
     ];
     if (!point) {
       anchors.push({
         from: to,
         to,
-        insert: `${around.closerLine ? eol : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
       });
     }
     const changes = commitEdit(text, anchors, ledger, {

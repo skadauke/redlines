@@ -5443,6 +5443,26 @@ A file changes only when its content does.
   pulled in to the body, its opener alone on the line under the opening fence and its closer alone on
   the line above the closing fence. Every view reads the file as it was, and deleting the threads
   gives the bytes back in every order.
+  In a quote or a list item, at any depth, each of these lines starts with the white space and the
+  quote markers of the line its marker stands beside, so that it is a line of the same quote and
+  item (`  <!--cmt k3x9-->` under `  ::: {.callout-note}`, `> <!--/k3x9-->` under `> :::`): at the
+  left edge it is an HTML block, which ends both for every other reader, and leaves the div or its
+  closing fence outside them. The line break in front of such a closer and its prefix are its
+  syntax, as the line break alone is at the left edge, and the body's first column is the one after
+  the prefix its first line shares with the fence (#1704). A fence is read where the editor draws a
+  div: after its quote markers, indented by three columns at most past the text of the item it is
+  in. Closers that end with the body stand one under the other above the closing fence, and each is
+  read with its line break. A file written before, with these markers at the left edge, is read as
+  it was. Where the closing fence is a lazy line of the paragraph above it, in a list or a quote
+  that is the body (`  - two⏎  :::`), the closer stands at the end of that paragraph's text instead:
+  on a line of its own it would end the list or the quote, and leave the fence outside it. A body
+  that starts with a heading takes the opener in the heading, after its `#`s
+  (`## <!--cmt k3x9-->Title`), as anywhere: Quarto takes that heading for the callout's title, and
+  a line of its own in front of it would cost the callout its title. A range that ends in the
+  prefix of a line of the body, or at its first column, as a triple-click's line and its line
+  break do, ends at the end of the text of the line with text above it, behind a hard break's
+  syntax: a closer at the start of the line's text would make the rest of the line HTML. On the
+  body's first line that leaves a point (a comment on a bullet alone is a point comment).
 - Fenced divs (`:::`, callouts, columns, tabsets) and cross-references. Pandoc takes a fence only
   when nothing else is on its line, and reads `@fig-x`, `@sec-x` and `[@a; @b]` as one key, so
   these are held in a file of the pandoc dialect (§9.1), where a marker never stands on a `:::`

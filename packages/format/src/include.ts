@@ -22,6 +22,11 @@ export interface AroundInclude extends Range {
   /** A blank line after the opener's own line, between it and the block it starts (a grid table). */
   openerBlank?: boolean;
   closerLine: boolean;
+  /** What the line under the opener's own line starts with, and what the closer's own line starts
+   * with: the white space and quote markers of the line the marker stands beside, in a quote or a
+   * list item (div-ends.ts). */
+  openerLead?: string;
+  closerLead?: string;
 }
 
 const OPENERS = /^(?:<!--(?:cmt|hl) \w+-->)+\r?$/;
