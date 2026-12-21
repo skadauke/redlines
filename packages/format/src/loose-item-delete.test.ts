@@ -8,6 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { acceptAll, rejectAll } from './decide.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -217,6 +218,27 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     );
   }, 60_000);
 
+  // Such a file is still decided byte for byte, at the top level and in a quote (the review of
+  // #1941): accepting takes the block and its break, and rejecting puts it back in the item.
+  it('a file with their opener at the left edge: accepted and rejected byte for byte', () => {
+    for (const [body, accepted, rejected] of [
+      [
+        '- One\n\n- Two\n\n<!--del bbbb   Three.\\n\\n-->\n\n- Four',
+        '- One\n\n- Two\n\n- Four\n',
+        '- One\n\n- Two\n\n  Three.\n\n- Four\n',
+      ],
+      [
+        '> One\n>\n> - Two\n>\n> <!--del bbbb   Three.\\n>\\n> -->\n>\n> - Four',
+        '> One\n>\n> - Two\n>\n> - Four\n',
+        '> One\n>\n> - Two\n>\n>   Three.\n>\n> - Four\n',
+      ],
+    ]) {
+      const text = file(body!, { bbbb: 'bo' });
+      expect(bodyOf(applyChanges(text, acceptAll(text))), body).toBe(accepted);
+      expect(bodyOf(applyChanges(text, rejectAll(text))), body).toBe(rejected);
+    }
+  });
+
   // The review of #1687: a task item's text deleted where the next item's text comes up to its box
   // (`- [ ] <!--del k3x9 Two\n- [ ] -->⏎  Three`, the sibling form), tight or loose. The opener
   // stands after the box, alone on its line, as every mark that starts a task item's text does
@@ -302,14 +324,30 @@ describe('deleting the first block of an item, beside its neighbors (#1519)', ()
     });
   }
 
-  it("another person's insertion at the end of the text: decided first", () => {
-    const base = file('- One\n\n- Two\n\n  Three.');
-    const end = base.indexOf('Two') + 'Two'.length;
-    const edit = { from: end, to: end, insert: ' more' };
-    const text = applyChanges(base, trackedEdits(base, [edit], context(bo, ['bbbb'])).changes);
-    expect(message(() => deleted(text, 'Two'))).toBe(
-      "This edit can't be tracked inside Bo Chen's change to this block.",
-    );
+  // #1519's fifth shape (#1943): their insertion at the end of the item's first paragraph, and the
+  // author's deletion of the rest of it. No fine form reads alike: once theirs is rejected and hers
+  // accepted, the item's first line is empty, and the paragraph under it is outside the item. The
+  // list is replaced, their insertion carried in its old text, and the new text is what Track
+  // Changes off leaves (their text keeps its space, so the paragraph under it leaves the item).
+  it("another person's insertion at the end of the text: the list is replaced", () => {
+    for (const body of ['- One\n\n- Two\n\n  Three.', '- One\n\n- Two\n\n  Three.\n\n- Four']) {
+      const base = file(body);
+      const end = base.indexOf('Two') + 'Two'.length;
+      const edit = { from: end, to: end, insert: ' more' };
+      const text = applyChanges(base, trackedEdits(base, [edit], context(bo, ['bbbb'])).changes);
+      const out = deleted(text, 'Two');
+      expect(bodyOf(out), body).toMatch(/^<!--sub k3x9 - One/);
+      expect(newestView(out).text.trimEnd(), body).toBe(body.replace('Two', ' more'));
+      expectSound(body, out);
+      expect(
+        bodyOf(
+          applyChanges(
+            out,
+            rejectAll(out, (m) => m.id === 'k3x9'),
+          ),
+        ),
+      ).toBe(bodyOf(text));
+    }
   }, 60_000);
 });
 

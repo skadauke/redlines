@@ -1104,7 +1104,7 @@ mode has no counterpart in the desktop app.
   refuse it ([format §3.12](format.md#312-widened-replacements)), and says so once, in a passing
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
-  paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
+  paragraph; #1188; a run of several blocks side by side is "these blocks", #2052). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
   or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
   tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
   with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
@@ -2357,9 +2357,11 @@ syntax Markdown needs, and never shows them.
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
   at its end (a fence, a setext heading's underline, a heading with a paragraph right under it), or
-  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, and a
-  tag alone on its line, format §3.4), the text is written on its own line, as before, and so it is
-  below them at the end of the document, where ↓ opens the paragraph (#514).
+  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, a
+  tag alone on its line that is no block tag, and a rule, format §3.4), the text is written on its
+  own line, as before (#514). Below such a block at the end of the document, where ↓ opens the
+  paragraph, its opener stands alone on the line right under the block, and its closer on the line
+  after the text, so that rejecting it gives the file back as it was (#1847).
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`

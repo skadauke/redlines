@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { expectSound, readsAsNewest } from './oracle.ts';
-import { fuzzCount, seeded } from './random-docs.ts';
+import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { ada, bodyOf, context, file, TIME } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import type { Person } from './types.ts';
@@ -177,8 +177,69 @@ describe('an edit at the end of the last line of the file (#1306)', () => {
   });
 });
 
+describe('two changes of yours beside a run (#1926)', () => {
+  it('are one change where deciding one would bring a letter against the run', () => {
+    // `y` deleted, then the run typed in its place: rejecting the deletion brought the `y` against
+    // the closing run, which the insertion's closer made punctuation to. The key that would let
+    // that happen replaces the paragraph, which takes the deletion in.
+    const after = typed('x caéz y‸', ['⌫', '.', '_', '.', '_', '__']);
+    expect(newestView(after).text.trimEnd()).toBe('x caéz ._.___');
+    expect(originalView(after).text.trimEnd()).toBe('x caéz y');
+    expect(body(after)).toBe('<!--sub r5zs x caéz y-->\n\nx caéz ._.___\n<!--/r5zs-->');
+    expectSound('a deletion and an insertion', after);
+  });
+});
+
+describe('many changes in a paragraph, and another person’s (the review of #2053)', () => {
+  const WORDS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'];
+  const MARKS = ['q4wx', 'r5zs', 's6bc', 't7df', 'v8gh'];
+  /** `n` insertions of an `X` by `by`, after the first words, and `key` typed by Ada at the end. */
+  const keyAfter = (n: number, by: string, key: string) => {
+    const text = WORDS.map((word, i) =>
+      i < n ? `${word}<!--ins ${MARKS[i]}-->X<!--/${MARKS[i]}-->` : word,
+    ).join(' ');
+    const before = file(text, Object.fromEntries(MARKS.slice(0, n).map((id) => [id, by])));
+    const at = text.length;
+    const { changes } = trackedEdits(
+      before,
+      [{ from: at, to: at, insert: key }],
+      context(ada, ['m2bd']),
+    );
+    return { text, after: applyChanges(before, changes) };
+  };
+
+  it(
+    'leaves each change as it was, whoever made them and however many',
+    { timeout: 60_000 },
+    () => {
+      for (const n of [3, 4, 5]) {
+        for (const by of ['ada', 'bo']) {
+          for (const key of ['*', '_']) {
+            const { text, after } = keyAfter(n, by, key);
+            const label = `${n} of ${by}’s, then ${key}`;
+            expect(body(after), label).toBe(`${text}<!--ins m2bd-->${key}<!--/m2bd-->`);
+            // Every order of six changes is 18 s of reading: at five, the file as it is.
+            if (n < 5) expectSound(label, after);
+            else expect(readsAsNewest(after), label).toBe(true);
+          }
+        }
+      }
+    },
+  );
+});
+
+/** Sessions known to read otherwise in some order, with the issue that has them: the unit that
+ * holds the key doesn't hold the change it reads against. */
+const KNOWN = new Map([
+  [304, '#2036'],
+  [516, '#2036'],
+]);
+
+/** The fuzz's time limit, longer at a deeper draw count. */
+const timeout = fuzzTimeout(120_000, 150);
+
 describe('keys typed one after another, with runs among them (#1306)', () => {
-  it('read as the newest view after every key, and alike in every order', () => {
+  it('read as the newest view after every key, and alike in every order', { timeout }, () => {
     const starts = [
       'x caéz y',
       'x ca éz y',
@@ -241,18 +302,15 @@ describe('keys typed one after another, with runs among them (#1306)', () => {
         caret += insert.length;
         written++;
       }
-      // Every order of decisions, where the keys made one change: a decision among several of an
-      // author's own changes can bring a letter or a second marker to stand against a run, which
-      // no write looks ahead to (#1926).
-      const ids = new Set(
-        [...bodyOf(text).matchAll(/<!--(?:ins|sub|del) (\w+)/g)].map((m) => m[1]),
-      );
-      if (ids.size === 1) {
+      // Every order of decisions, among several of the author's own changes too: a write that
+      // lets a decision bring a letter or a second marker against a run is a replacement of the
+      // unit (#1926).
+      if (steps !== '' && !KNOWN.has(seed)) {
         expectSound(`seed ${seed}: ${start}${steps}`, text);
         sound++;
       }
     }
-    expect(sound).toBeGreaterThan(total / 10);
+    expect(sound).toBeGreaterThan(total / 2);
     expect(written).toBeGreaterThan(total * 3);
-  }, 60_000);
+  });
 });
