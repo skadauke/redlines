@@ -3034,11 +3034,14 @@ function ownBlockEdit(
   const { map } = newest;
   const view = newest.text;
   const shown: Range = { from: map.fromSource(range.from), to: map.fromSource(range.to) };
-  /** The lines of the view that a range is on. */
-  const linesOf = ({ from, to }: Range): Range => ({
-    from: view.lastIndexOf('\n', from - 1) + 1,
-    to: (view.indexOf('\n', to) + 1 || view.length + 1) - 1,
-  });
+  /** The lines of the view that a range is on, without their line breaks (a CRLF's `\r` too). */
+  const linesOf = ({ from, to }: Range): Range => {
+    const end = (view.indexOf('\n', to) + 1 || view.length + 1) - 1;
+    return {
+      from: view.lastIndexOf('\n', from - 1) + 1,
+      to: view[end - 1] === '\r' && end > to ? end - 1 : end,
+    };
+  };
   const isOwn = (at: number) => {
     const source = map.toSource(at, 1);
     return owned.some((content) => content.from <= source && source < content.to);
@@ -3197,6 +3200,15 @@ function ownBlockEdit(
     newestView(after).text === applyChanges(view, plain) &&
     originalView(after).text === originalView(text).text &&
     lineStartMarkers(parse(after)) <= lineStartMarkers(parsed);
+  /** Your own marks that the edits are in, which grow. */
+  const extendedBy = (changes: readonly TextChange[]) =>
+    mine
+      .filter((mark) =>
+        mark.segments.some(({ open, content }) =>
+          changes.some((edit) => open.from <= edit.from && edit.to <= content.to),
+        ),
+      )
+      .map((mark) => mark.id);
   // What deciding those marks comes to is tried on the block and the blocks next to it, as for any
   // block change: at a cost that does not grow with the file.
   let region: Range | undefined;
@@ -3227,6 +3239,15 @@ function ownBlockEdit(
       throw error;
     }
   };
+  // Syntax that goes right after openers that start a line with the text after them (the older
+  // form, an HTML block to Markdown) gives them their lines first, as an inline format does (#2112):
+  // it would show as typed characters, the block not read (#2150 review). Written where it is asked.
+  const opened = withOpenerLinesFirst({ ...formatReader(text, parsed), parsed }, edits);
+  if (opened) {
+    const sorted = opened.toSorted((a, b) => a.from - b.from || a.to - b.to);
+    if (!reads(applyChanges(text, sorted)) || !alike(sorted)) return undefined;
+    return { changes: sorted, markIds: [], extendedIds: extendedBy(sorted) };
+  }
   // Typed as typing is, where that makes no mark: the insertion grows, and every order of deciding
   // the marks it stands in reads the same.
   try {
@@ -3243,14 +3264,35 @@ function ownBlockEdit(
   // the same, and rejecting the insertion gives back what it did before.
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
   if (!reads(applyChanges(text, sorted)) || !alike(sorted)) return undefined;
-  const extended = mine
-    .filter((mark) =>
-      mark.segments.some(({ content }) =>
-        sorted.some((edit) => content.from <= edit.from && edit.to <= content.to),
-      ),
-    )
-    .map((mark) => mark.id);
-  return { changes: sorted, markIds: [], extendedIds: extended };
+  return { changes: sorted, markIds: [], extendedIds: extendedBy(sorted) };
+}
+
+/**
+ * `edits` with the openers in front of the syntax they write given their lines (`openerLines`),
+ * where an edit writes syntax right after openers that start a paragraph's line with its text after
+ * them; undefined where none does.
+ */
+function withOpenerLinesFirst(
+  reader: FormatReader & { parsed: Parsed },
+  edits: readonly TextChange[],
+): TextChange[] | undefined {
+  let lined = false;
+  const out: TextChange[] = [];
+  for (const edit of edits) {
+    const lines = edit.insert === '' ? [] : openerLines(reader, edit.from);
+    const last = lines.at(-1);
+    if (!last || last.to !== edit.from) {
+      out.push(edit);
+      continue;
+    }
+    lined = true;
+    out.push(...lines.slice(0, -1), {
+      from: last.from,
+      to: edit.to,
+      insert: last.insert + edit.insert,
+    });
+  }
+  return lined ? out : undefined;
 }
 
 /** The most marks `decidedAlike` walks every order of. */
@@ -3542,7 +3584,112 @@ function formatUntracked(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
-  return withDialect(ctx.dialect, () => formatUntrackedIn(text, range, op, ctx, checking));
+  return withDialect(ctx.dialect, () => {
+    if (op.kind !== 'block' && op.kind !== 'quote') {
+      return formatUntrackedIn(text, range, op, ctx, checking);
+    }
+    // A block that is all the author's own new text takes the syntax as typed text of it, as with
+    // Track Changes on (format §2.6), where the change is refused or would leave its syntax behind
+    // when the insertion is rejected (#2101).
+    const { author } = ctx;
+    let parsed: Parsed | undefined;
+    const emptied = (changes: readonly TextChange[]) =>
+      text.includes('<!--ins ') ? emptiedBy(text, (parsed ??= parse(text)), changes) : [];
+    const typedIn = (): TextChange[] | undefined => {
+      if (!author) return undefined;
+      const own = ownBlockEdit(text, range, op, { author, time: '' });
+      return own && own.markIds.length === 0 && own.changes.length > 0 ? own.changes : undefined;
+    };
+    let changes: TextChange[];
+    try {
+      changes = formatUntrackedIn(text, range, op, ctx, checking);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      let own: TextChange[] | undefined;
+      try {
+        own = typedIn();
+      } catch (ownError) {
+        if (!(ownError instanceof EditError)) throw ownError;
+      }
+      if (own && emptied(own).length === 0) return own;
+      throw error;
+    }
+    if (changes.length === 0) return changes;
+    const left = emptied(changes);
+    if (left.length === 0) return changes;
+    if (left.every((mark) => mark.entry.by === author?.handle)) {
+      const own = typedIn();
+      if (own && emptied(own).length === 0) return own;
+    }
+    throw refused(NEAR_PENDING);
+  });
+}
+
+/**
+ * How many blocks of `text` are block syntax and nothing else: a line of a heading's `#`s, a bullet,
+ * a number or a task's box with nothing after them, alone or in a quote, or a quote all of whose
+ * lines are `>`. A marker after them is something: the carrier of a mark that stays (format §3.3).
+ */
+const syntaxOnlyBlocks = (text: string): number => {
+  let count = 0;
+  let quote: boolean | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^[ \t]*(?:>[ \t]*)*(?:#{1,6}|[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/.test(line))
+      count++;
+    // A quote's run of lines: empty while every line of it is a bare `>`.
+    if (/^[ \t]{0,3}>/.test(line)) {
+      quote = (quote ?? true) && /^[ \t]*(?:>[ \t]*)+$/.test(line);
+    } else {
+      if (quote) count++;
+      quote = undefined;
+    }
+  }
+  return quote ? count + 1 : count;
+};
+
+/**
+ * The pending insertions that a change of blocks with Track Changes off writes syntax in front of,
+ * where rejecting one then leaves more lines of syntax with no text than rejecting it did before
+ * the change (#2101): the syntax of a heading, a list item, a task or a quote set on a paragraph
+ * whose whole text the insertion holds stays when it goes, as a block nobody wrote. A block that
+ * rejecting leaves with no text already, an item or a heading whose marker is not the insertion's,
+ * is the block whose type changed, and may be left of its new type. The lines are counted, not how a
+ * Markdown reader reads them, which a line of syntax left alone can change (a bare `- ` under an
+ * item is the underline of a heading there). Only the lines of the insertion and of the changes are
+ * read, at a cost that does not grow with the file.
+ */
+function emptiedBy(text: string, parsed: Parsed, changes: readonly TextChange[]): MarkRange[] {
+  const near = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'ins' &&
+      mark.segments.some(({ open }) =>
+        changes.some((change) => change.from <= open.from && open.from <= change.to),
+      ),
+  );
+  if (near.length === 0) return [];
+  return near.filter((mark) => {
+    const ends = mark.segments.flatMap((segment) => [
+      segment.open.from,
+      segment.close ? closerRange(text, segment.close).to : segment.content.to,
+    ]);
+    const region = {
+      from: lineStart(text, Math.min(...ends, ...changes.map((change) => change.from))),
+      to: lineEnd(text, Math.max(...ends, ...changes.map((change) => change.to))),
+    };
+    const left = (edits: readonly TextChange[]): number | undefined => {
+      try {
+        const local = regionFile(text, parsed.ledger, region, edits);
+        const body = bodyWithoutEnd(applyChanges(local, reject(local, mark.id)));
+        return syntaxOnlyBlocks(body);
+      } catch (error) {
+        if (error instanceof EditError) return undefined;
+        throw error;
+      }
+    };
+    const was = left([]);
+    const now = left(changes);
+    return was !== undefined && now !== undefined && now > was;
+  });
 }
 
 /**
