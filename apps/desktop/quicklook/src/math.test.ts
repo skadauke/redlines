@@ -6,6 +6,23 @@ import { describe, expect, it } from 'vitest';
 import { putMath, takeMath } from './math.ts';
 import { renderPreview } from './render.ts';
 
+/** The lines both readers hold (packages/format/src/fixtures/math-lines.json), the same for both. */
+const LINES = (
+  JSON.parse(
+    readFileSync(
+      new URL('../../../../packages/format/src/fixtures/math-lines.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { cases: { text: string; tex: string[] }[] }
+).cases;
+
+describe('the lines Quick Look and the editor read alike (#1965)', () => {
+  it.each(LINES.map((line) => [line.text, line.tex] as const))('%j holds %j', (text, tex) => {
+    const html = renderPreview(`${text}\n`, 'a.md');
+    expect(html.match(/<math\b/g)?.length ?? 0).toBe(tex.length);
+  });
+});
+
 const FIXTURE = readFileSync(new URL('../fixtures/math.qmd', import.meta.url), 'utf8');
 const MARKDOWN = readFileSync(new URL('../fixtures/math.md', import.meta.url), 'utf8');
 const bodyOf = (html: string) => html.slice(html.indexOf('<body'));

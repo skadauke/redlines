@@ -84,8 +84,9 @@ describe('Shift-Return', () => {
         name: "at the start of an item's second paragraph: an empty paragraph above, no new item (#621)",
         doc: '- a⏎⏎  ‸b',
         keys: ['Shift-Enter'],
-        off: { caret: '- a⏎⏎  ⏎⏎  ‸b' },
-        on: { caret: '- a⏎⏎  <split>⏎⏎  ‸b' },
+        // With Track Changes on, the same: the empty paragraph's lines go in at the end of the
+        // item's first paragraph, as blank lines, no split (#2003).
+        ...same('- a⏎⏎  ⏎⏎  ‸b'),
       },
       {
         name: 'the same under a code fence, and with Return (#621)',

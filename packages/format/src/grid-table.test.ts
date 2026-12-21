@@ -598,6 +598,7 @@ describe('a comment or a highlight on a grid table', () => {
   });
 
   it('over every range of a table and around it, added then removed, leaves the file as it read', () => {
+    // About 6.5 s on CI's runner, past vitest's 5 s: its own timeout, with room for a busy machine.
     // The review's enumeration (#1978): every point, and ranges from every place to every third
     // place after it, over a small table between two paragraphs. A comment and a highlight must
     // each be written (none is refused), leave the table one (the reader of the Quarto check's
