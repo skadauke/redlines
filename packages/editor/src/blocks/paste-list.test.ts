@@ -13,8 +13,11 @@ import {
   type Script,
   scriptRows,
 } from './script.ts';
+import { markdown } from '@codemirror/lang-markdown';
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { GFM } from '@lezer/markdown';
 import { fuzzCount, seeded } from '../../../format/src/random-docs.ts';
-import { pastedItems } from './paste.ts';
+import { pastedItems, planRest } from './paste.ts';
 
 interface Row {
   name: string;
@@ -640,6 +643,50 @@ describe('pasting next to bare markers, other paragraphs, pending changes and ot
       checkInvariants(result);
     });
   }
+});
+
+describe('what follows a pasted list, where the parse is behind (#2091)', () => {
+  // The parser covers only so much of a document when the state is made, or right after an edit on
+  // a busy machine: the list the caret is in must be found all the same, or the paragraph that
+  // followed the list in the paste would not go in at all.
+  const above = 'A line of text.\n\n'.repeat(20_000);
+  const stateOf = (doc: string, caret: number) =>
+    EditorState.create({
+      doc,
+      selection: EditorSelection.cursor(caret),
+      extensions: [markdown({ extensions: [GFM] })],
+    });
+  const pasted = pastedItems('- pqa\n\npqc')!;
+
+  it('goes after the list, far down a long document', () => {
+    expect(pasted.at(-1)?.trailing).toEqual(['pqc']);
+    const doc = `${above}- one\n- two\n`;
+    const rest = planRest(stateOf(doc, doc.indexOf('two') + 3), pasted);
+    expect(rest?.changes).toEqual([{ from: doc.length - 1, insert: '\n\npqc' }]);
+  });
+
+  it('goes after the list where the tree is not had in time, never dropped', () => {
+    for (const [tail, at, insert] of [
+      ['- one\n- two\n', '- one\n- two'.length, '\n\npqc'],
+      [
+        '- one\n- two\n  more\n\n  - deep\n\nAfter.\n',
+        '- one\n- two\n  more\n\n  - deep'.length,
+        '\n\npqc',
+      ],
+      [
+        '- one\n- two\nlazy\n- three\nAfter.\n',
+        '- one\n- two\nlazy\n- three\nAfter.'.length,
+        '\n\npqc',
+      ],
+      ['> - one\n> - two\n>\n> In the quote.\n', '> - one\n> - two'.length, '\n>\n> pqc'],
+    ] as const) {
+      const doc = above + tail;
+      const caret = above.length + tail.indexOf('two') + 3;
+      // No time at all to parse: the list's end is read from its lines.
+      const rest = planRest(stateOf(doc, caret), pasted, 0);
+      expect(rest?.changes, tail).toEqual([{ from: above.length + at, insert }]);
+    }
+  });
 });
 
 describe('a long paste that is no list', () => {
