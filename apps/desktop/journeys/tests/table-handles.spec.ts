@@ -1,5 +1,6 @@
-// The table's handles (#1199): drawn as the picture's resize handles are, and the select-table handle
-// drags the whole table to drop it before or after other blocks, as blocks are moved.
+// The table's handles (#1199): drawn as the picture's resize handles are, as hairlines in the theme's
+// tokens (#1893), and the select-table handle drags the whole table to drop it before or after other
+// blocks, as blocks are moved.
 
 import type { Page } from '@playwright/test';
 import { expect, test, type Journey, type Scheme } from '../src/journey.ts';
@@ -7,7 +8,7 @@ import { expect, test, type Journey, type Scheme } from '../src/journey.ts';
 const TABLE = '| A | B |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n';
 const DOC = `First paragraph.\n\n${TABLE}\nLast paragraph.\n`;
 
-/** The pill of a handle: its size, ground and shadow. */
+/** The pill of a handle: its ground, its line and any shadow. */
 const pill = (page: Page, selector: string) =>
   page
     .locator(selector)
@@ -15,8 +16,33 @@ const pill = (page: Page, selector: string) =>
     .evaluate((el) => {
       const style = getComputedStyle(el, '::before');
       const own = getComputedStyle(el);
-      return { ground: style.backgroundColor, shadow: style.boxShadow, own: own.boxShadow };
+      return {
+        ground: style.backgroundColor,
+        line: style.borderTopColor,
+        width: style.borderTopWidth,
+        shadow: style.boxShadow,
+        own: own.boxShadow,
+      };
     });
+
+/** The colors the theme's tokens are, in this look. */
+const tokens = (page: Page) =>
+  page.evaluate(() => {
+    const probe = document.createElement('span');
+    document.querySelector('.cm-editor')!.append(probe);
+    const read = (name: string) => {
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color;
+    };
+    const found = {
+      card: read('--rl-card'),
+      pressed: read('--rl-pressed'),
+      ink2: read('--rl-ink-2'),
+      ink3: read('--rl-ink-3'),
+    };
+    probe.remove();
+    return found;
+  });
 
 async function open(start: (o: object) => Promise<Journey>, scheme: Scheme, tracking = false) {
   const j = await start({ doc: DOC, tracking, view: tracking ? 'redlines' : 'clean', scheme });
@@ -28,30 +54,34 @@ async function open(start: (o: object) => Promise<Journey>, scheme: Scheme, trac
 
 test.describe('table handles @tables', () => {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`the grips and the select-table handle are drawn as the picture handles (${scheme})`, async ({
+    test(`the grips and the select-table handle are hairlines in the theme’s tokens, no shadow (#1893) (${scheme})`, async ({
       start,
     }) => {
       const j = await open(start, scheme);
-      const grip = await pill(j.page, '.rl-grip');
-      expect(grip.ground, 'a white pill').toBe('rgb(255, 255, 255)');
-      expect(grip.shadow, 'with the picture handle’s hairline and shadow').toContain(
-        'rgba(0, 0, 0, 0.55) 0px 0px 0px 1px',
-      );
-      const select = await j.page.locator('.rl-table-select').evaluate((el) => ({
-        ground: getComputedStyle(el).backgroundColor,
-        svg: el.querySelector('svg') !== null,
-      }));
-      expect(select.ground).toBe('rgb(255, 255, 255)');
-      expect(select.svg, 'with a move icon').toBe(true);
+      const theme = await tokens(j.page);
+      const hairline = {
+        ground: theme.card,
+        line: theme.ink3,
+        width: '1px',
+        shadow: 'none',
+        own: 'none',
+      };
+      expect(await pill(j.page, '.rl-grip'), 'a row’s pill').toEqual(hairline);
+      expect(await pill(j.page, '.rl-table-select'), 'the table’s handle').toEqual(hairline);
+      const dots = await j.page
+        .locator('.rl-table-select')
+        .evaluate((el) => el.querySelectorAll('svg circle').length);
+      expect(dots, 'with six dots').toBe(6);
       await j.shot(`table-handles-${scheme}`);
     });
   }
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a grip keeps its size under the pointer, and only turns gray (#1369) (${scheme})`, async ({
+    test(`a grip keeps its size under the pointer, and takes the pressed ground (#1369) (${scheme})`, async ({
       start,
     }) => {
       const j = await open(start, scheme);
+      const theme = await tokens(j.page);
       const size = (selector: string) =>
         j.page
           .locator(selector)
@@ -68,14 +98,14 @@ test.describe('table handles @tables', () => {
         expect(await size(selector), `${selector} away from the pointer`).toEqual({
           width,
           height,
-          ground: 'rgb(255, 255, 255)',
+          ground: theme.card,
         });
         await j.shot(`grip-rest-${selector.slice(4)}-${scheme}`);
         await j.page.locator(selector).first().hover();
         expect(await size(selector), `${selector} under the pointer`).toEqual({
           width,
           height,
-          ground: 'rgb(240, 240, 240)',
+          ground: theme.pressed,
         });
         await j.shot(`grip-hover-${selector.slice(4)}-${scheme}`);
       }
@@ -142,36 +172,23 @@ test.describe('table handles @tables', () => {
   });
 
   for (const scheme of ['light', 'dark'] as const) {
-    test(`a grip's menu is used from the keyboard, and the chosen item looks like one under the pointer (${scheme})`, async ({
+    test(`a grip's right-click opens the toolbar's Table menu, whose items act on its row (${scheme})`, async ({
       start,
     }) => {
       const j = await open(start, scheme);
       await j.page.locator('.rl-grip').first().click({ button: 'right' });
-      const menu = j.page.locator('.rl-grip-menu');
+      // The toolbar at the pointer, with the Table menu down for the row (#1883).
+      const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
       await expect(menu).toBeVisible();
-      await j.press('ArrowDown');
-      await j.press('ArrowDown');
-      const chosen = j.page.locator('.rl-grip-item:focus');
-      await expect(chosen, 'the second item is chosen').toHaveText('Insert Row Below');
-      const background = (locator: typeof chosen) =>
-        locator.evaluate((el) => getComputedStyle(el).backgroundColor);
-      const byKeys = await background(chosen);
-      await j.shot(`grip-menu-keys-${scheme}`);
-      // The same item under the pointer.
-      await j.page.mouse.move(0, 0);
-      await j.page.locator('.rl-grip-item', { hasText: 'Delete Table' }).hover();
-      const hovered = await background(
-        j.page.locator('.rl-grip-item', { hasText: 'Delete Table' }),
-      );
-      expect(byKeys, 'chosen with the keys looks as under the pointer').toBe(hovered);
+      await expect(j.page.locator('.rl-grip-menu'), 'no menu of the grip’s own').toHaveCount(0);
+      await j.shot(`grip-table-menu-${scheme}`);
+      // The toolbar goes, with its menu, and the pointer finds the grips again.
       await j.press('Escape');
-      await expect(menu).toBeHidden();
-      // Return runs the chosen item.
+      if (await j.page.locator('.rl-toolbar').isVisible()) await j.press('Escape');
+      await expect(j.page.locator('.rl-toolbar')).toBeHidden();
       await j.hover('1');
       await j.page.locator('.rl-grip').first().click({ button: 'right' });
-      await j.press('ArrowDown');
-      await j.press('ArrowDown');
-      await j.press('Enter');
+      await menu.locator('[data-command="table.insertRowBelow"]').click();
       await expect(menu).toBeHidden();
       expect(await j.text(), 'a row was inserted below the first').toMatch(
         /\| 1 \| 2 \|\n\|\s+\|\s+\|\n\| 3 \| 4 \|/,
@@ -350,10 +367,12 @@ test.describe('table handles @tables', () => {
       await j.press('Alt+ArrowDown');
       await j.settle();
       // At 200% text size the first block is below the window, and the caret took the page to it:
-      // back to the table, as a person scrolls to what they take hold of (#1857).
+      // back to the table, as a person scrolls to what they take hold of (#1857). Over the middle of
+      // a cell, away from its left edge, where the + of the first column's boundary stands in the
+      // corner's place.
       await j.page.locator('.rl-tbl').scrollIntoViewIfNeeded();
       await j.settle();
-      await j.hover('Q2');
+      await j.page.locator('.rl-tc', { hasText: 'Q2' }).first().hover();
       await expect(j.page.locator('.rl-table-select')).toBeVisible();
       const handle = (await j.page.locator('.rl-table-select').boundingBox())!;
       await j.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
