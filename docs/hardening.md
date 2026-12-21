@@ -240,10 +240,11 @@ cell and no longer line survives ([format.md](format.md) §9.7, #1901). `grid-ta
 that an edit in or beside one leaves it a grid table: its cases (typing into the padding and past
 it, Return, a paste of lines, a deletion across a rule, spans, colons, wide characters, a later key
 by the same person and by another, several edits at once, an agent's change of words, the empty
-lines beside the table), and a random suite that puts
+lines beside the table, a tracked edit accepted and the edit made untracked, byte for byte, edit
+after edit, and a comment or a highlight on the table, its views and its removal), and a random suite that puts
 one or two of the cases' tables (plain, with spans, with colons and wide characters) in a document,
 with `\n` or `\r\n`, and makes up to five edits in, across and beside them, tracked and
-untracked, by two people in turn. After every edit the table must be
+untracked, by two people in turn, never through the middle of a marker. After every edit the table must be
 one in the file, in the newest view and in the original view, the original view must be as it was
 for a tracked edit, and every order of decisions must read alike where there are four marks or
 fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of

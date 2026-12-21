@@ -1448,8 +1448,9 @@ middle of a paragraph it splits the paragraph.
 - A table row that holds a marker is written with a leading `|` (an alignment change's mark
   excepted: it ends a cell and never starts a line).
 - A closer alone on a line, with no text after it, starts no line of a paragraph: the line is an
-  HTML block that ends on that line. It stands after a closing fence (§3.3) and after the line
-  break that a change brings at the end of the document (§3.1, 4), which the ledger follows.
+  HTML block that ends on that line. It stands after a closing fence (§3.3), under a grid table's
+  last rule (§9.7), and after the line break that a change brings at the end of the document
+  (§3.1, 4), which the ledger follows.
 - The new text of a substitution that is a whole tag alone on its line, at the start of the file or after a blank line (CommonMark's
   seventh kind of HTML block: an image given a size is written as `<img …>`), has its closer on the
   next line, because a closer after the tag on its line would make the line a paragraph, which the
@@ -1616,8 +1617,8 @@ The importer ships in April.
   alone on its line. The closers of marks that end where the block starts may stand in front of
   the opener on its line (`<!--/k3x9--><!--del w2rf …-->`), which keeps a closer from starting a
   line of its own. A closer never stands at the start of a line that has text after it. (A closer alone on
-  a line, with nothing after it, is allowed: after a closing fence, and after the line break that a
-  change brings at the end of the document, §3.1.) An edit
+  a line, with nothing after it, is allowed: after a closing fence, under a grid table's last rule
+  (§9.7), and after the line break that a change brings at the end of the document, §3.1.) An edit
   is widened until none would (§3.2), or refused. A decision that takes away the opener in front
   of a closer (accepting or rejecting the mark, or deleting a thread) leaves no more of them than
   the file had either: the closer of a comment or a highlight goes back to the end of the line
@@ -5547,7 +5548,8 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   (pandoc does, and misreads it). The Quarto check ([research](research/quarto-check.md)) has pandoc
   itself read what was written.
 - **What is read as one.** Lines at the first column, between two blank lines or the ends of the
-  text, each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
+  text (the line under them may also be a line of closers alone, where a mark around the table
+  ends, below), each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
   rule, all equally wide, whose rules and bars close every cell and leave no part of the grid in no
   cell and no row without a line. Width is counted as pandoc counts it, a character at a time: an
   East Asian wide character and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are
@@ -5575,7 +5577,10 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   and leaves the grid: the text becomes spaces, what is left of the last line's text moves to where
   that text began (left indented, it could read as code), and what was typed over the selection goes
   where the first of its text was. Whole lines deleted that leave a grid table (a row with its rule)
-  are deleted as selected.
+  are deleted as selected, and so is text in one line that leaves each of its bars and pluses
+  where it was (an agent's change of a row's words). Any other deletion is fitted, even where what
+  it would leave reads as some other grid: from the middle of a rule to the same column of the next
+  line, the text of the cells it covers goes and the rule stays.
 - **A selection from the text beside a table into it, or out of it,** is two edits: the text outside
   is deleted as any text is, the blank line between it and the table kept, and the cells it covers
   in the table are emptied as above. What was typed over it goes where the selection began: in the
@@ -5583,8 +5588,12 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   replaced as any block. With Track Changes on, it is one replacement of the text and the table.
 - **With Track Changes on, the edit is a replacement of the whole table** (§3.12), the table as it
   was as the old text and the fitted table as the new, in the block form of §3.3: the opener alone on
-  a line above the table and the closer alone on a line below it, with a blank line between each and
-  the table. A later edit by the same person in the new table is part of that replacement and adds no
+  a line above the table, with a blank line between it and the table, and the closer alone on the
+  line under the table's last rule, in place of the blank line there, as after a closing fence
+  (§3.3). A closer after the blank line would leave its own line as a second blank line when the
+  change is decided, one more under the table with every change accepted; in its place, accepting
+  gives the file that the edit makes with Track Changes off, byte for byte. pandoc ends a grid table
+  at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
@@ -5602,13 +5611,18 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   beside the edit is looked for in the file as written; where a marker would stand on a line of a
   table or right against it, the edit is written as the replacement above instead.
 - **A comment or a highlight with an end in a table is anchored on the whole table:** its opener
-  alone on a line in front of the empty line above the table, its closer alone on a line after the
-  empty line below it, as §3.3 places a mark around a block, so that no marker stands in a cell. A
-  comment quotes the words that were selected, not the table. A range that only starts or ends at
-  the edge of a table, the rest outside it, is placed outside it.
+  alone on a line in front of the table with a blank line after it, as §3.3 writes a mark that
+  starts a block, and its closer alone on the line under the table, in place of the blank line
+  there, as a replacement's is; so no marker stands in a cell, every view reads the file as it was,
+  and deleting the thread or dismissing the highlight gives the file back byte for byte. An end in
+  the white space at a table's edge (a selection to the start of the line under it) is the table's.
+  A comment quotes the words that were selected, not the table. A range that only starts or ends at
+  the edge of a table, or in the white space beside it, the rest outside it, is placed outside it.
 - **A format change of text in a table** (bold, italic, code, a link) is made on each line of each
   cell it covers as on a paragraph of that line's text, and the delimiters are fitted to the grid as
-  typed text is. With Track Changes on it is a replacement of the table.
+  typed text is. One from the text beside a table into a cell, or out of one, is made on the text as
+  anywhere and on the cells as here. With Track Changes on it is a replacement of the table (and of
+  the text beside it that the change takes in).
 - **What is refused,** each with its row in the ledger of refusals (`refusals.ts`):
   - text typed in a rule (a `+---+` or `+===+` line), where no cell is: "The rules of a grid table
     can't be typed in: the table would be misread. Type in a cell." Any character there leaves a
@@ -5619,9 +5633,10 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
     is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
     editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
     several carets is not written as a replacement anywhere (§3.12), and is asked about.
-  - a comment or a highlight on a table at the very start or end of the text, where there is no
-    empty line for its marker: "A comment or a highlight can't be anchored in this grid table: its
-    mark needs an empty line above the table and one below it."
+  - a comment or a highlight on a table that ends the text with no line break after it, where its
+    closer has no line: "A comment or a highlight can't be anchored in this grid table: its mark
+    needs a line under the table." Adding the line break would change the text that every view
+    reads.
   - an edit whose fitted table does not read back as one (none is known), and edits made at once
     that take each other's text: "This edit would leave a grid table that is misread, so it isn't
     made."

@@ -187,7 +187,11 @@ export function addHighlight(
 
     const eol = eolOf(text, parsed.ledgerRange);
     const anchors: TextChange[] = [
-      { from, to: from, insert: `<!--hl ${id}-->${around.openerLine ? eol : ''}` },
+      {
+        from,
+        to: from,
+        insert: `<!--hl ${id}-->${around.openerLine ? eol : ''}${around.openerBlank ? eol : ''}`,
+      },
       {
         from: to,
         to,

@@ -32,10 +32,11 @@ describe('the Quarto check’s probe', () => {
 });
 
 describe('the Quarto check’s grid table probe', () => {
-  /** The blocks of lines that start with a plus or a bar: the grid tables, or what is left of one. */
+  /** The blocks of lines that start with a plus or a bar: the grid tables, or what is left of one.
+   * A line of closers alone under one, where a mark around the table ends, ends it. */
   const grids = (text: string) =>
     text
-      .split(/\n{2,}/)
+      .split(/\n{2,}|\n(?=(?:<!--\/[a-z0-9]+-->)+(?:\n|$))/)
       .filter((block) => /^[+|]/.test(block))
       .map((block) => block.split('\n'));
   const files = gridProbe();

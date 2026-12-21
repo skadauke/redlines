@@ -7,9 +7,9 @@
 import { describe, expect, it } from 'vitest';
 import { suggestReplace } from './agent.ts';
 import { applyChanges } from './changes.ts';
-import { rejectAll } from './decide.ts';
+import { accept, acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
-import { addComment } from './comments.ts';
+import { addComment, deleteThread } from './comments.ts';
 import { GRID_MARK, GRID_RULE, GRID_TRACK, gridCaret, gridTableAt } from './grid-table.ts';
 import { addHighlight } from './highlights.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
@@ -393,6 +393,53 @@ describe('an edit in a grid table of a pandoc file', () => {
     expect(bodyOf(plain)).toContain('<!--sub b2b2 Apples-->Oranges<!--/b2b2-->');
   });
 
+  it('with Track Changes on, accepted, is the edit made with it off, byte for byte, edit after edit', () => {
+    // The replacement's closer stands in place of the blank line under the table, so accepting it
+    // leaves no line more there.
+    let plain = text;
+    let marked = text;
+    for (const letter of 'abcde') {
+      plain = untracked(plain, typed(plain, 'Apples', 6, letter));
+      const done = tracked(marked, typed(marked, 'Apples', 6, letter));
+      expect(tablesOf(bodyOf(done))).toEqual(tablesOf(newestView(done).text));
+      expect(bodyOf(applyChanges(done, rejectAll(done, undefined, 'pandoc'))), letter).toBe(
+        bodyOf(marked),
+      );
+      marked = applyChanges(done, acceptAll(done, undefined, 'pandoc'));
+      expect(bodyOf(marked), letter).toBe(bodyOf(plain));
+    }
+    expect(bodyOf(plain)).toContain('+---------+\n\nAfter.');
+  });
+
+  it('a comment on a table with a pending replacement of it nests in the replacement', () => {
+    const marked = tracked(text, typed(text, 'Apples', 6, 'x'));
+    const view = newestView(marked).text;
+    const range = { from: at(marked, 'Pears'), to: at(marked, 'Pears', 5) };
+    const done = addComment(marked, range, 'note', pandoc(ada, ['ws9s']));
+    const both = applyChanges(marked, done.changes);
+    expect(tablesOf(bodyOf(both))).toEqual(tablesOf(view));
+    expect(newestView(both).text).toBe(view);
+    expect(bodyOf(applyChanges(both, deleteThread(both, done.id)))).toBe(bodyOf(marked));
+  });
+
+  it('a deletion with an end inside a line is fitted, though what is left reads as a grid', () => {
+    // From the middle of the header's rule to the same column of the next line: the text of the
+    // cells it covers goes, and every rule stays.
+    const from = at(text, '+=====', 4);
+    for (const to of [from + 22, at(text, '| Apples', 4)]) {
+      for (const made of [
+        untracked(text, { from, to, insert: '' }),
+        newestView(tracked(text, { from, to, insert: '' })).text,
+      ]) {
+        const [table] = tablesOf(made);
+        const lines = table?.split('\n') ?? [];
+        expect(lines, String(to)).toHaveLength(8);
+        expect(lines[2]).toBe('+=========+=========+');
+        expect(lines[3]).not.toContain('Apples');
+      }
+    }
+  });
+
   it('refuses only text typed in a rule, where no cell is', () => {
     for (const make of [tracked, untracked]) {
       expect(() => make(text, typed(text, '+====', 3, 'x'))).toThrow(GRID_RULE);
@@ -500,10 +547,20 @@ describe('a comment or a highlight on a grid table', () => {
       [highlight, 'hl'],
     ] as const) {
       const marked = applyChanges(text, done.changes);
+      // The opener as any mark's that starts a block, with a blank line after it; the closer in
+      // place of the blank line under the table, as after a closing fence.
       expect(bodyOf(marked)).toBe(
-        `Before.\n<!--${kind} ${done.id}-->\n\n${FRUIT}\n\n<!--/${done.id}-->\nAfter.`,
+        `Before.\n\n<!--${kind} ${done.id}-->\n\n${FRUIT}\n<!--/${done.id}-->\nAfter.`,
       );
       expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
+      expect(newestView(marked).text, kind).toBe(text);
+      expect(originalView(marked).text, kind).toBe(text);
+      // Taken away, the mark leaves the file as it was, byte for byte.
+      const gone =
+        kind === 'cmt'
+          ? applyChanges(marked, deleteThread(marked, done.id))
+          : applyChanges(marked, accept(marked, done.id, 'pandoc'));
+      expect(bodyOf(gone), kind).toBe(bodyOf(text));
     }
     const marked = applyChanges(text, comment.changes);
     expect(parse(marked).ledger?.comments[0]?.quote).toBe('Pears');
@@ -512,18 +569,32 @@ describe('a comment or a highlight on a grid table', () => {
       { from: at(text, 'Pears', 2), to: at(text, 'Pears', 2) },
       { from: at(text, 'fore.'), to: at(text, 'Pears', 5) },
       { from: at(text, 'soft'), to: at(text, 'After', 5) },
+      // To the start of the line under the table (⇧↓), and from the blank line above it.
+      { from: at(text, 'Apples'), to: at(text, '\n\nAfter', 1) },
+      { from: at(text, 'Apples'), to: at(text, '\n\nAfter', 2) },
+      { from: at(text, '\n+---', 1), to: at(text, 'Pears', 5) },
     ]) {
       const done = addComment(text, range, 'note', pandoc());
-      expect(tablesOf(bodyOf(applyChanges(text, done.changes)))).toEqual([FRUIT]);
+      const marked = applyChanges(text, done.changes);
+      expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
+      expect(newestView(marked).text).toBe(text);
+      expect(bodyOf(applyChanges(marked, deleteThread(marked, done.id)))).toBe(bodyOf(text));
     }
   });
 
-  it('is refused where the table starts or ends the text, with no empty line for its marker', () => {
-    for (const edge of [`${FRUIT}\n\nAfter.\n`, `Before.\n\n${FRUIT}`]) {
+  it('is anchored where the table starts the text or ends it, and refused with no line under it', () => {
+    for (const edge of [`${FRUIT}\n\nAfter.\n`, `Before.\n\n${FRUIT}\n`]) {
       const range = { from: at(edge, 'Pears'), to: at(edge, 'Pears', 5) };
-      expect(() => addComment(edge, range, 'note', pandoc())).toThrow(GRID_MARK);
-      expect(() => addHighlight(edge, range, pandoc())).toThrow(GRID_MARK);
+      const done = addComment(edge, range, 'note', pandoc());
+      const marked = applyChanges(edge, done.changes);
+      expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
+      expect(newestView(marked).text).toBe(edge);
+      expect(bodyOf(applyChanges(marked, deleteThread(marked, done.id)))).toBe(bodyOf(edge));
     }
+    const last = `Before.\n\n${FRUIT}`;
+    const range = { from: at(last, 'Pears'), to: at(last, 'Pears', 5) };
+    expect(() => addComment(last, range, 'note', pandoc())).toThrow(GRID_MARK);
+    expect(() => addHighlight(last, range, pandoc())).toThrow(GRID_MARK);
   });
 
   it('in a .md file, where the lines are a paragraph, is anchored as before', () => {
@@ -557,6 +628,26 @@ describe('a format change in a grid table', () => {
     expect(tablesOf(bodyOf(marked))).toEqual([want]);
     expect(originalView(marked).text.trimEnd()).toBe(text.trimEnd());
     expect(parse(marked).marks.map((mark) => mark.kind)).toEqual(['sub']);
+  });
+
+  it('from the text beside the table into a cell, is made on both', () => {
+    const range = { from: at(text, 'fore.'), to: at(text, 'Fruit', 2) };
+    const plain = applyChanges(text, untrackedFormat(text, range, bold, { dialect: 'pandoc' }));
+    expect(plain).toContain('Be**fore.**\n\n+');
+    const [table] = tablesOf(plain);
+    expect(table).toContain('| **Fr**uit |');
+    const marked = applyChanges(text, trackedFormat(text, range, bold, pandoc()).changes);
+    expect(newestView(marked).text).toBe(plain);
+    expect(tablesOf(bodyOf(marked))).toEqual([table]);
+    expect(originalView(marked).text).toBe(text);
+    expect(bodyOf(applyChanges(marked, acceptAll(marked, undefined, 'pandoc')))).toBe(
+      bodyOf(plain),
+    );
+    // And from a cell into the text after the table.
+    const after = { from: at(text, 'soft'), to: at(text, 'After', 3) };
+    const out = applyChanges(text, untrackedFormat(text, after, bold, { dialect: 'pandoc' }));
+    expect(out).toContain('**Aft**er.');
+    expect(tablesOf(out)[0]).toContain('| **soft** |');
   });
 
   it('takes each line of each cell it covers, and leaves the rest of the line', () => {
@@ -732,12 +823,13 @@ describe('random edits in and beside grid tables', () => {
                     to: Math.min(body.length, from + 1 + Math.floor(r() * 30)),
                     insert: pick(['Z', 'new text', lf('a\nb')]),
                   };
-        // Not through the middle of a marker or of a line break of two characters.
-        if (
-          /<!--[^>]*$/.test(body.slice(0, edit.from)) ||
-          /<!--[^>]*$/.test(body.slice(0, edit.to))
-        )
-          continue;
+        // Not through the middle of a marker (the editor takes one whole, or none of it) or of a line
+        // break of two characters.
+        const inMarker = (at: number) =>
+          [...body.matchAll(/<!--[^]*?-->/g)].some(
+            (m) => m.index < at && at < m.index + m[0].length,
+          );
+        if (inMarker(edit.from) || inMarker(edit.to)) continue;
         if (body[edit.from - 1] === '\r' || body[edit.to - 1] === '\r') continue;
         const who = r() < 0.6 ? ada : bo;
         const tracking = r() < 0.7;

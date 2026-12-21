@@ -55,7 +55,7 @@ import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from '.
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds, widenedAtOnce } from './edits-widen.ts';
-import { GRID_TRACK, gridEdits, gridPieces, gridsStand } from './grid-table.ts';
+import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
 import type { GridEdits } from './grid-table.ts';
 import { widenedCellFormat } from './table-widen.ts';
 import { heardAsTables, ordersReadOtherwiseNear, readsOtherMicromark } from './widen.ts';
@@ -3200,22 +3200,33 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  const grid = withDialect(ctx.dialect, () => gridFormatted(text, range, op));
+  const grid = withDialect(ctx.dialect, () =>
+    gridFormatted(text, range, op, (part) =>
+      formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
+    ),
+  );
   return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
 }
 
 /**
  * A format change of text in a grid table of a pandoc file (format §9.7), with Track Changes off:
  * made on each line of each cell it covers as on a paragraph of that line's text, and fitted to the
- * grid. Undefined where the range is not in a grid table, or the change is of blocks, which a
- * table's line doesn't hold.
+ * grid; the text beside the table that the range takes in is changed by `beside`. Undefined where
+ * no end of the range is in a grid table, or the change is of blocks, which a table's line doesn't
+ * hold.
  */
-function gridFormatted(text: string, range: Range, op: FormatOp): GridEdits | undefined {
+function gridFormatted(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  beside: (part: Range) => TextChange[],
+): GridEdits | undefined {
   if (isBlockOp(op)) return undefined;
-  const pieces = gridPieces(text, range);
-  if (!pieces || pieces.length === 0) return undefined;
-  const changes: TextChange[] = [];
-  for (const { from, to, line } of pieces) {
+  const parts = gridParts(text, range);
+  if (!parts || parts.pieces.length === 0) return undefined;
+  // The text beside the table that the range takes in is changed as text is.
+  const changes: TextChange[] = parts.outside.flatMap(beside);
+  for (const { from, to, line } of parts.pieces) {
     // The line's text from its first character, which as a paragraph is never code.
     let start = line.from;
     while (start < from && text[start] === ' ') start++;
@@ -3244,9 +3255,12 @@ function gridFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits | undefined {
-  const grid = gridFormatted(text, range, op);
+  const grid = gridFormatted(text, range, op, (part) =>
+    untrackedFormat(text, part, op, { dialect: ctx.dialect }),
+  );
   if (!grid) return undefined;
-  const done = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  const done = made && closedUnder(made);
   if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
   throw new EditError(GRID_TRACK, 'no-legal-placement');
 }

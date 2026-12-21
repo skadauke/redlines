@@ -82,7 +82,7 @@ import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
 import { EditError } from './errors.ts';
-import { GRID_TRACK, changesNothing, gridEdits, gridsStand } from './grid-table.ts';
+import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -6162,7 +6162,8 @@ function editsWidening(
   const whole = (): TrackedEdits => {
     // Heard as a table only where the edit is in one: beside it, the unit is the text's own.
     const write = () => widenedAtOnce(text, grid.edits, ctx);
-    const done = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
+    const made = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
+    const done = made && closedUnder(made);
     if (done && stands(done)) return done;
     throw new EditError(GRID_TRACK, 'no-legal-placement');
   };

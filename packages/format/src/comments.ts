@@ -139,7 +139,11 @@ export function addComment(
     // Next to an include, each marker is a line of its own, and the line break goes with it.
     const eol = eolOf(text, parsed.ledgerRange);
     const anchors: TextChange[] = [
-      { from, to: from, insert: `<!--cmt ${id}-->${around.openerLine ? eol : ''}` },
+      {
+        from,
+        to: from,
+        insert: `<!--cmt ${id}-->${around.openerLine ? eol : ''}${around.openerBlank ? eol : ''}`,
+      },
     ];
     if (!point) {
       anchors.push({

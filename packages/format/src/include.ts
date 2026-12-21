@@ -19,6 +19,8 @@ function includeAt(text: string, position: number): Range | undefined {
  * their own: the marker is then written with a line break, in front of the start and behind the end. */
 export interface AroundInclude extends Range {
   openerLine: boolean;
+  /** A blank line after the opener's own line, between it and the block it starts (a grid table). */
+  openerBlank?: boolean;
   closerLine: boolean;
 }
 

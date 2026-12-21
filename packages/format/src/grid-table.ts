@@ -24,7 +24,7 @@ export const GRID_RULE =
   "The rules of a grid table can't be typed in: the table would be misread. Type in a cell.";
 /** The words for a comment or a highlight on a table that has no empty line above or below it. */
 export const GRID_MARK =
-  "A comment or a highlight can't be anchored in this grid table: its mark needs an empty line above the table and one below it.";
+  "A comment or a highlight can't be anchored in this grid table: its mark needs a line under the table.";
 /** The words for an edit that no fit keeps a table: the last check, which nothing is known to reach. */
 export const GRID_BREAK = "This edit would leave a grid table that is misread, so it isn't made.";
 /** The words for a change in a grid table that is not written as a replacement of the table. */
@@ -75,6 +75,8 @@ const TOP = /^\+(?::?-+:?\+)+$/;
 const BOTTOM = /^\+(?::?[-=]+:?\+)+$/;
 const LINE = /^[+|].*[+|]$/;
 const BLANK = /^[ \t]*$/;
+// A line of closers alone, which a mark around a table closes on, right under it (format §9.7).
+const CLOSERS = /^(?:<!--\/[a-z0-9]+-->)+\r?$/;
 
 // Pandoc counts columns as a terminal does, a character at a time: an East Asian wide character
 // and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are two, a combining mark,
@@ -183,7 +185,8 @@ function cellsOf(lines: readonly string[], rows: readonly string[][]): Cell[] | 
 
 /**
  * The grid table that the line at `at` is a line of: the lines between two blank lines, or the ends
- * of the text, that are a grid table whole. One that is indented, in a list or a quote, under a
+ * of the text, that are a grid table whole (the line under it may be a line of closers alone, where
+ * a mark around the table ends). One that is indented, in a list or a quote, under a
  * line of text or with a marker on a line of it is not read: an edit in it is written as before.
  */
 function gridAt(text: string, at: number): Grid | undefined {
@@ -201,7 +204,7 @@ function gridAt(text: string, at: number): Grid | undefined {
   let to = from;
   for (let start = from; ;) {
     const line = lineAt(start);
-    if (start > from && BLANK.test(line)) break;
+    if (start > from && (BLANK.test(line) || CLOSERS.test(line))) break;
     if (!LINE.test(line)) return undefined;
     lines.push({ from: start, text: line });
     to = start + line.length;
@@ -645,6 +648,22 @@ interface Made {
 const inOrder = (edits: readonly TextChange[]) =>
   edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
 
+/** Whether `edit` changes the text of one line only, and leaves every bar and corner of it where it
+ * was: the cells of the line keep their places, whatever went in them. */
+function barsKept(text: string, edit: TextChange): boolean {
+  if (/[\r\n]/.test(text.slice(edit.from, edit.to) + edit.insert)) return false;
+  const start = lineStart(text, edit.from);
+  const end = lineEnd(text, edit.to);
+  const bars = (line: string) =>
+    columnsOf(line)
+      .map((char, col) => (char === '|' || char === '+' ? col : -1))
+      .filter((col) => col >= 0)
+      .join();
+  const line = text.slice(start, end);
+  const made = text.slice(start, edit.from) + edit.insert + text.slice(edit.to, end);
+  return columnsOf(made).length === columnsOf(line).length && bars(made) === bars(line);
+}
+
 /** What one edit is written as. */
 function gridEdit(text: string, edit: TextChange): Made {
   const first = gridAt(text, edit.from);
@@ -666,18 +685,26 @@ function gridEdit(text: string, edit: TextChange): Made {
   const whole = (grid: Grid | undefined) =>
     grid === undefined || (edit.from <= grid.from && grid.to <= edit.to);
   const same = first !== undefined && last !== undefined && first.from === last.from;
+  const atEdge = (at: number) =>
+    at === 0 ||
+    at === text.length ||
+    text[at - 1] === '\n' ||
+    /^\r?\n/.test(text.slice(at, at + 2));
   if (edit.from < edit.to && same && !whole(first)) {
-    // Whole lines taken, or text that leaves a grid table as it is typed: written as it is.
-    const plain = text.slice(first.from, edit.from) + edit.insert + text.slice(edit.to, first.to);
-    const lines = plain.split(/\r?\n/);
-    if (cellsOf(lines, lines.map(columnsOf))) {
-      return {
-        edits: [edit],
-        fitted: [edit],
-        outside: [],
-        inside: true,
-        tables: [{ from: first.from, text: plain }],
-      };
+    // Whole lines taken, or text in one line that leaves its bars where they were: written as it is.
+    // Other edits are fitted, even where what is left would read as some other grid.
+    if ((atEdge(edit.from) && atEdge(edit.to)) || barsKept(text, edit)) {
+      const plain = text.slice(first.from, edit.from) + edit.insert + text.slice(edit.to, first.to);
+      const lines = plain.split(/\r?\n/);
+      if (cellsOf(lines, lines.map(columnsOf))) {
+        return {
+          edits: [edit],
+          fitted: [edit],
+          outside: [],
+          inside: true,
+          tables: [{ from: first.from, text: plain }],
+        };
+      }
     }
     return fit(first);
   }
@@ -822,7 +849,12 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
   for (const { grid, edits: group } of groups.values()) {
     made.push(group.length === 1 ? gridEdit(text, group[0]!) : several(text, grid, group));
   }
-  const tables = made.flatMap((each) => each.tables);
+  // A table beside one edit and fitted by another stands as it is fitted.
+  const kept = new Map<number, GridKept>();
+  for (const each of made.toSorted((a, b) => Number(a.inside) - Number(b.inside))) {
+    for (const table of each.tables) kept.set(table.from, table);
+  }
+  const tables = [...kept.values()];
   if (tables.length === 0) return undefined;
   // Two edits that each took a table in, fitted to the table as it was, would not make one table.
   const fittedIn = made.flatMap((each) => (each.inside ? each.tables.map((t) => t.from) : []));
@@ -836,10 +868,29 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
   };
 }
 
+// The blank line between a table's last rule and a line of closers alone under it.
+const UNDER = /(^|\n)(\+[-=:+]*\+\r?\n)[ \t]*\r?\n(?=(?:<!--\/[a-z0-9]+-->)+(?:\r?\n|$))/g;
+
+/**
+ * A tracked replacement of a grid table, closed right under the table: alone on the line in place
+ * of the blank line there, as after a closing fence (format §9.7). After the blank line, the line
+ * the closer stood on would be left blank by every decision, one more under the table each time.
+ */
+export function closedUnder<T extends { changes: TextChange[] }>(done: T): T {
+  return {
+    ...done,
+    changes: done.changes.map((change) => ({
+      ...change,
+      insert: change.insert.replace(UNDER, '$1$2'),
+    })),
+  };
+}
+
 /**
  * Whether each of the tables that `gridEdits` named stands as a grid table in `after`, the file
- * that the edit made of `before`: its lines whole, with no marker on one, and a blank line above
- * and below it. A write that puts a marker on a table's last line, or right under it, fails this.
+ * that the edit made of `before`: its lines whole, with no marker on one, a blank line above it,
+ * and a blank line or a line of closers alone below it. A write that puts a marker on a table's
+ * line fails this.
  */
 export function gridsStand(before: string, after: string, tables: readonly GridKept[]): boolean {
   // What the write changed lies between the text the two files start with and the text they end
@@ -896,6 +947,39 @@ export function gridPieces(text: string, range: Range): GridPiece[] | undefined 
   return pieces;
 }
 
+/**
+ * Where a format change of `range` is made in and beside a grid table (format §9.7): the text of the
+ * cells it covers, one piece for each line of each cell, and the part of it outside the table, as
+ * text, where one end is in the table and the other in the text beside it. Undefined where no end is
+ * in a grid table, or the ends are in two.
+ */
+export function gridParts(
+  text: string,
+  range: Range,
+): { pieces: GridPiece[]; outside: Range[] } | undefined {
+  const pieces = gridPieces(text, range);
+  if (pieces) return { pieces, outside: [] };
+  if (!isPandoc() || !text.includes('+-')) return undefined;
+  const first = gridAt(text, range.from);
+  const last = gridAt(text, range.to);
+  if (first && last) return undefined;
+  if (first) {
+    if (range.from >= first.to) return undefined;
+    const inner = gridPieces(text, {
+      from: Math.max(range.from, first.from + 1),
+      to: first.to - 1,
+    });
+    let from = first.to;
+    while (from < range.to && isSpace(text[from])) from++;
+    return inner && { pieces: inner, outside: from < range.to ? [{ from, to: range.to }] : [] };
+  }
+  if (!last || range.to <= last.from) return undefined;
+  const inner = gridPieces(text, { from: last.from + 1, to: Math.min(range.to, last.to - 1) });
+  let to = last.from;
+  while (to > range.from && isSpace(text[to - 1])) to--;
+  return inner && { pieces: inner, outside: range.from < to ? [{ from: range.from, to }] : [] };
+}
+
 /** A range of a comment or a highlight with its ends out of grid tables. */
 export interface GridRange {
   /** The range to place with the usual rules. */
@@ -910,19 +994,32 @@ export interface GridRange {
 
 /**
  * A comment's or a highlight's range with an end in a grid table (format §9.7): no marker stands in
- * a cell, so the end goes out to the whole table. The opener is alone on the empty line above the
- * table's, in front of it, and the closer alone on a line after the empty line below it, each with
- * its line break as syntax: an empty line stays between each and the table, and every view reads
- * the file as it was. Undefined where no end is in a grid table, which is every range of a `.md`
- * file.
+ * a cell, so the end goes out to the whole table. The opener stands alone on a line in front of the
+ * table, with a blank line after it, as any mark that starts a block does (§3.3); the closer alone on
+ * the line under the table, in place of the blank line there, as after a closing fence. So every
+ * view reads the file as it was, and deleting the thread gives it back byte for byte. An end in the
+ * white space at a table's edge is the table's. Undefined where no end is in a grid table, which is
+ * every range of a `.md` file.
  *
- * @throws EditError where the table has no empty line above or below it (at the ends of the text).
+ * @throws EditError where the table has no line under it (at the end of the text).
  */
 export function aroundGrids(text: string, range: Range): GridRange | undefined {
   if (!isPandoc() || !text.includes('+-')) return undefined;
-  const first = gridAt(text, range.from);
-  const last = range.to === range.from ? first : gridAt(text, range.to);
   const point = range.from === range.to;
+  let first = gridAt(text, range.from);
+  let last = point ? first : gridAt(text, range.to);
+  if (!point && !first) {
+    let at = range.from;
+    while (at < range.to && isSpace(text[at])) at++;
+    const grid = at < range.to ? gridAt(text, at) : undefined;
+    if (grid?.from === at) first = grid;
+  }
+  if (!point && !last) {
+    let at = range.to;
+    while (at > range.from && isSpace(text[at - 1])) at--;
+    const grid = at > range.from ? gridAt(text, at) : undefined;
+    if (grid?.to === at) last = grid;
+  }
   const head = first && (range.from < first.to || point) ? first : undefined;
   const tail = last && (range.to > last.from || point) ? last : undefined;
   const tables = [first, last].flatMap((grid, i, both) =>
@@ -931,25 +1028,31 @@ export function aroundGrids(text: string, range: Range): GridRange | undefined {
       : [],
   );
   if (!head && !tail) {
-    if (tables.length === 0) return undefined;
-    // An end at the edge of a table, the rest outside it: the end goes off the table's line, to the
-    // text past the white space.
+    // An end at the edge of a table, or in the white space beside it, the rest outside it: the end
+    // goes off the table's line, to the text past the white space.
+    let back = range.from;
+    while (back > 0 && isSpace(text[back - 1])) back--;
+    const above = first ?? (back < range.from ? gridAt(text, back) : undefined);
+    let on = range.to;
+    while (on < text.length && isSpace(text[on])) on++;
+    const under = last ?? (on > range.to ? gridAt(text, on) : undefined);
+    const edges = [above, under].flatMap((grid) =>
+      grid && !tables.some((t) => t.from === grid.from) ? [keptOf(grid)] : [],
+    );
+    if (tables.length + edges.length === 0) return undefined;
     let { from, to } = range;
-    if (first && from === first.to) while (from < to && isSpace(text[from])) from++;
-    if (last && to === last.from) while (to > from && isSpace(text[to - 1])) to--;
-    return { inner: { from, to }, apply: (placed) => placed, tables };
+    if (above && from >= above.to) while (from < text.length && isSpace(text[from])) from++;
+    if (under && to <= under.from) while (to > 0 && isSpace(text[to - 1])) to--;
+    if (point) to = from;
+    else if (to < from) to = from;
+    return { inner: { from, to }, apply: (placed) => placed, tables: [...tables, ...edges] };
   }
-  let startAt: number | undefined;
+  const startAt = head?.from;
   let endAt: number | undefined;
-  if (head) {
-    // The empty line above: gridAt read one, or the start of the text.
-    if (head.from === 0) throw new EditError(GRID_MARK, 'no-legal-placement');
-    startAt = lineStart(text, head.from - 1);
-  }
   if (tail) {
     const below = text.indexOf('\n', tail.to);
     if (below < 0) throw new EditError(GRID_MARK, 'no-legal-placement');
-    endAt = lineEnd(text, below + 1);
+    endAt = below + 1;
   }
   const apply = (placed: AroundInclude): AroundInclude => {
     const from = startAt ?? placed.from;
@@ -957,7 +1060,8 @@ export function aroundGrids(text: string, range: Range): GridRange | undefined {
       from,
       to: Math.max(from, endAt ?? placed.to),
       openerLine: startAt !== undefined || placed.openerLine,
-      closerLine: endAt !== undefined || placed.closerLine,
+      openerBlank: startAt !== undefined || placed.openerBlank === true,
+      closerLine: endAt === undefined && placed.closerLine,
     };
   };
   if (startAt !== undefined && endAt !== undefined) {
