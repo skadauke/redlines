@@ -15,6 +15,7 @@ import {
   type FileTarget,
   type LinkDeps,
 } from './links.ts';
+import { renderMarkdown } from './markdown.ts';
 
 interface Citation {
   /** Where the citation starts and ends in the text, the line number included. */
@@ -116,6 +117,7 @@ const STYLE = `
   cursor: pointer;
 }
 .rl-citation:hover { text-decoration-color: currentColor; }
+.rl-citation:focus-visible { outline: 2px solid var(--rl-ink-2); outline-offset: 1px; border-radius: 2px; }
 .rl-more {
   margin: 0;
   padding: 0;
@@ -242,6 +244,133 @@ function writtenLinks(text: string, deps: LinkDeps): Written[] {
   return found;
 }
 
+/** The link of a citation whose file is known, which opens it. */
+function citationLink(
+  words: string,
+  target: Target,
+  citation: Citation,
+  deps: CommentTextDeps,
+): HTMLAnchorElement {
+  // No `href`, as an answer's links have none (#1957): only a click or Return follows it.
+  const link = document.createElement('a');
+  link.className = 'rl-citation';
+  link.setAttribute('role', 'link');
+  link.tabIndex = 0;
+  link.title = target.file;
+  link.textContent = words;
+  const go = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    follow(deps, target, citation.line);
+  };
+  link.addEventListener('click', go);
+  link.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') go(event);
+  });
+  link.addEventListener('dragstart', (event) => event.preventDefault());
+  return link;
+}
+
+/**
+ * The citations in the text of `root`, drawn Markdown, made links once their files are found: in
+ * each run of text that isn't already a link or a button. Resolves to whether any was.
+ */
+async function linkCitations(
+  root: HTMLElement,
+  deps: CommentTextDeps,
+  measured: (change: () => void) => void,
+): Promise<boolean> {
+  const runs: { node: Text; citations: Citation[] }[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('a, button')) continue;
+    const citations = findCitations(node.textContent ?? '');
+    if (citations.length > 0) runs.push({ node: node as Text, citations });
+  }
+  if (runs.length === 0) return false;
+  const files = await findFiles(
+    deps,
+    runs.flatMap(({ citations }) => citations),
+  );
+  if (files.every((file) => file === null)) return false;
+  measured(() => {
+    let index = 0;
+    for (const { node, citations } of runs) {
+      const text = node.textContent ?? '';
+      const parts: (string | Node)[] = [];
+      let at = 0;
+      for (const citation of citations) {
+        const target = files[index++];
+        if (!target) continue;
+        parts.push(text.slice(at, citation.from));
+        parts.push(citationLink(text.slice(citation.from, citation.to), target, citation, deps));
+        at = citation.to;
+      }
+      if (at > 0) {
+        parts.push(text.slice(at));
+        const parent = node.parentNode;
+        for (const part of parts)
+          parent?.insertBefore(
+            typeof part === 'string' ? document.createTextNode(part) : part,
+            node,
+          );
+        node.remove();
+      }
+    }
+  });
+  return true;
+}
+
+/** What More opens of an agent's reply, once drawn, and the note it is in now. */
+interface DrawnMore {
+  el: HTMLElement;
+  entry: CommentTextEntry;
+}
+
+/** The most replies' More kept drawn. */
+const MORE_KEPT = 50;
+/** By the comment and its text: a note is drawn again for every edit, its More only once. */
+const drawnMore = new Map<string, DrawnMore>();
+
+/**
+ * What More opens of an agent's reply, drawn as the chat draws an answer (#1956), its paths made
+ * links once their files are found. It is drawn when it is first opened, and not again while its
+ * text is the same (review of #2032): its text comes from the file, and a note is drawn again for
+ * every edit.
+ */
+function moreOf(
+  key: string,
+  more: string,
+  entry: CommentTextEntry,
+  deps: CommentTextDeps,
+): HTMLElement {
+  const id = `${key}\0${more}`;
+  const kept = drawnMore.get(id);
+  if (kept) {
+    // The newest is kept longest, and the note it goes into now is the one to measure again.
+    drawnMore.delete(id);
+    drawnMore.set(id, kept);
+    kept.entry = entry;
+    return kept.el;
+  }
+  const el = renderMarkdown(
+    more,
+    { ...(deps.openLink ? { openLink: deps.openLink } : {}), ...fileLinks(deps) },
+    'rl-comment-more',
+  );
+  const drawn: DrawnMore = { el, entry };
+  drawnMore.set(id, drawn);
+  if (drawnMore.size > MORE_KEPT) drawnMore.delete(drawnMore.keys().next().value ?? '');
+  void linkCitations(el, deps, (change) => {
+    // The rail measures again only if the links changed the note's size.
+    const note = el.parentElement;
+    const before = note?.offsetHeight;
+    change();
+    if (note && note.offsetHeight !== before) drawn.entry.resized?.();
+  });
+  return el;
+}
+
 /** `text` in `into`, with its written links, and a link for each citation whose file is known. */
 function fill(
   into: HTMLElement,
@@ -255,19 +384,7 @@ function fill(
   citations.forEach((citation, i) => {
     const target = files[i];
     if (target === null || target === undefined) return;
-    const node = () => {
-      const link = document.createElement('a');
-      link.href = '#';
-      link.className = 'rl-citation';
-      link.title = target.file;
-      link.textContent = text.slice(citation.from, citation.to);
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        follow(deps, target, citation.line);
-      });
-      return link;
-    };
+    const node = () => citationLink(text.slice(citation.from, citation.to), target, citation, deps);
     links.push({ from: citation.from, to: citation.to, node });
   });
   links.sort((a, b) => a.from - b.from);
@@ -278,7 +395,8 @@ function fill(
     at = link.to;
   }
   parts.push(text.slice(at));
-  into.replaceChildren(...parts);
+  into.replaceChildren();
+  for (const part of parts) into.append(part);
 }
 
 /** A piece of a comment's text: its first paragraph, or what More opens. */
@@ -324,21 +442,27 @@ export function renderCommentText(
   root.append(first);
   const pieces = [piece(first, shown, agent, deps)];
 
+  // What More opens of an agent's reply is drawn as Markdown when it is opened (`moreOf`). Its
+  // first line stays as typed, as a person's comment does.
   if (more !== null) {
-    const rest = document.createElement('span');
-    rest.className = 'rl-comment-more';
-    pieces.push(piece(rest, more, agent, deps));
-
     const open = opened;
     // By the comment, not by the call: a note is drawn again for every edit.
     const key = `${deps.documentPath() ?? ''}\0${entry.id ?? `${entry.by}\0${entry.text}`}`;
+    let rest: HTMLElement | null = null;
+    if (!agent) {
+      rest = document.createElement('span');
+      rest.className = 'rl-comment-more';
+      pieces.push(piece(rest, more, agent, deps));
+    }
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'rl-more';
     const draw = () => {
       toggle.textContent = open.has(key) ? 'Less' : 'More';
-      if (open.has(key)) root.append(rest);
-      else rest.remove();
+      if (open.has(key)) {
+        rest ??= moreOf(key, more, entry, deps);
+        root.append(rest);
+      } else rest?.remove();
     };
     toggle.addEventListener('click', (event) => {
       event.stopPropagation();
