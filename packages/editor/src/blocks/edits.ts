@@ -1738,6 +1738,13 @@ export function lastCharOfLine(state: EditorState, block: Block, head: number): 
   };
 }
 
+/** The column at `to` in `text`, a tab going on to the next multiple of four. */
+function columnAt(text: string, to: number): number {
+  let column = 0;
+  for (let i = 0; i < to; i++) column = text[i] === '\t' ? column + 4 - (column % 4) : column + 1;
+  return column;
+}
+
 /**
  * Shift-Return in an empty list item, its marker alone on the line (with a space after it or not,
  * and a task's box): a line break in the item, as in an item with text (#2021), `- \⏎  ‸`, a
@@ -1756,12 +1763,20 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
     line.text,
   );
   if (!found) return null;
-  // The next line at the item's text column: the marker's width and the spaces after it (in a task,
-  // the ones in front of the box), one where there are none, or tabs, or more than four, which
-  // CommonMark reads as one space and indented code (#2065's review: `-  \⏎   x`, not `  x`).
+  // The next line at the item's text column: the marker's width and the white space after it (in a
+  // task, the one in front of the box), in the file's own characters as `continuation` writes the
+  // lines after it (a tab stays a tab, and goes on to the next tab stop: `-\t\⏎ \tx`, #2119); one
+  // space where there is none, or more than four columns of it, which CommonMark reads as one space
+  // and indented code (#2065's review: `-  \⏎   x`, not `  x`). A tab in front of a box with no
+  // space after it keeps the one space: with Track Changes on the box's space is in the insertion,
+  // and a line at the tab's column made the second ⇧↩ Return's new item.
   const lead = found[3] ? /^[ \t]*/.exec(found[3])![0] : found[4]!;
-  const spaces = lead.includes('\t') || lead.length < 1 || lead.length > 4 ? 1 : lead.length;
-  const cont = `${found[1]!}${' '.repeat(found[2]!.length + spaces)}`;
+  const marked = found[1]! + found[2]!;
+  const width =
+    columnAt(marked + lead, marked.length + lead.length) - columnAt(marked, marked.length);
+  const boxed = found[3] && !found[4] && lead.includes('\t');
+  const after = boxed || width < 1 || width > 4 ? ' ' : lead;
+  const cont = `${found[1]!}${' '.repeat(found[2]!.length)}${after}`;
   const insert = `${found[4] ? '' : ' '}\\\n${cont}${EMPTY_LINE_HOLD}`;
   return {
     changes: [{ from: head, insert }],

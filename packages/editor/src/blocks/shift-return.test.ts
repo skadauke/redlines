@@ -248,6 +248,56 @@ describe('Shift-Return', () => {
         off: { file: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z' },
         on: { newest: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z', original: '- [ ] one⏎- [ ]  ' },
       },
+      // A tab after the marker goes to the next tab stop (CommonMark), so the item's text column
+      // after `-\t` is 4, not the marker's width and one: there, with Track Changes on, the third
+      // ⇧↩ made a new item (#2119).
+      ...(
+        [
+          ['- one⏎-\t‸⏎- two', '-\t', ' \t', '- one', '- two'],
+          ['1. one⏎2.\t‸⏎3. two', '2.\t', '  \t', '1. one', '3. two'],
+          ['10. one⏎11.\t‸⏎12. two', '11.\t', '   \t', '10. one', '12. two'],
+          ['- [ ] one⏎- [ ]\t‸⏎- [ ] two', '- [ ]\t', '  ', '- [ ] one', '- [ ] two'],
+          ['> - one⏎> -\t‸⏎> - two', '> -\t', '>  \t', '> - one', '> - two'],
+          ['- one⏎-\t‸', '-\t', ' \t', '- one', ''],
+          ['- one⏎-  \t‸⏎- two', '-  \t', '   \t', '- one', '- two'],
+          ['- [ ] one⏎-\t[ ]\t‸⏎- [ ] two', '-\t[ ]\t', ' \t', '- [ ] one', '- [ ] two'],
+          ['- [ ] one⏎-\t[ ] ‸⏎- [ ] two', '-\t[ ] ', ' \t', '- [ ] one', '- [ ] two'],
+        ] as const
+      ).flatMap(([doc, marker, cont, above, below]) =>
+        ['⏎', '␍⏎'].map((eol) => {
+          const after = below ? `⏎${below}` : '';
+          const lines = `${above}⏎${marker}\\⏎${cont}x\\⏎${cont}y\\⏎${cont}z${after}`.replaceAll(
+            '⏎',
+            eol,
+          );
+          return {
+            name: `in an empty item with a tab after its marker, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ x ⇧↩ y ⇧↩ z (#2119)`,
+            doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+            keys: [
+              'Shift-Enter',
+              { type: 'x' },
+              'Shift-Enter',
+              { type: 'y' },
+              'Shift-Enter',
+              { type: 'z' },
+            ] as Step[],
+            off: { file: lines },
+            on: { newest: lines, original: `${above}⏎${marker}${after}`.replaceAll('⏎', eol) },
+          };
+        }),
+      ),
+      {
+        // A tab in front of a box with no space after it: the next line keeps the one space, since
+        // at the tab's column the second ⇧↩ was Return's new item with Track Changes on (#2119).
+        name: 'in an empty task with a tab in front of its box and no space after it: ⇧↩ x ⇧↩ y (#2119)',
+        doc: '- [ ] one⏎-\t[ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two',
+          original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
+        },
+      },
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
