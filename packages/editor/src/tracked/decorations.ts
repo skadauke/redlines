@@ -285,9 +285,9 @@ function inTable(state: EditorState, pos: number): boolean {
 const BLANK = /^[ \t>]*$/;
 /** A payload that starts with a blank line: the break in front of the blocks it deletes. */
 const BREAK_FIRST = /^\r?\n[ \t>]*\r?\n/;
-/** What may come before a marker on its line without being text (format §3.2). */
+/** What may come before a marker on its line without being text (format §3.2): a box ends it. */
 const CONTAINER_PREFIX =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*$/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*$/;
 
 /** One quote's marker at the start of a line: up to three spaces, `>` and a space. */
 const QUOTE_LEVEL = /^[ \t]{0,3}>[ \t]?/;

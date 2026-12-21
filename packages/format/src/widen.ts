@@ -333,6 +333,15 @@ function widenIn(
   const first = sorted[0];
   const last = sorted.at(-1);
   if (!first || !last) throw new Untrackable('no-unit', 'There is no edit to write.');
+  /** Whether the first edit is on a thematic break's line, whose `*` or `-` is no item's marker:
+   * taking one out may leave a list, whose marker the edit doesn't take out (`marker` below). */
+  const onRule = (() => {
+    // (At the text's start, `lastIndexOf` would still look at its first character.)
+    const start = first.from === 0 ? 0 : view.text.lastIndexOf('\n', first.from - 1) + 1;
+    const end = view.text.indexOf('\n', first.from);
+    const line = view.text.slice(start, end < 0 ? undefined : end).replace(/^[ \t>]*/, '');
+    return /^([-*_])[ \t]*(?:\1[ \t]*){2,}\r?$/.test(line);
+  })();
   const spanFrom = first.from;
   const spanTo = Math.max(...sorted.map((edit) => edit.to));
   let sourceFrom = view.map.toSource(spanFrom, 1);
@@ -468,7 +477,19 @@ function widenIn(
     // A list spans what the stretch of all its items does. Where an edit gives an item another marker
     // (a change of the list's type, #2026), the list is tried after the stretch: the stretch writes
     // its items' text, and the list its markers too.
-    const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
+    // A list whose container holds any blocks spans the lines of its first item's blocks too, and is
+    // the rung that holds an edit that takes the item's marker out (its first item out of the list, a
+    // heading item or one with a sublist, #1952): for such an edit it is tried after them, not
+    // taken for them. (An edit inside the item keeps the ladder it had: beside another person's
+    // mark there, the key asks, #204. A list in a quote keeps it too: the quote is the rung there,
+    // #1518.)
+    const marker =
+      !onRule &&
+      closed.kind === 'list' &&
+      closed.prefix === '' &&
+      sourceFrom < (closed.units[0]?.children[0]?.from ?? sourceFrom);
+    const asList =
+      ofOneParagraph(closed) || topList || (closed.kind === 'list' && (newMarkers || marker));
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
     // A quote that holds a div in a `.qmd` spans what the stretch of its blocks does, and is tried
     // after it: its closer stands after the quote, where the stretch's stands in it, after the div's
