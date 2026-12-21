@@ -360,10 +360,11 @@ describe('where the tag would be an HTML block', () => {
       keys: [{ command: 'image.size.medium' }],
       tc: true,
       others: 'bo',
-      expect: { newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more' },
-      skip: {
-        render:
-          'the closer and the author’s split stand after the tag on its line, which makes the file’s tag a paragraph (format §3.5, "Known: a lone tag in the file", #2005)',
+      // The parting is in the replacement's new text, and its closer starts the line of the split:
+      // after the tag on its line it would make the tag a paragraph (format §3.5, #2005).
+      expect: {
+        file: '<sub ![a](b.png)>⏎⏎<img src="b.png" alt="a" width="360">⏎⏎</sub><split>⏎more',
+        newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more',
       },
     },
   ]);

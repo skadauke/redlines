@@ -2945,9 +2945,12 @@ follows; the pandoc block's is under it.
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
-  and its replacement stops before the split: the closer and the author's split for the parting
-  stand after the tag (#2005).
+  block (§3.3); the writer doesn't place it there yet, where another marker follows the closer
+  on the tag's line. Where a split follows the image, the replacement stops before the split, and
+  the author's own split for the parting would follow the closer on the tag's line. There the
+  parting is written in the replacement's new text, and its closer starts the line of the other
+  person's split: `<!--sub k3x9 ![a](b.png)-->⏎⏎<img …>⏎⏎<!--/k3x9--><!--split m2bd-->⏎more`.
+  Rejecting the replacement gives the file back, and it reads alike in every order (#2005).
 
 ### 3.6 Nesting
 
