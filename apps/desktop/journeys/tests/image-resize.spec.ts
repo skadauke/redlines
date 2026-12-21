@@ -105,8 +105,8 @@ async function handleAt(j: Journey, side: 'left' | 'right') {
 /**
  * Drags the handle on `side` of the image by `dx` px, as a person does: down, moves, up. It aims
  * once the picture has settled, and it holds the handle only when the press began a resize: a press
- * that landed as the picture's widget was drawn again is let go and made again, as a hand that
- * feels nothing move takes hold again (#1850).
+ * that landed as the picture's widget was drawn again is let go and made again once, as a hand that
+ * feels nothing move takes hold again, and the report says so (#1850).
  */
 async function drag(j: Journey, side: 'left' | 'right', dx: number) {
   const image = j.page.locator('.rl-image img');
@@ -118,9 +118,22 @@ async function drag(j: Journey, side: 'left' | 'right', dx: number) {
     at = await handleAt(j, side);
     await j.page.mouse.move(at.x, at.y);
     await j.page.mouse.down();
-    if ((await resizing.count()) === 1) break;
+    // The resize may begin a frame after the press: a miss only when it hasn't begun after a while.
+    const began = await expect
+      .poll(() => resizing.count(), { timeout: 500 })
+      .toBe(1)
+      .then(
+        () => true,
+        () => false,
+      );
+    if (began) break;
     await j.page.mouse.up();
-    expect(tries, `a press on the ${side} handle begins a resize`).toBeLessThan(3);
+    // One press made again, and said in the report: a lost first press is a fault a person feels,
+    // so a run that needed one shows it (a second loss fails).
+    expect(tries, `a press on the ${side} handle begins a resize`).toBe(0);
+    const note = `a press on the ${side} handle began no resize, and was made again`;
+    test.info().annotations.push({ type: 'press-retried', description: note });
+    console.log(`[image-resize] ${note}`);
   }
   await j.page.mouse.move(at.x + dx / 2, at.y, { steps: 4 });
   await j.page.mouse.move(at.x + dx, at.y, { steps: 4 });
