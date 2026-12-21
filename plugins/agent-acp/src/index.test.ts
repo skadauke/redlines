@@ -441,7 +441,7 @@ describe('the Agent Client Protocol provider', () => {
       params: { sessionId: 's1' },
     });
     expect(host.stops()).toBeGreaterThan(0);
-    expect(events.at(-1)).toEqual({ type: 'error', message: 'Stopped.' });
+    expect(events.at(-1)).toEqual({ type: 'error', message: 'Stopped.', cause: 'stopped' });
   });
 
   it('says in one line why a turn ended without an answer', async () => {
@@ -472,6 +472,7 @@ describe('the Agent Client Protocol provider', () => {
     expect(await endsWith({ stopReason: 'cancelled' })).toEqual({
       type: 'error',
       message: 'Stopped.',
+      cause: 'stopped',
     });
     const said = async (message: string, data?: unknown) =>
       (
@@ -491,11 +492,6 @@ describe('the Agent Client Protocol provider', () => {
       ['DNS lookup failed', 'its address couldn’t be found'],
       ['unable to verify the first certificate', 'the secure connection couldn’t be made'],
       ['TLS handshake failed', 'the secure connection couldn’t be made'],
-      ['Unauthorized', 'it didn’t accept the token'],
-      ['invalid token', 'it didn’t accept the token'],
-      ['authentication failed', 'it didn’t accept the token'],
-      ['device not paired', 'this Mac isn’t paired with it yet'],
-      ['pairing required', 'this Mac isn’t paired with it yet'],
       ['socket hang up', 'the connection was lost'],
       ['Quota exceeded', 'its quota or rate limit was reached'],
       ['429 Too Many Requests', 'its quota or rate limit was reached'],
@@ -504,6 +500,12 @@ describe('the Agent Client Protocol provider', () => {
     for (const [raw, words] of KNOWN) {
       expect(await said(raw), raw).toBe(`Gemini stopped: ${words}.`);
     }
+    // Gemini is a program on this Mac: a refused token is its sign-in, and a pairing, the
+    // Gateway's connection's, is none of its (#1929). OpenClaw's bridge says them (below).
+    for (const raw of ['Unauthorized', 'invalid token', 'authentication failed']) {
+      expect(await said(raw), raw).toBe("Gemini isn't signed in.");
+    }
+    expect(await said('device not paired')).toBe('Gemini failed (code -32603).');
     // The words are found in the error's data too, and its JSON kinds.
     expect(await said('Internal error', { details: 'connect ECONNREFUSED' })).toBe(
       'Gemini stopped: the connection was refused.',
@@ -554,7 +556,9 @@ describe('the Agent Client Protocol provider', () => {
     });
     expect((await eventsOf(signedOut.processes)).at(-1)).toEqual({
       type: 'error',
-      message: 'Gemini isn’t signed in. Sign in with its own command, then try again.',
+      // Sign In… opens its sheet in Preferences, which says how: no command in the words (#1878).
+      message: 'Gemini isn’t signed in.',
+      cause: 'signed-out',
     });
     const newer = fakeHost((message, agent) =>
       agent.say(answer(message.id, { protocolVersion: 2 })),
@@ -562,6 +566,7 @@ describe('the Agent Client Protocol provider', () => {
     expect((await eventsOf(newer.processes)).at(-1)).toEqual({
       type: 'error',
       message: 'Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t.',
+      cause: 'unsupported',
     });
   });
 
@@ -574,6 +579,7 @@ describe('the Agent Client Protocol provider', () => {
     expect(events.at(-1)).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached.',
+      cause: 'unreachable',
     });
   });
 
@@ -589,10 +595,12 @@ describe('the Agent Client Protocol provider', () => {
     expect(await reach('connect ECONNREFUSED 10.0.0.5:18789')).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached: the connection was refused.',
+      cause: 'unreachable',
     });
     expect(await reach('Bearer abc123def456 at [::1]:443')).toEqual({
       type: 'error',
       message: 'Gemini couldn’t be reached.',
+      cause: 'unreachable',
     });
   });
 
@@ -609,6 +617,7 @@ describe('the Agent Client Protocol provider', () => {
     expect((await eventsOf(refused.processes)).at(-1)).toEqual({
       type: 'error',
       message: 'Gemini stopped: the connection was refused.',
+      cause: 'unreachable',
     });
     const quiet = fakeHost((_message, agent) => agent.end(1, 'wss://gw.example.net/s3cr3t\n'));
     expect((await eventsOf(quiet.processes)).at(-1)).toEqual({
@@ -727,6 +736,25 @@ describe('OpenClaw’s bridge', () => {
     return events;
   }
 
+  it.each([
+    // The token Redlines holds for the Gateway, or the pairing: Check Connection…, at its sheet.
+    ['Unauthorized', 'Moby stopped: it didn’t accept the token.', 'refused'],
+    ['invalid or expired token', 'Moby stopped: it didn’t accept the token.', 'refused'],
+    ['pairing required', 'Moby stopped: this Mac isn’t paired with it yet.', 'refused'],
+    [
+      'connect ECONNREFUSED 10.0.0.5:18789',
+      'Moby stopped: the connection was refused.',
+      'unreachable',
+    ],
+  ])('reads "%s" as its connection’s (#1929)', async (raw, message, cause) => {
+    const host = fakeHost(
+      bridgeThat((prompt, agent) =>
+        agent.say({ jsonrpc: '2.0', id: prompt.id, error: { code: -32603, message: raw } }),
+      ),
+    );
+    expect((await run(host)).at(-1)).toEqual({ type: 'error', message, cause });
+  });
+
   it('has no toolbox, which an agent of any other kind has', () => {
     const processes = fakeHost(() => {}).processes;
     expect(createAcpProvider(processes, bridgeConfig)).toMatchObject({ toolbox: false });
@@ -819,6 +847,7 @@ describe('OpenClaw’s bridge', () => {
       type: 'error',
       message:
         'Moby stopped: the Gateway disconnected before it could confirm the message was accepted; check the session before retrying.',
+      cause: 'unreachable',
     });
     expect(events.some((event) => event.type === 'done')).toBe(false);
   });
@@ -897,6 +926,7 @@ describe('OpenClaw’s bridge', () => {
       type: 'error',
       message:
         'Moby couldn’t open a session: it doesn’t take tools from Redlines for a session; set them up at the Gateway.',
+      cause: 'unsupported',
     });
   });
 
