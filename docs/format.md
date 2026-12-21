@@ -1889,6 +1889,15 @@ The importer ships in April.
   view, not its bytes: the opener stays on its line. The older form is not one Redlines writes, and
   it is the form that read otherwise; the two forms have the same views and decisions, and giving
   the bytes back would give back a file that reads otherwise.
+- The same older form starts a paragraph at the top level or in a quote:
+  `<!--ins k3x9-->My paragraph.<!--/k3x9-->` is an HTML block, which shows its text raw. An inline
+  format with Track Changes on that writes its syntax as typed text into the author's own insertion
+  right after such an opener (Bold on all of a paragraph they typed) gives the opener, and the
+  openers before it on the line, the line of the form above first: `<!--ins k3x9-->⏎⏎**My
+  paragraph.**<!--/k3x9-->`, so that the format shows in the file and in every decision, not as the
+  characters typed (#2112). The opener keeps its id, author and payload. An opener on a wrapped
+  line of a paragraph keeps its place, which a line of its own would part, and a list item's is put
+  right as above.
 - In a GitHub alert, the opener is appended to the `[!NOTE]` line. A mark that starts at the start
   of the alert's body is written as any mark at the start of a wrapped line is (§3.2): its opener
   goes at the end of the `[!TYPE]` line and the line break is in the change, so that no marker
@@ -2192,6 +2201,9 @@ that line so that it reads as it did (#1838):
   finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
   the list at once. Where neither is written as planned (a backslash in both paragraphs, a
   backslash and a blank line in the last, lines that move by the item's offset), the item is kept.
+  The replacement never writes a mark's marker again as new text: beside a pending change in the
+  paragraph it starts after the change's last marker, where text is left on that line
+  (`more<!--ins k3x9--> y<!--/k3x9--> and⏎--`), and otherwise the item is kept.
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.

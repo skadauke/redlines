@@ -4,6 +4,8 @@ import { accept, acceptAll, canReject, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parseFormatOps } from './format-ops.ts';
 import type { FormatOp, InlineFormat } from './format-ops.ts';
+import { DELIMITER } from './format-ops.ts';
+import { readHtml } from './micromark-read.ts';
 import {
   fineFormat as trackedFormat,
   trackedFormat as widenedFormat,
@@ -959,6 +961,57 @@ describe('next to pending changes', () => {
     expect(body(format(replaced, rangeOf(replaced, 'new'), bold(true)))).toBe(
       'Plain <!--sub p7qd old-->**new**<!--/p7qd--> here.\n',
     );
+  });
+
+  it('gives your own inserted paragraph its opener line when the format is on all its text (#2112)', () => {
+    // The opener at the start of the paragraph's line, with the text after it, is an older form
+    // that Markdown reads as raw HTML: the syntax typed after it would show as typed characters.
+    // The opener gets its line (format §3.3), and the format shows in every decision.
+    const html = (text: string) => readHtml(text).replace(/\n/g, '');
+    const cases: [string, string, string, string][] = [
+      ['', '<!--ins p9q8-->', '\n\n', ''],
+      ['One.\n\n', '<!--ins p9q8-->', '\n\n', '<p>One.</p>'],
+      ['One.\n\n', '<!--ins p9q8--><!--cmt c8d2-->', '\n\n', '<p>One.</p>'],
+      ['> One.\n>\n> ', '<!--ins p9q8-->', '\n>\n> ', ''],
+    ];
+    for (const [above, openers, carrier, kept] of cases) {
+      for (const eol of ['\n', '\r\n']) {
+        for (const [name, tag] of [
+          ['bold', 'strong'],
+          ['strike', 'del'],
+          ['italic', 'em'],
+        ] as const) {
+          const op = inline(name, true);
+          const threads = openers.includes('c8d2')
+            ? ['  c8d2:', '    - {by: ada, at: 2026-10-13T22:30Z, text: Why?}']
+            : [];
+          const closers = openers.includes('c8d2') ? '<!--/c8d2-->' : '';
+          const text = file(
+            `${above}${openers}My paragraph.${closers}<!--/p9q8-->`,
+            { p9q8: 'ada' },
+            threads,
+          ).replaceAll('\n', eol);
+          const after = format(text, rangeOf(text, 'My paragraph.'), op);
+          const syntax = DELIMITER[name];
+          const wanted = `${above}${openers.replace(/-->(?=<|$)/g, `-->${carrier}`)}${syntax}My paragraph.${syntax}${closers}<!--/p9q8-->`;
+          expect(body(after).replaceAll('\r\n', '\n')).toBe(`${wanted}\n`);
+          const shown = above.startsWith('>')
+            ? `<blockquote><p>One.</p><p><${tag}>My paragraph.</${tag}></p></blockquote>`
+            : `${kept}<p><${tag}>My paragraph.</${tag}></p>`;
+          // The file, its newest view and its acceptance read the format; rejecting leaves what
+          // was there before the paragraph.
+          expect(html(after)).toBe(shown);
+          expect(html(accepted(after, 'p9q8'))).toBe(shown);
+          expect(html(rejected(after, 'p9q8'))).toBe(html(rejected(text, 'p9q8')));
+          expect(html(applyChanges(after, rejectAll(after)))).toBe(html(rejected(text, 'p9q8')));
+          // Turning it off gives back the text, with the opener on its line.
+          const off = format(after, rangeOf(after, 'My paragraph.'), inline(name, false));
+          expect(html(accepted(off, 'p9q8'))).toBe(
+            shown.replace(new RegExp(`</?${tag}>`, 'g'), ''),
+          );
+        }
+      }
+    }
   });
 
   it('wraps around your own insertion when text stands on both sides of it', () => {
