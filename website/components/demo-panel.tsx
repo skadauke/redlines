@@ -108,7 +108,7 @@ export function DemoPanel({
         // The sheet keeps the fallback's height, so nothing below it moves.
         setMinHeight(fallback.current?.offsetHeight ?? null);
         let latest: DemoState | null = null;
-        const made = mountDemo(hostEl, {
+        const made = await mountDemo(hostEl, {
           demo,
           onState: (next) => {
             latest = next;
@@ -120,6 +120,11 @@ export function DemoPanel({
             noticeTimer = setTimeout(() => setNotice(''), NOTICE_MS);
           },
         });
+        // A demo with an agent fetches its panel's file first: the page may have left meanwhile.
+        if (cancelled) {
+          made.destroy();
+          return;
+        }
         handle = made;
         performance.mark('redlines-embed-mounted');
         if (latest) setMounted({ handle: made, state: latest });
