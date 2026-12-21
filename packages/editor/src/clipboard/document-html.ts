@@ -147,7 +147,7 @@ export function editorDocumentHtml(view: EditorView, original = false): string {
   return documentHtml(state.doc.toString(), original ? 'original' : 'clean', {
     emoji: state.facet(emojiLookup),
     resolveImage: state.facet(imageResolver) ?? undefined,
-    formulas: pageFormulas(loadedMathEngine(state)),
+    formulas: pageFormulas(loadedMathEngine(state), false, state.facet(dialectFacet)),
     // A pandoc file's own layer, from what the window has read of its files.
     ...(state.facet(dialectFacet) === 'pandoc'
       ? {
