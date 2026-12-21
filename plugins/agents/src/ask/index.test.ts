@@ -451,7 +451,7 @@ describe('asking', () => {
     const { editor } = mount({
       script: async function* ({ tools }) {
         await tools.initialize();
-        yield { type: 'error', message: 'Claude has hit its usage limit. Try again later.' };
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
       },
     });
     select(editor, 'first lien');
@@ -462,23 +462,54 @@ describe('asking', () => {
     );
     // The question is in the box again, to ask once more.
     await vi.waitFor(() => expect(field()?.value).toBe('What is a lien?'));
-    // A usage limit is not for Preferences to put right: no way there is offered.
-    expect(button('Open Preferences')).toBeUndefined();
+    // A usage limit is not for Preferences to put right: the line offers to try again (#1878).
+    expect(button('Sign In…')).toBeUndefined();
+    expect(button('Try Again')).toBeDefined();
   });
 
-  it('offers to open Preferences for a failure they can put right', async () => {
-    const { editor, preferences } = mount({
+  it('asks the same question again from a failure’s Try Again, and empties the field (#1878)', async () => {
+    let calls = 0;
+    const { editor, claude } = mount({
       script: async function* ({ tools }) {
         await tools.initialize();
-        yield { type: 'error', message: 'Claude isn’t signed in.', setup: true };
+        calls++;
+        if (calls === 1) {
+          yield { type: 'error', message: 'Claude can’t reach the network.', cause: 'network' };
+          return;
+        }
+        yield { type: 'done', finalText: 'A lien is a claim.' };
       },
     });
     select(editor, 'first lien');
     editor.commands.run('ask.start');
     ask('What is a lien?');
-    await vi.waitFor(() => expect(button('Open Preferences')).toBeDefined());
+    await vi.waitFor(() => expect(button('Try Again')).toBeDefined());
+    await vi.waitFor(() => expect(field()?.value).toBe('What is a lien?'));
+    button('Try Again')?.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('.rl-qa')?.textContent).toContain('A lien is a claim.'),
+    );
+    expect(claude.requests.map((request) => request.prompt)).toEqual([
+      'What is a lien?',
+      'What is a lien?',
+    ]);
+    // Asked, so it is not in the field to be asked a third time.
+    expect(field()?.value).toBe('');
+  });
+
+  it('offers Sign In for a failure of sign-in, which opens Preferences', async () => {
+    const { editor, preferences } = mount({
+      script: async function* ({ tools }) {
+        await tools.initialize();
+        yield { type: 'error', message: 'Claude isn’t signed in.', cause: 'signed-out' };
+      },
+    });
+    select(editor, 'first lien');
+    editor.commands.run('ask.start');
+    ask('What is a lien?');
+    await vi.waitFor(() => expect(button('Sign In…')).toBeDefined());
     expect(preferences).toEqual([]);
-    button('Open Preferences')?.click();
+    button('Sign In…')?.click();
     expect(preferences).toEqual(['agents']);
   });
 
