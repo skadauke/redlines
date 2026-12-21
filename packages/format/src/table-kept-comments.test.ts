@@ -2,7 +2,7 @@
 // in the deletion's payload until the deletion is decided (format §3.7, rule 4; #1475).
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { addComment, deleteThread } from './comments.ts';
+import { addComment, deleteThread, reply, resolve } from './comments.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -17,6 +17,7 @@ import {
   exactly,
   expectEveryOrderAlike,
   expectInOrder,
+  expectNoDecisionRefused,
   file,
   thread,
 } from './test-helpers.ts';
@@ -121,7 +122,12 @@ const noted = (table: string, word: string) =>
 const lit = (table: string, word: string) =>
   file(table.replace(word, `<!--hl h4kz-->${word}<!--/h4kz-->`), { h4kz: 'bo' });
 
-type Shape = { kind: 'deleteRows'; rows: number[] } | { kind: 'deleteCols'; cols: number[] };
+type Shape =
+  | { kind: 'deleteRows'; rows: number[] }
+  | { kind: 'deleteCols'; cols: number[] }
+  | { kind: 'moveRows'; rows: number[]; to: number }
+  | { kind: 'moveCols'; cols: number[]; to: number }
+  | { kind: 'insertRows'; after: number; count: number };
 function edit(text: string, shape: Shape, ids = ['k3x9'], who: typeof ada | null = ada): string {
   const table = readTables(text, parse(text))[0]?.from ?? 0;
   const op = { ...shape, table } as TableOp;
@@ -322,16 +328,31 @@ describe('deleting a row that holds a comment, tracked (format §3.7, rule 4)', 
     expect(parse(made).warnings).toEqual([]);
   });
 
-  it('a mark that code in the row would take in the payload is not kept', () => {
+  it('a mark that code in the row would take in the payload is not kept: a point at once', () => {
+    // A code span can't cross a cell in the table, but the payload is one line, where it can.
     const coded = file(
       ROWS.replace('| Pears  | 5     |', '| `a | <!--cmt c9qf-->b<!--/c9qf-->` |'),
       {},
       thread('c9qf', 'bo'),
     );
-    if (!parse(coded).marks.some((mark) => mark.id === 'c9qf')) return;
+    expect(parse(coded).marks.some((mark) => mark.id === 'c9qf')).toBe(true);
     const made = edit(coded, { kind: 'deleteRows', rows: [2] });
+    expect(trim(made)).toContain(String.raw`<!--del k3x9 row=2 \| \x60a \| b\x60 \|-->`);
+    expect(trim(made)).toContain('| <!--cmt c9qf-->Plums  |');
     expect(parse(made).warnings).toEqual([]);
     expect(threads(made)).toEqual(['c9qf']);
+    expectEveryOrderAlike('code', made, bodyOf);
+  });
+
+  it('a `<!--` before the comment hides it in the table already: there is no mark to keep', () => {
+    const hidden = file(
+      ROWS.replace('| Pears  | 5     |', '| <!-- | <!--cmt c9qf-->b<!--/c9qf--> |'),
+      {},
+      thread('c9qf', 'bo'),
+    );
+    expect(parse(hidden).marks.some((mark) => mark.id === 'c9qf')).toBe(false);
+    const made = edit(hidden, { kind: 'deleteRows', rows: [2] });
+    expect(parse(made).marks.some((mark) => mark.id === 'c9qf')).toBe(false);
   });
 });
 
@@ -415,5 +436,157 @@ describe('deleting a column that holds a comment, tracked (format §3.7, rule 4)
   it('with Track Changes off the column goes, and the comment is a point at once', () => {
     const plain = edit(start, { kind: 'deleteCols', cols: [1] }, [], null);
     expect(trim(plain)).toContain('| Fruit  | <!--cmt c9qf-->Price |');
+  });
+});
+
+describe('a kept comment beside other changes (format §3.7, rule 4; second review of #1970)', () => {
+  /** The payloads of the file's deleted rows and columns, decoded enough to see a marker. */
+  const keeps = (text: string, id: string) =>
+    bodyOf(text)
+      .split('\n')
+      .some((line) => line.startsWith('<!--del ') && line.includes(`cmt ${id}-\\->`));
+  const FRUIT = '| Fruit  |\n| ------ |\n| Apples |\n| Pears  |\n| Plums  |\n| Kiwis  |';
+
+  it('a pending move beside a deleted row: no comment is kept, and every order reads alike', () => {
+    // Bo has a comment on Pears; Ada deletes that row, and Bo moves Plums, the next row, to the end.
+    // A kept comment's point would land on Kiwis in one order of deciding and on Plums in the other.
+    const start = noted(FRUIT, 'Pears');
+    const deleteFirst = edit(
+      edit(start, { kind: 'deleteRows', rows: [2] }),
+      { kind: 'moveRows', rows: [2], to: 4 },
+      ['n3cd', 'q6rs'],
+      bo,
+    );
+    const moveFirst = edit(
+      edit(start, { kind: 'moveRows', rows: [3], to: 5 }, ['n3cd', 'q6rs'], bo),
+      { kind: 'deleteRows', rows: [2] },
+    );
+    for (const [label, text] of [
+      ['deleted, then moved', deleteFirst],
+      ['moved, then deleted', moveFirst],
+    ] as const) {
+      expect(keeps(text, 'c9qf'), label).toBe(false);
+      expect(threads(text), label).toEqual(['c9qf']);
+      expectInOrder(label, ['c9qf'], text);
+      expectEveryOrderAlike(label, text, bodyOf);
+      expectNoDecisionRefused(label, text);
+    }
+    // The move lets the comment go where accepting the deletion would have put it, as before.
+    expect(trim(deleteFirst)).toContain('<!--cmt c9qf-->Plums');
+  }, 60_000);
+
+  it('a pending move beside a deleted column: no comment is kept, and every order reads alike', () => {
+    const table =
+      '| Fruit  | Count | Price | Note |\n| ------ | ----- | ----- | ---- |\n| Apples | 3     | 1.20  | ok   |\n| Pears  | 5     | 0.90  | hm   |';
+    const start = noted(table, '5');
+    const deleteFirst = edit(
+      edit(start, { kind: 'deleteCols', cols: [1] }),
+      { kind: 'moveCols', cols: [1], to: 0 },
+      ['n3cd', 'q6rs'],
+      bo,
+    );
+    const moveFirst = edit(
+      edit(start, { kind: 'moveCols', cols: [2], to: 0 }, ['n3cd', 'q6rs'], bo),
+      { kind: 'deleteCols', cols: [2] },
+    );
+    for (const [label, text] of [
+      ['deleted, then moved', deleteFirst],
+      ['moved, then deleted', moveFirst],
+    ] as const) {
+      expect(keeps(text, 'c9qf'), label).toBe(false);
+      expect(threads(text), label).toEqual(['c9qf']);
+      expectEveryOrderAlike(label, text, bodyOf);
+      expectNoDecisionRefused(label, text);
+    }
+  }, 60_000);
+
+  it('a highlight stays kept beside a pending move: it has no point, and reads alike', () => {
+    const start = lit(FRUIT, 'Pears');
+    const text = edit(
+      edit(start, { kind: 'deleteRows', rows: [2] }),
+      { kind: 'moveRows', rows: [2], to: 4 },
+      ['n3cd', 'q6rs'],
+      bo,
+    );
+    expect(trim(text)).toContain('<!-\\-hl h4kz-\\->Pears');
+    expectEveryOrderAlike('highlight, moved', text, bodyOf);
+    expectNoDecisionRefused('highlight, moved', text);
+  }, 60_000);
+
+  it('rows with no pipe at their start: the point passes to the end of a deleted row before it', () => {
+    // Bo comments on bc; Ada deletes its row, then Bo deletes the row above. The row after, ad,
+    // can't take a marker at its start, so the point is at the end of what stands before: the row
+    // above when it is rejected, the header when it is accepted, in every order.
+    const bare = file('Hx | Hy | Hz\n-- | -- | --\nab | bb | cb\nac | bc | cc\nad | bd | cd');
+    const at = bare.indexOf('bc');
+    const noted2 = applyChanges(
+      bare,
+      addComment(bare, { from: at, to: at + 2 }, 'A note.', context(bo, ['c9qf'])).changes,
+    );
+    const one = edit(noted2, { kind: 'deleteRows', rows: [2] });
+    expect(keeps(one, 'c9qf')).toBe(true);
+    const two = edit(one, { kind: 'deleteRows', rows: [1] }, ['c2dd'], bo);
+    const onCb = decided(two, [accept, 'k3x9'], [reject, 'c2dd']);
+    expect(trim(onCb)).toContain('cb<!--cmt c9qf-->');
+    expect(decided(two, [reject, 'c2dd'], [accept, 'k3x9'])).toBe(onCb);
+    const onHz = decided(two, [accept, 'k3x9'], [accept, 'c2dd']);
+    expect(trim(onHz)).toContain('Hz<!--cmt c9qf-->');
+    expect(decided(two, [accept, 'c2dd'], [accept, 'k3x9'])).toBe(onHz);
+    expectEveryOrderAlike('bare rows', two, bodyOf);
+    expectNoDecisionRefused('bare rows', two);
+  }, 60_000);
+
+  it('a row inserted beside it: deciding the insertion first moves the point with it', () => {
+    const deleted = edit(noted(ROWS, 'Pears'), { kind: 'deleteRows', rows: [2] });
+    for (const after of [1, 2]) {
+      const text = edit(deleted, { kind: 'insertRows', after, count: 1 }, ['m5tn'], bo);
+      expect(keeps(text, 'c9qf')).toBe(true);
+      expectEveryOrderAlike(`inserted after ${after}`, text, bodyOf);
+      expectNoDecisionRefused(`inserted after ${after}`, text);
+    }
+  }, 60_000);
+
+  it('accepting the deletion keeps the thread and its quote', () => {
+    const text = file(ROWS);
+    const at = text.indexOf('Pears');
+    const noted2 = applyChanges(
+      text,
+      addComment(text, { from: at, to: at + 5 }, 'A note.', context(bo, ['c9qf'])).changes,
+    );
+    const deleted = edit(noted2, { kind: 'deleteRows', rows: [2] });
+    const after = decided(deleted, [accept, 'k3x9']);
+    const kept = parse(after).ledger.comments.find((t) => t.id === 'c9qf');
+    expect(kept?.quote).toBe('Pears');
+    expect(trim(after)).toContain('<!--cmt c9qf-->Plums');
+  });
+
+  it('resolving or replying while the deletion waits touches no marker', () => {
+    const deleted = edit(noted(ROWS, 'Pears'), { kind: 'deleteRows', rows: [2] });
+    const line = (text: string) =>
+      trim(text)
+        .split('\n')
+        .find((l) => l.startsWith('<!--del'));
+    const resolved = applyChanges(deleted, resolve(deleted, 'c9qf', context(ada, ['r7tp'])));
+    expect(line(resolved)).toBe(line(deleted));
+    expect(keeps(resolved, 'c9qf')).toBe(true);
+    const replied = applyChanges(deleted, reply(deleted, 'c9qf', 'Yes.', context(ada, ['r8tq'])));
+    expect(line(replied)).toBe(line(deleted));
+    expect(bodyOf(replied).split('<!-- redlines')[0]).toBe(
+      bodyOf(deleted).split('<!-- redlines')[0],
+    );
+    expectEveryOrderAlike('resolved', resolved, bodyOf);
+  }, 60_000);
+
+  it('a highlight with a part outside the row is not kept, and reads alike in every order', () => {
+    // (Deleting the row widens to a replacement of the table, as before the rule.)
+    const across = file(
+      ROWS.replace('Pears', '<!--hl h4kz-->Pears').replace('Plums', 'Plums<!--/h4kz-->'),
+      { h4kz: 'bo' },
+    );
+    const made = edit(across, { kind: 'deleteRows', rows: [2] }, ['k3x9', 'z2pq']);
+    expect(trim(made)).not.toMatch(/<!--del [a-z0-9]+ row=.*hl h4kz/);
+    expect(parse(made).warnings).toEqual([]);
+    expect(applyChanges(made, rejectAll(made))).toBe(across);
+    expectEveryOrderAlike('highlight across', made, bodyOf);
   });
 });

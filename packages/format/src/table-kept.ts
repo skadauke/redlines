@@ -19,13 +19,19 @@ export function keptInDeletion(parsed: Parsed, deletion: MarkRange): PayloadMark
 
 /**
  * The payload of a deleted row or column without the markers of the comments and highlights it
- * keeps: the cells as the original view reads them, and as the review view shows them.
+ * keeps: the cells as the original view reads them, and as the review view shows them. With `kind`,
+ * without those of that kind only.
  */
-export function payloadWithoutKept(parsed: Parsed, deletion: MarkRange): string {
+export function payloadWithoutKept(
+  parsed: Parsed,
+  deletion: MarkRange,
+  kind?: MarkRange['kind'],
+): string {
   const payload = deletion.payload ?? '';
   const site = keptInDeletion(parsed, deletion);
   if (!site) return payload;
   const markers = site.marks
+    .filter((mark) => kind === undefined || mark.kind === kind)
     .flatMap((mark) => mark.segments.flatMap((segment) => [segment.open, segment.close ?? []]))
     .flat()
     .toSorted((a, b) => b.from - a.from);
@@ -111,8 +117,9 @@ export function maskMarkers(text: string, marks: readonly MarkRange[]): Masked |
  * it, where accepting the first one after it would have put the point; accepting it passes the
  * point on. So the point stands in the same place in every order of the two.
  *
- * Undefined where the payload can't take it: a row with no pipe at its start, whose first cell
- * would start its line with the marker when it comes back (a renderer reads raw HTML there).
+ * Undefined where the payload can't take it: the start of a row with no pipe at its start, whose
+ * first cell would start its line with the marker when it comes back (a renderer reads raw HTML
+ * there). Its end takes one.
  */
 export function payloadWithPoints(
   deletion: TableDeletionRead,
@@ -127,7 +134,7 @@ export function payloadWithPoints(
     const read = readRowCells(row, 0, row.length);
     const cells = read.cells.slice(0, where.columns ?? read.cells.length);
     const cell = where.end ? cells.at(-1) : cells[0];
-    if (!read.leadingPipe || !cell) return undefined;
+    if (!cell || (!where.end && !read.leadingPipe)) return undefined;
     return written(head + (where.end ? beforeBackslash(row, cell.textTo) : cell.textFrom));
   }
   let from = head;

@@ -50,6 +50,7 @@ import {
   commentAcrossRows,
   commentFromAbove,
   commentsOf,
+  colPointAt,
   commentsOfCols,
   keptInCol,
   keptInRow,
@@ -454,7 +455,9 @@ function keptRowText(
   index: number,
 ): { text: string; marks: MarkRange[] } | undefined {
   const row = table.rows[index];
-  let marks = row ? keptInRow(parsed, row) : [];
+  // (Beside a pending move a comment is not kept: `releaseKept`.)
+  const moving = movePending(table);
+  let marks = row ? keptInRow(parsed, row).filter((m) => !moving || m.kind !== 'cmt') : [];
   while (marks.length > 0) {
     const masked = maskMarkers(text, marks);
     if (!masked) return undefined;
@@ -481,7 +484,8 @@ function keptColCells(
   table: TableRead,
   col: number,
 ): { cells: string[]; marks: MarkRange[] } | undefined {
-  let marks = keptInCol(parsed, table, col);
+  const moving = movePending(table);
+  let marks = keptInCol(parsed, table, col).filter((m) => !moving || m.kind !== 'cmt');
   while (marks.length > 0) {
     const masked = maskMarkers(text, marks);
     if (!masked) return undefined;
@@ -1557,23 +1561,35 @@ export function decideRows(
         .filter((mark) => mark.kind === 'cmt')
         .map((mark) => `<!--cmt ${mark.id}-->`);
       if (markers.length === 0) continue;
+      // What stands right after the row: a deleted row that waits there, or the row. The point is at
+      // the start of its first cell, where that row has a pipe at its start; else at the end of what
+      // stands right before: a deleted row that waits there, or the row above. Rejecting a row that
+      // waits makes it the row that stands there, and accepting it passes the point on by the same
+      // rule, so every order puts the point in one place.
+      const position = deletion.position;
       const next = waitingBeside(table.deletions, line, decidedLines, 1);
-      if (next && payloadWithPoints(next.deletion, '') !== undefined) {
+      const starts = next
+        ? payloadWithPoints(next.deletion, '') !== undefined
+        : table.rows[position]?.leadingPipe === true;
+      if (starts && next) {
         pass(next.line, 'start', markers);
         continue;
       }
-      const last = deletion.position >= table.rows.length;
-      const before = last ? waitingBeside(table.deletions, line, decidedLines, -1) : undefined;
-      if (before && payloadWithPoints(before.deletion, '', { end: true, columns }) !== undefined) {
-        pass(before.line, 'end', markers);
-        continue;
+      if (!starts) {
+        const before = waitingBeside(table.deletions, line, decidedLines, -1);
+        if (
+          before &&
+          payloadWithPoints(before.deletion, '', { end: true, columns }) !== undefined
+        ) {
+          pass(before.line, 'end', markers);
+          continue;
+        }
       }
-      const at = rowPointAt(
-        text,
-        table,
-        Math.min(deletion.position, table.rows.length),
-        () => true,
-      );
+      // The start of the row that stands there, or the end of the row above it; the start of a
+      // header with no pipe at its start, which has none above.
+      const at =
+        (starts ? null : rowPointAt(text, table, position, (i) => i < position)) ??
+        rowPointAt(text, table, Math.min(position, table.rows.length), () => true);
       if (at === null) continue;
       points.set(at, [...(points.get(at) ?? []), ...markers]);
     }
@@ -1676,6 +1692,62 @@ function relocatedPatch(text: string, table: TableRead, index: number): TextChan
   return marker ? [{ ...marker, insert: '' }] : [];
 }
 
+/** Whether a move of rows or columns in `table` is pending: its old place is a deletion line. */
+const movePending = (table: TableRead) =>
+  table.deletions.some((deletion) => deletion.mark.entry.move !== undefined);
+
+/**
+ * The comments that the pending deleted rows and columns of the table at `at` keep (rule 4), made
+ * point comments now, where accepting the deletion would put them if nothing else waited, and taken
+ * out of the payloads. A move beside a deleted row would make that place depend on the order of
+ * deciding the move and the deletion (#1475): a table with a pending move keeps none, as before the
+ * rule (`deleteRows`, `deleteCols`), and a move made in a table that keeps some lets them go first.
+ * Highlights stay: they have no point, and go or come back with the deletion in every order.
+ */
+function releaseKept(text: string, at: number): TextChange[] {
+  const parsed = parse(text);
+  if (!parsed.payloads.some((site) => site.table !== undefined)) return [];
+  const table = readTables(text, parsed).find((t) => t.from === at);
+  if (!table) return [];
+  const changes: TextChange[] = [];
+  for (const deletion of table.deletions) {
+    const site = keptInDeletion(parsed, deletion.mark);
+    const comments = site?.marks.filter((mark) => mark.kind === 'cmt') ?? [];
+    if (!site || comments.length === 0) continue;
+    const points: TextChange[] = [];
+    for (const mark of comments) {
+      let point: number | null;
+      if (deletion.axis === 'row') {
+        point = rowPointAt(text, table, Math.min(deletion.position, table.rows.length), () => true);
+      } else {
+        // The cells of the payload are one to a line: the header, the delimiter row, the rows.
+        const open = mark.segments[0]?.open;
+        const cell = open ? site.text.slice(0, open.from).split('\n').length : 0;
+        const row = table.rows[cell === 1 ? 0 : cell - 2];
+        point = row
+          ? colPointAt(
+              text,
+              table,
+              row,
+              Math.min(deletion.position - 1, table.aligns.length),
+              () => true,
+            )
+          : null;
+      }
+      // (One with no place stays kept: the move then reads as the rule's two orders allow.)
+      if (point === null) {
+        points.length = 0;
+        break;
+      }
+      points.push({ from: point, to: point, insert: `<!--cmt ${mark.id}-->` });
+    }
+    if (points.length === 0) continue;
+    const rewritten = deletionRewritten(deletion, payloadWithoutKept(parsed, deletion.mark, 'cmt'));
+    if (rewritten) changes.push(rewritten, ...points);
+  }
+  return joinPoints(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
+}
+
 const IN_REPLACEMENT = 'A mark of its own cannot stand in the new text of a pending replacement.';
 
 /**
@@ -1688,6 +1760,16 @@ const IN_REPLACEMENT = 'A mark of its own cannot stand in the new text of a pend
  */
 export function tableEdit(text: string, op: TableOp, ctx: EditContext): TableEdit {
   return withDialect(ctx.dialect, () => {
+    // A move in a table whose deleted rows or columns keep comments lets them go first (rule 4).
+    if (op.kind === 'moveRows' || op.kind === 'moveCols') {
+      const released = releaseKept(text, op.table);
+      if (released.length > 0) {
+        const freed = applyChanges(text, released);
+        const moved = tableEdit(freed, op, ctx);
+        const after = applyChanges(freed, moved.changes);
+        return { ...moved, changes: changesBetween(text, after) };
+      }
+    }
     try {
       // A table in the new text of a pending replacement takes no mark of its own there (a decision of
       // the replacement would hide it): the operation is written into the replacement's new text.
