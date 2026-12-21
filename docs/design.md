@@ -1104,7 +1104,7 @@ mode has no counterpart in the desktop app.
   refuse it ([format §3.12](format.md#312-widened-replacements)), and says so once, in a passing
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
-  paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
+  paragraph; #1188; a run of several blocks side by side is "these blocks", #2052). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
   or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
   tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
   with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are

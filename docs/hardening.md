@@ -476,9 +476,15 @@ its case; each is a bug. The list is what has been found, not a count of what is
   `own-emphasis.test.ts`), and an edit at the end of the file's last line has its paragraph to be
   replaced with. A file that holds that insertion already reads so until its author types in it,
   and a run pasted next to it stays a limit of the oracle, not of the write: rejecting the paste
-  gives that file back. Left: a decision among several changes of one author can bring a letter or
-  a second marker to stand against a run (a letter deleted, `._.___` typed in its place, the
-  deletion rejected), which no write looks ahead to (#1926). A delimiter beside their pending italic
+  gives that file back. A key at a delimiter that leaves two changes or more in its paragraph, all of
+  the writer's, is read in every order of deciding them (at most four, `ordersReadNear`, whose
+  `unread` is no finding), and replaced as the unit where one reads otherwise (a letter
+  deleted, `._.___` typed in its place, the deletion rejected; #1926,
+  `changesReadOtherwiseInOrders`, `own-emphasis.test.ts`, whose fuzz now holds every order of every
+  session). Left: where the unit that holds the key doesn't hold the change it reads against (an
+  own substitution whose opener has a line of its own, an insertion at the paragraph's end), the
+  replacement reads otherwise as the fine write does, and the key is written as typed (#2036; 2
+  sessions in 800, against 12). A delimiter beside their pending italic
   (`x ca<fmt +italic>_f_`) is replaced
   as the paragraph at the ten positions of the review, its new text spelling the italic with `*` as
   the view does; typed inside their italic or right after it, the key is refused as before ("This
