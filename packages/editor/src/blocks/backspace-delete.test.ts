@@ -51,7 +51,7 @@ const DEL: Step[] = ['Delete'];
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
 const SETEXT_JOIN =
-  "This join can't be tracked: the line of dashes or equals signs under the text would read differently.";
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 
 const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 

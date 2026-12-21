@@ -145,7 +145,7 @@ describe('Delete above a quote whose rule ends the file in a quote or an item, t
     const result = runScript({ name: doc, doc, keys: ['Delete'], tc: true, expect: {} });
     expect(result.file).toBe(result.start);
     expect(result.refusals).toEqual([
-      "This join can't be tracked: the line of dashes or equals signs under the text would read differently.",
+      "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.",
     ]);
   });
 });

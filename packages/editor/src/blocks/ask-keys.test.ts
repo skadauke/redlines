@@ -86,7 +86,7 @@ describe('a block key that Track Changes refuses', () => {
       'Backspace joins a block to a heading underlined in a quote',
       '> Head\n> ===\n>\n> ‸Two.\n',
       'Backspace',
-      "This join can't be tracked: the line of dashes or equals signs under the text would read differently.",
+      "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.",
     ],
     [
       'Return at the start of an item under a line that ends in a hard break',

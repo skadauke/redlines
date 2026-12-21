@@ -490,7 +490,7 @@ const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
  * where the closer would stand on the rule (#2056). The key asks whether to join them without
  * tracking (#1601). */
 const SETEXT_JOIN =
-  "This join can't be tracked: the line of dashes or equals signs under the text would read differently.";
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 
 /**
  * The join of `below` onto `above`: the break between them goes, and `above` keeps its kind. A
