@@ -16,7 +16,7 @@ import { trackedFormat, untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
-import { ada, bo, bodyOf, context, expectEveryOrderAlike, file } from './test-helpers.ts';
+import { ada, bo, bodyOf, context, expectEveryOrderAlike, file, reading } from './test-helpers.ts';
 import { fineEdits, trackedEdits } from './track.ts';
 import type { Person, TextChange } from './types.ts';
 import { untrackedEdit } from './untracked.ts';
@@ -595,6 +595,57 @@ describe('a comment or a highlight on a grid table', () => {
     const range = { from: at(last, 'Pears'), to: at(last, 'Pears', 5) };
     expect(() => addComment(last, range, 'note', pandoc())).toThrow(GRID_MARK);
     expect(() => addHighlight(last, range, pandoc())).toThrow(GRID_MARK);
+  });
+
+  it('over every range of a table and around it, added then removed, leaves the file as it read', () => {
+    // The review's enumeration (#1978): every point, and ranges from every place to every third
+    // place after it, over a small table between two paragraphs. A comment and a highlight must
+    // each be written (none is refused), leave the table one (the reader of the Quarto check's
+    // kind, `trace`), leave every view as it was (micromark's reading of the file and the view
+    // alike), and give the file back byte for byte when the thread is deleted or the highlight
+    // dismissed.
+    const table = [
+      '+------+-------+',
+      '| Kiwi | a     |',
+      '+======+=======+',
+      '| Kiwi | b c   |',
+      '+------+-------+',
+    ].join('\n');
+    const small = `Top.\n\n${table}\n\nEnd.\n`;
+    const wrong: string[] = [];
+    let tried = 0;
+    for (let from = 0; from <= small.length; from++) {
+      for (let to = from; to <= small.length; to += to === from ? 1 : 3) {
+        for (const kind of ['cmt', 'hl'] as const) {
+          // A highlight needs some text: its refusal for none is its own, table or not.
+          if (kind === 'hl' && small.slice(from, to).trim() === '') continue;
+          tried++;
+          const range = { from, to };
+          const where = `${kind} ${from}-${to}`;
+          try {
+            const done =
+              kind === 'cmt'
+                ? addComment(small, range, 'n', pandoc())
+                : addHighlight(small, range, pandoc());
+            const marked = applyChanges(small, done.changes);
+            const gone =
+              kind === 'cmt'
+                ? applyChanges(marked, deleteThread(marked, done.id))
+                : applyChanges(marked, accept(marked, done.id, 'pandoc'));
+            if (tablesOf(bodyOf(marked)).join() !== table) wrong.push(`${where}: no table`);
+            else if (newestView(marked).text !== small) wrong.push(`${where}: newest view`);
+            else if (originalView(marked).text !== small) wrong.push(`${where}: original view`);
+            else if (reading(marked).join() !== reading(small).join())
+              wrong.push(`${where}: micromark`);
+            else if (bodyOf(gone) !== bodyOf(small)) wrong.push(`${where}: removed`);
+          } catch (error) {
+            wrong.push(`${where}: ${String(error)}`);
+          }
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(3000);
+    expect(wrong.slice(0, 40), `${wrong.length} wrong`).toEqual([]);
   });
 
   it('in a .md file, where the lines are a paragraph, is anchored as before', () => {
