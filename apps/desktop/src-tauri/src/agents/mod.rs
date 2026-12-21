@@ -32,6 +32,10 @@ mod reach;
 pub mod relay;
 mod setup;
 mod skills;
+// What Start as a New Install sets aside (new_install.rs): the skills the app installed.
+pub(crate) use skills::{Kind as SkillKind, is_ours_at as skill_is_ours};
+#[cfg(test)]
+pub(crate) use skills::copy_of as skill_copy;
 pub mod tailscale;
 pub mod tailscale_setup;
 mod which;
@@ -41,7 +45,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, Manager, Webview};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Webview};
 
 pub use process::Runs;
 pub use which::Programs;
@@ -487,9 +491,9 @@ pub fn agent_home_access(app: AppHandle) -> Vec<reach::Protected> {
 /// Updates an agent with its own updater, for the way it was installed, which its path says
 /// (`setup.rs`): `brew upgrade` for a Homebrew install, `npm install -g` for a global npm install,
 /// and its own `update` for any other. Waits for it to end. Only Preferences is granted the command
-/// (`capabilities/`).
+/// (`capabilities/`). Any runtime's handle, so that a test can call it as the window does.
 #[tauri::command(async)]
-pub fn agent_update(app: AppHandle, agent: String) -> Result<Outcome, String> {
+pub fn agent_update<R: Runtime>(app: AppHandle<R>, agent: String) -> Result<Outcome, String> {
     let (agent, program) = named_agent(&app.state::<Programs>(), &agent)?;
     let programs = app.state::<Programs>();
     let line = setup::update_line_for(&programs, agent, &program)?;
@@ -525,9 +529,9 @@ pub fn agent_sign_in(app: AppHandle, agent: String) -> Result<Outcome, String> {
 
 /// Stops the update or sign-in under way for an agent: SIGINT, then SIGTERM, then SIGKILL, as
 /// quitting does. It returns at once, and what was under way ends as stopped. Only Preferences is
-/// granted the command (`capabilities/`).
+/// granted the command (`capabilities/`). Any runtime's handle, as for `agent_update`.
 #[tauri::command]
-pub fn agent_setup_stop(app: AppHandle, agent: String) -> Result<(), String> {
+pub fn agent_setup_stop<R: Runtime>(app: AppHandle<R>, agent: String) -> Result<(), String> {
     let agent =
         Agent::named(&agent).ok_or_else(|| "Redlines doesn't know that agent.".to_owned())?;
     app.state::<Setups>().stop(agent);
@@ -547,13 +551,28 @@ fn terminal_folder(app: &AppHandle) -> Result<PathBuf, String> {
 /// Preferences is granted the command (`capabilities/`).
 #[tauri::command(async)]
 pub fn agent_terminal_sign_in(app: AppHandle, agent: String) -> Result<(), String> {
-    let (agent, program) = named_agent(&app.state::<Programs>(), &agent)?;
+    terminal_sign_in(
+        &app.state::<Programs>(),
+        &agent,
+        &terminal_folder(&app)?,
+        setup::open_in_terminal,
+    )
+}
+
+/// `agent_terminal_sign_in` with the folder its script goes in and what opens it in Terminal,
+/// which a test gives in place of Terminal's.
+fn terminal_sign_in(
+    programs: &Programs,
+    agent: &str,
+    folder: &Path,
+    open: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let (agent, program) = named_agent(programs, agent)?;
     let line = setup::sign_in_line(agent, &program);
-    let folder = terminal_folder(&app)?;
     let script = setup::terminal_script(&line, agent.title());
-    let path = setup::write_terminal_script(&folder, agent, &script)
+    let path = setup::write_terminal_script(folder, agent, &script)
         .map_err(|error| format!("Couldn't make what Terminal runs: {error}"))?;
-    setup::open_in_terminal(&path).inspect_err(|_| {
+    open(&path).inspect_err(|_| {
         let _ = std::fs::remove_file(&path);
     })
 }
@@ -746,6 +765,171 @@ mod tests {
                 document: None,
                 version: None,
             },
+        }
+    }
+
+    /// Programs with an agent's program in a known place, as a shell script of `body`.
+    fn programs_with(temp: &Path, agent: &str, body: &str) -> (Programs, String) {
+        let known = temp.join("known");
+        std::fs::create_dir_all(&known).unwrap();
+        let program = known.join(agent);
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let environment = vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin"))];
+        let programs = Programs::new(
+            vec![known],
+            PathBuf::from("/bin/sh"),
+            environment,
+            PathBuf::from(provider_lines().bundled),
+        );
+        (programs, program.to_str().unwrap().to_owned())
+    }
+
+    /// The app as the commands see it, with these programs, and the window's handle to it.
+    fn app_with(
+        programs: Programs,
+    ) -> (
+        tauri::App<tauri::test::MockRuntime>,
+        AppHandle<tauri::test::MockRuntime>,
+    ) {
+        let app = tauri::test::mock_app();
+        app.manage(programs);
+        app.manage(Setups::default());
+        let handle = app.handle().clone();
+        (app, handle)
+    }
+
+    /// #357: the update command runs the agent's own updater, which its path says, and gives
+    /// back how it ended; it names nothing but an agent.
+    #[test]
+    fn the_update_command_runs_the_agents_updater_and_says_how_it_ended() {
+        let temp = TempFolder::new("agents-update-command");
+        let (programs, _) = programs_with(temp.path(), "claude", r#"echo "updated by $*""#);
+        let (_app, handle) = app_with(programs);
+        let outcome = agent_update(handle.clone(), "claude".to_owned()).unwrap();
+        assert!(outcome.ok, "{outcome:?}");
+        assert_eq!(outcome.code, Some(0));
+        // A program of no package manager's is updated by its own `update`.
+        assert_eq!(outcome.ran, "claude update");
+        assert_eq!(outcome.last_line, "updated by update");
+        assert!(!outcome.stopped && !outcome.timed_out);
+        assert_eq!(
+            agent_update(handle.clone(), "gemini".to_owned()).unwrap_err(),
+            "Redlines doesn't know that agent."
+        );
+        assert_eq!(
+            agent_update(handle, "codex".to_owned()).unwrap_err(),
+            "Redlines can't find Codex on this Mac."
+        );
+
+        // A failed update says its last line and its code.
+        let failing = TempFolder::new("agents-update-command-fails");
+        let (programs, _) = programs_with(
+            failing.path(),
+            "claude",
+            "echo 'npm error code EACCES' >&2; exit 243",
+        );
+        let (_app, handle) = app_with(programs);
+        let outcome = agent_update(handle, "claude".to_owned()).unwrap();
+        assert!(!outcome.ok);
+        assert_eq!(outcome.code, Some(243));
+        assert_eq!(outcome.last_line, "npm error code EACCES");
+    }
+
+    /// #357: Stop ends the agent's update under way, which says it was stopped, and no other's.
+    /// It waits on what happens, never on the clock: the stub has started, and a signal ended it
+    /// (its own end, ten minutes on, would give a code).
+    #[test]
+    fn the_stop_command_stops_that_agents_update_and_nothing_more() {
+        let temp = TempFolder::new("agents-stop-command");
+        let started = temp.path().join("started");
+        let (programs, _) = programs_with(
+            temp.path(),
+            "claude",
+            &format!("echo going; : > '{}'; exec sleep 600", started.display()),
+        );
+        let (_app, handle) = app_with(programs);
+        // Nothing under way: nothing to stop, and no error.
+        agent_setup_stop(handle.clone(), "claude".to_owned()).unwrap();
+        assert_eq!(
+            agent_setup_stop(handle.clone(), "gemini".to_owned()).unwrap_err(),
+            "Redlines doesn't know that agent."
+        );
+
+        let update = {
+            let handle = handle.clone();
+            std::thread::spawn(move || agent_update(handle, "claude".to_owned()))
+        };
+        // Until the stub has started; an update that ended first never ran it.
+        while !started.exists() {
+            if update.is_finished() {
+                panic!("it never started: {:?}", update.join().unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Another agent's Stop leaves it running.
+        agent_setup_stop(handle.clone(), "codex".to_owned()).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !update.is_finished(),
+            "Codex's Stop stopped Claude's update"
+        );
+
+        agent_setup_stop(handle, "claude".to_owned()).unwrap();
+        let outcome = update.join().unwrap().unwrap();
+        assert!(outcome.stopped, "{outcome:?}");
+        assert!(!outcome.ok && !outcome.timed_out);
+        // Ended by the signal, not by its own end.
+        assert_eq!(outcome.code, None, "{outcome:?}");
+        assert_eq!(outcome.last_line, "going");
+    }
+
+    /// #357: the sign-in in Terminal writes the agent's own login into a script of the person's
+    /// alone and opens that; a script Terminal couldn't open is deleted, and a name that is no
+    /// agent's, or an agent that isn't here, opens nothing.
+    #[test]
+    fn the_terminal_sign_in_opens_the_agents_own_login_and_leaves_nothing_behind_on_failure() {
+        let temp = TempFolder::new("agents-terminal-sign-in");
+        let (programs, claude) = programs_with(temp.path(), "claude", "exit 0");
+        let folder = temp.path().join("terminal");
+        let mut opened = None;
+        terminal_sign_in(&programs, "claude", &folder, |script| {
+            opened = Some(script.to_owned());
+            Ok(())
+        })
+        .unwrap();
+        let script = opened.unwrap();
+        assert_eq!(script.parent(), Some(folder.as_path()));
+        assert_eq!(script.extension().unwrap(), "command");
+        let mode = std::fs::metadata(&script).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "the person's alone, and runnable");
+        let text = std::fs::read_to_string(&script).unwrap();
+        assert!(text.starts_with("#!/bin/zsh -l\n"), "{text}");
+        // The program by its whole path, and its own login, each word quoted.
+        assert!(
+            text.contains(&format!("\n'{claude}' 'auth' 'login'\n")),
+            "{text}"
+        );
+
+        // Terminal couldn't open it: the error is said, and the script goes.
+        let failed = terminal_sign_in(&programs, "claude", &folder, |_| {
+            Err("Couldn't open Terminal.".to_owned())
+        });
+        assert_eq!(failed.unwrap_err(), "Couldn't open Terminal.");
+        let left: Vec<_> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        assert_eq!(left, [script], "only the first, which Terminal was given");
+
+        for (name, error) in [
+            ("gemini", "Redlines doesn't know that agent."),
+            ("codex", "Redlines can't find Codex on this Mac."),
+        ] {
+            let refused = terminal_sign_in(&programs, name, &folder, |_| {
+                panic!("{name}: nothing is opened")
+            });
+            assert_eq!(refused.unwrap_err(), error);
         }
     }
 
