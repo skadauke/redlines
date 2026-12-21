@@ -1677,6 +1677,13 @@ describe('format changes', () => {
     expect(classed(editor, 'rl-fmt')).toEqual([]);
   });
 
+  it('draws the break after a bullet typed after a task box, which the format reads as text (#1980)', () => {
+    // A file in the shape written before #1980: the box ends the line's prefix, so the bullet after
+    // it is the task's text and the break in Bo's insertion is his text, not a carrier.
+    const doc = withLedger('- [ ] - <!--ins k3x9-->\n  New <!--/k3x9-->Text here.', { k3x9: 'bo' });
+    expect(visibleText(load(doc))).toBe('- [ ] - \n  New Text here.');
+  });
+
   it('underlines the text of a block whose type changed, and draws nothing for a box', () => {
     const doc = withLedger(
       '<!--fmt q2hw was=p-->\n\n## Heading<!--/q2hw-->\n\n- [x] Buy milk<!--fmt k3x9 +check-->',
