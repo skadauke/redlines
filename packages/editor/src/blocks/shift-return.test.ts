@@ -97,6 +97,18 @@ describe('Shift-Return', () => {
         ...same('- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b'),
       },
       {
+        // Delete then takes the empty paragraph's line break and the item's text out, as a deletion
+        // (#2088's review): rejected, one blank line more than before, which reads alike.
+        name: 'the same, Return under a code fence, then Delete',
+        doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
+        keys: ['Enter', 'Delete'],
+        off: { file: '- a⏎⏎  ```⏎  x⏎  ```⏎  ' },
+        on: {
+          newest: '- a⏎⏎  ```⏎  x⏎  ```⏎',
+          original: '- a⏎⏎  ```⏎  x⏎  ```⏎⏎  b',
+        },
+      },
+      {
         name: 'in a list item, at its end: an empty line at the text column',
         doc: '- One two.‸⏎⏎Next.',
         keys: ['Shift-Enter'],

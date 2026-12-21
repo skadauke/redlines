@@ -653,13 +653,11 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
         name: "in a quote's first line in an item",
         doc: '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
         keys: ['Enter', { type: 'x' }],
-        off: { file: '- outer⏎  First.⏎  >⏎  > xapples pears⏎- after' },
+        off: { file: '- outer⏎  First.⏎⏎  > xapples pears⏎- after' },
         on: {
-          file: '- outer⏎  First.⏎  >⏎  > <ins>⏎  >⏎  > x</ins>apples pears⏎- after',
-          newest: '- outer⏎  First.⏎  >⏎  > xapples pears⏎- after',
-          // The take-back leaves the quote's blank line and takes the one above it, off as on: it
-          // reads alike.
-          original: '- outer⏎  First.⏎  >⏎  > apples pears⏎- after',
+          file: '- outer⏎  First.⏎⏎  > <ins>⏎  >⏎  > x</ins>apples pears⏎- after',
+          newest: '- outer⏎  First.⏎⏎  > xapples pears⏎- after',
+          original: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
         },
       },
       {
@@ -671,6 +669,54 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
           file: '> - outer⏎>   First.⏎>⏎>   <ins>⏎>⏎>   x</ins>apples pears',
           newest: '> - outer⏎>   First.⏎>⏎>   xapples pears',
           original: '> - outer⏎>   First.⏎>⏎>   apples pears',
+        },
+      },
+      // The empty paragraph's take-back takes the quote's own blank line with it, not the item's
+      // (or the outer quote's) above it, which it left as `  >`, a change no mark holds (#2088's
+      // review).
+      {
+        name: 'in a quote first in a task',
+        doc: '- [ ] outer⏎⏎  > ‸apples⏎- [ ] after',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- [ ] outer⏎⏎  > xapples⏎- [ ] after' },
+        on: {
+          file: '- [ ] outer⏎⏎  > <ins>⏎  >⏎  > x</ins>apples⏎- [ ] after',
+          newest: '- [ ] outer⏎⏎  > xapples⏎- [ ] after',
+          original: '- [ ] outer⏎⏎  > apples⏎- [ ] after',
+        },
+      },
+      {
+        name: 'in a quote in a quote, its first line',
+        doc: '> outer⏎>⏎> > ‸apples',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> outer⏎>⏎> > xapples' },
+        on: {
+          file: '> outer⏎>⏎> > <ins>⏎> >⏎> > x</ins>apples',
+          newest: '> outer⏎>⏎> > xapples',
+          original: '> outer⏎>⏎> > apples',
+        },
+      },
+      {
+        name: 'in a quote in an item in a quote, its first line',
+        doc: '> - outer⏎>⏎>   > ‸apples',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> - outer⏎>⏎>   > xapples' },
+        on: {
+          file: '> - outer⏎>⏎>   > <ins>⏎>   >⏎>   > x</ins>apples',
+          newest: '> - outer⏎>⏎>   > xapples',
+          original: '> - outer⏎>⏎>   > apples',
+        },
+      },
+      {
+        name: 'in a quote first in an item, Return alone: the file as it was',
+        doc: '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
+        off: {
+          file: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+          caret: '- outer⏎  First.⏎⏎  > ⏎  >⏎  > ‸apples pears⏎- after',
+        },
+        on: {
+          file: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+          caret: '- outer⏎  First.⏎⏎  > ⏎  >⏎  > ‸apples pears⏎- after',
         },
       },
       {
