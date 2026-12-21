@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
-import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +39,7 @@ import { list, visibleText, withoutBlankLines } from './test-helpers.ts';
 import { widenedNotice } from './intent.ts';
 import { UNDO_IN_PLAIN } from '../history/index.ts';
 import { contextFor, editSourceFacet, NEEDS_AUTHOR, RAW_READ_ONLY } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -116,15 +116,6 @@ const head = (editor: Editor) => editor.view.state.selection.main.head;
 
 function caret(editor: Editor, at: number): void {
   editor.view.dispatch({ selection: { anchor: at }, userEvent: 'select' });
-}
-
-/**
- * The tree parsed to the document's end, before a key reads it (#2113): after a change CodeMirror
- * parses for 20 ms and the edit paths wait 50 ms more, which a runner that stalls for a moment uses
- * up, and the key is then judged on a tree that stops short of it.
- */
-function parsed(editor: Editor): void {
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
 }
 
 /** Types text over the selection, as the keyboard does. */

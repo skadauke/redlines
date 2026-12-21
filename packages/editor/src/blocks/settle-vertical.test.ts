@@ -6,11 +6,11 @@
 // end of the row above when it aimed at that row, or at the space between the blocks (#491), and is
 // left where it landed when it aimed at the next block's own row, its goal in the block's indent
 // (#650).
-import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { settleVertical } from './motion.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -28,13 +28,14 @@ const ROWS = { above: [0, 20], short: [100, 120], item: [140, 160] } as const;
 function setUp() {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: BODY + LEDGER,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking: false,
-    view: 'clean',
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc: BODY + LEDGER,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: false,
+      view: 'clean',
+    }),
+  );
   open.push(editor);
   const real = editor.view;
   const closers = BODY.indexOf('<!--/k3x9-->');

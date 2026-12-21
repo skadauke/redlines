@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { colorsOf, createEditor, type Editor, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { AgentScope, ProjectRoot } from '@redlines/plugin-api';
@@ -10,6 +9,7 @@ import { createMacAgents } from '../mac-agents.ts';
 import { fakeLayout } from './fake-layout.ts';
 import { type Ask, createAsk, type AskOptions } from './index.ts';
 import type { AskTurn } from './session.ts';
+import { parsed } from '@redlines/editor/test-editors';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const DOC =
@@ -75,12 +75,13 @@ function mount(options: Options = {}) {
   const chatOpened: { count: number; ids: (string | undefined)[] } = { count: 0, ids: [] };
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: options.doc ?? DOC,
-    author: ada,
-    ...(options.view ? { view: options.view } : {}),
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc: options.doc ?? DOC,
+      author: ada,
+      ...(options.view ? { view: options.view } : {}),
+    }),
+  );
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, in the
   // middle of the update that writes it: the keyboard stays out of the editor here.
   const focus = vi.spyOn(editor.view, 'focus').mockImplementation(() => {});
