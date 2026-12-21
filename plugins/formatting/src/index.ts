@@ -412,7 +412,13 @@ function blockReason(
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
   // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
   // is taken out of its list where the format can (#1601), and the click says why where it can't.
-  if (onlyEmptyItems(state)) return ITEM_NEEDS_TEXT_HINT;
+  // A bulleted or a numbered list is made of them where the format makes it (#1601).
+  if (onlyEmptyItems(state)) {
+    if (toggledOff || (to !== 'ul' && to !== 'ol')) return ITEM_NEEDS_TEXT_HINT;
+    const said = formatSays(state, to);
+    if (said === PENDING) return PENDING;
+    return said === undefined ? undefined : ITEM_NEEDS_TEXT_HINT;
+  }
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
   // words of what holds it where the format first says another thing of the same block (the second

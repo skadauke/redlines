@@ -56,31 +56,33 @@ function everyOrder(file: string): Map<string, Set<string>> {
 }
 
 // Typed below the last block of the document with Track Changes on (#514): below a quote, an alert
-// or an HTML block, the Return's break goes in the insertion as the author's split at the end of its
-// last line, as below any paragraph (#1834). Below a table, an image alone or a tag alone it doesn't:
-// the split on a table's last row, rejected with the insertion accepted, would put the text after
-// the row's last pipe, a cell that every reader drops; a marker on an image's line keeps it from
-// being a figure (format §3.3); and after a tag alone it makes the tag's HTML block a paragraph while
-// it is pending. There the insertion opens on a line of its own, and the block's lines are as they
-// were; rejecting it leaves the blank lines round its opener, at the end of the file.
+// or an HTML block whose tag is a block tag (`<div>`, `<details>`), the Return's break goes in the
+// insertion as the author's split at the end of its last line, as below any paragraph (#1834).
+// Below a table, an image alone, a tag alone that is no block tag (`<img>`, `<br>`) or a rule it
+// doesn't: the split on a table's last row, rejected with the insertion accepted, would put the text
+// after the row's last pipe, a cell that every reader drops; a marker on an image's line keeps it
+// from being a figure (format §3.3); and after such a tag it makes the tag's HTML block a paragraph
+// while it is pending. There the insertion's opener stands alone on the line right under the block,
+// and its closer alone on the line after the text (#1847): the block's lines are as they were, and
+// rejecting it gives the file back byte for byte.
 describe('↓ then a letter at the end of the document, Track Changes on (#514, #1834)', () => {
   const ROWS: { name: string; doc: string; file: string; decided: Record<string, string> }[] = [
     {
       name: 'a table',
       doc: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2‸ |⏎',
-      file: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2 |⏎⏎<ins>⏎⏎x</ins>',
+      file: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2 |⏎<ins>⏎⏎x⏎</ins>',
       decided: {
         azbb9: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2 |⏎⏎x⏎',
-        rzbb9: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2 |⏎⏎⏎',
+        rzbb9: 'Intro⏎⏎| A | B |⏎| - | - |⏎| 1 | 2 |⏎',
       },
     },
     {
       name: 'an image',
       doc: 'Intro⏎⏎![a picture](picture.png)‸⏎',
-      file: 'Intro⏎⏎![a picture](picture.png)⏎⏎<ins>⏎⏎x</ins>',
+      file: 'Intro⏎⏎![a picture](picture.png)⏎<ins>⏎⏎x⏎</ins>',
       decided: {
         azbb9: 'Intro⏎⏎![a picture](picture.png)⏎⏎x⏎',
-        rzbb9: 'Intro⏎⏎![a picture](picture.png)⏎⏎⏎',
+        rzbb9: 'Intro⏎⏎![a picture](picture.png)⏎',
       },
     },
     {
@@ -116,10 +118,55 @@ describe('↓ then a letter at the end of the document, Track Changes on (#514, 
     {
       name: 'an image as a tag in a list item',
       doc: '- item⏎⏎  <img src="a.png" width="100">‸⏎',
-      file: '- item⏎⏎  <img src="a.png" width="100">⏎⏎<ins>⏎⏎x</ins>',
+      file: '- item⏎⏎  <img src="a.png" width="100">⏎<ins>⏎⏎x⏎</ins>',
       decided: {
         azbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎x⏎',
-        rzbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎⏎',
+        rzbb9: '- item⏎⏎  <img src="a.png" width="100">⏎',
+      },
+    },
+    {
+      name: 'a one-column table',
+      doc: 'Intro⏎⏎| A |⏎| - |⏎| 1‸ |⏎',
+      file: 'Intro⏎⏎| A |⏎| - |⏎| 1 |⏎<ins>⏎⏎x⏎</ins>',
+      decided: {
+        azbb9: 'Intro⏎⏎| A |⏎| - |⏎| 1 |⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎| A |⏎| - |⏎| 1 |⏎',
+      },
+    },
+    {
+      name: 'a rule',
+      doc: 'Intro⏎⏎---‸⏎',
+      file: 'Intro⏎⏎---⏎<ins>⏎⏎x⏎</ins>',
+      decided: {
+        azbb9: 'Intro⏎⏎---⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎---⏎',
+      },
+    },
+    {
+      name: 'a line break tag',
+      doc: 'Intro⏎⏎<br>‸⏎',
+      file: 'Intro⏎⏎<br>⏎<ins>⏎⏎x⏎</ins>',
+      decided: {
+        azbb9: 'Intro⏎⏎<br>⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎<br>⏎',
+      },
+    },
+    {
+      name: 'a div closed on its last line',
+      doc: 'Intro⏎⏎<div>⏎hi⏎</div>‸⏎',
+      file: 'Intro⏎⏎<div>⏎hi⏎</div><ins><split>⏎⏎x</ins>',
+      decided: {
+        'azbb9 azcb9': 'Intro⏎⏎<div>⏎hi⏎</div>⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎<div>⏎hi⏎</div>⏎',
+      },
+    },
+    {
+      name: 'a details tag alone',
+      doc: 'Intro⏎⏎<details>‸⏎',
+      file: 'Intro⏎⏎<details><ins><split>⏎⏎x</ins>',
+      decided: {
+        'azbb9 azcb9': 'Intro⏎⏎<details>⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎<details>⏎',
       },
     },
     {
