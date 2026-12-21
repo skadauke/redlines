@@ -50,6 +50,7 @@ import {
   textStart,
 } from './edits.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem } from './empty-item.ts';
+import { readsWorse } from './read-check.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock } from './open.ts';
 import {
@@ -641,6 +642,13 @@ function onlyDeletedText(state: EditorState, block: Block): string | null {
 }
 
 /** The text from `from` to `to` with a backslash at each of `at` in it. */
+/** The file the tracked layer writes for `changes`, written as a replacement of their unit at once. */
+function trackedWrite(state: EditorState, changes: ChangeSpec[], userEvent: string): string {
+  return state
+    .update({ changes, userEvent, annotations: widenFirstAnnotation.of(true) })
+    .newDoc.toString();
+}
+
 /**
  * Whether the tracked layer takes `changes`, written as a replacement of their unit at once, and
  * the newest view then reads as the plain edit does: a dry run, for the rare plans the format's
@@ -979,20 +987,31 @@ function unquote(
     const from = Math.min(...changes.map((change) => (change as { from: number }).from));
     const to = Math.max(last.to, (ruleBelow ?? textEnd).to);
     const mapped = state.changes(changes);
-    const text = mapped
-      .apply(doc)
-      .sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1))
-      .replace(MARKER, '');
-    const widened = [{ from, to, insert: text }];
-    if (trackedAsPlanned(state, widened, userEvent)) {
-      return {
-        ...edit(state, widened, block.text.from, userEvent),
-        widenFirst: true,
-        caretAfterText: {
-          from,
-          text: prev && before !== null && from === prev.lines.to ? before : `\n${outer}`,
-        },
-      };
+    const after = mapped.apply(doc);
+    // The replacement ends with the lines it touches, or, where its closer would then stand on the
+    // dashes and make them text (a paragraph above the quote, #2060), with the line or two after.
+    const ends = [to];
+    const lastLine = doc.lineAt(to).number;
+    for (let n = lastLine + 1; n <= Math.min(doc.lines, lastLine + 2); n++)
+      ends.push(doc.line(n).to);
+    for (const end of ends) {
+      const text = after
+        .sliceString(mapped.mapPos(from, -1), mapped.mapPos(end, 1))
+        .replace(MARKER, '');
+      const widened = [{ from, to: end, insert: text }];
+      if (
+        trackedAsPlanned(state, widened, userEvent) &&
+        !readsWorse(doc.toString(), trackedWrite(state, widened, userEvent))
+      ) {
+        return {
+          ...edit(state, widened, block.text.from, userEvent),
+          widenFirst: true,
+          caretAfterText: {
+            from,
+            text: prev && before !== null && from === prev.lines.to ? before : `\n${outer}`,
+          },
+        };
+      }
     }
     // Where the format would write it otherwise (the quote at the file's first line, which it
     // keeps), the edit is never made without the lines kept, which would make the heading: the
