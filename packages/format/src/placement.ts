@@ -24,6 +24,8 @@ import {
 } from './blocks.ts';
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
+import { applyChanges } from './changes.ts';
+import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
@@ -380,9 +382,17 @@ function scaffolds(
     if (kind !== 'block') continue;
     const prefix = current.slice(lineStart(current, range.from), range.from);
     const form = scaffold(prefix, eol, afterBullet(current, range.from, hidden));
-    for (const spot of run) {
-      if (spot.carries) repairs.push({ from: spot.to, to: spot.to, insert: form });
-    }
+    const carrying = run.filter((spot) => spot.carries);
+    const each = carrying.map((spot) => ({ from: spot.to, to: spot.to, insert: form }));
+    // On a task's box, where an opener's line under the box would end its paragraph (a loose
+    // list), the openers stand one after the other on the box's line, and the last one carries the
+    // line break (format §2.6, #1993).
+    const lastCarrier = each.at(-1);
+    repairs.push(
+      ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
+        ? [lastCarrier]
+        : each),
+    );
     // Closers at the end of the line keep the text off no opener: they get a line of their own,
     // where that does not split a paragraph in either view.
     if (removing && stop === -1 && last.closes && betweenBlocks(current, last.to)) {
@@ -390,6 +400,21 @@ function scaffolds(
     }
   }
   return repairs;
+}
+
+/** Whether the text in front of an opener on its line, without markers, ends with a task's box. */
+function onTaskBox(prefix: string): boolean {
+  return /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/.test(
+    prefix.replace(/<!--[^]*?-->/g, ''),
+  );
+}
+
+/** Whether `current` with `repairs` reads otherwise than its newest view, to micromark. */
+function readsOtherwise(current: string, repairs: readonly TextChange[]): boolean {
+  const file = applyChanges(current, repairs);
+  const ledger = parse(file).ledgerRange;
+  const body = ledger ? file.slice(0, ledger.from) : file;
+  return readHtml(body) !== readHtml(newestView(file).text);
 }
 
 /**

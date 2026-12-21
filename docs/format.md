@@ -581,7 +581,12 @@ opener under the other. In a loose list an item's lines are paragraphs, and the 
 line ends the paragraph of the box, which would be text of its own (`[ ]`, then the item's text).
 There, and only there, the openers are written one after the other on the line of the box, with
 the carrier after the last (`- [ ] <!--del k3x9 Text --><!--ins m7w2-->⏎  New…`), which reads as
-its view in every order. Where the last of them is a comment's or a highlight's, deleting it
+its view in every order. What is written after it keeps that form: where an edit or a decision
+leaves more than one opener at the start of a task's text, each is given its carrier only where
+that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
+box's line one after the other and the last carries the line break, as the change of type writes
+them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
 would take the line break from the opener before it, and the change is refused: "This formatting
 can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
 reject them first." Tracked, the list is replaced (§3.12). The block changes exactly where
@@ -1535,9 +1540,9 @@ The rule holds where nothing but the line's containers, the item's marker, white
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
 (a selection replaced by a space and a word). Where a mark starts the item's text (§3.3: its
 opener alone after the marker or a task's box, the text on the next line), an edit with Track
-Changes off that is nothing but spaces writes nothing in front of the opener or at the start of
-the text under it, after a task's box too: there the spaces would stand on the marker's line,
-apart from the text (#1948). Front matter, code, an HTML block and a comment take
+Changes on or off that is nothing but spaces writes nothing in front of the opener or at the start
+of the text under it, after a task's box too: there the spaces would stand on the marker's line,
+apart from the text, or move the text's column (#1948). Front matter, code, an HTML block and a comment take
 every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
 HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
 on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.

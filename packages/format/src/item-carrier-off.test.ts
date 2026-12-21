@@ -7,9 +7,11 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
+import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context } from './test-helpers.ts';
+import { untrackedFormat } from './formatting.ts';
 import { trackedEdit } from './track.ts';
 import type { Person, TextChange } from './types.ts';
 import { untrackedEdit } from './untracked.ts';
@@ -270,5 +272,76 @@ describe('a list item that a mark starts, edited at its marker with Track Change
     });
     expect(bodyOf(edited)).toBe(before.replace('two', 'deux'));
     expect(refusal(() => off(doc, { from: 0, to: 4, insert: 'Text' }))).toBeUndefined();
+  });
+});
+
+/**
+ * The loose task whose text Bo's deletion and Ada's insertion start, made from a loose bulleted
+ * list with Track Changes off: the two openers stand one after the other on the box's line, with
+ * the carrier after the last (format §2.6), since an opener's line under the box would end the
+ * box's paragraph. What is written later keeps them so (#1993's review).
+ */
+describe("the openers on a loose task's box line, after later edits (#1993)", () => {
+  const CHAINED =
+    '- one\n\n- [ ] <!--del k3x9 Text --><!--ins m7w2-->\n  New <!--/m7w2-->here.\n\n- three';
+  const chained = (() => {
+    const base = '- one\n\n- Text here.\n\n- three\n';
+    const deleted = cut(base, 9, 14, bo, 'k3x9');
+    const both = typed(deleted, deleted.indexOf('here'), 'New ', ada, 'm7w2');
+    const at = both.indexOf('here');
+    return applyChanges(
+      both,
+      untrackedFormat(both, { from: at, to: at }, { kind: 'block', to: 'task' }, { author: ada }),
+    );
+  })();
+  const decide = (doc: string, how: typeof accept, id: string) => applyChanges(doc, how(doc, id));
+  const box = (doc: string) => doc.indexOf('[ ] ') + 4;
+
+  it('is the form the change of type writes', () => {
+    expect(bodyOf(chained)).toBe(CHAINED);
+    expectSound('chained', chained);
+  });
+
+  it('keeps the openers on the box line when a letter typed in front of them is rejected', () => {
+    const typedZ = typed(chained, box(chained), 'Z', ada, 'p9q8');
+    expectSound('a letter typed', typedZ);
+    const rejected = decide(typedZ, reject, 'p9q8');
+    expect(bodyOf(rejected)).toBe(CHAINED);
+    expectSound('rejected', rejected);
+    const accepted = decide(typedZ, accept, 'p9q8');
+    expect(bodyOf(accepted)).toBe(
+      '- one\n\n- [ ] Z<!--del k3x9 Text --><!--ins m7w2-->New <!--/m7w2-->here.\n\n- three',
+    );
+    expectSound('accepted', accepted);
+  });
+
+  it('keeps them there when a letter typed at the text start is accepted or rejected', () => {
+    const at = chained.indexOf('New');
+    const typedZ = typed(chained, at, 'Z', ada, 'p9q8');
+    expectSound('a letter typed', typedZ);
+    for (const how of [accept, reject]) {
+      const decided = decide(typedZ, how, 'm7w2');
+      expect(bodyOf(decided)).toMatch(/^- one\n\n- \[ \] <!--del k3x9 Text -->\n {2}/);
+      expectSound(how.name, decided);
+    }
+  });
+
+  it("keeps a deletion's opener on the box line when Ada's insertion before it is rejected", () => {
+    const at = chained.indexOf('here');
+    const deleted = cut(chained, at, at + 1, ada, 'p9q8');
+    expectSound('h deleted', deleted);
+    const rejected = decide(deleted, reject, 'm7w2');
+    expect(bodyOf(rejected)).toBe(
+      '- one\n\n- [ ] <!--del k3x9 Text --><!--del p9q8 h-->\n  ere.\n\n- three',
+    );
+    expectSound('rejected', rejected);
+  });
+
+  it('leaves out a space typed at the text start, with Track Changes on and off', () => {
+    const at = chained.indexOf('New');
+    expect(trackedEdit(chained, { from: at, to: at, insert: ' ' }, context(ada, ['p9q8']))).toEqual(
+      [],
+    );
+    expect(untrackedEdit(chained, { from: at, to: at, insert: ' ' }, { author: ada })).toEqual([]);
   });
 });
