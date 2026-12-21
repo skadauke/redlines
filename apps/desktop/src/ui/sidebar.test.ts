@@ -563,6 +563,11 @@ describe('the sidebar’s chat view and foot (#1194)', () => {
     expect(files.hidden).toBe(false);
   });
 
+  it('is named Sidebar, as the menu bar calls it: it holds the files and the chat (#1892)', () => {
+    const { container } = withChat();
+    expect(container.querySelector('.rl-sidebar')?.getAttribute('aria-label')).toBe('Sidebar');
+  });
+
   it('names each panel the tab shows, and each tab its panel', () => {
     const { chat, tab, container } = withChat();
     const files = container.querySelector<HTMLElement>('.rl-sidebar-list')!;

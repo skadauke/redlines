@@ -404,23 +404,39 @@ its case; each is a bug. The list is what has been found, not a count of what is
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
   the seam of a paragraph made of their insertion, or a deletion's, is written as the replacement of
   the paragraph where the fine form leaves other texts in some orders (`ordersDifferNear`); a run
-  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. Left,
-  and a limit of the oracle, not of the write: a run pasted next to their insertion `_f_` between
-  letters (`x ca<ins _f_>é`), whose own file reads the underscores as emphasis where its view does
-  not (the marker is punctuation to the run), so that rejecting the paste gives that file back
-  (filed on its own). A delimiter beside their pending italic (`x ca<fmt +italic>_f_`) is replaced
+  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. The
+  insertion `_f_` between letters (`x ca<ins _f_>é`), whose own file reads the underscores as
+  emphasis where its view does not (the marker is punctuation to the run), is a file no key writes
+  since #1306: text typed or deleted in the author's own pending change is read at its markers as a
+  new change's is, and the change takes a letter beside it (`ownEmphasisTakes`,
+  `own-emphasis.test.ts`), and an edit at the end of the file's last line has its paragraph to be
+  replaced with. A file that holds that insertion already reads so until its author types in it,
+  and a run pasted next to it stays a limit of the oracle, not of the write: rejecting the paste
+  gives that file back. Left: a decision among several changes of one author can bring a letter or
+  a second marker to stand against a run (a letter deleted, `._.___` typed in its place, the
+  deletion rejected), which no write looks ahead to (#1926). A delimiter beside their pending italic
+  (`x ca<fmt +italic>_f_`) is replaced
   as the paragraph at the ten positions of the review, its new text spelling the italic with `*` as
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`
   is still written as the fine form, which reads otherwise.
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting the whole text of an item's first paragraph beside another person's pending deletion of
-  the block after it (with a sibling after that), or beside their insertion at the end of the
-  text, is refused, in words that say whose change to decide first: no fine write and no unit
-  holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
-  reads alike; files that already hold another person's widened replacement with an empty item
+- Deleting the whole text of an item's first paragraph beside another person's insertion at the
+  end of the text is refused, in words that say whose change to decide first: no fine write and no
+  unit holds it (#1519). So is the same beside their deletion of the block after it, with a sibling
+  after that, in a file written before that deletion's opener left the left edge; written now, it
+  reads alike beside it. Next to a rule, a task box or a heading, and a key at a time, it is written
+  and reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
+- Blocks deleted inside a quote or a list are written so that their opener's line ends neither
+  (#1519, format §3.4: three forms, the first that micromark reads as the newest view;
+  `deleted-blocks-container.test.ts`). Left, each the same before: a paragraph after a list, with
+  indented code after it, in a quote or a list item (`> - a`⏎`>`⏎`> Target`⏎`>`⏎`>     code`:
+  without the paragraph the code is the item's text, and the file reads it as code); the last
+  paragraph of the file's last item, beside another person's deletion of that item's first
+  paragraph, which reads as a tight list where its newest view is loose once theirs is rejected;
+  and files that already hold an opener at the left edge between two items.
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks

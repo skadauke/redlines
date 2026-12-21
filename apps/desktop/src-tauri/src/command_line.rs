@@ -242,7 +242,7 @@ fn found(link: &Path, program: &Path) -> io::Result<Found> {
 /// `/Contents/MacOS/redlines`, after a folder whose name is something followed by `.app`. Only such
 /// a link is Redlines' own; a link to another `redlines` is a person's. The bytes decide, with no
 /// path made tidy first, so that the privileged script tells it the same way.
-fn is_app_program(target: &Path) -> bool {
+pub(crate) fn is_app_program(target: &Path) -> bool {
     let target = target.as_os_str().as_encoded_bytes();
     let Some(app) = target.strip_suffix(b"/Contents/MacOS/redlines") else {
         return false;

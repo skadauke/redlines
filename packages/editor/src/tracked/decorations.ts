@@ -91,6 +91,7 @@ import {
   boxChange,
   isDrawnChange,
   isColDeletion,
+  isRowDeletion,
   isColInsertion,
   isTableDeletion,
   lineBreakMarksFacet,
@@ -258,6 +259,8 @@ const deletedText = (payload: string, marks: boolean) => {
 
 /** A line of whitespace and block quote markers only: blank, also inside a quote. */
 const BLANK = /^[ \t>]*$/;
+/** A payload that starts with a blank line: the break in front of the blocks it deletes. */
+const BREAK_FIRST = /^\r?\n[ \t>]*\r?\n/;
 /** What may come before a marker on its line without being text (format §3.2). */
 const CONTAINER_PREFIX =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*$/;
@@ -351,7 +354,8 @@ function replacedTable(
  * other people that they hold, whose deleted text is part of the blocks. A deletion is whole when
  * `deletedBlocks` reads its payload as whole blocks, and the file is in the form that goes with
  * it: its marker alone on its line before a block, the line of a bullet when the next item's
- * prefix stands in front of it, or the end of the text. Anything else live between its segments,
+ * prefix stands in front of it, the end of the text, or the end of the block above with a blank
+ * line in its payload and under it (#1519). Anything else live between its segments,
  * as text of another person's insertion, leaves it to be drawn inline.
  */
 function struckBlocks(
@@ -460,9 +464,19 @@ function struckBlocks(
       }
     } else {
       where = 'after';
+      // At the end of the text; or the opener at the end of its line with a blank line under it, its
+      // payload starting with the blank line in front of the blocks: blocks deleted inside a quote
+      // or a list item whose opener, on a line of its own, would end it (format §3.4, #1519).
       if (
         mark.segments.length !== 1 ||
-        (!lone && !/^\s*$/.test(doc.sliceString(first.open.to, end)))
+        (!lone &&
+          !/^\s*$/.test(doc.sliceString(first.open.to, end)) &&
+          !(
+            first.open.to === line.to &&
+            BREAK_FIRST.test(plainPayload(first.payload)) &&
+            line.number < doc.lines &&
+            BLANK.test(doc.line(line.number + 1).text)
+          ))
       )
         continue;
       // The first line of the file, with no text above it, has no block above to hold the marker:
@@ -627,6 +641,18 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
       if (markup && isColDeletion(mark)) {
         const table = tableAbove(state, segment.open.from);
         for (const row of table?.rows ?? []) {
+          model.layers.push({ from: row.from, to: row.from, className: '', color, change: true });
+        }
+      }
+      // A deleted table row: in Redlines its ghost row carries the bar. Simple draws no ghost, so the
+      // bar is on the row that stands where it was, the row below it or else the last row, as the
+      // bar of a block deleted whole is on the block below (#1877: a deleted row left no sign). The
+      // kept copy of a moved row is no change of its own: the row at its new place has the bar.
+      if (mode === 'simple' && isRowDeletion(mark) && mark.entry.move === undefined) {
+        const table = tableAbove(state, segment.open.from);
+        const position = Number(/^row=(\d+)/.exec(mark.payload ?? '')?.[1] ?? 0);
+        const row = table?.rows[position] ?? table?.rows.at(-1);
+        if (row) {
           model.layers.push({ from: row.from, to: row.from, className: '', color, change: true });
         }
       }
