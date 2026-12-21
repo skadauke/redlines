@@ -585,7 +585,9 @@ its view in every order. What is written after it keeps that form: where an edit
 leaves more than one opener at the start of a task's text, each is given its carrier only where
 that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
 box's line one after the other and the last carries the line break, as the change of type writes
-them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+them. So does a second mark made later at the start of the text, under the first one's carrier
+(Bo's deletion of `Text `, then Ada's `New ` typed in front of `here`): its opener goes up to the
+box's line, after the first, and has the carrier from then on (#1969). A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
 deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
 would take the line break from the opener before it, and the change is refused: "This formatting
 can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
@@ -1795,7 +1797,9 @@ The importer ships in April.
   table, an image alone, a tag alone that is no block tag or a rule (lines of markers alone between
   them passed over, and the blank line above a deleted row's or column's) has its own line break
   only: the blank line after it is the insertion's text, which opens a paragraph under that block
-  (§3.4, #1847). They are hidden in every view, and they go with the opener when its mark is accepted,
+  (§3.4, #1847). The test is of that line alone, so a setext heading's `---` underline and a
+  paragraph's line that starts and ends with a pipe (`|c|`) pass it too, and an opener under them
+  is written the same way. They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. The block is the opener's only where its line has the whole
   container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
   past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
@@ -1948,7 +1952,9 @@ paragraph while the change is pending; and no marker may follow a rule on its li
 
 There, as the last block of the file with its line break after it, the paragraph is an insertion
 whose opener stands alone on the line right under the block, and whose closer stands alone on the
-line after the text (#1847):
+line after the text (#1847). The block is known by its last line alone, so the same is written
+under a setext heading's `---` underline and under a paragraph's line that starts and ends with a
+pipe (`|c|`), where the opener on its own line reads alike too:
 
 ```
 | 1 | 2 |
@@ -2566,12 +2572,19 @@ Where the form above isn't taken, the write as before is read too, as any deleti
 text of an item's first line is (#1519): with all its changes pending in micromark, and beside
 another person's change on that line or in the block after it, in every order of deciding. A task
 item, a rule under the item, or a heading as its first block, which read otherwise that way, are
-widened to a replacement of their unit (§3.12). Where the unit holds another person's change that
-no write reads alike beside, as their insertion at the end of the text, or their deletion of the
-block after it with a sibling after that in a file written before the forms below (its opener at
-the left edge, between the two items), no replacement is written either: the deletion is refused,
-in the words that name whose change to decide first ("This edit can't be tracked beside Bo Chen's
-change to the block next to it."), with Track Changes on in the editor as in the library.
+widened to a replacement of their unit (§3.12). Beside another person's insertion at the end of
+the text, it is a replacement of the list that holds the item, their insertion in its old text
+(#1943): once theirs is rejected and the deletion accepted, the item's first line is empty, and
+CommonMark puts the block under it outside the item, which no fine write reads alike with. Its new
+text is what Track Changes off leaves (`- Two more`⏎⏎`  Three.` without `Two` is `-  more`, whose
+space moves the item's text, so `Three.` leaves the item), and a list at the top of the document
+may become a list and the blocks that leave it. Where the unit holds another person's change that no
+write reads alike beside, as their deletion of the block after it with a sibling after that in a
+file written before the forms below (its opener at the left edge, between the two items), no
+replacement is written: the deletion is refused, in the words that name whose change to decide
+first ("This edit can't be tracked beside Bo Chen's change to the block next to it."), with Track
+Changes on in the editor as in the library. Such a file is still accepted and rejected byte for
+byte.
 
 **Blocks deleted inside a quote or a list, with a block of it on either side.** The opener of
 deleted blocks, alone on its line, is an HTML block to every reader that doesn't know the markers.
@@ -2595,8 +2608,20 @@ micromark reads as the newest view (#1519):
    the block after starts with too, inside the container the two share: under code in an item,
    `  <!--del k3x9 Two\n\n  -->`⏎⏎`  ## Four`.
 
+The same three are tried where the block after the deleted ones shares their container and is
+indented code (#1943): without the deleted blocks the code comes up under the block in front, and
+after a list it is the last item's text in the newest view, where the first form's opener, on its
+line between them, would keep it code. The second form takes it there: `> - a`, `> - b`, `> Para.`,
+`>     code` without `Para.` is `> - b<!--del k3x9 \n>\n> Para.-->`⏎`>`⏎`>     code`.
+
 Where none reads alike (the last block of an item under code, an item after it), the change is
-widened (§3.12). Before, the first form was written whatever it read as. A view draws the second
+widened (§3.12). Before, the first form was written whatever it read as. At the end of the text, a
+deletion that takes the break in front of the blocks around another person's mark is read in every
+order of decisions; where one reads otherwise, the unit is replaced over what the deletion covers,
+which holds their mark whole (#1943): the last paragraph of the file's last item, beside their
+deletion of the item's first paragraph, is `<!--sub k3x9 One\n\n- <!-\-del bbbb …-\->\n  Three.-->`
+in the item, with `One` as its new text, where the deletion around their marker, once theirs was
+rejected, left the author's marker alone on the item's indented line and made the list loose. A view draws the second
 form as the blocks it deletes, after the block above, where the opener ends its line, a blank line
 follows, and the payload starts with one.
 
