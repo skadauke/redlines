@@ -3005,6 +3005,14 @@ follows; the pandoc block's is under it.
   parting is written in the replacement's new text, and its closer starts the line of the other
   person's split: `<!--sub k3x9 ![a](b.png)-->⏎⏎<img …>⏎⏎<!--/k3x9--><!--split m2bd-->⏎more`.
   Rejecting the replacement gives the file back, and it reads alike in every order (#2005).
+  Rejecting the split alone, while the replacement is pending, would start the line it joins with
+  the closer, which a reader takes with the rest of the line for HTML. The closer goes to the end of
+  that line instead, and the line's text into the old text as well, which then holds what the
+  original view reads after the image: `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->`,
+  the replacement the image's size writes where no split is. So each decision, by either person, in
+  either order, goes through (the review of #2086). Where the other person's insertion follows their
+  split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
+  block, and the closer stays after the tag on its line, as above.
 
 ### 3.6 Nesting
 
