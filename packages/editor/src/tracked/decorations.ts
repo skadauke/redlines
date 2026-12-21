@@ -41,6 +41,7 @@ import {
   type MarkRange,
   type Parsed,
   type Segment,
+  newestOldText,
   plainPayload,
   pictureOf,
 } from '@redlines/format';
@@ -251,8 +252,7 @@ const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
  * or into the text beside it, as a whole paragraph deleted would into the next.
  */
-const deletedText = (payload: string, marks: boolean) => {
-  const text = plainPayload(payload);
+const deletedText = (text: string, marks: boolean) => {
   if (marks) return text.replace(LINE_BREAK, '¶');
   return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
 };
@@ -605,7 +605,17 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
-          const text = redlines && !picture ? deletedText(segment.payload, marks) : '';
+          // The old text as it read when it was replaced: the marks it holds are drawn as their
+          // newest view, never as their markers (#1740).
+          const old = segment.payload.includes('<!--')
+            ? newestOldText(
+                parsed,
+                mark,
+                segment,
+                state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
+              )
+            : plainPayload(segment.payload);
+          const text = redlines && !picture ? deletedText(old, marks) : '';
           const whole =
             redlines &&
             text !== '' &&

@@ -3,7 +3,7 @@
 // text as the views show it, a mark found by its id, and the payload as a file of its own, so that a
 // decision in it is made by the code that decides in a file.
 
-import { applyChanges, eolOf, restoredPayload } from './changes.ts';
+import { applyChanges, eolOf, plainPayload, restoredPayload } from './changes.ts';
 import { CONTAINER_PREFIX } from './blocks.ts';
 import { serializeLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
@@ -158,6 +158,26 @@ export function originalText(
     ? originalOfPayload(payload, ledgerForSite(parsed, site), prefixBefore(text, segment.open.from))
     : payload;
   return restoredPayload(old, eol);
+}
+
+/**
+ * The old text of a segment of a deletion or a substitution as it read when it was replaced: the
+ * marks it holds accepted, as the newest view showed them then, their markers hidden and a held
+ * deletion's text left out (#1740), with every line break an LF, as the views draw it. `before` is
+ * what stands before the opener on its line in the file.
+ */
+export function newestOldText(
+  parsed: Parsed,
+  mark: MarkRange,
+  segment: Segment,
+  before: string,
+): string {
+  const payload = segment.payload ?? '';
+  const site = payloadAt(parsed, mark, segment);
+  if (!site) return plainPayload(payload);
+  return plainPayload(
+    newestOfPayload(payload, ledgerForSite(parsed, site), prefixBefore(before, before.length)),
+  );
 }
 
 /** Every mark that payloads hold, with the chain of payloads it is in, outermost first. */

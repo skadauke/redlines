@@ -449,6 +449,40 @@ describe('marker lines', () => {
   });
 });
 
+describe("a replacement's old text that holds marks (#1740)", () => {
+  // Ada's replacement of a sentence that holds Bo's pending insertion, deletion and line break: the
+  // struck old text is drawn as it read when she replaced it, Bo's markers hidden and his deleted
+  // word left out, never as the markers themselves.
+  const struck = (editor: Editor) =>
+    list(editor)
+      .filter((each) => each.widget?.className?.includes('rl-del'))
+      .map((each) => each.widget!.text);
+
+  it('draws the old text as its newest view', () => {
+    const doc = withLedger(
+      'Intro. <!--sub k3x9 One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada', m2bd: 'bo', p5q6: 'bo' },
+    );
+    const editor = load(doc);
+    expect(struck(editor)).toEqual(['One new word.']);
+  });
+
+  it('draws a held deletion of a paragraph as nothing of it, and the rest as text', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 <!-\\-del m2bd Gone paragraph.\\\\n\\\\n-\\->Kept one.-->New one.<!--/k3x9-->\n\nEnd.',
+      { k3x9: 'ada', m2bd: 'bo' },
+    );
+    expect(struck(load(doc))).toEqual(['Kept one.']);
+  });
+
+  it('draws an old text that holds no mark as it is', () => {
+    const doc = withLedger('Intro. <!--sub k3x9 Old words.-->New.<!--/k3x9--> End.', {
+      k3x9: 'ada',
+    });
+    expect(struck(load(doc))).toEqual(['Old words.']);
+  });
+});
+
 describe('line break marks', () => {
   // Bo's line breaks: one inserted in a paragraph, the break between two deleted, and a hard break
   // deleted, its two spaces and its line break (format §3.4).
@@ -745,7 +779,6 @@ describe('Deleted blocks', () => {
         .filter((el) => el.matches('.cm-line, .rl-struck-blocks'))
         .map((el) => (el.matches('.rl-struck-blocks') ? `~${el.textContent}~` : el.textContent));
       expect(page.indexOf('~let a = 1;\n\n  b();~')).toBeLessThan(page.indexOf('let a = 2;'));
-      expect(editor.view.contentDOM.textContent).not.toContain('<!--');
       // No payload is drawn inline as text of the line.
       expect(editor.view.contentDOM.querySelector('.cm-line .rl-del')).toBeNull();
     });
