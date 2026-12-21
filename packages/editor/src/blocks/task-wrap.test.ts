@@ -99,20 +99,21 @@ describe('Return in a task whose text wraps (#1963)', () => {
 
 // A paste of items on the second line of a task that wraps: items, as on its first line and in a
 // bullet item that wraps (the review of #1876), never text with its first marker in the task's text.
+// Pasted into a list of tasks, an item without a box is a task not done (#1936).
 scriptRows([
   {
     name: 'items pasted on the second line of a task, Track Changes off',
     doc: '- [ ] on⏎  m‸o⏎',
     keys: [{ paste: '- pqa\n- pqb' }],
     tc: false,
-    expect: { caret: '- [ ] on⏎  m⏎- pqa⏎- pqb‸⏎- [ ] o⏎' },
+    expect: { caret: '- [ ] on⏎  m⏎- [ ] pqa⏎- [ ] pqb‸⏎- [ ] o⏎' },
   },
   {
     name: 'items pasted on the second line of a task, Track Changes on',
     doc: '- [ ] on⏎  m‸o⏎',
     keys: [{ paste: '- pqa\n- pqb' }],
     tc: true,
-    expect: { caret: '- [ ] on⏎  m<ins><split>⏎- pqa<split>⏎- pqb</ins><split>⏎- [ ] ‸o' },
+    expect: { caret: '- [ ] on⏎  m<ins><split>⏎- [ ] pqa<split>⏎- [ ] pqb</ins><split>⏎- [ ] ‸o' },
   },
   {
     name: 'the same paste in a bullet item that wraps, Track Changes off',
