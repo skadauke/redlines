@@ -1557,7 +1557,10 @@ code `no-legal-placement`.
 
 No line of a paragraph, heading, list item, block quote, footnote, table row or HTML-block
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
-checkbox) and up to three spaces. This includes continuation and lazy lines. In CommonMark, a line
+checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
+a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
+lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
@@ -1750,6 +1753,19 @@ the space after it, are written `## <!--del k3x9 gamma--> ##` and `## gamma <!--
 Tested: `heading-spaces.test.ts` of `packages/format` (every level, in a quote and an item, with
 and without a closing run, one word and several, the first, the last and the only one deleted, by
 a person's edit and an agent's) and of `packages/editor`.
+
+A word typed right after that deletion, in front of the closing run, has no fine form: nothing goes
+after a heading's text, and its start is the line's syntax. It is the replacement of the heading
+(§3.12). In a quote, or in an item, the heading's closer would stand on a line of its own after the
+run, inside the container, where no marker may: the unit is the quote or the list that holds it,
+with its `>` or its marker, even where that quote or list is the heading's line alone
+(`> ## alpha <!--del k3x9 gamma--> ##` and `x` typed: `<!--sub m2bd > ## alpha gamma ##-->⏎⏎> ##
+alpha x ##⏎<!--/m2bd-->`). Where a unit's closer would need a line of its own inside its
+container after a heading's closing run, a unit of the same lines with another prefix is the next
+one tried (#2010); for every other reason a closer needs that line, the ladder goes on as before.
+Tested: the same files, every level, in a quote, two quotes, a quote in an item and an item in a
+quote, with and without a closing run, after the only word and after more, by Ada's deletion and
+Bo's.
 
 Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
 author's own replacement of the first word whose new text they then delete,
@@ -3322,9 +3338,65 @@ it, one per line:
   own insertion removes it. Deleting your own moved row removes the row at its new place and leaves
   the old place a plain deletion. With Track Changes off the row goes as text, and what was pending in
   it goes with it.
-- **Rule 4, comments in a deleted row.** A comment in a row that leaves the table, deleted or
-  rejected (a moved row does not leave: it goes back with its comments, "Moving rows", below),
-  becomes a point comment at the start of the text of the first cell of the row below, or at the end
+- **Rule 4, comments in a deleted row.** A comment wholly in a row that is deleted with Track
+  Changes on, every marker of it in the text of the row's cells, stays in the deletion, its markers
+  in the payload in the payload's encoding (§2.5), as another person's mark stays in a replacement's
+  old text (§3.12), and read by the same rule, with the limits it gives for a table:
+  `<!--del k3x9 row=2 \| <!-\-cmt c9qf-\->Pears<!-\-/c9qf-\-> \| 5 \|-->`. While the deletion is
+  pending, the comment keeps its range: the original view reads the row with the comment on its
+  words, as the file before the deletion did, and the newest view has no row, so the comment is on
+  deleted text there, as a comment over a pending deletion of words is (§4, #1376). The rule
+  below is applied when the deletion is decided, not when it is made (#1475):
+  - **Rejecting the deletion** writes the row back from the payload, the comment's markers with it:
+    the file before the deletion, byte for byte, the comment on its words.
+  - **Accepting it** makes the comment a point comment, where the rule below puts one, with the
+    thread's `quote`, so that its note can say what it was on. Where the row after it, in the order
+    the review view shows the rows, is itself a deleted row that waits (a deletion line at the same
+    position, after this one, that is not the kept copy of a move), the point goes in that
+    deletion's payload, at the start of the text of its first cell; for a row that comes back last,
+    or one whose next row has no pipe at its start (whose first cell can't take a marker), where
+    the row before it is such a deletion, at the end of the text of its last cell. Rejecting
+    that deletion then writes the point back where accepting the first one after it would have put
+    it, and accepting it passes the point on by the same rule.
+  - **Every order** of the deletion's decision and the other decisions in the table reads alike
+    (micromark 4.0.2): a decision of another change takes the comment's markers with the row,
+    as it takes the rest of the payload. Deleted rows next to one another put the point in the
+    same place in every order: with rows 2 and 3 deleted and the comment in row 2, accepting 2 and
+    rejecting 3 puts it at the start of row 3, in either order, and accepting both puts it in the
+    row that stands after them, in either order. Where the row next to the deleted one is another
+    person's inserted row, deciding that row first moves the point with it, as this rule moves a
+    comment of any row that leaves, and the words read alike in every order.
+  - **Beside a pending move** the place would depend on whether the move is decided first: the row
+    that now stands after the deleted one leaves or comes back with the move's decision. So a table
+    with a pending move of rows or columns keeps no comment in a deletion: deleting a row there
+    makes the comment a point at once, as with Track Changes off (below); and a move made in a
+    table whose deletions keep comments makes each of them a point, where accepting its deletion
+    would put it now, in the same write as the move. A highlight has no point, and stays kept.
+  - **Which comments stay.** Only one with every marker in the text of the row's cells, in a table
+    with no pending move (above). One with a
+    part outside the row (in another row, or after the row's closing pipe,
+    `| 1 | <!--cmt c-->2 |<!--/c-->`), one whose opener stands at the end of the row above (a row
+    with no pipe at its start, below), and one whose markers a backtick or a `<!--` elsewhere in the
+    row would take into code or a comment once the row is a payload, are not kept: the rule below
+    applies to them when the row is deleted, as with Track Changes off.
+  - A file written by this rule and opened by a reader made before it (#1475) shows the thread as
+    detached (`orphan-thread`) and the markers as the row's text in the original view; rejecting
+    the deletion there writes the row back with the markers, which is the file before the
+    deletion, and accepting it leaves the thread detached, as a thread whose text was deleted is
+    without a point.
+  - Resolving the thread keeps its markers in the payload; deleting it takes them out, as it takes
+    them out of the text. A reply, a like or an edit of the thread touches no marker.
+  - **A highlight wholly in the row** stays in the deletion the same way, its markers in the payload
+    (`<!-\-hl h4kz-\->Pears<!-\-/h4kz-\->`), and is on deleted text while the deletion is pending.
+    Rejecting the deletion gives it back on its words, byte for byte. Accepting the deletion takes
+    it away with the row, and its ledger entry with it: a highlight has no point form, so there is
+    nothing for it to become. Dismissing the highlight while the deletion is pending takes its
+    markers out of the payload, as deleting a thread does.
+
+  A comment in a row that leaves the table otherwise (the row deleted with Track Changes off, a
+  tracked deletion accepted, or another person's pending row rejected; a moved row does not leave:
+  it goes back with its comments, "Moving rows", below) becomes a point comment at the start of
+  the text of the first cell of the row below, or at the end
   of the text of the last cell of the row above for the last row (and where the row below has no
   pipe at its start, which could not hold the marker, there too). A point at the end of a cell's text
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
@@ -3337,13 +3409,37 @@ it, one per line:
   taken off the row above. Before, it stayed there with the closer written in front of it, which
   hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
-  left standing where the point goes. A highlight has no point form and goes.
+  left standing where the point goes. That holds for a row deleted with Track Changes on too, at
+  once: a payload holds a mark's opener and closer together or neither (§3.12), so the end in the
+  row is moved when the row is deleted, and rejecting the deletion gives the row back without it. A
+  highlight has no point form: where a comment would become a point (the row deleted with Track
+  Changes off, a tracked deletion accepted, another person's pending row rejected), a highlight
+  goes, and so does, at once, one that a tracked deletion can't keep in its payload because a part
+  of it is outside the row.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column
   that is another person's pending insertion or move, is deleted as a replacement of the table
   (§3.12), with their change in its old text; it can be moved, and its changes travel with it. Your own
   pending column is removed outright, deleting your own moved column removes the column at its new
   place and leaves the old place a plain deletion, and your own pending changes in a column you
-  delete fold into the deletion. A comment in a column that leaves the table, deleted or rejected,
+  delete fold into the deletion. A comment wholly in a cell of a column that is deleted with Track
+  Changes on, every marker of it in that cell's text, stays in the deletion, in that cell's text in
+  the payload, encoded, and keeps its range while the deletion is pending, as in a row (rule 4):
+  `<!--del k3x9 col=2  <!-\-cmt c9qf-\->Count<!-\-/c9qf-\-> \n -\-\-\-\- \n 3     \n 5     -->`.
+  Rejecting the deletion writes the column back with the comment's markers, byte for byte where
+  the table's rows start and end in a pipe (a column comes back with one at the end of every row, and
+  the first column with one at the start); accepting
+  it makes the comment a point comment, as below, with its thread's `quote`; every order of the
+  decisions reads alike. As in a row, where the column after it (or, for the last, the one before
+  it) is a deleted column that waits at the same position, the point goes in that deletion's
+  payload, in its cell of the same row, so that deleted columns next to one another put the point
+  in the same place in every order. A comment over two cells of the column, or with a marker
+  outside the column's cell, is not kept, and becomes a point at once, and so does one in a table
+  with a pending move, as in a row (a move made beside a kept one makes it a point in the same
+  write). A highlight wholly in a cell of the column stays in the payload the same
+  way, comes back when the deletion is rejected, and goes when it is accepted, having no point form
+  (rule 4). A comment in a column that leaves the table otherwise (deleted with Track
+  Changes off, a tracked deletion accepted, another person's pending column rejected), and the end
+  in the column of one with a part outside it (at once, tracked or not, as in a row),
   becomes a point comment at the start of the text of the cell after it in the same row, or at the
   end of the text of the cell before it for the last column (in front of the mark of an alignment
   change that ends that cell, rule 5, and in front of an unescaped backslash that ends the text, as
@@ -3447,7 +3543,8 @@ it, one per line:
   A comment or a highlight in the row goes with it: a range in a cell, a range across two cells or a
   point. At the new place it stands in the row where it stood. Rejecting the move gives the row back
   with it, in the same place, and nothing of it stays behind. The kept copy below the table holds
-  none of it (a comment is no change, and is in no deletion's payload). A highlight that runs across
+  none of it (a comment is no change and travels with the moved row; only the deletion of a row or a
+  column that is not moved keeps one in its payload, rule 4). A highlight that runs across
   rows, made before the move, is decided the same way: its end in the moving row goes with the row,
   and its other end stays where it is.
   A row with no pipe at its start (a table without outer pipes) is written at its new place with a
@@ -4462,7 +4559,11 @@ no neighbour: the unit is written inside it. The rest of this paragraph is what 
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep
-(`MOST_PAYLOAD_DEPTH`). Otherwise it is text, and the parser says so (`payload-mark`). The entries
+(`MOST_PAYLOAD_DEPTH`). Otherwise it is text, and the parser says so (`payload-mark`). The payload
+of a deleted row or column (`row=`, `col=`, §3.7, rule 4) is read the same way, with two limits:
+only comments and highlights are marks there, any other marker being text (and said to be), and in
+a column's payload, whose cells are one to a line once its line breaks are decoded, a mark's
+markers must all be in one cell; one split across two cells is text. The entries
 of such marks stay in the ledger. Your own pending changes in the unit are not kept: they fold into
 the replacement, as rejecting them would. Comments and highlights are no changes, and stay in the
 payload, whoever's they are.

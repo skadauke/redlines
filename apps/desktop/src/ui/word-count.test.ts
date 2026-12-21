@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { createEditor, type Author, type Editor } from '@redlines/editor';
 import { newestView } from '@redlines/format';
@@ -14,6 +13,7 @@ import {
   type TextParts,
   wordsIn,
 } from './word-count.ts';
+import { parsed } from '@redlines/editor/test-editors';
 
 // Counts how often the text is read as a reader sees it, which is the cost of a count.
 vi.mock('@redlines/format', async (importOriginal) => {
@@ -350,8 +350,7 @@ describe('the word count of an editor', () => {
     document.body.append(parent);
     const host = document.createElement('div');
     parent.append(host);
-    const editor = createEditor(host, { doc, author, tracking: false });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(createEditor(host, { doc, author, tracking: false }));
     editors.push(editor);
     const words = createEditorWordCount(parent, editor, { visible });
     const label = () => parent.querySelector('.rl-word-count')?.textContent;

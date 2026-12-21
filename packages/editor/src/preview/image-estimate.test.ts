@@ -2,10 +2,10 @@
 // A picture's height before it is drawn (#1431): what a picture adds to a line of text, and the
 // pictures that are counted so. Where CodeMirror puts them needs a layout: the journey
 // `picture-heights.spec.ts` scrolls through an album and holds the page's height.
-import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { pictureRoom, pictureRooms } from './image-estimate.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -43,14 +43,15 @@ describe('the room a picture adds to a line of text', () => {
 function mount(doc: string, sizes: Record<string, { width: number; height: number }>): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    tracking: false,
-    resolveImage: (src) => `blob:${src}`,
-    imageSize: (src) => sizes[src] ?? null,
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking: false,
+      resolveImage: (src) => `blob:${src}`,
+      imageSize: (src) => sizes[src] ?? null,
+    }),
+  );
   mounted.push(editor);
   return editor;
 }

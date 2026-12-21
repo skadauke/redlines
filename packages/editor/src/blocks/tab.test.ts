@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // Tab and Shift-Tab in list items (design: block editing, "Tab and Shift-Tab; numbered sublists"),
 // with Track Changes off and on.
-import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 import { undo } from '../history/index.ts';
@@ -9,6 +8,7 @@ import { createEditor } from '../index.ts';
 import { readTree } from '../preview/spacing.ts';
 import { openBlock } from './open.ts';
 import { type Script, scriptRows, type Step } from './script.ts';
+import { parsed } from '../test-editors.ts';
 
 interface Row {
   name: string;
@@ -468,12 +468,13 @@ describe('Escape, then Tab', () => {
   it('leaves the document: the keys do not take it', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two\n\nA paragraph.\n',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two\n\nA paragraph.\n',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     const key = (name: string, keyCode: number) => {
       const event = new KeyboardEvent('keydown', {
@@ -623,12 +624,13 @@ describe('the open empty item', () => {
   it('is read as an item at its level holding a character, and left out of the file', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>
@@ -661,12 +663,13 @@ describe('the open empty item', () => {
   it('is forgotten when a reload starts the history over, so Undo never opens the file’s own', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>
