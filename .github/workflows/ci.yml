@@ -72,6 +72,8 @@ jobs:
       contents: read
       actions: read
       statuses: read
+      # Whether a dispatched branch has a pull request into an Epic's branch (below).
+      pull-requests: read
     outputs:
       skip: ${{ steps.tested.outputs.skip }}
       ref: ${{ steps.target.outputs.ref }}
@@ -91,6 +93,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
           SHA: ${{ github.sha }}
+          OWNER: ${{ github.repository_owner }}
           EPIC_BRANCH: ${{ vars.EPIC_BRANCH }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -109,6 +112,15 @@ jobs:
             [[ "$BASE_REF" == epic/* ]] && epic=true
           elif [[ "$REF_NAME" == epic/* ]]; then
             epic=true
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            # A dispatch of a lane's branch is measured as its pull request is, when it has one open
+            # into an Epic's branch (#1120): otherwise a full run of it fails at the Epic's growth,
+            # which the pull request's own runs allow.
+            bases=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$REF_NAME" --jq '.[].base.ref' || true)
+            if grep -q '^epic/' <<< "$bases"; then
+              epic=true
+              echo "A pull request of $REF_NAME goes into $(grep '^epic/' <<< "$bases" | head -n 1): the Epic's allowance applies."
+            fi
           fi
           # The one pull request from an Epic branch to main gets the full run.
           if [ "$EVENT" = pull_request ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == epic/* ]]; then
@@ -212,19 +224,17 @@ jobs:
           flag notices '^(pnpm-lock\.yaml|package\.json|(apps|packages|plugins)/[^/]+/package\.json|apps/desktop/quicklook/package\.json|apps/desktop/scripts/(make-notices|notice-texts/)|apps/desktop/src-tauri/notices/)'
           flag ui '^(apps/desktop/src/|apps/desktop/journeys/|plugins/|packages/editor/|packages/format/)'
 
-  check:
+  # The type checks, lint, formatting and the size budgets: everything of the workspace's checks but
+  # the tests, which run beside it in `tests` and `timing` (#1120).
+  static:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
-    # A full run (a pull request to main, a schedule, a dispatch) runs every test and the timing tests:
-    # at the end of Epic #930 that took just over 25 minutes on a shared runner.
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.changes.outputs.ref }}
-          # Thin runs: the history, so that vitest can ask what changed since the base.
-          fetch-depth: ${{ needs.changes.outputs.thin == 'true' && '0' || '1' }}
           persist-credentials: false
 
       # The pnpm version comes from packageManager in package.json.
@@ -252,34 +262,6 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      # A thin run (a pull request, a push to an Epic branch) runs the tests that a change can reach: vitest follows the imports from
-      # each changed file to the tests that load it (a package's dependents among them), and runs
-      # every test when a config or package.json changes. Main runs them all, as does the sweep.
-      # A push that makes a branch has no commit before it (all zeros): that run takes every test.
-      - name: Test
-        run: |
-          if [ "$THIN" = true ] && [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            pnpm exec vitest run --changed "$BASE" --passWithNoTests
-            # The rules every change must keep are tests that read the source files rather than
-            # import them, so --changed never picks them; they run on every thin run.
-            pnpm exec vitest run packages/format/src/refusals.node.test.ts \
-              apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
-              apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
-              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
-              apps/desktop/src/messages.node.test.ts apps/desktop/src/agent-name.node.test.ts \
-              apps/website-embed/src/workflows.test.ts
-          else
-            pnpm test
-          fi
-        env:
-          THIN: ${{ needs.changes.outputs.thin }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          # The timing tests (every file that reads REDLINES_COST: blocks/cost.test.ts alone is 8 of
-          # the 48 minutes of tests) run in the full runs only, the schedule's and a dispatch's,
-          # which test the open Epic's branch every two hours (#1346). A push to main and the
-          # Epic's pull request to main skip them, as thin runs do (#432).
-          REDLINES_COST: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'check' || '' }}
-
       - name: Check formatting
         run: pnpm format:check
 
@@ -298,6 +280,128 @@ jobs:
         run: pnpm --filter @redlines/website-embed size
         env:
           REDLINES_SIZE: ${{ needs.changes.outputs.epic == 'true' && 'epic' || '' }}
+
+  # The tests (#1120). A thin run (a pull request, a push to an Epic branch) is one job: the tests
+  # that a change can reach. A full run (a push to main, the Epic's pull request to main, a
+  # schedule, a dispatch) splits every test across three runners with `vitest --shard`, which deals
+  # out the files evenly by number: in one job they took 20 to 32 minutes. The timing tests skip
+  # here, and run in `timing`.
+  tests:
+    needs: changes
+    if: ${{ needs.changes.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      # Every shard finishes, so that a failure in one shows all of them.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.thin == 'true' && '["changed"]' || '["1/3", "2/3", "3/3"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.changes.outputs.ref }}
+          # Thin runs: the history, so that vitest can ask what changed since the base.
+          fetch-depth: ${{ needs.changes.outputs.thin == 'true' && '0' || '1' }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A thin run runs the tests that a change can reach: vitest follows the imports from each
+      # changed file to the tests that load it (a package's dependents among them), and runs every
+      # test when a config or package.json changes. A push that makes a branch has no commit before
+      # it (all zeros): that run takes every test, in this one job.
+      - name: Test
+        run: |
+          if [ "$SHARD" != changed ]; then
+            pnpm exec vitest run --shard="$SHARD"
+          elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            pnpm exec vitest run --changed "$BASE" --passWithNoTests
+            # The rules every change must keep are tests that read the source files rather than
+            # import them, so --changed never picks them; they run on every thin run.
+            pnpm exec vitest run packages/format/src/refusals.node.test.ts \
+              apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
+              apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
+              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
+              apps/desktop/src/messages.node.test.ts apps/desktop/src/agent-name.node.test.ts \
+              apps/website-embed/src/workflows.test.ts
+          else
+            pnpm test
+          fi
+        env:
+          SHARD: ${{ matrix.shard }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+  # The timing tests (#1120): every test file that reads REDLINES_COST, with REDLINES_COST=check, on
+  # a runner of their own so that they don't share its processors with the other tests. They run
+  # in the full runs that test the open Epic's branch every two hours, the schedule's and a
+  # dispatch's (#1346); a push to main and the Epic's pull request to main skip them, as thin runs
+  # do (#432). blocks/cost.test.ts alone takes about 11 minutes.
+  timing:
+    needs: changes
+    if: ${{ needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.changes.outputs.ref }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Timing tests
+        run: |
+          files=$(git grep -l REDLINES_COST -- '*.test.ts')
+          echo "$files"
+          # shellcheck disable=SC2086 # one argument a file; no path has a space
+          pnpm exec vitest run $files
+        env:
+          REDLINES_COST: check
+
+  # The one result of the workspace's checks, which a pull request's merge reads (#1120). It passes
+  # only when `changes`, `static` and every shard of `tests` succeeded, and `timing` succeeded too,
+  # or was skipped where it doesn't run (anything but a schedule or a dispatch). Anything else, a
+  # part skipped where it should have run included, fails it, so that an edit to a part's `if:`
+  # can't leave it green with nothing tested.
+  check:
+    needs: [changes, static, tests, timing]
+    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        run: |
+          echo "changes $CHANGES, static $STATIC, tests $TESTS, timing $TIMING ($EVENT)"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$STATIC" = success ] || exit 1
+          [ "$TESTS" = success ] || exit 1
+          case "$EVENT" in
+            schedule | workflow_dispatch) [ "$TIMING" = success ] || exit 1 ;;
+            *) [ "$TIMING" = skipped ] || exit 1 ;;
+          esac
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ needs.changes.result }}
+          STATIC: ${{ needs.static.result }}
+          # A matrix job has one result: success only when every shard succeeded.
+          TESTS: ${{ needs.tests.result }}
+          TIMING: ${{ needs.timing.result }}
 
   # The Mac app's Quick Look extension is Swift, which no other job compiles: it is built here for
   # both architectures, and its renderer is run in the system's JavaScriptCore on the fixtures of

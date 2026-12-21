@@ -160,8 +160,40 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
   for (const menu of [list, sub]) {
     menu.addEventListener('mousedown', (event) => event.preventDefault());
   }
+  // Where the pointer was at its last move or press, as the document heard it after everything in the
+  // menu did. A row that the page draws under a pointer that hasn't moved (the menu opened again by
+  // the keys, where a click closed it) is entered with no move: WebKit sends the enter as the page
+  // changes under the pointer. Such an enter takes nothing from the keys, as in macOS's menus, where
+  // the pointer lights a row only when it moves (#1857).
+  let pointerAt: { x: number; y: number } | null = null;
+  const track = (event: PointerEvent) => {
+    pointerAt = { x: event.clientX, y: event.clientY };
+  };
+  doc.addEventListener('pointermove', track);
+  doc.addEventListener('pointerdown', track);
+  /** Whether a pointer event came with a move, and isn't the page's change under a still pointer. */
+  const moved = (event: Event) =>
+    !(event instanceof MouseEvent) ||
+    pointerAt === null ||
+    event.clientX !== pointerAt.x ||
+    event.clientY !== pointerAt.y;
+  /** `action` when the pointer comes to `element`: at its enter, or at its first move if it came still. */
+  const onPointerCame = (element: HTMLElement, action: () => void) => {
+    let still = false;
+    element.addEventListener('pointerenter', (event) => {
+      still = !moved(event);
+      if (!still) action();
+    });
+    element.addEventListener('pointermove', (event) => {
+      if (!still || !moved(event)) return;
+      still = false;
+      action();
+    });
+  };
+
   for (const menu of [list, sub]) {
     menu.addEventListener('pointermove', (event) => {
+      if (!moved(event)) return;
       list.classList.remove('rl-agent-keyed');
       sub.classList.remove('rl-agent-keyed');
       if (menu === list) onMove(event);
@@ -255,12 +287,12 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
       if (why === null) {
         // A click on the agent picks it, with Preferences' model; its models are in the submenu.
         item.addEventListener('click', () => choose(agent.id, null));
-        item.addEventListener('pointerenter', () => hovered(agent, item));
+        onPointerCame(item, () => hovered(agent, item));
         item.addEventListener('focus', () => {
           if (shown && shown.agent.id !== agent.id) hideModels();
         });
       } else {
-        item.addEventListener('pointerenter', () => hovered(null, item));
+        onPointerCame(item, () => hovered(null, item));
       }
       list.append(item);
     }
@@ -340,7 +372,7 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
         made.setAttribute('role', 'menuitemradio');
         made.setAttribute('aria-checked', String(picked));
         made.addEventListener('click', () => choose(agent.id, entry.id));
-        made.addEventListener('pointerenter', () => {
+        onPointerCame(made, () => {
           clearTimeout(hoverTimer);
           made.focus({ preventScroll: true });
         });
@@ -528,6 +560,8 @@ export function createAgentMenu(handlers: AgentMenuHandlers, doc: Document = doc
     },
     destroy() {
       close();
+      doc.removeEventListener('pointermove', track);
+      doc.removeEventListener('pointerdown', track);
       list.remove();
       sub.remove();
     },

@@ -117,7 +117,7 @@ function ioOf(host: Host): CliIo {
       attempt(() => (max === undefined ? host.readBytes(path) : host.readBytes(path, max))),
     writeBytes: (path, bytes) => attempt(() => host.writeBytes(path, bytes)),
     importDocx: (bytes) => word().importDocx(bytes),
-    exportDocx: (text, images) => word().exportDocx(text, images),
+    exportDocx: (text, images, dialect) => word().exportDocx(text, images, dialect),
   };
 }
 

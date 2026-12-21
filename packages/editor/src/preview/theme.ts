@@ -111,6 +111,14 @@ function spaceRules(): ThemeSpec {
     rules[`.cm-line.rl-space-${kind}`] = above;
     rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
+    // A table under a table: the space is room above the second table's first row, in its box,
+    // with the room a table keeps above itself and the room that stood around the space while it
+    // was a block of its own (the tables are as far apart as they were). A table that is not laid
+    // out as one takes the space as any line does.
+    rules[`.rl-tbl-scroll:has(> .rl-tbl > .rl-space-${kind}-table)`] = {
+      paddingTop: `calc(${space(kind)} + 3 * ${s(6)})`,
+    };
+    rules[`.cm-line.rl-space-${kind}-table:not(.rl-trow)`] = { paddingTop: space(kind) };
     // An alert under an alert (#389): the box's first line takes the space as padding, which the
     // tint would paint, so the tint is clipped to the box (a transparent border would square the
     // box's top corners, which the radius rounds from the border box). The alert's own padding is
@@ -878,10 +886,26 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-tbl-scroll': {
     overflowX: 'auto',
     margin: '0 0 0 -24px',
-    padding: `${s(6)} 0 ${s(6)} 24px`,
+    padding: `0 0 ${s(6)} 24px`,
     cursor: 'text',
     wordBreak: 'normal',
     overflowWrap: 'break-word',
+  },
+  // The room above a table is kept where its first row is drawn, and only there, and the room under
+  // it is counted as a block of its own after the last row (`RoomWidget`). CodeMirror draws the rows
+  // near the window alone, in a box that then starts or ends in the middle of the table, and counts
+  // the room at the box's edges into a row or into the block after the table: a row was 5 px taller
+  // while it was the first one drawn, the block under a table as much taller while the table's end
+  // was drawn with it, and the page's length changed by that as a table was scrolled past (#1875).
+  // The block lies over the box's bottom padding and takes no room of its own (its margin takes
+  // back its height), so the table's own box is its rows, as it was.
+  '.rl-tbl-scroll:has(.rl-th)': { paddingTop: s(6) },
+  '.rl-tbl-room': {
+    display: 'table-caption',
+    captionSide: 'bottom',
+    height: s(6),
+    marginBottom: `calc(-1 * ${s(6)})`,
+    pointerEvents: 'none',
   },
   '.rl-tbl': {
     display: 'table',

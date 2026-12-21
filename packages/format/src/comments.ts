@@ -6,6 +6,7 @@
 import { withDialect } from './dialect.ts';
 import { closerRange, openerRange } from './blocks.ts';
 import { aroundFences } from './div-ends.ts';
+import { aroundGrids, GRID_MARK, gridsStand } from './grid-table.ts';
 import { awayFromIncludes, type AroundInclude } from './include.ts';
 import { recordIds } from './edits-widen.ts';
 import { EditError } from './errors.ts';
@@ -92,22 +93,28 @@ export function addComment(
   settled = false,
 ): { changes: TextChange[]; id: string } {
   return withDialect(ctx.dialect, () => {
+    // Every try at a place takes the ids the first drew, a try within a widening to whole rows too
+    // (#1836): what this call draws is recorded, whether its context replays a caller's or not.
     const recorded = recordIds(ctx);
-    if (!rowsWidened) ctx = recorded.ctx;
+    ctx = recorded.ctx;
     assertRange(text, range);
     const parsed = parse(text);
     const markers = markerRanges(parsed);
     // An end on a `:::` fence goes to the whole div, or into its body (div-ends.ts); an end on the
     // line of a Quarto include goes around it (include.ts).
-    const fenced = aroundFences(text, range);
+    // An end in a grid table goes out to the whole table (grid-table.ts, format §9.7).
+    const grids = aroundGrids(text, range);
+    const fenced = aroundFences(text, grids?.inner ?? range);
     let around: AroundInclude;
-    if (fenced.whole) around = fenced.whole;
+    if (grids?.whole) around = grids.whole;
+    else if (fenced.whole) around = fenced.whole;
     else {
       let placed = anchorRange(text, parsed, markers, fenced.inner, COMMENT_WORDS);
       placed = pastPendingRowMarks(text, parsed, markers, placed);
       placed = beforePipes(text, parsed, markers, placed, COMMENT_WORDS);
       around = fenced.apply(awayFromIncludes(text, placed));
     }
+    if (grids) around = grids.apply(around);
     const { from, to } = around;
     const point = from === to;
 
@@ -120,7 +127,12 @@ export function addComment(
       replies: [],
       text: body,
     };
-    const quote = point ? '' : visibleText(text, markers, from, to);
+    // On a table, it quotes the words that were selected in it, not the whole table.
+    const quote = point
+      ? ''
+      : grids && (grids.whole || grids.inner.from !== range.from || grids.inner.to !== range.to)
+        ? visibleText(text, markers, range.from, range.to).trim()
+        : visibleText(text, markers, from, to);
     if (quote !== '') thread.quote = quote;
     const ledger = workingLedger(parsed.ledger);
     addPerson(ledger, ctx.author);
@@ -129,13 +141,17 @@ export function addComment(
     // Next to an include, each marker is a line of its own, and the line break goes with it.
     const eol = eolOf(text, parsed.ledgerRange);
     const anchors: TextChange[] = [
-      { from, to: from, insert: `<!--cmt ${id}-->${around.openerLine ? eol : ''}` },
+      {
+        from,
+        to: from,
+        insert: `<!--cmt ${id}-->${around.openerLine ? eol + (around.openerBlank ? eol : '') + (around.openerLead ?? '') : ''}`,
+      },
     ];
     if (!point) {
       anchors.push({
         from: to,
         to,
-        insert: `${around.closerLine ? eol : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
       });
     }
     const changes = commitEdit(text, anchors, ledger, {
@@ -145,6 +161,9 @@ export function addComment(
       inCode: IN_CODE,
     });
     const after = applyChanges(text, changes);
+    if (grids && !gridsStand(text, after, grids.tables)) {
+      throw new EditError(GRID_MARK, 'no-legal-placement');
+    }
     const across = acrossMovedRows(after, id, rowsWidened);
     if (!across) {
       // In a table with a change pending, the ends stand where no decision of it becomes impossible (#376).

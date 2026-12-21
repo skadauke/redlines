@@ -98,3 +98,49 @@ describe('the shortcut book', () => {
     expect(save).not.toHaveBeenCalled();
   });
 });
+
+describe('Ask’s key, ⌥⌘K since #1864', () => {
+  // Ask comes with ⌥⌘K: the menu row and the registry both say so.
+  const askModel: MenuModel = {
+    menus: [
+      {
+        title: 'Review',
+        rows: [row('command:ask.start', 'Alt+CmdOrCtrl+K'), row('Review/Show Comments')],
+      },
+    ],
+  };
+  const ask = askModel.menus[0]?.rows[0] as ActionRow;
+  function askBook(initial = {}) {
+    const book = createShortcutBook(initial, vi.fn());
+    book.setEntries(shortcutEntries(askModel));
+    return book;
+  }
+
+  it('is ⌥⌘K for a person who never changed it, and ⌥⌘A is no one’s', () => {
+    const book = askBook();
+    expect(book.keyOf('command:ask.start')).toBe('Alt-Mod-k');
+    expect(book.acceleratorOf(ask)).toBe('Alt+CmdOrCtrl+K');
+    expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBe('Mod-Alt-k');
+    expect(book.assess('Review/Show Comments', 'Mod-Alt-a')).toEqual({ kind: 'free' });
+  });
+
+  it('stays the person’s own key when they changed it, ⌥⌘A among them', () => {
+    for (const own of ['Alt-Mod-a', 'Ctrl-Mod-j', '']) {
+      const book = askBook({ 'command:ask.start': own });
+      expect(book.keyOf('command:ask.start')).toBe(own || null);
+      expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBe(own || undefined);
+    }
+  });
+
+  it('gives way to a ⌥⌘K the person gave another command, until they give Ask a key', () => {
+    const book = askBook({ 'Review/Show Comments': 'Alt-Mod-k' });
+    expect(book.keyOf('Review/Show Comments')).toBe('Alt-Mod-k');
+    expect(book.keyOf('command:ask.start')).toBeNull();
+    expect(book.acceleratorOf(ask)).toBeUndefined();
+    expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBeUndefined();
+    // Given ⌥⌘K again in Preferences, Ask takes it, as Replace does.
+    book.assign('command:ask.start', 'Mod-Alt-k');
+    expect(book.keyOf('command:ask.start')).toBe('Alt-Mod-k');
+    expect(book.keyOf('Review/Show Comments')).toBeNull();
+  });
+});

@@ -22,7 +22,7 @@ for (const scheme of ['light', 'dark'] as const) {
         .locator('.cm-content')
         .getByText('The importer ships in April.')
         .click({ clickCount: 3 });
-      await j.press('Alt+Meta+a');
+      await j.press('Alt+Meta+k');
       await j.press('Enter');
       await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
       await j.press('Escape');

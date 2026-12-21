@@ -11,6 +11,8 @@ const LEDGER =
 /** A quote holding Bo's pending insertion, beside which no unit holds Ada's tracked bold. */
 const DOC = `> ~~lemon~~ *delt<!--ins k3x9-->qq<!--/k3x9-->a* _charm_${LEDGER}`;
 const TITLE = "Formatting beside pending changes can't be tracked. Make the edit without tracking?";
+const OWN_TITLE =
+  "Your new text starts this block, so its type can't be changed with tracking. Make the edit without tracking?";
 
 const open: { editor: Editor; remove: () => void }[] = [];
 
@@ -22,7 +24,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mount(doc: string, tracking: boolean, answers: UntrackedAnswer[], ask = true) {
+function mount(
+  doc: string,
+  tracking: boolean,
+  answers: UntrackedAnswer[],
+  ask = true,
+  word = 'charm',
+) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const asked: string[] = [];
@@ -45,8 +53,8 @@ function mount(doc: string, tracking: boolean, answers: UntrackedAnswer[], ask =
   });
   const remove = createFormatting(editor, { author, notice: (m) => refused.push(m) });
   open.push({ editor, remove });
-  const at = doc.indexOf('charm');
-  editor.view.dispatch({ selection: { anchor: at, head: at + 5 } });
+  const at = doc.indexOf(word);
+  editor.view.dispatch({ selection: { anchor: at, head: at + word.length } });
   return { editor, asked, refused };
 }
 
@@ -88,5 +96,58 @@ describe("formatting beside another person's change", () => {
     expect(editor.commands.run('format.bold')).toBe(false);
     expect(refused).toEqual(['Accept or reject the changes in this paragraph first.']);
     expect(editor.getDoc()).toBe(DOC);
+  });
+});
+
+/** A quote and a list item whose text Bo's pending insertion starts (format §3.3). */
+const QUOTE = `> <!--ins k3x9-->\n>\n> New <!--/k3x9-->Text here.\n\nAfter.${LEDGER}`;
+const ITEM = `- one\n- <!--ins k3x9-->\n  New <!--/k3x9-->Text here.\n- three${LEDGER}`;
+
+describe("a block's type where a pending change starts its text (#1601)", () => {
+  it('changes with Track Changes off, around the change, which stays pending', () => {
+    const quote = mount(QUOTE, false, [], true, 'here');
+    expect(quote.editor.commands.run('block.h2')).toBe(true);
+    expect(quote.asked).toEqual([]);
+    expect(quote.refused).toEqual([]);
+    expect(quote.editor.getDoc()).toBe(
+      `## <!--ins k3x9-->New <!--/k3x9-->Text here.\n\nAfter.${LEDGER}`,
+    );
+    // The text of the item goes to the column of its new marker.
+    const item = mount(ITEM, false, [], true, 'here');
+    expect(item.editor.commands.run('block.ol')).toBe(true);
+    expect(item.refused).toEqual([]);
+    expect(item.editor.getDoc()).toBe(
+      `- one\n1. <!--ins k3x9-->\n   New <!--/k3x9-->Text here.\n- three${LEDGER}`,
+    );
+  });
+
+  it('asks with Track Changes on, and makes it without tracking on Make Edit', async () => {
+    const { editor, asked, refused } = mount(QUOTE, true, ['make'], true, 'here');
+    expect(editor.commands.run('block.h2')).toBe(true);
+    await settle();
+    expect(asked).toEqual([TITLE]);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toBe(`## <!--ins k3x9-->New <!--/k3x9-->Text here.\n\nAfter.${LEDGER}`);
+  });
+
+  it('asks the same where the change is your own new text', async () => {
+    const own = QUOTE.replace('bo: {name: Bo Chen}', 'ada: {name: Ada Lovelace}').replace(
+      '{by: bo,',
+      '{by: ada,',
+    );
+    const { editor, asked, refused } = mount(own, true, ['make'], true, 'here');
+    expect(editor.commands.run('block.ul')).toBe(true);
+    await settle();
+    expect(asked).toEqual([OWN_TITLE]);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toContain('- <!--ins k3x9-->\n  New <!--/k3x9-->Text here.\n\nAfter.');
+  });
+
+  it('leaves the block as it was on Cancel', async () => {
+    const { editor, asked } = mount(QUOTE, true, ['cancel'], true, 'here');
+    expect(editor.commands.run('block.h2')).toBe(true);
+    await settle();
+    expect(asked).toEqual([TITLE]);
+    expect(editor.getDoc()).toBe(QUOTE);
   });
 });

@@ -34,8 +34,8 @@ import { cellMarks } from './table-cell.ts';
 import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
 import { ChipWidget } from './quarto-heading-attrs.ts';
-import { readTree, spacings, type Spacing } from './spacing.ts';
-import { QUOTE_DEPTHS, space } from './theme.ts';
+import { readTree, spacings } from './spacing.ts';
+import { QUOTE_DEPTHS } from './theme.ts';
 import {
   inWindow,
   replaceIn,
@@ -140,32 +140,6 @@ function columns(line: Line, from: number, to: number): number {
 }
 
 /** A list marker drawn as a bullet, or as its number, in a box as wide as its source. */
-/** The space between a table and a table under it: empty, as high as the space of its kind. */
-class SpaceWidget extends WidgetType {
-  readonly spacing: Spacing;
-
-  constructor(spacing: Spacing) {
-    super();
-    this.spacing = spacing;
-  }
-
-  override eq(other: SpaceWidget): boolean {
-    return other.spacing === this.spacing;
-  }
-
-  override toDOM(): HTMLElement {
-    const el = document.createElement('div');
-    el.className = 'rl-space-widget';
-    el.style.height = space(this.spacing);
-    el.setAttribute('aria-hidden', 'true');
-    return el;
-  }
-
-  override get estimatedHeight(): number {
-    return 16;
-  }
-}
-
 class ListMarkWidget extends WidgetType {
   readonly text: string;
   readonly cols: number;
@@ -959,11 +933,12 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
     quarto,
   )) {
     if (spacer) {
-      // A table under a table: the second has no first line to take the space (`SpaceWidget`).
-      const at = state.doc.line(line).from;
-      b.push(
-        Decoration.widget({ widget: new SpaceWidget(spacing), block: true, side: -1 }).range(at),
-      );
+      // A table under a table: the second has no first line to take the space, so its box takes
+      // it, above its first row (the theme's `rl-space-*-table`). A block of its own stood between
+      // them once, in a box of the table's with no line in it, and CodeMirror left that box out
+      // when it measured lines drawn from there on: every height after it went to the block
+      // before, and the view moved with them (#1875).
+      b.lineClass(state.doc.line(line), `rl-space-${spacing}-table`);
       continue;
     }
     const kind = below ? '-below' : apart ? '-apart' : clip ? '-clip' : '';

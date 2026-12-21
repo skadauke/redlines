@@ -1,16 +1,19 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { iconRotationLabel } from '../dock-icon.ts';
+import type { Election, QuickLookState } from '../quick-look-state.ts';
 import { DEFAULT_SETTINGS, type Settings } from '../settings.ts';
 import {
   type CommandLineInstall,
   type CommandLineLink,
+  type CommandLineStatus,
   type DefaultApp,
   type DefaultAppChange,
   PANES,
   type PaneDeps,
   type PaneId,
   quartoClaimed,
+  quickLookLine,
   renderPane,
   rowLabels,
   renderFilter,
@@ -40,6 +43,9 @@ function setup(extra: Partial<PaneDeps> = {}) {
   document.body.append(container);
   return { deps, container, update, now: () => settings };
 }
+
+/** Lets what the row asked when drawn answer. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 const draw = (pane: PaneId, extra: Partial<PaneDeps> = {}) => {
   const made = setup(extra);
@@ -442,6 +448,9 @@ describe('the panes', () => {
 
   describe('the Quick Look row', () => {
     const LABEL = 'Quick Look previews of Markdown files';
+    /** The row's two buttons. */
+    const SETTINGS = 'button[data-action="settings"]';
+    const TURN_ON = 'button[data-action="turn-on"]';
 
     it('is drawn after the default app, where the app can open the settings', () => {
       const labels = rowLabels(
@@ -509,7 +518,7 @@ describe('the panes', () => {
       const row = container.querySelector<HTMLElement>(`[data-row="${LABEL}"]`);
       const status = row?.querySelector('[role="status"]');
       expect(status?.textContent).toBe(HINT);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       expect(button.textContent).toBe('Open System Settings');
       button.click();
       expect(open).toHaveBeenCalledTimes(1);
@@ -524,7 +533,7 @@ describe('the panes', () => {
         .mockResolvedValue(undefined);
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       button.click();
       await vi.waitFor(() =>
         expect(status?.textContent).toBe(`System Settings didn’t open. ${HINT}`),
@@ -543,7 +552,7 @@ describe('the panes', () => {
         .mockRejectedValue('Quick Look previews are the Mac’s.');
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      control<HTMLButtonElement>(container, LABEL, 'button').click();
+      control<HTMLButtonElement>(container, LABEL, SETTINGS).click();
       await vi.waitFor(() =>
         expect(status?.textContent).toBe(`Quick Look previews are the Mac’s. ${HINT}`),
       );
@@ -559,7 +568,7 @@ describe('the panes', () => {
       );
       const { container } = draw('general', { openQuickLookSettings: open });
       const status = container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`);
-      const button = control<HTMLButtonElement>(container, LABEL, 'button');
+      const button = control<HTMLButtonElement>(container, LABEL, SETTINGS);
       button.click();
       button.click();
       button.click();
@@ -575,6 +584,151 @@ describe('the panes', () => {
       button.click();
       expect(open).toHaveBeenCalledTimes(3);
       expect(status?.textContent).toBe(HINT);
+    });
+
+    describe('the state of the preview and the thumbnails (#1872)', () => {
+      const status = (container: HTMLElement) =>
+        container.querySelector<HTMLElement>(`[data-row="${LABEL}"] [role="status"]`)!;
+      const both = (election: Election): QuickLookState => ({
+        preview: election,
+        thumbnails: election,
+      });
+
+      it('says both are on, naming the two switches, and offers no Turn On', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve(both('on')),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'On: Redlines Quick Look and Redlines Thumbnails. System Settings can turn them off.',
+          ),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('offers Turn On while they aren’t both on, and says so once it took', async () => {
+        const turnOn = vi.fn(() => Promise.resolve(both('on')));
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve({ preview: 'on', thumbnails: 'unset' }),
+          turnOnQuickLook: turnOn,
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        expect(status(container).textContent).toBe(
+          'Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
+        );
+        button.focus();
+        button.click();
+        await vi.waitFor(() => expect(button.hidden).toBe(true));
+        expect(turnOn).toHaveBeenCalledTimes(1);
+        expect(open).not.toHaveBeenCalled();
+        expect(status(container).textContent).toContain('On: Redlines Quick Look');
+        // The keyboard goes to the button beside it, not to the page.
+        expect(document.activeElement).toBe(control(container, LABEL, SETTINGS));
+      });
+
+      it('says when one was turned off in System Settings', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve({ preview: 'on', thumbnails: 'off' }),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'Turned off in System Settings. Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
+          ),
+        );
+      });
+
+      it('opens System Settings and names the switches where turning them on didn’t take', async () => {
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve(both('unset')),
+          turnOnQuickLook: () => Promise.resolve(both('unset')),
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        button.click();
+        await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'System Settings is open at the Quick Look extensions: turn on Redlines Quick Look and Redlines Thumbnails there.',
+          ),
+        );
+        expect(button.hidden).toBe(false);
+      });
+
+      it('reads the switches again once System Settings has opened', async () => {
+        const state = vi
+          .fn<() => Promise<QuickLookState>>()
+          .mockResolvedValueOnce(both('on'))
+          .mockResolvedValue(both('off'));
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: state,
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() => expect(status(container).textContent).toMatch(/^On:/));
+        control<HTMLButtonElement>(container, LABEL, SETTINGS).click();
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toMatch(/^Turned off in System Settings/),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(false);
+      });
+
+      it('keeps the hint where the app can’t say', async () => {
+        const state = vi.fn(() => Promise.reject(new Error('No pluginkit.')));
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: state,
+        });
+        await vi.waitFor(() => expect(state).toHaveBeenCalled());
+        await Promise.resolve();
+        expect(status(container).textContent).toBe(HINT);
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('says where it couldn’t read them, and offers no Turn On (#1872)', async () => {
+        const { container } = draw('general', {
+          openQuickLookSettings: () => Promise.resolve(),
+          quickLookState: () => Promise.resolve({ preview: 'unknown', thumbnails: 'on' }),
+          turnOnQuickLook: () => Promise.resolve(both('on')),
+        });
+        await vi.waitFor(() =>
+          expect(status(container).textContent).toBe(
+            'Couldn’t read the Quick Look settings. Open System Settings and look for Redlines Quick Look and Redlines Thumbnails.',
+          ),
+        );
+        expect(control<HTMLButtonElement>(container, LABEL, TURN_ON).hidden).toBe(true);
+      });
+
+      it('shows the app’s refusal in a copy that isn’t the installed one, and opens nothing', async () => {
+        const refusal =
+          'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.';
+        const open = vi.fn(() => Promise.resolve());
+        const { container } = draw('general', {
+          openQuickLookSettings: open,
+          quickLookState: () => Promise.resolve(both('unset')),
+          turnOnQuickLook: vi.fn<() => Promise<QuickLookState>>().mockRejectedValue(refusal),
+        });
+        const button = control<HTMLButtonElement>(container, LABEL, TURN_ON);
+        await vi.waitFor(() => expect(button.hidden).toBe(false));
+        button.click();
+        await vi.waitFor(() => expect(status(container).textContent).toBe(refusal));
+        expect(status(container).classList.contains('rl-pref-failure')).toBe(true);
+        expect(open).not.toHaveBeenCalled();
+      });
+
+      it('says each state in words', () => {
+        expect(quickLookLine(both('missing'))).toBe(
+          'Press Turn On to switch on Redlines Quick Look and Redlines Thumbnails.',
+        );
+      });
     });
   });
 
@@ -615,6 +769,197 @@ describe('the panes', () => {
         loseFocus,
       };
     };
+
+    describe('knows whether it is installed, and each state has its action (#1890)', () => {
+      const linked = '/usr/local/bin/redlines';
+      const home = '/Users/ada/.local/bin/redlines';
+      const drawn = (status: CommandLineStatus, more: Partial<PaneDeps> = {}) => {
+        const { container } = draw('general', {
+          commandLineStatus: () => Promise.resolve(status),
+          removeCommandLine: () => Promise.resolve(),
+          copyText: () => Promise.resolve(),
+          ...more,
+        });
+        const press = (words: string) => {
+          const found = [
+            ...container.querySelectorAll<HTMLButtonElement>('[data-row="Command line"] button'),
+          ].find((each) => each.textContent === words && !each.hidden);
+          if (!found) throw new Error(`no ${words} button`);
+          found.focus();
+          found.click();
+        };
+        return { ...commandLine(container), press };
+      };
+
+      it('this copy, where it may be removed: where it is, and Remove', async () => {
+        const row = drawn({ state: 'this', linked, onPath: true, removable: true, shared: true });
+        await vi.waitFor(() => expect(row.said()).toBe('Installed at /usr/local/bin/redlines.'));
+        expect(row.shown()).toEqual(['Remove']);
+        expect(row.failed()).toBe(false);
+      });
+
+      it('this copy, where only an administrator may remove it: the command, and Copy', async () => {
+        const copyText = vi.fn(() => Promise.resolve());
+        const row = drawn(
+          { state: 'this', linked, onPath: true, removable: false, shared: true },
+          { copyText },
+        );
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            'Installed at /usr/local/bin/redlines. To remove it, open Terminal and run: sudo rm /usr/local/bin/redlines',
+          ),
+        );
+        expect(row.shown()).toEqual(['Copy Command']);
+        row.press('Copy Command');
+        expect(copyText).toHaveBeenCalledWith('sudo rm /usr/local/bin/redlines');
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Copied']));
+      });
+
+      it('quotes a path with a space in the command', async () => {
+        const copyText = vi.fn(() => Promise.resolve());
+        const row = drawn(
+          {
+            state: 'this',
+            linked: '/Users/a b/.local/bin/redlines',
+            onPath: false,
+            removable: false,
+            shared: false,
+          },
+          { copyText },
+        );
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Copy Command']));
+        row.press('Copy Command');
+        expect(copyText).toHaveBeenCalledWith("sudo rm '/Users/a b/.local/bin/redlines'");
+      });
+
+      it('another copy, there: says so, and Replace links this one in its place', async () => {
+        const installCommandLine = vi.fn(() =>
+          Promise.resolve<CommandLineInstall>({ outcome: 'linked', linked, onPath: true }),
+        );
+        const row = drawn(
+          { state: 'other', linked, gone: false, shared: true },
+          { installCommandLine },
+        );
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Replace']));
+        expect(row.said()).toBe(
+          'Another copy of Redlines is installed at /usr/local/bin/redlines. Replace links this one.',
+        );
+        row.press('Replace');
+        expect(installCommandLine).toHaveBeenCalledTimes(1);
+      });
+
+      it('another copy, gone, in the home folder: says it has gone, and Replace links there', async () => {
+        const installCommandLineAtHome = vi.fn(() =>
+          Promise.resolve({ linked: home, onPath: true }),
+        );
+        const installCommandLine = vi.fn();
+        const row = drawn(
+          { state: 'other', linked: home, gone: true, shared: false },
+          { installCommandLineAtHome, installCommandLine },
+        );
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Replace']));
+        expect(row.said()).toBe(
+          '/Users/ada/.local/bin/redlines is a link to a copy of Redlines that has moved or gone. Replace links this one.',
+        );
+        row.press('Replace');
+        expect(installCommandLineAtHome).toHaveBeenCalledTimes(1);
+        expect(installCommandLine).not.toHaveBeenCalled();
+      });
+
+      it('somebody else’s in /usr/local/bin: names it, and offers the home folder at once', async () => {
+        const installCommandLineAtHome = vi.fn(() =>
+          Promise.resolve({ linked: home, onPath: true }),
+        );
+        const row = drawn(
+          { state: 'notOurs', linked, what: 'a link to /opt/node/bin/redlines', shared: true },
+          { installCommandLineAtHome },
+        );
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            'Another program called redlines is at /usr/local/bin/redlines (a link to /opt/node/bin/redlines), which Redlines leaves as it is. Install in Your Home Folder puts this one in ~/.local/bin.',
+          ),
+        );
+        expect(row.shown()).toEqual(['Install in Your Home Folder']);
+        row.press('Install in Your Home Folder');
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            'Linked at /Users/ada/.local/bin/redlines, so redlines now works in a new Terminal window.',
+          ),
+        );
+        expect(installCommandLineAtHome).toHaveBeenCalledTimes(1);
+      });
+
+      it('somebody else’s in the home folder: names it, and keeps Install for /usr/local/bin', async () => {
+        const row = drawn({
+          state: 'notOurs',
+          linked: home,
+          what: 'a file of its own',
+          shared: false,
+        });
+        await vi.waitFor(() =>
+          expect(row.said()).toBe(
+            '/Users/ada/.local/bin/redlines is a file of its own, which Redlines leaves as it is.',
+          ),
+        );
+        expect(row.shown()).toEqual(['Install']);
+      });
+
+      it('none, or an app that can’t be asked: Install alone', async () => {
+        const none = drawn({ state: 'none' });
+        await settle();
+        expect(none.shown()).toEqual(['Install']);
+        expect(none.said()).toBe('');
+        const unasked = commandLine(
+          draw('general', { commandLineStatus: () => Promise.reject(new Error('no app')) })
+            .container,
+        );
+        await settle();
+        expect(unasked.shown()).toEqual(['Install']);
+        expect(unasked.said()).toBe('');
+      });
+
+      it('Remove takes the link away, says which, and offers Install again', async () => {
+        let now: CommandLineStatus = {
+          state: 'this',
+          linked,
+          onPath: true,
+          removable: true,
+          shared: true,
+        };
+        const removeCommandLine = vi.fn(() => {
+          now = { state: 'none' };
+          return Promise.resolve();
+        });
+        const row = drawn(now, {
+          commandLineStatus: () => Promise.resolve(now),
+          removeCommandLine,
+        });
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Remove']));
+        row.press('Remove');
+        expect(row.waiting()).toBe(true);
+        await vi.waitFor(() => expect(row.said()).toBe('Removed /usr/local/bin/redlines.'));
+        expect(removeCommandLine).toHaveBeenCalledTimes(1);
+        expect(row.shown()).toEqual(['Install']);
+        expect(row.focused()).toBe('Install');
+      });
+
+      it('after Install, offers Remove in its place, and keeps what Install said', async () => {
+        let now: CommandLineStatus = { state: 'none' };
+        const row = drawn(now, {
+          commandLineStatus: () => Promise.resolve(now),
+          installCommandLine: () => {
+            now = { state: 'this', linked, onPath: true, removable: true, shared: true };
+            return Promise.resolve({ outcome: 'linked', linked, onPath: true });
+          },
+        });
+        await settle();
+        row.install();
+        await vi.waitFor(() => expect(row.shown()).toEqual(['Remove']));
+        expect(row.said()).toBe(
+          'Linked at /usr/local/bin/redlines, so redlines now works in a new Terminal window.',
+        );
+      });
+    });
 
     it('links in /usr/local/bin, and says redlines now works in a new Terminal window', async () => {
       const row = commandLine(draw('general').container);

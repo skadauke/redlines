@@ -73,7 +73,7 @@ test.describe('the space between blocks @blocks', () => {
         const rect = el.getBoundingClientRect();
         const style = getComputedStyle(el);
         if (el.classList.contains('rl-tbl-scroll')) {
-          // The table's rows, inside the room around them and the spacer that may stand above.
+          // The table's rows, inside the room around them and the space that may stand above.
           const rows = [...el.querySelectorAll('.rl-trow')];
           if (rows.length === 0) continue;
           join(

@@ -98,6 +98,35 @@ describe('a table laid out as a table', () => {
     });
   }
 
+  it('keeps the room under a table as a block of its own, after the last row (#1875)', () => {
+    // As padding of the table's box it was counted into the block after the table while both were
+    // drawn, and into none otherwise: `scroll-steady.spec.ts` holds the page's length through it.
+    const shape = (doc: string) =>
+      wrappers(load(doc)).map((table) =>
+        [...table.children]
+          .map((child) =>
+            child.classList.contains('rl-tbl-room')
+              ? 'room'
+              : child.classList.contains('rl-th')
+                ? 'head'
+                : 'row',
+          )
+          .join(' '),
+      );
+    expect(shape('| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |')).toEqual(['head row row room']);
+    expect(shape('| a | b |\n| - | - |')).toEqual(['head room']);
+    // Two tables: each has its own, and the text between them is in neither.
+    expect(shape(`${PLAIN}\n\nbetween\n\n${PLAIN}`)).toEqual(['head row room', 'head row room']);
+    // The room is no row: nothing reads it, and a press in it is the editor's.
+    const room = content(load(PLAIN)).querySelector('.rl-tbl-room')!;
+    expect(room.getAttribute('aria-hidden')).toBe('true');
+    expect(room.textContent).toBe('');
+    // Plain draws no table, and no room.
+    const plain = load(PLAIN);
+    plain.setViewMode('raw');
+    expect(content(plain).querySelector('.rl-tbl-room')).toBeNull();
+  });
+
   it('shows only the cells’ text: no pipes, no padding, no delimiter row', () => {
     const editor = load(PLAIN);
     const [wrapper] = wrappers(editor);
@@ -128,8 +157,8 @@ describe('a table laid out as a table', () => {
 
   it('makes two tables a blank line apart two wrappers, with the blank line in neither', () => {
     const editor = load(`${PLAIN}\n\n${PLAIN}`);
-    // The space between them (#1183) is a spacer, which stands in a wrapper of its own and has no rows.
-    const found = wrappers(editor).filter((w) => rows(w).length > 0);
+    // The space between them (#1183) is room in the second one's wrapper, and no wrapper of its own.
+    const found = wrappers(editor);
     expect(found).toHaveLength(2);
     expect(found.map((w) => rows(w).length)).toEqual([2, 2]);
     const lines = [...content(editor).querySelectorAll('.cm-line')];
