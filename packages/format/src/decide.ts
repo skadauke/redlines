@@ -27,6 +27,7 @@ import {
   workingLedger,
 } from './edit-support.ts';
 import { changesBetween } from './edit-support.ts';
+import { inspectPlace } from './inline.ts';
 import type { Eol } from './edit-support.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
@@ -421,6 +422,15 @@ function commentInNewText(
   ) {
     return undefined;
   }
+  // And each may stand there by the rules of a marker's place (format §3.1 to §3.3): the text after
+  // it may be other than it was, as a letter typed after the `*` it stood before, where a closer
+  // would keep the `*` from closing its emphasis, `*b<!--/c-->*q` (#1995).
+  const hidden = markerRanges(parsed);
+  const allowed = (at: number) => {
+    const kind = inspectPlace(text, hidden, at).kind;
+    return kind === 'ok' || kind === 'block';
+  };
+  if (!allowed(from + startAt) || !allowed(from + endAt)) return undefined;
   return {
     from: from + startAt,
     to: from + endAt,

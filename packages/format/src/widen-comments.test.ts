@@ -115,6 +115,16 @@ describe('a comment in the old text of a widened replacement (#1313)', () => {
       1,
       '\n',
     ],
+    [
+      // Its closer stood before the `*` that ends an emphasis: with a letter typed after the `*`, a
+      // marker there would keep the `*` from closing, `*two*x` (format §3.1, rule 5; #1995).
+      'a letter typed after the emphasis it ends in',
+      'Intro words here. One *<!--cmt c8d2-->two<!--/c8d2-->* three.\n',
+      '* three',
+      1,
+      0,
+      'x',
+    ],
   ];
   for (const [label, body, find, offset, length, insert] of points) {
     it(`${label}: accepting leaves a point comment at the new text's start`, () => {
@@ -124,4 +134,32 @@ describe('a comment in the old text of a widened replacement (#1313)', () => {
       expect(bodyOf(accepted)).not.toContain('<!--/c8d2-->');
     }, 60_000);
   }
+});
+
+describe('a comment carried into a widened table replacement beside a deletion (#1995)', () => {
+  it('reads alike in every order, the comment a point where its closer would part an emphasis', () => {
+    // `table-align-random` at fuzz 6000: Ada's comment over the `b` of `*b*`, then Claude, for Ada,
+    // typed `q` after it (widened to the table), then Ada deleted `b*` in the new text. Rejecting the
+    // deletion and accepting the replacement put the closer between `b` and `*q`.
+    const body = [
+      'Intro words.',
+      '',
+      String.raw`<!--sub k3x9 \| alpha \| x y \| *<!-\-cmt f3gg-\->b<!-\-/f3gg-\->* \n\| -\-\- \| :-\-\-\- \| -\-\- \n\|  \|  \| b \n\|  \| x y \| x y \n-->`,
+      '',
+      '| alpha | x y | *<!--del d8fg b*-->q ',
+      '| --- | :---- | :-- ',
+      '|  |  | b ',
+      '|  | x y | x y ',
+      '<!--/k3x9-->',
+      'Outro words.',
+    ].join('\n');
+    const text = file(body, { k3x9: 'ada', d8fg: 'ada' }, thread('f3gg', 'ada'));
+    expect(parse(text).warnings).toEqual([]);
+    expectSound('#1995', text);
+    const kept = applyChanges(text, reject(text, 'd8fg'));
+    const accepted = applyChanges(kept, accept(kept, 'k3x9'));
+    expect(bodyOf(accepted)).toContain('*b*q');
+    expect(bodyOf(accepted)).not.toContain('<!--/f3gg-->');
+    expect(parse(accepted).ledger.comments.map((one) => one.id)).toEqual(['f3gg']);
+  }, 60_000);
 });
