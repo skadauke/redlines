@@ -263,9 +263,21 @@ The window, on the desktop:
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
   person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
-  Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
-  of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
-  that doesn't take the link there opens the page nearest to it. The line is drawn only where
+  Preferences › General › Quick Look previews of Markdown files says whether the app's two
+  extensions (§10), the preview and Finder's thumbnails, are on (#1872): the app reads what this
+  user chose for each from `pluginkit -m`, which System Settings' switches write. While they aren't
+  both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
+  first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
+  System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
+  turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
+  opens the page nearest to it. An extension nobody chose for counts as not on: the first install
+  #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where
   there is a preview to turn off: in the installed app (not run from the sources, nor from a disk
   image), on macOS 13.3 or later.
 - **Crashes and recovery.** While a document has unsaved edits, its window keeps a copy of the text
@@ -1492,7 +1504,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
   **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
   paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
-  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
+  text is fitted to the grid, the column made wider where there is no room, and a tracked change is
+  a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
+  table ([format §9.7](format.md)). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
   pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
@@ -2101,8 +2116,10 @@ Then comes the **tour**, which the document window runs when Preferences says th
    Agents.
 3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
-   Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
-   on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
+   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
+   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
+   Settings and names the two switches; where both are on already the row says "Already on.", its
+   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
@@ -4025,8 +4042,9 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     Applications and removing the app removes it. It needs macOS 13.3, the first whose
     JavaScriptCore has the regular-expression lookbehind that the format library's patterns use
     (its array methods came with 13.0). System Settings lists it with the other Quick Look
-    extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
-    files has a button that opens that list (§5.1).
+    extensions, where it is turned on and off; Preferences › General › Quick Look previews of
+    Markdown files says whether it and the thumbnails are on, turns them on, and opens that list
+    (§5.1, #1872).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
     have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
     to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them
