@@ -42,4 +42,20 @@ test.describe('an HTML table with Markdown in a cell @blocks', () => {
     await j.caretAfter('The end.');
     await expect(j.page.locator('.rl-html-block')).toHaveCount(1);
   });
+
+  test('beside a Markdown table: drawn as a browser draws an HTML table', async ({ start }) => {
+    const pipe = [
+      '| Fruit | Notes |',
+      '| --- | --- |',
+      '| Apples | red, **green** |',
+      '| Plums | Small and sweet. |',
+      '',
+    ].join('\n');
+    const doc = DOC.replace('The end.', `The same as a Markdown table:\n\n${pipe}\nThe end.`);
+    const j = await start({ doc, file: 'fruit.md', tracking: false, view: 'clean' });
+    await j.caretAfter('The end.');
+    await expect(j.page.locator('.rl-html-block')).toHaveCount(1);
+    await expect(j.page.locator('.rl-tbl')).toHaveCount(1);
+    await j.baseline('html-table-beside-pipe');
+  });
 });

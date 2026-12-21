@@ -8,6 +8,7 @@ import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
+import { DEFAULT_FONTS, markdownToDocumentHtml, markdownToHtml } from '../clipboard/copy-html.ts';
 import { htmlBlockAt } from './html-block.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -131,4 +132,72 @@ describe('an HTML table with Markdown in a cell', () => {
     expect(whole(editor)).toBe(false);
     expect(editor.view.contentDOM.textContent).toContain('</tablx>');
   });
+});
+
+describe('a table of Markdown in cells on a page and in a copy (#1902)', () => {
+  it('is one table on a page, its Markdown drawn in the cell, no tag as text', () => {
+    const html = markdownToDocumentHtml(DOC, DEFAULT_FONTS, undefined, {
+      html: (source) => source,
+    });
+    expect(html.match(/<div class="rl-html">/g)).toHaveLength(1);
+    const drawn = /<div class="rl-html">([^]*?)<\/table>/.exec(html)?.[1] ?? '';
+    expect(drawn).toMatch(/<td>Apples<\/td><td>\s*<ul[^>]*><li[^>]*>red<\/li>/);
+    expect(drawn).toContain('<strong');
+    expect(html).not.toContain('&lt;');
+    expect(html).toContain('After.');
+  });
+
+  it('is its text, whole, in a copy, as any HTML block is there', () => {
+    const html = markdownToHtml(DOC);
+    expect(html.match(/&lt;table&gt;/g)).toHaveLength(1);
+    // One paragraph from `<table>` to `</table>`: no piece of it drawn as a list of the page.
+    expect(html).not.toContain('<ul');
+    expect(/<p[^>]*>&lt;table&gt;[^]*?&lt;\/table&gt;<\/p>/.test(html)).toBe(true);
+  });
+
+  it('is in pieces on a page where its table never closes, as before', () => {
+    const open = DOC.replace('</table>', '');
+    const html = markdownToDocumentHtml(open, DEFAULT_FONTS, undefined, { html: (s) => s });
+    expect(html.match(/<div class="rl-html">/g)!.length).toBeGreaterThan(1);
+  });
+});
+
+describe('the cost of tables that never close (#1902)', () => {
+  // A timing test: it runs with REDLINES_COST set, as CI's timing job does (see blocks/cost.test.ts).
+  it.skipIf(!process.env['REDLINES_COST'])(
+    'reads the blocks at every table of a document of unclosed tables in linear time',
+    () => {
+      const make = (n: number) =>
+        Array.from(
+          { length: n },
+          (_, i) => `<table>\n<tr><td>${i}</td></tr>\n\nText ${i}.\n\n`,
+        ).join('');
+      const editors = [load(make(500)), load(make(2000))];
+      const pass = (editor: Editor) => {
+        const { state } = editor.view;
+        const text = state.doc.toString();
+        const start = performance.now();
+        for (let at = text.indexOf('<table>'); at >= 0; at = text.indexOf('<table>', at + 1)) {
+          htmlBlockAt(state, at);
+          htmlBlockAt(state, text.indexOf('Text', at));
+        }
+        return performance.now() - start;
+      };
+      for (let warm = 0; warm < 2; warm++) editors.forEach((editor) => pass(editor));
+      const attempt = () => {
+        const fastest = [Infinity, Infinity];
+        for (let round = 0; round < 5; round++) {
+          editors.forEach((editor, i) => (fastest[i] = Math.min(fastest[i]!, pass(editor))));
+        }
+        return fastest[1]! / fastest[0]!;
+      };
+      // Four times the tables: linear takes about four times as long, quadratic sixteen.
+      const LIMIT = 8;
+      let ratio = attempt();
+      for (let again = 0; again < 2 && ratio >= LIMIT; again++) ratio = Math.min(ratio, attempt());
+      console.log(`unclosed tables: 2,000 cost ${ratio.toFixed(2)} times 500`);
+      expect(ratio).toBeLessThan(LIMIT);
+    },
+    120_000,
+  );
 });

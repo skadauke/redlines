@@ -18,6 +18,7 @@ import { headingAttributes } from '../preview/heading-attributes.ts';
 import { htmlInline, keptAttributes, readTag as readHtmlTag } from '../preview/html-inline.ts';
 import { pandocScripts } from '../preview/pandoc-scripts.ts';
 import { scriptTags } from '../preview/script.ts';
+import { splitTableFrom, textSource } from '../preview/split-table.ts';
 
 /** The font stacks of a copy. */
 export interface FontStacks {
@@ -885,9 +886,38 @@ function render(
     }
   }
 
+  /**
+   * A table of Markdown in cells (#1902): HTML blocks with blocks of Markdown between them, which a
+   * browser reads as one table. On a page it is drawn as the editor draws it, its HTML as written and
+   * its Markdown as this renders it, through the sanitizer; in a copy it is its text, whole, as any
+   * HTML block is there. Its last block, or null where `node` opens none (or it isn't drawn).
+   */
+  function splitTable(node: SyntaxNode): { html: string; last: SyntaxNode } | null {
+    const span = splitTableFrom(textSource(src), node);
+    if (!span) return null;
+    let last = node;
+    let html = '';
+    for (let n: SyntaxNode | null = node; n && n.from < span.to; n = n.nextSibling) {
+      html += n.name === 'HTMLBlock' ? `${slice(n.from, n.to)}\n` : block(n);
+      last = n;
+    }
+    if (page) {
+      const drawn = page.html?.(html);
+      if (drawn === null || drawn === undefined) return null;
+      return { html: `<div class="rl-html">${drawn}</div>`, last };
+    }
+    return { html: `<p>${escape(slice(span.from, span.to)).replace(/\n/g, '<br>')}</p>`, last };
+  }
+
   function blocks(node: SyntaxNode): string {
     let out = '';
-    for (let child = node.firstChild; child; child = child.nextSibling) out += block(child);
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      const table = child.name === 'HTMLBlock' ? splitTable(child) : null;
+      if (table) {
+        out += table.html;
+        child = table.last;
+      } else out += block(child);
+    }
     return out;
   }
 

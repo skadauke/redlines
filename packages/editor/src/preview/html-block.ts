@@ -46,7 +46,7 @@ import { imageOfNode } from '../image-size.ts';
 import { imageResolver, sourceOf } from './image.ts';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
 import { readTag } from './html-inline.ts';
-import { splitTableFrom } from './split-table.ts';
+import { splitTableAround, splitTableFrom } from './split-table.ts';
 import { QUOTE_DEPTHS } from './theme.ts';
 
 /** A source longer than this many lines opens in Plain, at the spot, rather than in the page. */
@@ -71,16 +71,7 @@ const CLOSER = /^<\/(details|div)>[ \t]*$/i;
 
 /** The table of Markdown in cells that holds `pos` (its ends too), the outermost, or null. */
 function splitTableAt(state: EditorState, pos: number): HtmlBlock | null {
-  const top = syntaxTree(state).topNode;
-  // From the block at or after `pos`, back.
-  let node: SyntaxNode | null = top.childAfter(pos) ?? top.lastChild;
-  let found: HtmlBlock | null = null;
-  for (; node && pos - node.to <= MAX_SOURCE; node = node.prevSibling) {
-    if (node.name !== 'HTMLBlock') continue;
-    const span = splitTableFrom(state, node);
-    if (span && span.from <= pos && pos <= span.to) found = span;
-  }
-  return found;
+  return splitTableAround(state, syntaxTree(state).topNode, pos);
 }
 
 /**

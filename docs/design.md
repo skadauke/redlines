@@ -1563,7 +1563,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   table ([format §9.7](format.md)). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
   block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
-  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). Insert › Table writes a pipe table in every file
+  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
+  drawn as any drawn HTML table is (#689), as a browser draws one with no style: rules only with
+  `border`. The printed page draws it as one table too, and a copy gives its text whole, as a copy
+  gives any HTML block; the Word export still writes its tags (#2084). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
   Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
