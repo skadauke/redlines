@@ -306,6 +306,10 @@ const countsPlugin = ViewPlugin.fromClass(
 const theme = EditorView.baseTheme({
   // Counted, and no box of the row's: a box in a row would be a cell of its own.
   '.rl-trow-count': { display: 'none' },
+  // CodeMirror puts an image after an inline widget for the caret, which a table's row would make
+  // a cell of its own, before the first: over a deleted header's ghost row it took the first
+  // column's width (#1946). No caret stands at a row's start, where the pipe is hidden.
+  '.rl-trow-count + .cm-widgetBuffer': { display: 'none' },
 });
 
 /** The rows of tables counted as they will be drawn, before they are (#1972). */
