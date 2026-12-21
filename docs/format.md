@@ -1548,6 +1548,44 @@ on a line that is only Markdown syntax: "A line that is only Markdown syntax tak
 Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
 `item-spaces.spec.ts` of the journeys.
 
+**White space at the start of a heading's text.** Markdown shows none of the white space between
+the `#`s of an ATX heading and its text: `##  42` reads as `## 42` does. The marker of a tracked
+change stands after the `#`s and their space, and is the first thing of the heading's text to a
+reader of the file, so that a space after it is text: `## <!--del k3x9 gamma--> 42` reads as ` 42`
+where its newest view, `##  42`, reads as `42` (micromark 4.0.2). So a tracked edit at the start of
+a heading's text leaves out the white space it starts with, as one at the start of an item's text
+does, and one that is nothing else writes nothing; a deletion there (the first word selected and
+deleted, or replaced by white space) takes the white space right after it too:
+`## <!--del k3x9 gamma -->42`, whose newest view is `## 42` (#1608). An agent's edit, compared word
+by word, is written the same way: `## gamma 42` to `##  42` is that deletion, not a substitution of
+`gamma ` by a space. The rule holds where nothing but the line's containers, the `#`s, white space
+and the markers of changes that show no text stand before the edit on its line, for an edit within
+the line. After `#`s that have no space yet, the space that makes them a heading is typed as it
+is; past the heading's first text every space is text; and front matter, code, an HTML block and a
+comment take every space as typed. With Track Changes off no marker is written, the space shows
+nowhere, and it stays as typed.
+
+A word typed against such a deletion, after it or in front of it, gets the space back at its end:
+`## <!--del k3x9 gamma --><!--ins m2bd-->del <!--/m2bd-->42` reads `## del 42`, as the same keys
+do with Track Changes off, and the caret comes before the space, so that the word goes on. It is
+so for text with no white space at its start or end, typed where only the line's containers, the
+`#`s, their white space and the markers of changes that show no text stand before it, right in
+front of the heading's text, where the last deletion among those markers ends in white space.
+
+A heading's closing run of `#`s closes it only after white space, and a marker right in front of
+it makes it text: `## <!--del k3x9 gamma -->##` reads as a heading whose text is `##`, where its
+newest view, `## ##`, is an empty heading. So a deletion (or what is only white space in its place)
+that ends right in front of a closing run, and whose text ends in white space, leaves that white
+space where it is: the first word taken with its space as above, and the last word deleted with
+the space after it, are written `## <!--del k3x9 gamma--> ##` and `## gamma <!--del k3x9 42--> ##`.
+Tested: `heading-spaces.test.ts` of `packages/format` (every level, in a quote and an item, with
+and without a closing run, one word and several, the first, the last and the only one deleted, by
+a person's edit and an agent's) and of `packages/editor`.
+
+Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
+author's own replacement of the first word whose new text they then delete,
+`## <!--sub k3x9 gamma--><!--/k3x9--> 42`, and files written before this rule.
+
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and
 micromark 4.0.2 reads `<li>a⏎2. b</li>`. The editor's parse reads a sublist there, because it lets
@@ -5440,6 +5478,26 @@ A file changes only when its content does.
   pulled in to the body, its opener alone on the line under the opening fence and its closer alone on
   the line above the closing fence. Every view reads the file as it was, and deleting the threads
   gives the bytes back in every order.
+  In a quote or a list item, at any depth, each of these lines starts with the white space and the
+  quote markers of the line its marker stands beside, so that it is a line of the same quote and
+  item (`  <!--cmt k3x9-->` under `  ::: {.callout-note}`, `> <!--/k3x9-->` under `> :::`): at the
+  left edge it is an HTML block, which ends both for every other reader, and leaves the div or its
+  closing fence outside them. The line break in front of such a closer and its prefix are its
+  syntax, as the line break alone is at the left edge, and the body's first column is the one after
+  the prefix its first line shares with the fence (#1704). A fence is read where the editor draws a
+  div: after its quote markers, indented by three columns at most past the text of the item it is
+  in. Closers that end with the body stand one under the other above the closing fence, and each is
+  read with its line break. A file written before, with these markers at the left edge, is read as
+  it was. Where the closing fence is a lazy line of the paragraph above it, in a list or a quote
+  that is the body (`  - two⏎  :::`), the closer stands at the end of that paragraph's text instead:
+  on a line of its own it would end the list or the quote, and leave the fence outside it. A body
+  that starts with a heading takes the opener in the heading, after its `#`s
+  (`## <!--cmt k3x9-->Title`), as anywhere: Quarto takes that heading for the callout's title, and
+  a line of its own in front of it would cost the callout its title. A range that ends in the
+  prefix of a line of the body, or at its first column, as a triple-click's line and its line
+  break do, ends at the end of the text of the line with text above it, behind a hard break's
+  syntax: a closer at the start of the line's text would make the rest of the line HTML. On the
+  body's first line that leaves a point (a comment on a bullet alone is a point comment).
 - Fenced divs (`:::`, callouts, columns, tabsets) and cross-references. Pandoc takes a fence only
   when nothing else is on its line, and reads `@fig-x`, `@sec-x` and `[@a; @b]` as one key, so
   these are held in a file of the pandoc dialect (§9.1), where a marker never stands on a `:::`
