@@ -5,14 +5,14 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type { SetupResult } from '@redlines/agents';
-import { setupResult, type SetupOutcome } from './agent-setup-result.ts';
+import { updateResult, type SetupOutcome } from './agent-setup-result.ts';
 import type { UpdateHost } from './agent-updates.ts';
 
 export const hostUpdates = {
   latest: (agent: string, fresh: boolean) =>
     invoke<string>('agent_latest_version', { agent, fresh }),
   update: (agent: string): Promise<SetupResult> =>
-    invoke<SetupOutcome>('agent_update', { agent }).then((outcome) => setupResult(outcome, false)),
+    invoke<SetupOutcome>('agent_update', { agent }).then(updateResult),
   skillStatus: (agent: string) =>
     invoke<Awaited<ReturnType<UpdateHost['skill']['status']>>>('skill_status', { agent }),
   skillInstall: (agent: string) => invoke<unknown>('skill_install', { agent }),

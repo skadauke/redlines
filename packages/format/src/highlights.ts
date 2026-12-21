@@ -182,11 +182,15 @@ export function addHighlight(
 
     const eol = eolOf(text, parsed.ledgerRange);
     const anchors: TextChange[] = [
-      { from, to: from, insert: `<!--hl ${id}-->${around.openerLine ? eol : ''}` },
+      {
+        from,
+        to: from,
+        insert: `<!--hl ${id}-->${around.openerLine ? eol + (around.openerLead ?? '') : ''}`,
+      },
       {
         from: to,
         to,
-        insert: `${around.closerLine ? eol : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
       },
     ];
     const changes = commitEdit(text, anchors, ledger, {
