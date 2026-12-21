@@ -19,7 +19,7 @@ import type { OpenClawChange, OpenClawConnection } from '@redlines/agents';
 import type { HostProcesses } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { acpAgents, findProgram, homeAccess, runProgram, type AcpAgent } from './agent-programs.ts';
-import { setupResult, type SetupOutcome } from './agent-setup-result.ts';
+import { setupResult, updateResult, type SetupOutcome } from './agent-setup-result.ts';
 
 export const acpAgentEdits = {
   add: (name: string, command: string) => invoke<AcpAgent[]>('acp_agent_add', { name, command }),
@@ -51,8 +51,7 @@ export { setupResult, type SetupOutcome };
 
 /** Updating and signing in Claude and Codex, each with its own command, by the agent's id. */
 export const agentSetup = {
-  update: (agent: string) =>
-    invoke<SetupOutcome>('agent_update', { agent }).then((outcome) => setupResult(outcome, false)),
+  update: (agent: string) => invoke<SetupOutcome>('agent_update', { agent }).then(updateResult),
   signIn: (agent: string) =>
     invoke<SetupOutcome>('agent_sign_in', { agent }).then((outcome) => setupResult(outcome, true)),
   /** Opens Terminal with the login's command, for a login that needs one. */
