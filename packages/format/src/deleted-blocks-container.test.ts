@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { accept, reject } from './decide.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -243,6 +244,57 @@ describe('blocks deleted as before (#1519)', () => {
   ]);
 });
 
+// A paragraph after a list, indented code after it, in a quote or a list item (#1943): with the
+// paragraph gone, the code comes up under the list, the last item's text in the newest view, where
+// the opener's line on the paragraph's line would keep it code. The break in front of the paragraph
+// goes instead, the opener at the end of the list's last item.
+describe('a paragraph between a list and indented code (#1943)', () => {
+  hold([
+    [
+      'in a quote',
+      '> - a\n> - b\n>\n> Para.\n>\n>     code',
+      'Para.',
+      '> - a\n> - b<!--del k3x9 \\n>\\n> Para.-->\n>\n>     code',
+      '> - a\n> - b\n>\n>     code',
+    ],
+    [
+      'two lines in a quote, after a loose numbered list',
+      '> 1. a\n>\n> 2. b\n>\n> Para.\n> More.\n>\n>     code',
+      'Para.\n> More.',
+      '> 1. a\n>\n> 2. b<!--del k3x9 \\n>\\n> Para.\\n> More.-->\n>\n>     code',
+      '> 1. a\n>\n> 2. b\n>\n>     code',
+    ],
+    [
+      'in an item, an item after it',
+      '- Head.\n\n  - a\n  - b\n\n  Para.\n\n      code\n\n- Last',
+      'Para.',
+      '- Head.\n\n  - a\n  - b<!--del k3x9 \\n\\n  Para.-->\n\n      code\n\n- Last',
+      '- Head.\n\n  - a\n  - b\n\n      code\n\n- Last',
+    ],
+    [
+      'in a quote in an item',
+      '- > - a\n  > - b\n  >\n  > Para.\n  >\n  >     code',
+      'Para.',
+      '- > - a\n  > - b<!--del k3x9 \\n  >\\n  > Para.-->\n  >\n  >     code',
+      '- > - a\n  > - b\n  >\n  >     code',
+    ],
+    [
+      'in an item in a quote',
+      '> - Head.\n>\n>   - a\n>   - b\n>\n>   Para.\n>\n>       code',
+      'Para.',
+      '> - Head.\n>\n>   - a\n>   - b<!--del k3x9 \\n>\\n>   Para.-->\n>\n>       code',
+      '> - Head.\n>\n>   - a\n>   - b\n>\n>       code',
+    ],
+    [
+      'in a numbered item',
+      '1. Head.\n\n   1. a\n   2. b\n\n   Para.\n\n       code',
+      'Para.',
+      '1. Head.\n\n   1. a\n   2. b<!--del k3x9 \\n\\n   Para.-->\n\n       code',
+      '1. Head.\n\n   1. a\n   2. b\n\n       code',
+    ],
+  ]);
+});
+
 describe('beside another person’s changes (#1519)', () => {
   const bodies: [label: string, body: string, word: string][] = [
     ['the last paragraph of an item', '- One\n\n- Two\n\n  Three.\n\n- Four', 'Three.'],
@@ -285,5 +337,26 @@ describe('beside another person’s changes (#1519)', () => {
     const out = deleted(bos, 'Three.');
     expect(newestView(out).text.trimEnd()).toBe('- One\n\n- Four');
     expectSound('both', out);
+  }, 60_000);
+
+  // The same at the end of the file, no item after it (#1943): the deletion takes the break in
+  // front of the paragraph, around their marker, and once theirs is rejected her marker stood alone
+  // on the item's line under their text, which made the list loose. The list is replaced instead,
+  // over what the deletion covers, which holds their change whole. In a quote the fine write reads
+  // alike in every order, and stays.
+  it('the last item’s last paragraph at the end of the file, after their deletion of its first', () => {
+    const bos = deleted(file('- One\n\n- Two\n\n  Three.'), 'Two', bo, 'bbbb');
+    const out = deleted(bos, 'Three.');
+    expect(bodyOf(out)).toContain('<!--sub k3x9 ');
+    expect(newestView(out).text.trimEnd()).toBe('- One');
+    expectSound('top level', out);
+    expect(bodyOf(applyChanges(out, reject(out, 'k3x9')))).toBe(bodyOf(bos));
+    expect(bodyOf(applyChanges(out, accept(out, 'k3x9')))).toBe('- One\n');
+    const quoted = deleted(file('> - One\n>\n> - Two\n>\n>   Three.'), 'Two', bo, 'bbbb');
+    const inQuote = deleted(quoted, 'Three.');
+    expect(bodyOf(inQuote).trimEnd()).toBe(
+      '> - One<!--del k3x9 \\n>\\n> - --><!--del bbbb Two\\n>\\n>   --><!--del k3x9 Three.-->',
+    );
+    expectSound('in a quote', inQuote);
   }, 60_000);
 });

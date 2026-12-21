@@ -650,6 +650,28 @@ pub fn crash_log_page(
     p
 }
 
+/// The line of `slow.log` that says a window stopped counting its late timers, or started again
+/// (#2081): a window nobody is using has its timers slowed by WebKit, which is no stall.
+fn watching_line(at: &str, window: &str, counting: bool, why: &str) -> String {
+    let what = if counting {
+        "counts late timers again"
+    } else {
+        "stops counting late timers"
+    };
+    // One line, whatever the page sent.
+    let why = why.replace(['\n', '\r'], " ");
+    format!("{at} window {window} {what}: {}\n", cut(&why, 200))
+}
+
+/// A window stopped counting its late timers, or started again, for `slow.log` (#2081).
+#[tauri::command(async)]
+pub fn crash_watching(window: WebviewWindow, counting: bool, why: String) {
+    if let Some(folder) = folder() {
+        let line = watching_line(&iso(now_seconds()), window.label(), counting, &why);
+        let _ = append(folder, "slow.log", &line);
+    }
+}
+
 /// A timer of the page that ran late, for `slow.log`.
 #[tauri::command(async)]
 pub fn crash_slow(window: WebviewWindow, millis: u64, doing: Option<String>) {
@@ -780,6 +802,32 @@ pub fn set_up(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_says_when_it_stops_and_starts_counting_late_timers() {
+        assert_eq!(
+            watching_line("2026-12-21T01:35:28Z", "doc-4", false, "no input for 60 s"),
+            "2026-12-21T01:35:28Z window doc-4 stops counting late timers: no input for 60 s\n"
+        );
+        assert_eq!(
+            watching_line("2026-12-21T07:02:11Z", "doc-4", true, "in use"),
+            "2026-12-21T07:02:11Z window doc-4 counts late timers again: in use\n"
+        );
+        // A line break the page sends stays in its line.
+        assert_eq!(
+            watching_line("t", "w", true, "in use\n2026 window w late by 5000 ms\r"),
+            "t window w counts late timers again: in use 2026 window w late by 5000 ms \n"
+        );
+        // What the page says is cut, as `doing` is.
+        let long = "x".repeat(500);
+        assert_eq!(
+            watching_line("t", "w", false, &long),
+            format!(
+                "t window w stops counting late timers: {}…\n",
+                "x".repeat(200)
+            )
+        );
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir =
