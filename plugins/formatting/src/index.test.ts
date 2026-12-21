@@ -640,10 +640,26 @@ describe('blocks on an empty line (#167)', () => {
   it('says what is in the way of an empty item, not that its Markdown is odd', () => {
     const { editor, notices, refused } = mount('- Write\n- \n', { tracking: true });
     select(editor, 10);
-    expect(editor.commands.run('block.ol')).toBe(false);
+    expect(editor.commands.run('block.task')).toBe(false);
     expect(notices.concat(refused)).toEqual([
       "Write the item first. An item with no text can't change type.",
     ]);
+  });
+
+  it('numbers an empty item, its marker being all there is to change (#1601)', () => {
+    const off = mount('- Write\n- \n');
+    select(off.editor, 10);
+    expect(off.editor.commands.run('block.ol')).toBe(true);
+    expect(off.editor.getDoc()).toBe('- Write\n1. \n');
+    // Tracked, the marker has no text to hold the change: the list is replaced.
+    const on = mount('- Write\n- \n', { tracking: true });
+    select(on.editor, 10);
+    expect(on.editor.commands.run('block.ol')).toBe(true);
+    expect(on.notices.concat(on.refused)).toEqual([
+      'Tracked as a replacement of the whole list, so that the file and the document read alike.',
+    ]);
+    expect(visible(on.editor)).toMatch(/^- Write\n1. \n/);
+    expect(on.editor.getDoc()).toMatch(/^<!--sub [a-z0-9]{4} - Write\\n- -->/);
   });
 });
 
@@ -664,12 +680,23 @@ describe('an item with no text, in a selection that reaches one with text (#1601
     }
   });
 
-  it('still grays them on the item with no text alone', () => {
+  it('still grays Checkboxes and Heading on the item with no text alone', () => {
     const { editor } = mount('- \n- b\n');
     select(editor, 1, 2);
-    expect(reasonOf(editor, 'block.ol')).toBe(
-      "Write the item first. An item with no text can't change type.",
-    );
+    // Quote puts the item, empty or not, in a quote (#1882): it isn't grayed here.
+    for (const id of ['block.task', 'block.h2']) {
+      expect(reasonOf(editor, id), id).toBe(
+        "Write the item first. An item with no text can't change type.",
+      );
+    }
+  });
+
+  it('does not gray Numbered List on the item with no text alone, which numbers it', () => {
+    const { editor } = mount('- \n- b\n');
+    select(editor, 1, 2);
+    expect(reasonOf(editor, 'block.ol')).toBeUndefined();
+    expect(editor.commands.run('block.ol')).toBe(true);
+    expect(editor.getDoc()).toBe('1. \n- b\n');
   });
 });
 

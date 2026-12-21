@@ -598,6 +598,36 @@ syntax (an inserted heading: its `#`s are the insertion's), and a block whose ty
 pending change changed, which is decided first ("A pending change or a comment starts this block,
 and would have to move. Decide it first.").
 
+The block is the same where the selection starts on the line of the opener, before the carrier
+(the start of the item's line, a selection from there into the text, or the whole list): it changes
+as it does with the caret in its text, or is refused as it is there (#1601). Its text ends where an
+item nested in it starts, under one opener or several one after another (`- a⏎  - <!--del…-->⏎
+<!--ins…-->⏎    New …here.⏎    - c` keeps `- c` an item of its own). A block step's spaces at the
+start of a line are written as they are, never typed: the lines under an item whose marker gets
+wider (`was=column=N`) move by them, and the carrier line of a nested item that a mark starts moves
+with the item (`1. one⏎   - <!--ins k3x9-->⏎     New <!--/k3x9-->Text here.`), where typed spaces
+would go after the opener and leave the text short of its item. A task's box is not written in front of a mark that
+starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
+its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
+reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
+the change is written).
+
+An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
+list (#1601): its marker is all there is to change, and it is written as the list's other items are
+(`- a⏎- ⏎- c` to `1. a⏎1. ⏎1. c`; a bare `-` gets its space). Only where Markdown reads it as an item
+both before and after: the first line of the body, after a blank line, or under an item with the
+same container in front of it, past that item's own lines (its text on more lines, a lazy line,
+the carriers of the marks that start it, the items nested in it); under an item with another kind
+of marker it starts a list of its own, and is an item still. Under a paragraph's line an empty item
+can't interrupt the paragraph, and is its setext underline or its text. It changes to no other
+type: `- [ ]` with nothing after it is no task to a Markdown reader, and a paragraph, a heading or a
+quote would have no text; nor does a task's empty box, `- [ ] `, change to a bulleted or numbered
+list, since the box is the item's text. Those stay refused ("This block can't change type…").
+Tracked, the marker holds no text for a mark to stand against: the list is replaced as a unit
+(§3.12), the empty item alone, a part of the list or the whole list selected. An item already of the
+type asked for changes in nothing, also where the marks that start its text keep its block from
+being read.
+
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
 block gets that type back. A heading that is your pending change of a paragraph, made a quote with
