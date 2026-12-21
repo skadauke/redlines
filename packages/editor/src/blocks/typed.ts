@@ -290,13 +290,17 @@ const apartFromList = EditorState.transactionFilter.of((tr) => {
     if (!own) return tr;
   }
   const blank = `${quotes.replace(/[ \t]+$/, '')}\n`;
+  // With Track Changes on they are in the author's own new text, and go in as they are, as text
+  // typed there: the format, given the two, holds them to the breaks of the replacement they are
+  // in, which the blank line lengthens, and refused them (#2004).
+  const own = start.field(trackingField, false) === true;
   return {
     changes: [
       { from: main.head, insert: typed },
       { from: line.to + 1, insert: blank },
     ],
     selection: EditorSelection.cursor(main.head + String(typed).length),
-    annotations: annotationsOf(tr),
+    annotations: own ? [...annotationsOf(tr), trackedEditAnnotation.of(true)] : annotationsOf(tr),
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
   };

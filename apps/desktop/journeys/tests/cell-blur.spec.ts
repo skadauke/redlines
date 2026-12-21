@@ -43,16 +43,16 @@ async function selectCells(j: Journey) {
 }
 
 test.describe('a cell selection that has lost the focus @tables', () => {
-  test('keeps the selection’s blue while a grip’s menu, the editor’s own, has the focus', async ({
+  test('keeps the selection’s blue while a grip’s menu, the toolbar’s Table menu, is open', async ({
     start,
   }) => {
     const j = await start({ doc: `Intro\n\n${TABLE}`, tracking: false, view: 'clean' });
     await j.settle();
     await j.hover('4');
     await j.page.locator('.rl-grip').click({ button: 'right' });
-    await j.page.locator('.rl-grip-item').first().waitFor({ state: 'visible' });
-    await j.page.keyboard.press('ArrowDown');
-    await expect(j.page.locator('.rl-grip-item:focus')).toHaveCount(1);
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
+    await menu.waitFor({ state: 'visible' });
+    await menu.locator('[data-command="table.insertRowAbove"]').hover();
     const tints = (await paint(j.page)).tints;
     expect(tints, 'one tint').toHaveLength(1);
     expect(tints[0], 'the selection’s blue, not the inactive gray').not.toContain('color(srgb');
