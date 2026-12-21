@@ -1702,7 +1702,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   row; Clean shows the plain row. A **deleted row** is kept below the table in the file and drawn in
   Redlines as a ghost row at its place, a row of cells in the table's columns: its text struck in the
   author's color on the author's tint, with a bar, not editable; the caret and ↑ ↓ skip it, a press
-  on it opens its card and puts no caret there. A **moved row** has a double underline and the tint at
+  on it opens its card and puts no caret there. A deleted header row's ghost is drawn above the new
+  header, in the one table and its columns (#1946): in the page it stands after the header line, one
+  group of the table's head (`display: table-header-group`, the deleted headers in the order of their
+  lines), which the table draws first. So the order a screen reader and a selection read is the new
+  header, then the deleted one; the order drawn is the deleted one first. A **moved row** has a double underline and the tint at
   its new place, and a ghost with a double strikethrough at the old; its card is the moved row's, and
   accepting or rejecting either half decides both (rejecting moves the row itself back, with what
   was typed in it since and its comments). The cards say "Inserted row", "Deleted row" and "Moved row" (and
