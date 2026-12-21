@@ -1404,6 +1404,64 @@ function outOfList(
   item: SyntaxNode,
   above: Block | null,
 ): KeyEdit {
+  const plan = outOfListPlan(state, taken, item, above);
+  // With Track Changes on, where the item's later paragraph needs a backslash or a blank line
+  // (#2062) and the format can't write the plan's finer form as planned, the marker's removal and
+  // those lines are one replacement of the list, written at once, as for the item's first paragraph
+  // (#1838); where the format can't write that either, the plan stands, as before.
+  if (
+    plan.refusal !== undefined ||
+    plan.final ||
+    !state.field(trackingField, false) ||
+    !tailFixes(state, item, taken)
+  ) {
+    return plan;
+  }
+  const userEvent = 'delete.backward.block';
+  const tr = state.update({
+    changes: plan.changes,
+    userEvent,
+    ...(plan.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+  });
+  const planned = state.changes(plan.changes).apply(state.doc).toString();
+  const read = (text: string) => newestView(text).text.replace(/\n+$/, '');
+  if (
+    !wasHeld(tr) &&
+    !tr.effects.some((effect) => effect.is(refusedEditEffect)) &&
+    read(tr.newDoc.toString()) === read(planned)
+  ) {
+    return plan;
+  }
+  const ranges = plan.changes.map((c) => c as { from: number; to?: number });
+  const from = Math.min(...ranges.map((c) => c.from));
+  const to = Math.max(...ranges.map((c) => c.to ?? c.from));
+  const mapped = state.changes(plan.changes);
+  const text = mapped
+    .apply(state.doc)
+    .sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1))
+    .replace(MARKER, '');
+  const widened = [{ from, to, insert: text }];
+  if (!trackedAsPlanned(state, widened, userEvent)) return plan;
+  // The caret at the start of the text, after the opener's line where the replacement starts on
+  // the item's line, or after the break written in front of it under a block.
+  const line = state.doc.lineAt(taken.lines.from);
+  const outer = state.sliceDoc(line.from, taken.containers.at(-1)!.prefix.from);
+  const after = mapped
+    .apply(state.doc)
+    .sliceString(mapped.mapPos(from, -1), mapped.mapPos(taken.text.from, 1));
+  return {
+    ...edit(state, widened, taken.text.from, userEvent),
+    widenFirst: true,
+    caretAfterText: { from, text: from >= line.from ? `\n${outer}${after}` : after },
+  };
+}
+
+function outOfListPlan(
+  state: EditorState,
+  taken: Block,
+  item: SyntaxNode,
+  above: Block | null,
+): KeyEdit {
   const userEvent = 'delete.backward.block';
   const { doc } = state;
   // The item's text as CommonMark reads it, with its lazy lines: the editor's blocks end a task
@@ -1641,6 +1699,35 @@ function outOfList(
   }
   if (!folded) for (const at of underlines) changes.push({ from: at, insert: '\\' });
   if (!folded) changes.push(...underlineIn);
+  // The item's last block, a paragraph after its first (#2062), moves out of the list with it: a
+  // lazy `--` or `===` in it is written with a backslash, and a rule right under it gets a blank line
+  // above, as for the item's first paragraph (#1838): out of the list, either would underline it.
+  const tail = tailFixes(state, item, block);
+  if (tail) {
+    const tracked = state.field(trackingField, false);
+    const escapes = tail.escapes.map((at) => ({ from: at, insert: '\\' }));
+    const blank =
+      tail.blankAt === null ? [] : [{ from: tail.blankAt, insert: `\n${blankOf(outer)}` }];
+    if (tracked && under.replace) {
+      // The moved lines are one replacement (`leaving`), which takes these in.
+      const all = state.changes([...under.changes, ...escapes, ...blank]);
+      const { from, to } = under.replace as { from: number; to: number };
+      under.replace = {
+        from,
+        to,
+        insert: all.apply(doc).sliceString(all.mapPos(from, -1), all.mapPos(to, 1)),
+      };
+    } else if (tracked && escapes.length) {
+      // A backslash alone on a line of syntax is no change the format writes: the paragraph's text
+      // up to the last line it touches is one replacement, with them in (and the blank line).
+      const from = tail.textFrom;
+      const to = Math.max(doc.lineAt(Math.max(...tail.escapes)).to, tail.blankAt ?? 0);
+      const inner = state.changes([...escapes, ...blank]);
+      changes.push({ from, to, insert: inner.apply(doc).sliceString(from, inner.mapPos(to, 1)) });
+    } else {
+      changes.push(...escapes, ...blank);
+    }
+  }
   // With Track Changes on, a backslash alone on a line of syntax is no change the format writes:
   // the marker's removal and the item's own lines are one replacement, which it writes as a
   // replacement of the list at once (`widenFirst`), where its finer form would keep the marker as
@@ -1740,6 +1827,46 @@ function outOfList(
     }
   }
   return done;
+}
+
+/**
+ * What a later paragraph of an item, its last block, needs once the item leaves its list with its
+ * first paragraph (#2062): the offsets of its lazy `--` or `===` lines, which would underline it,
+ * where a backslash keeps them text; and the end of its last line where a rule stands right under
+ * it, which would underline it too, and a blank line keeps a rule. Null where the item's last
+ * block is anything else, or its first paragraph, `block`.
+ */
+function tailFixes(
+  state: EditorState,
+  item: SyntaxNode,
+  block: Block,
+): { escapes: number[]; blankAt: number | null; textFrom: number } | null {
+  let last: SyntaxNode | null = null;
+  for (let child = item.lastChild; child; child = child.prevSibling) {
+    if (child.name !== 'ListMark' && child.name !== 'Task') {
+      last = child;
+      break;
+    }
+  }
+  if (last?.name !== 'Paragraph') return null;
+  const { doc } = state;
+  const first = doc.lineAt(last.from);
+  const line = doc.lineAt(block.lines.from);
+  if (first.number <= line.number) return null;
+  const outer = state.sliceDoc(line.from, block.containers.at(-1)!.prefix.from);
+  const offset = textOffset(state, item);
+  const escapes: number[] = [];
+  const end = doc.lineAt(last.to);
+  for (let n = first.number + 1; n <= end.number; n++) {
+    const row = doc.line(n);
+    const at = lazyUnderline(row.text, outer, offset);
+    if (at !== null) escapes.push(row.from + at);
+  }
+  const next = end.number < doc.lines ? doc.line(end.number + 1).text : '';
+  const rule = next.startsWith(outer) && /^ {0,3}-{3,}[ \t]*$/.test(next.slice(outer.length));
+  return escapes.length || rule
+    ? { escapes, blankAt: rule ? end.to : null, textFrom: last.from }
+    : null;
 }
 
 /** Joins `block` onto the block above, or moves the caret into a block above that takes no text. */

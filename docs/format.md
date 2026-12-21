@@ -2183,6 +2183,15 @@ that line so that it reads as it did (#1838):
   of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
 - A rule (`---`) indented one to three spaces, short of the item's text, gets the blank line that
   keeps it a rule, as a rule at the item's own column does (above).
+- The same holds at the item's last block where it is a paragraph after its first (#2062): the
+  item's later blocks leave the list with it, and out of it a lazy `--` or `===` in that paragraph,
+  or a rule right under it, would underline it. `- one⏎⏎  more⏎--` leaves `one⏎⏎  more⏎\--`, and
+  `- one⏎⏎  more⏎---` leaves `one⏎⏎  more⏎⏎---`. With Track Changes on, the backslashes are one
+  replacement of that paragraph's text (`<!--sub k3x9 more\n-\x2d-->`), beside the marker's
+  deletion, and the blank line an insertion of a line break; where the format can't write those
+  finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
+  the list at once. Where neither is written as planned (a backslash in both paragraphs, a
+  backslash and a blank line in the last, lines that move by the item's offset), the item is kept.
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.
