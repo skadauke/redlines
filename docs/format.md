@@ -4073,7 +4073,10 @@ Accepting the first leaves the second pending; rejecting the first takes the sec
 stands right against one, in a paragraph that holds a marker, is read with micromark first (`atDelimiter`
 in `widen.ts`). Typing over one `*` of another person's pending bold `**`, or a pasted run next to their
 pending split, can write a file that micromark reads otherwise than the newest view; the paragraph is
-replaced whole instead (#299, #265). Where another person's mark ends at the unit's edge (a pending
+replaced whole instead (#299, #265). A list's `*` bullet is no delimiter: a `*` at the start of a
+line's text, after its container syntax alone, with a space or the line's end after it, can neither
+open emphasis nor close it, and the Return that leaves a `*` list right after the author's own split
+is written at its grain, as for a `-` list (#1961). Where another person's mark ends at the unit's edge (a pending
 split's break or deletion of one), the unit is tried with the block beside it, which holds the mark
 whole, before the refusal below applies. The edge is the unit's with the line breaks, white space and
 quote marks (`>`) that carry no text beside it, so that a quote's blank line `>` between the split and

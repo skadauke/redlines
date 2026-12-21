@@ -1607,6 +1607,35 @@ export function afterBareDeletion(text: string, at: number): boolean {
 }
 
 /**
+ * The text with the `*` of each list bullet written `-` (#1961): a `*` in a line's container syntax
+ * (after indentation, `>` and other bullets, with a space or the line's end after it) is a bullet or
+ * a rule, never an emphasis delimiter. A space after it keeps it from opening emphasis, and the line's
+ * start in front of it from closing one. The length and every position stay as they are.
+ */
+function bulletsUnstarred(text: string): string {
+  return text.replace(/^(?:[ \t>]|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$))+/gm, (prefix) =>
+    prefix.replaceAll('*', '-'),
+  );
+}
+
+/** `text.slice(from, to)` with its bullets unstarred, read from the start of `from`'s line and with
+ * the character after `to`, which decide whether a `*` is one. */
+function unstarredSlice(text: string, from: number, to: number): string {
+  const start = lineStart(text, from);
+  return bulletsUnstarred(text.slice(start, Math.min(text.length, to + 1))).slice(
+    from - start,
+    to - start,
+  );
+}
+
+/** What `edit` inserts with its bullets unstarred, read in its line. */
+function unstarredInsert(text: string, edit: TextChange): string {
+  const before = text.slice(lineStart(text, edit.from), edit.from);
+  const line = `${before}${edit.insert}${text.slice(edit.to, edit.to + 1)}`;
+  return bulletsUnstarred(line).slice(before.length, before.length + edit.insert.length);
+}
+
+/**
  * Whether an edit is made at an emphasis delimiter in a paragraph that holds a marker: it replaces
  * or deletes a `*`, `_` or `~`, types one, or sits right against one (a marker between them does not
  * part them). A fine write there can leave the delimiter run cut by a marker, which micromark reads
@@ -1624,9 +1653,15 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
     if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
-    if (DELIMITER.test(edit.insert) || DELIMITER.test(text.slice(edit.from, edit.to))) return true;
-    const before = text.slice(from, edit.from).replace(/<!--[^]*?-->/g, '');
-    const after = text.slice(edit.to, to).replace(/<!--[^]*?-->/g, '');
+    // A list's bullet `*` is no delimiter (#1961).
+    if (
+      DELIMITER.test(unstarredInsert(text, edit)) ||
+      DELIMITER.test(unstarredSlice(text, edit.from, edit.to))
+    ) {
+      return true;
+    }
+    const before = unstarredSlice(text, from, edit.from).replace(/<!--[^]*?-->/g, '');
+    const after = unstarredSlice(text, edit.to, to).replace(/<!--[^]*?-->/g, '');
     return DELIMITER.test(before.slice(-1)) || DELIMITER.test(after.slice(0, 1));
   });
 }
@@ -1646,10 +1681,13 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
     const beside =
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
-    const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` is no delimiter (#1961).
+    const unstarredBefore = unstarredSlice(text, Math.max(0, edit.from - 400), edit.from);
+    const unstarredAfter = unstarredSlice(text, edit.to, Math.min(text.length, edit.to + 40));
+    const around = `${unstarredBefore.replace(/<!--[^]*?-->/g, '').slice(-1)}${unstarredAfter.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
     return (
-      DELIMITER.test(edit.insert) ||
-      DELIMITER.test(text.slice(edit.from, edit.to)) ||
+      DELIMITER.test(unstarredInsert(text, edit)) ||
+      DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );
   });
