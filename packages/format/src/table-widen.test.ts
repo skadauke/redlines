@@ -205,3 +205,36 @@ describe('two ranges that lie in one mark (#1093)', () => {
     });
   }
 });
+
+describe('the blocks after a table whose rows or columns are kept below it (#2124)', () => {
+  // Bo deleted a column: it is kept in a line below the table. A row Ada adds under the last one is
+  // the table's replacement, which ends at that line: the block after the table is nobody's change.
+  const afters = ['', '\n\nOutro.', '\n\n- Outro', '\n\n> Outro', '\n\n# Outro'];
+  for (const after of afters) {
+    for (const eol of ['\n', '\r\n']) {
+      const label = `${JSON.stringify(after || 'last')}, ${JSON.stringify(eol)}`;
+      it(`adds a row under it and leaves the block after it alone: ${label}`, () => {
+        const start = file(`${BODY.join('\n')}${after}`);
+        const bos = tableEdit(
+          start,
+          op(start, { kind: 'deleteCols', cols: [1] }),
+          context(bo, ['k3x9']),
+        );
+        const text = applyChanges(start, bos.changes).replaceAll('\n', eol);
+        const made = widenedOrFine(
+          text,
+          op(text, { kind: 'insertRows', after: 2 }),
+          context(ada, ['p5qm']),
+        );
+        const done = applyChanges(text, made.changes);
+        expect(done, label).toContain('<!--sub p5qm');
+        expect(/<!--sub p5qm ([^]*?)-->/.exec(done)?.[1], label).not.toContain('Outro');
+        expect(done, label).toContain(`<!--/p5qm-->${after.slice(1).replaceAll('\n', eol)}`);
+        expect(newestView(done).text.replaceAll('\r\n', '\n'), label).toContain(
+          `| a2 | c2 |\n|  |  |${after}`,
+        );
+        expectEveryOrderRead(label, done);
+      });
+    }
+  }
+});

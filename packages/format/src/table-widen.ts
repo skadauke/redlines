@@ -38,7 +38,8 @@ export function widenedTableEdit(
   const view = newestView(text);
   const plain = untrackedTableEdit(view.text, { ...op, table: view.map.fromSource(op.table) });
   const made = changesBetween(view.text, applyChanges(view.text, plain.changes));
-  const edits = op.kind === 'deleteTable' ? withTheLineAbove(view.text, made) : made;
+  const edits =
+    op.kind === 'deleteTable' ? withTheLineAbove(view.text, made) : atTheRowsEnd(view.text, made);
   const done = beside ? widenBeside(text, edits, ctx) : widen(text, edits, ctx);
   const after = newestView(done.text);
   return { ...plain, changes: done.changes, caret: after.map.toSource(plain.caret, 1) };
@@ -107,6 +108,21 @@ function withTheLineAbove(view: string, edits: readonly TextChange[]): TextChang
         .at(-1) ?? '';
     if (above.trim() === '') return edit;
     return { ...edit, from: edit.from - 1, to: edit.to - 1 };
+  });
+}
+
+/**
+ * Lines added under a table's last row as the same text typed at the end of that row: a line put in
+ * at the start of the line after the table is at a point that the file's text may hold more of, the
+ * rows and columns kept below the table, and past them is no unit of the table (#2124). At the end
+ * of the row, the edit is in the table's unit.
+ */
+function atTheRowsEnd(view: string, edits: readonly TextChange[]): TextChange[] {
+  return edits.map((edit) => {
+    const eol = /\r?\n$/.exec(edit.insert)?.[0];
+    if (!eol || edit.from !== edit.to || !view.slice(0, edit.from).endsWith(eol)) return edit;
+    const at = edit.from - eol.length;
+    return { from: at, to: at, insert: eol + edit.insert.slice(0, -eol.length) };
   });
 }
 
