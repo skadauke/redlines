@@ -1514,6 +1514,14 @@ middle of a paragraph it splits the paragraph.
   of the previous line, and the line break goes into the change. Typing `X ` at the start of the
   second line of `one two⏎three` is `one two<!--sub ID \n-->⏎X <!--/ID-->three`, a substitution of
   the break by itself and the new text, so that both views keep the break.
+- Not under the link reference definitions a paragraph starts with: no marker stands on a
+  definition's line (rule 9 above), and a marker after its address would leave it no definition,
+  every link and picture that uses it with no address. The line under them, in their container,
+  is where CommonMark starts the paragraph's own text, and what is typed at its start opens as at a
+  block's start (§3.3), the opener alone on its line: `x` typed under `[pic]: picture.png` is
+  `[pic]: picture.png⏎<!--ins ID-->⏎⏎x<!--/ID-->` (#1849). A footnote's definition takes the line
+  under it as its own text, and a lazy line is outside the definition's container: those go on as
+  wrapped lines.
 - A deletion of all the text of a wrapped line, a middle or the last line of a paragraph or an
   item, takes the line break in front of the line with it, and no new text brings the break back:
   `one⏎two⏎three` without `two` is `one<!--del ID \ntwo-->⏎three` (#427). The marker stands at the

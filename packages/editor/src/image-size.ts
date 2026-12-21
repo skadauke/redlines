@@ -15,6 +15,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
+import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
@@ -68,7 +69,17 @@ export interface ImageElement {
   attributes: Attribute[];
   /** The image is in a table cell, where a `|` in a value would end the cell. */
   inTable: boolean;
+  /**
+   * A reference-style image's address, where its definition writes it (`[pic]: picture.png`), which
+   * other images may use too: a command that would write its address or its size is disabled
+   * (`IMAGE_IN_DEFINITION`). Absent for an image whose text holds its address.
+   */
+  definition?: { from: number; to: number };
 }
+
+/** Why an image whose address is in a link definition has no size, alignment or crop (#1849). */
+export const IMAGE_IN_DEFINITION =
+  'This picture’s address is in a link definition, which other pictures may share. Write the address in the picture, as ![alt](address), to change its size, alignment or crop.';
 
 /** A change to the document's text. */
 interface TextEdit {
@@ -227,13 +238,52 @@ function tagImage(
 }
 
 /** The image that a node is: an `Image`, an `<img>` tag, or a block that is no more than one. */
+/**
+ * A reference-style image (`![alt][label]`, `![alt][]`, `![alt]`) whose label a definition gives a
+ * destination: drawn, copied and listed with it, as micromark reads it. Its own text holds no
+ * destination for a size to go with, so a size or an alignment writes it as a tag or an inline
+ * image (`base` is null). Only what is parsed is read: a definition further on is found once the
+ * parse gets there, when the images are drawn again.
+ */
+function referenceImage(
+  state: EditorState,
+  node: SyntaxNode,
+  altFrom: number,
+  altTo: number,
+): ImageElement | null {
+  const label = referenceLabel(state, node);
+  const found = label === null ? null : referenceDefinition(state, label, false);
+  if (!found) return null;
+  const src = found.written.trim();
+  const unwrapped = src.startsWith('<') && src.endsWith('>') ? src.slice(1, -1) : src;
+  return {
+    from: node.from,
+    to: node.to,
+    form: 'markdown',
+    pandoc: state.facet(dialectFacet) === 'pandoc',
+    block: null,
+    base: null,
+    src: readMarkdown(unwrapped),
+    alt: readMarkdown(state.sliceDoc(altFrom, altTo)),
+    title: null,
+    width: null,
+    widthText: null,
+    align: 'left',
+    attributes: [],
+    inTable: inTableOf(node),
+    definition: { from: found.from, to: found.to },
+  };
+}
+
 export function imageOfNode(state: EditorState, node: SyntaxNode): ImageElement | null {
   if (node.name === 'Image') {
     const marks = node.getChildren('LinkMark');
     const url = node.getChild('URL');
     const [open, close] = marks;
-    // A reference-style image has no destination here.
-    if (!url || !open || !close) return null;
+    if (!open || !close) return null;
+    // A reference-style image has its destination in the definition of its label, and is the text
+    // it reads as where nothing defines it (#1849).
+    if (!url) return referenceImage(state, node, open.to, close.from);
     const title = node.getChild('LinkTitle');
     // In a pandoc file the attribute block that follows with no space is the image's own.
     const pandoc = state.facet(dialectFacet) === 'pandoc';
@@ -525,6 +575,8 @@ export function lookEdit(
   image: ImageElement,
   look: ImageLook,
 ): LookEdit | null {
+  // Its text holds no address for a size or an alignment to go with (#1849).
+  if (image.definition) return { changes: [], blocked: IMAGE_IN_DEFINITION };
   const aligning = look.align !== undefined && look.align !== 'left';
   if (aligning && !keepsAttributes(image)) {
     return { changes: [], blocked: IMAGE_ATTRIBUTES };
@@ -675,10 +727,14 @@ function altEdit(state: EditorState, image: ImageElement, alt: string): TextEdit
     while (node && node.name !== 'Image') node = node.parent;
     const [open, close] = node?.getChildren('LinkMark') ?? [];
     if (!node || !open || !close) return null;
+    // A reference-style image whose label is its text (`![pic]`, `![pic][]`) keeps its label, now
+    // written after the new text: else the new alt would be a label that nothing defines (#1849).
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const ownLabel = label !== null && label === state.sliceDoc(open.to, close.from);
     insert =
       state.sliceDoc(image.from, open.to) +
       escapeAlt(wanted, image.inTable) +
-      state.sliceDoc(close.from, image.to);
+      (ownLabel ? `][${label}]` : state.sliceDoc(close.from, image.to));
   }
   return insert === state.sliceDoc(image.from, image.to)
     ? null
@@ -735,6 +791,17 @@ function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit
     : { from: url.from, to: url.to, insert: address };
 }
 
+/**
+ * Whether the image at `at` has its address in its own text, where `setImageSrc` can point it at
+ * another file: false for none there, and for a reference-style image, whose address is in a
+ * definition (#1849). Asked before a file is written for it (Crop), so that no copy is left that
+ * nothing points to.
+ */
+export function canPointImage(state: EditorState, at: number): boolean {
+  const image = imageAt(state, at);
+  return image !== null && !image.definition && srcEdit(state, image, `${image.src}#`) !== null;
+}
+
 /** An address as a destination: a path is encoded as a link writes it, and a `data:` picture is as it is. */
 const addressOf = (src: string): string => (src.startsWith('data:') ? src : destination(src));
 
@@ -783,9 +850,6 @@ interface ImageDefinition {
   from: number;
   to: number;
 }
-
-/** A label as references match it: case and runs of space don't count (CommonMark). */
-const labelKey = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The link definitions the document's reference-style images use, in order. */
 function imageDefinitions(state: EditorState): ImageDefinition[] {
