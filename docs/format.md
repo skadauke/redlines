@@ -997,8 +997,17 @@ away.
   at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
   or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
   number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
-  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
-  holds the change (§3.12).
+  under a line that is no item, which is that line's text. With Track Changes off, such an item is
+  also taken out of its list to be a paragraph (Body, #2082), where another item of its list stands
+  right above or under it. A blank line goes above it where the line above has text, which would
+  otherwise take it in as a lazy line, and one under it where the next item stands, whose list
+  starts again. Each half of the list stays as tight as it was: `- a⏎- b⏎- c`, Body at `b`, is
+  `- a⏎⏎b⏎⏎- c`. The refusal stays for an item with a block under it in the item (a second
+  paragraph, a sublist), which would go with it; for one whose text a lazy line goes on
+  (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
+  Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
+  paragraph between the two halves of the list, or after it, as well as above it, where no other
+  person's change is in the list's lines.
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,

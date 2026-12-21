@@ -663,6 +663,66 @@ describe('blocks on an empty line (#167)', () => {
   });
 });
 
+describe('Body on an item of a tight list (#2082)', () => {
+  const doc =
+    '# Notes\n\n- Gulls nest on the roof\n- Tide tables for March\n- Rope in the shed\n\nAfter.\n';
+  const caret = doc.indexOf('Tide') + 4;
+
+  it('takes the item out of its list with Track Changes off, each half of the list tight', () => {
+    const { editor, notices, refused } = mount(doc);
+    select(editor, caret);
+    expect(editor.commands.run('block.body')).toBe(true);
+    expect(notices.concat(refused)).toEqual([]);
+    expect(editor.getDoc()).toBe(
+      '# Notes\n\n- Gulls nest on the roof\n\nTide tables for March\n\n- Rope in the shed\n\nAfter.\n',
+    );
+  });
+
+  it('tracks it as a replacement of the list with Track Changes on, and says so', () => {
+    const { editor, notices, refused } = mount(doc, { tracking: true });
+    select(editor, caret);
+    expect(editor.commands.run('block.body')).toBe(true);
+    expect(notices.concat(refused)).toEqual([
+      'Tracked as a replacement of the whole list, so that the file and the document read alike.',
+    ]);
+    expect(visible(editor)).toMatch(
+      /^# Notes\n\n- Gulls nest on the roof\n\nTide tables for March\n\n- Rope in the shed\n\nAfter\./,
+    );
+    expect(editor.getDoc()).toMatch(/<!--sub [a-z0-9]{4} - Gulls nest on the roof\\n- Tide/);
+    // The caret stays in the text it was in, now the paragraph's, not at the replacement's start.
+    const { head } = editor.view.state.selection.main;
+    expect(editor.getDoc().slice(head - 4, head + 7)).toBe('Tide tables');
+    expect(editor.getDoc().slice(head - 6, head - 4)).toBe('\n\n');
+  });
+
+  it('does the same at the first and the last item', () => {
+    for (const [word, expected] of [
+      [
+        'Gulls',
+        '# Notes\n\nGulls nest on the roof\n\n- Tide tables for March\n- Rope in the shed\n\nAfter.\n',
+      ],
+      [
+        'Rope',
+        '# Notes\n\n- Gulls nest on the roof\n- Tide tables for March\n\nRope in the shed\n\nAfter.\n',
+      ],
+    ] as const) {
+      const off = mount(doc);
+      select(off.editor, doc.indexOf(word) + 2);
+      expect(off.editor.commands.run('block.body'), word).toBe(true);
+      expect(off.editor.getDoc(), word).toBe(expected);
+      const on = mount(doc, { tracking: true });
+      select(on.editor, doc.indexOf(word) + 2);
+      expect(on.editor.commands.run('block.body'), word).toBe(true);
+      expect(on.notices.concat(on.refused), word).toEqual([
+        'Tracked as a replacement of the whole list, so that the file and the document read alike.',
+      ]);
+      expect(visible(on.editor), word).toMatch(
+        new RegExp(`^${expected.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+      );
+    }
+  });
+});
+
 describe('an item with no text, in a selection that reaches one with text (#1601)', () => {
   const reasonOf = (editor: Editor, id: string) => editor.getUiState().disabledReasons[id];
 
