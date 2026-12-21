@@ -332,7 +332,8 @@ describe('createMacAgents', () => {
       { type: 'status', text: 'Thinking…' },
       {
         type: 'error',
-        message: "Codex couldn't start Redlines' tools. Try again, or restart Redlines.",
+        message: "Codex couldn't start Redlines' tools. If it happens again, restart Redlines.",
+        cause: 'tools',
       },
     ]);
     expect(relay.counts().closed).toBe(1);
@@ -344,7 +345,7 @@ describe('createMacAgents', () => {
       relay,
       async *script({ tools: line }) {
         await line.initialize();
-        yield { type: 'error', message: 'Claude has hit its usage limit. Try again later.' };
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
       },
     });
     const events = await collect(
@@ -355,9 +356,7 @@ describe('createMacAgents', () => {
         new AbortController().signal,
       ),
     );
-    expect(events).toEqual([
-      { type: 'error', message: 'Claude has hit its usage limit. Try again later.' },
-    ]);
+    expect(events).toEqual([{ type: 'error', message: 'Claude has hit its usage limit.' }]);
     expect(relay.counts()).toEqual({ opened: 1, closed: 1 });
   });
 
@@ -443,7 +442,9 @@ describe('createMacAgents', () => {
     const events = await collect(
       createMacAgents([], relay).run('gemini', request, tools, new AbortController().signal),
     );
-    expect(events).toEqual([{ type: 'error', message: 'There is no agent named gemini here.' }]);
+    expect(events).toEqual([
+      { type: 'error', message: 'There is no agent named gemini here.', cause: 'no-agent' },
+    ]);
     expect(relay.counts().opened).toBe(0);
   });
 
@@ -458,7 +459,13 @@ describe('createMacAgents', () => {
         new AbortController().signal,
       ),
     );
-    expect(events).toEqual([{ type: 'error', message: "Claude couldn't be started: no socket" }]);
+    expect(events).toEqual([
+      {
+        type: 'error',
+        message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+        cause: 'tools',
+      },
+    ]);
     expect(provider.requests).toEqual([]);
   });
 

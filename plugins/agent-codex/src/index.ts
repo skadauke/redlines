@@ -4,6 +4,7 @@
 
 import type {
   AgentEvent,
+  AgentFailure,
   AgentModel,
   AgentProvider,
   AgentRequest,
@@ -32,8 +33,41 @@ export const SIGNED_OUT_HELP = 'Run `codex login`.';
 /** How Codex's own page says to install it. Redlines shows it and never runs it. */
 export const INSTALL_COMMAND = 'brew install --cask codex';
 
-/** What Codex says when it isn't signed in: said in `failureFrom`, and asked for here. */
-const NOT_SIGNED_IN = `Codex isn't signed in. ${SIGNED_OUT_HELP}`;
+/**
+ * The failures Codex's words say, in a few plain words, and which of the causes a failure's line
+ * acts on each is (#1878): the line's button signs in, chooses a model or tries again, so the words
+ * say only what happened.
+ */
+const FAILURES: readonly { form: RegExp; message: string; cause: AgentFailure }[] = [
+  {
+    form: /\b401\b|unauthorized|not logged in|bearer/i,
+    message: "Codex isn't signed in.",
+    cause: 'signed-out',
+  },
+  {
+    form: /usage limit|rate.?limit|\b429\b/i,
+    message: 'Codex has hit its usage limit.',
+    cause: 'limit',
+  },
+  // The model chosen isn't one this account or this Codex has: before the network's words, which
+  // are loose.
+  {
+    form: /model_not_found|model[^.\n]{0,80}(?:does not exist|not found|not supported|not available|n[o']t have access)/i,
+    message: "Codex can't use the model that was chosen.",
+    cause: 'model',
+  },
+  // A timeout is said as one, before the network's words: it may pass on its own (review of #1929).
+  {
+    form: /timed? ?out|ETIMEDOUT|deadline exceeded/i,
+    message: 'Codex stopped: it took too long.',
+    cause: 'timed-out',
+  },
+  {
+    form: /network|dns|connection (?:refused|reset|closed|failed)|could not connect|failed to connect|error sending request|offline/i,
+    message: "Codex can't reach the network.",
+    cause: 'network',
+  },
+];
 
 /**
  * What Codex hands the model by default that Redlines turns off: the person's ChatGPT connectors
@@ -225,19 +259,26 @@ function refusals(output: string): { path: string; words: string }[] {
   return found;
 }
 
+/** The cause of a failure said in `FAILURES`' words, or undefined for any other. */
+function causeOf(message: string): AgentFailure | undefined {
+  return FAILURES.find((known) => known.message === message)?.cause;
+}
+
+/** A failure as the run's ending, with its cause where its words are among `FAILURES`'. */
+function failed(message: string): AgentEvent {
+  const cause = causeOf(message);
+  return { type: 'error', message, ...(cause === undefined ? {} : { cause }) };
+}
+
 /** One quiet line for a failure message from Codex. */
 function failureFrom(message: string): string {
-  if (/\b401\b|unauthorized|not logged in|bearer/i.test(message)) {
-    return NOT_SIGNED_IN;
-  }
-  if (/usage limit|rate.?limit|\b429\b/i.test(message)) {
-    return 'Codex has hit its usage limit. Try again later.';
-  }
-  if (/network|dns|connect|timed? ?out|error sending request|offline/i.test(message)) {
-    return "Codex can't reach the network.";
-  }
-  const first = message.trim().split('\n')[0] ?? '';
-  return first ? `Codex stopped: ${clip(first, 200)}` : 'Codex ended without an answer.';
+  const known = FAILURES.find(({ form }) => form.test(message));
+  if (known) return known.message;
+  // What Codex wrote is never the line's words: it can hold a path or an address. The run's log,
+  // which Show log opens, has it (#1878).
+  return message.trim() === ''
+    ? 'Codex ended without an answer.'
+    : 'Codex stopped. Show log has what it said.';
 }
 
 /**
@@ -271,7 +312,7 @@ export function parseCodexLine(line: string, state: CodexState): AgentEvent | nu
     case 'turn.failed': {
       const error = event.error;
       const message = isRecord(error) && typeof error.message === 'string' ? error.message : '';
-      return { type: 'error', message: failureFrom(message || state.lastError || '') };
+      return failed(failureFrom(message || state.lastError || ''));
     }
     case 'error':
       // "Reconnecting... 2/5" is a retry, not the end: turn.failed says when it is.
@@ -406,8 +447,7 @@ export function createCodexProvider(
           parse: parseCodexLine,
           failure: (state) =>
             state.lastError === undefined ? undefined : failureFrom(state.lastError),
-          // Signing in again is Preferences' to offer; a usage limit or a network error isn't.
-          setup: (message) => message === NOT_SIGNED_IN,
+          cause: causeOf,
         },
         options,
         request,

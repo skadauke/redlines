@@ -762,6 +762,16 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
     }
   }
   const run = /[*_~]+/;
+  const typed = changes.map((change) => change.insert).join('');
+  const typedIn = (delimiters: string) => [...delimiters].some((char) => typed.includes(char));
+  // Where the edit's text stands in the file it makes, and whether one of its ends is at `at`.
+  const edges: number[] = [];
+  let shift = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from)) {
+    edges.push(change.from + shift, change.from + shift + change.insert.length);
+    shift += change.insert.length - (change.to - change.from);
+  }
+  const against = (at: number) => edges.includes(at);
   // Only a marker on the line of the edit is moved: a delimiter typed in the next list item or in a
   // table's separator row pairs with nothing here, and the marker keeps its range.
   const editLine = lineStart(file, Math.min(...changes.map((change) => change.from)));
@@ -773,13 +783,15 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
     )?.[0];
     const after = file.slice(span.to).match(/^[*_~]+/)?.[0];
     const candidates: string[] = [];
-    const typed = changes.map((change) => change.insert).join('');
-    if (before && [...before].some((char) => typed.includes(char))) {
+    // A run whose delimiter the edit typed, or one that the edit stands right against on its outer
+    // side: a letter typed there takes the room that let the run open or close beside the marker
+    // (#1757).
+    if (before && (typedIn(before) || against(span.from - before.length))) {
       candidates.push(
         file.slice(0, span.from - before.length) + marker + before + file.slice(span.to),
       );
     }
-    if (after && [...after].some((char) => typed.includes(char))) {
+    if (after && (typedIn(after) || against(span.to + after.length))) {
       candidates.push(
         file.slice(0, span.from) + after + marker + file.slice(span.to + after.length),
       );

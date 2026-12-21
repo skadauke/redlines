@@ -218,6 +218,8 @@ export function createCommandRegistry(
     key,
     run: () => {
       const state = editor().view.state;
+      // Not the command's key here: the next binding's.
+      if (command.keyWhere && !command.keyWhere(state)) return false;
       const falls = command.keyFallsThrough;
       const goesOn = typeof falls === 'function' ? falls(state) : falls;
       // A key that goes on to the core's binding when its command can't run says nothing.
