@@ -12,21 +12,13 @@ import {
   type MetPerson,
 } from '@redlines/editor';
 import { createFormatting } from '@redlines/formatting';
-import {
-  attachPicker,
-  createAsk,
-  createLiveLines,
-  createRuns,
-  renderCommentText,
-  type LiveLines,
-  type RunController,
-} from '@redlines/agents';
-import { createReview, type ReviewOptions } from '@redlines/review';
+import { createReview } from '@redlines/review';
 import { applyTheme } from '@redlines/themes';
 import type { DemoHandle, DemoOptions, DemoState, MountDemo } from './api.ts';
-import { CLAUDE, SAY, scriptedAgents } from './claude.ts';
+import type { AgentPanel } from './agent.ts';
 import { DOCS } from './docs.ts';
 import { VIEWS } from './views.ts';
+import { SAY } from './words.ts';
 
 /** The visitor. */
 const VISITOR: Author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -47,10 +39,13 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 /** How long the scripted Claude takes for each step: less for a visitor who asks for less motion. */
 const pause = () => (window.matchMedia(REDUCED_MOTION).matches ? 300 : 1000);
 
-/** What the demo's agent panel adds to the review interface: the runs, and what draws them. */
-type AgentWiring = Pick<ReviewOptions, 'onPosted' | 'attachToField' | 'extras'>;
-
-export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions): DemoHandle => {
+export const mountDemo: MountDemo = async (
+  parent: HTMLElement,
+  options: DemoOptions,
+): Promise<DemoHandle> => {
+  // The agent panel is a file of its own (agent.ts): only a demo with an agent fetches it, and
+  // the mount waits for it, so that no click on the page reaches a panel not yet there.
+  const agent = options.demo === 'design' ? await import('./agent.ts') : null;
   const { file, text } = DOCS[options.demo];
   const onNotice = (message: string) => options.onNotice(message);
 
@@ -80,9 +75,7 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
 
     let ui: EditorUiState | null = null;
     // The agent panel only: the runs of the scripted Claude, bound to this document.
-    let runs: RunController | null = null;
-    let liveLines: LiveLines | null = null;
-    let stopQuietly: () => void = () => {};
+    let panel: AgentPanel | null = null;
     // Counts `reset()` calls: a run belongs to the document it was posted in.
     let generation = 0;
     const tell = () => {
@@ -94,7 +87,7 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
         tracking: ui.tracking,
         changes: ui.changes.length,
         canComment: ui.view !== 'raw',
-        claudeRunning: runs?.isLive() ?? false,
+        claudeRunning: panel?.runs.isLive() ?? false,
       };
       options.onState(state);
     };
@@ -137,132 +130,24 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
 
     // Formatting before review, as the app does: Add Comment comes last in the Format menu.
     undone.push(createFormatting(editor, { author: VISITOR, notice: onNotice }));
-    const review = createReview(editor, {
-      author: VISITOR,
-      ...(options.demo === 'design' ? wireAgent() : {}),
-    });
+    panel =
+      agent?.createAgentPanel({
+        editor,
+        review: () => review,
+        author: VISITOR,
+        people: PEOPLE,
+        generation: () => generation,
+        pause,
+        onNotice,
+        tell,
+        undone,
+      }) ?? null;
+    const review = createReview(editor, { author: VISITOR, ...panel?.wiring });
     undone.push(() => review.destroy());
-    // Ask (#351): the scripted Claude answers one canned question in the bubble, after the review
-    // interface as in the app, and writes nothing.
-    const ask =
-      options.demo === 'design'
-        ? createAsk(editor, {
-            agents: scriptedAgents({ pause }),
-            author: VISITOR,
-            document: {
-              path: () => null,
-              generation: () => generation,
-              read: () => editor.getDoc(),
-            },
-            projectRoot: () => Promise.resolve({ folder: '/demo', isRepo: false, tooBroad: false }),
-            settings: {
-              access: () => 'document',
-              consent: () => 'document',
-              setConsent: () => {},
-            },
-            notice: onNotice,
-            pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
-          })
-        : null;
+    // Ask (#351), after the review interface as in the app.
+    const ask = panel?.createAsk() ?? null;
     if (ask) undone.push(() => ask.destroy());
     tell();
-
-    /** The runs of the scripted Claude, their live lines, the @ picker and the notes' text. */
-    function wireAgent(): AgentWiring {
-      const agents = scriptedAgents({ pause });
-      const created = createRuns({
-        agents,
-        author: VISITOR,
-        // A document with no file: the run's tools act on the editor, and nothing is saved.
-        document: {
-          path: () => null,
-          plainOnly: () => false,
-          generation: () => generation,
-          read: () => editor.getDoc(),
-          parsed: () => editor.getParsed(),
-          save: () => Promise.resolve(true),
-          applyAgentEdit: (next, step) => {
-            editor.applyAgentEdit(next, step);
-            return Promise.resolve();
-          },
-        },
-        // With no path and a folder-limited agent these are never asked; they are here for the types.
-        projectRoot: () => Promise.resolve({ folder: '/demo', isRepo: false, tooBroad: false }),
-        settings: {
-          access: () => 'document',
-          consent: () => 'document',
-          setConsent: () => {},
-        },
-        onEnded: () => {},
-      });
-      runs = created;
-      undone.push(() => created.stopAll());
-      liveLines = createLiveLines({
-        runs: created,
-        author: VISITOR,
-        getParsed: () => editor.getParsed(),
-        getMet: () => PEOPLE,
-        refresh: (thread) => review.refreshThread(thread),
-        showThread: (thread) => review.showThread(thread),
-        focusDocument: () => editor.focus(),
-      });
-      // Each new status is told to the page once, for its live region, and so is the end of a
-      // run: replied, stopped or refused, so that the region never rests on "Editing this section".
-      let told: string | null = null;
-      const stopHearing = created.subscribe((thread) => {
-        const line = created.line(thread);
-        if (line?.kind === 'running') {
-          if (line.status !== told) {
-            // The first status of a run opens the thread's note, so that its live line, Stop and
-            // the reply are in sight without a click on its dot.
-            // A turn later: posting moves the selection, which would close it again.
-            if (told === null) setTimeout(() => created.isLive() && review.showThread(thread), 0);
-            told = line.status;
-            onNotice(`${CLAUDE.name}: ${line.status}`);
-          }
-        } else if (told !== null) {
-          told = null;
-          // The edit closed the note over the page: it opens again, now with the reply in it.
-          review.showThread(thread);
-          onNotice(
-            line?.kind === 'failed'
-              ? `${CLAUDE.name}: ${line.message}`
-              : `${CLAUDE.name}: ${SAY.done}`,
-          );
-        }
-        tell();
-      });
-      // A reset ends a run without a word: the document it was posted in is gone.
-      stopQuietly = () => {
-        told = null;
-      };
-      undone.push(stopHearing);
-      return {
-        onPosted: (comment) => created.posted(comment),
-        attachToField: (field) =>
-          attachPicker(field, {
-            getParsed: () => editor.getParsed(),
-            getMet: () => PEOPLE,
-            me: VISITOR.handle,
-            agents: () => [CLAUDE],
-          }),
-        extras: {
-          renderText: (entry, person) =>
-            renderCommentText(entry, person, {
-              // A document with no file has no folder to cite from, so no citation is a link.
-              documentPath: () => null,
-              projectFolder: () => Promise.resolve(null),
-              realPath: (path) => Promise.resolve(path),
-              opensIn: () => 'none',
-              open: () => {},
-              openDefault: () => {},
-              cannotOpen: () => {},
-            }),
-          footer: (thread) => liveLines?.footer(thread) ?? null,
-          keepShown: (thread) => liveLines?.keepsShown(thread) ?? false,
-        },
-      };
-    }
 
     let destroyed = false;
     return {
@@ -310,8 +195,8 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
         // A run posted before this finds another document: its tools refuse, and it stops.
         generation++;
         ask?.close();
-        stopQuietly();
-        runs?.documentReplaced();
+        panel?.stopQuietly();
+        panel?.runs.documentReplaced();
         editor.setDoc(text);
         editor.setViewMode('redlines');
         editor.setTracking(true);
@@ -321,7 +206,7 @@ export const mountDemo: MountDemo = (parent: HTMLElement, options: DemoOptions):
       destroy() {
         if (destroyed) return;
         destroyed = true;
-        runs?.stopAll();
+        panel?.runs.stopAll();
         undoAll();
       },
     };

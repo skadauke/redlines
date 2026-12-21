@@ -3107,15 +3107,16 @@ Agent edits are animated, like a streaming chat answer.
     Allow writes them as steps of the same question; Only the Selection drops them, and so do the
     next question, Esc and the close button. (The question comes after the answer, and not while the
     agent waits, since a tool call of an agent can't wait for a person.)
-  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
-    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
-    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
-    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
-    back." The list is every change this Ask's agents suggested that stands in the text: one
-    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
-    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
-    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
-    question that was stopped or failed after the agent changed something lists the change too,
+  - **The changes, in one line** (#1593, #1880). Under the answer, above its actions, one quiet
+    line in the caption's gray and size says what the agent did: "Claude changed the text · Show",
+    or "Claude made 3 changes · Show", with the name of the agent that made them. **Show**, a link
+    in the line, puts the caret at the next undecided change and scrolls to it, going round. The
+    bubble never asks for the decision: a change of the agent's is decided on its card in the
+    margin, or in the review bar, as anyone's is, and the line says what became of it, from
+    watching the editor as the chat does: "2 of Claude's 3 changes are undecided · Show", then
+    "Claude's change was accepted", "was rejected", or "is no longer in the text" (Undo took the
+    agent's step back, or the words were typed away). No dot, no bold, no buttons, never red. A
+    question that was stopped or failed after the agent changed something says the change too,
     since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
     a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
@@ -3849,22 +3850,22 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
-- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
-  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
-  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
-  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
-  is read again where nothing was seen to decide it). A decision made outside the window (the
-  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
-  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
-  through, an arrow, and what it put in, underlined, in the color the document gives the agent
-  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
-  from the text is all gray). A click on a pending card puts the caret at the change in the text
-  and the keys in the document, as a click on a cited passage does; the others do nothing. The
-  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
-  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
-  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
-  takes the kept word out. The changes the person allows later, past the selection, are put with
-  the same turn, which is told again with them and takes the place of its first telling in the
+- **The changes an Ask suggested** (#1593, #1880) are one quiet line under its answer, as in the
+  bubble, so that the history says what was done without a card for each: "Claude changed the
+  text · Show" while they stand undecided, "2 of Claude's 3 changes are undecided · Show" while
+  some do, and then what became of them: "Claude's change was accepted", "was rejected", "is no
+  longer in the text" (Undo took the agent's step back, the words were typed away, or the chat is
+  read again where nothing was seen to decide it), or for several "Of Claude's 3 changes, 2
+  accepted, 1 rejected". A decision made outside the window (the file reloaded, another person's
+  decision arriving as a plain change) was not seen, so it reads "no longer in the text" as well;
+  Undo and then Redo of a decision made here read it again. **Show** puts the caret at the next
+  undecided change in the text and the keys in the document, as a click on a cited passage does,
+  going round with each press; it is there only while a change is undecided. The chat learns a
+  decision by watching the editor for it, whoever makes it and wherever (the card in the margin,
+  the review bar, Accept All), and keeps what it learned in the turn's record, since the marks are
+  gone from the text by then: Undo of the decision counts the change undecided again and takes
+  the kept word out. The changes the person allows later, past the selection, are put with the
+  same turn, which is told again with them and takes the place of its first telling in the
   history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
