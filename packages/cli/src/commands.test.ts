@@ -70,3 +70,44 @@ describe('str-replace', () => {
     expect(applyChanges(written, acceptAll(written))).not.toContain('*');
   });
 });
+
+describe('view of a comment that a deleted row keeps (format §3.7, rule 4)', () => {
+  const kept = [
+    '| Fruit | Count |',
+    '| ----- | ----- |',
+    '| Apples | 3 |',
+    '',
+    '<!--del k3xv row=2 \\| <!-\\-cmt c9qf-\\->Pears<!-\\-/c9qf-\\-> \\| 5 \\|-->',
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  k3xv: {by: ada, at: 2026-10-31T09:00Z}',
+    'comments:',
+    '  c9qf:',
+    '    by: bo',
+    '    at: 2026-10-31T08:00Z',
+    '    text: |-',
+    '      In season?',
+    '-->',
+    '',
+  ].join('\n');
+
+  it('--review shows the thread after its cell, and nothing warns of a detached thread', async () => {
+    const result = await redlines(['view', 'fruit.md', '--review'], { 'fruit.md': kept });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(
+      '| {--Pears--}{>>[c9qf bo] In season?<<} | {--5--} |{>>[k3xv ada] Deleted row<<}',
+    );
+    expect(result.stderr).not.toMatch(/anchor|orphan|detached/i);
+  });
+
+  it('--original reads the row without the markers', async () => {
+    const result = await redlines(['view', 'fruit.md', '--original'], { 'fruit.md': kept });
+    expect(result.stdout).toContain('| Pears | 5 |');
+    expect(result.stdout).not.toContain('cmt');
+  });
+});

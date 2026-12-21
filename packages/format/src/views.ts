@@ -24,6 +24,7 @@ import { formatDecision, underscoreRewrites } from './format-undo.ts';
 import { parse } from './parse.ts';
 import { insertedCols, insertedRows, readRowCells, tablesOfText } from './table.ts';
 import { colMarkIds, columnChanges, decideCols, deletedColCells, gridOf } from './table-cols.ts';
+import { keptComments, payloadWithoutKept } from './table-kept.ts';
 import type { ColItem } from './table-cols.ts';
 import { decideRows, rowMarkIds } from './table-ops.ts';
 import {
@@ -484,6 +485,13 @@ function reviewEntries(parsed: Parsed, id: string): { by: Handle; text: string }
   return entries;
 }
 
+/** A thread as the review view writes it: the comment, then each reply, as comments. */
+function threadNotes(parsed: Parsed, id: string): string {
+  return reviewEntries(parsed, id)
+    .map((entry) => `{>>[${id} ${entry.by}] ${entry.text}<<}`)
+    .join('');
+}
+
 /**
  * The newest text with every pending change in CriticMarkup, each followed by its id and author
  * in brackets, and a comment's text after the text it covers, then each reply to it, written as
@@ -627,7 +635,14 @@ function deletedColsView(text: string, parsed: Parsed, changes: TextChange[]): T
     let cur: ColItem[] = Array.from({ length: table.aligns.length }, (_, src) => ({ src }));
     let positions = table.deletions.map((d) => (d.axis === 'col' ? d.position - 1 : d.position));
     for (const { deletion, line } of lines.toReversed()) {
-      const cells = deletedColCells(deletion.mark.payload);
+      const payload = payloadWithoutKept(parsed, deletion.mark);
+      const cells = deletedColCells(payload);
+      // The comments that the column keeps (rule 4), each after the text of its cell.
+      const threads = new Map<number, string>();
+      for (const { id, at } of keptComments(parsed, deletion.mark)) {
+        const k = payload.slice(0, at).split('\n').length - 1;
+        threads.set(k, (threads.get(k) ?? '') + threadNotes(parsed, id));
+      }
       const link = deletion.mark.entry.move;
       const copy = link === undefined ? undefined : table.colMarks.find((c) => c.mark.id === link);
       const what = copy === undefined ? 'Deleted column' : `Moved column to column ${copy.col + 1}`;
@@ -639,20 +654,19 @@ function deletedColsView(text: string, parsed: Parsed, changes: TextChange[]): T
           if (k === 1) return content;
           const shown = content.trim();
           const note = k === 0 ? `{>>${tag} ${what}<<}` : '';
-          return ` ${shown === '' ? '' : `{--${shown}--}`}${note} `;
+          return ` ${shown === '' ? '' : `{--${shown}--}`}${threads.get(k) ?? ''}${note} `;
         },
       };
       cur = [...cur.slice(0, index), item, ...cur.slice(index)];
       positions = positions.map((p, k) => (k === line ? p : afterWriting(p, index, k, line)));
     }
     const all = new Set(lines.map(({ line }) => line));
-    for (const change of [
-      ...columnChanges(text, grid, cur),
-      ...removeDeletionLines(text, table, all),
-    ]) {
-      if (change.from === change.to) writeAt(changes, change.from, change.insert);
-      else extra.push(change);
-    }
+    extra.push(
+      ...joinedAt(changes, [
+        ...columnChanges(text, grid, cur),
+        ...removeDeletionLines(text, table, all),
+      ]),
+    );
   }
   return extra;
 }
@@ -681,6 +695,26 @@ function pieces(parsed: Parsed, row: MarkRange, from: number, to: number): Range
 
 /** Writes `insert` at `at` among `changes`: in front of the change that starts there, which would
  * otherwise cover it, or as a change of its own. */
+/**
+ * The changes that write a table's deleted rows or columns back, joined to the view's `changes`:
+ * each insert with no range is written at its place (`writeAt`), and the rest are returned. An
+ * insert where one of the rest starts goes in that one's text, in front of it, in the order of the
+ * list: the rows written after the last row start where the deletion lines' removal starts, and
+ * `resolve` would keep the removal and drop them.
+ */
+function joinedAt(changes: TextChange[], written: readonly TextChange[]): TextChange[] {
+  const wide = written.filter((change) => change.from !== change.to).map((c) => ({ ...c }));
+  const front = new Map<TextChange, string>();
+  for (const change of written) {
+    if (change.from !== change.to) continue;
+    const starts = wide.find((each) => each.from === change.from && each.to > change.from);
+    if (starts) front.set(starts, (front.get(starts) ?? '') + change.insert);
+    else writeAt(changes, change.from, change.insert);
+  }
+  for (const [change, insert] of front) change.insert = insert + change.insert;
+  return wide;
+}
+
 function writeAt(changes: TextChange[], at: number, insert: string): void {
   const starts = changes.find((change) => change.from === at && change.to > at);
   if (starts) starts.insert = insert + starts.insert;
@@ -729,30 +763,46 @@ function deletedRowsView(
     const cur: RowItem[] = table.rows.map((_, src) => ({ src }));
     let positions = table.deletions.map((d) => d.position);
     for (const { deletion, line } of lines.toReversed()) {
-      const row = deletedRowText(deletion.mark.payload);
+      const payload = payloadWithoutKept(parsed, deletion.mark);
+      const row = deletedRowText(payload);
       let shown = row;
       const read = readRowCells(row, 0, row.length).cells.slice(0, table.aligns.length);
+      // The comments that the row keeps (rule 4), each after the text of its cell.
+      const kept = keptComments(parsed, deletion.mark).map(({ id, at }) => ({
+        id,
+        at: at - (payload.length - row.length),
+      }));
+      let after = '';
+      for (const { id, at } of kept) {
+        if (!read.some((cell) => cell.textFrom <= at && at <= cell.textTo))
+          after += threadNotes(parsed, id);
+      }
       for (const cell of read.toReversed()) {
-        if (cell.textFrom >= cell.textTo) continue;
-        shown = `${shown.slice(0, cell.textFrom)}{--${shown.slice(cell.textFrom, cell.textTo)}--}${shown.slice(cell.textTo)}`;
+        const threads = kept
+          .filter(({ at }) => cell.textFrom <= at && at <= cell.textTo)
+          .map(({ id }) => threadNotes(parsed, id))
+          .join('');
+        if (cell.textFrom >= cell.textTo) {
+          shown = `${shown.slice(0, cell.textFrom)}${threads}${shown.slice(cell.textFrom)}`;
+          continue;
+        }
+        shown = `${shown.slice(0, cell.textFrom)}{--${shown.slice(cell.textFrom, cell.textTo)}--}${threads}${shown.slice(cell.textTo)}`;
       }
       const link = deletion.mark.entry.move;
       const copy = link === undefined ? -1 : table.rows.findIndex((r) => r.insertion?.id === link);
       const what = copy === -1 ? 'Deleted row' : `Moved row to row ${copy}`;
       const tag = `[${deletion.mark.id} ${deletion.mark.entry.by}]`;
       const index = Math.min(Math.max(positions[line] ?? 0, 1), cur.length);
-      cur.splice(index, 0, { text: `${shown}{>>${tag} ${what}<<}` });
+      cur.splice(index, 0, { text: `${shown}{>>${tag} ${what}<<}${after}` });
       positions = positions.map((p, k) => (k === line ? p : afterWriting(p, index, k, line)));
     }
     const all = new Set(lines.map(({ line }) => line));
-    const written = [
-      ...arrangeRows(text, table, cur, eol),
-      ...removeDeletionLines(text, table, all),
-    ];
-    for (const change of written) {
-      if (change.from === change.to) writeAt(changes, change.from, change.insert);
-      else extra.push(change);
-    }
+    extra.push(
+      ...joinedAt(changes, [
+        ...arrangeRows(text, table, cur, eol),
+        ...removeDeletionLines(text, table, all),
+      ]),
+    );
   }
   return extra;
 }
