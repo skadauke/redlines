@@ -112,6 +112,9 @@ export interface Widened {
   folded: string[];
 }
 
+/** A list item's marker, a bullet or a number, with the spaces after it and a task's box. */
+const MARKER = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
 /**
  * Writes `edits`, which are changes to the text of the newest view (what typing with Track
  * Changes off would write), as the replacement of the smallest unit that holds them and passes the
@@ -308,6 +311,14 @@ function widenIn(
 ): Widened {
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
+  /** Whether an edit puts another list marker in place of one, at the start of a line's text. */
+  const newMarkers = sorted.some(
+    (edit) =>
+      MARKER.test(view.text.slice(edit.from, edit.to)) &&
+      MARKER.test(edit.insert) &&
+      edit.insert !== view.text.slice(edit.from, edit.to) &&
+      /^[ \t>]*$/.test(view.text.slice(view.text.lastIndexOf('\n', edit.from - 1) + 1, edit.from)),
+  );
   const first = sorted[0];
   const last = sorted.at(-1);
   if (!first || !last) throw new Untrackable('no-unit', 'There is no edit to write.');
@@ -434,7 +445,11 @@ function widenIn(
     const quoteOfList =
       closed.kind === 'quote' &&
       closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
+    // A list spans what the stretch of all its items does. Where an edit gives an item another marker
+    // (a change of the list's type, #2026), the list is tried after the stretch: the stretch writes
+    // its items' text, and the list its markers too.
+    const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
+    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;

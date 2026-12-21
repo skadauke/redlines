@@ -596,23 +596,41 @@ function readBlock(
 /**
  * Whether an item with no text, only its marker, changes to the list type `to` with Track Changes
  * off (#1601): its marker is all there is to change. A bulleted or numbered list only, since an empty
- * `- [ ]` is no task box (micromark reads it as the text `[ ]`); and only where its line stands
- * under a line that an empty item can follow, since an empty item can't interrupt a paragraph
- * (`Text⏎- ` is a setext heading, `- a⏎  - ` a heading in the item): the start of the body, a
- * blank line, or an item of the same list, at the same indentation. A line with a mark's marker on
- * it keeps its refusal: the mark, and not the marker, is what it holds.
+ * `- [ ]` is no task box (micromark reads it as the text `[ ]`); and only where Markdown reads it as
+ * an item, both before and after: an empty item can't interrupt a paragraph as the first item of a
+ * list (`Text⏎- ` is a setext heading, `- a⏎  - ` a heading in the item). So it stands at the start
+ * of the body or after a blank line, or under an item with the same containers, past that item's
+ * own lines (its text, its carriers, lazy lines and the items nested in it); one with another kind
+ * of marker starts a list of its own, and is an item still. A line with a mark's marker on it keeps its refusal: the mark, and not
+ * the marker, is what it holds.
  */
 function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
   const { text } = reader;
   if (to !== 'ul' && to !== 'ol') return false;
   if (!isList(block.type) || block.type === 'task') return false;
   const line = lineAt(text, block.line);
-  if (line.includes('<!--') || !/^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(line)) return false;
+  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*$/.exec(line);
+  if (line.includes('<!--') || !own) return false;
+  const prefix = own[1] ?? '';
   if (block.line === 0 || isBodyStart(text, block.line)) return true;
-  const above = lineAt(text, lineStart(text, block.line - 1));
-  if (/^[ \t>]*$/.test(above)) return true;
-  const item = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.exec(above);
-  return item !== null && item[1] === /^[ \t>]*/.exec(line)?.[0];
+  if (isBlank(text, lineStart(text, block.line - 1))) return true;
+  /** Whether the line passed last, below the one read, stands indented in its containers. */
+  let indented = true;
+  for (let at = lineStart(text, block.line - 1); ; at = lineStart(text, at - 1)) {
+    const above = lineAt(text, at);
+    if (above.trim() === '') {
+      // A blank line in the item: what follows it is the item's only where it is indented.
+      if (!indented) return false;
+    } else {
+      const item = /^([ \t>]*)([-*+]|\d{1,9}[.)])(?:[ \t]|$)/.exec(above);
+      if (item && (item[1] ?? '') === prefix) return true;
+      // An item in fewer containers ends the list; one in more is nested in the item above.
+      if (item && (item[1] ?? '').length < prefix.length) return false;
+      if (!above.startsWith(prefix)) return false;
+      indented = item !== null || /^[ \t]/.test(above.slice(prefix.length));
+    }
+    if (at === 0 || isBodyStart(text, at)) return false;
+  }
 }
 
 /** Throws unless the block's type can be read and written back: the forms Markdown has other ways
@@ -1222,7 +1240,10 @@ function planType(
   // which `trackedFormat`'s replacement of the block is written from: a closer on a line of its own
   // after a hard break's backslash would end the list the block is in (#1823 review).
   const closing = !tracked && isHeading(block.type) ? closingOf(text, block) : undefined;
-  if (!closing) assertPlace(reader, block.end);
+  // An item with no text, with Track Changes off, changes its marker only: nothing goes at its end.
+  const markerOnly =
+    !tracked && block.lines.length === 0 && lineAt(text, block.first).trim() === '';
+  if (!closing && !markerOnly) assertPlace(reader, block.end);
   if (isList(to) && !isList(block.type)) {
     // The block after the blank line, indented to the item's text or more, would be the item's.
     let next = nextLine(reader, block.end);
@@ -2229,13 +2250,24 @@ export function planBlock(
     if (op.kind === 'callout-title') throw refused(NOT_AN_ALERT);
     return planCallout(reader, paragraph, op.type, tracked);
   }
-  const block = readBlock(
-    reader,
-    paragraph,
-    op.kind === 'indent' || op.kind === 'check',
-    op.kind === 'indent' && tracked,
-    tracked || op.kind !== 'block',
-  );
+  let block: Block;
+  try {
+    block = readBlock(
+      reader,
+      paragraph,
+      op.kind === 'indent' || op.kind === 'check',
+      op.kind === 'indent' && tracked,
+      tracked || op.kind !== 'block',
+    );
+  } catch (error) {
+    // An item that is already of the type asked for changes in nothing, also where the marks that
+    // start its text would keep its block from being read (#2026 review).
+    const line = lineStart(reader.text, paragraph.from);
+    if (op.kind === 'block' && isList(op.to) && containerAt(reader.text, line).type === op.to) {
+      return undefined;
+    }
+    throw error;
+  }
   switch (op.kind) {
     case 'block':
       return planType(reader, block, op.to, tracked, range);
