@@ -336,6 +336,39 @@ describe('the menu model', () => {
     expect(writeToLog).toHaveBeenCalledOnce();
   });
 
+  it('has Start as a New Install… and Restore My Setup in a dev build, Restore only while a setup is set aside (#1874)', () => {
+    const startAsNewInstall = vi.fn();
+    const restoreSetup = vi.fn();
+    let setAside = false;
+    const model = appMenuModel(
+      {
+        ...commands(),
+        writeToLog: vi.fn(),
+        revealDevLog: vi.fn(),
+        startAsNewInstall,
+        restoreSetup,
+        canRestoreSetup: () => setAside,
+      },
+      registryOf(),
+    );
+    const help = readsAll(model, 'Help');
+    expect(help).toContainEqual(['Start as a New Install…', undefined]);
+    expect(help).toContainEqual(['Restore My Setup', undefined]);
+    const restore = actionRow(model, 'Help', 'Restore My Setup');
+    const state = {} as Parameters<NonNullable<typeof restore.enabled>>[0];
+    expect(restore.enabled?.(state)).toBe(false);
+    setAside = true;
+    expect(restore.enabled?.(state)).toBe(true);
+    actionRow(model, 'Help', 'Start as a New Install…').action();
+    expect(startAsNewInstall).toHaveBeenCalledOnce();
+    restore.action();
+    expect(restoreSetup).toHaveBeenCalledOnce();
+    // A release build has neither.
+    expect(readsAll(appMenuModel(commands(), registryOf()), 'Help').flat().join()).not.toMatch(
+      /New Install|Restore My Setup/,
+    );
+  });
+
   it('runs each item’s command', () => {
     const c = commands();
     const model = appMenuModel(c, registryOf());

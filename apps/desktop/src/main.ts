@@ -167,6 +167,7 @@ import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
+import { closeQuietly } from './close-window.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
@@ -196,6 +197,7 @@ import { installTitleHints } from './ui/title-hints.ts';
 import { createTitleBar, TOOLTIP_MS } from './ui/titlebar.ts';
 import { createEditorWordCount } from './ui/word-count.ts';
 import { relaunch, tauriUpdateLink } from './update-link.ts';
+import { newInstallCommands } from './new-install.ts';
 import { presentUpdates } from './update-notifications.ts';
 import { windowUpdates } from './updates.ts';
 import {
@@ -2723,6 +2725,46 @@ function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } 
   };
 }
 
+// Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only. In a
+// plain page in development, `?new-install=start` or `?new-install=restore` stands scripted
+// answers in (a setup set aside, and a restore that left the preferences), and asks the question,
+// for a look at the cards.
+const scriptedNewInstall =
+  !isTauri && import.meta.env.DEV ? new URLSearchParams(location.search).get('new-install') : null;
+const newInstallHere =
+  isTauri && devLog.enabled && windows
+    ? newInstallCommands({
+        invoke: (command) => invoke(command),
+        notifications,
+        askEach: () => windows.askEach(new Set()),
+        changed: () => render(),
+      })
+    : scriptedNewInstall !== null
+      ? newInstallCommands({
+          invoke: <T>(command: string) =>
+            Promise.resolve(
+              (command === 'setup_state'
+                ? {
+                    setAside:
+                      '~/Library/Application Support/Redlines Set Aside/2026-12-20 10.00.00',
+                    report: {
+                      step: 'restore',
+                      done: [],
+                      problems: ['the preferences couldn’t go back: import failed'],
+                      testInstall: null,
+                    },
+                  }
+                : undefined) as T,
+            ),
+          notifications,
+          askEach: () => Promise.resolve(false),
+          changed: () => render(),
+        })
+      : null;
+if (newInstallHere && scriptedNewInstall === 'start') newInstallHere.startAsNewInstall();
+if (newInstallHere && scriptedNewInstall === 'restore') newInstallHere.restoreSetup();
+const newInstall = newInstallHere ?? {};
+
 const commands: MenuCommands = {
   create: () => void openInNewWindow(),
   open: () => void controller.openWithDialog().then(focusEditor),
@@ -2905,6 +2947,7 @@ const commands: MenuCommands = {
         writeToLog: () => void writeToLog(),
         revealDevLog: () => devLog.reveal(),
         replayOnboarding: () => void runOnboarding(),
+        ...newInstall,
       }
     : {}),
 };
@@ -3143,6 +3186,9 @@ if (isTauri) {
       recovery?.discard();
       runs.stopAll();
       ask.close();
+      // Hidden first, destroyed a few frames later: its web view stops drawing before it goes (#1860).
+      event.preventDefault();
+      await closeQuietly(getCurrentWindow());
     }
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it

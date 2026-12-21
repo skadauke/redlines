@@ -133,7 +133,8 @@ holds a size grid, alignment buttons and Delete Table.
   nearest boundary, including after the last row or column. Esc cancels.
 - Deleting is never silent. Removing a non-empty row or column needs a selection or an explicit
   command, and the size grid only adds. ⌫ on a selection first clears the cells, then a second ⌫
-  removes the now-empty rows or columns.
+  removes the now-empty rows or columns. (Since #1877 the app does otherwise: ⌫ on whole rows or
+  columns removes them at once, tracked, and only another rectangle of cells is cleared.)
 - Every operation is one undo step and one tracked change, or a linked pair for a move.
 - Source edits are minimal: whole lines for rows, one segment per line for columns, one delimiter
   cell for alignment. The table is never re-padded, because re-padding would turn every edit into
