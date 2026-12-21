@@ -534,7 +534,8 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
-  // tasks too: the unit replaced there keeps each box in front of its opener (#2043).
+  // tasks too: where a unit's replacement would stand between a bullet and its box, the list is
+  // replaced (#2043).
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {

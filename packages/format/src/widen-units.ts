@@ -45,8 +45,6 @@ const QUOTE = /^( {0,3})>( ?)/;
 // A backtick fence has no backtick in its info string (CommonMark 4.5): else it is text.
 const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
 const ATX = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-/** A task's box after an item's bullet, and the white space after it. */
-const TASK_BOX = /^\[[ xX]\](?:[ \t]+|$)/;
 const RULE = /^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/;
 const MARKER = /<!--.*?-->/g;
 /** An HTML block of CommonMark's type 6 (a block tag), which a blank line ends, and which can start
@@ -380,15 +378,10 @@ function readList(
     if (index > 0 && blank(lines[item.first - 1]!)) loose = true;
     const itemFirst = lines[item.first]!;
     const m = BULLET.exec(itemFirst.text)!;
-    const marked =
+    const content =
       (m[1]?.length ?? 0) +
       (m[2]?.length ?? 0) +
       ((m[3] ?? '').length > 4 ? 1 : (m[3] ?? '').length);
-    // A task's box is the item's, as its bullet is: its text, and the unit that replaces it, start
-    // after the box and the white space after it, so that the box stays in front of an opener
-    // (§3.3, #2043).
-    const box = (m[3] ?? '').length > 0 ? TASK_BOX.exec(itemFirst.text.slice(marked)) : null;
-    const content = marked + (box?.[0].length ?? 0);
     const lastLine = lines[item.last]!;
     const element = unit('item', itemFirst, lastLine, list, false, itemFirst.contentFrom + content);
     const inner: Line[] = [];

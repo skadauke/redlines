@@ -7,8 +7,8 @@ import { newestView, originalView } from './views.ts';
 import { boxesAfterOpeners, readsOtherMicromark } from './widen.ts';
 
 // A task's box is the item's, as its bullet is, and stands in front of every opener (format §3.3).
-// A change widened to a task starts after its box, and a write that would leave an opener in front
-// of a box widens further (#2043).
+// A unit whose replacement would leave an opener between an item's bullet and a box (the item's
+// text, with the box in it) is no write, and the list is replaced (#2043).
 
 const IDS = ['p7qd', 'q4wx', 'r5zt', 's6bc', 't7dv', 'v8gh', 'w9jk', 'x2mn'];
 
@@ -25,20 +25,20 @@ function typed(
 
 const body = (text: string) => bodyOf(text).replace(/\n+$/, '');
 
-describe("a change widened to a task's text starts after its box (#2043)", () => {
+describe('an item with code after a task: the list is replaced, with the boxes in front of every opener (#2043)', () => {
   for (const [name, doc, insert, written, newest] of [
     [
       'an item that holds code, after a task',
       '- [ ] one\n- [x] two‸',
       '\n- [ ] pqa\n  ```\n  pqb\n  ```',
-      '- [ ] one\n- [x] <!--sub p7qd two-->\n  two\n- [ ] pqa\n  ```\n  pqb\n  ```\n  <!--/p7qd-->',
+      '<!--sub p7qd - [ ] one\\n- [x] two-->\n- [ ] one\n- [x] two\n- [ ] pqa\n  ```\n  pqb\n  ```\n<!--/p7qd-->',
       '- [ ] one\n- [x] two\n- [ ] pqa\n  ```\n  pqb\n  ```\n\n',
     ],
     [
       'an item that holds code, into an empty task',
       '- [ ] one\n- [ ] ‸',
       'pqa\n  ```\n  pqb\n  ```',
-      '- [ ] one\n- [ ] <!--sub p7qd -->\n  pqa\n  ```\n  pqb\n  ```\n  <!--/p7qd-->',
+      '<!--sub p7qd - [ ] one\\n- [ ] -->\n- [ ] one\n- [ ] pqa\n  ```\n  pqb\n  ```\n<!--/p7qd-->',
       '- [ ] one\n- [ ] pqa\n  ```\n  pqb\n  ```\n\n',
     ],
   ] as const) {

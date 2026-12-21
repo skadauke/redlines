@@ -1989,9 +1989,9 @@ Export as PDF are built.
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an
   item, another person's mark beside the caret), the unit around them is replaced, with the items
   written as items (format §3.12), and the notice says so: the paste never goes in as text there.
-  In a list of tasks too: the unit replaced there starts after the task's box, which stays a
-  checkbox in front of the change, and tasks pasted into an item with no box replace the list, where
-  their boxes are new (#2043).
+  In a list of tasks too: where the item's replacement would stand between a task's bullet and its
+  box, which a reader then takes for text, the list is replaced, and so it is for tasks pasted into
+  an item with no box (#2043).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way

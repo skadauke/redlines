@@ -623,7 +623,8 @@ describe('an item that holds code where it has no fine form: the list is replace
 });
 
 // In a list of tasks the items are items too. Where they have no fine form (an item that holds
-// code), the unit replaced starts after the task's box, which stays in front of the opener (#2043).
+// code), the list is replaced: a replacement of the task's text would stand between its bullet
+// and its box, which a reader then takes for text (#2043).
 describe('a list of tasks: the items are items', () => {
   shapes([
     {
@@ -631,17 +632,17 @@ describe('a list of tasks: the items are items', () => {
       doc: '- [ ] one⏎- [x] two‸⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
       off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '- [ ] one⏎- [x] <sub two>⏎  two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
-      // The closer's line after the fence is white space in the newest view.
-      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+      on: '<sub - [ ] one⏎- [x] two>⏎- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
+      // The closer's line after the fence, after the list, is blank in the newest view.
+      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
     },
     {
       name: 'an item with code into an empty task',
       doc: '- [ ] one⏎- [ ] ‸⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
       off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '- [ ] one⏎- [ ] <sub >⏎  pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
-      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+      on: '<sub - [ ] one⏎- [ ] >⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
+      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
     },
     {
       name: 'an item with code into an empty task between two others',
