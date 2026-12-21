@@ -3804,7 +3804,9 @@ it, one per line:
     of the move as any plain edit there is (Moving columns, above). With Track Changes on the text
     is an insertion in the row alone, which rejecting the move would take away: the table is
     written as a replacement (§3.12), with the move in its old text, for its mover and for anyone
-    else, at the end of the file as above another block (#1983).
+    else, at the end of the file as above another block (#1983). The replacement ends at the
+    table's last deletion line: a block after it, past a blank line, is no part of the table, and
+    stays out of the old text (#2124).
 - The serializer keeps a table's padding style and never re-pads rows it didn't change, so diffs
   stay small.
 - An alignment change is a point mark in the header row (`align=SPEC`, rule 5 below). The block
@@ -4432,7 +4434,10 @@ guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
 table), and nothing about its markers differs from theirs. In a pandoc file a grid table is a unit
-too, and every tracked edit in one is written this way (§9.7).
+too, and every tracked edit in one is written this way (§9.7). A table's unit is its rows with the
+deletion lines kept below it (§3.7). Below rows kept by a deletion or a move, and no column, it is no
+more: the block after them, past a blank line, is a unit of its own, though a line of markers alone
+goes with the block after it elsewhere (#2124).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer
