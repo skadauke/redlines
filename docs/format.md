@@ -2196,11 +2196,21 @@ right under the quote, a rule or one dash (an empty item), get a blank line abov
 leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
 as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
 parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
-after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
+after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). Lazy text between the quote and its
+dashes is more of the same paragraph, and the dashes past it are kept the same way (`> two⏎more⏎--`
+leaves `two⏎more⏎\--`, `> two⏎more⏎---` leaves `two⏎more⏎⏎---`), under any block above. With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
 text, §3.4), the editor never takes the `>` out without the lines kept: it asks to make the edit
 without tracking (§3.13).
+
+Delete at the end of a paragraph right above a quote joins the quote's first text to it and keeps
+the same lines as they read, by the same rule (#2056): `Above.‸⏎⏎> two⏎--` leaves `Above.two⏎\--`,
+and `Above.‸⏎⏎> two⏎---` leaves `Above.two⏎⏎---`, never a heading; under a heading above too (`# Above.‸⏎⏎> two⏎more⏎--` leaves
+`# Above.two⏎more⏎\--`). With Track Changes on they are
+one replacement of the lines, which takes in the line or two after them where its closer would
+otherwise stand on a rule in a quote or an item. Where a rule ends the file in a quote or an item,
+the closer can only stand on it, and the editor asks to make the edit without tracking (§3.13).
 
 The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
