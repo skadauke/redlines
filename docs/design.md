@@ -121,7 +121,9 @@ between windows of one Mac and planned across networks (§7). The editor is not 
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173) drawn; running their code cells is not what Redlines does. Export
+document has a formula, #1173; read only in prose, never in an address, indented code or a `.md`
+file's HTML block, and shown as written where Temml can't read it, #1965) drawn; running their code
+cells is not what Redlines does. Export
 to Word writes a Quarto document with its tracked changes and comments, and with its citations and
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
@@ -534,7 +536,12 @@ The window, on the desktop:
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
   with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
-  and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
+  and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
+  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
+  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  selected picture these keys are what they were, the next binding's, and say nothing (#1884:
+  `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
   Save, and, where an agent can see pictures, "Describe with <agent>" (the default agent, or the one in Ask's
   picker, by its display name). While the agent writes, the field and Save wait; its text then goes into the
@@ -847,8 +854,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
-  (§5.8, "What a cell can hold").
+- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists written as HTML, drawn as
+  lists (#1900; §5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -934,6 +941,10 @@ README-style snippets) holds the editor to it.
   WebKit's DOMParser, nothing runs, and links and sources use GitHub's protocols only (`http`,
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
+- **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
+  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
+  The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
 **Links** are drawn underlined and stay text to edit: a click places the caret. ⌘-click opens the
 address in the default browser (Ctrl-click off a Mac), and a pointer at rest on a link shows its
@@ -1430,7 +1441,8 @@ mode has no counterpart in the desktop app.
     buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
     agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
     read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
-    out of view. A failure is the line too, in one sentence. The
+    out of view. A failure is the line too, in one sentence, with one button that does the next
+    thing (§8.6, When a run fails). The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -1495,7 +1507,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
   | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
   | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
-  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | drawn as a list, its tags hidden and stepped over, each item's text edited in place; Return in an item starts the next and in an empty last one ends the list, ⌫ at an item's start joins it to the one before (⌦ at its end, the one after), and Return over a selection from one item into another keeps the break between them; ↑ and ↓ go line by line through the items, then to the row above or below, and Tab and ⇧Tab stay the table's, to the next and the previous cell, so an item is never indented; with Track Changes on, two items joined are drawn as a deleted line break is (§5.5), never as tags; in `.qmd` and `.Rmd` a gray note under it says Quarto drops it (#1900). A list in a list stays as written. Quick Look draws the list |
   | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
   | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
 
@@ -1652,8 +1664,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
-- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
-  Word's keys align the paragraph) are in the Table menu and the column grip's menu, the caret's
+- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (⌘L, ⌘E and ⌘R
+  for the first three, Word's keys for a paragraph's alignment, since a table's alignment is its
+  columns'; they are the table's only with the caret in a table, and elsewhere what they were, #1884)
+  are in the Table menu and the column grip's menu, the caret's
   column checked, and align the columns the selection touches, one step to undo with the selection
   where it was. **They work with Track Changes off and on.** Off, they write the delimiter row as it
   says, in the old row of a pending alignment change and in a pending move's copy too. On, they write
@@ -1765,7 +1779,10 @@ block handles.
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
 read it, so a change works at once and survives a restart. Preferences › Shortcuts lists every
-command under its menu with its key. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
+command under its menu with its key, and after the menus every command that has a key and no menu
+row: a selected picture's alignments, steps, crop and alt text under Image (#1884). Two commands
+can come with one key where each acts in its own place (⌘L aligns a table's column, or a selected
+picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
 ⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
@@ -1789,6 +1806,9 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Code, strikethrough            | ⌃` and ⌃⇧`                                                                                    | Ctrl+` and Ctrl+Shift+`   |
 | Subscript, superscript         | ⌥⌘, and ⌥⌘. (Word's ⌘= and ⇧⌘= are Zoom In here)                                              | Ctrl+Alt+, and Ctrl+Alt+. |
 | Link, clear formatting         | ⌘K and ⌘\                                                                                     | Ctrl+K and Ctrl+\         |
+| A selected picture: align left, center, right | ⌘L, ⌘E and ⌘R (the same in a table align the caret's columns; elsewhere ⌘E is Use Selection for Find) | Ctrl+L, Ctrl+E and Ctrl+R |
+| A selected picture: a step bigger, smaller; crop | ⇧⌘. and ⇧⌘, (⌘> and ⌘<); ⌘K (elsewhere Link)                                   | Ctrl+Shift+. and Ctrl+Shift+,; Ctrl+K |
+| A picture's alt text           | ⌃⌘A                                                                                           | Ctrl+Win+A                |
 | Body, Heading 1 to 6           | ⇧⌘N and ⌘1 to ⌘6                                                                              | Ctrl+Shift+N and Ctrl+1 to Ctrl+6 |
 | Quote, bulleted, numbered, task list | ⌘⌥Q, ⌘⌥U, ⌘⌥O and ⌘⌥X                                                                    | Ctrl+Alt+Q, U, O and X    |
 | Check item (task list)         | ⇧⌘U (checks or unchecks the task items in the selection; it replaces CodeMirror's "redo selection" on the Mac, which Redlines no longer binds there) | Ctrl+Shift+U              |
@@ -1802,7 +1822,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Ctrl+L, Esc |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
 | In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
@@ -2248,7 +2268,14 @@ syntax Markdown needs, and never shows them.
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
 - **The empty paragraph exists while you're in it.** Markdown keeps no empty paragraph, so the one
   Return opens is taken back when the caret leaves it, and the file never gets it: saving, the
-  edited state and agents read the document without it. With Track Changes on, what is typed in
+  edited state and agents read the document without it. Opened at the start of a block in a list
+  item or a quote, under another block of it, its lines go in as blank lines at the end of that
+  block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
+  that a letter then typed in the block below is written as it is with nothing open, and the file
+  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  list, it is the same text as with Track Changes off, a blank line either side, which the format
+  writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
+  read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
   it is written against the file, as the empty item's text is: the Return's break and the text in
   one insertion at the end of the block above, the break as the author's split
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
@@ -2437,7 +2464,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
 | `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
 | `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
-| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in." (its one button, such as Sign In… or Try Again, §8.6; Show log where it has none) | warning | top center |
 | `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
@@ -3146,9 +3173,9 @@ Agent edits are animated, like a streaming chat answer.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
     answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
     button or another question keep it for the next Ask on the same text, and when the text it
-    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
-    Preferences where they can put it right (the agent is signed out or too old), as a comment's
-    run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with the one button that
+    does the next thing, as a comment's run does (§8.6, When a run fails): Try Again asks the
+    same question once more. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
     or down to clear it, so that none is hidden, and they go back when it closes. A comment's box
     open at the same time is placed around the bubble, as a note is. Where the rail shows none (a
@@ -3224,8 +3251,57 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-(for example, "Claude isn't signed in. Run `claude auth login`."), which offers to open Preferences ›
-Agents. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
+("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
+signs it in (below).
+
+**When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
+one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
+name, what happened in a few plain words (never a command to type), and under them one button that
+does the next thing, then Show log, smaller, where the run has a log, and the cross that puts it
+away. Out of view, the notification has the same button. The provider says which failure it is
+(`AgentFailure`, in the plugin API); the button follows from it (`failureOffer`,
+`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
+is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
+its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
+of agents to choose another. Try Again runs
+the same comment's run, or asks the same question, again, of the agent as it is now. A change the
+person allowed that couldn't be made is no run to try again, and has no button.
+
+| What happened | Said as (Claude; the others alike) | Button |
+| ------------- | ---------------------------------- | ------ |
+| Not installed | "Claude isn't installed on this Mac." | Install… |
+| Too old | "Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer." | Update… |
+| Not signed in, or the sign-in ran out | "Claude isn't signed in." | Sign In… |
+| No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
+| The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
+| The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
+| OpenClaw's Gateway refuses its token, or this Mac isn't paired with it | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
+| An agent elsewhere, or its Gateway, can't be reached | "Moby couldn’t be reached: the connection was refused." | Try Again |
+| No network | "Claude can't reach the network." | Try Again |
+| A usage or rate limit | "Claude has hit its usage limit." | Try Again |
+| The service is overloaded or had an error | "Claude is overloaded right now." | Try Again |
+| It took too long | "Moby stopped: it took too long." | Try Again |
+| Stopped | "Stopped." | Try Again |
+| The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
+| Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
+| Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
+
+A program's own words are never the line's: they can hold a path, an address or a token. Only the
+failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
+`packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
+failure's words depend on where the agent is: a refused token is OpenClaw's connection to check
+(Check Connection…), and for a program on this Mac, which signs itself in, it is a sign-in ("Claude
+isn't signed in.", Sign In…). An error thrown in a run puts its kind and the first 200 characters of
+its words in the console, which the dev log of a build that isn't a release keeps. A
+folder or the web the agent may not read is no failure of the run: the run asks first (below). In
+the chat, the history's "Couldn’t answer" row of the last turn is hidden while the line says the
+same, and shows once the line is put away.
+
+Where the folder isn't allowed, the run asks first (the first-run question), and Not Now ends it
+with no failure. A read the agent couldn't make is told of as it happens (below), not as a
+failure. The dev page's scripted agent fails with each cause when the last line of a question or
+a comment says `fail <cause>` (`fail signed-out`), and `fail once <cause>` answers when tried
+again. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
 the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences say the
 agents' names (Claude, Codex, OpenClaw).
 

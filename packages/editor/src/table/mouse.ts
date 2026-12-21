@@ -140,11 +140,27 @@ export function onSelectedCells(view: EditorView, x: number, y: number): boolean
   return selected.some(({ table }) => near >= table.from && near <= table.to) ? false : null;
 }
 
+/** Whether this is a Mac, read when asked. */
+const onMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
 /** Presses and drags in a table's cells. */
 export function tableMouse(): Extension {
   return [
     EditorView.mouseSelectionStyle.of((view, event): MouseSelectionStyle | null => {
       if (event.button !== 0 || view.state.field(viewModeField, false) === 'raw') return null;
+      // On a Mac a Control-click is a right-click, and its press comes first: on selected cells it
+      // keeps them, so that the menu the right-click opens is for them (#1918).
+      if (
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        onMac() &&
+        onSelectedCells(view, event.clientX, event.clientY) === true
+      ) {
+        const kept = view.state.selection;
+        return { get: () => kept, update: () => false };
+      }
       if (event.altKey || event.metaKey || event.ctrlKey) return null;
       const first = cellUnder(view, event.clientX, event.clientY);
       if (!first) return null;

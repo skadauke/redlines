@@ -1275,11 +1275,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    inserts half of one is refused, in words that say so, since no edit could hold it (the editor
    never makes either; a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
    letters, digits, `_` and `-` with a letter among them, `+1`, `-1`, `100` and `1234`, and the
-   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions are rejected, too: a comment's or a
-   highlight's marker never stands between the pieces of an entity, a tag or a link's syntax that
-   rejecting deletions would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It goes to
-   the construct's nearest edge, the left one when both are as near, and the mark covers the
-   whole construct or none of it (#467);
+   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions and replacements are rejected, too: a
+   comment's or a highlight's marker never stands between the pieces of an entity, a tag or a link's
+   syntax that rejecting them would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It
+   goes to the construct's nearest edge, the left one when both are as near, and the mark covers the
+   whole construct or none of it (#467). Nor does it stand inside a code span that rejecting them
+   would put together, where it would be code (`` `x `` replaced by `q`, then `y`, then a comment on
+   the closing `` ` ``, is the span `` `xy` `` once the replacement is rejected): the mark takes the
+   whole span in, starting in front of the old text that opens it, and a point goes in front of it,
+   as for a span of the file's own (#1757). A change inside a replacement's new text is decided on
+   its own, so the text is read both with every change rejected and with the changes in a
+   replacement's new text rejected and that new text kept (a backtick typed, written as a
+   replacement of the block, then deleted inside it, makes a span once the deletion alone is
+   rejected); the mark takes in whatever span either reading makes;
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
@@ -3338,8 +3346,11 @@ it, one per line:
   a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
   between the pipes of one cell of the header or a body row, and takes none of them) is written so,
   with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
-  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
-  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. In an item of a list
+  written as HTML in a cell (`<ul><li>…</li></ul>`, design §5.8), the editor writes a new item as
+  `</li><li>`, and joins two by deleting it: cell text with no pipe and no line break, inserted and
+  deleted as any text is, as `<br>` is. A pipe that a backslash in front of it escapes already is
+  left. Any other edit that changes a table's lines or the unescaped
   pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
   deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
   a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
@@ -3820,8 +3831,12 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   view (`foo*<!--hl k3x9-->bar<!--/k3x9-->` typed `*` at the end gives
   `foo<!--hl k3x9-->*bar*<!--/k3x9-->`); the range of the comment or highlight takes the run in or
   leaves it out (#1140). Only a marker on the line of the edit is moved, and only across a run that
-  holds a character the edit typed: a delimiter typed in the next list item, or in a table's
-  separator row, leaves the marker as it was.
+  holds a character the edit typed, or a run that the edit stands right against on its outer side:
+  a letter typed in front of `**` whose inner side holds a comment's opener, which the `|` before it
+  let open, would leave the run between a letter and the marker, where it can't open, so the opener
+  goes in front of the run (`|**<!--cmt k3x9-->b**<!--/k3x9-->|` typed `é` after the `|` gives
+  `|é<!--cmt k3x9-->**b**<!--/k3x9-->|`, #1757). A delimiter typed in the next list item, or in a
+  table's separator row, leaves the marker as it was.
 - Text typed next to a pending deletion goes where it is typed, before or after the deleted text,
   which the editor shows. Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part

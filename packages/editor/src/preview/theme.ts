@@ -150,6 +150,12 @@ export const baseThemeSpec: ThemeSpec = {
     fontWeight: 'var(--rl-weight-heading)',
     lineHeight: '1.25',
   },
+  // CodeMirror's zero-width buffers beside hidden syntax (a heading's `#` while the caret is away,
+  // bold's asterisks) are 1em tall on the baseline, which in a heading's tight lines reaches above
+  // the line and makes it taller than with the `#` showing: the text below moved each time the
+  // caret went in and out of the mark (#1987). Hung from the line's top, they fit in it.
+  '.rl-h1 .cm-widgetBuffer, .rl-h2 .cm-widgetBuffer, .rl-h3 .cm-widgetBuffer, .rl-h4 .cm-widgetBuffer, .rl-h5 .cm-widgetBuffer, .rl-h6 .cm-widgetBuffer':
+    { verticalAlign: 'top' },
   // `--rl-above` is the space a heading keeps above itself, added to the space between blocks.
   '.rl-h1': {
     fontSize: 'calc(var(--rl-size-h1) * var(--rl-text-scale, 1))',
@@ -804,6 +810,21 @@ export const baseThemeSpec: ThemeSpec = {
   // with `overflow: hidden` rests its bottom edge on the baseline, so a box as high as a line made the
   // line, and the row, 6.85 px taller than a line of text (measured in Chromium); aligned to the top
   // of the line it is no taller than the line.
+  // A list written as HTML in a cell (#1900): each item's marker, set off from its text, and in a
+  // Quarto file the note that Quarto drops the list.
+  '.rl-tli-marker': {
+    display: 'inline-block',
+    minWidth: '1.2em',
+    paddingRight: '0.3em',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
+  '.rl-tli-note': {
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    fontWeight: '400',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
   '.rl-tc-fill': {
     display: 'inline-block',
     width: '0',
