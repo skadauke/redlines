@@ -2370,8 +2370,8 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-quote.rl-bar::before': { left: '-26px' },
   // A table row's bar is drawn by its first cell: nothing but a cell may be a child of a row.
   '.rl-trow.rl-bar::before': { display: 'none' },
-  '.rl-trow.rl-bar > .rl-tc:first-child': { position: 'relative' },
-  '.rl-trow.rl-bar > .rl-tc:first-child::before': {
+  '.rl-trow.rl-bar > .rl-tc:nth-child(1 of .rl-tc)': { position: 'relative' },
+  '.rl-trow.rl-bar > .rl-tc:nth-child(1 of .rl-tc)::before': {
     content: '""',
     position: 'absolute',
     top: '0',
@@ -2380,9 +2380,9 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     width: '2px',
     backgroundColor: 'var(--rl-color)',
   },
-  '.rl-trow.rl-bar-mixed > .rl-tc:first-child::before': { backgroundColor: 'var(--rl-mixed)' },
+  '.rl-trow.rl-bar-mixed > .rl-tc:nth-child(1 of .rl-tc)::before': { backgroundColor: 'var(--rl-mixed)' },
   // The hovered bar of a row is the row's class; the first cell draws the bar.
-  '.rl-trow.rl-bar.rl-bar-hot > .rl-tc:first-child::before': { width: '3px' },
+  '.rl-trow.rl-bar.rl-bar-hot > .rl-tc:nth-child(1 of .rl-tc)::before': { width: '3px' },
   // An inserted table row: the author's tint behind its cells, and the text underlined and in the
   // author's color as inserted text is.
   '.rl-trow.rl-ins-row > .rl-tc': {

@@ -853,7 +853,7 @@ export const baseThemeSpec: ThemeSpec = {
   // Faint lines divide the columns: each cell but the first draws one at its left, halfway across the
   // gap the cell before it keeps (its right padding). It is drawn, not a border or a padding, so that
   // it changes no cell's measure (`table/widths.ts` reads one cell's padding for every column).
-  '.rl-tc:not(:first-child)::after': {
+  '.rl-tc:not(:nth-child(1 of .rl-tc))::after': {
     content: '""',
     position: 'absolute',
     top: '0',
@@ -961,7 +961,7 @@ export const baseThemeSpec: ThemeSpec = {
     color: 'HighlightText',
   },
   '.rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
-  '.rl-tc:not(:first-child):has(.rl-sel)::before': {
+  '.rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before': {
     content: '""',
     position: 'absolute',
     top: '0',
@@ -1017,7 +1017,7 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
     color: 'inherit',
   },
-  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:first-child):has(.rl-sel)::before': {
+  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before': {
     backgroundColor: INACTIVE_SELECTION,
   },
   '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
