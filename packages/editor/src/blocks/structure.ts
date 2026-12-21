@@ -220,6 +220,44 @@ function leafOn(state: EditorState, line: Line, pos: number): SyntaxNode | null 
   return best;
 }
 
+/**
+ * The text of a task item with text, as one paragraph, on any of its lines: GFM's parse gives it to
+ * the `Task` node, no leaf block, so that a later line of it was in no block, and a key there did
+ * what the editor's default does (⇧↩ at the end of its second line wrote a line break with no
+ * backslash, #2065's review). Null where the line is in no task's text, or the box has no text.
+ */
+function taskOn(state: EditorState, line: Line): Block | null {
+  let found: SyntaxNode | null = null;
+  treeTo(state, line.to).iterate({
+    from: line.from,
+    to: line.to,
+    enter: (ref) => {
+      if (ref.to < line.from || ref.from > line.to) return false;
+      if (ref.name === 'Task') {
+        found = ref.node;
+        return false;
+      }
+      return true;
+    },
+  });
+  const task = found as SyntaxNode | null;
+  const box = task?.getChild('TaskMarker');
+  if (!task || !box || task.to <= spaceAfter(state, box.to, task.to)) return null;
+  const { doc } = state;
+  const first = doc.lineAt(task.from);
+  const last = doc.lineAt(task.to);
+  const containers = containersOf(state, task, first);
+  const from = containers.at(-1)?.prefix.to ?? box.to;
+  if (from >= task.to) return null;
+  return {
+    kind: 'paragraph',
+    text: { from, to: task.to },
+    lines: { from: first.from, to: last.to },
+    prefix: { from: first.from, to: from },
+    containers,
+  };
+}
+
 /** The innermost list item or quote on `line` that has no leaf block there: an empty item. */
 function emptyContainerOn(state: EditorState, line: Line): SyntaxNode | null {
   let found: SyntaxNode | null = null;
@@ -523,6 +561,8 @@ export function blockAt(state: EditorState, pos: number): Block | null {
     if (kind(leaf) === 'html' && markersOnly(state, line)) return null;
     return blockOf(state, leaf);
   }
+  const task = taskOn(state, line);
+  if (task) return task;
   const item = emptyContainerOn(state, line);
   if (!item) return null;
   const containers = containersOf(state, item, line);

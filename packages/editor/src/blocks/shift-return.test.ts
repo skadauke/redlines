@@ -151,6 +151,40 @@ describe('Shift-Return', () => {
         on: { newest: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] two' },
       },
       {
+        // A second ⇧↩ at the end of the item's second line: a third line, its break a backslash. In a
+        // task its later lines were in no block, and wrote a soft break; with Track Changes on, before
+        // the insertion's closer, Return's new item (#2065's review).
+        name: 'in an empty item of a bullet: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- one⏎- \\⏎  x\\⏎  y⏎- two' },
+        on: { newest: '- one⏎- \\⏎  x\\⏎  y⏎- two', original: '- one⏎-⏎- two' },
+      },
+      {
+        name: 'in an empty item of a numbered item: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '1. one⏎2.‸⏎3. two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '1. one⏎2. \\⏎   x\\⏎   y⏎3. two' },
+        on: { newest: '1. one⏎2. \\⏎   x\\⏎   y⏎3. two', original: '1. one⏎2.⏎3. two' },
+      },
+      {
+        name: 'in an empty item of a task: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '- [ ] one⏎- [ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x\\⏎  y⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎- [ ] \\⏎  x\\⏎  y⏎- [ ] two',
+          original: '- [ ] one⏎- [ ]⏎- [ ] two',
+        },
+      },
+      {
+        name: 'in an empty item of a task with its space, the last item, in a quote: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '> - [x] one⏎> - [x] ‸',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '> - [x] one⏎> - [x] \\⏎>   x\\⏎>   y' },
+        on: { newest: '> - [x] one⏎> - [x] \\⏎>   x\\⏎>   y', original: '> - [x] one⏎> - [x] ' },
+      },
+      {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Shift-Enter', { type: 'X' }],

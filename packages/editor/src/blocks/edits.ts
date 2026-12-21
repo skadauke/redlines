@@ -1688,7 +1688,10 @@ export const EMPTY_LINE_HOLD = '\u00a0';
 function emptyLineAtEnd(state: EditorState, block: Block, head: number): KeyEdit | null {
   const { doc } = state;
   const line = doc.lineAt(head);
-  if (head !== line.to || state.field(viewModeField, false) === 'raw') return null;
+  // At the line's end, or right before only hidden markers that end it (the closer of the insertion
+  // the line is in, after an earlier ⇧↩ and a letter with Track Changes on: else Return's new item).
+  if (head !== line.to && !onlyHidden(state, head, line.to)) return null;
+  if (state.field(viewModeField, false) === 'raw') return null;
   // After a backslash, or a hard break's spaces, the new break would not read as one.
   if (/[\\ \t]$/.test(state.sliceDoc(Math.max(line.from, head - 1), head))) return null;
   const insert = `\\\n${continuation(state, block)}${EMPTY_LINE_HOLD}`;
