@@ -3037,9 +3037,21 @@ follows; the pandoc block's is under it.
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
-  and its replacement stops before the split: the closer and the author's split for the parting
-  stand after the tag (#2005).
+  block (§3.3); the writer doesn't place it there yet, where another marker follows the closer
+  on the tag's line. Where a split follows the image, the replacement stops before the split, and
+  the author's own split for the parting would follow the closer on the tag's line. There the
+  parting is written in the replacement's new text, and its closer starts the line of the other
+  person's split: `<!--sub k3x9 ![a](b.png)-->⏎⏎<img …>⏎⏎<!--/k3x9--><!--split m2bd-->⏎more`.
+  Rejecting the replacement gives the file back, and it reads alike in every order (#2005).
+  Rejecting the split alone, while the replacement is pending, would start the line it joins with
+  the closer, which a reader takes with the rest of the line for HTML. The closer goes to the end of
+  that line instead, and the line's text into the old text as well, which then holds what the
+  original view reads after the image: `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->`,
+  which rejected gives `![a](b.png)more` and accepted `<img …>⏎⏎more`. So each decision, by either
+  person, in either order, goes through (the review of #2086). Not yet where the joined line holds
+  a marker: that reject is refused (#2104). Where the other person's insertion follows their
+  split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
+  block, and the closer stays after the tag on its line, as above.
 
 ### 3.6 Nesting
 
