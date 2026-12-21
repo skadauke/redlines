@@ -37,6 +37,7 @@ import {
   lineStartKind,
   openerRange,
   prefixLength,
+  scaffold,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
@@ -2708,8 +2709,13 @@ function formatTracked(
         if (own !== undefined) {
           if (unwrapped.has(`+${a}:${b}`)) continue;
           unwrapped.add(`+${a}:${b}`);
+          // An opener in front of the text that starts its line gets its line first (#2112).
+          const lines = openerLines(planning, a);
+          const last = lines.at(-1);
+          const joined = last?.to === a;
           const changes = [
-            { from: a, to: a, insert: left },
+            ...(joined ? lines.slice(0, -1) : lines),
+            joined ? { ...last, insert: last.insert + left } : { from: a, to: a, insert: left },
             { from: b, to: b, insert: right },
           ];
           unmarked.push(...changes);
@@ -2786,6 +2792,43 @@ function formatTracked(
   const blockChecking = isBlockOp(op) ? { ...checking, blockChange: true } : checking;
   selfCheck(text, parsed, changes, ledger, changed, created, blockChecking);
   return { changes, markIds: created, extendedIds: [...new Set(extended)] };
+}
+
+/**
+ * The line breaks that give the openers right in front of `at` their lines (format §3.3), where they
+ * start the text of a paragraph at the top level or in a quote, with the text after them on their
+ * line: an older form, which Markdown reads as an HTML block, so that syntax typed at `at` would show
+ * as the characters typed (#2112). Each opener that can carry one is written again with the carrier
+ * that a mark starting the block has, and the text and its syntax go on the line after. A list
+ * item's opener is put right by the placement where its list then reads as its newest view (#1974),
+ * and an opener on a wrapped line of a paragraph keeps its place, which a line of its own would part.
+ */
+function openerLines(reader: FormatReader & { parsed: Parsed }, at: number): TextChange[] {
+  const { text, hidden, parsed } = reader;
+  const spots = parsed.marks.flatMap((mark) =>
+    mark.segments.flatMap((segment) => [
+      { ...segment.open, carries: mark.kind !== 'split' && !segment.carrier },
+      ...(segment.close ? [{ ...segment.close, carries: false }] : []),
+    ]),
+  );
+  const run: (Range & { carries: boolean })[] = [];
+  for (let end = at; ;) {
+    const spot = spots.find((candidate) => candidate.to === end && candidate.from < end);
+    if (!spot) break;
+    run.unshift(spot);
+    end = spot.from;
+  }
+  const first = run[0];
+  if (!first || !run.some((spot) => spot.carries)) return [];
+  const prefix = text.slice(lineStart(text, first.from), first.from);
+  if (!/^(?: {0,3}>[ \t]?)*$/.test(prefix)) return [];
+  if (lineStartKind(text, first.from, hidden) !== 'block') return [];
+  // Each opener is written again with its carrier, as the placement writes one: a line break
+  // after a marker that stays as it is would be read as a carrier nobody wrote.
+  const form = scaffold(prefix, eolOf(text));
+  return run
+    .filter((spot) => spot.carries)
+    .map(({ from, to }) => ({ from, to, insert: text.slice(from, to) + form }));
 }
 
 /** How many markers start a line of the body (format §3.2). */
