@@ -2270,7 +2270,9 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
+  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).

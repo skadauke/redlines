@@ -1729,6 +1729,35 @@ export function lastCharOfLine(state: EditorState, block: Block, head: number): 
   };
 }
 
+/**
+ * Shift-Return in an empty list item, its marker alone on the line (with a space after it or not,
+ * and a task's box): a line break in the item, as in an item with text (#2021), `- \⏎  ‸`, a
+ * number's `2. \⏎   ‸` and a task's `- [ ] \⏎  ‸`. The marker gets its space first, which keeps the
+ * item an item (a bare marker with text right after it is a paragraph, format §3.3) and a task's box
+ * a box (`- [ ]\` is the text `[ ]`). The empty line after the break is the one Shift-Return opens
+ * at the end of a text (`emptyLineAtEnd`), taken back when the caret leaves it. Return is the key
+ * that leaves a list. Null where the caret's line is no empty item.
+ */
+function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit | null {
+  const { doc } = state;
+  const line = doc.lineAt(head);
+  if (head !== line.to || state.field(viewModeField, false) === 'raw') return null;
+  if (block.containers.at(-1)?.kind !== 'item' && !bareItemAt(state, block, head)) return null;
+  const found = /^((?:[ \t]*>)*[ \t]*)([-+*]|\d{1,9}[.)])((?:[ \t]+\[[ xX]\])?)([ \t]*)$/.exec(
+    line.text,
+  );
+  if (!found) return null;
+  const cont = `${found[1]!}${' '.repeat(found[2]!.length)} `;
+  const insert = `${found[4] ? '' : ' '}\\\n${cont}${EMPTY_LINE_HOLD}`;
+  return {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length - 1),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+  };
+}
+
 const HEADING_ONE_LINE = 'A heading is one line. Press Return to start a new paragraph.';
 const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new paragraph.';
 
@@ -1768,6 +1797,8 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   if (block.kind !== 'paragraph') {
     return ['html', 'code', 'math', 'front-matter'].includes(block.kind) ? planReturn(state) : null;
   }
+  const empty = emptyItemLine(state, block, head);
+  if (empty) return empty;
   const start = textStart(state, block);
   const end = textEnd(state, block);
   if (head <= start) {
