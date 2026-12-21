@@ -3,13 +3,13 @@
 // beside what it wrote, and deriving the record on the text it was made on gives the same changes,
 // ids and all. Recording changes no document: the existing typing suites pin its bytes, and the
 // golden below pins one by hand.
-import { forceParsing } from '@codemirror/language';
 import type { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { intentOf, type Intent, type TypingIntent } from './intent.ts';
 import { deriveIntent, editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 /** A random source that gives the bytes of the id `b2b2`, over and over. */
 const randomFor = (id: string) => {
@@ -41,24 +41,25 @@ function made(
   const parent = document.createElement('div');
   document.body.append(parent);
   const seen: Seen[] = [];
-  const editor = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking,
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00:30Z'),
-        ...(random ? { random } : {}),
-      }),
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) {
-          const intent = intentOf(tr);
-          if (intent) seen.push({ start: tr.startState, intent, changes: tr.changes });
-        }
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking,
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00:30Z'),
+          ...(random ? { random } : {}),
+        }),
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) {
+            const intent = intentOf(tr);
+            if (intent) seen.push({ start: tr.startState, intent, changes: tr.changes });
+          }
+        }),
+      ],
+    }),
+  );
   open.push(editor);
   return { editor, seen };
 }

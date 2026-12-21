@@ -2,10 +2,10 @@
 // Blocks put in a quote, or taken out of one, as a replacement of them (format §2.6 "Quote levels",
 // #1882): the words are the same, so the change is drawn as the format change it is. No old text
 // is struck and none is underlined as new; any other replacement of the same blocks is drawn as ever.
-import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ViewMode } from '../api.ts';
 import { createEditor, type Editor } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const LEDGER = [
   '',
@@ -37,13 +37,14 @@ afterEach(() => {
 function load(body: string, view: ViewMode = 'redlines'): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: body + LEDGER,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    view,
-    tracking: false,
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc: body + LEDGER,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      view,
+      tracking: false,
+    }),
+  );
   open.push(editor);
   return editor;
 }

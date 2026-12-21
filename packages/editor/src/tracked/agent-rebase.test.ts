@@ -2,7 +2,6 @@
 // Agent edits as pushes (multiuser §4.9): an agent that read a file, worked out the whole new text
 // and wrote it must not undo what others typed in between. What it changed is placed on the text as
 // it is now; an edit whose text is gone is left out and told; the ledgers are merged by entry.
-import { forceParsing } from '@codemirror/language';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { applyChanges, parse, suggestReplace } from '@redlines/format';
@@ -10,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { agentIntentOf } from './agent-intent.ts';
 import { anchorChanges, rebaseAgentEdit } from './agent-rebase.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const step = { group: 'run-1', agent: 'Claude' };
@@ -228,8 +228,7 @@ describe('in the editor', () => {
   function mount(doc: string): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc, author: ada, tracking: false });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(createEditor(parent, { doc, author: ada, tracking: false }));
     open.push(editor);
     return editor;
   }
@@ -295,19 +294,20 @@ describe('in the editor', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const seen: unknown[] = [];
-    const editor = createEditor(parent, {
-      doc: base,
-      author: ada,
-      extensions: [
-        EditorView.updateListener.of((update) => {
-          for (const tr of update.transactions) {
-            const intent = agentIntentOf(tr);
-            if (intent) seen.push(intent);
-          }
-        }),
-      ],
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: base,
+        author: ada,
+        extensions: [
+          EditorView.updateListener.of((update) => {
+            for (const tr of update.transactions) {
+              const intent = agentIntentOf(tr);
+              if (intent) seen.push(intent);
+            }
+          }),
+        ],
+      }),
+    );
     open.push(editor);
     editor.applyAgentEdit(replace(base, 'Delta four', 'Delta 4'), step, base);
     expect(seen).toMatchObject([{ kind: 'agent', group: 'run-1', agent: 'Claude', base }]);

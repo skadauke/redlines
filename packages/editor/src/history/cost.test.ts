@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // What the history costs a keystroke: the module against CodeMirror's own history, in one process,
 // on the same keystrokes (a keystroke costs what it costs on main).
-import { forceParsing } from '@codemirror/language';
 import { history as codeMirrorHistory } from '@codemirror/commands';
 import { type ChangeSet, EditorState, type Extension } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,6 +8,7 @@ import { createEditor, type Editor, parsedField } from '../index.ts';
 import { loadFile } from '../line-breaks.ts';
 import { longDocument } from '../test-documents.ts';
 import { history } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -27,8 +27,7 @@ const KEYSTROKES = 1000;
 function keystrokes(doc: string, tracking: boolean): ChangeSet[] {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, tracking });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(createEditor(parent, { doc, author: ada, tracking }));
   open.push(editor);
   let state = editor.view.state;
   const marks = state.field(parsedField).marks.length;
