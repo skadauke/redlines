@@ -113,6 +113,56 @@ test.describe('what agents may read', () => {
     expect(kept[0]).toMatch(/^\*\|/);
   });
 
+  test('Preferences › Agents in the question opens the pane at Agents may read, marked (#1879)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, file: 'plan.md', tracking: false, view: 'clean' });
+    const bubble = j.page.locator('.rl-qa');
+    await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
+    await j.press('Alt+Meta+k');
+    await bubble.locator('textarea').fill('Who decides when it ships?');
+    await j.press('Enter');
+    const note = bubble.locator('.rl-ask .rl-ask-note');
+    const link = note.getByRole('button', { name: 'Open Preferences › Agents at Agents may read' });
+    await expect(link).toHaveText('Preferences › Agents');
+    await link.hover();
+    await j.shot('ask-first-run-preferences-link');
+    await link.click();
+    // The question stays, unanswered: the link is no answer.
+    await expect(bubble.locator('.rl-ask-title')).toHaveText('Allow Claude to read this folder?');
+
+    // The app opens its Preferences window, which takes the request: here, the dev page's.
+    const prefs = await j.page.context().newPage();
+    await prefs.setViewportSize({ width: 560, height: 440 });
+    await prefs.emulateMedia({ colorScheme: j.options.scheme });
+    await prefs.goto('/preferences.html');
+    await expect(prefs.getByRole('tab', { name: 'Agents' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    const row = prefs.locator('[data-row="Agents may read"]');
+    await expect(row).toHaveClass(/rl-pref-row-marked/);
+    await expect(row.getByRole('combobox')).toBeFocused();
+    await expect(row).toBeInViewport();
+    await writeShot(prefs, j.info, shotName('preferences-agents-may-read-marked', j.options));
+    // The mark fades, and nothing of it is left; the keyboard stays.
+    await expect(row).toHaveClass('rl-pref-row', { timeout: 4000 });
+    await expect(row.getByRole('combobox')).toBeFocused();
+
+    // With Preferences open on another pane, the link brings it to Agents may read again: the
+    // window hears the request as it comes.
+    await prefs.getByRole('tab', { name: 'General' }).click();
+    await expect(row).toHaveCount(0);
+    await link.click();
+    await expect(prefs.getByRole('tab', { name: 'Agents' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(row).toHaveClass(/rl-pref-row-marked/);
+    await expect(row.getByRole('combobox')).toBeFocused();
+    await expect(row).toBeInViewport();
+  });
+
   test('at Its project, Ask reads without asking', async ({ start }) => {
     const j = await start({
       doc: DOC,

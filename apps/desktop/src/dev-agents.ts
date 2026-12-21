@@ -156,6 +156,23 @@ export function createDevAgents(
       return;
     }
     const seen = await tools.call('view', {});
+    // A comment that asks it to read "the cloud file" reads one that isn't downloaded to the Mac,
+    // which times out, and the window says what to do about it (#383).
+    if (/\bread the cloud file\b/i.test(request.prompt) && !request.thread.startsWith('ask-')) {
+      yield {
+        type: 'status',
+        text: 'Couldn’t read plan.md',
+        blocked: {
+          path: '/Users/ada/Library/CloudStorage/Dropbox/plan.md',
+          cause: 'cloud',
+          place: 'Dropbox',
+        },
+      };
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await tools.call('reply', { text: 'Scripted reply, for development: plan.md timed out.' });
+      yield { type: 'done' };
+      return;
+    }
     // A question or comment that asks for links is answered with each kind (#1881): a Markdown link,
     // an address written out, a file in the folder at a line, and one that is no link.
     if (/\bshow links\b/i.test(request.prompt)) {
