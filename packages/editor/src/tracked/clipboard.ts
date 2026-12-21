@@ -46,7 +46,7 @@ import {
 } from '../images.ts';
 import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
-import { looksLikeItems } from '../blocks/paste.ts';
+import { looksLikeItems, parseClock, type ParseClock } from '../blocks/paste.ts';
 import { emojiLookup } from '../preview/emoji.ts';
 import { loadedMathEngine } from '../preview/math.ts';
 import { heldRemoteImages } from '../preview/image.ts';
@@ -382,16 +382,16 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
 }
 
 /** A paste of list items into a list item, made; false for any other paste. */
-function listPaste(view: EditorView, text: string): boolean {
+function listPaste(view: EditorView, text: string, clock: ParseClock): boolean {
   if (!looksLikeItems(text)) return false;
   const plain = plainText(text);
-  return plain !== '' && pasteListItems(view, plain);
+  return plain !== '' && pasteListItems(view, plain, clock);
 }
 
 /** Pastes Markdown at the selection, as the person's own insertion, through a paste of plain text. */
-function pasteMarkdown(view: EditorView, markdown: string): void {
+function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): void {
   const { from, to } = view.state.selection.main;
-  const placed = place(view.state, plainText(markdown), from, to);
+  const placed = place(view.state, plainText(markdown), from, to, clock);
   // After a `<` of the document's own, a paste must not begin a tag or a comment.
   if (from > 0 && view.state.sliceDoc(from - 1, from) === '<') {
     placed.text = placed.text.replace(/^[!?/]|^[A-Za-z]/, (c) =>
@@ -641,12 +641,14 @@ export function clipboard(): Extension {
           read: new Map(),
         };
         const markdown = pastedMarkdown(data, lastCopied, pictures);
+        // One budget for the parser for the paste, whichever way it goes in (#2109).
+        const clock = parseClock();
         // List items into a list item are items of that list, whether they came as Markdown or as
         // plain text; one step to undo (blocks/paste.ts).
         if (
           !plainPastes.has(event) &&
           !pictures.pictures.length &&
-          listPaste(view, markdown ?? data.getData('text/plain'))
+          listPaste(view, markdown ?? data.getData('text/plain'), clock)
         ) {
           event.preventDefault();
           return true;
@@ -654,7 +656,7 @@ export function clipboard(): Extension {
         if (markdown === null) return false;
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
-          pasteMarkdown(view, markdown);
+          pasteMarkdown(view, markdown, clock);
           return true;
         }
         void pasteWithPictures(view, markdown, pictures);
