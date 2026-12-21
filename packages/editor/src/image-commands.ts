@@ -8,6 +8,7 @@ import type { EditorCommand } from './api.ts';
 import {
   figureId,
   IMAGE_ATTRIBUTES,
+  IMAGE_IN_DEFINITION,
   type ImageAlign,
   type ImageLook,
   imageInSelection,
@@ -70,8 +71,12 @@ export function imageSizeCommands(notice?: (message: string) => void): EditorCom
       );
   /** Why an image command is disabled where no image is selected. */
   const NO_IMAGE = 'Select an image to change it.';
-  const here = (state: Parameters<NonNullable<EditorCommand['disabledReason']>>[0]) =>
-    imageInSelection(state) === null ? NO_IMAGE : undefined;
+  const here = (state: Parameters<NonNullable<EditorCommand['disabledReason']>>[0]) => {
+    const image = imageInSelection(state);
+    if (image === null) return NO_IMAGE;
+    // A size or an alignment has no address to go with in its text (#1849).
+    return image.definition ? IMAGE_IN_DEFINITION : undefined;
+  };
   return [
     ...IMAGE_SIZES.map(({ id, title, share }) => ({
       id: `image.size.${id}`,
@@ -115,6 +120,7 @@ export function imageSizeCommands(notice?: (message: string) => void): EditorCom
       disabledReason: (state) => {
         const image = imageInSelection(state);
         if (image === null) return NO_IMAGE;
+        if (image.definition) return IMAGE_IN_DEFINITION;
         return image.width !== null || image.widthText !== null
           ? undefined
           : 'This image is at its original size already.';
@@ -131,6 +137,7 @@ export function imageSizeCommands(notice?: (message: string) => void): EditorCom
       disabledReason: (state: Parameters<typeof here>[0]) => {
         const image = imageInSelection(state);
         if (image === null) return NO_IMAGE;
+        if (image.definition) return IMAGE_IN_DEFINITION;
         if (!aloneInItsLine(state, image)) {
           return 'An image among words stays in its line; put it on a line of its own to align it.';
         }
