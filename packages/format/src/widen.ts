@@ -112,6 +112,9 @@ export interface Widened {
   folded: string[];
 }
 
+/** A list item's marker, a bullet or a number, with the spaces after it and a task's box. */
+const MARKER = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
 /**
  * Writes `edits`, which are changes to the text of the newest view (what typing with Track
  * Changes off would write), as the replacement of the smallest unit that holds them and passes the
@@ -127,6 +130,12 @@ export function widen(
   /** Where another person's mark ends at the unit's edge, the unit with the block beside it, which
    * holds the mark whole, is tried before the unit is given with the mark left out (#265). */
   beside = false,
+  /** For an edit that changes what holds whole blocks (a quote put around them, or taken off them,
+   * format §2.6): the lines of those blocks in the newest view. The ladder starts at the blocks
+   * themselves, their container's syntax with them, not at the text inside them, and a list or an
+   * item may become blocks of another kind (a list parted around a quote). Every such write is kept
+   * only where micromark reads its file as the newest view. */
+  blocks?: Range,
 ): Widened {
   const done = unlinkTakenMoves(
     text,
@@ -163,12 +172,12 @@ export function widen(
           : ctx;
       };
       const attempt = (gap: boolean, by: EditContext): Widened => {
-        if (halves.size === 0) return widenIn(text, parsed, edits, by, beside, halves, gap);
+        if (halves.size === 0) return widenIn(text, parsed, edits, by, beside, halves, gap, blocks);
         try {
-          return widenIn(text, parsed, edits, by, beside, halves, gap);
+          return widenIn(text, parsed, edits, by, beside, halves, gap, blocks);
         } catch (error) {
           if (!(error instanceof Untrackable)) throw error;
-          return widenIn(text, parsed, edits, by, beside, new Map(), gap);
+          return widenIn(text, parsed, edits, by, beside, new Map(), gap, blocks);
         }
       };
       try {
@@ -200,6 +209,8 @@ export function widen(
       }
     }),
   );
+  // (A change of whole blocks is a replacement by rule, as code is: it was asked for, not widened.)
+  if (blocks) return done;
   heard.push(done.unit);
   // What nobody took in this turn of the event loop was a try that was not written: it is dropped.
   if (heard.length === 1) queueMicrotask(() => (heard.length = 0));
@@ -305,9 +316,19 @@ function widenIn(
   /** An edit's end on a blank line between blocks takes the block on the far side of the blank line
    * in (`acrossGap`). */
   gap = false,
+  /** The lines of the blocks whose container the edit changes, in the newest view (see `widen`). */
+  blocks?: Range,
 ): Widened {
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
+  /** Whether an edit puts another list marker in place of one, at the start of a line's text. */
+  const newMarkers = sorted.some(
+    (edit) =>
+      MARKER.test(view.text.slice(edit.from, edit.to)) &&
+      MARKER.test(edit.insert) &&
+      edit.insert !== view.text.slice(edit.from, edit.to) &&
+      /^[ \t>]*$/.test(view.text.slice(view.text.lastIndexOf('\n', edit.from - 1) + 1, edit.from)),
+  );
   const first = sorted[0];
   const last = sorted.at(-1);
   if (!first || !last) throw new Untrackable('no-unit', 'There is no edit to write.');
@@ -376,7 +397,15 @@ function widenIn(
   const across = gap ? acrossGap(text, sourceFrom, sourceTo) : undefined;
   if (gap && !across) throw new Untrackable('no-unit', 'No unit can hold this change.');
   const id = newId(idsIn(text), ctx.random);
-  let rung = across ? rungOf(units, across.from, across.to) : rungOf(units, sourceFrom, sourceTo);
+  const whole = blocks && {
+    from: Math.min(sourceFrom, view.map.toSource(blocks.from, 1)),
+    to: Math.max(sourceTo, view.map.toSource(blocks.to, -1)),
+  };
+  let rung = across
+    ? rungOf(units, across.from, across.to)
+    : whole
+      ? rungOfBlocks(units, whole, sourceFrom, sourceTo)
+      : rungOf(units, sourceFrom, sourceTo);
   // Where no unit of its own holds the edit, the unit and the block after it are replaced together.
   let fromSpare = false;
   const boundary =
@@ -434,7 +463,12 @@ function widenIn(
     const quoteOfList =
       closed.kind === 'quote' &&
       closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
+    // A list spans what the stretch of all its items does. Where an edit gives an item another marker
+    // (a change of the list's type, #2026), the list is tried after the stretch: the stretch writes
+    // its items' text, and the list its markers too.
+    const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
+    // (Whole blocks: a list and its items span the same lines, and start at other places.)
+    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -461,6 +495,7 @@ function widenIn(
       index,
       blocks,
       region,
+      whole !== undefined,
     );
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
@@ -486,7 +521,7 @@ function widenIn(
     const kept =
       done &&
       !(
-        (fromSpare || fenced || broken || codeAboveItem || listOfBlocks(closed)) &&
+        (fromSpare || fenced || broken || codeAboveItem || listOfBlocks(closed) || whole) &&
         readsOtherMicromark(text, done.changes, codeAboveItem)
       )
         ? done
@@ -506,7 +541,7 @@ function widenIn(
       // A rung that another person's mark touches at its edge, or that its decisions with the mark
       // do not read alike for (#107), is tried with the block beside it, which holds the mark.
       besideTried = true;
-      for (const next of [withNext(units, rung), withPrev(units, rung)]) {
+      for (const next of [withNext(units, rung, !!whole), withPrev(units, rung, !!whole)]) {
         if (next) besides.push(next);
       }
     }
@@ -649,26 +684,65 @@ function rungOf(units: readonly Unit[], from: number, to: number): Rung | undefi
   }
 }
 
+/**
+ * The rung of whole blocks (`widen`): the stretch of sibling units that `whole` covers, or the
+ * innermost one unit that holds it and the edit, from its own start on, so that a unit whose own
+ * syntax the edit changes (the `>` of a quote taken off its blocks) is replaced itself, not the
+ * blocks inside it.
+ */
+function rungOfBlocks(
+  units: readonly Unit[],
+  whole: Range,
+  from: number,
+  to: number,
+): Rung | undefined {
+  let level: readonly Unit[] = units;
+  let parent: Unit | undefined;
+  for (;;) {
+    const hit = level.filter((unit) => unit.lineFrom <= whole.to && whole.from <= unit.to);
+    const [only] = hit;
+    if (!only) return undefined;
+    if (hit.length > 1) return rungOfUnits(hit, parent);
+    const inner = only.children.filter(
+      (unit) => unit.lineFrom <= whole.to && whole.from <= unit.to,
+    );
+    const [child] = inner;
+    const holds =
+      child !== undefined &&
+      inner.length === 1 &&
+      only.kind !== 'table' &&
+      !only.atomic &&
+      child.from <= whole.from &&
+      whole.to <= child.to &&
+      child.from <= from &&
+      to <= child.to;
+    if (!holds) return rungOfUnits([only], parent);
+    level = only.children;
+    parent = only;
+  }
+}
+
 /** The next larger unit around a rung: the unit that holds it. Undefined at the top. */
 /** A unit with the one after it: the rung that holds both, for an edit that falls in the gap between
  * them (a line break typed after a bare marker, #588) or code that a list line follows (#601). */
-function withNext(units: Unit[], rung: Rung): Rung | undefined {
-  const [only] = rung.units;
-  if (rung.units.length !== 1 || !only) return undefined;
+function withNext(units: Unit[], rung: Rung, run = false): Rung | undefined {
+  const last = rung.units.at(-1);
+  // A stretch of blocks takes the one after it too where the edit is of whole blocks (`run`).
+  if (!last || (rung.units.length !== 1 && !run)) return undefined;
   const siblings = rung.parent ? rung.parent.children : units;
-  const at = siblings.indexOf(only);
+  const at = siblings.indexOf(last);
   const next = siblings[at + 1];
-  return at < 0 || !next ? undefined : rungOfUnits([only, next], rung.parent);
+  return at < 0 || !next ? undefined : rungOfUnits([...rung.units, next], rung.parent);
 }
 
 /** A unit with the one before it (see `withNext`). */
-function withPrev(units: Unit[], rung: Rung): Rung | undefined {
-  const [only] = rung.units;
-  if (rung.units.length !== 1 || !only) return undefined;
+function withPrev(units: Unit[], rung: Rung, run = false): Rung | undefined {
+  const [first] = rung.units;
+  if (!first || (rung.units.length !== 1 && !run)) return undefined;
   const siblings = rung.parent ? rung.parent.children : units;
-  const at = siblings.indexOf(only);
+  const at = siblings.indexOf(first);
   const previous = siblings[at - 1];
-  return at < 1 || !previous ? undefined : rungOfUnits([previous, only], rung.parent);
+  return at < 1 || !previous ? undefined : rungOfUnits([previous, ...rung.units], rung.parent);
 }
 
 function widerThan(rung: Rung): Rung | undefined {
@@ -803,6 +877,9 @@ function tryRung(
   index: number,
   blocks: number,
   region: Range | undefined,
+  /** The edit changes what holds whole blocks (`widen`): the new text need not be one unit of the
+   * kind the old one was. */
+  wholeBlocks = false,
 ): Widened | undefined {
   // The new text: the unit as the newest view has it, with the edits made.
   const viewFrom = view.map.fromSource(rung.from);
@@ -834,7 +911,9 @@ function tryRung(
         (s) => s.open.from < rung.to && (s.close?.to ?? s.open.to) > rung.lineFrom,
       ),
   );
-  if (!sameFrame(rung.kind, rung.prefix, now, atTop, atTop && !theirs)) return giveUp('frame');
+  if (!wholeBlocks && !sameFrame(rung.kind, rung.prefix, now, atTop, atTop && !theirs)) {
+    return giveUp('frame');
+  }
   // Your own pending changes in the unit fold into the replacement: they are rejected in its old
   // text, as they would be by rejecting them, and their text is in the new text.
   const own = parsed.marks.filter(

@@ -76,19 +76,7 @@ const CHAT_STYLE = `
 .rl-chat-bubble { max-width: 88%; padding: 6px 11px; border-radius: var(--rl-radius-card); background: var(--rl-pressed); white-space: pre-wrap; }
 .rl-chat-from { margin: 0 0 2px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-theirs { position: relative; }
-.rl-chat-md > :first-child { margin-top: 0; }
-.rl-chat-md > :last-child { margin-bottom: 0; }
-.rl-chat-md p { margin: 0 0 8px; }
-.rl-chat-md ul, .rl-chat-md ol { margin: 0 0 8px; padding-left: 20px; }
-.rl-chat-md li { margin: 0 0 3px; }
-.rl-chat-md code { padding: 0 3px; border-radius: 4px; background: var(--rl-pressed); font-family: var(--rl-font-mono); font-size: var(--rl-size-ui-small); }
-.rl-chat-md pre { margin: 0 0 8px; padding: 8px 10px; overflow-x: auto; border-radius: 8px; background: var(--rl-pressed); }
-.rl-chat-md pre code { padding: 0; background: transparent; }
-.rl-chat-md blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--rl-rule); color: var(--rl-ink-2); }
-.rl-chat-md hr { margin: 10px 0; border: 0; border-top: 1px solid var(--rl-rule); }
-.rl-chat-md a { color: inherit; text-decoration: underline; text-decoration-color: var(--rl-ink-3); text-underline-offset: 2px; }
-.rl-chat-h { margin: 10px 0 4px; font-weight: 700; }
-.rl-chat-md .rl-chat-h:first-child { margin-top: 0; }
+/* A message's Markdown is drawn as every answer is: MARKDOWN_STYLE (markdown.ts, #1956). */
 .rl-chat-ended { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-sources { margin: 4px 0 0; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-source { overflow-wrap: anywhere; }
