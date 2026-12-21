@@ -83,6 +83,27 @@ describe('a comment in the old text of a widened replacement (#1313)', () => {
       'new ',
       '> Intro new words here.\n> One <!--cmt c8d2-->two\n> four<!--/c8d2--> three.',
     ],
+    [
+      // The closer stood after an emphasis, and a `*` typed after it would make the run `**` with
+      // the marker in its middle (format §3.1): the closer goes one character further, after the
+      // run, and the comment keeps its words (#1995's review).
+      'a `*` typed after the emphasis it ends after',
+      'One <!--cmt c8d2-->*two*<!--/c8d2--> three.\n',
+      '* three',
+      1,
+      0,
+      '*',
+      'One <!--cmt c8d2-->*two**<!--/c8d2--> three.',
+    ],
+    [
+      'a `*` typed after an emphasis of two words it ends after',
+      'One <!--cmt c8d2-->*two words*<!--/c8d2--> three.\n',
+      '* three',
+      1,
+      0,
+      '*',
+      'One <!--cmt c8d2-->*two words**<!--/c8d2--> three.',
+    ],
   ];
   for (const [label, body, find, offset, length, insert, expected] of kept) {
     it(`${label}: accepting keeps the comment on its words`, () => {
