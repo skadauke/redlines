@@ -2,9 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CONTEXT_MENU_EVENT,
+  OBJECT_MENU_EVENT,
   offerContextMenu,
+  openObjectMenu,
   type ContextMenuEntry,
   type ContextMenuOffer,
+  type ObjectMenuRequest,
 } from './context-menu.ts';
 
 /** Ends the listeners a test put on the page (the app's, in these tests). */
@@ -101,5 +104,39 @@ describe('offering a menu for a right-click (#1575)', () => {
     const { offered, event } = rightClick();
     expect(offered).toBe(false);
     expect(event.defaultPrevented).toBe(false);
+  });
+});
+
+describe('an object’s menu (#1883)', () => {
+  const ask = () => {
+    const editor = document.createElement('div');
+    document.body.append(editor);
+    const click = new MouseEvent('contextmenu', { cancelable: true, clientX: 41, clientY: 17 });
+    return { editor, click };
+  };
+
+  it('is asked of the editor’s element, which a toolbar answers', () => {
+    const { editor, click } = ask();
+    const asked: ObjectMenuRequest[] = [];
+    editor.addEventListener(
+      OBJECT_MENU_EVENT,
+      (event) => {
+        asked.push((event as CustomEvent<ObjectMenuRequest>).detail);
+        event.preventDefault();
+      },
+      { signal: stop.signal },
+    );
+    expect(openObjectMenu(editor, click, 'image')).toBe(true);
+    expect(asked).toEqual([{ menu: 'image', x: 41, y: 17 }]);
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it('is left unanswered where there is no toolbar, and goes no further than the editor', () => {
+    const { editor, click } = ask();
+    let heard = false;
+    document.addEventListener(OBJECT_MENU_EVENT, () => (heard = true), { signal: stop.signal });
+    expect(openObjectMenu(editor, click, 'table')).toBe(false);
+    expect(click.defaultPrevented).toBe(false);
+    expect(heard).toBe(false);
   });
 });
