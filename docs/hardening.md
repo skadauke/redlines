@@ -235,6 +235,23 @@ the file came out). A row or a column moved there would be kept below the table,
 and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
 every order alike, exactly.
 
+A **grid table** of pandoc, in a `.qmd` or `.Rmd` file, is read by position, which no marker in a
+cell and no longer line survives ([format.md](format.md) §9.7, #1901). `grid-table.test.ts` holds
+that an edit in or beside one leaves it a grid table: its cases (typing into the padding and past
+it, Return, a paste of lines, a deletion across a rule, spans, colons, wide characters, a later key
+by the same person and by another, several edits at once, an agent's change of words, the empty
+lines beside the table, a tracked edit accepted and the edit made untracked, byte for byte, edit
+after edit, and a comment or a highlight on the table, its views and its removal), and a random suite that puts
+one or two of the cases' tables (plain, with spans, with colons and wide characters) in a document,
+with `\n` or `\r\n`, and makes up to five edits in, across and beside them, tracked and
+untracked, by two people in turn, never through the middle of a marker. After every edit the table must be
+one in the file, in the newest view and in the original view, the original view must be as it was
+for a tracked edit, and every order of decisions must read alike where there are four marks or
+fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
+`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
+where Quarto is installed.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
@@ -497,6 +514,20 @@ key reads alike in every order and no worse than the file did, stretch by stretc
 The gate's runs were checked by a review's probe of about 10,000 random edits and block changes
 beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
 than the file did.
+
+**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column with blank
+lines around it, and for typing, deleting, pasting and replacing text. Not held:
+
+- A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
+  lines that pandoc misreads. The same goes for a grid table that is indented, in a list item or a
+  quote, which pandoc reads and the library doesn't, and for a table that has a marker on a line
+  already: an edit in it is written as before.
+- The reader was written after the way pandoc finds cells, and was checked against pandoc only by
+  the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
+  as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
+  counted that way too, and no probe has shown that pandoc agrees.
+- A deletion over two lines of one cell takes the text and leaves both lines, the second empty: the
+  lines are not joined, and a row never loses a line.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what
