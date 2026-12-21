@@ -176,9 +176,10 @@ repo root.
 - Releases: [docs/releasing.md](docs/releasing.md). The app's version is written in one place,
   `apps/desktop/src-tauri/Cargo.toml` (`tauri.conf.json` has none, and takes Cargo's). Every build
   has a build tag, which About Redlines shows and nothing else does: `0.1.0 (1a2b3c4)` for a
-  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build (`src-tauri/build.rs`,
-  `src-tauri/src/build_tag.rs`; the release workflow sets `REDLINES_RELEASE=1` and
-  `REDLINES_COMMIT`). Only a release build updates itself. The app checks, downloads and installs
+  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build, and
+  `0.1.0-dev (build 25 · 1a2b3c4-20261101.1430)` for a test build given its number
+  (`src-tauri/build.rs`, `src-tauri/src/build_tag.rs`; the release workflow sets
+  `REDLINES_RELEASE=1` and `REDLINES_COMMIT`, and `REDLINES_TEST_BUILD` from its `build` input). Only a release build updates itself. The app checks, downloads and installs
   for every window, and no window owns any of it (`src-tauri/src/updates.rs`,
   `src-tauri/src/updates/checks.rs`, with the schedule's timings); a window shows what the app says
   and asks it (`src/updates.ts`, `src/update-link.ts`, `src/update-notifications.ts`), and has none

@@ -2182,11 +2182,21 @@ right under the quote, a rule or one dash (an empty item), get a blank line abov
 leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
 as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
 parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
-after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
+after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). Lazy text between the quote and its
+dashes is more of the same paragraph, and the dashes past it are kept the same way (`> two⏎more⏎--`
+leaves `two⏎more⏎\--`, `> two⏎more⏎---` leaves `two⏎more⏎⏎---`), under any block above. With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
 text, §3.4), the editor never takes the `>` out without the lines kept: it asks to make the edit
 without tracking (§3.13).
+
+Delete at the end of a paragraph right above a quote joins the quote's first text to it and keeps
+the same lines as they read, by the same rule (#2056): `Above.‸⏎⏎> two⏎--` leaves `Above.two⏎\--`,
+and `Above.‸⏎⏎> two⏎---` leaves `Above.two⏎⏎---`, never a heading; under a heading above too (`# Above.‸⏎⏎> two⏎more⏎--` leaves
+`# Above.two⏎more⏎\--`). With Track Changes on they are
+one replacement of the lines, which takes in the line or two after them where its closer would
+otherwise stand on a rule in a quote or an item. Where a rule ends the file in a quote or an item,
+the closer can only stand on it, and the editor asks to make the edit without tracking (§3.13).
 
 The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
@@ -2292,7 +2302,11 @@ an empty `-` right under the text, which Markdown reads as the text's underline.
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
 takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
 it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
-with Track Changes on the item's text replaced (§3.12).
+with Track Changes on the item's text replaced (§3.12). In an empty item of any kind it is a line
+break in the item too, the marker (and a task's box) given its space first, since a bare marker
+with text right after it is no item (§3.3): `- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, in a quote
+`> - \⏎>   x` (#2065). With Track Changes on, between two items, that is the list's replacement
+(§3.12), whose old text is the bare marker.
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put
@@ -4586,8 +4600,13 @@ payload, whoever's they are.
   stands as it stood, at the start of a line's text or in it, at its end or before more of it. Its
   markers are written there as they were, an opener alone on its line before a block's text with
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
-  on, or the comment is in an old text inside the old text), and where the decision would read
-  otherwise with the markers there, it becomes a point comment at the start of the new text, as for
+  on, or the comment is in an old text inside the old text), where a marker may not stand there by
+  §3.1 to §3.3 and not one character further out in the new text either (the text next to it is
+  other than it was: a letter typed after the `*` its closer stood before, where the closer would
+  keep the `*` from closing, `*b<!--/c-->*q`, #1995; a `*` typed after the `*` it stood after goes
+  after the run, `*two**<!--/c-->`, and the comment keeps its words), and
+  where the decision would read otherwise with the markers there, it becomes a point comment at the
+  start of the new text, as for
   a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
   (and containers' prefixes), and then plain text at the opener's column, the point comment stands
   before that first line of text instead, alone on a line of its own, as an opener of a block's first
