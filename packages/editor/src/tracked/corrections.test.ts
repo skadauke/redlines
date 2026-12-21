@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { undo } from '../history/index.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { AUTOCORRECTION } from './corrections.ts';
 import { editSourceFacet } from './typing.ts';
 import { isWidenedNotice } from './intent.ts';
+import { parsed } from '../test-editors.ts';
 
 // WebKit makes a correction (macOS's autocorrection, a text replacement, a smart quote or dash, a
 // spelling suggestion picked from the context menu) as a command of its own,
@@ -46,14 +46,15 @@ function load(doc: string, options: Partial<EditorOptions> & { ids?: string[] } 
   const { ids = ['b2b2', 'c3c3', 'd4d4'], ...rest } = options;
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
-    ...rest,
-    extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
+      ...rest,
+      extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
+    }),
+  );
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, so the
   // editor stays unfocused, as in the other tests: the page's caret is set by hand.
   open.push(editor);

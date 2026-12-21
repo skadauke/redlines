@@ -50,7 +50,8 @@ const DEL: Step[] = ['Delete'];
 /** The words for taking the first numbered item out of its list at the start of the file. */
 
 /** Words for a join onto a setext heading: its underline can't be written again behind a marker. */
-const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
+const SETEXT_JOIN =
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 
 const SYNTAX_ONLY = "Changes on a line made only of formatting symbols can't be tracked.";
 

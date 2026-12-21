@@ -3,7 +3,6 @@
 // editing, "Arrows, clicks, selection and Mac keys" and "Other keys and input that edit line
 // breaks"). Vertical motion and clicks need a layout, which happy-dom has none of: they are in the
 // WebKit check (`apps/desktop/src/block-check.ts`), and `gapSide` is the clicks' rule.
-import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { newestView, originalView } from '@redlines/format';
@@ -14,6 +13,7 @@ import { macBlockCommands } from './keys.ts';
 import { endOf, gapSide, lineEndIn, lineStartIn, restingPlace } from './motion.ts';
 import { type Script, scriptRows } from './script.ts';
 import { blockAt } from './structure.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -31,18 +31,19 @@ function mount(doc: string, tracking = false): Editor {
   document.body.append(parent);
   let n = 0;
   const text = lf(doc);
-  const editor = createEditor(parent, {
-    doc: text.replace('‸', ''),
-    author: ada,
-    tracking,
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc: text.replace('‸', ''),
+      author: ada,
+      tracking,
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   editor.view.dispatch({ selection: EditorSelection.cursor(text.indexOf('‸')) });
   mounted.push(editor);
   return editor;
@@ -512,8 +513,9 @@ describe('a click past the end of a block’s text (#434)', () => {
   function mountFile(text = body): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc: text + LEDGER, author: ada, tracking: true });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, { doc: text + LEDGER, author: ada, tracking: true }),
+    );
     mounted.push(editor);
     return editor;
   }

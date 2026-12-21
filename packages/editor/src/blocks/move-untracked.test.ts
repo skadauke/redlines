@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // A move that reaches more blocks than a widened edit holds is never refused: the person is asked,
 // and the move is made without tracking on Make Edit (design: widen, alert or disable, §3.1).
-import { forceParsing } from '@codemirror/language';
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // No fine or widened write is made for a move this far (a document that only a mock can reach).
@@ -30,6 +29,7 @@ import {
   type UntrackedReason,
   type UntrackedWords,
 } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -53,32 +53,33 @@ function load(answers: UntrackedAnswer[], asking = true, skip: () => boolean = (
   const titles: string[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: DOC,
-    author: { handle: 'ada', name: 'Ada' },
-    tracking: true,
-    ...(asking
-      ? {
-          askUntracked: {
-            ask: (reason: UntrackedReason, words: UntrackedWords) => {
-              asked.push(reason);
-              titles.push(words.title);
-              return Promise.resolve(answers.shift() ?? 'cancel');
+  const editor = parsed(
+    createEditor(parent, {
+      doc: DOC,
+      author: { handle: 'ada', name: 'Ada' },
+      tracking: true,
+      ...(asking
+        ? {
+            askUntracked: {
+              ask: (reason: UntrackedReason, words: UntrackedWords) => {
+                asked.push(reason);
+                titles.push(words.title);
+                return Promise.resolve(answers.shift() ?? 'cancel');
+              },
+              skip,
             },
-            skip,
-          },
-        }
-      : {}),
-    extensions: [
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) {
-          const intent = intentOf(tr);
-          if (intent) intents.push(intent);
-        }
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+          }
+        : {}),
+      extensions: [
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) {
+            const intent = intentOf(tr);
+            if (intent) intents.push(intent);
+          }
+        }),
+      ],
+    }),
+  );
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: 1 } });
   return { editor, asked, titles };

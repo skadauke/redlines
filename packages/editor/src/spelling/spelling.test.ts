@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkSpellingNow,
@@ -11,6 +10,7 @@ import {
 } from '../index.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { proseUnits } from './prose.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const NOW = new Date('2026-11-01T10:00:30Z');
@@ -79,19 +79,22 @@ function fakeChecker(
 function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
-    ...options,
-    extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3') })],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
+      ...options,
+      extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3') })],
+    }),
+  );
   open.push(editor);
   return editor;
 }
 
-const check = (editor: Editor) => checkSpellingNow(editor.view, 0, editor.view.state.doc.length);
+/** Checks the whole document, as the plugin does in view, on a tree parsed to its end (#2113). */
+const check = (editor: Editor) =>
+  checkSpellingNow(parsed(editor).view, 0, editor.view.state.doc.length);
 const drawn = (editor: Editor, kind = 'spelling') =>
   [...editor.view.contentDOM.querySelectorAll(`.rl-${kind}`)].map((node) => node.textContent);
 const at = (editor: Editor, text: string) => editor.view.state.doc.toString().indexOf(text);
@@ -229,7 +232,7 @@ describe('the underlines', () => {
       expect(asked.flat()).toContain('A heding.');
       expect(asked.flat().join('\n')).not.toContain('Hedr');
       // The parse catches up, as it does a moment later in the app; the cells are asked about.
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      parsed(editor);
       await vi.advanceTimersByTimeAsync(1000);
       expect(asked.flat()).toContain('Hedr');
       expect(asked.flat()).toContain('cel');
