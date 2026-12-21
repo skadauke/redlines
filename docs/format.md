@@ -608,11 +608,14 @@ syntax (an inserted heading: its `#`s are the insertion's), and a block whose ty
 pending change changed, which is decided first ("A pending change or a comment starts this block,
 and would have to move. Decide it first."). Nor is the syntax written in front of an insertion
 that holds the whole text of a paragraph, where rejecting it would then leave a block with no text
-that rejecting it leaves none of now (`# `, `- `, `- [ ] `, `> ` with nothing after them, #2101):
+that rejecting it leaves none of now (`# `, `- `, `- [ ] `, `> ` with nothing after them, #2101;
+the lines are counted, not their reading, which a marker left alone can change):
 the syntax would stay as a block nobody wrote. In the author's own insertion the syntax goes in
 as typed text of it, as with Track Changes on (`<!--ins k3x9-->⏎⏎# My paragraph.<!--/k3x9-->`),
-and rejecting it takes the block away whole; so it does where the change would be refused
-otherwise and the block is all the author's own new text. Another person's is decided first ("This
+and rejecting it takes the block away whole; where the opener starts the paragraph's line with the
+text after it (the older form of §3.3), the opener gets its line first, with Track Changes on or
+off, as an inline format gives it, and so does the opener of the author's own substitution; so it
+does where the change would be refused otherwise and the block is all the author's own new text. Another person's is decided first ("This
 formatting can't be written next to these pending changes…"), which the editor offers to do with
 the change, §3.13. A block that rejecting leaves with no text already, an item whose marker or a
 heading whose `#`s are not the insertion's, is the block whose type changes, and is left of its new
