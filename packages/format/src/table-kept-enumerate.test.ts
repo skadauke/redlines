@@ -235,5 +235,9 @@ describe('a kept comment beside one other change of the table, every shape (#147
       [],
     );
     expect([...KNOWN].filter((key) => !wrong.includes(key))).toEqual([]);
+    // The shapes that can't be made, as at the base (#1970): a new refusal fails here as a new wrong
+    // shape does above, and one that goes is a change of this number on purpose.
+    const refused = Object.values(results).filter((result) => result === 'refused').length;
+    expect(refused).toBe(866);
   }, 1_800_000);
 });
