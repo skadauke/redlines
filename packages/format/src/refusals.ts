@@ -540,6 +540,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'NUMBERED_UNDER', 'widen', 'inventory #29'],
   [
     'packages/format/src/format-blocks.ts',
+    'ON_ITS_OWN',
+    'widen',
+    "#1601's audit kept it; an item of a list at the left edge is taken out of its list to be a paragraph (Body, #2082) as it is to be a heading or a quote: with Track Changes off with the blank lines it needs, tracked the list is replaced (format §3.12); still refused for a block that isn't a list item and has text beside it, an item with a block under it in the item (it would go with it), one whose text a lazy line goes on (a blank line would cut it off), and an item alone in its list",
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
     'ONE_LINE',
     'widen',
     "inventory #25: the lines are joined with Track Changes off, and tracked the block is replaced (#1601); the fine form, and a line that ends in a hard break's backslash, keep it",
