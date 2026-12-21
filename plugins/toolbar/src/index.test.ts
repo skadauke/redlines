@@ -214,7 +214,7 @@ describe('the items', () => {
     const asked = vi.fn(() => true);
     const commented = vi.fn(() => true);
     const { editor } = mount('Hello', {}, [
-      command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-a', run: asked }),
+      command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-k', run: asked }),
       command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m', run: commented }),
       command('highlight.toggle', { title: 'Highlight' }),
       command('format.bold', { title: 'Bold' }),
@@ -241,7 +241,7 @@ describe('the items', () => {
     // Ask's hint has its shortcut as well.
     pointer(tops()[0]!, 'pointerenter');
     vi.advanceTimersByTime(400);
-    expect(tipOf()?.textContent).toBe('Ask⌥⌘A');
+    expect(tipOf()?.textContent).toBe('Ask⌥⌘K');
     // The arrow keys go Ask, Comment, Review; Comment opens no menu, and a click runs it.
     key(tops()[0]!, 'ArrowRight');
     expect(document.activeElement).toBe(comment);

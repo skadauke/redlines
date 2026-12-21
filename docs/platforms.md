@@ -47,6 +47,7 @@ Linux do today.
 | Finding an agent's program | `agents/which.rs` | The login shell's `PATH`; its test of `mktemp -t` runs only on the Mac | Linux: the same; Windows: left out (#1930) |
 | The relay from an agent to the app | `redlines/src/relay.rs`, `agents/relay.rs` | A Unix socket | Linux: the same; Windows: says it can't (#1930) |
 | The question before an agent is added | `agents/question.rs` | An alert of the system's, which no page can draw or answer | Left out with the agents (#1930) |
+| Help › Start as a New Install… and Restore My Setup (dev builds) | `new_install.rs` | `~/Library`'s folders, `defaults`, the skills and the command line's links, the account's home from `getpwuid_r` | Linux: compiled and tested, with the Mac's folders; Windows: left out (`#[cfg(unix)]`), and its commands aren't registered |
 | Pictures copied in Word | `office_picture.rs` | The pasteboard's Office type | The pasted PNG alone (#1930) |
 | Undo, Redo and Paste in a text field | `edit_menu.rs` | Sent down AppKit's responder chain, Paste only when the pasteboard holds something | Not sent: the field's own keys do it (#1930) |
 | Quitting from the Dock or a logout | `windows.rs` (`macos`) | AppKit's question, answered after the documents' | The window's own close (#1930) |
