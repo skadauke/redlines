@@ -164,11 +164,14 @@ function widenToHtmlBlocks(
  * a code span that it puts together (#1757). Old text is read as it was written, and a replacement's
  * new text goes, so `&a` deleted, `m`, then the marker, then `p`, then `;` deleted is the entity
  * `&amp;` with the marker inside it, and `` `x `` replaced, then `y`, then the marker, then `` ` `` is
- * the code span `` `xy` `` with the marker inside it. From an entity, a tag or a link the marker goes
- * to the nearest edge, the left one where the edges are as near; from a code span the start of a
- * range goes to the span's start and its end to the span's end (`side`), so that the range takes the
- * whole span in, as it does for a span of the file's own (format §3.1). The file's own offset of the
- * edge is returned, or undefined where the position is in no construct that old text takes part in.
+ * the code span `` `xy` `` with the marker inside it. Two readings are taken: every change rejected,
+ * where a change in a replacement's new text goes with that text, and the changes in a replacement's
+ * new text rejected with that new text kept, since a change in new text is decided on its own (review
+ * of #2014). From an entity, a tag or a link the marker goes to the nearest edge, the left one where
+ * the edges are as near; from a code span the start of a range goes to the span's start and its end
+ * to the span's end (`side`), so that the range takes the whole span in, as it does for a span of the
+ * file's own (format §3.1). The file's own offset of the edge is returned (the outermost of the two
+ * readings'), or undefined where the position is in no construct that old text takes part in.
  */
 function outOfRejected(
   text: string,
@@ -182,9 +185,44 @@ function outOfRejected(
   if (!markers.some((m) => m.from < end && m.role === 'open' && old(m) && m.segment?.payload)) {
     return undefined;
   }
-  // The text as it reads with every deletion and replacement rejected: each character with where it
-  // stands in the file; the characters of old text stand at its marker, before or after as a whole,
-  // and a replacement's new text is gone.
+  const edges = [
+    inRejected(text, markers, position, end, side, true),
+    inRejected(text, markers, position, end, side, false),
+  ].filter((edge) => edge !== undefined);
+  if (edges.length === 0) return undefined;
+  return side === 'start' ? Math.min(...edges) : Math.max(...edges);
+}
+
+/** `outOfRejected` in one reading: with `all`, every change rejected; without, every change but a
+ * replacement that holds other changes in its new text, which is kept. */
+function inRejected(
+  text: string,
+  markers: readonly MarkerRange[],
+  position: number,
+  end: number,
+  side: 'start' | 'end',
+  all: boolean,
+): number | undefined {
+  const closeOf = (open: MarkerRange) =>
+    markers.find((m) => m.role === 'close' && m.segment === open.segment);
+  /** A replacement with another change's old text in its new text. */
+  const holds = (open: MarkerRange) => {
+    const close = closeOf(open);
+    return markers.some(
+      (m) =>
+        m !== open &&
+        m.role === 'open' &&
+        (m.mark?.kind === 'del' || m.mark?.kind === 'sub') &&
+        m.from >= open.to &&
+        close !== undefined &&
+        m.to <= close.from,
+    );
+  };
+  const old = (m: MarkerRange) =>
+    m.mark?.kind === 'del' || (m.mark?.kind === 'sub' && (all || !holds(m)));
+  // The text as it reads with those changes rejected: each character with where it stands in the
+  // file; the characters of old text stand at its marker, before or after as a whole, and a rejected
+  // replacement's new text is gone, with any old text in it.
   const chars: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
@@ -205,7 +243,7 @@ function outOfRejected(
     if (marker.to <= cursor) continue;
     visibleTo(Math.max(marker.from, cursor));
     cursor = Math.max(cursor, marker.to);
-    if (marker.role !== 'open' || !old(marker)) continue;
+    if (marker.role !== 'open' || !old(marker) || marker.from < gone) continue;
     // By UTF-16 units, as the file's own text is read: an emoji is two, as it is in `rest`.
     const payload = plainPayload(marker.segment?.payload ?? '');
     for (let k = 0; k < payload.length; k++) {
@@ -215,7 +253,7 @@ function outOfRejected(
       payloads++;
     }
     if (marker.mark?.kind === 'sub') {
-      const close = markers.find((m) => m.role === 'close' && m.segment === marker.segment);
+      const close = closeOf(marker);
       if (close) gone = Math.max(gone, close.from);
     }
   }

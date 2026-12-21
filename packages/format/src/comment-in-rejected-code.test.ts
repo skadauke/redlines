@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { addComment } from './comments.ts';
 import { applyChanges } from './changes.ts';
+import { addHighlight } from './highlights.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { ada, bo, claudeAda, context, expectNoDecisionRefused, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -63,6 +64,40 @@ describe('a comment on a backtick whose pair is in a change’s old text (#1757)
     expectEveryOrderRead('deletion', text);
     expectSound('deletion', text);
     expectNoDecisionRefused('deletion', text);
+  });
+
+  it('does the same for a change in a replacement’s new text, rejected on its own (review of #2014)', () => {
+    // Bo types a backtick, which is written as a replacement of the block; Claude deletes it (or
+    // replaces it with the `x` after it), inside that new text; Ada comments on `y`. Rejecting
+    // Claude's change alone, with Bo's kept, puts the backtick back and makes a span around `y`: the
+    // comment takes the span in.
+    for (const run of ['`', '``']) {
+      for (const [piece, insert] of [
+        [run, ''],
+        [`${run}x`, 'x'],
+      ] as const) {
+        const label = `${run} ${JSON.stringify(piece)}`;
+        let text = file(`Run x y${run} now.`);
+        const at = text.indexOf('x');
+        const typed = trackedEdits(
+          text,
+          [{ from: at, to: at, insert: run }],
+          context(bo, ['n5pq']),
+        );
+        text = applyChanges(text, typed.changes);
+        text = edit(text, `${run}x`.slice(0, piece.length), insert, claudeAda, ['d8fg']);
+        expect(body(text), label).toContain('<!--sub n5pq');
+        expect(body(text), label).toMatch(insert ? /<!--sub d8fg/ : /<!--del d8fg/);
+        // A highlight's ends go where a comment's do.
+        const y = body(text).lastIndexOf('y');
+        const lit = addHighlight(text, { from: y, to: y + 1 }, context(ada, ['h4kz']));
+        for (const made of [comment(text, 'y'), applyChanges(text, lit.changes)]) {
+          expectEveryOrderRead(label, made);
+          expectSound(label, made);
+          expectNoDecisionRefused(label, made);
+        }
+      }
+    }
   });
 
   it('counts an emoji in old text as two units, as the file does: a comment after it stays on its word', () => {

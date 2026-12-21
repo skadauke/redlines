@@ -1253,7 +1253,11 @@ at the outer edge of a whole inline construct. A marker never goes:
    would put together, where it would be code (`` `x `` replaced by `q`, then `y`, then a comment on
    the closing `` ` ``, is the span `` `xy` `` once the replacement is rejected): the mark takes the
    whole span in, starting in front of the old text that opens it, and a point goes in front of it,
-   as for a span of the file's own (#1757);
+   as for a span of the file's own (#1757). A change inside a replacement's new text is decided on
+   its own, so the text is read both with every change rejected and with the changes in a
+   replacement's new text rejected and that new text kept (a backtick typed, written as a
+   replacement of the block, then deleted inside it, makes a span once the deletion alone is
+   rejected); the mark takes in whatever span either reading makes;
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
