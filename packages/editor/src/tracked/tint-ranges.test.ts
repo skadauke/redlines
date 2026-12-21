@@ -3,6 +3,7 @@
 // where the line's text does, and leaves bare what is drawn before it: the indent, the quote's
 // marks, a list's marker and a task's box, where it was drawn twice (a light box and a darker one
 // at each marker) when the comment was over list items.
+import { forceParsing } from '@codemirror/language';
 import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -85,6 +86,7 @@ describe('the tint a comment over list items draws (#1570)', () => {
       doc,
       author: { handle: 'ada', name: 'Ada Lovelace' },
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     const tints = list(editor).filter(
       (found) => found.kind === 'mark' && /rl-cmt\b/.test(found.className),

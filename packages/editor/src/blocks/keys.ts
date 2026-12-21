@@ -83,7 +83,14 @@ import { planTab } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
 import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
-import { bareMarkerAt, inTaskList, pastedItems, planListPaste, planRest } from './paste.ts';
+import {
+  bareMarkerAt,
+  inTaskList,
+  parseClock,
+  pastedItems,
+  planListPaste,
+  planRest,
+} from './paste.ts';
 import {
   closeOpen,
   locateOf,
@@ -513,6 +520,9 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   const { state } = view;
   const { main } = state.selection;
   if (state.selection.ranges.length > 1) return false;
+  // One budget for the parser for the whole paste, which every step below takes from: where the
+  // parse can't reach the list in it, the list is read from its lines (#2091).
+  const clock = parseClock();
   /** Whether the tracked layer would refuse an edit: it is not made, and the paste goes in as text. */
   const refused = (at: EditorState, edit: KeyEdit) =>
     at
@@ -527,7 +537,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
    * items went in (the text was `before` them). */
   const rest = (before: Text): void => {
     if (view.state.doc.eq(before)) return;
-    const edit = planRest(view.state, pasted);
+    const edit = planRest(view.state, pasted, clock);
     if (edit) applyKeyEdit(view, { ...edit, joinsNewest: true });
   };
   // The plan is made as it is. Where the tracked layer has no fine form for it (an item that holds
@@ -535,7 +545,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
   // tasks the paste goes in as text there, as before (`inTaskList`).
-  const tasks = inTaskList(state, main.head);
+  const tasks = inTaskList(state, main.head, clock);
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -552,16 +562,16 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         selection: space.selection,
         annotations: trackedEditAnnotation.of(true),
       }).state;
-      const planned = planListPaste(after, pasted);
+      const planned = planListPaste(after, pasted, clock);
       if (!planned || refused(after, planned)) return false;
       applyKeyEdit(view, space);
-      const edit = planListPaste(view.state, pasted);
+      const edit = planListPaste(view.state, pasted, clock);
       const spaced = view.state.doc;
       if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
       rest(spaced);
       return true;
     }
-    const planned = planListPaste(state, pasted);
+    const planned = planListPaste(state, pasted, clock);
     if (!planned || (tasks && refused(state, planned)) || !applyKeyEdit(view, planned)) {
       return false;
     }
@@ -589,13 +599,13 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   };
   if (refused(state, deletion)) return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
-  const planned = planListPaste(without, pasted);
+  const planned = planListPaste(without, pasted, clock);
   if (!planned || (tasks && refused(without, planned))) return false;
   const before = state.doc;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
   if (view.state.doc.eq(before)) return true;
-  const edit = planListPaste(view.state, pasted);
+  const edit = planListPaste(view.state, pasted, clock);
   // Named as a deletion, which the history joins to the step before it (only typing and deletions
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
   // selection above, and no shape the sweeps try (every selection of the swept lists, Track Changes on and

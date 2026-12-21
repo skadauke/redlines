@@ -562,7 +562,15 @@ words beside Bo's pending insertion, with Track Changes off, bolds them and leav
 decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
-because it would split the insertion, and its new part has no decisions of the old.
+because it would split the insertion, and its new part has no decisions of the old. An inline
+format (bold, italic, strikethrough, code, subscript, superscript, Clear Formatting, a link) must
+also leave the same blocks after each decision, each change alone and all of them, as the same
+decision leaves without it: the words of a block may change, its blocks may not. So Bold around the
+whole text of Bo's inserted paragraph, `**<!--ins k3x9-->Text<!--/k3x9-->**`, is refused, since
+rejecting it leaves `****`, a thematic break nobody wrote (#2080); the editor then offers to accept
+his change and bold the text, §3.13. In the author's own insertion, the editor writes an inline
+format as Track Changes on does, inside it as typed text of the insertion, where that makes no mark
+and puts no syntax around the insertion or right after the markers that start a line.
 
 A change of a block's type is made too where a pending change or a comment starts the block's
 text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format
@@ -585,7 +593,9 @@ its view in every order. What is written after it keeps that form: where an edit
 leaves more than one opener at the start of a task's text, each is given its carrier only where
 that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
 box's line one after the other and the last carries the line break, as the change of type writes
-them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+them. So does a second mark made later at the start of the text, under the first one's carrier
+(Bo's deletion of `Text `, then Ada's `New ` typed in front of `here`): its opener goes up to the
+box's line, after the first, and has the carrier from then on (#1969). A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
 deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
 would take the line break from the opener before it, and the change is refused: "This formatting
 can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
@@ -1461,6 +1471,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    opener may have a line of its own above the block (§3.3; only its closer moves then). Any other,
    and one with no character to take, is replaced with the unit that holds it (§3.12). A change of
    yours whose markers read otherwise before the edit is written so too, by the next key in it.
+   A key at a delimiter that leaves two changes or more in its paragraph, all of them yours, is
+   written as typed only where the paragraph reads as its newest view after every order of
+   deciding them: deciding one can bring a letter, or the other's marker, against a run that the
+   other's text ends in (a letter deleted, `._.___` typed in its place, the deletion rejected:
+   the `y` comes back after the run, which the insertion's closer made punctuation to). Else the
+   unit that holds the key is replaced, which takes the neighbor change into the one change
+   (`<!--sub k3x9 x caéz y-->⏎⏎x caéz ._.___⏎<!--/k3x9-->`, #1926). Where another person's change
+   is in the paragraph, the key is written as typed (their changes stay theirs, never taken into
+   yours), and so where the paragraph holds more than four changes, or more orders than are read:
+   those are a limit of the reading, not a finding. A file that read otherwise in some order
+   before the key stays as it was; and where the replacement reads otherwise in the same
+   way (its unit holds the key and not the change it reads against), the key is written as typed
+   (known, #2036).
    Where another mark stands against the change, with nothing between, its markers and its text
    come and go with its decisions: the change is written as it is typed only where the paragraph
    reads alike in the file and after every order of accepting and rejecting the marks that touch
@@ -1782,7 +1805,9 @@ The importer ships in April.
   table, an image alone, a tag alone that is no block tag or a rule (lines of markers alone between
   them passed over, and the blank line above a deleted row's or column's) has its own line break
   only: the blank line after it is the insertion's text, which opens a paragraph under that block
-  (§3.4, #1847). They are hidden in every view, and they go with the opener when its mark is accepted,
+  (§3.4, #1847). The test is of that line alone, so a setext heading's `---` underline and a
+  paragraph's line that starts and ends with a pipe (`|c|`) pass it too, and an opener under them
+  is written the same way. They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. The block is the opener's only where its line has the whole
   container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
   past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
@@ -1935,7 +1960,9 @@ paragraph while the change is pending; and no marker may follow a rule on its li
 
 There, as the last block of the file with its line break after it, the paragraph is an insertion
 whose opener stands alone on the line right under the block, and whose closer stands alone on the
-line after the text (#1847):
+line after the text (#1847). The block is known by its last line alone, so the same is written
+under a setext heading's `---` underline and under a paragraph's line that starts and ends with a
+pipe (`|c|`), where the opener on its own line reads alike too:
 
 ```
 | 1 | 2 |
@@ -2136,7 +2163,9 @@ Backspace at the start of a quote's first block, which takes its `>` away, follo
 by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
 spaces in), is written with a backslash in front (`> two⏎--` leaves `two⏎\--`), and dashes alone
 right under the quote, a rule or one dash (an empty item), get a blank line above them (`> two⏎---`
-leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). In a list item or another quote the lines are read
+leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
+as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
+parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
 after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
@@ -2353,6 +2382,13 @@ the second cancels it. Deleting the break of someone else's pending split is a j
 of the break stands right after the split's marker, with the break as its payload
 (`One<!--split s3vb--><!--del d3x9 \n\n-->two`). It belongs to the split. The original view leaves
 it out, and rejecting the split removes both. Accepting the split leaves the deletion pending.
+**Accepting the deletion cancels the split** (#1811): its marker and its ledger entry go with the
+deletion's, and the two blocks are one, with no mark. A split with no break stands for nothing, and
+would read the next line break written after its marker as its own: text and a line break typed
+behind the join, the join accepted and the split then rejected, lost that line break in one order
+of decisions and kept it in the other. The deletion that cancels is the one rejecting the split
+takes with it: recorded right after the marker, its payload the whole break as the split's line
+reads it. Rejecting the deletion gives the split its break back.
 
 **Typing on the line after a break.** Text typed right after the break of your own pending split
 becomes one insertion with the split, as if the break and the text had been typed together:
@@ -2561,12 +2597,19 @@ Where the form above isn't taken, the write as before is read too, as any deleti
 text of an item's first line is (#1519): with all its changes pending in micromark, and beside
 another person's change on that line or in the block after it, in every order of deciding. A task
 item, a rule under the item, or a heading as its first block, which read otherwise that way, are
-widened to a replacement of their unit (§3.12). Where the unit holds another person's change that
-no write reads alike beside, as their insertion at the end of the text, or their deletion of the
-block after it with a sibling after that in a file written before the forms below (its opener at
-the left edge, between the two items), no replacement is written either: the deletion is refused,
-in the words that name whose change to decide first ("This edit can't be tracked beside Bo Chen's
-change to the block next to it."), with Track Changes on in the editor as in the library.
+widened to a replacement of their unit (§3.12). Beside another person's insertion at the end of
+the text, it is a replacement of the list that holds the item, their insertion in its old text
+(#1943): once theirs is rejected and the deletion accepted, the item's first line is empty, and
+CommonMark puts the block under it outside the item, which no fine write reads alike with. Its new
+text is what Track Changes off leaves (`- Two more`⏎⏎`  Three.` without `Two` is `-  more`, whose
+space moves the item's text, so `Three.` leaves the item), and a list at the top of the document
+may become a list and the blocks that leave it. Where the unit holds another person's change that no
+write reads alike beside, as their deletion of the block after it with a sibling after that in a
+file written before the forms below (its opener at the left edge, between the two items), no
+replacement is written: the deletion is refused, in the words that name whose change to decide
+first ("This edit can't be tracked beside Bo Chen's change to the block next to it."), with Track
+Changes on in the editor as in the library. Such a file is still accepted and rejected byte for
+byte.
 
 **Blocks deleted inside a quote or a list, with a block of it on either side.** The opener of
 deleted blocks, alone on its line, is an HTML block to every reader that doesn't know the markers.
@@ -2590,8 +2633,20 @@ micromark reads as the newest view (#1519):
    the block after starts with too, inside the container the two share: under code in an item,
    `  <!--del k3x9 Two\n\n  -->`⏎⏎`  ## Four`.
 
+The same three are tried where the block after the deleted ones shares their container and is
+indented code (#1943): without the deleted blocks the code comes up under the block in front, and
+after a list it is the last item's text in the newest view, where the first form's opener, on its
+line between them, would keep it code. The second form takes it there: `> - a`, `> - b`, `> Para.`,
+`>     code` without `Para.` is `> - b<!--del k3x9 \n>\n> Para.-->`⏎`>`⏎`>     code`.
+
 Where none reads alike (the last block of an item under code, an item after it), the change is
-widened (§3.12). Before, the first form was written whatever it read as. A view draws the second
+widened (§3.12). Before, the first form was written whatever it read as. At the end of the text, a
+deletion that takes the break in front of the blocks around another person's mark is read in every
+order of decisions; where one reads otherwise, the unit is replaced over what the deletion covers,
+which holds their mark whole (#1943): the last paragraph of the file's last item, beside their
+deletion of the item's first paragraph, is `<!--sub k3x9 One\n\n- <!-\-del bbbb …-\->\n  Three.-->`
+in the item, with `One` as its new text, where the deletion around their marker, once theirs was
+rejected, left the author's marker alone on the item's indented line and made the list loose. A view draws the second
 form as the blocks it deletes, after the block above, where the opener ends its line, a blank line
 follows, and the payload starts with one.
 
@@ -3007,9 +3062,21 @@ follows; the pandoc block's is under it.
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
-  and its replacement stops before the split: the closer and the author's split for the parting
-  stand after the tag (#2005).
+  block (§3.3); the writer doesn't place it there yet, where another marker follows the closer
+  on the tag's line. Where a split follows the image, the replacement stops before the split, and
+  the author's own split for the parting would follow the closer on the tag's line. There the
+  parting is written in the replacement's new text, and its closer starts the line of the other
+  person's split: `<!--sub k3x9 ![a](b.png)-->⏎⏎<img …>⏎⏎<!--/k3x9--><!--split m2bd-->⏎more`.
+  Rejecting the replacement gives the file back, and it reads alike in every order (#2005).
+  Rejecting the split alone, while the replacement is pending, would start the line it joins with
+  the closer, which a reader takes with the rest of the line for HTML. The closer goes to the end of
+  that line instead, and the line's text into the old text as well, which then holds what the
+  original view reads after the image: `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->`,
+  which rejected gives `![a](b.png)more` and accepted `<img …>⏎⏎more`. So each decision, by either
+  person, in either order, goes through (the review of #2086). Not yet where the joined line holds
+  a marker: that reject is refused (#2104). Where the other person's insertion follows their
+  split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
+  block, and the closer stays after the tag on its line, as above.
 
 ### 3.6 Nesting
 
@@ -3263,9 +3330,65 @@ it, one per line:
   own insertion removes it. Deleting your own moved row removes the row at its new place and leaves
   the old place a plain deletion. With Track Changes off the row goes as text, and what was pending in
   it goes with it.
-- **Rule 4, comments in a deleted row.** A comment in a row that leaves the table, deleted or
-  rejected (a moved row does not leave: it goes back with its comments, "Moving rows", below),
-  becomes a point comment at the start of the text of the first cell of the row below, or at the end
+- **Rule 4, comments in a deleted row.** A comment wholly in a row that is deleted with Track
+  Changes on, every marker of it in the text of the row's cells, stays in the deletion, its markers
+  in the payload in the payload's encoding (§2.5), as another person's mark stays in a replacement's
+  old text (§3.12), and read by the same rule, with the limits it gives for a table:
+  `<!--del k3x9 row=2 \| <!-\-cmt c9qf-\->Pears<!-\-/c9qf-\-> \| 5 \|-->`. While the deletion is
+  pending, the comment keeps its range: the original view reads the row with the comment on its
+  words, as the file before the deletion did, and the newest view has no row, so the comment is on
+  deleted text there, as a comment over a pending deletion of words is (§4, #1376). The rule
+  below is applied when the deletion is decided, not when it is made (#1475):
+  - **Rejecting the deletion** writes the row back from the payload, the comment's markers with it:
+    the file before the deletion, byte for byte, the comment on its words.
+  - **Accepting it** makes the comment a point comment, where the rule below puts one, with the
+    thread's `quote`, so that its note can say what it was on. Where the row after it, in the order
+    the review view shows the rows, is itself a deleted row that waits (a deletion line at the same
+    position, after this one, that is not the kept copy of a move), the point goes in that
+    deletion's payload, at the start of the text of its first cell; for a row that comes back last,
+    or one whose next row has no pipe at its start (whose first cell can't take a marker), where
+    the row before it is such a deletion, at the end of the text of its last cell. Rejecting
+    that deletion then writes the point back where accepting the first one after it would have put
+    it, and accepting it passes the point on by the same rule.
+  - **Every order** of the deletion's decision and the other decisions in the table reads alike
+    (micromark 4.0.2): a decision of another change takes the comment's markers with the row,
+    as it takes the rest of the payload. Deleted rows next to one another put the point in the
+    same place in every order: with rows 2 and 3 deleted and the comment in row 2, accepting 2 and
+    rejecting 3 puts it at the start of row 3, in either order, and accepting both puts it in the
+    row that stands after them, in either order. Where the row next to the deleted one is another
+    person's inserted row, deciding that row first moves the point with it, as this rule moves a
+    comment of any row that leaves, and the words read alike in every order.
+  - **Beside a pending move** the place would depend on whether the move is decided first: the row
+    that now stands after the deleted one leaves or comes back with the move's decision. So a table
+    with a pending move of rows or columns keeps no comment in a deletion: deleting a row there
+    makes the comment a point at once, as with Track Changes off (below); and a move made in a
+    table whose deletions keep comments makes each of them a point, where accepting its deletion
+    would put it now, in the same write as the move. A highlight has no point, and stays kept.
+  - **Which comments stay.** Only one with every marker in the text of the row's cells, in a table
+    with no pending move (above). One with a
+    part outside the row (in another row, or after the row's closing pipe,
+    `| 1 | <!--cmt c-->2 |<!--/c-->`), one whose opener stands at the end of the row above (a row
+    with no pipe at its start, below), and one whose markers a backtick or a `<!--` elsewhere in the
+    row would take into code or a comment once the row is a payload, are not kept: the rule below
+    applies to them when the row is deleted, as with Track Changes off.
+  - A file written by this rule and opened by a reader made before it (#1475) shows the thread as
+    detached (`orphan-thread`) and the markers as the row's text in the original view; rejecting
+    the deletion there writes the row back with the markers, which is the file before the
+    deletion, and accepting it leaves the thread detached, as a thread whose text was deleted is
+    without a point.
+  - Resolving the thread keeps its markers in the payload; deleting it takes them out, as it takes
+    them out of the text. A reply, a like or an edit of the thread touches no marker.
+  - **A highlight wholly in the row** stays in the deletion the same way, its markers in the payload
+    (`<!-\-hl h4kz-\->Pears<!-\-/h4kz-\->`), and is on deleted text while the deletion is pending.
+    Rejecting the deletion gives it back on its words, byte for byte. Accepting the deletion takes
+    it away with the row, and its ledger entry with it: a highlight has no point form, so there is
+    nothing for it to become. Dismissing the highlight while the deletion is pending takes its
+    markers out of the payload, as deleting a thread does.
+
+  A comment in a row that leaves the table otherwise (the row deleted with Track Changes off, a
+  tracked deletion accepted, or another person's pending row rejected; a moved row does not leave:
+  it goes back with its comments, "Moving rows", below) becomes a point comment at the start of
+  the text of the first cell of the row below, or at the end
   of the text of the last cell of the row above for the last row (and where the row below has no
   pipe at its start, which could not hold the marker, there too). A point at the end of a cell's text
   that ends in an unescaped backslash goes in front of the backslash, since after it the backslash
@@ -3278,13 +3401,37 @@ it, one per line:
   taken off the row above. Before, it stayed there with the closer written in front of it, which
   hid it after a closing pipe, and the deletion was refused (#295). A comment with a part that stays
   loses only the part in the row, and one with an end in the row keeps its other end, the end that
-  left standing where the point goes. A highlight has no point form and goes.
+  left standing where the point goes. That holds for a row deleted with Track Changes on too, at
+  once: a payload holds a mark's opener and closer together or neither (§3.12), so the end in the
+  row is moved when the row is deleted, and rejecting the deletion gives the row back without it. A
+  highlight has no point form: where a comment would become a point (the row deleted with Track
+  Changes off, a tracked deletion accepted, another person's pending row rejected), a highlight
+  goes, and so does, at once, one that a tracked deletion can't keep in its payload because a part
+  of it is outside the row.
 - **Rules 3 and 4 for columns.** A column with another person's pending change in it, and a column
   that is another person's pending insertion or move, is deleted as a replacement of the table
   (§3.12), with their change in its old text; it can be moved, and its changes travel with it. Your own
   pending column is removed outright, deleting your own moved column removes the column at its new
   place and leaves the old place a plain deletion, and your own pending changes in a column you
-  delete fold into the deletion. A comment in a column that leaves the table, deleted or rejected,
+  delete fold into the deletion. A comment wholly in a cell of a column that is deleted with Track
+  Changes on, every marker of it in that cell's text, stays in the deletion, in that cell's text in
+  the payload, encoded, and keeps its range while the deletion is pending, as in a row (rule 4):
+  `<!--del k3x9 col=2  <!-\-cmt c9qf-\->Count<!-\-/c9qf-\-> \n -\-\-\-\- \n 3     \n 5     -->`.
+  Rejecting the deletion writes the column back with the comment's markers, byte for byte where
+  the table's rows start and end in a pipe (a column comes back with one at the end of every row, and
+  the first column with one at the start); accepting
+  it makes the comment a point comment, as below, with its thread's `quote`; every order of the
+  decisions reads alike. As in a row, where the column after it (or, for the last, the one before
+  it) is a deleted column that waits at the same position, the point goes in that deletion's
+  payload, in its cell of the same row, so that deleted columns next to one another put the point
+  in the same place in every order. A comment over two cells of the column, or with a marker
+  outside the column's cell, is not kept, and becomes a point at once, and so does one in a table
+  with a pending move, as in a row (a move made beside a kept one makes it a point in the same
+  write). A highlight wholly in a cell of the column stays in the payload the same
+  way, comes back when the deletion is rejected, and goes when it is accepted, having no point form
+  (rule 4). A comment in a column that leaves the table otherwise (deleted with Track
+  Changes off, a tracked deletion accepted, another person's pending column rejected), and the end
+  in the column of one with a part outside it (at once, tracked or not, as in a row),
   becomes a point comment at the start of the text of the cell after it in the same row, or at the
   end of the text of the cell before it for the last column (in front of the mark of an alignment
   change that ends that cell, rule 5, and in front of an unescaped backslash that ends the text, as
@@ -3388,7 +3535,8 @@ it, one per line:
   A comment or a highlight in the row goes with it: a range in a cell, a range across two cells or a
   point. At the new place it stands in the row where it stood. Rejecting the move gives the row back
   with it, in the same place, and nothing of it stays behind. The kept copy below the table holds
-  none of it (a comment is no change, and is in no deletion's payload). A highlight that runs across
+  none of it (a comment is no change and travels with the moved row; only the deletion of a row or a
+  column that is not moved keeps one in its payload, rule 4). A highlight that runs across
   rows, made before the move, is decided the same way: its end in the moving row goes with the row,
   and its other end stays where it is.
   A row with no pipe at its start (a table without outer pipes) is written at its new place with a
@@ -4348,7 +4496,13 @@ Accepting the first leaves the second pending; rejecting the first takes the sec
 stands right against one, in a paragraph that holds a marker, is read with micromark first (`atDelimiter`
 in `widen.ts`). Typing over one `*` of another person's pending bold `**`, or a pasted run next to their
 pending split, can write a file that micromark reads otherwise than the newest view; the paragraph is
-replaced whole instead (#299, #265). Where another person's mark ends at the unit's edge (a pending
+replaced whole instead (#299, #265). A list's `*` bullet that the edit deletes is no
+delimiter: a `*` in a line's container syntax (at most three spaces, block quote markers no further in
+than three spaces, then bullets), with a space or a tab after it, can neither open emphasis nor close
+it, and the Return that leaves a `*` list right after the author's own split is written at its
+grain, as for a `-` list (#1961). A `*` that the edit types is still a delimiter. So are a `*`
+beside the edit, where a marker or a typed letter can let it open or close emphasis, a `*` at a
+line's end and each `*` of a rule. Where another person's mark ends at the unit's edge (a pending
 split's break or deletion of one), the unit is tried with the block beside it, which holds the mark
 whole, before the refusal below applies. The edge is the unit's with the line breaks, white space and
 quote marks (`>`) that carry no text beside it, so that a quote's blank line `>` between the split and
@@ -4395,7 +4549,11 @@ no neighbour: the unit is written inside it. The rest of this paragraph is what 
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep
-(`MOST_PAYLOAD_DEPTH`). Otherwise it is text, and the parser says so (`payload-mark`). The entries
+(`MOST_PAYLOAD_DEPTH`). Otherwise it is text, and the parser says so (`payload-mark`). The payload
+of a deleted row or column (`row=`, `col=`, §3.7, rule 4) is read the same way, with two limits:
+only comments and highlights are marks there, any other marker being text (and said to be), and in
+a column's payload, whose cells are one to a line once its line breaks are decoded, a mark's
+markers must all be in one cell; one split across two cells is text. The entries
 of such marks stay in the ledger. Your own pending changes in the unit are not kept: they fold into
 the replacement, as rejecting them would. Comments and highlights are no changes, and stay in the
 payload, whoever's they are.
@@ -4473,7 +4631,10 @@ and closes only divs in the item, so the item's lines tell. An opening fence tha
 text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
 could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
 (`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
-it, and the closer stays alone on the line after.
+it, and the closer stays alone on the line after. A unit inside an item or a quote that ends in a
+div's closing fence that pandoc reads as one (the div, or the paragraph that ends its body) has its
+closer alone on the line after the fence, behind the container's prefix, where micromark reads the file as its
+newest view; elsewhere a unit around it is written (§9.4, #1994).
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
@@ -5742,8 +5903,16 @@ A file changes only when its content does.
   line or inside a reference (§3.1, rule 9); in a `.md` file they are text. An edit that touches
   a fence line is a replacement of the unit that holds it (§3.12), the div's paragraph or the
   whole div, and an edit that touches a reference is one of the whole reference (a deletion of all
-  of it is a deletion, and text typed next to it stands outside it). A div typed with Track Changes
-  on, from its opening fence to the end of the typed text, is one insertion with no `split`
+  of it is a deletion, and text typed next to it stands outside it). Text typed at the start of a
+  div's body is such an edit too, since its opener would stand on the line under the opening fence.
+  In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
+  on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
+  `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
+  blank line after it. In a tight item that line would be a block that the newest view lacks, so a
+  unit around the item is written (the list, its closer at the left edge); in a quote the line would
+  stay in the newest view as a line of the quote, so the whole quote is written, its closer after
+  it (#1994). Each of these writes is kept only where micromark reads the file as its newest view.
+  A div typed with Track Changes on, from its opening fence to the end of the typed text, is one insertion with no `split`
   marker inside; its closer stands alone on the line after the closing fence, as after a code
   fence (§3.3). This holds at the top level of the file, at the start of a paragraph too (where the
   typed text ends with its blank line and text follows: the breaks typed after the last text stay

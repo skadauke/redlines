@@ -7,8 +7,9 @@
 // which is no error of the page's. What it tells the app so that the app can catch the rest: a
 // heartbeat, with the shape of the document and what the page was last doing, so that a page that
 // hangs or whose process ends is logged with something to go on; and the timers that ran late,
-// which show stalls, but not those of a window that is hidden or covered, whose timers WebKit runs
-// once a second (#1600). The app tells it of what it logged (a panic, a crash of the last run, a
+// which show stalls, but only in a window someone is using: WebKit runs the timers of a window that
+// is hidden, covered, on another desktop or behind a locked screen once a second (#1600, #2081). The
+// app tells it of what it logged (a panic, a crash of the last run, a
 // hang that is over, the process that ended and the reload that followed) through `crash-pending`,
 // and this takes those and offers them.
 
@@ -40,6 +41,8 @@ export interface CrashLink {
   }): Promise<Problem>;
   heartbeat(shape: Shape | null, doing: string | null): Promise<unknown>;
   slow(millis: number, doing: string | null): Promise<unknown>;
+  /** The window stopped counting its late timers, or started again, and why (#2081). */
+  watching(counting: boolean, why: string): Promise<unknown>;
   pending(): Promise<Problem[]>;
   environment(): Promise<Environment>;
   revealLog(): Promise<unknown>;
@@ -55,6 +58,7 @@ export function tauriCrashLink(): CrashLink {
     logPage: (error) => invoke<Problem>('crash_log_page', error),
     heartbeat: (shape, doing) => invoke('crash_heartbeat', { shape, doing }),
     slow: (millis, doing) => invoke('crash_slow', { millis, doing }),
+    watching: (counting, why) => invoke('crash_watching', { counting, why }),
     pending: () => invoke<Problem[]>('crash_pending'),
     environment: () => invoke<Environment>('crash_environment'),
     revealLog: () => invoke('crash_log_reveal'),
@@ -68,6 +72,14 @@ export function tauriCrashLink(): CrashLink {
 const BEAT_MS = 2000;
 /** A timer this late is slow work, which is logged. */
 const SLOW_MS = 200;
+/** A window with no input for this long is not being used, and its late timers aren't counted. */
+const IDLE_MS = 60_000;
+/**
+ * A window writes at most one line that it stopped counting, and one that it started again, in this
+ * time, with the number of changes since its last line (#2081): one that keeps changing, as when
+ * the person switches between two windows, would otherwise fill the log as its timers did.
+ */
+const LINE_EVERY_MS = 10 * 60_000;
 /**
  * What the browser says when a ResizeObserver's callback changed what the observer watches: its
  * notifications wait for the next frame, and the page is told by an `error` event with no error in
@@ -113,6 +125,8 @@ interface CrashWatchOptions {
   /** The window's events, and where errors are caught. */
   target?: Window;
   now?: () => number;
+  /** Whether the window has the focus; a test says. */
+  focused?: () => boolean;
   /** The timers, which a test drives. */
   timers?: {
     setInterval: (handler: () => void, ms: number) => unknown;
@@ -153,6 +167,7 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   const { link, notifications, getText } = options;
   const target = options.target ?? window;
   const now = options.now ?? (() => Date.now());
+  const focused = options.focused ?? (() => target.document.hasFocus());
   const timers = options.timers ?? {
     setInterval: (handler, ms) => setInterval(handler, ms),
     clearInterval: (id) => clearInterval(id as ReturnType<typeof setInterval>),
@@ -343,8 +358,12 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
     ['scroll', 'scrolling'],
     ['pointerdown', 'clicking'],
   ];
+  let lastInput = now();
   const listeners = noted.map(([type, label]) => {
-    const listener = () => doing(label);
+    const listener = () => {
+      doing(label);
+      lastInput = now();
+    };
     target.addEventListener(type, listener, { capture: true, passive: true });
     return [type, listener] as const;
   });
@@ -356,24 +375,73 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
   let ticks = 0;
   // WebKit runs the timers of a page that is hidden, minimized, on another desktop or covered once a
   // second, so that a timer of a second is run every two: late by a second each time, by design, and
-  // no stall to log. So is the first timer after the page was shown, which was still on that
-  // schedule (#1600). Whether the page was hidden since the last one ran is what this keeps.
+  // no stall to log (#1600). `visibilityState` stays `visible` for a window that is covered, on
+  // another desktop or behind a locked screen (#2081), so a late timer is counted only in a window
+  // someone is using: shown, focused, and with input in the last minute. A stall in a window nobody
+  // uses is one nobody waits on; a hang is still the app's to see, from the beat. So is the first
+  // timer after the window was used again, which was still on that schedule, and a timer whose wait
+  // the window was hidden or lost the focus in. Whether the person had stopped using it is judged at
+  // the start of the wait: a hang that began within the minute is one someone is waiting on. One
+  // line says when the window stops counting and one when it starts again, at most one of each in
+  // LINE_EVERY_MS, so that a stall can be told from a window that wasn't counting; a stall is never
+  // written after a line that says the window stopped.
   const hidden = () => target.document.visibilityState === 'hidden';
-  let wasHidden = hidden();
-  const onVisibility = () => {
-    if (hidden()) wasHidden = true;
+  const unused = (at = now()): string | null => {
+    if (hidden()) return 'hidden';
+    if (!focused()) return 'not focused';
+    if (at - lastInput >= IDLE_MS) return `no input for ${IDLE_MS / 1000} s`;
+    return null;
   };
-  target.document.addEventListener('visibilitychange', onVisibility);
+  let counting = unused() === null;
+  // Whether the window was hidden or lost the focus since the last timer ran.
+  let interrupted = !counting;
+  const onAway = () => {
+    if (unused() !== null) interrupted = true;
+  };
+  target.document.addEventListener('visibilitychange', onAway);
+  target.addEventListener('blur', onAway);
+  // What the log last said of this window, when it last said each, why it last stopped, and how many
+  // times it changed since the last line.
+  let said = counting;
+  const saidAt = { stops: -Infinity, again: -Infinity };
+  let stoppedWhy = 'in use';
+  let changes = 0;
+  const say = (always: boolean) => {
+    if (said === counting) return;
+    const kind = counting ? 'again' : 'stops';
+    if (!always && now() - saidAt[kind] < LINE_EVERY_MS) return;
+    const why = counting ? 'in use' : stoppedWhy;
+    const more = changes > 1 ? `; changed ${changes} times since the last line` : '';
+    void link.watching(counting, `${why}${more}`).catch(() => {});
+    said = counting;
+    saidAt[kind] = now();
+    changes = 0;
+  };
   const timer = timers.setInterval(() => {
+    const waited = expected - 1000;
     const late = now() - expected;
     expected = now() + 1000;
-    const slowed = wasHidden || hidden();
-    wasHidden = hidden();
-    if (late > SLOW_MS && !slowed) void link.slow(late, doingText()).catch(() => {});
+    if (late > SLOW_MS && counting && !interrupted && unused(waited) === null) {
+      say(true);
+      void link.slow(late, doingText()).catch(() => {});
+    }
+    const why = unused();
+    if (counting !== (why === null)) {
+      counting = why === null;
+      if (why !== null) stoppedWhy = why;
+      changes++;
+    }
+    interrupted = false;
+    say(false);
     if (++ticks % (BEAT_MS / 1000) === 0) beat();
   }, 1000);
-  // The page is awake again: the app counts its silence from now.
-  target.addEventListener('focus', beat);
+  // The page is awake again: the app counts its silence from now. A window someone brings to the
+  // front is being used.
+  const onFocus = () => {
+    lastInput = now();
+    beat();
+  };
+  target.addEventListener('focus', onFocus);
 
   void link.listen(() => void take()).catch(() => {});
   void link.heartbeat(null, null).catch(() => {});
@@ -393,8 +461,9 @@ export function watchCrashes(options: CrashWatchOptions): CrashWatch {
       destroyed = true;
       target.removeEventListener('error', onError);
       target.removeEventListener('unhandledrejection', onRejection);
-      target.removeEventListener('focus', beat);
-      target.document.removeEventListener('visibilitychange', onVisibility);
+      target.removeEventListener('focus', onFocus);
+      target.removeEventListener('blur', onAway);
+      target.document.removeEventListener('visibilitychange', onAway);
       for (const [type, listener] of listeners) {
         target.removeEventListener(type, listener, { capture: true });
       }

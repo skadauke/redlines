@@ -211,6 +211,10 @@ export interface Warning {
  * The marks in the old text of a replacement (format §3.12): other people's pending changes that the
  * payload of a substitution holds, as the marks they are, in the payload's encoding. `text` is the
  * decoded payload, and every range of `marks` is an offset in it, not in the file.
+ *
+ * The payload of a deleted row or column of a table holds marks the same way (format §3.7, rule 4):
+ * the comments and highlights that were wholly in the row, or in one cell of the column. `text` is
+ * then the whole payload, `row=N` or `col=N` and the cells.
  */
 export interface PayloadMarks {
   /** The mark whose payload this is, and the index of the segment in it. */
@@ -224,6 +228,8 @@ export interface PayloadMarks {
   marks: MarkRange[];
   /** The payloads of those marks' own payloads. */
   payloads: PayloadMarks[];
+  /** Set for the payload of a deleted row or column of a table. */
+  table?: 'row' | 'col';
 }
 
 /** A parsed file. */

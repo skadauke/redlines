@@ -7,7 +7,7 @@
 // read in every decision order, and Undo taking the step back with its selection.
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
-import { newestView, parse } from '@redlines/format';
+import { findInPayload, newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, scriptRows, type Step } from '../blocks/script.ts';
 import { createEditor, type Editor, redo, undo } from '../index.ts';
@@ -558,7 +558,11 @@ describe('in an editor', () => {
         true,
       );
       expect(newestView(editor.getDoc()).text).not.toContain('|  |');
-      expect(parse(editor.getDoc()).marks.some((mark) => mark.id === 'c8d2')).toBe(true);
+      // With Track Changes on the comment stays in the row's deletion until it is decided (format
+      // §3.7, rule 4); with it off it is a point where the row was.
+      const read = parse(editor.getDoc());
+      const kept = tracking ? findInPayload(read, 'c8d2') !== undefined : false;
+      expect(read.marks.some((mark) => mark.id === 'c8d2') || kept).toBe(true);
     }
   });
 

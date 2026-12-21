@@ -90,6 +90,8 @@ export interface WidenedUnit {
   to: number;
   /** How many top-level blocks it holds. */
   blocks: number;
+  /** How many sibling units it is: more than one is a run of them, whose `kind` is `block` (#2052). */
+  siblings: number;
 }
 
 export interface Widened {
@@ -468,7 +470,20 @@ function widenIn(
     // its items' text, and the list its markers too.
     const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
-    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
+    // A quote that holds a div in a `.qmd` spans what the stretch of its blocks does, and is tried
+    // after it: its closer stands after the quote, where the stretch's stands in it, after the div's
+    // closing fence, which no marker may follow (#1994). That write is kept only where micromark
+    // reads its file as the newest view.
+    const quoteOfDiv =
+      closed.kind === 'quote' &&
+      !inItem &&
+      !quoteOfList &&
+      !whole &&
+      isPandoc() &&
+      /^[ \t>]*:{3,}/m.test(text.slice(closed.lineFrom, closed.to));
+    const plain = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}`;
+    const quoteAfterBlocks = quoteOfDiv && tried.has(plain);
+    const key = `${plain}${inItem || quoteOfList || quoteOfDiv ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -521,7 +536,13 @@ function widenIn(
     const kept =
       done &&
       !(
-        (fromSpare || fenced || broken || codeAboveItem || listOfBlocks(closed) || whole) &&
+        (fromSpare ||
+          fenced ||
+          broken ||
+          codeAboveItem ||
+          listOfBlocks(closed) ||
+          whole ||
+          quoteAfterBlocks) &&
         readsOtherMicromark(text, done.changes, codeAboveItem)
       )
         ? done
@@ -986,11 +1007,26 @@ function tryRung(
     rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix, next)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
       : '';
+  // A unit in a quote or an item that ends in a div's closing fence: the closer stands alone on the
+  // line after the fence, behind the container's prefix, as after a code fence (format §9.4, #1994).
+  // In a tight item that line is a block that the newest view lacks: the file is read below, and the
+  // form is kept only where micromark reads it as its newest view, else the rungs above decide.
+  const divEnd =
+    isPandoc() &&
+    rung.prefix !== '' &&
+    !rung.atomic &&
+    codeColumn === null &&
+    !/\n[ \t>]*$/.test(now) &&
+    /^ {0,3}:{3,}[ \t]*$/.test(lastLineOf(now, rung.prefix).replace(/\r$/, '')) &&
+    !codeUnderItem(now, rung.prefix) &&
+    !endsInCode(now, rung.prefix) &&
+    riskyByPrefix(now, rung.prefix, next);
   if (trail !== '' && now.slice(0, now.length - trail.length).trim() !== '') {
     now = now.slice(0, now.length - trail.length);
   } else if (
     rung.prefix !== '' &&
     !rung.atomic &&
+    !divEnd &&
     (endsInDelimiter(now) ||
       (riskyEnd(now, rung.prefix, next) && codeColumn === null) ||
       /\n[ \t>]*$/.test(now))
@@ -1074,6 +1110,8 @@ function tryRung(
     if (!other || !passes(text, parsed, other, intended, id)) return undefined;
     done = other;
   }
+  // (Read exactly, line breaks and all: in a tight item the closer's line adds one before `</li>`.)
+  if (divEnd && readsOtherExactly(done)) return giveUp('div end');
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];
@@ -1081,7 +1119,14 @@ function tryRung(
     changes: changesBetween(text, done),
     text: done,
     id,
-    unit: { kind: rung.kind, rung: index, from: rung.from, to: rung.to, blocks },
+    unit: {
+      kind: rung.kind,
+      rung: index,
+      from: rung.from,
+      to: rung.to,
+      blocks,
+      siblings: rung.units.length,
+    },
     held,
     // Another person's mark that ends at the unit's edge (a split's break right in front of it, an
     // insertion right after it) is decided with the block next to it: the replacement would read
@@ -1135,7 +1180,9 @@ function sameFrame(
     single &&
     (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
     top.every(
-      (unit, i) => unit.kind === 'list' || (paragraphFirst && i === 0 && unit.kind === 'block'),
+      (unit, i) =>
+        unit.kind === 'list' ||
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
     )
   ) {
     return true;
@@ -1697,6 +1744,36 @@ export function afterBareDeletion(text: string, at: number): boolean {
 }
 
 /**
+ * The text with the `*` of each list bullet written `-` (#1961): a `*` in a line's container syntax
+ * is a bullet or a rule, never an emphasis delimiter. That syntax is at most three spaces, block
+ * quote markers (each `>` no further in than three spaces, so that it is no paragraph's text), then
+ * bullets, each with a space or a tab after it. The space or tab keeps a `*` from opening emphasis,
+ * and what stands in front of it from closing one. A `*` at the line's end isn't one: a fine write
+ * can put a marker after it, which micromark reads as text it can close against (the review of
+ * #2066). Only the text that an edit deletes is read so: a `*` that it types, or one beside it, is
+ * a delimiter. The length and every position stay as they are.
+ */
+function bulletsUnstarred(text: string): string {
+  return text.replace(
+    /^ {0,3}(?:>[ \t]? {0,3})*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)+/gm,
+    (prefix: string, at: number) =>
+      // A rule of `*` is left as it is: it is no bullet, and #1961 needs none of it.
+      STAR_RULE.test(text.slice(at, lineEnd(text, at))) ? prefix : prefix.replaceAll('*', '-'),
+  );
+}
+
+/** A line that is a rule of `*`, in block quotes or not. */
+const STAR_RULE = /^[ \t>]*(?:\*[ \t]*){3,}$/;
+
+/** `text.slice(from, to)` with its bullets unstarred, read in whole lines, from the start of
+ * `from`'s line to the end of `to`'s, which decide whether a `*` is one. */
+function unstarredSlice(text: string, from: number, to: number): string {
+  const start = lineStart(text, from);
+  const end = Math.min(text.length, Math.max(to + 1, lineEnd(text, to)));
+  return bulletsUnstarred(text.slice(start, end)).slice(from - start, to - start);
+}
+
+/**
  * Whether an edit is made at an emphasis delimiter in a paragraph that holds a marker: it replaces
  * or deletes a `*`, `_` or `~`, types one, or sits right against one (a marker between them does not
  * part them). A fine write there can leave the delimiter run cut by a marker, which micromark reads
@@ -1714,7 +1791,12 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
     if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
-    if (DELIMITER.test(edit.insert) || DELIMITER.test(text.slice(edit.from, edit.to))) return true;
+    // A list's bullet `*` that the edit deletes is no delimiter (#1961). A `*` that it types is one,
+    // whatever it may be once typed, and so is a `*` beside it: a marker written there, or a letter
+    // typed in front of it, can let it open or close emphasis (the review of #2066).
+    if (DELIMITER.test(edit.insert) || DELIMITER.test(unstarredSlice(text, edit.from, edit.to))) {
+      return true;
+    }
     const before = text.slice(from, edit.from).replace(/<!--[^]*?-->/g, '');
     const after = text.slice(edit.to, to).replace(/<!--[^]*?-->/g, '');
     return DELIMITER.test(before.slice(-1)) || DELIMITER.test(after.slice(0, 1));
@@ -1737,9 +1819,11 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
+    // `atDelimiter`).
     return (
       DELIMITER.test(edit.insert) ||
-      DELIMITER.test(text.slice(edit.from, edit.to)) ||
+      DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );
   });
@@ -1930,6 +2014,20 @@ export function ordersDifferNear(file: string, first: number, last: number): boo
  * so that the cost does not grow with the file. A decision that is refused ends its order.
  */
 export function ordersReadOtherwiseNear(file: string, first: number, last: number): boolean {
+  return ordersReadNear(file, first, last) !== 'alike';
+}
+
+/**
+ * How `file` reads in every order of deciding the marks of the paragraphs from `first` to `last`
+ * (`ordersReadOtherwiseNear`): `alike` as its newest view in each, `otherwise` in one at least, and
+ * `unread` where there are more of them, or of the states, than are read, or a mark runs out of
+ * them: a limit of the reading, not a finding.
+ */
+export function ordersReadNear(
+  file: string,
+  first: number,
+  last: number,
+): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
   const startOf = (at: number) => {
@@ -1962,16 +2060,20 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
       }
     }
     if (!grown) break;
-    if (round >= 3) return true;
+    if (round >= 3) return 'unread';
   }
-  if (ids.size > MOST_NEAR_MARKS) return true;
+  if (ids.size > MOST_NEAR_MARKS) return 'unread';
+  let over = false;
   // The ledger only: the body after the stretch holds no mark that a decision here could reach.
   const tail = file.slice(end);
   const seen = new Set<string>();
   const walk = (stretch: string): boolean => {
     if (seen.has(stretch)) return true;
     seen.add(stretch);
-    if (seen.size > MOST_STATES) return false;
+    if (seen.size > MOST_STATES) {
+      over = true;
+      return false;
+    }
     if (readHtml(stretch) !== readHtml(newestView(stretch).text)) return false;
     const current = stretch + tail;
     for (const mark of parse(current).marks) {
@@ -1990,7 +2092,8 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
     }
     return true;
   };
-  return !walk(file.slice(from, to));
+  if (walk(file.slice(from, to))) return 'alike';
+  return over ? 'unread' : 'otherwise';
 }
 
 /**

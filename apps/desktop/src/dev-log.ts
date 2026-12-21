@@ -99,7 +99,7 @@ export interface MarkState {
   window: { width: number; height: number; scale: number; scrollTop: number };
   /** The sheets, notices and notifications open, by their words. */
   open: { sheets: string[]; notice: string | null; notifications: string[] };
-  /** Each agent run's line, as the margin shows it. */
+  /** Each agent run's state, as the dev log last wrote it (`run-log.ts`). */
   runs: string[];
 }
 

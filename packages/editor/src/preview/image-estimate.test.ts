@@ -2,6 +2,7 @@
 // A picture's height before it is drawn (#1431): what a picture adds to a line of text, and the
 // pictures that are counted so. Where CodeMirror puts them needs a layout: the journey
 // `picture-heights.spec.ts` scrolls through an album and holds the page's height.
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { pictureRoom, pictureRooms } from './image-estimate.ts';
@@ -49,6 +50,7 @@ function mount(doc: string, sizes: Record<string, { width: number; height: numbe
     resolveImage: (src) => `blob:${src}`,
     imageSize: (src) => sizes[src] ?? null,
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   mounted.push(editor);
   return editor;
 }

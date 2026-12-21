@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { isolateHistory } from '@codemirror/commands';
 import { EditorSelection } from '@codemirror/state';
 import { runScopeHandlers } from '@codemirror/view';
@@ -51,6 +52,7 @@ function mount(doc: string, options: { tracking?: boolean } = {}): Mounted {
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   mounted.push(editor);
   return { editor, changes };
 }

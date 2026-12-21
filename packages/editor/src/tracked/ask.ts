@@ -316,3 +316,30 @@ export function askUntrackedEdit(
   });
   return true;
 }
+
+/**
+ * A command that pending changes are in the way of, with Track Changes off (design §3.4, #2080):
+ * asked about in the words of `title` ("Making this edit accepts Bo Chen's 1 pending change in this
+ * paragraph. Make the text bold?"), every time, and `make` accepts them and makes it on Make Edit.
+ * False where there is no host to ask, and nothing is done.
+ */
+export function askAccept(
+  view: EditorView,
+  edit: { title: string; make: (view: EditorView) => void },
+): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'accept-pending',
+      words: { title: edit.title },
+      doc: state.doc,
+      changes: state.changes([]),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make: edit.make,
+    }),
+  });
+  return true;
+}

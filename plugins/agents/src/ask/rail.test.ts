@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
 import { createReview, type ReviewController } from '@redlines/review';
@@ -92,6 +93,7 @@ async function mount(doc = DOC) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc, author: ada });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, in the
   // middle of the update that writes it: the keyboard stays out of the editor here.
   editor.view.focus = () => {};

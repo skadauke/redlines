@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -86,6 +87,7 @@ function load(doc: string, options: Partial<EditorOptions> = {}, saves = true) {
     onNotice: (message) => notices.push(message),
     ...options,
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return { editor, saved, notices };
 }
