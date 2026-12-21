@@ -66,7 +66,7 @@ const NOT_A_TYPE =
   "This block can't change type: Markdown writes it in a way a change couldn't give back. Change it in Plain.";
 export const INSIDE =
   "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
-const ON_ITS_OWN =
+export const ON_ITS_OWN =
   'Only a block with a blank line before and after it (or right under a heading, a thematic break or a closing fence) can change into another kind of block: Markdown would read it into the block next to it.';
 const ONE_LINE = 'A heading is one line. Join the lines of this paragraph first.';
 const BREAK_PENDING = 'A pending change to a line break is in the way. Decide it first.';

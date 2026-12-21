@@ -755,6 +755,21 @@ describe('Body on an item of a tight list (#2082)', () => {
     expect(message(() => typed(doc, rangeOf(doc, 'b'), block('p')))).toContain(ON_ITS_OWN);
   });
 
+  it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {
+    // The list's replacement would fold it in, and rejecting Body alone would lose " mine" (the
+    // review of #2135). Bo's insertion there is no fold: it stays his, beside the replacement.
+    const mine = file('- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma', { p9q8: 'ada' });
+    const range = { from: mine.indexOf('beta'), to: mine.indexOf('beta') };
+    expect(message(() => trackedFormatOne(mine, range, block('p'), ctx('n8fx')))).toContain(
+      ON_ITS_OWN,
+    );
+    const bos = file('- alpha\n- beta<!--ins p9q8--> his<!--/p9q8-->\n- gamma', { p9q8: 'bo' });
+    const { changes, markIds } = trackedFormatOne(bos, range, block('p'), ctx('n8fx'));
+    const on = applyChanges(bos, changes);
+    expectEveryDecision('Body', bos, on, markIds, { structure: block('p') });
+    expect(rejected(on, 'n8fx'), 'his insertion kept').toContain('beta<!--ins p9q8--> his');
+  });
+
   it('still refuses an item whose text a lazy line goes on, or that is alone in its list', () => {
     // `--` is more of b's text: a blank line above it would make it a line of its own.
     for (const [doc, word] of [

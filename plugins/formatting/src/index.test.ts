@@ -695,6 +695,19 @@ describe('Body on an item of a tight list (#2082)', () => {
     expect(editor.getDoc().slice(head - 6, head - 4)).toBe('\n\n');
   });
 
+  it('keeps the refusal, tracked, where the list holds your own pending insertion', () => {
+    // The replacement would fold it in, and rejecting Body alone would lose " mine" (#2135's review).
+    const mine =
+      '- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  p9q8: {by: ada, at: 2026-11-30T09:00Z}\n-->\n';
+    const { editor, notices } = mount(mine, { tracking: true });
+    select(editor, mine.indexOf('beta') + 2);
+    editor.commands.run('block.body');
+    expect(editor.getDoc()).toBe(mine);
+    expect(notices).not.toContain(
+      'Tracked as a replacement of the whole list, so that the file and the document read alike.',
+    );
+  });
+
   it('does the same at the first and the last item', () => {
     for (const [word, expected] of [
       [
