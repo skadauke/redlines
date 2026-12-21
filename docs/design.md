@@ -3799,13 +3799,14 @@ first time, and the pane says plainly what the choice means:
   not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
   Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
   Show Log, the provider by the name people know it by and never the account in its folder's
-  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
-  refusals, which say what is really wrong, and never from a word in the file's name; from
-  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
-  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
-  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
-  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
-  doesn't repeat, and the log holds. A
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed
+  some other way, a reason in Redlines' own words where the system gave one of a few (it took too
+  long, the disk reported an error, the system cancelled the read) and none otherwise, with Show
+  Log (#382): what the agent wrote of it is its own text, which the card doesn't repeat, and the
+  log holds. A cloud read is told after the refusals, which say what is really wrong, and never
+  from a word in the file's name. A comment's run, a question in Ask's bubble and a message in the
+  chat tell a failed read alike, once for each cause and place in a run or a question, and the
+  question is answered all the same; an ACP agent (OpenClaw and the others) tells none yet. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
