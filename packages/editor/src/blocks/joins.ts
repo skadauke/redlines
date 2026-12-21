@@ -1343,8 +1343,12 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
  */
 function continuesText(row: string, outer: string, offset: number): boolean {
   if (row.replace(MARKER, '') !== row || !row.startsWith(outer)) return false;
-  const rest = row.slice(outer.length);
-  if (/^[ \t]*$/.test(rest)) return false;
+  if (/^[ \t]*$/.test(row.slice(outer.length))) return false;
+  // Its indentation in columns, a tab to the next stop of four, as CommonMark counts it: `\t- b`
+  // under `- a` is a sublist, not a lazy line.
+  const white = /^[ \t]*/.exec(row.slice(outer.length))![0].length + outer.length;
+  const indent = columnAt(row, white) - columnAt(row, outer.length);
+  const rest = ' '.repeat(indent) + row.slice(white);
   // A line as far in as the item's text is the item's own, where a block starts after that far.
   const own = /^ */.exec(rest)![0].length >= offset;
   if (own && /^ *(?:=+|-+)[ \t]*$/.test(rest)) return false;
