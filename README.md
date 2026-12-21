@@ -60,7 +60,8 @@ and when, and the comment threads, are in a block at the end of the file.
   export holds them too. Spelling and grammar are checked as you type, in prose only, and the system's
   autocorrection and text replacements work.
   Find and Replace (⌘F, ⌥⌘F) works on the text you see, and with Track Changes on a replacement is
-  a tracked change. ⌘= and ⌘- zoom the whole window, and a pinch or ⌃⌘= and ⌃⌘- the text alone. The sidebar (⌃⌘S) lists
+  a tracked change. ⌘= and ⌘- zoom the whole window, and a pinch or ⌃⌘= and ⌃⌘- the text alone. File › Back and Forward (⌃⌘← and ⌃⌘→) step through the files a
+  window has shown. The sidebar (⌃⌘S) lists
   the folders and documents of the document's project, its repository or else its folder, and
   holds the chat; Preferences › General says whether it opens with a file (off at first). Plain
   text files (`.txt`) open and save as Markdown files do, and code blocks have syntax colors. Local
