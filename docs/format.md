@@ -1504,7 +1504,10 @@ code `no-legal-placement`.
 
 No line of a paragraph, heading, list item, block quote, footnote, table row or HTML-block
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
-checkbox) and up to three spaces. This includes continuation and lazy lines. In CommonMark, a line
+checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
+a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
+lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
