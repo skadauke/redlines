@@ -192,19 +192,94 @@ export function headingStartSpaces(text: string, edit: TextChange): TextChange {
     ? /^[ \t]*/.exec(text.slice(edit.to, endOfLine(text, edit.to)))![0].length
     : 0;
   if (lead === 0 && left === 0) return edit;
-  // Front matter, code, raw HTML and comments are no heading, and take every space as typed.
-  if (from <= frontMatterEnd(text)) return edit;
-  const inside = (range: { from: number; to: number }) => range.from < from && from <= range.to;
-  if (scan(text).verbatim.some(inside)) return edit;
-  if (indentedCodeBlocks(text).some(inside)) return edit;
-  if (inHtmlBlock(text, start, markers)) return edit;
+  if (!inHeadingText(text, start, from, markers)) return edit;
   return { from, to: edit.to + left, insert: insert.slice(lead) };
 }
 
-/** `edits` through `headingStartSpaces`, without those that it leaves writing nothing. */
+/** Whether `at`, on the line that starts at `start`, is in an ATX heading's line, not in front
+ * matter, code, raw HTML or a comment, which are no heading and take every space as typed. */
+function inHeadingText(
+  text: string,
+  start: number,
+  at: number,
+  markers: readonly MarkerRange[],
+): boolean {
+  if (at <= frontMatterEnd(text)) return false;
+  const inside = (range: { from: number; to: number }) => range.from < at && at <= range.to;
+  if (scan(text).verbatim.some(inside)) return false;
+  if (indentedCodeBlocks(text).some(inside)) return false;
+  return !inHtmlBlock(text, start, markers);
+}
+
+/** A heading's line, up to the white space after its `#`s: its containers, then the `#`s. */
+const HEADING_LINE = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])[ \t]))* {0,3}#{1,6}[ \t]/;
+
+/**
+ * `edit` without the white space that it would take from in front of an ATX heading's closing `#`s
+ * (format §3.2). The `#`s close the heading only after white space; a marker right in front of them
+ * makes them text: `## <!--del k3x9 gamma -->##` reads as a heading whose text is `##`, where its
+ * newest view, `## ##`, reads as an empty one. So a deletion (or what is only white space in its
+ * place) that ends right in front of a closing run, and whose text ends in white space, leaves that
+ * white space where it is: `## <!--del k3x9 gamma--> ##`. Its first word taken with its space
+ * (`headingStartSpaces`) and its last word deleted with the space after it are such deletions.
+ */
+export function closingRunSpace(text: string, edit: TextChange): TextChange {
+  if (edit.from >= edit.to || edit.insert.trim() !== '') return edit;
+  const deleted = text.slice(edit.from, edit.to);
+  if (/[\r\n]/.test(deleted) || /[\r\n]/.test(edit.insert)) return edit;
+  const end = endOfLine(text, edit.to);
+  if (!/^#+[ \t]*$/.test(text.slice(edit.to, end))) return edit;
+  const trail = /[ \t]*$/.exec(deleted)![0].length;
+  if (trail === 0 || trail === deleted.length) return edit;
+  const start = startOfLine(text, edit.from);
+  const markers = markerRanges(parse(text));
+  if (!HEADING_LINE.test(withoutMarkersIn(text, start, end, markers))) return edit;
+  if (!inHeadingText(text, start, edit.from, markers)) return edit;
+  return { from: edit.from, to: edit.to - trail, insert: '' };
+}
+
+/**
+ * `edit` with a space after it, where it is text typed at the start of an ATX heading's text against
+ * a deletion that took the white space after the word it deleted (format §3.2, #1608): `## gamma 42`
+ * with `gamma` deleted is `## <!--del k3x9 gamma -->42`, and a word typed in its place, `del`, reads
+ * `## del 42`, as it does with Track Changes off, not `## del42`. The space is written at the end of
+ * the insertion, where the caret, after the typed text, comes before it. Only for text that starts
+ * and ends with none, typed where only the line's containers, the `#`s, their white space and the
+ * markers of changes that show no text stand before it, and right in front of the heading's text
+ * (after such markers, the last deletion among them ending in white space).
+ */
+export function spaceAfterTyped(text: string, edit: TextChange): TextChange {
+  if (edit.from !== edit.to || edit.insert === '' || /[\r\n]/.test(edit.insert)) return edit;
+  if (/^[ \t]|[ \t]$/.test(edit.insert)) return edit;
+  const start = startOfLine(text, edit.from);
+  if (!text.slice(start, edit.from).includes('#')) return edit;
+  const markers = markerRanges(parse(text));
+  if (!ENDS_IN_HEADING.test(withoutMarkersIn(text, start, edit.from, markers))) return edit;
+  // The markers that stand together at the edit, before and after it.
+  let from = edit.from;
+  let to = edit.from;
+  for (let found = true; found;) {
+    found = false;
+    for (const marker of markers) {
+      if (marker.role === 'ledger') continue;
+      if (marker.to === from && marker.from < from) [from, found] = [marker.from, true];
+      if (marker.from === to && marker.to > to) [to, found] = [marker.to, true];
+    }
+  }
+  if (!/^[^ \t\r\n]/.test(text.slice(to, endOfLine(text, to)))) return edit;
+  const last = markers
+    .filter((m) => m.role === 'open' && m.mark?.kind === 'del' && from <= m.from && m.to <= to)
+    .at(-1);
+  if (!/[ \t]$/.test(last?.segment?.payload ?? last?.mark?.payload ?? '')) return edit;
+  if (!inHeadingText(text, start, edit.from, markers)) return edit;
+  return { ...edit, insert: `${edit.insert} ` };
+}
+
+/** `edits` through `headingStartSpaces`, `spaceAfterTyped` and `closingRunSpace`, without those
+ * that they leave writing nothing. */
 export function headingStartSpacesAll(text: string, edits: readonly TextChange[]): TextChange[] {
   return edits.flatMap((edit) => {
-    const spaced = headingStartSpaces(text, edit);
+    const spaced = closingRunSpace(text, spaceAfterTyped(text, headingStartSpaces(text, edit)));
     return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
   });
 }

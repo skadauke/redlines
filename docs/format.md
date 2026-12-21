@@ -1515,7 +1515,28 @@ and the markers of changes that show no text stand before the edit on its line, 
 the line. After `#`s that have no space yet, the space that makes them a heading is typed as it
 is; past the heading's first text every space is text; and front matter, code, an HTML block and a
 comment take every space as typed. With Track Changes off no marker is written, the space shows
-nowhere, and it stays as typed. Tested: `heading-spaces.test.ts` of `packages/format`.
+nowhere, and it stays as typed.
+
+A word typed against such a deletion, after it or in front of it, gets the space back at its end:
+`## <!--del k3x9 gamma --><!--ins m2bd-->del <!--/m2bd-->42` reads `## del 42`, as the same keys
+do with Track Changes off, and the caret comes before the space, so that the word goes on. It is
+so for text with no white space at its start or end, typed where only the line's containers, the
+`#`s, their white space and the markers of changes that show no text stand before it, right in
+front of the heading's text, where the last deletion among those markers ends in white space.
+
+A heading's closing run of `#`s closes it only after white space, and a marker right in front of
+it makes it text: `## <!--del k3x9 gamma -->##` reads as a heading whose text is `##`, where its
+newest view, `## ##`, is an empty heading. So a deletion (or what is only white space in its place)
+that ends right in front of a closing run, and whose text ends in white space, leaves that white
+space where it is: the first word taken with its space as above, and the last word deleted with
+the space after it, are written `## <!--del k3x9 gamma--> ##` and `## gamma <!--del k3x9 42--> ##`.
+Tested: `heading-spaces.test.ts` of `packages/format` (every level, in a quote and an item, with
+and without a closing run, one word and several, the first, the last and the only one deleted, by
+a person's edit and an agent's) and of `packages/editor`.
+
+Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
+author's own replacement of the first word whose new text they then delete,
+`## <!--sub k3x9 gamma--><!--/k3x9--> 42`, and files written before this rule.
 
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and

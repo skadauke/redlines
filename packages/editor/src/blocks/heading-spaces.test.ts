@@ -2,8 +2,10 @@
 // White space at the start of a heading's text (format §3.2, #1608). Markdown shows none of it, and
 // a tracked change's marker in front of it would make it text of the heading: the first word of
 // `## gamma 42` selected and deleted left `## <del gamma> 42`, which a reader of the file reads as
-// ` 42` where the newest view reads `42`. With Track Changes on, the deletion takes the space, and
-// a space typed there writes nothing; with it off, no marker is written, and the keys type as ever.
+// ` 42` where the newest view reads `42`. With Track Changes on, the deletion takes the space, a
+// word typed in its place gets it back, and a space typed there writes nothing; a deletion right in
+// front of a closing run of `#`s leaves the space the run needs. With Track Changes off, no marker
+// is written, and the keys type as ever.
 
 import { scriptRows } from './script.ts';
 
@@ -35,6 +37,51 @@ scriptRows([
     keys: [{ type: ' ' }, { type: 'x' }],
     tc: true,
     expect: { file: '## <ins>x</ins>gamma 42', caret: '## <ins>x‸</ins>gamma 42' },
+  },
+  {
+    // A word typed in place of the deleted one gets the space back (review of #1982): the caret
+    // comes before it, so that the word goes on.
+    name: 'a word typed after the deleted first word is followed by its space',
+    doc: '## [gamma] 42',
+    keys: ['Backspace', { type: 'd' }, { type: 'e' }],
+    tc: true,
+    expect: {
+      file: '## <del gamma ><ins>de </ins>42',
+      caret: '## <del gamma ><ins>de‸ </ins>42',
+      newest: '## de 42',
+      original: '## gamma 42',
+    },
+  },
+  {
+    name: "the same after another person's deletion of the first word",
+    doc: '## <del gamma >‸42',
+    others: 'bo',
+    keys: [{ type: 'd' }, { type: 'e' }],
+    tc: true,
+    expect: { newest: '## de 42', original: '## gamma 42' },
+  },
+  {
+    // A heading's closing run is closed only after white space: the deletion leaves it there.
+    name: 'the only word of a heading with a closing run, deleted, leaves the space before the run',
+    doc: '## [gamma] ##',
+    keys: ['Backspace'],
+    tc: true,
+    expect: { file: '## <del gamma> ##', newest: '##  ##', original: '## gamma ##' },
+  },
+  {
+    name: 'the same in a quote and an item, after more than one space, and with Delete',
+    doc: '> - # [gamma]  ##',
+    keys: ['Delete'],
+    tc: true,
+    expect: { file: '> - # <del gamma>  ##', original: '> - # gamma  ##' },
+  },
+  {
+    // The editor's keys take the run with the heading's last text; the file reads as its views.
+    name: 'the last word deleted with the space after it reads as written',
+    doc: '## gamma [42 ]##',
+    keys: ['Backspace'],
+    tc: true,
+    expect: { original: '## gamma 42 ##' },
   },
   {
     name: 'with Track Changes off the keys type as ever',
