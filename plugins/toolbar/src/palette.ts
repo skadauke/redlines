@@ -70,7 +70,6 @@ const BLOCKS: Readonly<Record<string, 'turn' | 'insert'>> = {
   'block.details': 'insert',
   'block.alert': 'insert',
   'block.rule': 'insert',
-  'insert.quote': 'insert',
 };
 
 /** One line of the palette. */
@@ -104,7 +103,7 @@ const PALETTE_NAMES: Readonly<Record<string, string>> = {
   'image.insert': 'Insert Image',
   'block.table': 'Insert Table',
   'block.code': 'Insert Code Block',
-  'block.quote': 'Insert Quote',
+  'block.quote': 'Make Quote',
   'block.alert': 'Insert Callout',
   'format.code': 'Format as Code',
   'comment.add': 'Add Comment',

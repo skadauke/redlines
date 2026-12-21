@@ -9,6 +9,7 @@
 import {
   HARD_BREAK,
   afterBullet,
+  afterDefinitions,
   bodyStart,
   breakEnd,
   openerRange,
@@ -364,7 +365,10 @@ function scaffolds(
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
     if (warned.has(warning.id) || current.startsWith('<!--split', range.from)) continue;
-    const kind = lineStartKind(current, range.from, hidden);
+    const read = lineStartKind(current, range.from, hidden);
+    // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    const kind =
+      read === 'continuation' && afterDefinitions(current, range.from, hidden) ? 'block' : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
     const chain = markersFrom(spots, range.from);
     const stop = chain.findIndex((spot) => !spot.closes && !spot.carries);
@@ -388,11 +392,27 @@ function scaffolds(
     // list), the openers stand one after the other on the box's line, and the last one carries the
     // line break (format §2.6, #1993).
     const lastCarrier = each.at(-1);
-    repairs.push(
-      ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
-        ? [lastCarrier]
-        : each),
-    );
+    // An opener on the line under another opener's carrier, on a task's box (a second mark that
+    // starts the text after the first one): where its own line would end the box's paragraph, it
+    // goes up to the box's line, after the opener above, whose carrier it then has (#1969).
+    const above = run.every((spot) => !spot.closes)
+      ? underBox(current, spots, range.from, prefix, eol)
+      : undefined;
+    const up: TextChange[] = above
+      ? [
+          { from: above.to, to: above.to, insert: current.slice(range.from, last.to) },
+          { from: range.from, to: last.to, insert: '' },
+        ]
+      : [];
+    if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
+      repairs.push(...up);
+    } else {
+      repairs.push(
+        ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
+          ? [lastCarrier]
+          : each),
+      );
+    }
     // Closers at the end of the line keep the text off no opener: they get a line of their own,
     // where that does not split a paragraph in either view.
     if (removing && stop === -1 && last.closes && betweenBlocks(current, last.to)) {
@@ -400,6 +420,29 @@ function scaffolds(
     }
   }
   return repairs;
+}
+
+/**
+ * The opener on a task's box whose carrier puts the line of `at` under it: `at` stands after the
+ * carrier's prefix (`prefix`, nothing but spaces and quote markers), and the opener ends the line
+ * before. Undefined where there is none.
+ */
+function underBox(
+  current: string,
+  spots: readonly MarkerSpot[],
+  at: number,
+  prefix: string,
+  eol: string,
+): MarkerSpot | undefined {
+  if (!/^[ \t>]*$/.test(prefix)) return undefined;
+  const start = lineStart(current, at);
+  if (start < eol.length || current.slice(start - eol.length, start) !== eol) return undefined;
+  const end = start - eol.length;
+  const opener = spots.find((spot) => spot.to === end && !spot.closes && spot.carries);
+  if (!opener) return undefined;
+  return onTaskBox(current.slice(lineStart(current, opener.from), opener.from))
+    ? opener
+    : undefined;
 }
 
 /** Whether the text in front of an opener on its line, without markers, ends with a task's box. */

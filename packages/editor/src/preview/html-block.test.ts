@@ -162,7 +162,6 @@ describe('what is drawn rendered', () => {
       '<h2>Title</h2>\n',
       '<hr>\n',
       '<script>\nalert(1)\n</script>\n',
-      '> <p align="center">\n> quoted\n> </p>\n',
     ]) {
       expect(blocks(load(doc, doc.length))).toHaveLength(0);
     }

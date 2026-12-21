@@ -184,10 +184,14 @@ describe('a quote in a list item (#1551)', () => {
   });
 
   it('is drawn with its bar at the box and its padding, as a quote is outside a list', () => {
-    // The quote's own padding, not the callout box's, and a hanging line's a little more.
-    expect(baseThemeSpec['.rl-quote.rl-box-in-item']).toMatchObject({ paddingLeft: s(18) });
+    // The quote's own padding, not the callout box's, and a hanging line's a little more. The
+    // quote's padding is `--rl-quote-in`, deeper in a quote in a quote (#1904).
+    expect(baseThemeSpec['.rl-quote']).toMatchObject({ '--rl-quote-in': s(18) });
+    expect(baseThemeSpec['.rl-quote.rl-box-in-item']).toMatchObject({
+      paddingLeft: 'var(--rl-quote-in)',
+    });
     expect(baseThemeSpec['.rl-quote.rl-box-in-item.rl-hang']).toMatchObject({
-      paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * 0.6em)`,
+      paddingLeft: `calc(var(--rl-quote-in) + (var(--rl-hang) - var(--rl-box)) * 0.6em)`,
     });
   });
 });

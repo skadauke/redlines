@@ -151,3 +151,17 @@ describe("a block's type where a pending change starts its text (#1601)", () => 
     expect(editor.getDoc()).toBe(QUOTE);
   });
 });
+
+describe('a list with an item with no text, selected whole (#1601)', () => {
+  it('numbers it tracked, as a replacement of the list, with nothing to ask (#2026 review)', async () => {
+    const doc = '- a\n- \n- c\n';
+    const { editor, asked, refused } = mount(doc, true, ['make'], true, '- a\n- \n- c');
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toMatch(
+      /^<!--sub [a-z0-9]{4} - a\\n- \\n- c-->\n1\. a\n1\. \n1\. c<!--\/[a-z0-9]{4}-->/,
+    );
+  });
+});

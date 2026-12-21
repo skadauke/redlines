@@ -108,7 +108,7 @@ interface Hook {
   dockToolbar(docked: boolean): void;
   refuse(message: string): void;
   askAboutRefusals(kept: number, fit: number): Promise<string>;
-  menuRow(text: string): { enabled: boolean; run(): boolean } | null;
+  menuRow(text: string): { enabled: boolean; checked: boolean; run(): boolean } | null;
   parsedAtViewport(): boolean;
 }
 
@@ -432,6 +432,15 @@ export class Journey {
       const found = window.__redlines!.menuRow(row);
       if (!found) throw new Error(`There is no menu row ${row}`);
       return found.enabled;
+    }, text);
+  }
+
+  /** Whether a row of the menu bar has its check mark. */
+  menuChecked(text: string): Promise<boolean> {
+    return this.page.evaluate((row) => {
+      const found = window.__redlines!.menuRow(row);
+      if (!found) throw new Error(`There is no menu row ${row}`);
+      return found.checked;
     }, text);
   }
 
