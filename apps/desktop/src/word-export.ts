@@ -5,6 +5,7 @@
 
 import type { Host } from './host.ts';
 import { basename, dirname } from './host.ts';
+import { markdownDialect } from './file-names.ts';
 import { PASSING_MS } from './ui/notifications.ts';
 import type { NotificationOptions } from './ui/notifications.ts';
 
@@ -12,7 +13,7 @@ interface WordExportParts {
   host: Pick<Host, 'exportWord' | 'reveal'>;
   /** The document's text, with its marks. */
   text: string;
-  /** The document's name, without an extension. */
+  /** The document's name, as its title shows it (`Plan.md`), or Untitled. */
   name: string;
   /** The document's file, if it has one. */
   path: string | null;
@@ -41,8 +42,11 @@ export async function exportToWord(parts: WordExportParts): Promise<string | nul
   const { exportDocx } = await import('@redlines/word');
   // What the export leaves out is what it says it left out: a picture it read is no longer missing.
   const report: { kind: string; message: string }[] = [];
+  // A .qmd or .Rmd file's cross-references are Quarto's, even in a part with no other Quarto (#1709).
+  const dialect = markdownDialect(parts.path ?? parts.name);
   const bytes = await exportDocx(parts.text, {
     report,
+    ...(dialect ? { dialect } : {}),
     ...(parts.images ? { images: parts.images } : {}),
     ...(parts.files ? { files: parts.files } : {}),
   });
