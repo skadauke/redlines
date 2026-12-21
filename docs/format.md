@@ -5639,13 +5639,30 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   one space may be left out, and a list item's indent, which may not, since a closer at the first
   column would end the list. Where the line under the table is empty and the container ends there
   (a quote always does, its lines needing their `>`; a list item does when what comes next is
-  neither its text nor an item), the closer stands at the first column, where it ends nothing that
-  had not ended: a `>` there would join the quote to the next one, and an indent would take the
-  text after it into the item. Removed, it leaves the empty line, byte for byte. So where the blank line under a table in a list item is empty, the
-  closer's line has the item's indent, and when the mark is decided or the thread deleted that
-  line stays as a blank line of spaces: it reads as the blank line it was, and is not the byte it
-  was. A tracked replacement there takes that blank line into its old text, so that rejecting it
-  gives the line back and accepting it leaves one blank line, never one more.
+  neither its text nor an item), that line stays, so the container ends where it did, and the
+  closer stands on a line of its own above it, in the container, with its prefix (`>` alone in a
+  quote, the item's indent in an item): a `>` on the empty line would join the quote to the next
+  one, and a closer at the first column, right under the container's last line, would be taken into
+  the container by pandoc's lazy lines, with the text after it. Removed, it leaves a blank line of
+  the container there, which reads the same, and is not the byte it was. So, too, where the blank
+  line under a table in a list item is empty and the item goes on, the closer's line has the item's
+  indent, and when the mark is decided or the thread deleted that line stays as a blank line of
+  spaces. A tracked replacement there takes that blank line into its old text, so that rejecting it
+  gives the line back and accepting it leaves one blank line, never one more; under a table that
+  ends its item, the empty line stays under the closer. A tracked edit in a quote's table is written
+  as a replacement of the whole quote, the unit that holds it. Where the table ends the quote, the
+  replacement's closer stands on the quote's last line (or a line of the quote of its own under it)
+  and the empty line after the quote stays; the old text gives up its last line break, which the
+  closer's line stands for. Rejecting gives the file back byte for byte, and accepting leaves one
+  blank line of the quote more, once. A quote whose line above the table is empty (not `>`), and a
+  quote in a quote, have no unit that holds the replacement: the edit is refused (`GRID_TRACK`), and
+  the editor asks to make it untracked.
+
+  Not read, and an edit in them written as before, its markers in the cells (which pandoc then
+  reads otherwise): a table that is an item's first child (`- +---+`), a table with the next item
+  right under it and no blank line between them, a quote's table with a lazy line (one with no
+  `>`), a tab at the item's content column, and a table in a quote in a quote with a line of the
+  outer quote under it (`> > +---+`, then `>`).
 - **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
   cell's text take it up, one space staying in front of the bar. Where there is no room, the column
   is made wider on every line of the table, by more of the rule (in front of its colon, if it has

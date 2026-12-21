@@ -150,8 +150,9 @@ const NESTED = (prefix: string, kind: string, taste: string) =>
  * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
  * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
  * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
- * is `marked` with them accepted. Two more tables are in a list item and in a quote, edited and
- * commented on too (#1999). `long` and `marker` are what an edit used to write, a line one
+ * is `marked` with them accepted. Four more tables are in a list item and in a quote, edited and
+ * commented on too (#1999): two with more of their container under them, and two that end it, with
+ * text after it. `long` and `marker` are what an edit used to write, a line one
  * character longer and a marker in a cell: the check's guards, which must not read as the tables.
  */
 export function gridProbe(): Record<
@@ -183,6 +184,20 @@ export function gridProbe(): Record<
     '>',
     '> The end of the quote.',
     '',
+    // Two more that end their container, with text after it, which pandoc's lazy lines would take
+    // into the item or the quote if a mark's closer stood at the first column right under it.
+    '- A last item with a table:',
+    '',
+    NESTED('  ', 'Quinces', 'tangy'),
+    '',
+    'Text after the list.',
+    '',
+    '> A quote that ends with a table:',
+    '>',
+    NESTED('> ', 'Limes', 'zesty'),
+    '',
+    'Text after the quote.',
+    '',
     'After the tables.',
     '',
   ].join('\n');
@@ -201,12 +216,16 @@ export function gridProbe(): Record<
   edited = off(edited, '- red', ' ✅');
   edited = off(edited, 'Plums', ' and quinces');
   edited = off(edited, 'Figs', 'x');
+  edited = off(edited, 'Quinces', 'x');
+  edited = off(edited, 'Limes', 'x');
   let marked = edit(plain, 'Apples', ' and plums', 6, 0);
   marked = edit(marked, 'Pears', '\n', 2, 0);
   marked = edit(marked, 'Earth', 'Mars');
   marked = edit(marked, 'soft', '🚀', 4, 0);
   marked = edit(marked, 'Plums', ' and quinces', 5, 0);
   marked = edit(marked, 'Figs', 'x', 4, 0);
+  marked = edit(marked, 'Quinces', 'x', 7, 0);
+  marked = edit(marked, 'Limes', 'x', 5, 0);
   // A comment on a word of a cell, which is anchored on the whole table.
   const view = newestView(marked);
   const word = view.text.indexOf('green');
@@ -217,6 +236,8 @@ export function gridProbe(): Record<
   for (const [find, note] of [
     ['sweet', 'How sweet?'],
     ['dry', 'How dry?'],
+    ['tangy', 'How tangy?'],
+    ['zesty', 'How zesty?'],
   ] as const) {
     const now = newestView(marked);
     const at = now.text.indexOf(find);
@@ -238,17 +259,19 @@ export const GRID_WORDS = {
   plain: [
     ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
     ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
-    ...['Kind', 'Taste', 'Plums', 'sweet', 'Figs', 'dry'],
+    ...['Kind', 'Taste', 'Plums', 'sweet', 'Figs', 'dry', 'Quinces', 'tangy', 'Limes', 'zesty'],
   ],
   edited: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Propertyx', 'Earth', '14', 'max', '56.7'],
     ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
   ],
   marked: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
     ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
   ],
 };
 

@@ -846,6 +846,43 @@ describe('a grid table in a list item or a quote (#1999)', () => {
    * (§9.7). */
   const loose = (text: string) => text.replace(/^([ \t>]*?)[ \t]+$/gm, '$1');
 
+  it('in a CRLF file, in each place, is read, fitted, marked and tracked, each line keeping its CRLF', () => {
+    // The review of #2039: each loop the reader and the writer added walks the lines, and a CRLF's
+    // `\r` once held one in place (the editor froze). Every place, and every shape that ends its
+    // container (the tests above), in CRLF.
+    for (const [where, prefix, lf] of PLACES) {
+      const text = lf.replace(/\n/g, '\r\n');
+      const crlfOnly = (file: string, say: string) => {
+        expect(/\r(?!\n)|(?<!\r)\n/.test(bodyOf(file)), `${say}: a lone \\r or \\n`).toBe(false);
+      };
+      expect(tableIn(text, prefix)?.replace(/\r/g, ''), where).toBe(FRUIT);
+      // Typed past the padding: the column is made wider on every line, which keeps its CRLF.
+      const wide = untracked(text, typed(text, 'Apples', 6, ' and plums'));
+      crlfOnly(wide, `${where} typed`);
+      const lines = tableIn(wide, prefix)!.split('\r\n');
+      expect(new Set(lines.map((line) => line.length)).size, where).toBe(1);
+      // A comment on a word, then gone: the file as it was, but for white space on a blank line.
+      const word = at(text, 'green');
+      const done = addComment(text, { from: word, to: word + 5 }, 'n', pandoc());
+      const marked = applyChanges(text, done.changes);
+      crlfOnly(marked, `${where} comment`);
+      expect(tableIn(marked, prefix)?.replace(/\r/g, ''), where).toBe(FRUIT);
+      // (In a list item the empty line under the table keeps the item's indent, §9.7.)
+      const gone = applyChanges(marked, deleteThread(marked, done.id));
+      expect(loose(gone.replace(/\r/g, '')), where).toBe(loose(lf));
+      crlfOnly(gone, `${where} removed`);
+      // A tracked letter: rejected, the file as it was; accepted, the table as typed.
+      const edited = tracked(text, typed(text, 'Pears', 5, 'x'));
+      crlfOnly(edited, `${where} tracked`);
+      expect(bodyOf(applyChanges(edited, rejectAll(edited, undefined, 'pandoc'))), where).toBe(
+        bodyOf(text),
+      );
+      const kept = applyChanges(edited, acceptAll(edited, undefined, 'pandoc'));
+      crlfOnly(kept, `${where} accepted`);
+      expect(tableIn(kept, prefix), where).toContain('| Pearsx');
+    }
+  }, 30_000);
+
   it('is read at the container’s prefix, and not where no item is above an indented one', () => {
     for (const [where, prefix, text] of PLACES) expect(tableIn(text, prefix), where).toBe(FRUIT);
     expect(tableIn(doc(indented(FRUIT, '  ')), '  ')).toBeUndefined();
@@ -949,34 +986,83 @@ describe('a grid table in a list item or a quote (#1999)', () => {
     }
   });
 
-  it('where the container ends under it, a mark added then removed gives the file back byte for byte', () => {
-    // The review of #2039: under a table that ends its quote, or the last item of a list with text
-    // after it, the empty line is the end of the container. The closer stands at the first column
-    // there, so it adds no `>` that would join two quotes, and no indent that would take the text
-    // into the item; removed, it leaves the empty line it was.
-    const table = [
-      '+------+-----+',
-      '| Kiwi | a   |',
-      '+======+=====+',
-      '| Kiwi | b c |',
-      '+------+-----+',
+  /** The shapes where the container ends under the table (the reviews of #2039), each in LF and
+   * CRLF: the empty line under the table is the end of the quote or of the list. */
+  const ENDS = [
+    ['two quotes', '> ', (t: string) => `> Top.\n\n${t}\n\n> After.\n`],
+    ['a quote, then text', '> ', (t: string) => `> Top.\n>\n${t}\n\nAfter.\n`],
+    ['a quote at the end of the file', '> ', (t: string) => `> Top.\n>\n${t}\n`],
+    ['a quote in a quote, then text', '> > ', (t: string) => `> > Top.\n> >\n${t}\n\nAfter.\n`],
+    ['a list, then text', '  ', (t: string) => `- Top.\n\n${t}\n\nAfter.\n`],
+    ['a numbered list, then text', '   ', (t: string) => `1. Top.\n\n${t}\n\nAfter.\n`],
+    ['a list, then the next item', '  ', (t: string) => `- Top.\n\n${t}\n\n- Next.\n`],
+  ] as const;
+  const SMALL = [
+    '+------+-----+',
+    '| Kiwi | a   |',
+    '+======+=====+',
+    '| Kiwi | b c |',
+    '+------+-----+',
+  ];
+  const shapes = ENDS.flatMap(([where, prefix, around]) => {
+    const lf = around(indented(SMALL.join('\n'), prefix));
+    return [
+      { where, prefix, text: lf },
+      { where: `${where}, CRLF`, prefix, text: lf.replace(/\n/g, '\r\n') },
     ];
-    for (const [where, prefix, around] of [
-      ['two quotes', '> ', (t: string) => `> Top.\n\n${t}\n\n> After.\n`],
-      ['a quote, then text', '> ', (t: string) => `> Top.\n>\n${t}\n\nAfter.\n`],
-      ['a list, then text', '  ', (t: string) => `- Top.\n\n${t}\n\nAfter.\n`],
-      ['a numbered list, then text', '   ', (t: string) => `1. Top.\n\n${t}\n\nAfter.\n`],
-    ] as const) {
-      const small = around(indented(table.join('\n'), prefix));
-      expect(tableIn(small, prefix), where).toBe(table.join('\n'));
+  });
+  /** Where pandoc's lazy lines would take more into the container while a mark is pending: a line
+   * of closers at the first column right under a line of the container, or a line of the container
+   * that holds only closers with text of no container right under it. */
+  const lazy = (text: string, prefix: string): string | undefined => {
+    const lines = text.split(/\r?\n/);
+    const marker = prefix.trimEnd();
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i]!;
+      const above = lines[i - 1]!;
+      if (/^(?:<!--\/[a-z0-9]+-->)+$/.test(line) && above.startsWith(marker) && above.trim() !== '')
+        return `closers under the container: ${above} / ${line}`;
+      const closersIn = line.startsWith(marker) && /^[ >]*(?:<!--\/[a-z0-9]+-->)+$/.test(line);
+      const next = lines[i + 1] ?? '';
+      if (closersIn && marker !== '' && next.trim() !== '' && !next.startsWith(marker))
+        if (!/^ *(?:[-+*]|\d{1,9}[.)]) /.test(next)) return `text under the closers: ${next}`;
+      if (closersIn && marker === '' && /^ /.test(line) && next.trim() !== '' && !/^ /.test(next))
+        if (!/^(?:[-+*]|\d{1,9}[.)]) /.test(next)) return `text under the closers: ${next}`;
+    }
+    return undefined;
+  };
+  /** The file, or the file with one blank line of the container more under the table, or with the
+   * empty line under it given the item's indent: what a mark there may leave when it goes (§9.7). */
+  const asItWas = (after: string, before: string, prefix: string): boolean => {
+    if (after === before) return true;
+    const eol = before.includes('\r\n') ? '\r\n' : '\n';
+    const end = gridTableAt(before, before.indexOf(`\n${prefix}+`) + 1 + prefix.length)!.to;
+    const needed = prefix.endsWith('> ') ? prefix.slice(0, -1) : prefix;
+    const under = end + eol.length;
+    // Where the container goes on, the closer stood on the empty line, which keeps the indent.
+    if (after === before.slice(0, under) + needed + before.slice(under)) return true;
+    return after === before.slice(0, end) + eol + needed + before.slice(end);
+  };
+
+  it('where the container ends under it, a mark added then removed gives the file back, and nothing is lazy', () => {
+    // A closer there stands on a line of the container of its own, above the empty line, which
+    // stays: so no `>` joins two quotes, and no line is taken into the container by pandoc's lazy
+    // lines while the mark is pending. Removed, it leaves the file, or a blank line of the
+    // container more under the table, which reads the same.
+    for (const { where, prefix, text: small } of shapes) {
+      const table = SMALL.join(small.includes('\r\n') ? '\r\n' : '\n');
+      expect(tableIn(small, prefix)?.replace(/\r/g, ''), where).toBe(SMALL.join('\n'));
       const wrong: string[] = [];
       for (let from = 0; from <= small.length; from++) {
         for (let to = from; to <= small.length; to += to === from ? 1 : 3) {
           for (const kind of ['cmt', 'hl'] as const) {
             // A highlight needs some text: a quote's `>`, a list's marker and white space are none.
-            if (kind === 'hl' && /^[\s>]*[-+*\d.)]*\s*$/.test(small.slice(from, to))) {
-              continue;
-            }
+            if (kind === 'hl' && /^[\s>]*[-+*\d.)]*\s*$/.test(small.slice(from, to))) continue;
+            // An end between a CRLF's two characters: no editor puts one there.
+            if ([from, to].some((at) => small[at - 1] === '\r')) continue;
+            // Only the white space after a table that ends the file: refused at the top level too
+            // (its mark would stand right under the table), which is #1978's, not the container's.
+            if (small.slice(from).trim() === '' && /\+\r?\n$/.test(small)) continue;
             const name = `${where} ${kind} ${from}-${to}`;
             try {
               const done =
@@ -988,12 +1074,14 @@ describe('a grid table in a list item or a quote (#1999)', () => {
                 kind === 'cmt'
                   ? applyChanges(marked, deleteThread(marked, done.id))
                   : applyChanges(marked, accept(marked, done.id, 'pandoc'));
-              if (tableIn(bodyOf(marked), prefix) !== table.join('\n'))
+              const hazard = lazy(bodyOf(marked), prefix);
+              if (tableIn(bodyOf(marked), prefix)?.replace(/\r/g, '') !== table.replace(/\r/g, ''))
                 wrong.push(`${name}: no table`);
-              else if (newestView(marked).text !== small) wrong.push(`${name}: newest`);
-              else if (reading(marked).join() !== reading(small).join())
-                wrong.push(`${name}: micromark`);
-              else if (bodyOf(gone) !== bodyOf(small)) wrong.push(`${name}: removed`);
+              else if (hazard) wrong.push(`${name}: lazy, ${hazard}`);
+              else if (!asItWas(newestView(marked).text, small, prefix))
+                wrong.push(`${name}: newest`);
+              else if (!asItWas(bodyOf(gone), bodyOf(small), prefix))
+                wrong.push(`${name}: removed`);
             } catch (error) {
               wrong.push(`${name}: ${String(error)}`);
             }
@@ -1001,6 +1089,37 @@ describe('a grid table in a list item or a quote (#1999)', () => {
         }
       }
       expect(wrong.slice(0, 30), `${where}: ${wrong.length} wrong`).toEqual([]);
+    }
+  }, 240_000);
+
+  it('where the container ends under it, a tracked edit is rejected byte for byte, and accepting adds at most one blank line', () => {
+    // A quote with an empty line above the table, and a quote in a quote: no unit holds the
+    // replacement, and the editor asks to make the edit untracked (§9.7).
+    const asks = ['two quotes', 'a quote in a quote, then text'];
+    for (const { where, prefix, text } of shapes) {
+      if (asks.some((shape) => where.startsWith(shape))) {
+        const once = () => tracked(text, typed(text, 'Kiwi | a', 4, 'a'));
+        expect(once, where).toThrow(GRID_TRACK);
+        continue;
+      }
+      let marked = text;
+      const lengths: number[] = [];
+      for (const letter of 'abc') {
+        const done = tracked(marked, typed(marked, 'Kiwi', 4 + 'abc'.indexOf(letter), letter));
+        const say = `${where} ${letter}`;
+        expect(bodyOf(applyChanges(done, rejectAll(done, undefined, 'pandoc'))), say).toBe(
+          bodyOf(marked),
+        );
+        expect(lazy(bodyOf(done), prefix), say).toBeUndefined();
+        marked = applyChanges(done, acceptAll(done, undefined, 'pandoc'));
+        expect(tableIn(marked, prefix)?.replace(/\r/g, ''), say).toContain(
+          `| Kiwi${'abc'.slice(0, 'abc'.indexOf(letter) + 1)}`,
+        );
+        lengths.push(bodyOf(marked).split('\n').length);
+      }
+      // The line count is the file's, or one more, and the same after every accept.
+      expect(lengths[0]! - text.split('\n').length, where).toBeLessThanOrEqual(1);
+      expect(new Set(lengths).size, where).toBe(1);
     }
   }, 120_000);
 

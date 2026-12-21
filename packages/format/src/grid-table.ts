@@ -948,7 +948,12 @@ const UNDER = /(^|\n)(\+[-=:+]*\+\r?\n)[ \t]*\r?\n(?=(?:<!--\/[a-z0-9]+-->)+(?:\
 /** In a list item or a quote: a replacement's closer on the line under the last rule, with the
  * container's prefix, and the blank line that was under the table after it, in the change or in
  * the text after it. */
-const UNDER_IN = /\n[ \t>]*\+[-=:+]*\+(\r?\n)[ \t>]+<!--\/([a-z0-9]+)-->(?=\r?\n|$)/g;
+const UNDER_IN = /\n[ \t>]*\+[-=:+]*\+(\r?\n)([ \t>]+)<!--\/([a-z0-9]+)-->(?=\r?\n|$)/g;
+
+/** A replacement of a whole quote (a table's in it is written so, §9.7) that ends the quote: its
+ * closer after the blank line under the quote's last line. */
+const UNDER_QUOTE =
+  /(\n([ \t]*>[ >\t]*)[^\r\n]*)(\r?\n)[ \t]*\r?\n((?:<!--\/[a-z0-9]+-->)+)(?=\r?\n|$)/g;
 const BLANK_AFTER = /^\r?\n([ \t>]*)(?=\r?\n)/;
 
 /**
@@ -974,16 +979,67 @@ export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: 
     }
     return false;
   };
+  /** Whether the old text of `id`'s replacement ends with a line break, which it then loses unless
+   * `dry`. */
+  const shorten = (id: string, dry: boolean): boolean => {
+    for (const change of changes) {
+      const opener = change.insert.indexOf(`<!--sub ${id} `);
+      const end = opener < 0 ? -1 : change.insert.indexOf('-->', opener);
+      if (end < 0) continue;
+      if (!change.insert.slice(0, end).endsWith('\\n')) return false;
+      if (dry) return true;
+      change.insert = change.insert.slice(0, end - 2) + change.insert.slice(end);
+      return true;
+    }
+    return false;
+  };
+  const shortened: string[] = [];
   for (const change of changes) {
-    const ids = [...change.insert.matchAll(UNDER_IN)].map(
-      (match) => [match[2]!, match[1]!] as const,
+    // In a quote the closer stands on the quote's last line, or on a line of the quote of its own
+    // under it, and the blank line that ends the quote stays: right under the quote, pandoc would
+    // take it and the text after it into the quote, and after the blank line, its line would be
+    // left as one more blank line at each decision. A blank line of the quote that is left is one,
+    // and it takes the closer the next time.
+    change.insert = change.insert.replace(
+      UNDER_QUOTE,
+      (
+        found: string,
+        last: string,
+        lead: string,
+        eol: string,
+        closers: string,
+        offset: number,
+        whole: string,
+      ) => {
+        // The replacement's old text ends with the quote's line break, which the closer's own line
+        // now stands for: it goes, so that rejecting gives the file back.
+        const ids = [...closers.matchAll(/<!--\/([a-z0-9]+)-->/g)].map((match) => match[1]!);
+        if (ids.length !== 1) return found;
+        // At the end of the file the old text has no line break to lose, and nothing follows.
+        const ends =
+          offset + found.length === whole.length &&
+          /^\s*(?:<!-- redlines[\s\S]*)?$/.test(text.slice(change.to));
+        if (ends && !shorten(ids[0]!, true)) return `${last}${eol}${lead.trimEnd()}${closers}`;
+        if (!shorten(ids[0]!, true)) return found;
+        shortened.push(ids[0]!);
+        return last.slice(1).trim() === lead.trim()
+          ? `${last}${closers}${eol}`
+          : `${last}${eol}${lead.trimEnd()}${closers}${eol}`;
+      },
     );
-    for (const [id, eol] of ids) {
+    for (const id of shortened.splice(0)) shorten(id, false);
+    const ids = [...change.insert.matchAll(UNDER_IN)].map(
+      (match) => [match[3]!, match[1]!, match[2]!] as const,
+    );
+    for (const [id, eol, prefix] of ids) {
       const closer = `<!--/${id}-->`;
       const after = () => change.insert.indexOf(closer) + closer.length;
       const inside = after() < change.insert.length;
       const rest = inside ? change.insert.slice(after()) : text.slice(change.to);
       const blank = BLANK_AFTER.exec(rest);
+      // An empty line that ends the item stays, as it does under a comment's closer (`closed`).
+      // An empty line under a quote always ends it.
+      if (blank?.[1] === '' && (prefix.includes('>') || containerEnds(rest, 0, prefix))) continue;
       if (!blank || !lengthen(id, encodePayload(eol + blank[1]!, eol === '\r\n' ? '\r\n' : '\n')))
         continue;
       if (!inside) change.to += blank[0].length;
@@ -1113,8 +1169,11 @@ function opened(grid: Grid): { at: number; lead?: string } {
  * an item of a list. */
 function containerEnds(text: string, at: number, prefix: string): boolean {
   if (prefix.includes('>')) return true;
-  for (let line = lineEnd(text, at) + 1; line < text.length; line = lineEnd(text, line) + 1) {
-    const content = text.slice(line, lineEnd(text, line)).replace(/\r$/, '');
+  // Line by line on the `\n`: `lineEnd` stops at a CRLF's `\r`, and a step past it lands on the `\n`.
+  for (let line = text.indexOf('\n', at) + 1; line > 0 && line < text.length;) {
+    const next = text.indexOf('\n', line);
+    const content = text.slice(line, next < 0 ? text.length : next).replace(/\r$/, '');
+    line = next + 1;
     if (content.trim() === '') continue;
     if (/^ */.exec(content)![0].length >= prefix.length) return false;
     return !/^ *(?:[-+*]|\d{1,9}[.)])(?: |$)/.test(content);
@@ -1130,17 +1189,20 @@ function containerEnds(text: string, at: number, prefix: string): boolean {
  * closers of marks that end there already: this one goes in front of them. With no line under the
  * table, or one with text on it, the mark is refused.
  */
-function closed(text: string, grid: Grid): { at: number; indent?: string } {
+function closed(text: string, grid: Grid): { at: number; indent?: string; lead?: string } {
   const below = text.indexOf('\n', grid.to);
   if (below < 0) throw new EditError(GRID_MARK, 'no-legal-placement');
   const at = below + 1;
   if (!grid.prefix) return { at };
   const blank = text.slice(at, lineEnd(text, at)).replace(/\r$/, '');
-  // An empty line under the table that ends its container (a quote, whose lines need its `>`, or
-  // a list item followed by text that isn't the item's): the closer stands at the first column,
-  // where it ends nothing that has not ended, and its line is the empty line it was once it goes.
-  if (blank === '' && containerEnds(text, at, grid.prefix)) return { at };
   const needed = grid.prefix.endsWith('> ') ? grid.prefix.slice(0, -1) : grid.prefix;
+  // An empty line under the table that ends its container (a quote, whose lines need its `>`, or a
+  // list item followed by text that isn't the item's): that line stays, so the container ends
+  // where it did, and the closer stands on a line of its own above it, in the container, with its
+  // prefix. At the first column, under the container's last line, pandoc would take it and the
+  // text after it into the container as lazy lines; on the empty line, with the prefix, it would
+  // join the two. Gone, it leaves a blank line of the container there, which reads the same.
+  if (blank === '' && containerEnds(text, at, grid.prefix)) return { at: grid.to, lead: needed };
   let kept = 0;
   while (kept < blank.length && blank[kept] === grid.prefix[kept]) kept++;
   if (kept < blank.length && !CLOSERS.test(blank.slice(kept))) {
@@ -1193,8 +1255,9 @@ function atEdges(text: string, placed: AroundInclude, tables: GridKept[]): Aroun
   }
   if (closer) {
     around.to = closer.at;
-    around.closerLine = false;
+    around.closerLine = closer.lead !== undefined;
     if (closer.indent) around.closerIndent = closer.indent;
+    if (closer.lead !== undefined) around.closerLead = closer.lead;
   }
   return around;
 }
@@ -1271,11 +1334,12 @@ export function aroundGrids(text: string, range: Range): GridRange | undefined {
       to: Math.max(from, closer?.at ?? placed.to),
       openerLine: opener !== undefined || placed.openerLine,
       openerBlank: opener ? opener.lead === undefined : placed.openerBlank === true,
-      closerLine: closer === undefined && placed.closerLine,
+      closerLine: closer ? closer.lead !== undefined : placed.closerLine,
     };
     if (opener?.lead !== undefined) around.openerLead = opener.lead;
     else if (opener) delete around.openerLead;
     if (closer?.indent) around.closerIndent = closer.indent;
+    if (closer?.lead !== undefined) around.closerLead = closer.lead;
     return around;
   };
   if (startAt !== undefined && endAt !== undefined) {

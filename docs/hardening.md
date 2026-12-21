@@ -554,7 +554,16 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   item whose indent the library can't tie to the item's line above it is not.
 - In a list item whose blank line under a table is empty, a mark that ends under the table leaves
   the item's indent on that line when it goes: a blank line of spaces, which reads the same, and
-  is not the file byte for byte (§9.7).
+  is not the file byte for byte (§9.7). Under a table that ends its quote or its item, a mark's
+  closer stands on a line of the container of its own, above the empty line that ends it, and
+  leaves a blank line of the container there when it goes; accepting a tracked edit in such a
+  quote's table leaves one too, once (§9.7).
+- Five shapes pandoc reads as a table in a list item or a quote are not read, and an edit in them
+  writes its markers in the cells: a table that is an item's first child, one with the next item
+  right under it, a quote's table with a lazy line, a tab at the item's content column, and a table
+  in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
+  table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
+  the quote has an empty line above the table or is in a quote.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
