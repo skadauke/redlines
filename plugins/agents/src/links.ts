@@ -95,6 +95,8 @@ const STYLE = `
   cursor: pointer;
 }
 .rl-answer-link:hover { text-decoration-color: currentColor; }
+.rl-answer-link:focus-visible { outline: 2px solid var(--rl-ink-2); outline-offset: 1px; border-radius: 2px; }
+.rl-answer-link-host { color: var(--rl-ink-2); }
 `;
 
 function addStyle(): void {
@@ -105,25 +107,94 @@ function addStyle(): void {
   document.head.append(style);
 }
 
-function anchor(
-  words: string,
-  address: string,
-  follow: () => void,
-  href = address,
-): HTMLAnchorElement {
+/**
+ * A link that only `follow` follows. It has no `href`: an answer is an agent's text, and an address
+ * on the link would let a middle click, a ⌘-click, Open Link or a drag take the window there
+ * (review of #1957). It is a link to the keyboard and VoiceOver all the same, and Return follows it.
+ */
+function anchor(words: string, address: string, follow: () => void, host?: string): HTMLElement {
   addStyle();
   const link = document.createElement('a');
   link.className = 'rl-answer-link';
-  link.href = href;
+  link.setAttribute('role', 'link');
+  link.tabIndex = 0;
+  link.dataset['address'] = address;
   // The words may say one address and the link go to another: the real one shows on hover.
   link.title = address;
   link.textContent = words;
-  link.addEventListener('click', (event) => {
+  // Words that look like an address of another host say where the link goes, in sight.
+  if (host !== undefined) {
+    const shown = document.createElement('span');
+    shown.className = 'rl-answer-link-host';
+    shown.textContent = ` (${host})`;
+    link.append(shown);
+  }
+  const go = (event: Event) => {
     event.preventDefault();
     event.stopPropagation();
     follow();
+  };
+  link.addEventListener('click', go);
+  // A middle click follows it as a click does; no other button does anything.
+  link.addEventListener('auxclick', (event) => {
+    if (event.button === 1) go(event);
+    else event.preventDefault();
   });
+  link.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') go(event);
+  });
+  link.addEventListener('dragstart', (event) => event.preventDefault());
   return link;
+}
+
+/**
+ * The host the link goes to, where its words look like an address of another host
+ * (`[https://good.example](https://evil.example/p)`): else undefined.
+ */
+function otherHost(words: string, url: string): string | undefined {
+  const said = words.trim();
+  if (!/^(?:[a-z][\w+.-]*:\/\/|www\.)\S+$/i.test(said)) return undefined;
+  try {
+    const wordsHost = new URL(/^www\./i.test(said) ? `https://${said}` : said).host;
+    const host = new URL(url).host;
+    return host !== '' && wordsHost.toLowerCase() !== host.toLowerCase() ? host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** How long a file found, or not, is taken as it was: an answer drawn again asks again no sooner. */
+const FOUND_FOR_MS = 10_000;
+/** The most paths kept for each way of finding them. */
+const FOUND_KEPT = 200;
+const found = new WeakMap<
+  (path: string) => Promise<FileTarget | null>,
+  Map<string, { at: number; file: Promise<FileTarget | null> }>
+>();
+
+/**
+ * `findFile(path)`, asked once in `FOUND_FOR_MS` for each path: every link to a file asks the host,
+ * which looks at the disk, and an answer is drawn again as it streams (review of #1957).
+ */
+function findOnce(
+  findFile: (path: string) => Promise<FileTarget | null>,
+  path: string,
+): Promise<FileTarget | null> {
+  let kept = found.get(findFile);
+  if (!kept) {
+    kept = new Map<string, { at: number; file: Promise<FileTarget | null> }>();
+    found.set(findFile, kept);
+  }
+  const now = Date.now();
+  const had = kept.get(path);
+  if (had && now - had.at < FOUND_FOR_MS) return had.file;
+  if (kept.size >= FOUND_KEPT) {
+    for (const [one, { at }] of kept) if (now - at >= FOUND_FOR_MS) kept.delete(one);
+    if (kept.size >= FOUND_KEPT) kept.delete(kept.keys().next().value ?? '');
+  }
+  const file = findFile(path).catch(() => null);
+  kept.set(path, { at: now, file });
+  return file;
 }
 
 /**
@@ -137,17 +208,15 @@ export function linkNode(words: string, address: string, deps: LinkDeps, written
   if (target.kind === 'web') {
     const { openLink } = deps;
     if (!openLink) return document.createTextNode(words);
-    return anchor(words, target.url, () => openLink(target.url));
+    return anchor(words, target.url, () => openLink(target.url), otherHost(words, target.url));
   }
   const { findFile } = deps;
   const shown = document.createElement('span');
   shown.textContent = words;
   if (!findFile) return shown;
-  void findFile(target.path)
-    .then((found) => {
-      if (found === null) return;
-      shown.replaceWith(anchor(words, found.file, () => found.open(target.line), '#'));
-    })
-    .catch(() => {});
+  void findOnce(findFile, target.path).then((file) => {
+    if (file === null) return;
+    shown.replaceWith(anchor(words, file.file, () => file.open(target.line)));
+  });
   return shown;
 }

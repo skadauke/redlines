@@ -99,12 +99,30 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// Whether a window may go to `url`: anywhere but an `asset:` URL, by either way of writing one.
-/// Images load from those, and a page opened at one would be the app's own, with all its commands
-/// (`POLICY`). Tauri asks for the window and for each frame in it.
+/// Whether a window may go to `url`: only to one of the app's own pages, whatever a page asks
+/// (`own_page`). Tauri asks for the window and for each frame in it.
 fn may_go_to(url: &Url) -> bool {
-    let asset_host = format!("{SCHEME}.localhost");
-    url.scheme() != SCHEME && url.host_str() != Some(asset_host.as_str())
+    own_page(url, cfg!(debug_assertions))
+}
+
+/// Whether `url` is one of the app's own pages: `tauri://localhost` (the Mac and Linux),
+/// `http(s)://tauri.localhost` (Windows), a blank page, and in a build that isn't a release the
+/// dev server on this machine (`pnpm tauri dev`, `dev`). Never an `asset:` URL, by either way of
+/// writing one: images load from those, and a page opened at one would be the app's own, with all
+/// its commands (`POLICY`). Nor any other place: text an agent or a document wrote can ask for one
+/// (a link's middle click, Open Link), and the app opens a web address only in the default
+/// browser, through `open_link` (#1957).
+fn own_page(url: &Url, dev: bool) -> bool {
+    match url.scheme() {
+        "tauri" => url.host_str() == Some("localhost"),
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "http" | "https" => match url.host_str() {
+            Some("tauri.localhost") => true,
+            Some("localhost" | "127.0.0.1" | "[::1]") => dev,
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// Answers the page's request for an `asset:` URL (`response_from`), away from the main thread,
@@ -1275,7 +1293,41 @@ mod tests {
     }
 
     #[test]
-    fn no_window_goes_to_an_asset_url_and_every_other_place_is_left_to_the_window() {
+    fn a_window_goes_only_to_the_app_s_own_pages() {
+        // The app's own, in a build, on Windows and blank; the dev server only in a dev build.
+        for url in [
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/preferences.html",
+            "https://tauri.localhost/about.html",
+            "about:blank",
+        ] {
+            assert!(own_page(&url.parse().unwrap(), false), "{url}");
+        }
+        for url in ["http://localhost:1420/install.html", "http://127.0.0.1:1420/"] {
+            assert!(own_page(&url.parse().unwrap(), true), "{url}");
+            assert!(!own_page(&url.parse().unwrap(), false), "{url}");
+        }
+        // Any other place, however a page asks for it (#1957): a web address opens in the default
+        // browser, through `open_link`, never in the window.
+        for url in [
+            "https://www.redlines.md/",
+            "https://evil.example/p",
+            "http://good.example@evil.example/",
+            "https://localhost.evil.example/",
+            "http://tauri.localhost.evil.example/",
+            "tauri://evil.example/",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "mailto:ada@example.com",
+            "redlines://open",
+        ] {
+            assert!(!own_page(&url.parse().unwrap(), true), "{url}");
+        }
+    }
+
+    #[test]
+    fn no_window_goes_to_an_asset_url_and_no_other_place_than_the_app_s_own() {
         use tauri::plugin::Plugin;
 
         let app = tauri::test::mock_app();
@@ -1293,16 +1345,17 @@ mod tests {
         ] {
             assert!(!goes(url), "{url}");
         }
-        // The app's own pages, in a build and with `pnpm tauri dev`, and anything else.
+        // The app's own pages, in a build and with `pnpm tauri dev` (a test is a dev build).
         for url in [
             "tauri://localhost/index.html",
             "http://tauri.localhost/preferences.html",
             "http://localhost:1420/install.html",
             "about:blank",
-            "https://www.redlines.md/",
         ] {
             assert!(goes(url), "{url}");
         }
+        // Not the web, which opens in the default browser (#1957).
+        assert!(!goes("https://www.redlines.md/"));
     }
 
     #[test]

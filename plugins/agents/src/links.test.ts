@@ -5,6 +5,16 @@ import { BARE_LINK, bareLink, linkNode, linkTarget, type FileTarget } from './li
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('linkTarget (#1881)', () => {
+  it('takes the asset origin of Windows and a NUL as the system browser and open_link see them', () => {
+    // Harmless both (review of #1957): the default browser opens the first, outside the app, and
+    // `open_link` refuses the second. The window goes to neither (`own_page`, images.rs).
+    expect(linkTarget('http://asset.localhost/x')).toEqual({
+      kind: 'web',
+      url: 'http://asset.localhost/x',
+    });
+    expect(linkTarget('https://x\u0000')).toEqual({ kind: 'web', url: 'https://x\u0000' });
+  });
+
   it('goes to the web only for https, http and mailto', () => {
     expect(linkTarget('https://example.org/a?b=1#c')).toEqual({
       kind: 'web',
@@ -95,6 +105,54 @@ describe('linkNode', () => {
     expect(openLink).toHaveBeenCalledWith('https://evil.example/x');
   });
 
+  it('has no address the window could go to, by any gesture (review of #1957)', () => {
+    const openLink = vi.fn();
+    const node = linkNode('the docs', 'https://example.org/d', { openLink }) as HTMLElement;
+    // No href: a middle click, a ⌘-click, Open Link or a drag has nowhere to take the window.
+    expect(node.hasAttribute('href')).toBe(false);
+    expect(node.dataset['address']).toBe('https://example.org/d');
+    // A link all the same, in the order of the keyboard.
+    expect(node.getAttribute('role')).toBe('link');
+    expect(node.tabIndex).toBe(0);
+    const send = (event: Event) => {
+      node.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    // ⌘-click and the middle button follow it as a click does, through the host.
+    expect(send(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))).toBe(
+      true,
+    );
+    expect(send(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))).toBe(
+      true,
+    );
+    expect(openLink).toHaveBeenCalledTimes(2);
+    // Another button, and a drag, do nothing.
+    expect(send(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 }))).toBe(
+      true,
+    );
+    expect(send(new Event('dragstart', { bubbles: true, cancelable: true }))).toBe(true);
+    expect(openLink).toHaveBeenCalledTimes(2);
+    // Return follows it.
+    expect(
+      send(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })),
+    ).toBe(true);
+    expect(openLink).toHaveBeenCalledTimes(3);
+  });
+
+  it('says the host it goes to beside words that are an address of another', () => {
+    const openLink = vi.fn();
+    const other = linkNode('https://good.example', 'https://evil.example/p', { openLink });
+    expect(other.textContent).toBe('https://good.example (evil.example)');
+    // Words that are its own address, or no address at all, say nothing more.
+    expect(
+      linkNode('https://example.org/a', 'https://example.org/a', { openLink }).textContent,
+    ).toBe('https://example.org/a');
+    expect(linkNode('www.example.org', 'https://example.org', { openLink }).textContent).toBe(
+      'www.example.org (example.org)',
+    );
+    expect(linkNode('the docs', 'https://evil.example', { openLink }).textContent).toBe('the docs');
+  });
+
   it('draws the words alone with no host to open a web address', () => {
     const node = linkNode('the format', 'https://example.org', {});
     expect(node.nodeType).toBe(Node.TEXT_NODE);
@@ -130,5 +188,15 @@ describe('linkNode', () => {
     expect(open).toHaveBeenCalledWith(3);
     // A file that isn't in the project stays its words.
     expect(parent.textContent).toBe('a.mdb.md');
+    // No address on it either: its file shows on hover, and only `open` opens it.
+    expect(link?.hasAttribute('href')).toBe(false);
+  });
+
+  it('asks the host for a file once while an answer is drawn again and again', async () => {
+    const findFile = vi.fn(() => Promise.resolve<FileTarget | null>(null));
+    for (let i = 0; i < 5; i++) linkNode('plan.md', 'plan.md:4', { findFile });
+    linkNode('other.md', 'other.md', { findFile });
+    await settle();
+    expect(findFile.mock.calls).toEqual([['plan.md'], ['other.md']]);
   });
 });

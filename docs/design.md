@@ -1419,7 +1419,11 @@ mode has no counterpart in the desktop app.
     with a line as `notes.md:12` or `notes.md#L12`, opens as a file named in a reply does. Any other
     address (`javascript:`, `file:`, `data:`, a file outside the project) is no link, and the link
     is shown as the agent wrote it. A link shows the address it really goes to on hover, whatever
-    its words say. In a person's comment only a file it names is a link: their words are drawn as
+    its words say, and words that are an address of another host say the host beside them
+    ("https://good.example (evil.example)"). An answer is the agent's text, so its link carries no
+    address the window could go to: a click, a middle click, ⌘-click or Return asks the app to open
+    it, and nothing else does, and the window goes to none of the web, whatever a page asks
+    (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
     they typed them.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
