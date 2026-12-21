@@ -40,6 +40,12 @@ describe("past the paste's budget, the caret's line is read (#2109)", () => {
     ['a table with no outer pipes', 'a | b\n--|--\n11 | 1‸2\n', 'x | y\n\nz'],
     ['a table in a quote', '> | a | b |\n> | - | - |\n> | 11 | 1‸2 |\n', 'x | y\n\nz'],
     ['a paragraph with a pipe, no table', 'one | t‸wo\n', 'x | y\n\nz'],
+    // GFM needs the header and the delimiter row to have as many cells, or it's a paragraph.
+    ['3 header cells, 2 delimiter cells', 'a | b | c\n--|--\nd‸ | e\n', 'x | y\n\nz'],
+    ['2 header cells, 3 delimiter cells', '| a | b |\n| - | - | - |\n| d‸ | e |\n', 'x | y\n\nz'],
+    ['the header row, cells mismatched', '| a‸ | b | c |\n| - | - |\n', 'x | y\n\nz'],
+    ['in a quote, cells mismatched', '> a | b | c\n> --|--\n> d‸ | e\n', 'x | y\n\nz'],
+    ['an escaped pipe is no cell', 'a \\| b | c\n--|--\nd‸ | e\n', 'x | y\n\nz'],
     ['under a thematic break, no table', '---\none | t‸wo\n', 'x | y\n\nz'],
     ['a heading', '## He‸ad\n\nafter\n', 'x\n\ny'],
     ['a heading in a list item', '- ## He‸ad\n', 'x\n\ny'],
@@ -115,5 +121,8 @@ describe("past the paste's budget, in code or HTML the paste goes in as written 
     const heading = stateOf(`${above}\`\`\`\n# not a heading\n\`\`\`\n`);
     const in2 = above.length + '```\n# not'.length;
     expect(place(heading, 'x\n\ny', in2, in2, spent)).toEqual({ text: 'x\n\ny' });
+    const mismatched = stateOf(`${above}a | b | c\n--|--\nd | e\n`);
+    const in3 = above.length + 'a | b | c\n--|--\nd'.length;
+    expect(place(mismatched, 'x | y\n\nz', in3, in3, spent)).toEqual({ text: 'x | y\n\nz' });
   });
 });

@@ -57,12 +57,21 @@ function inTableByLines(state: EditorState, number: number): boolean {
   const { doc } = state;
   const text = (n: number) => doc.line(n).text;
   if (!ROW.test(text(number)) || DELIMITER.test(text(number))) return false;
-  if (number < doc.lines && DELIMITER.test(text(number + 1))) return true;
+  /** Whether the delimiter row `n` has a header row above it with as many cells. */
+  const table = (n: number) =>
+    n > 1 && ROW.test(text(n - 1)) && cells(text(n - 1)) === cells(text(n));
+  if (number < doc.lines && DELIMITER.test(text(number + 1))) return table(number + 1);
   for (let n = number - 1; n >= 1; n--) {
-    if (DELIMITER.test(text(n))) return true;
+    if (DELIMITER.test(text(n))) return table(n);
     if (!ROW.test(text(n))) return false;
   }
   return false;
+}
+
+/** A row's cells: its pipes that aren't escaped, the outer ones optional. */
+function cells(row: string): number {
+  const inner = row.replace(/^(?:[ \t]*>)*[ \t]*\|?/, '').replace(/(?<!\\)\|[ \t]*$/, '');
+  return (inner.match(/(?<!\\)\|/g)?.length ?? 0) + 1;
 }
 
 /** The quote marks at the start of a line, each with the one space it may take. */
