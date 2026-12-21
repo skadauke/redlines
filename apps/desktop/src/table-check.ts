@@ -149,6 +149,9 @@ const cellOf = (editor: Editor, row: number, col: number): TableCell => {
   return cell;
 };
 
+/** Whether `el` takes part in the layout: one with `display: none` makes no cell of a row. */
+const drawn = (el: Element): boolean => getComputedStyle(el).display !== 'none';
+
 /** The elements of the table's cells, by row and column, as the page draws them. */
 function cellElements(editor: Editor): HTMLElement[][] {
   const lines = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.cm-line.rl-trow')];
@@ -782,9 +785,11 @@ const CHECKS: Check[] = [
     async run(editor) {
       await load(editor, FRUIT);
       const lines = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.cm-line.rl-trow')];
+      // A child that isn't drawn, as a row's count for the page's height (`rl-trow-count`, #1972) and
+      // the widget buffer after it, makes no cell of its own.
       const stray = lines.flatMap((line, r) =>
         [...line.children]
-          .filter((child) => !child.classList.contains('rl-tc'))
+          .filter((child) => !child.classList.contains('rl-tc') && drawn(child))
           .map((child) => `row ${r}: <${child.tagName.toLowerCase()} class="${child.className}">`),
       );
       const counts = lines.map((line) => line.querySelectorAll(':scope > .rl-tc').length);
@@ -2544,8 +2549,10 @@ const CHECKS: Check[] = [
     // The span form of an alignment change, which another tool wrote and Redlines still reads and draws
     // (format §3.7, #281): the opener above the table, the closer below it. In Redlines the new alignment, a
     // dotted underline under the header text of the column changed and a bar on the header row; its card
-    // names the column and the old alignment; and with Track Changes on a letter typed right under its table
-    // is refused, in words naming the person, and writes nothing: the closer stands there.
+    // names the column and the old alignment; and with Track Changes on a letter typed right under its table,
+    // where the closer stands, is widened, not refused (the edit policy; the format library refuses it, in
+    // words naming the person, and the editor tracks a replacement of the blocks around it): the letter is
+    // written, and the notice says the edit was widened (#2045).
     name: 'span-form-alignment-change-from-another-tool-is-still-drawn-and-guards-the-gap',
     async run(editor) {
       await load(editor, WITH_ALIGN_SPAN, false);
@@ -2587,11 +2594,12 @@ const CHECKS: Check[] = [
         userEvent: 'input.type',
       });
       await frames();
-      if (doc(editor) !== before) problems['gap-written'] = doc(editor).slice(at - 20, at + 20);
+      const after = doc(editor);
+      if (after === before || !/xBelow\.<!--\/[a-z0-9]+-->/.test(after))
+        problems['gap-written'] = after.slice(at - 20, at + 40);
       const notice = document.querySelector<HTMLElement>('.rl-notice');
       const said = notice && !notice.hidden ? (notice.textContent ?? '').trim() : null;
-      if (!said?.startsWith("Bo Chen's alignment change to the table above is pending."))
-        problems['gap-notice'] = said;
+      if (!said?.startsWith('Tracked as a replacement of')) problems['gap-notice'] = said;
       return Object.keys(problems).length ? problems : null;
     },
   },
@@ -2727,13 +2735,14 @@ const CHECKS: Check[] = [
         if (text.includes('|') || text.includes('---') || text.includes('<!--'))
           problems[`${place}-source`] = text.slice(0, 120);
         for (const line of lineElements(editor)) {
-          // Nothing but cells in a row (CodeMirror's own line-end `<br>` and widget buffers aside): a
-          // ghost nested in a cell would break the grid.
+          // Nothing but cells in a row (CodeMirror's own line-end `<br>` and widget buffers aside, and
+          // what isn't drawn, as a row's count): a ghost nested in a cell would break the grid.
           const stray = [...line.children].filter(
             (el) =>
               !el.classList.contains('rl-tc') &&
               !el.classList.contains('cm-widgetBuffer') &&
-              el.tagName !== 'BR',
+              el.tagName !== 'BR' &&
+              drawn(el),
           );
           if (stray.length) problems[`${place}-stray`] = stray.map((el) => el.className);
         }

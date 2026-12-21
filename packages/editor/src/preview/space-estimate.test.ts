@@ -81,6 +81,33 @@ describe('the blocks that keep a space above them', () => {
     ]);
   });
 
+  it('are no table without pipes at its edges, whose header reads as text (#2045)', () => {
+    // A room above the header would be drawn in the table's own wrapper, 6 px over its rows.
+    expect(
+      starts([
+        'Intro.',
+        '',
+        'Fruit | Count',
+        '----- | :---:',
+        'Apples | 3',
+        '',
+        'Fruit | Count<!--fmt k3x9 align=-\\-\\-\\-\\x20\\|\\x20-\\-\\-\\-\\x2d-->   ',
+        '----- | :---:',
+        '',
+        'One | cell, no delimiter under it',
+        '',
+        'Two | columns',
+        '--- | --- | ---',
+        '',
+        'Last.',
+      ]),
+    ).toEqual([
+      ['One | cell, no delimiter under it', 'block'],
+      ['Two | columns', 'block'],
+      ['Last.', 'block'],
+    ]);
+  });
+
   it('are told apart line by line, as a drawn line is measured', () => {
     expect(kindOf('### Three', 'Text', true)).toBe('h3');
     expect(kindOf('Text', '# One', true)).toBe('after-h1');
