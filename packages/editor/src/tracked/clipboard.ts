@@ -12,7 +12,7 @@
 // text is turned into Markdown (clipboard/paste-html.ts), which then goes in as a plain-text paste
 // does, through the guard above. Paste as Plain Text never reads HTML: it sends the text alone.
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -24,7 +24,7 @@ import {
   serializeLedger,
   type Thread,
   type WarningCode,
-  plainPayload,
+  newestOldTextOf,
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
@@ -190,13 +190,14 @@ function withMarkers(text: string, start: number, end: number): number {
  * hold none.
  */
 function struckText(state: EditorState, ranges: readonly Range[]): string | null {
-  const { marks } = parse(state.doc.toString());
+  const parsed = parse(state.doc.toString());
+  const { marks } = parsed;
   const parts: string[] = [];
   for (const { from, to } of ranges) {
     for (const mark of marks) {
       if (mark.kind !== 'del') continue;
       const open = mark.segments[0]?.open;
-      if (open && open.from < to && from < open.to) parts.push(plainPayload(mark.payload ?? ''));
+      if (open && open.from < to && from < open.to) parts.push(newestOldTextOf(parsed, mark));
     }
   }
   return parts.length ? parts.join(state.lineBreak) : null;
@@ -289,12 +290,11 @@ function embedded(view: EditorView, shown: string): string | null {
   return null;
 }
 
-/** Whether `pos` is in code, where a paste is text as it is. */
+/** Whether `pos` is in code, where a paste is text as it is. The tree is parsed to `pos` first: the
+ * state's own tree covers only what the parser has reached, which can end before it (#2091). */
 function inCode(state: EditorState, pos: number): boolean {
-  for (
-    let node = syntaxTree(state).resolveInner(pos, -1) as { name: string; parent: unknown } | null;
-    node;
-  ) {
+  const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
+  for (let node = tree.resolveInner(pos, -1) as { name: string; parent: unknown } | null; node;) {
     if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
     // A code span, but not the place right behind its closing mark, which is text again (list
     // items pasted there left their first marker in the item, #1876).

@@ -562,7 +562,15 @@ words beside Bo's pending insertion, with Track Changes off, bolds them and leav
 decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
-because it would split the insertion, and its new part has no decisions of the old.
+because it would split the insertion, and its new part has no decisions of the old. An inline
+format (bold, italic, strikethrough, code, subscript, superscript, Clear Formatting, a link) must
+also leave the same blocks after each decision, each change alone and all of them, as the same
+decision leaves without it: the words of a block may change, its blocks may not. So Bold around the
+whole text of Bo's inserted paragraph, `**<!--ins k3x9-->Text<!--/k3x9-->**`, is refused, since
+rejecting it leaves `****`, a thematic break nobody wrote (#2080); the editor then offers to accept
+his change and bold the text, §3.13. In the author's own insertion, the editor writes an inline
+format as Track Changes on does, inside it as typed text of the insertion, where that makes no mark
+and puts no syntax around the insertion or right after the markers that start a line.
 
 A change of a block's type is made too where a pending change or a comment starts the block's
 text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format
@@ -2368,6 +2376,13 @@ the second cancels it. Deleting the break of someone else's pending split is a j
 of the break stands right after the split's marker, with the break as its payload
 (`One<!--split s3vb--><!--del d3x9 \n\n-->two`). It belongs to the split. The original view leaves
 it out, and rejecting the split removes both. Accepting the split leaves the deletion pending.
+**Accepting the deletion cancels the split** (#1811): its marker and its ledger entry go with the
+deletion's, and the two blocks are one, with no mark. A split with no break stands for nothing, and
+would read the next line break written after its marker as its own: text and a line break typed
+behind the join, the join accepted and the split then rejected, lost that line break in one order
+of decisions and kept it in the other. The deletion that cancels is the one rejecting the split
+takes with it: recorded right after the marker, its payload the whole break as the split's line
+reads it. Rejecting the deletion gives the split its break back.
 
 **Typing on the line after a break.** Text typed right after the break of your own pending split
 becomes one insertion with the split, as if the break and the text had been typed together:
@@ -3041,9 +3056,21 @@ follows; the pandoc block's is under it.
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
-  and its replacement stops before the split: the closer and the author's split for the parting
-  stand after the tag (#2005).
+  block (§3.3); the writer doesn't place it there yet, where another marker follows the closer
+  on the tag's line. Where a split follows the image, the replacement stops before the split, and
+  the author's own split for the parting would follow the closer on the tag's line. There the
+  parting is written in the replacement's new text, and its closer starts the line of the other
+  person's split: `<!--sub k3x9 ![a](b.png)-->⏎⏎<img …>⏎⏎<!--/k3x9--><!--split m2bd-->⏎more`.
+  Rejecting the replacement gives the file back, and it reads alike in every order (#2005).
+  Rejecting the split alone, while the replacement is pending, would start the line it joins with
+  the closer, which a reader takes with the rest of the line for HTML. The closer goes to the end of
+  that line instead, and the line's text into the old text as well, which then holds what the
+  original view reads after the image: `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->`,
+  which rejected gives `![a](b.png)more` and accepted `<img …>⏎⏎more`. So each decision, by either
+  person, in either order, goes through (the review of #2086). Not yet where the joined line holds
+  a marker: that reject is refused (#2104). Where the other person's insertion follows their
+  split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
+  block, and the closer stays after the tag on its line, as above.
 
 ### 3.6 Nesting
 
@@ -4507,7 +4534,10 @@ and closes only divs in the item, so the item's lines tell. An opening fence tha
 text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
 could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
 (`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
-it, and the closer stays alone on the line after.
+it, and the closer stays alone on the line after. A unit inside an item or a quote that ends in a
+div's closing fence that pandoc reads as one (the div, or the paragraph that ends its body) has its
+closer alone on the line after the fence, behind the container's prefix, where micromark reads the file as its
+newest view; elsewhere a unit around it is written (§9.4, #1994).
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
@@ -5776,8 +5806,16 @@ A file changes only when its content does.
   line or inside a reference (§3.1, rule 9); in a `.md` file they are text. An edit that touches
   a fence line is a replacement of the unit that holds it (§3.12), the div's paragraph or the
   whole div, and an edit that touches a reference is one of the whole reference (a deletion of all
-  of it is a deletion, and text typed next to it stands outside it). A div typed with Track Changes
-  on, from its opening fence to the end of the typed text, is one insertion with no `split`
+  of it is a deletion, and text typed next to it stands outside it). Text typed at the start of a
+  div's body is such an edit too, since its opener would stand on the line under the opening fence.
+  In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
+  on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
+  `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
+  blank line after it. In a tight item that line would be a block that the newest view lacks, so a
+  unit around the item is written (the list, its closer at the left edge); in a quote the line would
+  stay in the newest view as a line of the quote, so the whole quote is written, its closer after
+  it (#1994). Each of these writes is kept only where micromark reads the file as its newest view.
+  A div typed with Track Changes on, from its opening fence to the end of the typed text, is one insertion with no `split`
   marker inside; its closer stands alone on the line after the closing fence, as after a code
   fence (§3.3). This holds at the top level of the file, at the start of a paragraph too (where the
   typed text ends with its blank line and text follows: the breaks typed after the last text stay

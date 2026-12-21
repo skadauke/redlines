@@ -360,13 +360,35 @@ describe('where the tag would be an HTML block', () => {
       keys: [{ command: 'image.size.medium' }],
       tc: true,
       others: 'bo',
-      expect: { newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more' },
-      skip: {
-        render:
-          'the closer and the author’s split stand after the tag on its line, which makes the file’s tag a paragraph (format §3.5, "Known: a lone tag in the file", #2005)',
+      // The parting is in the replacement's new text, and its closer starts the line of the split:
+      // after the tag on its line it would make the tag a paragraph (format §3.5, #2005).
+      expect: {
+        file: '<sub ![a](b.png)>⏎⏎<img src="b.png" alt="a" width="360">⏎⏎</sub><split>⏎more',
+        newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more',
       },
     },
   ]);
+
+  it('lets the other person reject their split alone while the size is pending (the review of #2086)', () => {
+    const bo =
+      'more\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+    const editor = load(`![a](b.png)<!--split k3x9-->\n${bo}`);
+    editor.setTracking(true, { inFile: false });
+    expect(editor.commands.run('image.size.medium')).toBe(true);
+    const sized = editor.getDoc();
+    expect(sized).toContain('\n<!--/');
+    editor.reject('k3x9');
+    const after = editor.getDoc();
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(originalView(after).text).toBe(originalView(sized).text);
+    expect(newestView(after).text).toBe('<img src="b.png" alt="a" width="360">\n\nmore\n');
+    expect(applyChanges(after, rejectAll(after)).startsWith('![a](b.png)more\n')).toBe(true);
+    expect(
+      applyChanges(after, acceptAll(after)).startsWith(
+        '<img src="b.png" alt="a" width="360">\n\nmore\n',
+      ),
+    ).toBe(true);
+  });
 
   it('does not part a tight list: the next item ends the block', () => {
     expect(after('- ![a](b.png)\n- other', 2).text).toBe(
