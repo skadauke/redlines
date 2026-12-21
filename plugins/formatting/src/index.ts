@@ -7,7 +7,7 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
@@ -781,6 +781,32 @@ function personOf(author: Author): Person {
  *
  * Register before the review interface, so that Add Comment is the last item of Format.
  */
+/** The syntax a line of an item with no text is made of: quote markers, indentation, its marker
+ * and box. */
+const EMPTY_ITEM_LINE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
+/**
+ * Where the caret goes in the new text of a replacement written as `insert` (its opener
+ * `opener` characters long) for an item with no text on line `line`, the replacement starting on
+ * line `first`: in the new text's line as many lines down from its start, which must be an item with
+ * no text too, after its syntax. An offset in `insert`, counting a line break as one; null where
+ * that line is no such item.
+ */
+function emptyItemIn(insert: string, opener: number, first: Line, line: Line): number | null {
+  let lines = insert.slice(opener).split(/\r\n?|\n/);
+  let at = opener;
+  // An opener alone on its line: the new text starts on the line under it.
+  if (opener > 0 && lines.length > 1 && lines[0] === '') {
+    lines = lines.slice(1);
+    at += 1;
+  }
+  const down = line.number - first.number;
+  const target = lines[down];
+  if (target === undefined || !EMPTY_ITEM_LINE.test(target)) return null;
+  for (let n = 0; n < down; n++) at += lines[n]!.length + 1;
+  return at + target.length;
+}
+
 export function createFormatting(editor: Editor, options: FormattingOptions): () => void {
   const { view } = editor;
   /** How many notices have been shown, to know whether a refusal said something. */
@@ -867,16 +893,27 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     )![0].length;
     const start = line.from + syntax;
     const text = doc.sliceString(start, line.to);
-    if (head < start || text.trim() === '' || text.includes('<!--')) return null;
     // The new text follows the replacement's opener.
     const opener = /^<!--(?:sub|ins) [^]*?-->/.exec(change.insert)?.[0].length ?? 0;
-    const at = change.insert.indexOf(text, opener);
-    if (at < 0 || change.insert.indexOf(text, at + 1) >= 0) return null;
-    const moved = ChangeSet.of(
-      changes.map(({ from, to, insert }) => ({ from, to, insert })),
-      doc.length,
-    );
-    return moved.mapPos(change.from, -1) + at + (head - start);
+    const moved = () =>
+      ChangeSet.of(
+        changes.map(({ from, to, insert }) => ({ from, to, insert })),
+        doc.length,
+      );
+    if (text.trim() === '' && syntax > 0 && head >= start) {
+      // An item with no text (#2106): its line, counted from the replacement's start, in the new
+      // text, which is an item with no text too; the caret after its marker and box.
+      const at = emptyItemIn(change.insert, opener, doc.lineAt(change.from), line);
+      return at === null ? null : moved().mapPos(change.from, -1) + at;
+    }
+    if (head < start || text.trim() === '' || text.includes('<!--')) return null;
+    // Up to its closer, whose id may hold the same letters as a short text.
+    const id = /^<!--(?:sub|ins) ([a-z0-9]+)/.exec(change.insert)?.[1];
+    const closer = id === undefined ? -1 : change.insert.lastIndexOf(`<!--/${id}-->`);
+    const newText = closer < 0 ? change.insert : change.insert.slice(0, closer);
+    const at = newText.indexOf(text, opener);
+    if (at < 0 || newText.indexOf(text, at + 1) >= 0) return null;
+    return moved().mapPos(change.from, -1) + at + (head - start);
   };
 
   /** Where ids come from: the editor's source when it has one (a session, a test), else the system's. */
