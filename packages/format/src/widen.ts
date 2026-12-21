@@ -1208,17 +1208,15 @@ function sameFrame(
   const [only] = top;
   // A list at the top of the document may turn into several blocks: nothing around it holds them.
   // Its first item may leave it as a paragraph above the rest (Backspace at a file's first item,
-  // #291), and any item as a paragraph between its two halves or after them (Body, #2082), where no
-  // other person's change is in its lines (`paragraphFirst`): one across its line breaks would be
-  // read otherwise in the replacement's old text (the review of #1754).
+  // #291), where no other person's change is in its lines (`paragraphFirst`): one across its line
+  // breaks would be read otherwise in the replacement's old text (the review of #1754).
   if (
     single &&
     (top.length > 1 || (paragraphFirst && top[0]?.kind === 'block')) &&
     top.every(
       (unit, i) =>
         unit.kind === 'list' ||
-        (unit.kind === 'block' &&
-          (i === 0 ? paragraphFirst : paragraphFirst || top[0]?.kind === 'list')),
+        (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')),
     )
   ) {
     return true;
