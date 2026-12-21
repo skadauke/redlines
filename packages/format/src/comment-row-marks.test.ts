@@ -83,4 +83,23 @@ describe('a comment in front of the mark of a pending row', { timeout: 60_000 },
     const { changes } = addComment(text, { from: mark, to: mark }, 'Hm', context(bo, ['c9qf']));
     expect(applyChanges(text, changes)).toContain('<!--ins m2bd row--> <!--cmt c9qf-->Kiwis');
   });
+
+  it('takes the id it drew first when it is widened to whole rows and then looks for ends nearby (#1836)', () => {
+    // Across two rows while a move is pending, the comment is widened to whole rows; there its first
+    // ends would make a decision of the table impossible, so it tries ranges nearby. Each try takes
+    // the id the first one drew, as every other way of placing it does.
+    const table = '| a | **b** |\n| --- | --- |\n| *c* | d |\n| e | `f` |';
+    const text = edited(file(`Intro words.\n\n${table}\n\nOutro words.`), (t) => ({
+      kind: 'moveRows',
+      table: t,
+      rows: [2],
+      to: 0,
+    }));
+    const range = { from: text.indexOf('**b** |') + 7, to: text.indexOf('*c*') + 2 };
+    const { changes, id } = addComment(text, range, 'Hm', context(bo, ['c9qf', 'd8fg']));
+    expect(id).toBe('c9qf');
+    const result = applyChanges(text, changes);
+    expect(result.split('c9qf').length - 1).toBe(3);
+    expect(expectNoDecisionRefused(table, result), table).toBeGreaterThan(0);
+  });
 });

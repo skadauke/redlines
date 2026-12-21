@@ -21,7 +21,7 @@ for (const textSize of [1, 2]) {
       });
       const bubble = j.page.locator('.rl-qa');
       await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-      await j.press('Alt+Meta+a');
+      await j.press('Alt+Meta+k');
       await expect(bubble).toBeVisible();
       const who = bubble.locator('.rl-qa-who');
       await expect(who.locator('.rl-agent-name')).toHaveText('Claude');

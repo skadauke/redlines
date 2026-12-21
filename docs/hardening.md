@@ -235,6 +235,23 @@ the file came out). A row or a column moved there would be kept below the table,
 and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
 every order alike, exactly.
 
+A **grid table** of pandoc, in a `.qmd` or `.Rmd` file, is read by position, which no marker in a
+cell and no longer line survives ([format.md](format.md) §9.7, #1901). `grid-table.test.ts` holds
+that an edit in or beside one leaves it a grid table: its cases (typing into the padding and past
+it, Return, a paste of lines, a deletion across a rule, spans, colons, wide characters, a later key
+by the same person and by another, several edits at once, an agent's change of words, the empty
+lines beside the table, a tracked edit accepted and the edit made untracked, byte for byte, edit
+after edit, and a comment or a highlight on the table, its views and its removal), and a random suite that puts
+one or two of the cases' tables (plain, with spans, with colons and wide characters) in a document,
+with `\n` or `\r\n`, and makes up to five edits in, across and beside them, tracked and
+untracked, by two people in turn, never through the middle of a marker. After every edit the table must be
+one in the file, in the newest view and in the original view, the original view must be as it was
+for a tracked edit, and every order of decisions must read alike where there are four marks or
+fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
+`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
+where Quarto is installed.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
@@ -303,6 +320,36 @@ holds fails; and a script of a single Return must be taken back by Backspace. `R
 plays 200 walks of each kind; they run in Node's default heap since #286 was fixed (they had run out
 of memory at that count), and take a few minutes. A walk that finds something becomes the smallest
 script that shows it, in `walk-seeds.test.ts`, with the fix.
+
+### The tables of boundaries: `packages/editor/src/blocks/boundaries`
+
+What a key does at a block's edge is written as data, a row for each place, and the tests are made
+from the rows (#1898, option B of the [engine study](research/engine-study.md)). A place is a kind
+of block (a paragraph, a heading, a bullet, a numbered item, a task), the container it stands in (the
+top level, a list item, a quote) and where the caret is (the start, the middle or the end of its
+text, or an empty block); `places.ts` writes the document of each. A family is a key and the places
+it covers, and its table is a list of rows: at this place, the keys give this file, with a letter
+typed last to show where the caret went, and the refusal they meet, if one is meant.
+`boundaries.test.ts` plays every row with Track Changes off, where the file is the row's, and on,
+where the newest view is the row's file and the original view the file before, so a key that does
+otherwise with Track Changes on is a red row. Both are held to every invariant of the script suite.
+A family must have exactly one row for each of its places: a place with no rule is a red test, and
+that is how the table says every case has one answer. Beside the kinds in their containers, each
+family has a row for each odd place of `ODD_PLACES`: the document's start and end, a document of one
+line, a callout's first line, a code block's first line, a table cell, an item after a picture, and
+the text after a hidden closer, the author's own or another person's. A row that is a bug today
+holds, under `known`, its issue and what the keys give now, byte for byte, with its refusal, and
+the test holds that: so it goes red when the behavior changes either way, fixed or broken another
+way. When a fix turns it red, take the `known` mark off the row in the same pull request, which
+then fixes the issue; when something else does, the row says what changed.
+
+The families so far are ⇧↩ (#1568) and ← to a block's start (#1579). To add a family, write its rows
+file and add it to `FAMILIES`; to add a dimension (a kind, a container, a place), add it to
+`places.ts`, and every family's test then asks for the rows it now lacks; an odd place is one line
+of `ODD_PLACES`. Write a row from what the design says; where it says nothing and the answer is a
+matter of taste, write today's and file the question for a decision (#2021 is the first); where
+today's is wrong, write the right row, file the bug and mark the row with it and with what it
+gives today.
 
 ### The cost gates
 
@@ -400,10 +447,12 @@ its case; each is a bug. The list is what has been found, not a count of what is
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
-- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
-  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
-  with a leading space in the heading where the view has none (#1608). A change on disk under
-  unsaved edits is written the same way.
+- A space at the start of a heading's text that a pending change's marker stands in front of
+  (#1608, narrowed). New edits leave it out (format §3.2), but two shapes still read with a leading
+  space while the change is pending: the author's own replacement of the first word whose new text
+  they then delete (`## <!--sub k3x9 gamma--><!--/k3x9--> 42`; every form that takes the space
+  leaves a decision that reads so), and files written before the rule (`## <!--del k3x9 gamma-->
+  42`). Their decisions read right.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
@@ -500,6 +549,20 @@ key reads alike in every order and no worse than the file did, stretch by stretc
 The gate's runs were checked by a review's probe of about 10,000 random edits and block changes
 beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
 than the file did.
+
+**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column with blank
+lines around it, and for typing, deleting, pasting and replacing text. Not held:
+
+- A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
+  lines that pandoc misreads. The same goes for a grid table that is indented, in a list item or a
+  quote, which pandoc reads and the library doesn't, and for a table that has a marker on a line
+  already: an edit in it is written as before.
+- The reader was written after the way pandoc finds cells, and was checked against pandoc only by
+  the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
+  as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
+  counted that way too, and no probe has shown that pandoc agrees.
+- A deletion over two lines of one cell takes the text and leaves both lines, the second empty: the
+  lines are not joined, and a row never loses a line.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what
