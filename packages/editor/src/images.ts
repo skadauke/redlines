@@ -4,7 +4,7 @@
 // insertion (a tracked one while Track Changes is on), which Undo takes back in one step. The
 // editor knows nothing of where files are kept: that is the host's (`EditorOptions.onImageFiles`).
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
@@ -101,9 +101,15 @@ const PROBE = imageLink('image.png');
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
+/** The syntax tree, parsed to `pos`'s line: the state's own tree covers only what the parser has
+ * reached, which in a long document can end before the place an image is put (#2091). */
+function treeAt(state: EditorState, pos: number) {
+  return ensureSyntaxTree(state, state.doc.lineAt(pos).to, 50) ?? syntaxTree(state);
+}
+
 /** Whether the syntax at `pos`, looking to its `side`, is in a node called one of `names`. */
 function within(state: EditorState, pos: number, side: -1 | 1, names: readonly string[]): boolean {
-  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+  let node: SyntaxNode | null = treeAt(state, pos).resolveInner(pos, side);
   for (; node; node = node.parent) if (names.includes(node.name)) return true;
   return false;
 }
@@ -241,7 +247,7 @@ const BLOCK_NODES = ['HTMLBlock', 'CommentBlock'];
 function inLinkSyntax(state: EditorState, pos: number): boolean {
   for (const side of [-1, 1] as const) {
     for (
-      let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+      let node: SyntaxNode | null = treeAt(state, pos).resolveInner(pos, side);
       node;
       node = node.parent
     ) {
@@ -310,7 +316,7 @@ const MARKER =
 function undrawnNodeAt(state: EditorState, pos: number): SyntaxNode | null {
   const around = (side: -1 | 1) => {
     for (
-      let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+      let node: SyntaxNode | null = treeAt(state, pos).resolveInner(pos, side);
       node;
       node = node.parent
     ) {

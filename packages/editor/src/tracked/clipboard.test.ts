@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
@@ -46,6 +47,7 @@ function load(text: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc: text, author: ada, ...options });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }
@@ -122,6 +124,15 @@ describe('copy and cut', () => {
     // A selection that holds more than the deletion still copies the newest text alone.
     const [start, end] = between(doc, 'merges.', marker);
     expect(await copy(editor, start!, end!)).toBe('merges.');
+  });
+
+  it('copy struck text that holds marks as it reads, never its markers (#1740)', async () => {
+    const held = `Intro. <!--del k3x9 One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.--> End.\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-10-31T09:30Z}\n  m2bd: {by: bo, at: 2026-10-31T09:30Z}\n  p5q6: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+    const editor = load(held);
+    const from = held.indexOf('<!--del k3x9');
+    const to = held.indexOf('--> End.') + 3;
+    const text = (await copyData(editor, from, to)).getData('text/plain');
+    expect(text.trim()).toBe('One new word.');
   });
 
   it('copy the source as written in Plain', async () => {

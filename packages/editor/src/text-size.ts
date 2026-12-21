@@ -14,6 +14,20 @@
 // a line's own, laid out in the content for a moment (which is what CodeMirror itself does for a
 // document with no short line). It changes only when the text's own size does.
 //
+// CodeMirror also counts how many letters a line holds from the width of the whole content, which
+// here keeps room at its sides (the column is the content less its padding): every long paragraph
+// was counted at a row or more too few, and the page grew as it was scrolled (#1972). The letter's
+// width it is given is widened by the same share, so that the letters it counts to a row are the
+// column's.
+//
+// And a line not drawn is counted at the rows its letters fill, cut off at the row's end: a line of
+// 98 letters at a row of 97.7 was two rows, though the text's own letters, a little narrower than
+// the sample's, drew it in one, and one of 96 letters, bold, was one row and drew two. In a
+// document whose lines are wrapped by hand near a row's length, each line was a coin thrown. A line
+// is counted at the rows it is expected to fill over the spread of widths that a text's letters
+// have about the sample's (`expectedRows`), so that over the lines of a document the count is
+// what is drawn.
+//
 // CodeMirror has no setting for this, so its own measuring is replaced, on the class its views
 // share. `text-size.test.ts` fails when an update of CodeMirror renames what this reaches for.
 
@@ -30,6 +44,34 @@ export interface TextSize {
 interface Internals {
   docView?: { view?: EditorView; measureTextSize?: () => TextSize };
   observer?: { ignore?: (f: () => TextSize) => TextSize };
+  viewState?: { heightOracle?: Oracle };
+}
+
+/** CodeMirror's reckoning of the lines it hasn't drawn (its `HeightOracle`). */
+interface Oracle {
+  lineWrapping: boolean;
+  lineHeight: number;
+  lineLength: number;
+  heightForLine(length: number): number;
+}
+
+/**
+ * How much wider or narrower than the sample's the letters of a line are: a line of plain words is
+ * narrower (more spaces), one in bold or capitals wider. The counts are the mean over them.
+ */
+const SPREAD = [0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12];
+
+/**
+ * The rows a line of `letters` is expected to fill in a row of `perRow` of the sample's letters:
+ * CodeMirror's own reckoning (`HeightOracle.heightForLine`, which counts a row of 5 letters less
+ * for the words that don't fit), over the spread of letters' widths.
+ */
+export function expectedRows(letters: number, perRow: number): number {
+  let sum = 0;
+  for (const f of SPREAD) {
+    sum += 1 + Math.max(0, Math.ceil((letters * f - perRow) / Math.max(1, perRow - 5)));
+  }
+  return sum / SPREAD.length;
 }
 
 /** The letters of the sample: CodeMirror's own, so that a sample of ours counts as its would. */
@@ -58,15 +100,31 @@ export function plainTextSize(view: EditorView): TextSize | null {
       range.selectNodeContents(line);
       const text = range.getClientRects()[0];
       const lineHeight = line.getBoundingClientRect().height;
+      const charWidth = text && text.width ? text.width / SAMPLE.length : 7;
       return {
         lineHeight,
-        charWidth: text && text.width ? text.width / SAMPLE.length : 7,
+        charWidth: charWidth * columnShare(content),
         textHeight: text && text.height ? text.height : lineHeight,
       };
     } finally {
       line.remove();
     }
   });
+}
+
+/**
+ * How much wider the content is than its column, the content less the room at its sides: CodeMirror
+ * divides the content's width by a letter's to count the letters in a row. 1 where there is no
+ * layout to read.
+ */
+export function columnShare(content: HTMLElement): number {
+  const outer = content.getBoundingClientRect().width;
+  const style = getComputedStyle(content);
+  const column =
+    content.clientWidth -
+    (parseFloat(style.paddingLeft) || 0) -
+    (parseFloat(style.paddingRight) || 0);
+  return outer > 0 && column > 0 && column < outer ? outer / column : 1;
 }
 
 /**
@@ -86,5 +144,27 @@ export function steadyTextSize(view: EditorView): boolean {
     return (this.view && plainTextSize(this.view)) ?? own.call(this);
   };
   shared.measureTextSize = Object.assign(steady, { [STEADY]: true as const });
+  expectedLineCounts(view);
+  return true;
+}
+
+/**
+ * Makes CodeMirror count a line it hasn't drawn at the rows it is expected to fill
+ * (`expectedRows`), for `view` and every view after it. False when its internals aren't what this
+ * knows, and its own count stays.
+ */
+export function expectedLineCounts(view: EditorView): boolean {
+  const oracle = (view as unknown as Internals).viewState?.heightOracle;
+  if (!oracle || typeof oracle.heightForLine !== 'function') return false;
+  const shared = Object.getPrototypeOf(oracle) as {
+    heightForLine: ((this: Oracle, length: number) => number) & { [STEADY]?: true };
+  };
+  if (shared.heightForLine[STEADY]) return true;
+  const own = shared.heightForLine;
+  const expected = function (this: Oracle, length: number): number {
+    if (!this.lineWrapping || !(this.lineLength > 0)) return own.call(this, length);
+    return expectedRows(length, this.lineLength) * this.lineHeight;
+  };
+  shared.heightForLine = Object.assign(expected, { [STEADY]: true as const });
   return true;
 }

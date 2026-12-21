@@ -157,7 +157,8 @@ export function moveTo(pos: number): KeyEdit {
 }
 
 const LIST_MARKER = /([-*+]|\d{1,9}[.)])(?=[ \t]|$)/g;
-const TASK_BOX = /\[[ xX]\][ \t]?/;
+// The box and the spaces after it, which are the task's text, not its column (`- [ ]  x` is at 2).
+const TASK_BOX = /\[[ xX]\][ \t]*/;
 
 /**
  * The syntax of a block's containers as a line after their first has it: a quote's `> `, an
@@ -266,7 +267,12 @@ export function itemsAround(state: EditorState, block: Block): Item[] {
         .replace(LIST_MARKER, (m) => ' '.repeat(m.length)),
       marker: state.sliceDoc(mark.from, mark.to),
       after: space || ' ',
-      task: node.getChild('Task') !== null,
+      // A box whose space is in a pending insertion of the author's (`- [ ]<ins> …`, after ⇧↩ in an
+      // empty task with Track Changes on) is no task to the parse, but is one in the newest text, so
+      // a new item after it gets a box too (#2065's review).
+      task:
+        node.getChild('Task') !== null ||
+        /^[ \t]+\[[ xX]\][ \t]/.test(rest.replace(/<!--[^]*?-->/g, '')),
       loose: !!container?.loose && listItems(state, list).length > 1,
     });
   }
@@ -1688,7 +1694,10 @@ export const EMPTY_LINE_HOLD = '\u00a0';
 function emptyLineAtEnd(state: EditorState, block: Block, head: number): KeyEdit | null {
   const { doc } = state;
   const line = doc.lineAt(head);
-  if (head !== line.to || state.field(viewModeField, false) === 'raw') return null;
+  // At the line's end, or right before only hidden markers that end it (the closer of the insertion
+  // the line is in, after an earlier ⇧↩ and a letter with Track Changes on: else Return's new item).
+  if (head !== line.to && !onlyHidden(state, head, line.to)) return null;
+  if (state.field(viewModeField, false) === 'raw') return null;
   // After a backslash, or a hard break's spaces, the new break would not read as one.
   if (/[\\ \t]$/.test(state.sliceDoc(Math.max(line.from, head - 1), head))) return null;
   const insert = `\\\n${continuation(state, block)}${EMPTY_LINE_HOLD}`;
@@ -1725,6 +1734,40 @@ export function lastCharOfLine(state: EditorState, block: Block, head: number): 
     selection: EditorSelection.single(from),
     userEvent: 'delete.backward.block',
     open: { at: from, assoc: 1, line: true },
+    caretInOpen: true,
+  };
+}
+
+/**
+ * Shift-Return in an empty list item, its marker alone on the line (with a space after it or not,
+ * and a task's box): a line break in the item, as in an item with text (#2021), `- \⏎  ‸`, a
+ * number's `2. \⏎   ‸` and a task's `- [ ] \⏎  ‸`. The marker gets its space first, which keeps the
+ * item an item (a bare marker with text right after it is a paragraph, format §3.3) and a task's box
+ * a box (`- [ ]\` is the text `[ ]`). The empty line after the break is the one Shift-Return opens
+ * at the end of a text (`emptyLineAtEnd`), taken back when the caret leaves it. Return is the key
+ * that leaves a list. Null where the caret's line is no empty item.
+ */
+function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit | null {
+  const { doc } = state;
+  const line = doc.lineAt(head);
+  if (head !== line.to || state.field(viewModeField, false) === 'raw') return null;
+  if (block.containers.at(-1)?.kind !== 'item' && !bareItemAt(state, block, head)) return null;
+  const found = /^((?:[ \t]*>)*[ \t]*)([-+*]|\d{1,9}[.)])((?:[ \t]+\[[ xX]\])?)([ \t]*)$/.exec(
+    line.text,
+  );
+  if (!found) return null;
+  // The next line at the item's text column: the marker's width and the spaces after it (in a task,
+  // the ones in front of the box), one where there are none, or tabs, or more than four, which
+  // CommonMark reads as one space and indented code (#2065's review: `-  \⏎   x`, not `  x`).
+  const lead = found[3] ? /^[ \t]*/.exec(found[3])![0] : found[4]!;
+  const spaces = lead.includes('\t') || lead.length < 1 || lead.length > 4 ? 1 : lead.length;
+  const cont = `${found[1]!}${' '.repeat(found[2]!.length + spaces)}`;
+  const insert = `${found[4] ? '' : ' '}\\\n${cont}${EMPTY_LINE_HOLD}`;
+  return {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length - 1),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
     caretInOpen: true,
   };
 }
@@ -1768,6 +1811,8 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   if (block.kind !== 'paragraph') {
     return ['html', 'code', 'math', 'front-matter'].includes(block.kind) ? planReturn(state) : null;
   }
+  const empty = emptyItemLine(state, block, head);
+  if (empty) return empty;
   const start = textStart(state, block);
   const end = textEnd(state, block);
   if (head <= start) {

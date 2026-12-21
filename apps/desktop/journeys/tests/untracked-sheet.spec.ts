@@ -98,6 +98,30 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect((await j.text()).startsWith('alpha \n\n# beta\n')).toBe(true);
   });
 
+  test('with Track Changes off, Bold on Bo’s pending sentence asks to accept it and bold', async ({
+    start,
+  }) => {
+    // A format on text of another person's insertion asks as a key does, with the format's name;
+    // it was refused (#2080).
+    const doc = `The ferry leaves at noon.<!--ins k3x9--> Bo adds that it waits for the mail.<!--/k3x9-->\n\nNext.\n${BO}`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    await j.selectText('Bo adds that it waits for the mail.');
+    await j.press('Meta+b');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText(
+      "Making this edit accepts Bo Chen's 1 pending change in this paragraph. Make the text bold?",
+    );
+    await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-accept-format');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    expect(await j.text()).toBe(
+      'The ferry leaves at noon. **Bo adds that it waits for the mail.**\n\nNext.\n',
+    );
+  });
+
   test('with Track Changes off, Delete before an item of Bo’s deletion asks to accept it', async ({
     start,
   }) => {

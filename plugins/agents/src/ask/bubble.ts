@@ -13,7 +13,7 @@ import { icon } from '@redlines/review';
 import { createAgentMenu } from '../agent-menu.ts';
 import { changeLine, totalOf, type ChangeCount } from '../change-line.ts';
 import { attachSuggestion, fitField } from '../field.ts';
-import type { PreferencesPlace } from '../failure.ts';
+import type { OpenPreferences } from '../failure.ts';
 import type { LinkDeps } from '../links.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
@@ -88,7 +88,7 @@ interface BubbleHandlers extends LinkDeps {
   dismiss(): void;
   showLog?: (path: string) => void;
   /** Opens Preferences › Agents, for a failure they can put right, at `place` in it. */
-  openPreferences?: (place?: PreferencesPlace) => void;
+  openPreferences?: OpenPreferences;
   /**
    * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
    * the question it asked, or null when there was none.

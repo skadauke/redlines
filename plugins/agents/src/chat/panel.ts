@@ -17,7 +17,7 @@ import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
 import type { KeepScope } from './keep.ts';
-import type { PreferencesPlace } from '../failure.ts';
+import type { OpenPreferences } from '../failure.ts';
 import type { LinkDeps } from '../links.ts';
 import { renderMarkdown } from '../markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
@@ -105,7 +105,7 @@ interface ChatHandlers {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  openPreferences?: (place?: PreferencesPlace) => void;
+  openPreferences?: OpenPreferences;
   /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
   askInstead?: (agent: string) => void;
   /** Asks the message that failed again, as a failure's Try Again does (#1878). */

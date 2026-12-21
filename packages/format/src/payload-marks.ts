@@ -3,7 +3,7 @@
 // text as the views show it, a mark found by its id, and the payload as a file of its own, so that a
 // decision in it is made by the code that decides in a file.
 
-import { applyChanges, eolOf, restoredPayload } from './changes.ts';
+import { applyChanges, eolOf, plainPayload, restoredPayload } from './changes.ts';
 import { CONTAINER_PREFIX } from './blocks.ts';
 import { serializeLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
@@ -158,6 +158,68 @@ export function originalText(
     ? originalOfPayload(payload, ledgerForSite(parsed, site), prefixBefore(text, segment.open.from))
     : payload;
   return restoredPayload(old, eol);
+}
+
+/**
+ * A Redlines marker as old text may hold it, at any depth of escaping: one the format reads as a
+ * mark, or one it reads as text (`payload-mark`), which old text never draws either (#1740).
+ */
+const ANY_MARKER =
+  /<!-\\*-(?:\/[a-z0-9]{4}|(?:split|ins|del|sub|fmt|cmt|hl) [a-z0-9]{4}(?: [^]*?)?)-\\*->/g;
+
+/** The newest views of payloads drawn lately, by prefix, ledger and payload: an analysis asks for
+ * each at every change of the document, and a payload that holds many marks is costly to read. */
+const newestDrawn = new Map<string, string>();
+const NEWEST_DRAWN_KEPT = 64;
+
+function newestOfPayloadDrawn(payload: string, ledger: string, prefix: string): string {
+  const key = `${prefix}\u0000${ledger}\u0000${payload}`;
+  let found = newestDrawn.get(key);
+  if (found === undefined) {
+    found = newestOfPayload(payload, ledger, prefix);
+    if (newestDrawn.size >= NEWEST_DRAWN_KEPT) {
+      const oldest = newestDrawn.keys().next().value;
+      if (oldest !== undefined) newestDrawn.delete(oldest);
+    }
+    newestDrawn.set(key, found);
+  }
+  return found;
+}
+
+/**
+ * The old text of a segment of a deletion or a substitution as it read when it was replaced: the
+ * marks it holds accepted, as the newest view showed them then, a held deletion's text left out,
+ * and no marker of any kind, a comment's, a highlight's or one read as text (#1740), with every
+ * line break an LF, as the views draw it. The struck text, the card, the note and a copy of it all
+ * read it so. `before` is what stands before the opener on its line in the file.
+ */
+export function newestOldText(
+  parsed: Parsed,
+  mark: MarkRange,
+  segment: Segment,
+  before: string,
+): string {
+  const payload = segment.payload ?? '';
+  // Old text with no marker is the old text as it is.
+  if (!payload.includes('<!-')) return plainPayload(payload);
+  const site = payloadAt(parsed, mark, segment);
+  const newest = site
+    ? newestOfPayloadDrawn(
+        payload,
+        ledgerForSite(parsed, site),
+        prefixBefore(before, before.length),
+      )
+    : payload;
+  return plainPayload(newest).replace(ANY_MARKER, '');
+}
+
+/** `newestOldText` of a whole deletion or substitution, its segments' old texts in order. */
+export function newestOldTextOf(parsed: Parsed, mark: MarkRange): string {
+  const payload = mark.payload ?? '';
+  if (!payload.includes('<!-')) return plainPayload(payload);
+  const segments = mark.segments.filter((segment) => segment.payload !== undefined);
+  if (segments.length === 0) return plainPayload(payload).replace(ANY_MARKER, '');
+  return segments.map((segment) => newestOldText(parsed, mark, segment, '')).join('');
 }
 
 /** Every mark that payloads hold, with the chain of payloads it is in, outermost first. */
