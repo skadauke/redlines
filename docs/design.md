@@ -1148,8 +1148,9 @@ mode has no counterpart in the desktop app.
 - **Each kind of change** looks as in Word, with Word's wording on its card:
   - a substitution is the struck old text followed by the underlined new text, with one card
     ("Replaced 'March' with 'April'"); old text that holds other changes (a widened replacement,
-    format §3.12) is struck as it read when it was replaced, their markers hidden and a held
-    deletion's text left out (#1740);
+    format §3.12) is struck as it read when it was replaced, a held deletion's text left out and
+    no marker shown, a comment's and a highlight's included, in text and in code, and the card, the
+    note and a copy quote it the same (#1740);
   - a format change has a dotted underline ("Formatted: Bold");
   - a block-type change has a bar along the block's left edge ("Formatted: Heading 2");
   - a split or join shows no mark by default: the change bar marks its line, its card at the
