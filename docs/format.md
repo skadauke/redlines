@@ -2197,7 +2197,9 @@ right under the quote, a rule or one dash (an empty item), get a blank line abov
 leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
 as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
 parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
-after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
+after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). Lazy text between the quote and its
+dashes is more of the same paragraph, and the dashes past it are kept the same way (`> two⏎more⏎--`
+leaves `two⏎more⏎\--`, `> two⏎more⏎---` leaves `two⏎more⏎⏎---`), under any block above. With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
 text, §3.4), the editor never takes the `>` out without the lines kept: it asks to make the edit
