@@ -32,7 +32,14 @@ import type {
 } from '@redlines/plugin-api';
 import { definePlugin } from '@redlines/plugin-api';
 import type { FolderOptions } from '@redlines/agent-process';
-import { TOOLBOX_STATUS, isRecord, knownFailureOf, runAgent } from '@redlines/agent-process';
+import {
+  TOOLBOX_STATUS,
+  failureSentence,
+  isRecord,
+  knownFailureOf,
+  runAgent,
+  type FailureReach,
+} from '@redlines/agent-process';
 
 /** What the host knows of an agent that is OpenClaw's bridge: the agent it forwards to. */
 interface Bridge {
@@ -399,11 +406,12 @@ function failureLine(
   name: string,
   lead: string,
   error: unknown,
+  reach: FailureReach,
 ): { text: string; known?: string; cause?: AgentFailure } {
-  const known = knownFailureOf(errorTexts(error));
+  const known = knownFailureOf(errorTexts(error), reach);
   if (known !== undefined) {
     return {
-      text: `${name} ${lead}: ${known.words}.`,
+      text: failureSentence(name, lead, known),
       known: known.words,
       ...(known.cause === undefined ? {} : { cause: known.cause }),
     };
@@ -413,9 +421,20 @@ function failureLine(
 }
 
 /** A failed request as the run's ending: what `failureLine` says, with its cause where it has one. */
-function failed(name: string, lead: string, error: unknown, hint = ''): AgentEvent {
-  const { text, cause } = failureLine(name, lead, error);
+function failed(
+  name: string,
+  lead: string,
+  error: unknown,
+  reach: FailureReach,
+  hint = '',
+): AgentEvent {
+  const { text, cause } = failureLine(name, lead, error, reach);
   return { type: 'error', message: `${text}${hint}`, ...(cause === undefined ? {} : { cause }) };
+}
+
+/** Where the agent is: OpenClaw's bridge is a connection, any other ACP agent a program here. */
+function reachOf(state: AcpState): FailureReach {
+  return state.bridge === undefined ? 'program' : 'connection';
 }
 
 function isAuthRequired(error: unknown): boolean {
@@ -429,11 +448,12 @@ function isAuthRequired(error: unknown): boolean {
 /** An answer to one of this side's requests. */
 function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEvent | null {
   const { name } = state;
+  const reach = reachOf(state);
   const error = message['error'];
   const result = isRecord(message['result']) ? message['result'] : {};
   switch (message['id']) {
     case INITIALIZE:
-      if (error !== undefined) return failed(name, 'couldn’t start', error);
+      if (error !== undefined) return failed(name, 'couldn’t start', error, reach);
       if (result['protocolVersion'] !== PROTOCOL_VERSION) {
         return {
           type: 'error',
@@ -463,12 +483,12 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       }
       const sessionId = result['sessionId'];
       if (error !== undefined || typeof sessionId !== 'string') {
-        const { known } = failureLine(name, 'couldn’t open a session', error);
+        const { known } = failureLine(name, 'couldn’t open a session', error, reach);
         // More than one agent at the Gateway, and none named: say where to name one (#401).
         const hint = known?.startsWith('more than one agent')
           ? ' Name the agent when you add it, in Preferences › Agents.'
           : '';
-        return failed(name, 'couldn’t open a session', error, hint);
+        return failed(name, 'couldn’t open a session', error, reach, hint);
       }
       state.sessionId = sessionId;
       state.send(
@@ -480,7 +500,7 @@ function fromAnswer(message: Record<string, unknown>, state: AcpState): AgentEve
       return { type: 'status', text: 'Thinking…' };
     }
     case PROMPT: {
-      if (error !== undefined) return failed(name, 'stopped', error);
+      if (error !== undefined) return failed(name, 'stopped', error, reach);
       switch (result['stopReason']) {
         case 'end_turn': {
           // A turn the Gateway cut short is a failure, not an answer to post as the reply.
@@ -644,12 +664,13 @@ export function createAcpProvider(
                 if (instead !== undefined) return state.send(instead);
                 // A transport error's words are the system's, and can name the host and port: only the
                 // failure they are is said.
-                const known = knownFailureOf([
-                  error instanceof Error ? error.message : String(error),
-                ]);
+                const known = knownFailureOf(
+                  [error instanceof Error ? error.message : String(error)],
+                  reachOf(state),
+                );
                 if (state.failure === undefined) {
                   state.failure = known
-                    ? `${name} couldn’t be reached: ${known.words}.`
+                    ? failureSentence(name, 'couldn’t be reached', known)
                     : `${name} couldn’t be reached.`;
                   // Whatever the transport said, the agent wasn't reached.
                   state.cause = known?.cause ?? 'unreachable';
@@ -665,6 +686,7 @@ export function createAcpProvider(
           failure: (state) => state.failure,
           cause: (message) => (message === state.failure ? state.cause : undefined),
           allowlistStderr: true,
+          reach: reachOf(state),
           cancel: (state) => {
             if (state.sessionId !== undefined) state.send(cancelMessage(state.sessionId));
           },

@@ -859,6 +859,24 @@ describe('hard lines', () => {
     ]);
   });
 
+  it.each([
+    // Signed out, or its sign-in ran out: Sign In…, never a connection Codex doesn't have (#1929).
+    ['401 Unauthorized', { message: "Codex isn't signed in.", cause: 'signed-out' }],
+    ['Error: Authentication required', { message: "Codex isn't signed in.", cause: 'signed-out' }],
+    // A Gateway's words are no program's.
+    ['pairing required', { message: 'Codex stopped. Show log has what it said.' }],
+  ])('reads a last line of "%s" as a program on this Mac', async (stderr, said) => {
+    const fake = fakeProcesses({ code: 1, stderr: `${stderr}\n` });
+    const events = await collect(
+      createCodexProvider(fake.processes).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(events.at(-1)).toEqual({ type: 'error', ...said });
+  });
+
   it('does not wait on stdout that an orphan holds open after the program ended', async () => {
     const fake = fakeProcesses();
     fake.processes.start = () =>

@@ -3170,7 +3170,7 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
 | The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
 | The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
-| An agent elsewhere, or its Gateway, refuses its token or isn't paired with this Mac | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
+| OpenClaw's Gateway refuses its token, or this Mac isn't paired with it | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
 | An agent elsewhere, or its Gateway, can't be reached | "Moby couldn’t be reached: the connection was refused." | Try Again |
 | No network | "Claude can't reach the network." | Try Again |
 | A usage or rate limit | "Claude has hit its usage limit." | Try Again |
@@ -3184,6 +3184,10 @@ person allowed that couldn't be made is no run to try again, and has no button.
 A program's own words are never the line's: they can hold a path, an address or a token. Only the
 failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
 `packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
+failure's words depend on where the agent is: a refused token is OpenClaw's connection to check
+(Check Connection…), and for a program on this Mac, which signs itself in, it is a sign-in ("Claude
+isn't signed in.", Sign In…). An error thrown in a run puts its kind and the first 200 characters of
+its words in the console, which the dev log of a build that isn't a release keeps. A
 folder or the web the agent may not read is no failure of the run: the run asks first (below). In
 the chat, the history's "Couldn’t answer" row of the last turn is hidden while the line says the
 same, and shows once the line is put away.

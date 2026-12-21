@@ -852,6 +852,28 @@ describe('run', () => {
     ]);
   });
 
+  it.each([
+    // Signed out, or its sign-in ran out: Sign In…, never a connection Claude doesn't have (#1929).
+    ['401 Unauthorized', { message: "Claude isn't signed in.", cause: 'signed-out' }],
+    ['Error: Authentication required', { message: "Claude isn't signed in.", cause: 'signed-out' }],
+    // A Gateway's words are no program's.
+    ['pairing required', { message: 'Claude stopped. Show log has what it said.' }],
+    [
+      '429 Too Many Requests',
+      { message: 'Claude stopped: its quota or rate limit was reached.', cause: 'limit' },
+    ],
+  ])('reads a last line of "%s" as a program on this Mac', async (stderr, said) => {
+    const fake = fakeProcesses({ code: 1, stderr: `${stderr}\n` });
+    const events = await collect(
+      createClaudeProvider(fake.processes, { emptyFolder }).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(events.at(-1)).toEqual({ type: 'error', ...said });
+  });
+
   it('stops the program on the signal and ends with one error, not a hang', async () => {
     const fake = fakeProcesses({ lines: [], hang: true });
     const controller = new AbortController();

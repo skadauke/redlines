@@ -17,7 +17,8 @@
 //
 // A question or a comment whose last line says `fail <cause>` (`fail signed-out`) fails as a real
 // run with that cause does, in its words, so that every failure's line can be seen (#1878). One
-// that says `fail once <cause>` fails the first time and answers when it is tried again.
+// that says `fail once <cause>` fails the first time and answers when it is tried again. A
+// connection's failures (`refused`, `unreachable`) are Moby's alone, as only OpenClaw's has one.
 
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
 import {
@@ -39,16 +40,20 @@ function firstSentence(text: string): string {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** What a real run with each cause says, as the providers and the runs word it (#1878). */
-const SCRIPTED_FAILURES: Record<AgentFailure, string> = {
+/**
+ * The failures of a connection, which only OpenClaw's Moby has: a program on this Mac is never
+ * refused a token (it signs in), nor reached (#1929).
+ */
+type ConnectionFailure = 'refused' | 'unreachable';
+
+/** What a real run of Claude with each cause says, as the providers and the runs word it (#1878). */
+const SCRIPTED_FAILURES: Record<Exclude<AgentFailure, ConnectionFailure>, string> = {
   'not-installed': "Claude isn't installed on this Mac.",
   'too-old': 'Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer.',
   'signed-out': "Claude isn't signed in.",
   'no-agent': 'There is no agent named claude here.',
   model: "Claude can't use the model that was chosen.",
   unsupported: 'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
-  unreachable: 'Claude couldn’t be reached: the connection was refused.',
-  refused: 'Claude couldn’t be reached: it didn’t accept the token.',
   network: "Claude can't reach the network.",
   limit: 'Claude has hit its usage limit.',
   busy: 'Claude is overloaded right now.',
@@ -57,6 +62,15 @@ const SCRIPTED_FAILURES: Record<AgentFailure, string> = {
   changed: 'The document changed, so Claude stopped.',
   tools: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
 };
+
+/** What Moby's connection says when it fails, as OpenClaw's bridge is worded (`?openclaw`). */
+const MOBY_FAILURES: Record<ConnectionFailure, string> = {
+  refused: 'Moby stopped: it didn’t accept the token.',
+  unreachable: 'Moby couldn’t be reached: the connection was refused.',
+};
+
+const isConnection = (cause: AgentFailure): cause is ConnectionFailure =>
+  cause === 'refused' || cause === 'unreachable';
 
 /** The failures a `fail once` asked for that have happened, by the words that asked. */
 const failedOnce = new Set<string>();
@@ -90,7 +104,7 @@ export function createDevAgents(
   const relay = fakeRelay();
   const script: FakeScript = async function* ({ request, tools }) {
     const failing = scriptedFailure(request.prompt);
-    if (failing !== undefined) {
+    if (failing !== undefined && !isConnection(failing)) {
       yield { type: 'started', logPath: '/dev/agent-run.log' };
       yield { type: 'status', text: 'Thinking…' };
       await pause(400);
@@ -227,6 +241,12 @@ export function createDevAgents(
   // Moby has no toolbox: the document is in its prompt, between its markers, as `view` shows it.
   const moby: FakeScript = async function* ({ request }) {
     yield { type: 'status', text: 'Thinking…' };
+    const failing = scriptedFailure(request.prompt);
+    if (failing !== undefined && isConnection(failing)) {
+      await pause(400);
+      yield { type: 'error', message: MOBY_FAILURES[failing], cause: failing };
+      return;
+    }
     await pause(1200);
     if (openclaw === 'down') {
       yield { type: 'error', message: 'Moby couldn’t be reached: the Gateway isn’t answering.' };

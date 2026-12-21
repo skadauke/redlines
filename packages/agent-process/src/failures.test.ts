@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownFailure, knownFailureOf } from './failures.ts';
+import { failureSentence, knownFailure, knownFailureOf } from './failures.ts';
 
 describe('the failures Redlines knows by their words', () => {
   it.each([
@@ -38,6 +38,47 @@ describe('the failures Redlines knows by their words', () => {
     expect(knownFailureOf(['No session found for key main'])).toEqual({
       words: 'no session has that name',
     });
+  });
+
+  it('reads a refused token as a sign-in for a program on this Mac, never as a connection', () => {
+    // Claude, Codex, an ACP agent: no token or pairing of Redlines' is there to check (#1929).
+    for (const said of [
+      'HTTP 401 Unauthorized',
+      'Error: Authentication required',
+      '403 Forbidden',
+    ]) {
+      expect(knownFailureOf([said], 'program'), said).toEqual({
+        words: 'it isn’t signed in',
+        cause: 'signed-out',
+      });
+    }
+    // A pairing is the Gateway's connection's alone.
+    expect(knownFailureOf(['pairing required'], 'program')).toBeUndefined();
+    // What isn't a connection's reads the same everywhere.
+    expect(knownFailureOf(['429 Too Many Requests'], 'program')).toEqual({
+      words: 'its quota or rate limit was reached',
+      cause: 'limit',
+    });
+  });
+
+  it('reads 401 and 403 as a status only where they are said as one', () => {
+    for (const reach of ['connection', 'program'] as const) {
+      expect(knownFailureOf(['port 4010 in use, line 403 of x'], reach)).toBeUndefined();
+    }
+    expect(knownFailureOf(['status: 401'])?.cause).toBe('refused');
+    expect(knownFailureOf(['HTTP 403'])?.cause).toBe('refused');
+  });
+
+  it('says a sign-in whole, and any other failure after its lead', () => {
+    expect(failureSentence('Claude', 'stopped', { words: 'x', cause: 'signed-out' })).toBe(
+      "Claude isn't signed in.",
+    );
+    expect(
+      failureSentence('Moby', 'couldn’t be reached', {
+        words: 'it didn’t accept the token',
+        cause: 'refused',
+      }),
+    ).toBe('Moby couldn’t be reached: it didn’t accept the token.');
   });
 
   it('says nothing of words it doesn’t know, which may hold an address or a token', () => {

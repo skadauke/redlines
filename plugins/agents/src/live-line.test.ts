@@ -496,6 +496,57 @@ describe('renderLiveLine', () => {
       expect(act.calls).toEqual([does]);
     });
 
+    /**
+     * Each provider's own sentence for a cause, as its tests have it said (agent-claude,
+     * agent-codex, agent-acp), and the button it gets: a signed-out program signs in, and only
+     * OpenClaw's bridge has a connection to check (#1929).
+     */
+    const PROVIDERS: [string, string, string, AgentFailure, string, string][] = [
+      ['claude', 'Claude', "Claude isn't signed in.", 'signed-out', 'Sign In…', 'claude'],
+      ['codex', 'Codex', "Codex isn't signed in.", 'signed-out', 'Sign In…', 'codex'],
+      ['gemini', 'Gemini', "Gemini isn't signed in.", 'signed-out', 'Sign In…', 'gemini'],
+      [
+        'moby',
+        'Moby',
+        'Moby stopped: it didn’t accept the token.',
+        'refused',
+        'Check Connection…',
+        'moby',
+      ],
+      [
+        'moby',
+        'Moby',
+        'Moby stopped: this Mac isn’t paired with it yet.',
+        'refused',
+        'Check Connection…',
+        'moby',
+      ],
+      [
+        'moby',
+        'Moby',
+        'Moby couldn’t be reached: the connection was refused.',
+        'unreachable',
+        'Try Again',
+        '',
+      ],
+    ];
+
+    it.each(PROVIDERS)(
+      'for %s, says "%s" and offers its button',
+      (agent, agentName, message, cause, label, sheet) => {
+        const act = actions();
+        const el = renderLiveLine({ kind: 'failed', agent, agentName, message, cause }, act);
+        expect(el.querySelector('.rl-live-line-name')?.textContent).toBe(agentName);
+        expect(el.querySelector('.rl-live-line-text')?.textContent).toMatch(
+          new RegExp(`^${message.replace(/[.?]/g, '\\$&')} ${label}`),
+        );
+        press(el, label);
+        expect(act.calls).toEqual([
+          sheet === '' ? 'again' : `preferences ${JSON.stringify({ agent: sheet })}`,
+        ]);
+      },
+    );
+
     it('names no agent when there is none: the agent asked for is gone', () => {
       const el = renderLiveLine(
         { ...failure('no-agent'), message: 'There is no agent named claude here.' },

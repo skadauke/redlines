@@ -274,7 +274,11 @@ export function thrownFailure(
   if (error instanceof EditError) {
     return { message: said === '' ? error.message : `${said}: ${error.message}`, cause: 'changed' };
   }
-  console.error('An agent run failed', error);
+  // For the dev log, which a build that isn't a release keeps on this Mac: the error's kind and the
+  // start of its words, never the whole of what was thrown (review of #1929).
+  const kind = error instanceof Error ? error.name : typeof error;
+  const words = error instanceof Error ? error.message : String(error);
+  console.error(`An agent run failed: ${kind}: ${words.slice(0, 200)}`);
   return { message: said === '' ? 'The question couldn’t be asked.' : `${said}.` };
 }
 

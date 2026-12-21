@@ -247,7 +247,7 @@ export const LIVE_LINE_STYLE = `
   margin-top: calc(6px * var(--rl-note-scale, 1));
 }
 .rl-live-line-do {
-  min-height: max(22px, calc(22px * var(--rl-text-scale, 1)));
+  min-height: calc(22px * var(--rl-note-scale, 1));
   padding: calc(1px * var(--rl-note-scale, 1)) calc(10px * var(--rl-note-scale, 1));
   border: 1px solid var(--rl-ink-3);
   border-radius: calc(6px * var(--rl-note-scale, 1));

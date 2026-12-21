@@ -18,12 +18,6 @@ const ROWS: [string, string, string, unknown][] = [
     { agent: 'claude' },
   ],
   ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude' }],
-  [
-    'refused',
-    'Claude couldn’t be reached: it didn’t accept the token.',
-    'Check Connection…',
-    { agent: 'claude' },
-  ],
   ['no-agent', 'There is no agent named claude here.', 'Set Up an Agent…', 'add'],
   ['model', "Claude can't use the model that was chosen.", 'Choose a Model…', { agent: 'claude' }],
   [
@@ -31,12 +25,6 @@ const ROWS: [string, string, string, unknown][] = [
     'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
     'Choose an Agent…',
     null,
-  ],
-  [
-    'unreachable',
-    'Claude couldn’t be reached: the connection was refused.',
-    'Try Again',
-    undefined,
   ],
   ['network', "Claude can't reach the network.", 'Try Again', undefined],
   ['limit', 'Claude has hit its usage limit.', 'Try Again', undefined],
@@ -110,6 +98,66 @@ test.describe('a failure says what to do, with one button', () => {
     await expect(answer).toContainText('scripted answer', { timeout: 8000 });
     await expect(failed).toHaveCount(0);
     await j.shot('failure-ask-tried-again');
+  });
+
+  test('for an OpenClaw agent, whose connection is the one to check', async ({ start }) => {
+    // Only a connection's agent is refused its token or not reached: a program on this Mac signs
+    // in (#1929). Moby, the page's OpenClaw agent, fails with them (`?openclaw`).
+    const j = await start({
+      doc: DOC,
+      tracking: false,
+      view: 'clean',
+      query: '?openclaw',
+      settings: { defaultAgent: 'moby' },
+    });
+    const bubble = j.page.locator('.rl-qa');
+    await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
+    await j.press('Alt+Meta+a');
+    await expect(bubble).toBeVisible();
+    const field = bubble.locator('textarea');
+    const failed = bubble.locator('.rl-live-line-failed');
+    const ROWS: [string, string, string, unknown][] = [
+      [
+        'refused',
+        'Moby stopped: it didn’t accept the token.',
+        'Check Connection…',
+        { agent: 'moby' },
+      ],
+      [
+        'unreachable',
+        'Moby couldn’t be reached: the connection was refused.',
+        'Try Again',
+        undefined,
+      ],
+    ];
+    let allowed = false;
+    for (const [cause, words, label, place] of ROWS) {
+      await field.fill(`fail ${cause}`);
+      await j.press('Enter');
+      // Asked first what it is sent, once.
+      if (!allowed) {
+        await bubble.getByRole('button', { name: 'Allow', exact: true }).click();
+        allowed = true;
+      }
+      await expect(failed.getByRole('button', { name: label })).toBeVisible({ timeout: 8000 });
+      await expect(failed).toContainText(words);
+      await expect(failed.locator('.rl-live-line-name')).toHaveText('Moby');
+      await j.shot(`failure-ask-${cause}`);
+      if (place !== undefined) {
+        await j.page.evaluate((key) => localStorage.removeItem(key), PANE_REQUEST);
+        await failed.getByRole('button', { name: label }).click();
+        const asked = await j.page.evaluate(
+          (key) =>
+            JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null,
+          PANE_REQUEST,
+        );
+        expect(asked?.['pane'], label).toBe('agents');
+        expect(asked?.['action'], label).toEqual(place);
+        await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({
+          timeout: 20_000,
+        });
+      }
+    }
   });
 
   test('in a comment’s thread, and Try Again runs it again', async ({ start }) => {
