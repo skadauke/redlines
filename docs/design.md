@@ -2023,6 +2023,15 @@ Export as PDF are built.
   written as items (format §3.12), and the notice says so: the paste never goes in as text there.
   In a list of tasks it does, as before, since a widened change of a task can start between its
   bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
+  A paste of items goes in whole or not at all (#2107). Its steps (the marker's space or the
+  selection's deletion, the items, what followed the list) are one step to undo, and each is
+  tried on the text it will meet before it is made: a first step that would be refused sends the
+  whole paste in as text; a later one that would be refused or asked about puts its part in as
+  text instead (the items at the caret, what followed as a paragraph of its own under the last
+  pasted item); and where any of the pasted text is still missing at the end, the paste is taken
+  back and goes in as text. What followed the list always goes in, however far the parse has read
+  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
+  around the caret isn't in the tree by then it is read from its lines.
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way
@@ -2570,8 +2579,8 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
 | `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
 | `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
-| `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
-| `agent-updates.ts` | What the update did: "Updated Claude.", "Couldn’t update Claude: *why*." It passes by. | news | lower right |
+| `agent-updates.ts` | "Claude Code 2.2.0 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
+| `agent-updates.ts` | What the update did: "Updated Claude Code.", "Couldn’t update Claude Code: *why*." It passes by. | news | lower right |
 | `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
 | `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
@@ -2693,8 +2702,8 @@ only an administrator may (`/usr/local/bin` on most Macs), the row says to remov
 with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
 moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
 folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
-**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
-offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Where
+nothing is found, the row offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
 from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as

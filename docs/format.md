@@ -2316,7 +2316,11 @@ an empty `-` right under the text, which Markdown reads as the text's underline.
 or `*`, and a number, read as text there, and keep the two changes. Backspace right after the key
 takes it back whole. Shift-Return there is no new item but a line break in the item (#1568), as
 it is at the start of any item's text: `- \⏎  apples` (micromark 4.0.2: `<li><br />apples</li>`),
-with Track Changes on the item's text replaced (§3.12).
+with Track Changes on the item's text replaced (§3.12). In an empty item of any kind it is a line
+break in the item too, the marker (and a task's box) given its space first, since a bare marker
+with text right after it is no item (§3.3): `- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, in a quote
+`> - \⏎>   x` (#2065). With Track Changes on, between two items, that is the list's replacement
+(§3.12), whose old text is the bare marker.
 
 **Tab under the empty item a Return just left (#1202).** Where the author's own Return made an empty
 item whose split's break holds a blank line before the next item, Tab on that next item would put
