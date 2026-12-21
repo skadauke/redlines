@@ -185,7 +185,7 @@ tables among paragraphs, headings, lists, HTML blocks, other people's changes an
 moves the table to any gap and then again, and holds each card to give its file back byte for byte.
 It found the fine write putting the move's markers after a picture's tag at the end of the file,
 which made it a paragraph in every move, marks or not: a fine write that marks a tag's line is not
-used (`marksHtmlLine`).
+used (`marksBlockLine`, which holds a thematic break's line to the same).
 
 A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
 #1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
@@ -500,25 +500,19 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is still written as the fine form, which reads otherwise.
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting the text of an item's first paragraph beside another person's insertion at the end of
-  the text is a replacement of the list that holds the item, their insertion in its old text: no
-  fine write reads alike (#1519, #1943), and a list at the top of the document may become a list
-  and the blocks that leave it (`sameFrame` in `widen.ts`), as Track Changes off leaves it. The same
-  beside their deletion of the block after it, with a sibling after that, in a file written before
-  that deletion's opener left the left edge, is refused in words that say whose change to decide
-  first; such a file is still accepted and rejected byte for byte; written now, it reads alike
-  beside it. Next to a rule, a task box or a heading, and a key at a time, it is written
-  and reads alike; files that already hold another person's widened replacement with an empty item
-  under the text, which new edits no longer write, are not checked.
-- Blocks deleted inside a quote or a list are written so that their opener's line ends neither
-  (#1519, format §3.4: three forms, the first that micromark reads as the newest view;
-  `deleted-blocks-container.test.ts`). A paragraph between a list and indented code, in a quote or
-  a list item, takes the break in front of it (#1943: without it the code is the last item's text,
-  as the newest view reads it). A deletion at the end of the text written around another person's
-  mark (the last paragraph of the file's last item, beside their deletion of its first) is read in
-  every order of decisions, and where one reads otherwise, the unit is replaced over what the
-  deletion covers (`endDeletionReadsOtherwise` in `track.ts`, #1943). Left: files that already hold
-  an opener at the left edge between two items.
+- Blocks deleted in a list or a quote beside another person's change. Since #1941 and #2095 they
+  are held (#1519 and #1943 are fixed; format §3.4, `deleted-blocks-container.test.ts`,
+  `loose-item-delete.test.ts`): the deletion is written so that its opener's line ends neither the
+  quote nor the list; the text of an item's first paragraph deleted beside their insertion at its
+  end is a replacement of the list, their insertion in its old text (`sameFrame` in `widen.ts`);
+  and a deletion at the end of the text written around their mark is read in every order of
+  decisions, and replaced as the unit where one reads otherwise (`endDeletionReadsOtherwise` in
+  `track.ts`). Left: the same deletion beside their deletion of the block after it, with a sibling
+  after that, in a file written before that deletion's opener left the left edge, is refused in
+  words that say whose change to decide first (such a file is still accepted and rejected byte for
+  byte); and files that already hold an opener at the left edge between two items, or another
+  person's widened replacement with an empty item under the text, which new edits no longer write,
+  are not checked.
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
