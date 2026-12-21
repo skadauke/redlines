@@ -2371,9 +2371,13 @@ syntax Markdown needs, and never shows them.
   a quote first in an item), they go in after the line's syntax, as they are, and a letter then
   typed at the block's start is written in the file's text, without them, which stay above it: the
   take-back leaves the letter's insertion, and accepted, the file Track Changes off gives. A
-  Backspace or Delete there, or one across the open lines, is written in the file's text too, and
-  what any of them writes never reaches back past those lines (into a split of the author's own
-  above), so rejecting gives the file before, byte for byte. The take-back takes the quote's own
+  Backspace or Delete there, or one across the open lines, is written in the file's text too.
+  With Track Changes on, every write made while such lines are open is gated: the file it leaves
+  must reject to the file as it was when the Return opened them, byte for byte. A write that
+  doesn't is made as it was before these lines went in as they are (the Return tracked, the edit
+  written by the editor's ordinary tracked write, or in the file's text with the open paragraph
+  taken back, and where it has no form there, the key takes the paragraph back alone). The check
+  runs only while such a paragraph is open. The take-back takes the quote's own
   blank line with the open one, never the item's above the quote. On a list marker's line (`- > a`)
   nothing could take the lines back, and the Return writes a split there, as it did.
   Opened in an empty item between two items of its

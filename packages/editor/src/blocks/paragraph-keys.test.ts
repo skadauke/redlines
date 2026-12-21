@@ -15,6 +15,7 @@ interface Row {
   off: Script['expect'];
   on: Script['expect'];
   skipOn?: Script['skip'];
+  skipOff?: Script['skip'];
 }
 
 /** Each row with Track Changes off and on. */
@@ -27,6 +28,7 @@ const both = (rows: Row[]): Script[] =>
       tc: false,
       expect: row.off,
       ...(row.others ? { others: row.others } : {}),
+      ...(row.skipOff ? { skip: row.skipOff } : {}),
     },
     {
       name: `${row.name}, Track Changes on`,
@@ -624,6 +626,15 @@ const accepted = (
   skipOn?: Row['skipOn'],
 ): Row => ({ name, doc, keys, off: { file }, on: { newest: file }, ...(skipOn ? { skipOn } : {}) });
 
+/** A row held only to `rejectedIsBefore`: rejected, the file before (#2088's third look). */
+const rejects = (name: string, doc: string, keys: Step[]): Row => ({
+  name,
+  doc,
+  keys,
+  off: {},
+  on: {},
+});
+
 /** The base's split on a marker's line: its split decided without the insertion it's in. */
 const SPLIT_IN_INSERTION = {
   decisions: 'the split in the insertion decided alone reads apart, as before #2088 (a follow-up)',
@@ -828,6 +839,34 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
           ['Enter', { type: 'x' }, 'Backspace'],
           '- outer⏎  First.⏎⏎  > apples pears⏎- after',
         ),
+        // The reviewer's rows from #2088's third look. Each write while a Return's plain lines are
+        // open is gated on this property in the code (`plainKeeps`, `gatedNearOpen`).
+        {
+          ...rejects(
+            'in a paragraph of a list in a quote: Return, Return, then a letter',
+            '> - outer⏎>   First.⏎>⏎>   ‸apples pears',
+            ['Enter', 'Enter', { type: 'x' }],
+          ),
+          skipOff: {
+            'empty-paragraph': 'the first Return’s paragraph stays, off too, as before #2088',
+          },
+        },
+        rejects(
+          'in a quote under a lazy line: a letter, then Backspace twice',
+          '> a⏎lazy⏎>⏎> ‸apples pears',
+          ['Enter', { type: 'x' }, 'Backspace', 'Backspace'],
+        ),
+        rejects(
+          'in a quote of two lines: a letter, then Backspace twice',
+          '> ‸apples pears⏎> more',
+          ['Enter', { type: 'x' }, 'Backspace', 'Backspace'],
+        ),
+        rejects('in a quote in a quote: a letter, then Backspace twice', '> > ‸apples pears', [
+          'Enter',
+          { type: 'x' },
+          'Backspace',
+          'Backspace',
+        ]),
       ]),
     ),
   );

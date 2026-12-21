@@ -65,6 +65,16 @@ interface OpenBlock {
    * replaces the space.
    */
   line?: true;
+  /**
+   * Opened by a Return whose lines went in as they are with Track Changes on (`KeyEdit.plain`,
+   * #2003): every write while it is open is gated on the file rejecting to the file before.
+   */
+  plain?: true;
+  /**
+   * The file's text when the Return opened it (the document then, without any block open before):
+   * what every write while it is open must reject to (#2088's third look).
+   */
+  before?: Text;
 }
 
 /** What one Return did, kept so that it can be taken back exactly. */
@@ -111,6 +121,8 @@ export interface OpenRequest {
   item?: true;
   /** The line is the empty line Shift-Return opened (`OpenBlock.line`). */
   line?: true;
+  /** The Return's lines went in as they are with Track Changes on (`OpenBlock.plain`). */
+  plain?: true;
   /**
    * Where the open line stands among its neighbours in the document the key planned (`locate`), for
    * a tracked write that replaced the text round it, which no position maps through.
@@ -251,6 +263,8 @@ function mapOpen(open: OpenBlock, mapping: ChangeDesc): OpenBlock | null {
     pressedIn: pressedIn && pressedIn.from <= pressedIn.to ? pressedIn : null,
     ...(open.item ? { item: true as const } : {}),
     ...(open.line ? { line: true as const } : {}),
+    ...(open.plain ? { plain: true as const } : {}),
+    ...(open.before ? { before: open.before } : {}),
   };
 }
 
@@ -598,7 +612,18 @@ function requested(tr: Transaction, request: OpenRequest): OpenBlock | null {
       if (caretLine.number !== line.number) pressedIn = { from: caretLine.from, to: caretLine.to };
     }
   }
-  return { empty: { from: line.from, to: line.to }, pressedIn };
+  return {
+    empty: { from: line.from, to: line.to },
+    pressedIn,
+    ...(request.plain ? { plain: true as const } : {}),
+    before: fileText(tr.startState),
+  };
+}
+
+/** The file's text of a state: its document, with the block open in it taken back. */
+function fileText(state: EditorState): Text {
+  const back = openBlock(state) ? takeBackChanges(state) : null;
+  return back ? back.apply(state.doc) : state.doc;
 }
 
 /** The empty paragraph or line that is open, if any. */
@@ -1269,7 +1294,14 @@ export function openBlocks(): Extension {
       const open = openBlock(state);
       const back = open && !open.line ? takeBackChanges(state) : null;
       return open && back
-        ? { back, from: open.empty.from, to: open.empty.to, item: open.item === true }
+        ? {
+            back,
+            from: open.empty.from,
+            to: open.empty.to,
+            item: open.item === true,
+            plain: open.plain === true,
+            ...(open.before ? { before: open.before } : {}),
+          }
         : null;
     }),
   ];

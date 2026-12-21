@@ -14,7 +14,7 @@ import {
   Text,
   type Transaction,
 } from '@codemirror/state';
-import type { TextChange } from '@redlines/format';
+import { originalView, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   bodyEnd,
@@ -102,6 +102,7 @@ import {
   returnAnnotation,
   setOpenEffect,
   takeBack,
+  textWithoutOpen,
 } from './open.ts';
 
 /** Where a key's caret goes, once the tracked layer has written its edits (see `KeyEdit`). */
@@ -250,6 +251,25 @@ function seatCaret(view: EditorView): void {
 }
 
 /**
+ * Whether a key's lines, put in as they are (`KeyEdit.plain`), leave the file's original view as
+ * it was: always with Track Changes off, and otherwise checked on the state they'd make.
+ */
+function plainKeeps(
+  state: EditorState,
+  edit: KeyEdit,
+  annotations: readonly Annotation<unknown>[],
+): boolean {
+  if (!state.field(trackingField, false)) return true;
+  const after = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    annotations: [...annotations, trackedEditAnnotation.of(true)],
+    filter: false,
+  }).state;
+  return originalView(textWithoutOpen(after)).text === originalView(textWithoutOpen(state)).text;
+}
+
+/**
  * Dispatches a key's edit: one step to undo, apart from the typing around it, recorded by the
  * tracked layer as its user event says, and, for a Return, kept in the record of Returns.
  */
@@ -292,11 +312,23 @@ export function applyKeyEdit(
       if (at) locate = at;
     }
     located = locate ? { ...edit.open, locate } : edit.open;
+  }
+  // A Return's lines that go in as they are, with Track Changes on, only where the file they leave
+  // rejects to the file before, byte for byte (beside the lines of a block already open, they'd
+  // take those into the file): elsewhere the key is tracked, as it was (#2088's third look).
+  const plain =
+    edit.plain === true &&
+    plainKeeps(view.state, edit, [
+      ...annotations,
+      ...(located ? [openAnnotation.of({ ...located, plain: true })] : []),
+    ]);
+  if (located) {
+    if (plain) located = { ...located, plain: true };
     annotations.push(openAnnotation.of(located));
   }
   if (edit.open?.line) annotations.push(holdViewAnnotation.of(true));
   if (edit.intent) annotations.push(recordedAs(edit.intent));
-  if (edit.plain) annotations.push(trackedEditAnnotation.of(true));
+  if (plain) annotations.push(trackedEditAnnotation.of(true));
   if (edit.widenFirst) annotations.push(widenFirstAnnotation.of(true));
   if (edit.openPlain) annotations.push(openPlainAnnotation.of(edit.openPlain));
   if (edit.range) annotations.push(caretAnnotation.of({ range: edit.range }));

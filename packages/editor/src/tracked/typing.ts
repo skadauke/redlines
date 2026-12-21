@@ -74,6 +74,7 @@ import {
   reject,
   widenedFirstEdits,
   newestView,
+  originalView,
   pendingInTheWay,
   standsWhole,
   tierOfCode,
@@ -1176,9 +1177,14 @@ function underlineItemEdit(state: EditorState, edit: Edit | undefined): Edit | n
 export const openBlockFacet = Facet.define<OpenBlockOf>();
 
 /** The open empty block of a state, as `openBlockFacet` gives it. */
-type OpenBlockOf = (
-  state: EditorState,
-) => { back: ChangeSet; from: number; to: number; item: boolean } | null;
+type OpenBlockOf = (state: EditorState) => {
+  back: ChangeSet;
+  from: number;
+  to: number;
+  item: boolean;
+  plain?: boolean;
+  before?: Text;
+} | null;
 
 /** What an edit typed in the open empty block is, as an edit of the text without it (`throughOpenBlock`). */
 interface OpenBlockEdit {
@@ -1288,6 +1294,116 @@ function belowOpenBlock(
   const from = open.back.mapPos(edit.from, -1);
   const to = Math.max(from, open.back.mapPos(edit.to, 1));
   return { back: open.back, edit: { ...edit, from, to }, whole };
+}
+
+/**
+ * The take-back of a state's open empty block, as `openBlockFacet` gives it, or null; with `plain`,
+ * only of one a Return opened with its lines as they are (`OpenBlock.plain`).
+ */
+function openBack(state: EditorState, plain = false): ChangeSet | null {
+  const open = state
+    .facet(openBlockFacet)
+    .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
+  return open && (!plain || open.plain) ? open.back : null;
+}
+
+/**
+ * The original view the file must keep while a block is open: the file's when the Return opened it,
+ * or, for a block that opened otherwise, the file's as it stands.
+ */
+function originalAtOpen(state: EditorState): string {
+  const open = state
+    .facet(openBlockFacet)
+    .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
+  return open?.before ? originalView(open.before.toString()).text : originalOfFile(state);
+}
+
+/** The original view of the file a state saves: its text with the open block taken back. */
+function originalOfFile(state: EditorState): string {
+  const back = openBack(state);
+  return originalView((back ? back.apply(state.doc) : state.doc).toString()).text;
+}
+
+/**
+ * The gate on every write made while an empty block is open (#2088's third look): with Track
+ * Changes on, the file it leaves must reject to the file before it, byte for byte, as every tracked
+ * write's does. The open block's lines are in the document and out of the file, and a write made
+ * beside them can take them into it, outside any mark; where `tracked` would, the edit is written
+ * in the file's text instead, with the open block taken back (which ends it), and where that
+ * doesn't hold either, `tracked` stands, as the editor wrote it before (#2003). Only while a block
+ * is open: an ordinary keystroke never pays for it.
+ */
+function gatedNearOpen(
+  tr: Transaction,
+  edits: readonly Edit[],
+  backward: boolean,
+  tracked: Tracked,
+): Tracked {
+  const start = tr.startState;
+  const back = openBack(start, true);
+  if (!back) return tracked;
+  const before = originalAtOpen(start);
+  const holds = (write: Tracked) =>
+    originalOfFile(
+      start.update({
+        ...rewritten(tr, write.changes, write.caret, [], write.intent),
+        filter: false,
+      }).state,
+    ) === before;
+  if (holds(tracked)) return tracked;
+  const text = back.apply(start.doc).toString();
+  const mapped: Edit[] = [];
+  for (const edit of edits) {
+    const from = back.mapPos(edit.from, -1);
+    const to = Math.max(from, back.mapPos(edit.to, 1));
+    if (from < to || edit.insert) mapped.push({ ...edit, from, to });
+  }
+  // As the editor writes any edit: a fine form, else the unit that holds it replaced.
+  const write = (widening: boolean) =>
+    trackEdits(
+      start,
+      text,
+      parse(text),
+      mapped,
+      backward,
+      tr.annotation(editGroupAnnotation) === true,
+      widening,
+    );
+  let made: Tracked;
+  try {
+    try {
+      made = write(false);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      made = write(true);
+    }
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    // No form in the file's text (an unquote the key planned beside the open lines): the key takes
+    // the empty paragraph back, as one above the block it's pressed in, and the next does the rest.
+    made = {
+      changes: ChangeSet.empty(text.length),
+      caret: back.mapPos(start.selection.main.head, 1),
+    };
+  }
+  const changes = back.compose(made.changes);
+  const instead: Tracked = { changes, caret: made.caret, intent: plainIntent(start, changes) };
+  return holds(instead) ? instead : tracked;
+}
+
+/**
+ * Whether a write keeps the file's original view while a block is open (`gatedNearOpen`): the gate
+ * on every write below an open block (`belowOpenBlock`), whatever opened it, which the editor's own
+ * write takes where it fails.
+ */
+function keepsOriginal(tr: Transaction, write: Tracked): boolean {
+  const start = tr.startState;
+  if (!openBack(start)) return true;
+  const after = start.update({
+    ...rewritten(tr, write.changes, write.caret, [], write.intent),
+    filter: false,
+  }).state;
+  return originalOfFile(after) === originalAtOpen(start);
 }
 
 /**
@@ -1682,6 +1798,8 @@ function trackedSpec(
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
     }
+    // Turned down where it doesn't keep the file's original view: the editor's own write takes it.
+    if (tracked && !keepsOriginal(tr, tracked)) tracked = null;
   }
   try {
     try {
@@ -1753,6 +1871,7 @@ function trackedSpec(
     }
     throw error;
   }
+  tracked = gatedNearOpen(tr, edits, backward, tracked);
   if (tracked.changes.empty) return {};
   const toRedlines =
     tr.annotation(holdViewAnnotation) !== true && suggests(start, start.doc, edits, tracked.changes)

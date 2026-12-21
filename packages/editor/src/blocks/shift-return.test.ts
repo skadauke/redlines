@@ -97,15 +97,17 @@ describe('Shift-Return', () => {
         ...same('- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b'),
       },
       {
-        // Delete then takes the empty paragraph's line break and the item's text out, as a deletion
-        // (#2088's review): rejected, one blank line more than before, which reads alike.
+        // With Track Changes on, Delete then takes the empty paragraph back and leaves the file as it
+        // was: written beside the open lines, its deletion rejected to one blank line more than the
+        // file before, which the gate on writes while the paragraph is open turns down (#2088's
+        // third look). Delete again deletes the letter.
         name: 'the same, Return under a code fence, then Delete',
         doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
         keys: ['Enter', 'Delete'],
         off: { file: '- a⏎⏎  ```⏎  x⏎  ```⏎  ' },
         on: {
-          newest: '- a⏎⏎  ```⏎  x⏎  ```⏎',
-          original: '- a⏎⏎  ```⏎  x⏎  ```⏎⏎  b',
+          file: '- a⏎⏎  ```⏎  x⏎  ```⏎  b',
+          original: '- a⏎⏎  ```⏎  x⏎  ```⏎  b',
         },
       },
       {
