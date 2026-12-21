@@ -96,25 +96,33 @@ export function changeLine(
   addStyle(document);
   const line = document.createElement('div');
   line.className = `rl-change-line ${className}`;
-  line.append(document.createTextNode(changeWords(count)));
-  if (count.pending > 0 && show) {
-    // The dot and Show keep together where the line wraps, as in the chat's narrow column.
-    const tail = document.createElement('span');
-    tail.className = 'rl-change-line-tail';
-    tail.textContent = '· ';
-    line.append(document.createTextNode(' '), tail);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'rl-change-line-show';
-    button.textContent = 'Show';
-    button.setAttribute(
-      'aria-label',
-      count.pending === 1 ? 'Show the change in the text' : 'Show the next change in the text',
-    );
-    // The keyboard stays where it is until Show puts the caret in the text.
-    button.addEventListener('mousedown', (event) => event.preventDefault());
-    button.addEventListener('click', show);
-    tail.append(button);
+  const words = changeWords(count);
+  if (!(count.pending > 0 && show)) {
+    line.append(document.createTextNode(words));
+    return line;
   }
+  // The dot keeps with the word before it where the line wraps, as in the chat's narrow column,
+  // so that a wrap leaves Show to start the next line, never the dot.
+  const split = words.lastIndexOf(' ');
+  const tail = document.createElement('span');
+  tail.className = 'rl-change-line-tail';
+  tail.textContent = `${words.slice(split + 1)} ·`;
+  line.append(
+    document.createTextNode(words.slice(0, split + 1)),
+    tail,
+    document.createTextNode(' '),
+  );
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'rl-change-line-show';
+  button.textContent = 'Show';
+  button.setAttribute(
+    'aria-label',
+    count.pending === 1 ? 'Show the change in the text' : 'Show the next change in the text',
+  );
+  // The keyboard stays where it is until Show puts the caret in the text.
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', show);
+  line.append(button);
   return line;
 }

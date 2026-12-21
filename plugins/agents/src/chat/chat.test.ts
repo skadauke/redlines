@@ -837,6 +837,31 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     expect(box?.getAttribute('aria-live')).toBe('polite');
   });
 
+  it('leaves the live line alone for an edit that changes nothing it says, so it is read once (review of #2016)', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    const { chat } = await opened([REPLACE], fake);
+    const box = chat.el.querySelector<HTMLElement>('.rl-chat-changes')!;
+    expect(box.getAttribute('aria-live')).toBe('polite');
+    const changed: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changed.push(...records));
+    watch.observe(box, { childList: true, subtree: true, characterData: true, attributes: true });
+    // The tracker tells of every edit, as it does of each keystroke: the state stays the same.
+    fake.set('p5m3', 'pending');
+    fake.set('p5m3', 'pending');
+    fake.set('p5m3', 'pending');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed.push(...watch.takeRecords());
+    expect(changed).toHaveLength(0);
+    // A decision changes what it says: then it is drawn again.
+    fake.set('p5m3', 'accepted');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed.push(...watch.takeRecords());
+    watch.disconnect();
+    expect(changed.length).toBeGreaterThan(0);
+    expect(said(chat)).toEqual(['Claude’s change was accepted']);
+  });
+
   it('says a change is no longer in the text when its marks are gone and no one was seen to decide it', async () => {
     const { chat } = await opened([REPLACE], fakeTracker());
     expect(said(chat)).toEqual(['Claude’s change is no longer in the text']);

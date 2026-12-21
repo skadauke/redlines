@@ -328,23 +328,33 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     box.setAttribute('aria-live', 'polite');
     /** The change Show went to last, so that the next press goes on to the one after it. */
     let shown = 0;
+    /** What became of each change, as the line last said it. */
+    let states: ChangeState[] = [];
+    /**
+     * What the line says now. It is a live region: drawn again only when its words change, since
+     * the tracker tells of every edit and a screen reader would read it again each time.
+     */
+    let said = '';
+    const show = () => {
+      const tracker = handlers.changes;
+      const pending = changes.filter((_, at) => states[at] === 'pending');
+      if (!tracker || pending.length === 0) return;
+      tracker.show(pending[shown++ % pending.length]!);
+    };
     const paint = () => {
       const tracker = handlers.changes;
       // A change gone from the text keeps what the record kept of it. With no tracker, nothing is
       // known of it but the record: the line says what the agent did, with no Show.
-      const states = changes.map((change): ChangeState => {
+      states = changes.map((change): ChangeState => {
         if (!tracker) return change.state ?? 'pending';
         const found = tracker.stateOf(change).state;
         return found === 'gone' ? (change.state ?? 'gone') : found;
       });
-      const show = tracker
-        ? () => {
-            const pending = changes.filter((_, at) => states[at] === 'pending');
-            if (pending.length === 0) return;
-            tracker.show(pending[shown++ % pending.length]!);
-          }
-        : undefined;
-      box.replaceChildren(changeLine(countChanges(agentName, states), show, 'rl-chat-change-line'));
+      const count = countChanges(agentName, states);
+      const wanted = JSON.stringify([count, tracker !== undefined]);
+      if (wanted === said) return;
+      said = wanted;
+      box.replaceChildren(changeLine(count, tracker ? show : undefined, 'rl-chat-change-line'));
     };
     paint();
     cards.push({ paint });
