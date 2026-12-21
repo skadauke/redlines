@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const LEDGER =
-  '\n<!-- redlines\nversion: 1\nmarks:\n  g5nb: {by: bo, at: 2026-11-01T10:00Z}\n  h6nb: {by: bo, at: 2026-11-01T10:00Z, move: j7nb}\n  j7nb: {by: bo, at: 2026-11-01T10:00Z, move: h6nb}\n-->\n';
+  '\n<!-- redlines\nversion: 1\nmarks:\n  g5nb: {by: bo, at: 2026-11-01T10:00Z}\n  k7nb: {by: bo, at: 2026-11-01T10:05Z}\n  h6nb: {by: bo, at: 2026-11-01T10:00Z, move: j7nb}\n  j7nb: {by: bo, at: 2026-11-01T10:00Z, move: h6nb}\n-->\n';
 const DELETED = [
   '| Fruit | Count |',
   '| ----- | ----- |',
@@ -79,6 +79,52 @@ describe('ghost rows', () => {
     // The room under the table is under the ghost too (#1875).
     expect(dom(editor).querySelector('.rl-tbl > :last-child')?.className).toBe('rl-tbl-room');
     expect(dom(editor).querySelectorAll('.rl-tbl-room')).toHaveLength(1);
+  });
+
+  it('draws a deleted header in the one table, first, with the table’s column widths (#1946)', () => {
+    // (the header Fruit | Count was deleted: Apples is the header now)
+    const doc = [
+      '| Apples | 3 |',
+      '| ----- | ----- |',
+      '| Plums | 7 |',
+      '',
+      '<!--del g5nb row=0 \\| Fruit \\| Count \\|-->',
+      '',
+    ].join('\n');
+    const editor = load('redlines', doc);
+    // One table: the ghost has no wrapper of its own.
+    expect(dom(editor).querySelectorAll('.rl-tbl')).toHaveLength(1);
+    expect(dom(editor).querySelectorAll('.rl-tbl-scroll')).toHaveLength(1);
+    const [ghost] = ghosts(editor);
+    expect(text(ghost!)).toEqual(['Fruit', 'Count']);
+    // Drawn first: in the table's head, which a table draws before its rows, wherever it stands.
+    const head = ghost!.closest('.rl-ghost-head');
+    expect(head?.parentElement?.matches('.rl-tbl')).toBe(true);
+    expect(head?.getAttribute('role')).toBe('rowgroup');
+    // Its cells take the widths of their columns, as the cells of the real rows do.
+    expect(
+      [...ghost!.querySelectorAll<HTMLElement>('.rl-tc')].map((c) => c.dataset['vcol']),
+    ).toEqual(['0', '1']);
+  });
+
+  it('draws two deleted headers in the table’s head, in the order of their lines', () => {
+    const doc = [
+      '| Apples | 3 |',
+      '| ----- | ----- |',
+      '| Plums | 7 |',
+      '',
+      '<!--del g5nb row=0 \\| Fruit \\| Count \\|-->',
+      '<!--del k7nb row=0 \\| Pears \\| 5 \\|-->',
+      '',
+    ].join('\n');
+    const editor = load('redlines', doc);
+    expect(dom(editor).querySelectorAll('.rl-tbl')).toHaveLength(1);
+    const heads = dom(editor).querySelectorAll('.rl-ghost-head');
+    expect(heads).toHaveLength(1);
+    expect([...heads[0]!.querySelectorAll('.rl-ghost')].map((g) => text(g)[0])).toEqual([
+      'Fruit',
+      'Pears',
+    ]);
   });
 
   it('draws none in Clean or Simple, and hides the deletion line and the blank line before it', () => {

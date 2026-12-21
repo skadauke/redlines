@@ -925,6 +925,9 @@ export const baseThemeSpec: ThemeSpec = {
     letterSpacing: 'var(--rl-th-track)',
     borderBottomColor: 'var(--rl-ink-3)',
   },
+  // Under a deleted header, drawn above it in the table (`table/ghosts.ts`, #1946), the header keeps
+  // a row's room above its words, as the ghost is a row.
+  '.rl-th:has(~ .rl-ghost-head) .rl-tc': { paddingTop: s(10) },
   // A selected header cell reads as the others do: the quieter gray on the selection's blue was 3.4:1.
   '.rl-th .rl-tc:has(.rl-sel)': { color: 'HighlightText' },
   // In an editor that has lost the focus (another field, another window, the window inactive), the
