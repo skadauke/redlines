@@ -26,7 +26,7 @@ import {
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { readHtml } from './micromark-read.ts';
+import { readHtml, readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
@@ -352,6 +352,7 @@ function scaffolds(
   before: Parsed,
   eol: string,
   removing: boolean,
+  touched: readonly Range[],
 ): TextChange[] {
   const warned = new Set(
     before.warnings.flatMap((warning) =>
@@ -361,14 +362,40 @@ function scaffolds(
   const hidden = hiddenRanges(parsed);
   const spots = markerSpots(parsed);
   const repairs: TextChange[] = [];
+  // A marker that started a line of text before the edit is left where it stands, but for an opener
+  // that starts an item's text: a line that starts with a marker opens an HTML block, in a tight
+  // list (`**bob**` stays as it is written, and plain text keeps a line break, `<li>bob\n</li>`) and
+  // a loose one (`<li>bob</li>` where the newest view has `<li><p>bob</p></li>`), #1974. An edit in
+  // its list gives it its line (§3.3) where the list reads otherwise and then reads as its newest
+  // view, with its line breaks read (a lazy line under a paragraph, `2. <!--ins x-->bob`, is left).
+  // Only the list is read, and only for an edit in it: an edit elsewhere leaves the opener.
+  const lists = new Map<number, OldList | undefined>();
+  const oldList = (at: number): OldList | undefined => {
+    const end = parsed.ledgerRange ? parsed.ledgerRange.from : current.length;
+    const lines = listLines(current, at, end);
+    if (!touched.some((r) => r.from <= lines.to && lines.from <= r.to)) return undefined;
+    const list = listAround(current, at, parsed);
+    if (!list) return undefined;
+    if (!lists.has(list.from)) {
+      lists.set(list.from, listReadsOtherwise(current, list, []) ? list : undefined);
+    }
+    return lists.get(list.from);
+  };
   for (const warning of parsed.warnings) {
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
-    if (warned.has(warning.id) || current.startsWith('<!--split', range.from)) continue;
+    if (current.startsWith('<!--split', range.from)) continue;
+    const old = warned.has(warning.id);
+    const list = old && movableItemOpener(current, range.from) ? oldList(range.from) : undefined;
+    if (old && !list) continue;
     const read = lineStartKind(current, range.from, hidden);
     // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    // An old opener after a bullet is at its item's start, where the reader of line starts may take
+    // a numbered line under a paragraph for a lazy one (#446): micromark decides it below.
     const kind =
-      read === 'continuation' && afterDefinitions(current, range.from, hidden) ? 'block' : read;
+      read === 'continuation' && (old || afterDefinitions(current, range.from, hidden))
+        ? 'block'
+        : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
     const chain = markersFrom(spots, range.from);
     const stop = chain.findIndex((spot) => !spot.closes && !spot.carries);
@@ -404,6 +431,13 @@ function scaffolds(
           { from: range.from, to: last.to, insert: '' },
         ]
       : [];
+    // (An old marker is put right only where that reads as the newest view, and not where white
+    // space follows it, which its own line would leave at the text's start.)
+    if (list) {
+      if (above || listReadsOtherwise(current, list, each)) continue;
+      repairs.push(...each);
+      continue;
+    }
     if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
       repairs.push(...up);
     } else {
@@ -460,6 +494,117 @@ function readsOtherwise(current: string, repairs: readonly TextChange[]): boolea
   return readHtml(body) !== readHtml(newestView(file).text);
 }
 
+/** The lines of a list that holds an old opener, in the offsets of the file. */
+interface OldList {
+  from: number;
+  to: number;
+}
+
+/** A line's text after its quote markers and indentation. */
+const lineRest = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, '');
+const ITEM_LINE = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/** The line of `text` that holds `at`, before `end`, read as a list reads it. */
+function lineAt(text: string, at: number, end: number) {
+  const from = lineStart(text, at);
+  const next = text.indexOf('\n', at);
+  const to = next < 0 || next >= end ? end : next;
+  const line = text.slice(from, to).replace(/\r$/, '');
+  const rest = lineRest(line);
+  return {
+    from,
+    to,
+    blank: rest.trim() === '',
+    listy:
+      ITEM_LINE.test(rest) || (/^[ \t]/.test(line.replace(/^(?:[ \t]*>)*/, '')) && rest !== ''),
+  };
+}
+
+/**
+ * The lines of the list around `at`: its lines between blank lines, with the runs of lines above
+ * and below that a blank line parts from it where they hold an item or an indented line, so that
+ * whether the list is loose is in it. Read from `at` outwards, never the whole file.
+ */
+function listLines(text: string, at: number, end: number): OldList {
+  type Line = ReturnType<typeof lineAt>;
+  const up = (line: Line) => (line.from > 0 ? lineAt(text, line.from - 1, end) : undefined);
+  const down = (line: Line) => (line.to < end ? lineAt(text, line.to + 1, end) : undefined);
+  /** The first and last lines of the run of lines (between blank lines) that holds `line`. */
+  const run = (line: Line) => {
+    let first = line;
+    let last = line;
+    let any = line.listy;
+    for (let l = up(first); l && !l.blank; l = up(first)) {
+      first = l;
+      any ||= l.listy;
+    }
+    for (let l = down(last); l && !l.blank; l = down(last)) {
+      last = l;
+      any ||= l.listy;
+    }
+    return { first, last, any };
+  };
+  let { first, last } = run(lineAt(text, at, end));
+  for (;;) {
+    let l = up(first);
+    while (l?.blank) l = up(l);
+    if (!l || !first.listy) break;
+    const above = run(l);
+    if (!above.any) break;
+    first = above.first;
+  }
+  for (;;) {
+    let l = down(last);
+    while (l?.blank) l = down(l);
+    if (!l || !l.listy) break;
+    last = run(l).last;
+  }
+  return { from: first.from, to: last.to };
+}
+
+/**
+ * The list around `at` (`listLines`), where reading it alone reads it as the file does: undefined
+ * where a fence or raw HTML is open above it or in it, or a mark runs across its edges.
+ */
+function listAround(text: string, at: number, parsed: Parsed): OldList | undefined {
+  const { from, to } = listLines(
+    text,
+    at,
+    parsed.ledgerRange ? parsed.ledgerRange.from : text.length,
+  );
+  const above = text.slice(0, from);
+  const here = text.slice(from, to);
+  const fences = (source: string) => (source.match(/^[ \t>]*(?:`{3,}|~{3,})/gm) ?? []).length;
+  if (fences(above) % 2 === 1 || fences(here) % 2 === 1) return undefined;
+  if (above.split('<!--').length !== above.split('-->').length) return undefined;
+  const across = (edge: number) =>
+    parsed.marks.some((mark) =>
+      mark.segments.some(
+        (segment) => segment.open.from < edge && (segment.close?.to ?? segment.open.to) > edge,
+      ),
+    );
+  return across(from) || across(to) ? undefined : { from, to };
+}
+
+/**
+ * Whether the list, with `repairs` (in the offsets of the file, inside the list), reads otherwise
+ * than its newest view, with the line breaks read, as the oracle of the suites reads them (format
+ * §12). Only the list is read, with the file's ledger.
+ */
+function listReadsOtherwise(
+  current: string,
+  list: OldList,
+  repairs: readonly TextChange[],
+): boolean {
+  const here = applyChanges(
+    current.slice(list.from, list.to),
+    repairs.map((r) => ({ ...r, from: r.from - list.from, to: r.to - list.from })),
+  );
+  const ledger = parse(current).ledgerRange;
+  const file = ledger ? `${here}\n\n${current.slice(ledger.from)}` : here;
+  return readHtmlExactly(here) !== readHtmlExactly(newestView(file).text);
+}
+
 /**
  * What a body of changes leaves to put right: the changes that give the openers at the start of a
  * block their own line, and take the carrier from an opener that is no longer at the start of one.
@@ -480,5 +625,50 @@ export function placementRepairs(
   // of a block are only known when none is left.
   const stale = staleCarriers(text, changes, current, before, bodyEnd);
   if (stale.length > 0) return stale.sort((a, b) => a.from - b.from);
-  return scaffolds(current, parsed, before, eol, removing).sort((a, b) => a.from - b.from);
+  // The changes' ranges in `current`.
+  let shift = 0;
+  const touched = [...changes]
+    .sort((a, b) => a.from - b.from)
+    .map((change) => {
+      const from = change.from + shift;
+      shift += change.insert.length - (change.to - change.from);
+      return { from, to: from + change.insert.length };
+    });
+  return scaffolds(current, parsed, before, eol, removing, touched).sort((a, b) => a.from - b.from);
+}
+
+/** Whether the marker at `at` follows a bullet or a number on its line, at an item's text's start. */
+function startsItemText(text: string, at: number): boolean {
+  return /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(
+    text.slice(lineStart(text, at), at).replace(/<!--[^]*?-->/g, ''),
+  );
+}
+
+/** Whether the old opener at `at` could get its line: it starts an item's text, and no white
+ * space follows it and the markers after it, which its own line would leave at the text's start. */
+function movableItemOpener(text: string, at: number): boolean {
+  if (!startsItemText(text, at)) return false;
+  let end = at;
+  while (text.startsWith('<!--', end)) {
+    const close = text.indexOf('-->', end);
+    if (close < 0) return false;
+    end = close + 3;
+  }
+  return !/[ \t]/.test(text[end] ?? '');
+}
+
+/**
+ * Whether an edit is in a list that holds an opener in the older form, with the item's text after
+ * it on its line (which line-start-marker warns of), that the placement could give its line: such
+ * an edit goes the whole way, where the placement reads the list (#1974). An edit elsewhere does not.
+ */
+export function editsItemOpenerList(text: string, parsed: Parsed, edit: TextChange): boolean {
+  return parsed.warnings.some((warning) => {
+    if (warning.code !== 'line-start-marker' || warning.range === undefined) return false;
+    if (!movableItemOpener(text, warning.range.from)) return false;
+    const end = parsed.ledgerRange ? parsed.ledgerRange.from : text.length;
+    const lines = listLines(text, warning.range.from, end);
+    if (edit.from > lines.to || lines.from > edit.to) return false;
+    return listAround(text, warning.range.from, parsed) !== undefined;
+  });
 }

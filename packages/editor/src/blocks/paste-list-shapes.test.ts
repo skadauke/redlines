@@ -787,8 +787,9 @@ describe("nested items and a sentence beside another person's mark: items, never
       doc: '- <ins>bob</ins>one⏎- ‸⏎- three⏎',
       others: 'bo',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '- <ins>bob</ins>one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc',
-      on: '- <ins>bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
+      // (His opener, in the older form, gets its line: format §3.3, #1974.)
+      off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎- three⏎⏎pqc',
+      on: '- <ins>⏎  bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸</ins>⏎- three<ins><split>⏎⏎pqc</ins>',
       newest: '- bobone⏎- pqa⏎- pqb⏎- three⏎⏎pqc⏎',
       tight: true,
     },

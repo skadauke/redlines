@@ -783,16 +783,6 @@ function trackedAsPlanned(state: EditorState, changes: ChangeSpec[], userEvent: 
   return read(tr.newDoc.toString()) === read(planned);
 }
 
-function withBackslashes(state: EditorState, from: number, to: number, at: number[]): string {
-  let text = '';
-  let pos = from;
-  for (const point of at.filter((p) => p >= from && p < to).sort((x, y) => x - y)) {
-    text += `${state.sliceDoc(pos, point)}\\`;
-    pos = point;
-  }
-  return text + state.sliceDoc(pos, to);
-}
-
 /**
  * A blank line right after the text a change leaves (a numbered item other than 1 below it needs
  * one), written as part of that change, as the format's form wants: the change takes the text up
@@ -1334,6 +1324,75 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
 }
 
 /**
+ * Whether a line right under a paragraph is more of its text as CommonMark reads it, a lazy line
+ * after its containers' prefix `outer`: not blank, and nothing that can start a block there. Any
+ * line that starts as a list item, a heading, a fence, a quote, HTML, a table or math, or is a
+ * rule, is taken for a block, as the editor read it before; so is a line of dashes or `=` as far in
+ * as the item's text (`offset`), its underline, and a line that holds a mark, which the key reads as
+ * it did (#291).
+ */
+function continuesText(row: string, outer: string, offset: number): boolean {
+  if (row.replace(MARKER, '') !== row || !row.startsWith(outer)) return false;
+  if (/^[ \t]*$/.test(row.slice(outer.length))) return false;
+  // Its indentation in columns, a tab to the next stop of four, as CommonMark counts it: `\t- b`
+  // under `- a` is a sublist, not a lazy line.
+  const white = /^[ \t]*/.exec(row.slice(outer.length))![0].length + outer.length;
+  const indent = columnAt(row, white) - columnAt(row, outer.length);
+  const rest = ' '.repeat(indent) + row.slice(white);
+  // A line as far in as the item's text is the item's own, where a block starts after that far.
+  const own = /^ */.exec(rest)![0].length >= offset;
+  if (own && /^ *(?:=+|-+)[ \t]*$/.test(rest)) return false;
+  return !/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|[>|<]|\$\$|:::|([*_])[ \t]*(?:\1[ \t]*){2,}$|-[ \t]*-[ \t]*-[-\t ]*$)/.test(
+    own ? rest.slice(offset) : rest,
+  );
+}
+
+/**
+ * The edit that brings an item's own setext underline in by the item's text offset, where it stands
+ * four columns or more past the containers' prefix `outer`: out of the list, such a line could no
+ * longer underline the text. The first line of `=` or of two dashes or more, from the line under
+ * `first` to the one under `last`, as far in as the item's text and no more than three columns past
+ * it.
+ */
+function ownUnderlineIn(
+  state: EditorState,
+  first: number,
+  last: number,
+  outer: string,
+  item: SyntaxNode,
+): ChangeSpec[] {
+  const { doc } = state;
+  const offset = textOffset(state, item);
+  // (Right under the text's last line too: the editor's blocks end the text before it where a mark
+  // starts the item's text.)
+  for (let n = first + 1; n <= Math.min(last + 1, doc.lines); n++) {
+    const row = doc.line(n).text;
+    if (!row.startsWith(outer)) return [];
+    const white = outer.length + /^[ \t]*/.exec(row.slice(outer.length))![0].length;
+    if (!/^(?:=+|-{2,})[ \t]*$/.test(row.slice(white))) continue;
+    const indent = columnAt(row, white) - columnAt(row, outer.length);
+    if (indent < 4 || indent < offset || indent - offset > 3) return [];
+    return takeColumns(state, n, n, offset);
+  }
+  return [];
+}
+
+/** An item's paragraph with the lazy lines under it that the editor's blocks leave out. */
+function withLazyLines(state: EditorState, block: Block, item: SyntaxNode): Block {
+  if (block.kind !== 'paragraph') return block;
+  const { doc } = state;
+  const first = doc.lineAt(block.lines.from);
+  const outer = state.sliceDoc(first.from, block.containers.at(-1)?.prefix.from ?? first.from);
+  const offset = textOffset(state, item);
+  let end = doc.lineAt(block.lines.to);
+  while (end.number < doc.lines && continuesText(doc.line(end.number + 1).text, outer, offset)) {
+    end = doc.line(end.number + 1);
+  }
+  if (end.to === block.lines.to) return block;
+  return { ...block, text: { ...block.text, to: end.to }, lines: { ...block.lines, to: end.to } };
+}
+
+/**
  * The first item of a list at the top level, out of the list: a paragraph. A one-item list as the
  * format's block change; otherwise the break and the item's marker replaced by a blank line, as a
  * substitution of the break. A blank line goes above it under other text (a lazy line otherwise),
@@ -1341,12 +1400,18 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
  */
 function outOfList(
   state: EditorState,
-  block: Block,
+  taken: Block,
   item: SyntaxNode,
   above: Block | null,
 ): KeyEdit {
   const userEvent = 'delete.backward.block';
   const { doc } = state;
+  // The item's text as CommonMark reads it, with its lazy lines: the editor's blocks end a task
+  // item's text at its first line (the parse's `Task` is no block of theirs), and a paragraph whose
+  // first line starts with a mark's marker at that line (it reads as an HTML line). Out of the list,
+  // a lazy line there that would underline the text once the marker goes is written to stay text,
+  // as in an item read whole (#1952's review: the key wrote a heading the person didn't make).
+  const block = withLazyLines(state, taken, item);
   // Front matter is no block of the body: the line right under its closing `---` is the body's
   // first, as the file's first line is, and no blank line goes between (#291). Under it with no
   // blank line, the edit took the front matter's closing line break, which the format leaves to
@@ -1370,7 +1435,29 @@ function outOfList(
   const alone =
     (list?.getChildren('ListItem').length ?? 0) <= 1 &&
     (BLANK.test(below) || !readingsOf(below).some(Boolean));
-  if (alone) {
+  // The item's own setext underline four columns in or more (`- a⏎    --`, `- a⏎\t===`) would be
+  // text of the paragraph out of the list, and the heading gone: it comes in by the item's offset,
+  // as what stood in the item does (#2054's review). The format's block change writes it as it is,
+  // so the key writes it here.
+  const firstLine = doc.lineAt(block.lines.from);
+  const underlineAt = ownUnderlineIn(
+    state,
+    firstLine.number,
+    ownEnd.number,
+    state.sliceDoc(firstLine.from, block.containers.at(-1)!.prefix.from),
+    item,
+  );
+  // Beside another person's mark in the list, Track Changes on, the format writes the list's
+  // replacement in its own form, which keeps the underline where it was: the key keeps the item, in
+  // its words, as before.
+  if (
+    underlineAt.length > 0 &&
+    state.field(trackingField, false) &&
+    othersMarkIn(state, block.lines.from, item.parent?.to ?? item.to)
+  ) {
+    return { ...nothing(state), refusal: FIRST_NUMBERED };
+  }
+  if (alone && underlineAt.length === 0) {
     const change = formatted(state, block.text.from, { kind: 'block', to: 'p' }, userEvent);
     if (change) return { ...change, caretAt: block.text.from };
   }
@@ -1421,11 +1508,10 @@ function outOfList(
         /-{3,}[ \t]*$/.test(doc.line(textEnd.number + 1).text)));
   // Lines of the item's own paragraph that would underline its text once the bullet goes (`--`,
   // `===`, a lazy line of the item that a rule's dashes or an item's marker are not): each is
-  // written with a backslash in front, which keeps it text, as it reads in the item (#1838). (With
-  // Track Changes on under front matter, the format's replacement would keep the marker: the key
-  // keeps the item there, as before.)
+  // written with a backslash in front, which keeps it text, as it reads in the item (#1838), under
+  // front matter too (#1952).
   const underlines: number[] = [];
-  if (block.kind === 'paragraph' && !(matter && state.field(trackingField, false))) {
+  if (block.kind === 'paragraph') {
     for (let n = line.number + 1; n <= textEnd.number; n++) {
       const row = doc.line(n);
       const at = lazyUnderline(row.text, outer);
@@ -1445,6 +1531,10 @@ function outOfList(
     return { ...nothing(state), refusal: FIRST_NUMBERED };
   }
   let ruleUnder = false;
+  // A line under the item that would read as more of its text once the marker goes, as the format's
+  // finer form writes it (a heading item's own underline, a sublist's lines, a lazy line in a quote,
+  // #1952): the marker's removal is written as the list's replacement at once (below).
+  let whole = false;
   if (!prev && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
@@ -1465,8 +1555,11 @@ function outOfList(
         }
         break;
       }
+      // (Only an item that opens alone on its line: under another item's marker there, `- - a`, the
+      // key asks, as before.)
       if (bodyFirst && readsAsText(row)) {
-        return { ...nothing(state), refusal: FIRST_NUMBERED };
+        if (!/^[ \t>]*$/.test(outer)) return { ...nothing(state), refusal: FIRST_NUMBERED };
+        whole = true;
       }
       // A line of the author's own pending marks and nothing else (their insertion of a line
       // break, `- a⏎<ins>⏎</ins>2. b`), or with them in front of text that would join this one:
@@ -1498,6 +1591,11 @@ function outOfList(
     changes.push({ from: own.prefix.from, to: block.text.from });
     if (prev) before = state.sliceDoc(prev.lines.to, own.prefix.from);
   }
+  // The underline brought in (above), unless it is among the lines under the item's own, which move
+  // by the same offset with them.
+  const underlineIn = ownUnderlineIn(state, line.number, textEnd.number, outer, item).filter(
+    (c) => !under.needed || doc.lineAt((c as { from: number }).from).number <= ownEnd.number,
+  );
   // The next item, numbered other than 1, right under it would be read into the paragraph.
   const last = textEnd;
   if (last.number < doc.lines) {
@@ -1521,11 +1619,20 @@ function outOfList(
       if (words) {
         changes.push({ from: last.to + 1, insert: `${blankOf(number[1]!)}\n` });
       } else {
-        // The lines it takes in are written with the backslashes (above) in them.
+        // The lines it takes in are written with the backslashes (above) in them, and the item's
+        // own underline brought in (below).
+        const inside = state.changes([
+          ...underlines
+            .filter((p) => p >= first.to && p < last.to)
+            .map((at) => ({ from: at, insert: '\\' })),
+          ...underlineIn,
+        ]);
         const escaped = {
           ...first,
           to: last.to,
-          insert: `${first.insert ?? ''}${withBackslashes(state, first.to, last.to, underlines)}`,
+          insert: `${first.insert ?? ''}${inside
+            .apply(doc)
+            .sliceString(inside.mapPos(first.to, -1), inside.mapPos(last.to, 1))}`,
         };
         changes[0] = withBlankAfter(state, escaped, last.to, blankOf(number[1]!));
         folded = true;
@@ -1533,11 +1640,13 @@ function outOfList(
     }
   }
   if (!folded) for (const at of underlines) changes.push({ from: at, insert: '\\' });
+  if (!folded) changes.push(...underlineIn);
   // With Track Changes on, a backslash alone on a line of syntax is no change the format writes:
   // the marker's removal and the item's own lines are one replacement, which it writes as a
   // replacement of the list at once (`widenFirst`), where its finer form would keep the marker as
   // the prefix of the text typed over it (format §3.4) (#1838).
-  const widenFirst = state.field(trackingField, false) && (underlines.length > 0 || ruleUnder);
+  const widenFirst =
+    state.field(trackingField, false) && (underlines.length > 0 || ruleUnder || whole);
   if (widenFirst && !folded) {
     const mapped = state.changes(changes);
     const from = Math.min(...changes.map((c) => (c as { from: number }).from));
