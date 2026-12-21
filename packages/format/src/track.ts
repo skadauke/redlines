@@ -5382,9 +5382,14 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
-  // Two splits the edit makes itself, the one depending on the other: written again with the
-  // breaks between its lines as text (`breaksAsText`).
-  if (plan.created.includes(depends.split) && plan.created.includes(depends.other)) {
+  // Two splits of the author's, one of them made by the edit, the one depending on the other:
+  // written again with the breaks between the typed lines as text (`breaksAsText`).
+  const own = (id: string) => plan.ledger.marks[id]?.by === plan.ctx.author.handle;
+  if (
+    own(depends.split) &&
+    own(depends.other) &&
+    (plan.created.includes(depends.split) || plan.created.includes(depends.other))
+  ) {
     ownBreaksDepend.add(error);
   }
   throw error;
@@ -6095,21 +6100,30 @@ export function trackedEdits(
  * A write, and where its own splits would leave a break that reads otherwise in some order of
  * decisions, the same write with the breaks between its typed lines as text of the insertion:
  * rejecting the insertion takes them with it, and nothing else decides them (format §3.4, #1964).
- * Where that write is refused too, the first refusal stands.
+ * Where that write is refused too, or the file it makes reads otherwise than its newest view (a
+ * closer behind a setext underline or a rule that the paste ends with, which then is text), the
+ * first refusal stands, and the edit is widened as before.
  */
-function asTextWhereBreaksDepend(write: (retry: boolean) => TrackedEdits): TrackedEdits {
+function asTextWhereBreaksDepend(
+  text: string,
+  write: (retry: boolean) => TrackedEdits,
+): TrackedEdits {
   try {
     return write(false);
   } catch (error) {
     if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
     breaksAsText = true;
+    let again: TrackedEdits;
     try {
-      return write(true);
-    } catch {
+      again = write(true);
+    } catch (thrown) {
+      if (!(thrown instanceof EditError)) throw thrown;
       throw error;
     } finally {
       breaksAsText = false;
     }
+    if (readsOtherMicromark(text, again.changes, true)) throw error;
+    return again;
   }
 }
 
@@ -6346,7 +6360,7 @@ function editsWideningIn(
       }
       try {
         // (Written again, with the ids the first try drew.)
-        const once = asTextWhereBreaksDepend((retry) =>
+        const once = asTextWhereBreaksDepend(text, (retry) =>
           editsOnce(text, list, mode === 0 && !retry ? start : again(), mode),
         );
         // A new item between a range's opener and items nested deeper: the opener goes to them

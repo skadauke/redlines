@@ -58,4 +58,36 @@ describe('lines pasted into a bullet typed just before (#1964)', () => {
     );
     expectSound('first⏎second', after);
   });
+
+  // A paste that ends with a rule or a setext underline: with the breaks as text, the insertion's
+  // closer stands behind that line, which then is text, not a rule or a heading. That write reads
+  // otherwise, and the paragraph is replaced as before (finding of #2035's review). (A paste with
+  // CRLF line breaks comes to the format as LF: `paste-typed-item.test.ts` has it.)
+  for (const pasted of [
+    'pqa\n  pqb\n---',
+    'pqa\n  pqb\n  ---',
+    'pqa\n  pqb\n  ===',
+    'pqa\n\n  pqb\n  ---',
+  ]) {
+    it(`is the paragraph replaced where the last line is a rule or an underline: ${JSON.stringify(pasted)}`, () => {
+      expect(() => paste(typed, pasted, own, true)).toThrow(/can't be tracked/);
+      const after = paste(typed, pasted, own);
+      expect(body(after)).toMatch(/^<!--sub p7qd text-->/);
+      expect(readsAsNewest(after), pasted).toBe(true);
+      expectSound(pasted, after);
+    });
+  }
+
+  it('takes in the split of a bullet typed with text, the paste at its end', () => {
+    // The bullet's split is the author's already, not made again by the edit.
+    const after = paste(
+      'text<!--ins m2bd--><!--split n8fx-->\n\n- ab‸<!--/m2bd-->',
+      'pqa\n  pqb',
+      own,
+      true,
+    );
+    expect(body(after)).toBe('text<!--ins m2bd--><!--split n8fx-->\n\n- abpqa\n  pqb<!--/m2bd-->');
+    expect(readsAsNewest(after)).toBe(true);
+    expectSound('- ab', after);
+  });
 });

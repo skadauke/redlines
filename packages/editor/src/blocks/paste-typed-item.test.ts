@@ -37,6 +37,38 @@ const rows: { name: string; doc: string; keys: Step[]; paste: string; caret: str
     paste: 'pqa\n\n  pqb',
     caret: '- one<ins><split>⏎- - pqa⏎⏎  pqb‸</ins>',
   },
+  {
+    name: 'at the end of a bullet typed with text',
+    doc: 'text‸⏎⏎more⏎',
+    keys: ['Enter', { type: '- ab' }],
+    paste: 'pqa\n  pqb',
+    caret: 'text<ins><split>⏎⏎- abpqa⏎  pqb‸</ins>⏎⏎more',
+  },
+  {
+    name: 'in the middle of a bullet typed with text',
+    doc: 'text‸⏎⏎more⏎',
+    keys: ['Enter', { type: '- ab' }, 'ArrowLeft'],
+    paste: 'pqa\n\n  pqb',
+    caret: 'text<ins><split>⏎⏎- apqa⏎⏎  pqb‸b</ins>⏎⏎more',
+  },
+  // A paste whose last line is a rule or a setext underline: with its breaks as text, the
+  // insertion's closer would stand behind that line, which then is text. The paragraph above is
+  // replaced, as before.
+  ...(
+    [
+      ['pqa\n  pqb\n---', '<sub text⏎>⏎⏎text⏎⏎- pqa⏎  pqb⏎---‸⏎</sub>⏎more'],
+      ['pqa\n  pqb\n  ---', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
+      ['pqa\n  pqb\n  ===', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ===‸⏎</sub>⏎⏎more'],
+      ['pqa\n\n  pqb\n  ---', '<sub text>⏎⏎text⏎⏎- pqa⏎⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
+      ['pqa\r\n  pqb\r\n---', '<sub text⏎>⏎⏎text⏎⏎- pqa⏎  pqb⏎---‸⏎</sub>⏎more'],
+    ] as const
+  ).map(([paste, caret]) => ({
+    name: `a paste that ends in a rule or an underline: ${JSON.stringify(paste)}`,
+    doc: 'text‸⏎⏎more⏎',
+    keys: ['Enter', { type: '-' }, { type: ' ' }] as Step[],
+    paste,
+    caret,
+  })),
 ];
 
 describe('lines pasted into a bullet typed just before, Track Changes on (#1964)', () => {
