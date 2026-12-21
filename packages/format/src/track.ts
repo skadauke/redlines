@@ -1919,7 +1919,7 @@ function firstLineBefore(
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
 const BLOCK_LEAD =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*(?:#{1,6}[ \t]+)?$/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*(?:#{1,6}[ \t]+)?$/;
 
 /** Whether the last line of `text` is a line break and nothing but the prefix of a block after it
  * (`> `, `6. `, `## `): a marker that follows it starts the line of the block. */

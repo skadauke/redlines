@@ -1557,7 +1557,10 @@ code `no-legal-placement`.
 
 No line of a paragraph, heading, list item, block quote, footnote, table row or HTML-block
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
-checkbox) and up to three spaces. This includes continuation and lazy lines. In CommonMark, a line
+checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
+a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
+lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
@@ -3729,13 +3732,15 @@ it, one per line:
     table lacks ("That row is no longer there.").
   - **A row at the new place of a move that is not yet decided** (the row with the
     `<!--ins ID row-->` mark, whose old place is kept below the table) would get the pipes in that
-    half of the move only, and rejecting the move would give back a row that reads otherwise. With
-    Track Changes off the typing is a plain edit, written in both halves of the move as any plain
-    edit there is (Moving columns, above). With Track Changes on it is refused, and so are the
-    pipes alone, with it on or off. The refusal names the person who made the move ("Bo Chen's
-    move of this row is pending. Decide it first, or turn off Track Changes." for typed text, and
-    the same without the last words for the pipes alone, which turning it off would not write),
-    and says "Your move" to that person.
+    half of the move only, and rejecting the move would give back a row that reads otherwise. So
+    the pipes are written in both halves, plain, with Track Changes on or off and by anyone: in the
+    row, and in the payload of the deletion that keeps its old place (`row=1 \| 1 \|` becomes
+    `row=1 \| 1 \|  \|`). They read alike in both versions, as in rule 7, so a caret put in the
+    cell writes no mark. With Track Changes off the text is a plain edit, written in both halves
+    of the move as any plain edit there is (Moving columns, above). With Track Changes on the text
+    is an insertion in the row alone, which rejecting the move would take away: the table is
+    written as a replacement (§3.12), with the move in its old text, for its mover and for anyone
+    else, at the end of the file as above another block (#1983).
 - The serializer keeps a table's padding style and never re-pads rows it didn't change, so diffs
   stay small.
 - An alignment change is a point mark in the header row (`align=SPEC`, rule 5 below). The block

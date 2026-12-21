@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +12,7 @@ import {
   switchLookAt,
 } from './bar-switch.ts';
 import { viewModeField } from './field.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -50,13 +50,14 @@ const layout: BarGeometry = {
 function load(options: Partial<EditorOptions> = {}) {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    extensions: [barSwitch({ geometry: layout })],
-    ...options,
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      extensions: [barSwitch({ geometry: layout })],
+      ...options,
+    }),
+  );
   open.push(editor);
   return editor;
 }
@@ -432,13 +433,14 @@ describe('the click on a change bar', () => {
       lineTop: (view, pos) =>
         (view.state.doc.lineAt(pos).number - 1) * heightIn(view) - around.scrollTop,
     };
-    const editor = createEditor(parent, {
-      doc,
-      author: ada,
-      view: 'simple',
-      extensions: [barSwitch({ geometry })],
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc,
+        author: ada,
+        view: 'simple',
+        extensions: [barSwitch({ geometry })],
+      }),
+    );
     open.push(editor);
     Object.defineProperty(around, 'clientHeight', { configurable: true, get: () => 100 });
     Object.defineProperty(around, 'scrollHeight', {
@@ -473,13 +475,14 @@ describe('the click on a change bar', () => {
     function loadWrapped(view: 'simple' | 'redlines' = 'simple', page: BarMeasure = measure) {
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc: wrapped,
-        author: ada,
-        view,
-        extensions: [barMeasure.of(page)],
-      });
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const editor = parsed(
+        createEditor(parent, {
+          doc: wrapped,
+          author: ada,
+          view,
+          extensions: [barMeasure.of(page)],
+        }),
+      );
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -528,13 +531,14 @@ describe('the click on a change bar', () => {
       };
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc: plain + wrapped,
-        author: ada,
-        view: 'simple',
-        extensions: [barMeasure.of(counting)],
-      });
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const editor = parsed(
+        createEditor(parent, {
+          doc: plain + wrapped,
+          author: ada,
+          view: 'simple',
+          extensions: [barMeasure.of(counting)],
+        }),
+      );
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -552,19 +556,20 @@ describe('the click on a change bar', () => {
       const asked: [number, string | undefined, { from: number; to: number } | undefined][] = [];
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc: wrapped,
-        author: ada,
-        view: 'simple',
-        extensions: [
-          barMeasure.of(measure),
-          barClickHandlers.of((_view, pos, mark, span) => {
-            asked.push([pos, mark, span]);
-            return true;
-          }),
-        ],
-      });
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const editor = parsed(
+        createEditor(parent, {
+          doc: wrapped,
+          author: ada,
+          view: 'simple',
+          extensions: [
+            barMeasure.of(measure),
+            barClickHandlers.of((_view, pos, mark, span) => {
+              asked.push([pos, mark, span]);
+              return true;
+            }),
+          ],
+        }),
+      );
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -612,12 +617,13 @@ describe('the click on a change bar', () => {
       };
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc: struckDoc,
-        author: ada,
-        extensions: [barSwitch({ geometry }), ...handlers.map((h) => barClickHandlers.of(h))],
-      });
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const editor = parsed(
+        createEditor(parent, {
+          doc: struckDoc,
+          author: ada,
+          extensions: [barSwitch({ geometry }), ...handlers.map((h) => barClickHandlers.of(h))],
+        }),
+      );
       open.push(editor);
       return editor;
     }
