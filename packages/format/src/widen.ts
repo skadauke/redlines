@@ -90,6 +90,8 @@ export interface WidenedUnit {
   to: number;
   /** How many top-level blocks it holds. */
   blocks: number;
+  /** How many sibling units it is: more than one is a run of them, whose `kind` is `block` (#2052). */
+  siblings: number;
 }
 
 export interface Widened {
@@ -1081,7 +1083,14 @@ function tryRung(
     changes: changesBetween(text, done),
     text: done,
     id,
-    unit: { kind: rung.kind, rung: index, from: rung.from, to: rung.to, blocks },
+    unit: {
+      kind: rung.kind,
+      rung: index,
+      from: rung.from,
+      to: rung.to,
+      blocks,
+      siblings: rung.units.length,
+    },
     held,
     // Another person's mark that ends at the unit's edge (a split's break right in front of it, an
     // insertion right after it) is decided with the block next to it: the replacement would read

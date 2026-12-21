@@ -75,10 +75,11 @@ describe('the notice of a widened edit (#1188)', () => {
     expect(widenedNotice(['block', 'item'])).toContain('whole list item');
     expect(widenedNotice(['block'])).toContain('whole paragraph');
     expect(widenedNotice(['code', 'table'])).toContain('whole table');
+    expect(widenedNotice(['block', 'run', 'table'])).toContain('of these blocks');
   });
 
   it('is told from a refusal, for every unit it names: the dev log keeps it as a note (#1561)', () => {
-    for (const kind of ['table', 'list', 'quote', 'code', 'item', 'block'] as const) {
+    for (const kind of ['run', 'table', 'list', 'quote', 'code', 'item', 'block'] as const) {
       expect(isWidenedNotice(widenedNotice([kind])), kind).toBe(true);
     }
     expect(isWidenedNotice('A marker can’t go at the end of this line.')).toBe(false);
@@ -126,5 +127,24 @@ describe('the notice of a widened edit (#1188)', () => {
     });
     expect(editor.getDoc()).not.toBe(PARAGRAPHS);
     expect(widened()).toEqual([]);
+  });
+  it('names a run of blocks as these blocks, not as a paragraph (#2052)', () => {
+    const lists = `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\n- an item\n- two`;
+    for (const body of [
+      `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\nSecond paragraph here.`,
+      `First paragraph here.\n\nBo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.`,
+      lists,
+    ]) {
+      const doc = `${body}${LEDGER(BO('k3x9'))}`;
+      const editor = load(doc, true);
+      editor.view.dispatch({ selection: { anchor: 3, head: body.length - 3 } });
+      boldKey(editor);
+      expect(editor.getDoc(), body).toContain('<!--sub');
+      expect(widened(), body).toEqual([widenedNotice(['run'])]);
+      expect(widenedNotice(['run'])).toBe(
+        'Tracked as a replacement of these blocks, so that the file and the document read alike.',
+      );
+      notices.length = 0;
+    }
   });
 });
