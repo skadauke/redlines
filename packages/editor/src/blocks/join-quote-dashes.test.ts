@@ -12,7 +12,15 @@ import { describe, expect, it } from 'vitest';
 import { invariantProblems, runScript } from './script.ts';
 
 const BELOW = ['--', '---', '----', '  ---', '===', '=', '-', '***', 'more⏎--', '> more⏎--', ''];
-const PLACES: { name: string; above: string; first: string; rest: string; out: RegExp }[] = [
+const PLACES: {
+  name: string;
+  above: string;
+  first: string;
+  rest: string;
+  out: RegExp;
+  /** The text joins into another block (a heading, an item): compared by `shape`. */
+  into?: boolean;
+}[] = [
   { name: 'at the top level', above: 'Above.‸⏎⏎', first: '> ', rest: '', out: /^Above\.two/m },
   {
     name: 'in a quote',
@@ -22,6 +30,26 @@ const PLACES: { name: string; above: string; first: string; rest: string; out: R
     out: /^> Above\.two/m,
   },
   { name: 'in an item', above: '- Above.‸⏎', first: '  > ', rest: '  ', out: /^- Above\.two/m },
+  // Every other block that can be above (the review of #2085): a heading, an item, and a table and
+  // a code block, which have no text to join (Delete at their end keeps the file, or is right).
+  {
+    name: 'under a heading',
+    above: '# Above.‸⏎⏎',
+    first: '> ',
+    rest: '',
+    out: /^# Above\.two/m,
+    into: true,
+  },
+  {
+    name: 'under an item',
+    above: '- Above.‸⏎⏎',
+    first: '> ',
+    rest: '',
+    out: /^- Above\.two/m,
+    into: true,
+  },
+  { name: 'under a table', above: '| a |⏎| - |⏎| Above.‸ |⏎⏎', first: '> ', rest: '', out: /two/ },
+  { name: 'under a code block', above: '```⏎Above.‸⏎```⏎⏎', first: '> ', rest: '', out: /two/ },
 ];
 // What follows: nothing, a final newline, a paragraph after a blank line, a line of the place's own.
 const ENDS = ['', '⏎', '⏎⏎End.', '⏎{rest}after'];
@@ -41,8 +69,15 @@ const reading = (markdown: string) =>
     .replace(/Above\. ?two/, 'Above.two')
     .trim();
 
+/** The headings, rules and items micromark reads, in order, and the text without white space: what
+ * a join into a heading or an item keeps, where the text moves into that block. */
+const shape = (markdown: string) => {
+  const html = micromark(markdown);
+  return `${(html.match(/<(?:h[1-6]|hr|li)\b/g) ?? []).join('')} ${html.replace(/<[^>]*>|\s+/g, '')}`;
+};
+
 describe('Delete at the end of a paragraph above a quote with dashes: kept, or right (#2056)', () => {
-  for (const { name: where, above, first, rest, out } of PLACES) {
+  for (const { name: where, above, first, rest, out, into } of PLACES) {
     for (const below of BELOW) {
       const under = below
         ? `⏎${below
@@ -72,7 +107,8 @@ describe('Delete at the end of a paragraph above a quote with dashes: kept, or r
               const before = newestView(result.start).text;
               const after = newestView(result.file).text;
               expect(after, 'the text is joined').toMatch(out);
-              expect(reading(after), 'reads as it did, joined').toBe(reading(before));
+              if (into) expect(shape(after), 'the same blocks and text').toBe(shape(before));
+              else expect(reading(after), 'reads as it did, joined').toBe(reading(before));
             });
           }
         }
@@ -88,12 +124,17 @@ describe('Delete at the end of a paragraph above a quote with dashes: the file (
     ['Above.‸⏎⏎> two⏎-', 'Above.two⏎⏎-'],
     ['Above.‸⏎⏎> two⏎===', 'Above.two⏎\\==='],
     ['Above.‸⏎⏎> two⏎more⏎--', 'Above.two⏎more⏎\\--'],
+    // Under a heading, whose lines after it are a paragraph of their own (the review of #2085).
+    ['# Above.‸⏎⏎> two⏎more⏎--', '# Above.two⏎more⏎\\--'],
+    ['# Above.‸⏎⏎> two⏎more⏎---', '# Above.two⏎more⏎⏎---'],
     ['> a⏎>⏎> Above.‸⏎>⏎> > two⏎> ---', '> a⏎>⏎> Above.two⏎>⏎> ---'],
   ])('%s', (doc, wanted) => {
     const result = runScript({ name: doc, doc, keys: ['Delete'], tc: false, expect: {} });
     expect(result.refusals).toEqual([]);
     expect(result.file.replace(/\n+$/, '')).toBe(wanted.replaceAll('⏎', '\n'));
-    expect(reading(newestView(result.file).text)).toBe(reading(newestView(result.start).text));
+    // (Joined into a heading, the text is in it: the same blocks and text.)
+    const read = doc.startsWith('#') ? shape : reading;
+    expect(read(newestView(result.file).text)).toBe(read(newestView(result.start).text));
   });
 });
 

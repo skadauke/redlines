@@ -574,7 +574,12 @@ function join(
   // Text joined up out of a quote: the lines that went on its paragraph go on the one above, where a
   // lazy `--` or `=` line, or dashes right under them, would underline it as a heading. They are
   // kept as they read, by the rule Backspace at a quote's start keeps them by (#2056, #1979).
-  const kept = above.kind === 'paragraph' ? keptOutOfQuote(state, above, below) : null;
+  // (A heading's one line is the same: the lines joined after it are a paragraph of their own, which
+  // `--` would underline; review of #2085.)
+  const kept =
+    above.kind === 'paragraph' || (above.kind === 'heading' && !above.setext)
+      ? keptOutOfQuote(state, above, below)
+      : null;
   if (kept) {
     changes.push(...kept.changes);
     if (state.field(trackingField, false)) {
@@ -637,7 +642,8 @@ function keptOutOfQuote(
   const quotes = (text: string) => (text.match(/>/g) ?? []).length;
   const aboveLine = doc.lineAt(above.text.from);
   const belowLine = doc.lineAt(below.text.from);
-  const outer = state.sliceDoc(aboveLine.from, above.text.from);
+  // (The containers' prefix, without a heading's own `#` marks.)
+  const outer = state.sliceDoc(aboveLine.from, above.text.from).replace(/#{1,6}[ \t]*$/, '');
   if (quotes(state.sliceDoc(belowLine.from, below.text.from)) <= quotes(outer)) return null;
   // What the paragraph above writes on its later lines: a list item's marker as spaces.
   const rest = outer.replace(/(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) =>
