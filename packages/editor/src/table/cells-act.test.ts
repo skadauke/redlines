@@ -2,6 +2,7 @@
 // What acts on a rectangle of cells (design: tables, "Selecting cells", the table of actions): clear,
 // type over, format. Keystroke scripts with Track Changes off and on, each reading the same in every
 // decision order and every state one Markdown table.
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, scriptRows, type Step } from '../blocks/script.ts';
 import { undo, undoDepth } from '../history/index.ts';
@@ -155,6 +156,7 @@ describe('typing over selected cells, in an editor', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
       tracking,
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     // A cell's text where it stands as a cell: a mark's id can hold the same digits (`bd22`), and
     // the selection then ended inside the marker, where no rectangle is (one run in 500).
@@ -285,6 +287,7 @@ describe('bold over cells decides on and off from all the selected text', () => 
     document.body.append(parent);
     const notices: string[] = [];
     const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' } });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     createFormatting(editor, {
       author: { handle: 'ada', name: 'Ada' },
       notice: (m) => notices.push(m),
@@ -315,6 +318,7 @@ describe('tracked bold over many cells (issue #267)', () => {
     document.body.append(parent);
     const notices: string[] = [];
     const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     createFormatting(editor, {
       author: { handle: 'ada', name: 'Ada' },
@@ -363,6 +367,7 @@ describe('a rectangle’s edits are one step to undo', () => {
         author: { handle: 'ada', name: 'Ada Lovelace' },
         tracking,
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       const anchor = doc.indexOf('11');
       const head = doc.indexOf('22') + 2;
@@ -394,6 +399,7 @@ describe('a rectangle’s edits are one step to undo', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
       tracking: true,
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: doc.indexOf('11'), head: doc.indexOf('22') + 2 } });
     editor.view.contentDOM.dispatchEvent(
@@ -425,6 +431,7 @@ describe('an input method composing over selected cells', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: doc.indexOf('12'), head: doc.indexOf('23') + 2 } });
     expect(rectOf(editor.view.state)).not.toBeNull();

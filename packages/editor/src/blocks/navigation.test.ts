@@ -3,6 +3,7 @@
 // editing, "Arrows, clicks, selection and Mac keys" and "Other keys and input that edit line
 // breaks"). Vertical motion and clicks need a layout, which happy-dom has none of: they are in the
 // WebKit check (`apps/desktop/src/block-check.ts`), and `gapSide` is the clicks' rule.
+import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { newestView, originalView } from '@redlines/format';
@@ -41,6 +42,7 @@ function mount(doc: string, tracking = false): Editor {
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   editor.view.dispatch({ selection: EditorSelection.cursor(text.indexOf('‸')) });
   mounted.push(editor);
   return editor;
@@ -511,6 +513,7 @@ describe('a click past the end of a block’s text (#434)', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const editor = createEditor(parent, { doc: text + LEDGER, author: ada, tracking: true });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     mounted.push(editor);
     return editor;
   }

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Tab and Shift-Tab in list items (design: block editing, "Tab and Shift-Tab; numbered sublists"),
 // with Track Changes off and on.
+import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 import { undo } from '../history/index.ts';
@@ -472,6 +473,7 @@ describe('Escape, then Tab', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
       tracking: false,
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     const { view } = editor;
     const key = (name: string, keyCode: number) => {
       const event = new KeyboardEvent('keydown', {
@@ -626,6 +628,7 @@ describe('the open empty item', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
       tracking: false,
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>
@@ -663,6 +666,7 @@ describe('the open empty item', () => {
       author: { handle: 'ada', name: 'Ada Lovelace' },
       tracking: false,
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>

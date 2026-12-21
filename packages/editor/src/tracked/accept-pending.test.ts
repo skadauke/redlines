@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer, type UntrackedWords } from '../index.ts';
 
@@ -36,6 +37,7 @@ function load(doc: string, answers: UntrackedAnswer[], asking = true, skip = fal
         }
       : {}),
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return { editor, asked };
 }
