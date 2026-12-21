@@ -147,26 +147,33 @@ function hiddenSyntax(state: EditorState, from: number, to: number): Span[] {
  * that nothing a person writes can be taken for them (they are taken out of the text first). */
 export const BOLD_ON = '\uE000';
 export const BOLD_OFF = '\uE001';
+/** Marks that stand where code starts and ends, in the text the rows' lines are counted from. */
+export const CODE_ON = '\uE002';
+export const CODE_OFF = '\uE003';
 
 /** What a cell shows with the caret elsewhere: its text without the syntax the preview hides, with
  * what `cellShows` reads of the rest. With `bold`, the stretches shown bold stand between
- * `BOLD_ON` and `BOLD_OFF`, for a measure that sets them in the bold weight. */
-export function shownText(state: EditorState, cell: Cell, bold = false): string {
+ * `BOLD_ON` and `BOLD_OFF`, for a measure that sets them in the bold weight, and with `code` the
+ * stretches of code between `CODE_ON` and `CODE_OFF`, for one that sets them in the code's font. */
+export function shownText(state: EditorState, cell: Cell, bold = false, code = false): string {
   const marks: { pos: number; mark: string }[] = [];
-  if (bold) {
+  if (bold || code) {
     syntaxTree(state).iterate({
       from: cell.textFrom,
       to: cell.textTo,
       enter: (node) => {
-        if (node.name !== 'StrongEmphasis') return;
-        marks.push({ pos: node.from, mark: BOLD_ON }, { pos: node.to, mark: BOLD_OFF });
+        if (bold && node.name === 'StrongEmphasis') {
+          marks.push({ pos: node.from, mark: BOLD_ON }, { pos: node.to, mark: BOLD_OFF });
+        } else if (code && node.name === 'InlineCode') {
+          marks.push({ pos: node.from, mark: CODE_ON }, { pos: node.to, mark: CODE_OFF });
+        }
       },
     });
     marks.sort((x, y) => x.pos - y.pos);
   }
   // The marks' own characters are taken out of the text, so that none in a cell flips a weight.
   const slice = (from: number, to: number) =>
-    state.sliceDoc(from, to).replace(/[\uE000\uE001]/g, '');
+    state.sliceDoc(from, to).replace(/[\uE000-\uE003]/g, '');
   let text = '';
   let at = cell.textFrom;
   let next = 0;
@@ -198,17 +205,21 @@ export function shownText(state: EditorState, cell: Cell, bold = false): string 
 }
 
 /** The text of every row of a table, as it reads, a deleted column's cells (drawn in Redlines)
- * among them, in their places. */
+ * among them, in their places, its bold and its code marked (`shownText`): one walk of the syntax
+ * tree a cell. The columns are measured without the code's marks (`unmarkCode`). */
 function cellsOf(state: EditorState, table: Table): string[][] {
   const ghosts = ghostColumnsOf(state, table.id);
   return table.rows.map((row) => {
-    const texts = shownCells(table, row).map((cell) => shownText(state, cell, true));
+    const texts = shownCells(table, row).map((cell) => shownText(state, cell, true, true));
     ghosts.forEach((ghost, i) => {
       texts.splice(Math.min(ghost.position + i, texts.length), 0, ghost.cells[row.index] ?? '');
     });
     return texts;
   });
 }
+
+/** A cell's text without the code's marks: as the columns are measured, the code in the text's font. */
+const unmarkCode = (text: string) => text.replace(/[\uE002\uE003]/g, '');
 
 /** What the plugin asks of the page: how wide a text is, and the room there is. Replaced by tests,
  * which have no layout. */
@@ -222,17 +233,25 @@ export interface WidthEnvironment {
 }
 
 /** Longest word and line of a text in a canvas, with the font of the cell it is for. Text between
- * `BOLD_ON` and `BOLD_OFF` is measured in the bold weight. */
+ * `BOLD_ON` and `BOLD_OFF` is measured in the bold weight, and between `CODE_ON` and `CODE_OFF` in
+ * the code's font, with its padding. */
 function canvasMeasure(view: EditorView): (text: string, row: number) => Measured {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   const body = fontOf(view, false);
   const header = fontOf(view, true);
-  const width = (text: string, font: CellFont, bold: boolean) => {
+  // The theme's `.rl-code`: the monospace font at 0.84em, 0.38em of padding at each side.
+  const mono =
+    getComputedStyle(view.contentDOM).getPropertyValue('--rl-font-mono').trim() || 'monospace';
+  const codeOf = (font: CellFont) => {
+    const size = parseFloat(/(\d+(?:\.\d+)?)px/.exec(font.font)?.[1] ?? '16') * 0.84;
+    return { font: `400 ${size}px ${mono}`, padding: size * 0.76 };
+  };
+  const width = (text: string, font: CellFont, bold: boolean, code = false) => {
     if (!context) return text.length * 8;
-    context.font = bold ? boldFont(font.font) : font.font;
-    const shown = font.upper ? text.toUpperCase() : text;
-    return context.measureText(shown).width + shown.length * font.spacing;
+    context.font = code ? codeOf(font).font : bold ? boldFont(font.font) : font.font;
+    const shown = font.upper && !code ? text.toUpperCase() : text;
+    return context.measureText(shown).width + (code ? 0 : shown.length * font.spacing);
   };
   return cachedMeasure((written, row) => {
     const font = row === 0 ? header : body;
@@ -242,13 +261,14 @@ function canvasMeasure(view: EditorView): (text: string, row: number) => Measure
     let longestWord = 0;
     let longestLine = 0;
     let bold = false;
+    let code = false;
     for (const line of text.split('\n')) {
       let lineWidth = 0;
       let wordWidth = 0;
       let piece = '';
       const flush = () => {
         if (!piece) return;
-        const w = width(piece, font, bold);
+        const w = width(piece, font, bold, code);
         lineWidth += w;
         wordWidth += w;
         piece = '';
@@ -262,10 +282,16 @@ function canvasMeasure(view: EditorView): (text: string, row: number) => Measure
         if (char === BOLD_ON || char === BOLD_OFF) {
           flush();
           bold = char === BOLD_ON;
+        } else if (char === CODE_ON || char === CODE_OFF) {
+          flush();
+          code = char === CODE_ON;
+          // Half the code's padding at each end.
+          lineWidth += codeOf(font).padding / 2;
+          wordWidth += codeOf(font).padding / 2;
         } else if (/\s/.test(char)) {
           // A space is set in the weight it stands in, and ends the word.
           endWord();
-          lineWidth += width(char, font, bold);
+          lineWidth += width(char, font, bold, code);
         } else piece += char;
       }
       endWord();
@@ -345,6 +371,66 @@ interface TableWidths {
   id: number;
   columns: readonly number[];
   scrolls: boolean;
+  /**
+   * The lines of text each row is expected to be drawn in, its tallest cell's, from the widths
+   * (`counted.ts` counts the rows not drawn yet with them, #1972). None where nothing is laid out.
+   */
+  rows?: readonly number[];
+}
+
+/** The lines of text each row of a table fills in these column widths: its tallest cell's, with
+ * the cell's words wrapped at its column's width as the page wraps them, in the measure's font.
+ * (#1972) */
+export function rowLines(
+  cells: readonly (readonly string[])[],
+  measure: (text: string, row: number) => Measured,
+  widths: readonly number[],
+): number[] {
+  // A cell's padding is the width of an empty cell of its row.
+  return cells.map((row, r) => {
+    const padding = measure('', r).longestLine;
+    let tallest = 1;
+    row.forEach((text, c) => {
+      const room = (widths[c] ?? 0) - padding;
+      if (room <= 0) return;
+      let lines = 0;
+      for (const line of text.split('\n'))
+        lines += wrapped(line, (part) => measure(part, r).longestLine - padding, room);
+      tallest = Math.max(tallest, lines);
+    });
+    return tallest;
+  });
+}
+
+/** The rows a line of a cell wraps to in `room`, broken at its spaces, a word wider than the room
+ * broken where it reaches the edge. A row that starts inside bold text or code starts with its
+ * mark, so that its words are measured in the font they are drawn in. */
+function wrapped(line: string, width: (text: string) => number, room: number): number {
+  const fits = (text: string) => width(text) <= room + 0.5;
+  if (fits(line)) return 1;
+  let rows = 1;
+  let current = '';
+  let bold = false;
+  let code = false;
+  for (const word of line.split(' ')) {
+    const tried = current ? `${current} ${word}` : word;
+    if (!current || fits(tried)) current = tried;
+    else {
+      rows++;
+      current = (bold ? BOLD_ON : '') + (code ? CODE_ON : '') + word;
+    }
+    if (!fits(current)) {
+      // A word wider than the room: the rows it fills, and the rest of it starts the next.
+      rows += Math.max(0, Math.ceil(width(current) / room) - 1);
+    }
+    for (const letter of word) {
+      if (letter === BOLD_ON) bold = true;
+      else if (letter === BOLD_OFF) bold = false;
+      else if (letter === CODE_ON) code = true;
+      else if (letter === CODE_OFF) code = false;
+    }
+  }
+  return rows;
 }
 
 /** The environment widths are measured in: the page's, unless a test gives another. */
@@ -406,6 +492,8 @@ class WidthPlugin {
   private measured = false;
   private destroyed = false;
   private signature = '';
+  /** The lines of the rows of each table last measured, by its text, columns and font. */
+  private rowsKnown = new Map<string, number[]>();
   private readonly view: EditorView;
   private readonly style: HTMLStyleElement;
   private readonly onResize = () => this.measure();
@@ -465,7 +553,10 @@ class WidthPlugin {
     const mode =
       update.startState.field(viewModeField, false) !== update.state.field(viewModeField, false);
     const pasted = update.transactions.some(isPaste);
-    const immediate = !this.measured || structure || ghosts || leaves || mode || pasted;
+    // A table with no widths: one the parse found while the tables before it were measured, whose
+    // measure the next could take the place of (#1972). It is drawn without them until measured.
+    const missing = !update.docChanged && widthsOf(update.state).length < now.length;
+    const immediate = !this.measured || structure || ghosts || leaves || mode || pasted || missing;
     if (immediate) this.measure();
     else if (update.geometryChanged) this.checkEnvironment();
     // Typing in a table: after a pause, not on each keystroke. Not when it was just measured.
@@ -509,14 +600,30 @@ class WidthPlugin {
         const signature = this.environment.signature(view);
         if (room <= 0) return { signature, widths: null, none: false };
         const measure = this.environment.measure(view);
-        return {
-          signature,
-          none: false,
-          widths: tables.map((table): TableWidths => {
-            const columns = columnWidths(cellsOf(view.state, table), measure, room);
-            return { id: table.id, columns, scrolls: columns.reduce((a, b) => a + b, 0) > room };
-          }),
-        };
+        // The rows' lines of the tables measured now, which take the place of those before.
+        const known = new Map<string, number[]>();
+        const widths = tables.map((table): TableWidths => {
+          const marked = cellsOf(view.state, table);
+          const columns = columnWidths(
+            marked.map((row) => row.map(unmarkCode)),
+            measure,
+            room,
+          );
+          // The lines of the rows, with the code in its own font, which the columns aren't
+          // measured in (#1972): kept for a table whose text, columns and font are the same, so
+          // that only one whose cells changed is measured again.
+          const key = `${signature}\u0001${columns.join(' ')}\u0001${marked.map((row) => row.join('\u0002')).join('\u0003')}`;
+          const rows = this.rowsKnown.get(key) ?? rowLines(marked, measure, columns);
+          known.set(key, rows);
+          return {
+            id: table.id,
+            columns,
+            scrolls: columns.reduce((a, b) => a + b, 0) > room,
+            rows,
+          };
+        });
+        this.rowsKnown = known;
+        return { signature, none: false, widths };
       },
       write: ({ signature, widths, none }) => {
         this.signature = signature;
