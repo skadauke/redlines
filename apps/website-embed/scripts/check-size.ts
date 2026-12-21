@@ -39,7 +39,7 @@ if (!existsSync(manifestFile))
   fail(`no manifest: expected ${manifestFile}, built by \`vite build\``);
 const manifest = JSON.parse(readFileSync(manifestFile, 'utf8')) as Record<
   string,
-  { file: string; css?: string[]; isEntry?: boolean }
+  { file: string; css?: string[]; isEntry?: boolean; imports?: string[] }
 >;
 const entry = Object.values(manifest).find((chunk) => chunk.isEntry);
 const js = entry?.file;
@@ -49,6 +49,14 @@ if (!js || !css) fail('the manifest has no entry with a script and a stylesheet'
 const scripts = readdirSync(out).filter((name) => name.endsWith('.js'));
 if (!scripts.includes(js!)) fail(`the entry ${js} is not in the bundle: ${scripts.join(', ')}`);
 const lazy = scripts.filter((name) => name !== js);
+// What the entry imports statically is part of the first load: a file it fetches that way is no
+// lazy file. Only dynamic imports (the agent panel's) are lazy.
+const imported = Object.values(manifest).find((chunk) => chunk.isEntry)?.imports ?? [];
+if (imported.length > 0) {
+  fail(
+    `the first load is split: the entry imports ${imported.join(', ')}. Keep what the entry needs in the entry (preserveEntrySignatures: 'allow-extension' in vite.config.ts), and only dynamic imports in other files.`,
+  );
+}
 const fontFiles = existsSync(join(out, 'fonts')) ? readdirSync(join(out, 'fonts')) : [];
 const old = [...readdirSync(out), ...fontFiles].filter((name) => name.endsWith('.woff'));
 if (old.length > 0) fail(`a .woff file ships: ${old.join(', ')}; only woff2 is for this bundle`);

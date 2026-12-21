@@ -41,6 +41,23 @@ test('fetches the agent panel’s file once, when the panel’s demo mounts, and
   expect(panel()).toHaveLength(1);
 });
 
+test('keeps the fallback when only the agent panel’s file cannot load', async ({ page }) => {
+  const errors: Error[] = [];
+  page.on('pageerror', (error) => errors.push(error));
+  await page.route(/\/embed\/redlines-embed-agent-[\w-]+\.js$/, (route) => route.abort());
+  await page.goto('/');
+  // The hero's demo has no agent: it mounts.
+  await expect(page.locator('section[aria-labelledby="hero-title"] .cm-content')).toBeVisible({
+    timeout: 5000,
+  });
+  await page.locator('#changes').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(3000);
+  // The agent demo stays as the page drew it: no editor, no button that does nothing.
+  await expect(editor(page)).toHaveCount(0);
+  await expect(sheet(page).getByRole('button')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('Ask Claude, then Post from the keyboard, brings a reply and a tracked edit', async ({
   page,
 }) => {

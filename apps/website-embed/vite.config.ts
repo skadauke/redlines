@@ -1,7 +1,8 @@
 import { basename, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-// The demos' bundle for the website: one hashed ES module, its stylesheet and four fonts, written
+// The demos' bundle for the website: one hashed ES module for the first load, one more for the agent panel (src/agent.ts, which the
+// demo with an agent fetches when it mounts), a stylesheet and four fonts, written
 // into the site's public folder (git-ignored; CI builds it). An app entry, not `build.lib`, which
 // would keep the whitespace and cost about 35 KB gzipped. Nothing is external.
 const here = import.meta.dirname;
