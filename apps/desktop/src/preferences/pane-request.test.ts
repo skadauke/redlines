@@ -122,6 +122,16 @@ describe('a request that asks for something besides the pane (#1382)', () => {
     expect(takePaneRequest(1000)).toBe('agents');
     expect(takeRequestedAction()).toEqual({ agent: 'claude' });
     expect(takeRequestedAction()).toBeNull();
+    // Sign In… asks for the agent's own sign-in there; anything else but true is no such ask.
+    requestPane('agents', 1000, { agent: 'claude', signIn: true });
+    expect(takePaneRequest(1000)).toBe('agents');
+    expect(takeRequestedAction()).toEqual({ agent: 'claude', signIn: true });
+    localStorage.setItem(
+      PANE_REQUEST_KEY,
+      JSON.stringify({ pane: 'agents', at: 1000, action: { agent: 'claude', signIn: 'yes' } }),
+    );
+    expect(takePaneRequest(1000)).toBe('agents');
+    expect(takeRequestedAction()).toEqual({ agent: 'claude' });
     // An agent that isn't named, or isn't a name, is no action.
     for (const action of [{ agent: '' }, { agent: 4 }, { other: 'claude' }]) {
       localStorage.setItem(PANE_REQUEST_KEY, JSON.stringify({ pane: 'agents', at: 1000, action }));
