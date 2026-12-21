@@ -1,6 +1,6 @@
 import { parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { changeTexts, formatLabel } from './shared.ts';
+import { changeTexts, describeChange, formatLabel } from './shared.ts';
 import { file, PEOPLE } from './test-helpers.ts';
 
 describe('formatLabel', () => {
@@ -73,5 +73,39 @@ describe('formatLabel', () => {
       ]),
     );
     expect(changeTexts(parsed, parsed.marks[0]!)).toEqual({ old: '', added: '', label: 'Bold' });
+  });
+});
+
+describe("a replacement's old text on the card (#1740)", () => {
+  // Bo's insertion, deletion and comment in the old text of Ada's replacement: the card quotes the
+  // old text as it read, as the struck run draws it, never its markers.
+  it.each([
+    [
+      'an insertion and a deletion',
+      'One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.',
+      'One new word.',
+    ],
+    ['a comment', 'One <!-\\-cmt c8d2-\\->two<!-\\-/c8d2-\\-> word.', 'One two word.'],
+    ['a highlight', 'One <!-\\-hl r7s8-\\->two<!-\\-/r7s8-\\-> word.', 'One two word.'],
+  ])('%s', (_, old, wanted) => {
+    const parsed = parse(
+      file(`Intro. <!--sub k3x9 ${old}-->Replaced.<!--/k3x9--> End.`, [
+        ...PEOPLE,
+        'marks:',
+        '  k3x9: {by: ada, at: 2026-10-31T09:30Z}',
+        '  m2bd: {by: bo, at: 2026-10-31T09:30Z}',
+        '  p5q6: {by: bo, at: 2026-10-31T09:30Z}',
+        '  r7s8: {by: bo, at: 2026-10-31T09:30Z}',
+        'comments:',
+        '  c8d2:',
+        '    by: bo',
+        '    at: 2026-10-31T09:00Z',
+        '    text: |-',
+        '      Hm.',
+      ]),
+    );
+    const change = parsed.marks.find((mark) => mark.id === 'k3x9')!;
+    expect(changeTexts(parsed, change).old).toBe(wanted);
+    expect(describeChange(parsed, change)).toBe(`Replaced “${wanted}” with “Replaced.”`);
   });
 });

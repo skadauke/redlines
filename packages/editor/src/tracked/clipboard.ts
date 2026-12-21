@@ -23,7 +23,7 @@ import {
   serializeLedger,
   type Thread,
   type WarningCode,
-  plainPayload,
+  newestOldTextOf,
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
@@ -189,13 +189,14 @@ function withMarkers(text: string, start: number, end: number): number {
  * hold none.
  */
 function struckText(state: EditorState, ranges: readonly Range[]): string | null {
-  const { marks } = parse(state.doc.toString());
+  const parsed = parse(state.doc.toString());
+  const { marks } = parsed;
   const parts: string[] = [];
   for (const { from, to } of ranges) {
     for (const mark of marks) {
       if (mark.kind !== 'del') continue;
       const open = mark.segments[0]?.open;
-      if (open && open.from < to && from < open.to) parts.push(plainPayload(mark.payload ?? ''));
+      if (open && open.from < to && from < open.to) parts.push(newestOldTextOf(parsed, mark));
     }
   }
   return parts.length ? parts.join(state.lineBreak) : null;

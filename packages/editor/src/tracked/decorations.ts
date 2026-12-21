@@ -391,8 +391,17 @@ function struckBlocks(
     // A deletion of whole blocks, or a substitution of one block of code (format §3.5).
     const replaced =
       mark.kind === 'sub' && mark.segments.length === 1 && !!mark.segments[0]?.carrier
-        ? (replacedCode(plainPayload(mark.segments[0].payload ?? '')) ??
-          replacedTable(mark.segments[0]))
+        ? (replacedCode(
+            newestOldText(
+              parsed,
+              mark,
+              mark.segments[0],
+              state.sliceDoc(
+                state.doc.lineAt(mark.segments[0].open.from).from,
+                mark.segments[0].open.from,
+              ),
+            ),
+          ) ?? replacedTable(mark.segments[0]))
         : null;
     if (
       (mark.kind !== 'del' && !replaced) ||
@@ -607,14 +616,12 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             pictureOf(state.sliceDoc(from, to)) !== null;
           // The old text as it read when it was replaced: the marks it holds are drawn as their
           // newest view, never as their markers (#1740).
-          const old = segment.payload.includes('<!--')
-            ? newestOldText(
-                parsed,
-                mark,
-                segment,
-                state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
-              )
-            : plainPayload(segment.payload);
+          const old = newestOldText(
+            parsed,
+            mark,
+            segment,
+            state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
+          );
           const text = redlines && !picture ? deletedText(old, marks) : '';
           const whole =
             redlines &&

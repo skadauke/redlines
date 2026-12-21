@@ -475,6 +475,58 @@ describe("a replacement's old text that holds marks (#1740)", () => {
     expect(struck(load(doc))).toEqual(['Kept one.']);
   });
 
+  const COMMENT =
+    'comments:\n  c8d2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: |-\n      Hm.\n';
+
+  it.each([
+    [
+      'a comment',
+      'Intro. <!--sub k3x9 One <!-\\-cmt c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada' },
+      COMMENT,
+      'One two word.',
+    ],
+    [
+      'a highlight',
+      'Intro. <!--sub k3x9 One <!-\\-hl c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada', c8d2: 'bo' },
+      '',
+      'One two word.',
+    ],
+  ])('draws the old text without the markers of %s', (_, body, marks, more, wanted) => {
+    const editor = load(withLedger(body, marks, more));
+    expect(struck(editor)).toEqual([wanted]);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+  });
+
+  it('draws no marker that the old text holds as text, such as a comment with no thread', () => {
+    const doc = withLedger(
+      'Intro. <!--sub k3x9 One <!-\\-cmt c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada' },
+    );
+    expect(struck(load(doc))).toEqual(['One two word.']);
+  });
+
+  it('draws a list that Quote replaced, with a comment in it, without its markers', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 - a <!-\\-cmt c8d2-\\->b<!-\\-/c8d2-\\->\\n- c-->\n\n> - a b\n> - c<!--/k3x9-->\n\nEnd.',
+      { k3x9: 'ada' },
+      COMMENT,
+    );
+    const editor = load(doc);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+  });
+
+  it('draws a replaced code block that holds an insertion as the code it read', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 ```js\\nlet <!-\\-ins m2bd-\\->a<!-\\-/m2bd-\\-> = 1;\\n```\\n-->\n\n```js\nlet b = 1;\n```\n<!--/k3x9-->\nEnd.',
+      { k3x9: 'ada', m2bd: 'bo' },
+    );
+    const editor = load(doc);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+    expect(editor.view.contentDOM.textContent).toContain('let a = 1;');
+  });
+
   it('draws an old text that holds no mark as it is', () => {
     const doc = withLedger('Intro. <!--sub k3x9 Old words.-->New.<!--/k3x9--> End.', {
       k3x9: 'ada',
@@ -779,6 +831,7 @@ describe('Deleted blocks', () => {
         .filter((el) => el.matches('.cm-line, .rl-struck-blocks'))
         .map((el) => (el.matches('.rl-struck-blocks') ? `~${el.textContent}~` : el.textContent));
       expect(page.indexOf('~let a = 1;\n\n  b();~')).toBeLessThan(page.indexOf('let a = 2;'));
+      expect(editor.view.contentDOM.textContent).not.toContain('<!--');
       // No payload is drawn inline as text of the line.
       expect(editor.view.contentDOM.querySelector('.cm-line .rl-del')).toBeNull();
     });
