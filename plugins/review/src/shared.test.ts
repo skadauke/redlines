@@ -137,6 +137,9 @@ describe('a quote put around blocks, or taken off them', () => {
     ['two levels at once', 'One.', '> > One.', null],
     ['the same text', '> One.', '> One.', null],
     ['a bullet made a quote', '- One.', '> One.', null],
+    ['two paragraphs made one', 'One.\n\nTwo.', '> One.\n> Two.', null],
+    ['code made a paragraph', '    code', '> code', null],
+    ['one paragraph parted in two', 'One.\nTwo.', '> One.\n>\n> Two.', null],
   ] as const)('reads %s', (_name, old, added, wanted) => {
     expect(quoteLevelOf(old, added)).toBe(wanted);
   });

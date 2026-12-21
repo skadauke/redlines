@@ -7,6 +7,7 @@ import { bodyStart, lineEnd, lineStart, nextLineStart } from './blocks.ts';
 import { ALERT_LINE } from './callout.ts';
 import { eolOf, plainPayload } from './changes.ts';
 import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { unitsOf } from './widen-units.ts';
 import type { Unit } from './widen-units.ts';
 
@@ -284,8 +285,18 @@ function liftedFrom(
   const changes: TextChange[] = [];
   for (const line of lines) {
     const found = read(line);
-    // A lazy line has no `>` to lose.
-    if (!found) continue;
+    if (!found) {
+      // A lazy line has no `>` to lose. One of only `=` or `-` would underline the line above it
+      // once out of the quote, which makes it a heading (`> a⏎===`): its first mark is escaped, as
+      // text (review of #1958).
+      const lead = quote.parent ? (heldBy(text, quote, line) ?? 0) : 0;
+      const underline = /^( {0,3})(?:=+|-+)[ \t]*$/.exec(line.text.slice(lead));
+      if (underline) {
+        const at = line.from + lead + underline[1]!.length;
+        changes.push({ from: at, to: at, insert: '\\' });
+      }
+      continue;
+    }
     if (alert && line.from === typeLine.from) {
       // With its line break, where a line of the blocks follows it; else it leaves a blank line.
       const next = Math.min(text.length, nextLineStart(text, line.from));
@@ -368,19 +379,30 @@ const HELD = /^(?:[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*/;
 /** An alert's type line, which is its quote's and goes with it. */
 const ALERT_TYPE = /^\[![\w-]+\]$/;
 
-/** The lines of a text that have words: the words, without the quote marks in front of them, and
- * how many quotes hold the line. */
-function quoteDepths(text: string): { words: string; depth: number }[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => {
-      const held = HELD.exec(line)?.[0] ?? '';
-      const words = `${held.replace(/>/g, ' ')}${line.slice(held.length)}`
-        .replace(/[ \t]+/g, ' ')
-        .trim();
-      return { words, depth: held.split('>').length - 1 };
-    })
-    .filter(({ words }) => words !== '');
+/** The lines of a text that have words: the words, without the quote marks in front of them, how
+ * many quotes hold the line, how far its text is indented past them (code, or a line of an item),
+ * and whether a blank line comes before it (where two blocks part). */
+function quoteDepths(
+  text: string,
+): { words: string; depth: number; indent: number; gap: boolean }[] {
+  const lines: { words: string; depth: number; indent: number; gap: boolean }[] = [];
+  let gap = false;
+  for (const line of text.split(/\r?\n/)) {
+    const held = HELD.exec(line)?.[0] ?? '';
+    const words = `${held.replace(/>/g, ' ')}${line.slice(held.length)}`
+      .replace(/[ \t]+/g, ' ')
+      .trim();
+    if (words === '' || /^[ \t>]*$/.test(line)) {
+      gap = lines.length > 0;
+      continue;
+    }
+    // What stands in front of the words, without the quote marks and the space after each.
+    const lead = `${held}${/^[ \t]*/.exec(line.slice(held.length))![0]}`.replace(/> ?/g, '');
+    const indent = lead.replace(/\t/g, '    ').length;
+    lines.push({ words, depth: held.split('>').length - 1, indent, gap });
+    gap = false;
+  }
+  return lines;
 }
 
 /**
@@ -398,7 +420,11 @@ export function quoteLevelOf(old: string, added: string): 'on' | 'off' | null {
   let off = 0;
   for (const [n, line] of now.entries()) {
     const was = before[n];
-    if (was?.words !== line.words) return null;
+    // The same words, as the same blocks: no two blocks made one or one parted, and no code made
+    // text.
+    if (was?.words !== line.words || was.indent !== line.indent) return null;
+    // A blank line comes or goes only where a quote starts or ends (a list parted around it).
+    if (n > 0 && was.gap !== line.gap && now[n - 1]?.depth === line.depth) return null;
     const by = line.depth - was.depth;
     if (by === 1) on++;
     else if (by === -1) off++;
@@ -412,7 +438,9 @@ export function quoteLevelOf(old: string, added: string): 'on' | 'off' | null {
  * Whether a pending change is a replacement that only put its blocks in a quote (`on`) or took one
  * quote off them (`off`), as `quoteTracked` writes one (format §2.6, "Quote levels"): what a card
  * names "Quote" or "Removed quote", and the editor draws as a format change, with no text struck.
- * Null for any other change, and for one whose old text holds a pending change, which is drawn.
+ * The markers its old text holds of comments, highlights and the author's own changes are left out
+ * of the comparison: they change no text of another person's. Null for any other change, and for
+ * one whose old text holds another person's pending change, which is drawn.
  */
 export function quoteLevelChange(parsed: Parsed, mark: MarkRange): 'on' | 'off' | null {
   const [segment, ...more] = mark.segments;
@@ -423,6 +451,27 @@ export function quoteLevelChange(parsed: Parsed, mark: MarkRange): 'on' | 'off' 
   const raw = parsed.text.slice(from, segment.content.to);
   // A quote level has a `>` in the old text or in the new: most replacements are read no further.
   if (!segment.payload.includes('>') && !raw.includes('>')) return null;
+  let old = plainPayload(segment.payload);
+  if (old.includes('<!--')) {
+    const held = new Map(payloadMarksOf(parsed).map(({ mark: one }) => [one.id, one]));
+    const kept = (id: string) => {
+      const one = held.get(id);
+      return (
+        one !== undefined &&
+        (one.kind === 'cmt' || one.kind === 'hl' || one.entry.by === mark.entry.by)
+      );
+    };
+    let other = false;
+    old = old.replace(
+      /<!--(\/?)(?:(?:ins|del|sub|fmt|cmt|hl|split)\s+)?([a-z0-9]+)[^]*?-->/g,
+      (marker, _, id: string) => {
+        if (kept(id)) return '';
+        other = true;
+        return marker;
+      },
+    );
+    if (other) return null;
+  }
   // The new text as it reads: the markers in it, and the old text they carry, are none of it.
-  return quoteLevelOf(plainPayload(segment.payload), raw.replace(/<!--[^]*?-->/g, ''));
+  return quoteLevelOf(old, raw.replace(/<!--[^]*?-->/g, ''));
 }

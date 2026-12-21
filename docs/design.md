@@ -558,9 +558,12 @@ The window, on the desktop:
   block the caret is in) in a quote, and is checked where one quote holds all of the selection,
   which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
-  grayed for what holds a block. On an empty paragraph it writes the quote's `> `. With Track
-  Changes on it is one change, drawn as a format change (the bar, a dotted underline, no text
-  struck) with "Formatted: Quote" or "Formatted: Removed quote" on its card; where
+  grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
+  paragraph it writes the quote's `> ` (`> Text`, its text selected, with Track Changes on). With
+  Track Changes on, plain paragraphs are a change of kind each, as Paragraph › Quote wrote them
+  (each a quote of its own, and what is on their text stays where it is); anything else is one
+  change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
+  Quote" or "Formatted: Removed quote" on its card; where
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
   tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar

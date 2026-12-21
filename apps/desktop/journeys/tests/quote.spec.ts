@@ -130,7 +130,8 @@ test.describe('Quote @blocks', () => {
   });
 
   test('asks where no tracked change holds the blocks', async ({ start }) => {
-    const doc = `${Array.from({ length: 10 }, (_, n) => `Paragraph ${n + 1}.`).join('\n\n')}\n`;
+    // Headings: ten plain paragraphs are ten changes of kind, which need no question.
+    const doc = `${Array.from({ length: 10 }, (_, n) => `## Heading ${n + 1}.`).join('\n\n')}\n`;
     const j = await start({ doc, tracking: true, view: 'redlines' });
     await j.place(0, doc.length - 1);
     expect(await j.menu('Quote')).toBe(true);
@@ -144,7 +145,7 @@ test.describe('Quote @blocks', () => {
     await sheet.getByRole('button', { name: 'Make Edit' }).click();
     await expect(sheet).toBeHidden();
     expect(await j.text()).toBe(
-      `${Array.from({ length: 10 }, (_, n) => `> Paragraph ${n + 1}.`).join('\n>\n')}\n`,
+      `${Array.from({ length: 10 }, (_, n) => `> ## Heading ${n + 1}.`).join('\n>\n')}\n`,
     );
   });
 });

@@ -337,20 +337,22 @@ test('a quote put around blocks and taken off them: the same from both writers, 
     intent(ada, { kind: 'quote', tokens: ['u003'], on: true }),
     // Bo types in the heading.
     intent(bo, { kind: 'type', anchors: [{ token: 'u000', side: 'after' }], words: ['eb000'] }),
-    // Two paragraphs selected: one replacement of both, and of Ada's quote beside them, whose mark
-    // ends at their edge (format §3.12).
+    // Two plain paragraphs selected: a change of kind each, and a quote each, which leave Ada's
+    // quote beside them as it is (format §2.6, "Quote levels").
     intent(cy, {
       kind: 'quote',
       tokens: ['u009', 'u010', 'u011', 'u012', 'u013', 'u014'],
       on: true,
     }),
-    // The heading stays a heading, in a quote; Bo's own word folds into the replacement.
+    // The heading, right above Ada's quote and Cy's two: a replacement takes in the block next to
+    // it where another person's mark starts there, and only that one, so no tracked change holds
+    // it, and the editor asks to make it without tracking (format §2.6, §3.12).
     intent(bo, { kind: 'quote', tokens: ['u000'], on: true }),
-    // Ada takes her quote off again, in the new text of Bo's replacement.
+    // Ada takes her quote off again: her own change of kind, taken back.
     intent(ada, { kind: 'quote', tokens: ['u003'], on: false }),
     // Not in a quote: nothing to take off.
     intent(ada, { kind: 'quote', tokens: ['u003'], on: false }),
-    // Cy takes the last paragraph out of the quote of two.
+    // Cy takes the last paragraph out of its quote again.
     intent(cy, { kind: 'quote', tokens: ['u016'], on: false }),
   ];
   const oracle = new Oracle({ render: true });
@@ -376,13 +378,14 @@ test('a quote put around blocks and taken off them: the same from both writers, 
     'written',
     'written',
     'written',
-    'written',
+    'no-legal-placement',
     'written',
     'no-change',
     'written',
   ]);
-  // Ada's paragraph is out of its quote again, and Cy's last one out of the quote of two.
+  // The heading as it was, Ada's paragraph out of its quote again, and Cy's last one out of its
+  // own.
   expect(newestView(text).text).toBe(
-    '> # u000 eb000 u001\n\nu002 u003 u004 u005 u006 u007\n\n> u008 u009 u010 u011 u012 u013\n\nu014 u015 u016 u017 u018 u019\n',
+    '# u000 eb000 u001\n\nu002 u003 u004 u005 u006 u007\n\n> u008 u009 u010 u011 u012 u013\n\nu014 u015 u016 u017 u018 u019\n',
   );
 }, 60_000);

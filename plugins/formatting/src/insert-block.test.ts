@@ -119,7 +119,13 @@ describe.each([false, true])('with text selected (tracking %s)', (tracking) => {
     select(editor, ...range(editor));
     expect(editor.commands.run('block.quote')).toBe(true);
     expect(notices).toEqual([]);
-    expect(seen(editor)).toMatch(/Intro\.\n\n> One sentence\.\n>\n> Another one\.\n+End\.\n$/);
+    // With Track Changes on, plain paragraphs are a change of kind each, and a quote each: nothing
+    // on their text moves (format §2.6).
+    expect(seen(editor)).toMatch(
+      tracking
+        ? /Intro\.\n\n> One sentence\.\n\n> Another one\.\n+End\.\n$/
+        : /Intro\.\n\n> One sentence\.\n>\n> Another one\.\n+End\.\n$/,
+    );
   });
 
   it('wraps the selected blocks in a callout', () => {
@@ -269,6 +275,62 @@ describe('Quote with Track Changes on', () => {
     expect(newestView(applyChanges(written, acceptAll(written))).text).toMatch(
       /^Intro\.\n\n> - one\n> - two\n+End\.\n+$/,
     );
+  });
+});
+
+describe('Quote in a table cell', () => {
+  // A table is one of the blocks a quote takes (format §2.6): with the caret in a cell, Quote puts
+  // the table in a quote, and takes it off again (review of #1958: it was grayed there).
+  const doc = 'Intro.\n\n| a | b |\n| --- | --- |\n| c | d |\n\nEnd.\n';
+  for (const tracking of [false, true]) {
+    it(`puts the table in a quote, and takes it out again (tracking ${tracking})`, () => {
+      const { editor, notices } = mount(doc, tracking);
+      select(editor, at(editor, '| c', 2));
+      expect(editor.getUiState().disabledReasons['block.quote']).toBe(undefined);
+      expect(editor.commands.run('block.quote')).toBe(true);
+      expect(notices).toEqual([]);
+      // (Tracked, the closer alone under the table takes a line of its own.)
+      expect(seen(editor).replace(/\n{3,}/g, '\n\n')).toBe(
+        'Intro.\n\n> | a | b |\n> | --- | --- |\n> | c | d |\n\nEnd.\n',
+      );
+      if (tracking) {
+        const written = editor.getDoc();
+        expect(newestView(applyChanges(written, rejectAll(written))).text).toBe(doc);
+      } else {
+        select(editor, at(editor, '| c', 2));
+        expect(editor.commands.run('block.quote')).toBe(true);
+        expect(editor.getDoc()).toBe(doc);
+      }
+    });
+  }
+});
+
+describe('Quote on an empty line', () => {
+  // The blank lines between two paragraphs, at each of them: a quote to type in, and its text
+  // selected with Track Changes on, where a bare `> ` can't be a tracked insertion (review of
+  // #1958: Quote did nothing at the line right under the paragraph).
+  for (const caret of [5, 6, 7]) {
+    it(`at ${caret}, Track Changes on`, () => {
+      const doc = 'One.\n\n\n\nTwo.\n';
+      const { editor, notices } = mount(doc, true);
+      select(editor, caret);
+      expect(editor.commands.run('block.quote')).toBe(true);
+      expect(seen(editor)).toMatch(/^One\.\n\n> Text\n\n+Two\.\n$/);
+      const { from, to } = editor.view.state.selection.main;
+      expect(editor.getDoc().slice(from, to)).toBe('Text');
+      expect(notices).toEqual([]);
+      const written = editor.getDoc();
+      // Back as it was, but for blank lines in a row, which show nowhere.
+      const blanks = (text: string) => text.replace(/\n{3,}/g, '\n\n');
+      expect(blanks(newestView(applyChanges(written, rejectAll(written))).text)).toBe(blanks(doc));
+    });
+  }
+
+  it('Track Changes off: the quote mark, as typing it writes', () => {
+    const { editor } = mount('One.\n\n\n\nTwo.\n');
+    select(editor, 6);
+    expect(editor.commands.run('block.quote')).toBe(true);
+    expect(editor.getDoc()).toMatch(/^One\.\n\n> \n*Two\.\n$/);
   });
 });
 

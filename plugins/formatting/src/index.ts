@@ -123,6 +123,9 @@ const NO_CODE_IN_CONTAINER =
  * (a tracked insertion can't end with an empty quote line, which would take the block after it). */
 const ALERT = '> [!NOTE]\n> Text';
 const ALERT_BODY = 'Text';
+/** An empty quote with Track Changes on: its text is selected, to type over. */
+const QUOTE = '> Text';
+const QUOTE_BODY = 'Text';
 /** The commands that wrap a selection, or insert below one that holds a table (#555); Quote puts
  * the table in the quote with the other blocks (#1882). */
 const WRAPS = new Set(['block.code', 'block.alert', 'block.quote']);
@@ -1231,11 +1234,16 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * Quote (#1882): puts the blocks of the selection in a quote, or, where one quote holds the
    * selection, takes that quote off them (format §2.6, "Quote levels"). The blocks stay what they
    * are: a heading a heading, a list a list. On an empty paragraph it writes the quote's `> `
-   * there, as typing it does (#170).
+   * there, as typing it does (#170); with Track Changes on, `> Text` with its text selected, as
+   * Insert Quote did, since a tracked insertion can't end in a bare `> ` (review of #1958).
    */
   const quoteLevel = (): boolean => {
     const { from, to, empty } = view.state.selection.main;
-    if (empty && onEmptyLine()) return putOnEmptyLine('> ', '> ', 2);
+    if (empty && onEmptyLine()) {
+      return view.state.field(trackingField)
+        ? putOnEmptyLine(QUOTE, '> ', 2, QUOTE_BODY.length)
+        : putOnEmptyLine('> ', '> ', 2);
+    }
     const on = !activeBlocks(view.state).has('block.quote');
     return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
@@ -1422,12 +1430,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     group,
     ...fields,
     // Run past its gray (a caller that doesn't ask the registry), a block command in a cell still
-    // writes nothing: Code Block and Alert would put their block below the table (#1601).
+    // writes nothing: Code Block and Alert would put their block below the table (#1601). Quote
+    // puts the table in a quote, or takes the quote off it: a table is one of the blocks it takes.
     run: (...args) => {
       if (
         menu !== 'format' &&
         selectionInTable(view.state) &&
-        !(WRAPS.has(fields.id) && reachesOut(view.state))
+        !(WRAPS.has(fields.id) && reachesOut(view.state)) &&
+        fields.id !== 'block.quote'
       ) {
         notice(NOT_IN_CELL_HINT);
         return false;
@@ -1441,7 +1451,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       if (
         menu !== 'format' &&
         selectionInTable(state) &&
-        !(WRAPS.has(fields.id) && reachesOut(state))
+        !(WRAPS.has(fields.id) && reachesOut(state)) &&
+        fields.id !== 'block.quote'
       ) {
         return NOT_IN_CELL_HINT;
       }

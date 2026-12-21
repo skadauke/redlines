@@ -677,8 +677,14 @@ describe('a block right under a heading, a thematic break or a closing fence (fo
   it.each([false, true])('changes its kind (tracking %s)', (tracking) => {
     for (const [doc, at, id, after] of [
       ['## Head\nText.\n', 10, 'block.h3', '## Head\n### Text.\n'],
-      // (A quote keeps a blank line above it, which pandoc starts one after.)
-      ['Intro.\n\n---\nText.\n', 14, 'block.quote', 'Intro.\n\n---\n\n> Text.\n'],
+      // (Off, a quote keeps a blank line above it, which pandoc starts one after; tracked, the mark
+      // of its change of kind is the base's, which writes none under a thematic break.)
+      [
+        'Intro.\n\n---\nText.\n',
+        14,
+        'block.quote',
+        tracking ? 'Intro.\n\n---\n> Text.\n' : 'Intro.\n\n---\n\n> Text.\n',
+      ],
       ['```\ncode\n```\nText.\n', 18, 'block.ul', '```\ncode\n```\n- Text.\n'],
     ] as const) {
       const { editor, notices, refused } = mount(doc, { tracking });
@@ -712,8 +718,14 @@ describe('the Paragraph menu on an empty paragraph (#170)', () => {
         const { editor, refused, notices } = mount('One.\n\n\n\nTwo.\n', { tracking });
         select(editor, 6);
         expect(editor.commands.run(id), id).toBe(true);
-        expect(visible(editor), id).toBe(`One.\n\n${syntax}\n\nTwo.\n`);
         expect(refused.concat(notices), id).toEqual([]);
+        if (tracking && id === 'block.quote') {
+          // A tracked insertion can't end in a bare `> `: the quote has its text, selected
+          // (`insert-block.test.ts`, at every empty line).
+          expect(visible(editor), id).toBe('One.\n\n> Text\n\nTwo.\n');
+          continue;
+        }
+        expect(visible(editor), id).toBe(`One.\n\n${syntax}\n\nTwo.\n`);
         expect(
           editor.view.state.sliceDoc(caretAt(editor) - syntax.length, caretAt(editor)),
           id,
@@ -1011,7 +1023,11 @@ describe('commands in a table', () => {
     const { editor } = mount(T);
     select(editor, T.indexOf('one') + 1);
     const inside = editor.getUiState().enabledCommands;
-    for (const id of BLOCKS) expect(inside, id).not.toContain(id);
+    // But Quote, which takes the table into a quote (`insert-block.test.ts`).
+    for (const id of BLOCKS.filter((each) => each !== 'block.quote')) {
+      expect(inside, id).not.toContain(id);
+    }
+    expect(inside).toContain('block.quote');
     // The Format menu works on a cell's text.
     expect(inside).toContain('format.bold');
     select(editor, 3);
@@ -1034,7 +1050,7 @@ describe('commands in a table', () => {
 
   it('writes nothing when a grayed block command is run past its gray in a cell (#1601)', () => {
     for (const tracking of [false, true]) {
-      for (const id of BLOCKS.filter((each) => each !== 'block.table')) {
+      for (const id of BLOCKS.filter((each) => each !== 'block.table' && each !== 'block.quote')) {
         const { editor, notices } = mount(T, { tracking });
         select(editor, T.indexOf('one') + 1);
         const command = editor.commands.list().find((each) => each.id === id)!;

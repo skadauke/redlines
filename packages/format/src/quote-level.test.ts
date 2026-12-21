@@ -12,9 +12,9 @@ import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
-import { quoteLevelEdits } from './quote-level.ts';
+import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
@@ -96,6 +96,14 @@ const QUOTED: Shape[] = [
 
 const LIFTED: Shape[] = [
   ['a quote of one paragraph', '> One.\n\nTwo.\n', 'One', undefined, 'One.\n\nTwo.\n'],
+  [
+    'a lazy line of `=`, which would underline the text as a heading: escaped',
+    '> One\n===\n\nTwo.\n',
+    'One',
+    undefined,
+    'One\n\\===\n\nTwo.\n',
+  ],
+  ['a lazy line of `-`: escaped', '> One\n--\n\nTwo.\n', 'One', undefined, 'One\n\\--\n\nTwo.\n'],
   ['a quote of two lines', '> One\n> more.\n\nTwo.\n', 'One', undefined, 'One\nmore.\n\nTwo.\n'],
   [
     'the second paragraph of a quote: the first stays a quote',
@@ -271,6 +279,72 @@ describe('a quote level, with Track Changes off', () => {
   });
 });
 
+/** The shapes of plain paragraphs that a change of kind on each writes, tracked: each paragraph a
+ * quote of its own, where Track Changes off makes one quote of them. */
+const APART: Record<string, string> = {
+  'two paragraphs, as one quote': '> One.\n\n> Two.\n\nThree.\n',
+};
+
+describe('a quote level, with Track Changes off, over a block that starts with a marker', () => {
+  // A comment on the first word, another person's change at the block's start, or both (review of
+  // #1958): the lines are put in the quote as they are, and every decision reads as it would out of
+  // it.
+  it.each([
+    [
+      'a comment on the first word',
+      file('<!--cmt c8d2-->\n\nOne<!--/c8d2--> two.\n\nNext.\n', {}, thread('c8d2', 'bo')),
+    ],
+    ['an insertion', file('<!--ins m2bd-->\n\nNew<!--/m2bd--> two.\n\nNext.\n', { m2bd: 'bo' })],
+    [
+      'a substitution',
+      file('<!--sub s3kd Old-->\n\nNew<!--/s3kd--> two.\n\nNext.\n', { s3kd: 'bo' }),
+    ],
+    [
+      'stacked marks',
+      file(
+        '<!--cmt c8d2--><!--ins m2bd-->\n\nNew<!--/m2bd--> two.<!--/c8d2-->\n\nNext.\n',
+        { m2bd: 'bo' },
+        thread('c8d2', 'bo'),
+      ),
+    ],
+  ])('%s', (name, doc) => {
+    const at = doc.indexOf('two');
+    const written = applyChanges(
+      doc,
+      untrackedFormat(doc, { from: at, to: at }, ON, { author: ada }),
+    );
+    const body = bodyOf(written);
+    expect(
+      body
+        .split('\n\nNext.')[0]!
+        .split('\n')
+        .every((line) => line.startsWith('>')),
+      body,
+    ).toBe(true);
+    expect(body).toContain('\n\nNext.');
+    expect(parse(written).warnings).toEqual([]);
+    expectSound(name, written);
+    // And off again: the file as it was.
+    const back = applyChanges(
+      written,
+      untrackedFormat(written, { from: written.indexOf('two'), to: written.indexOf('two') }, OFF, {
+        author: ada,
+      }),
+    );
+    expect(back, `${name}: off again`).toBe(doc);
+  });
+
+  it('another person’s pending change of kind: deciding it would take the block out of the quote, so it is refused', () => {
+    // `was=h2` reads the quote mark as the block's kind: rejected in the quote, the block would be a
+    // heading out of it, where rejected first and quoted it is a heading in it.
+    const doc = file('<!--fmt f4kd was=h2-->\n\nOne two.<!--/f4kd-->\n', { f4kd: 'bo' });
+    const at = doc.indexOf('two');
+    expect(refusal(() => untrackedFormat(doc, { from: at, to: at }, ON, { author: ada }))).toMatch(
+      /Accept or reject those changes first/,
+    );
+  });
+});
+
 describe('a quote level, as a tracked change', () => {
   it.each([
     ...QUOTED.map((shape) => [...shape, ON] as const),
@@ -281,9 +355,11 @@ describe('a quote level, as a tracked change', () => {
       const range = at(doc, from, to);
       const changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
       const written = applyChanges(doc, changes);
-      // What it shows is what Track Changes off writes.
-      // (But for the line break after a closer that stands alone under code or a table.)
-      expect(shown(newestView(written).text), name).toBe(shown(wanted));
+      // What it shows is what Track Changes off writes, but for plain paragraphs, which are a
+      // change of kind each, and a quote each (format §2.6).
+      // (And for the line break after a closer that stands alone under code or a table.)
+      const shows = APART[name] ?? wanted;
+      expect(shown(newestView(written).text), name).toBe(shown(shows));
       // Every state on the way reads as its newest view, and rejecting gives the text back.
       expectWidened(name, doc, changes, 'ada');
       expectSound(name, written);
@@ -292,7 +368,7 @@ describe('a quote level, as a tracked change', () => {
       for (const mark of parse(written).marks) {
         accepted = applyChanges(accepted, accept(accepted, mark.id));
       }
-      expect(readAs(bodyOf(accepted)), `${name}: accepted`).toBe(readAs(wanted));
+      expect(readAs(bodyOf(accepted)), `${name}: accepted`).toBe(readAs(shows));
     },
     60_000,
   );
@@ -304,13 +380,15 @@ describe('a quote level, as a tracked change', () => {
     expect(bodyOf(tracked('> One.\n\nTwo.\n', { from: 3, to: 3 }, OFF))).toBe(
       '<!--fmt k3x9 was=quote-->\n\nOne.<!--/k3x9-->\n\nTwo.',
     );
-    // Which is which: the paragraphs that a change of type writes, and every other shape.
-    const typed = new Set([
-      'a paragraph',
-      'a paragraph between two: the blank lines stay',
-      'a quote of one paragraph',
-      'a quote of two lines',
-    ]);
+    // Which is which: the paragraphs that a change of type writes, one mark each, and every other
+    // shape.
+    const typed: Record<string, number> = {
+      'a paragraph': 1,
+      'two paragraphs, as one quote': 2,
+      'a paragraph between two: the blank lines stay': 1,
+      'a quote of one paragraph': 1,
+      'a quote of two lines': 1,
+    };
     for (const [shapes, op] of [
       [QUOTED, ON],
       [LIFTED, OFF],
@@ -320,9 +398,80 @@ describe('a quote level, as a tracked change', () => {
         expect(
           marks.map((mark) => mark.kind),
           name,
-        ).toEqual([typed.has(name) ? 'fmt' : 'sub']);
+        ).toEqual(typed[name] ? Array.from({ length: typed[name] }, () => 'fmt') : ['sub']);
       }
     }
+  });
+
+  // A change of kind wherever the format can say it that way: the text isn't touched, so a comment
+  // or another person's change on the paragraphs stays where it is (review of #1958). The file is
+  // what Paragraph › Quote wrote before Quote was a command of its own, byte for byte.
+  it.each([
+    ['two paragraphs', file('One two.\n\nThree.\n'), 2],
+    ['three paragraphs', file('One.\n\nTwo.\n\nThree.\n'), 3],
+    [
+      'a comment on a paragraph',
+      file('One <!--cmt c8d2-->two<!--/c8d2-->.\n\nThree.\n', {}, thread('c8d2', 'bo')),
+      2,
+    ],
+    [
+      'another person’s highlight',
+      file('One <!--hl h4mw-->two<!--/h4mw-->.\n\nThree.\n', { h4mw: 'bo' }),
+      2,
+    ],
+    [
+      'another person’s insertion, which only a replacement holds',
+      file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' }),
+      0,
+    ],
+  ] as const)('plain paragraphs: %s', (name, doc, kinds) => {
+    const all = { from: 0, to: bodyOf(doc).trimEnd().length };
+    const written = applyChanges(doc, trackedFormat(doc, all, ON, context(ada, IDS)).changes);
+    const before = applyChanges(
+      doc,
+      trackedFormat(doc, all, { kind: 'block', to: 'quote' }, context(ada, IDS)).changes,
+    );
+    expect(written, name).toBe(before);
+    const marks = parse(written).marks.filter((mark) => !parse(doc).ledger.marks[mark.id]);
+    expect(
+      marks.filter((mark) => mark.kind === 'fmt'),
+      name,
+    ).toHaveLength(kinds);
+    // What was on the text is where it was: live, and not in any old text.
+    for (const mark of parse(doc).marks) {
+      expect(
+        parse(written).marks.some((one) => one.id === mark.id),
+        `${name}: ${mark.id} live`,
+      ).toBe(kinds > 0);
+    }
+    expectSound(name, written);
+  });
+
+  it('a change of kind on each paragraph reads, accepted, as quotes of their own', () => {
+    const doc = file('One <!--cmt c8d2-->two<!--/c8d2-->.\n\nThree.\n', {}, thread('c8d2', 'bo'));
+    const written = tracked(doc, { from: 0, to: bodyOf(doc).trimEnd().length }, ON);
+    expect(bodyOf(written).trimEnd()).toBe(
+      '> <!--fmt k3x9 was=p-->\n>\n> One <!--cmt c8d2-->two<!--/c8d2-->.<!--/k3x9-->\n\n' +
+        '> <!--fmt m2b4 was=p-->\n>\n> Three.<!--/m2b4-->',
+    );
+    expect(readAs(newestView(written).text)).toBe(readAs('> One two.\n\n> Three.\n'));
+  });
+
+  it('a replacement that holds a comment is still read as a quote level, and one that holds another person’s change is not', () => {
+    const quoteOf = (doc: string) => {
+      const written = tracked(doc, { from: 0, to: bodyOf(doc).trimEnd().length }, ON);
+      const read = parse(written);
+      const sub = read.marks.find((mark) => mark.kind === 'sub');
+      if (!sub) throw new Error(`no replacement in ${JSON.stringify(bodyOf(written))}`);
+      return quoteLevelChange(read, sub);
+    };
+    expect(
+      quoteOf(file('- a <!--cmt c8d2-->two<!--/c8d2-->\n- b\n', {}, thread('c8d2', 'bo'))),
+    ).toBe('on');
+    expect(quoteOf(file('- a <!--hl h4mw-->two<!--/h4mw-->\n- b\n', { h4mw: 'bo' }))).toBe('on');
+    // The author's own pending insertion is taken into the new text, as their own: a change of words.
+    expect(quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))).toBe(null);
+    expect(quoteOf(file('- a <!--ins m2bd-->two<!--/m2bd-->\n- b\n', { m2bd: 'bo' }))).toBe(null);
   });
 
   it("another person's change in the blocks stays theirs, in the old text", () => {
@@ -335,14 +484,15 @@ describe('a quote level, as a tracked change', () => {
   });
 
   it('more blocks than a unit holds: the words of the question, and nothing written', () => {
-    const doc = `${Array.from({ length: 10 }, (_, n) => `P${n}.`).join('\n\n')}\n`;
+    // Headings, which no change of kind keeps (plain paragraphs are a change of kind each).
+    const doc = `${Array.from({ length: 10 }, (_, n) => `## P${n}.`).join('\n\n')}\n`;
     const all = { from: 0, to: doc.length - 1 };
     const words = refusal(() => trackedFormat(doc, all, ON, context(ada, IDS)));
     expect(words).toMatch(/can't be put in a quote as a tracked change here/);
     expect(untrackedWhat(words)).toBe("This quote can't be tracked here.");
     // Asked, the editor makes it without tracking.
     const plain = applyChanges(doc, untrackedFormat(doc, all, ON, { author: ada }));
-    expect(plain.startsWith('> P0.\n>\n> P1.\n>\n')).toBe(true);
+    expect(plain.startsWith('> ## P0.\n>\n> ## P1.\n>\n')).toBe(true);
     // The quote of them all is one block: taken off them, it is one replacement.
     const off = tracked(plain, { from: 0, to: plain.length - 1 }, OFF);
     expect(parse(off).marks.map((mark) => mark.kind)).toEqual(['sub']);

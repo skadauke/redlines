@@ -6,8 +6,9 @@ import { createEditor, type Editor, type UntrackedAnswer } from '@redlines/edito
 import { createFormatting } from './index.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
-const DOC = `${Array.from({ length: 10 }, (_, n) => `P${n}.`).join('\n\n')}\n`;
-const QUOTED = `${Array.from({ length: 10 }, (_, n) => `> P${n}.`).join('\n>\n')}\n`;
+// Headings, which no change of kind keeps: ten plain paragraphs are ten changes of kind.
+const DOC = `${Array.from({ length: 10 }, (_, n) => `## P${n}.`).join('\n\n')}\n`;
+const QUOTED = `${Array.from({ length: 10 }, (_, n) => `> ## P${n}.`).join('\n>\n')}\n`;
 const TITLE = "This quote can't be tracked here. Make the edit without tracking?";
 
 const open: { editor: Editor; remove: () => void }[] = [];

@@ -1130,20 +1130,46 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   space after it (a tab after it is the spaces it stood for, less that one), and so do the quote's
   blank lines next to them: the quote is parted around the blocks, and goes where they were all it
   held. A caret on a blank line of the quote parts it there. A line with no `>` (a lazy line) is
-  left as it is. The type line of an alert (`> [!NOTE]`) is its quote's syntax and goes with it,
-  where the alert is at the top level and its first block is among the blocks.
+  left as it is, but for one of only `=` or `-`, which out of the quote would underline the line
+  above as a heading (`> a⏎===`): its first mark is escaped (`\===`), and it stays text. The type
+  line of an alert (`> [!NOTE]`) is its quote's syntax and goes with it, where the alert is at the
+  top level and its first block is among the blocks.
+- *In a table's cell* Quote takes the table: a table is one of the blocks a quote holds, so the
+  command is never grayed there.
+- *On an empty line* (as Return leaves one) it writes the quote's `> ` there, as typing it does
+  (#170); with Track Changes on, `> Text` with its text selected to type over, since a tracked
+  insertion can't end in a bare `> `.
 - *A blank line* is kept, or written, between the blocks and what stands right before and after
   them in their container, so that no reader takes a line of one for a line of the other: a quote
   right under text is that text's in pandoc, which starts a quote only after a blank line, and a
   line right under a quote is a lazy line of it. An item taken out of a tight list and put back
   leaves the blank lines, and the list loose.
-- *With Track Changes off* the lines are written as they are. Where a marker stands in them or
-  right beside them the edits are checked as any untracked edit is (§3.10): every order of the
-  pending decisions reads as before.
-- *Tracked,* one paragraph at the top level, or the one paragraph of a quote there, is the mark of
-  a change of type above, `was=p` or `was=quote`, where that writes the same text. Anything else
-  (several blocks, a heading, a list or its items, code, a table, a quote in a quote or in an item,
-  a quote with a lazy line or no space after its `>`, an alert) is one widened replacement (§3.12):
+- *With Track Changes off* the lines are written as they are. Where a marker stands in them (a
+  comment on the first word, another person's change at a block's start, stacked marks: the opener
+  alone on its line, `> <!--cmt c8d2-->⏎>⏎> One<!--/c8d2--> two.`) and every mark there lies whole
+  in the lines, they are written as they are too, where each decision of each of those marks reads,
+  in the quoted file, as the quote made after that decision, with no warning more: the marks are as
+  decidable in the quote as out of it. Another person's pending change of a block's type isn't: its
+  `was=` reads the quote's `>` as the block's type, so rejecting it in the quote would take the block
+  out (a heading rejected back in the quote is a heading out of it). Otherwise, and where a mark
+  reaches out of the lines, the edits are checked as any untracked edit is (§3.10): every order of
+  the pending decisions reads as before, or the edit is refused in its words ("…Accept or reject
+  those changes first, or turn on Track Changes.").
+- *Tracked, a change of kind wherever one can say it.* Where every block the range touches is a
+  plain paragraph at the top level (or, taking a quote off, a quote at the top level that holds one
+  plain paragraph), each is the mark of a change of type above, `was=p` or `was=quote`, where that
+  writes the same text, as Paragraph › Quote wrote it before Quote was a command of its own. The
+  text isn't touched, so a comment, a highlight or another person's change on it stays where it is,
+  live, and nothing is struck. Each paragraph is then a quote of its own (`> One⏎⏎> Two`), where
+  Track Changes off makes one quote of them: a mark of a change of type changes one block, and a
+  `>` line between two of them would belong to no mark, so rejecting both would leave an empty
+  quote. Where another person's change in a paragraph leaves no place for the mark, it is the
+  replacement that Paragraph › Quote wrote, byte for byte (`quote-level.test.ts`).
+- *Tracked, a replacement where no change of kind can say it.* A heading, a list or its items,
+  code, a table, a quote in a quote or in an item, a quote of several blocks, a quote with a lazy
+  line or no space after its `>`, and an alert: a heading's or a list's type is what stays, and a
+  mark of a change of type says the block's type changed (`was=h2` in a quote makes the heading a
+  paragraph). Each is one widened replacement (§3.12):
   the edit is made on the newest view, as Track Changes off makes it, and the unit is the blocks
   put in the quote, or the quote the blocks leave, with the block right before or after where a
   blank line is written between. The old text is the unit as it was, so rejecting gives its bytes
@@ -1153,9 +1179,13 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   it reads as the original view (tested: `quote-level.test.ts`, on every shape above and on random
   documents with other people's changes, every order of decisions). A replacement whose old and
   new text have the same words on the same lines, each line held by the same quotes or by one more,
-  or one fewer (`quoteLevelChange`), is shown as the format change it is: no text struck, none
-  underlined as new, and its card says "Quote" or "Removed quote". With another person's pending
-  change in its old text it is shown as any replacement.
+  or one fewer, with the same blank lines between them but where a quote starts or ends, and the
+  same indent past the quote marks (`quoteLevelChange`; no two paragraphs made one, no code made
+  text), is shown as the format change it is: no text struck, none underlined as new, and its card
+  says "Quote" or "Removed quote". The markers in its old text of comments, highlights and the
+  author's own changes are left out of that comparison. With another person's pending change in its
+  old text it is shown as any replacement, and so is one that took the author's own pending
+  insertion in as their text.
 - *Another person's change that ends at the unit's edge* (their quote's mark on the paragraph
   above, an insertion right after the blocks) is decided with the block next to it, so the unit
   takes that block in too, and holds their mark whole in its old text (§3.12, #107).
