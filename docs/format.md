@@ -1850,14 +1850,18 @@ The importer ships in April.
   would make the list loose.
 - For a list item's first block, the opener follows the bullet, and the content starts on the next
   line at the item's content column. A file may hold the older form, the opener with the item's text
-  after it on the bullet's line (`- <!--ins k3x9-->bob`), which reads as the text's start only while
-  the list is tight: once an item has a second block, the list is loose, every item's text is a
-  paragraph, and a line that starts with a marker is an HTML block (`<li>bob</li>` where the newest
-  view has `<li><p>bob</p></li>`). An edit, with Track Changes on or off, that writes or takes away
-  a blank line in such a file gives each of these openers its line, in this form, where micromark
-  then reads the file as its newest view; the views and the decisions are the same in both forms,
-  so nothing else changes (#1974). A keystroke that writes no blank line leaves the older form as
-  it stands, and a file that is loose already reads otherwise until such an edit.
+  after it on the bullet's line (`- <!--ins k3x9-->bob`). It can read otherwise than its newest view in
+  a tight list as in a loose one, since a line that starts with a marker is an HTML block: in a
+  tight list the text is raw (`- <!--ins k3x9-->**bob**` keeps its asterisks), and in a loose one it
+  is no paragraph (`<li>bob</li>` where the newest view has `<li><p>bob</p></li>`); only plain text in
+  a tight list reads right, by white space. Any edit in a file that holds such an opener and reads
+  otherwise, with Track Changes on or off, gives each of these openers its line, in this form, where
+  micromark then reads the file as its newest view; the opener keeps its id, author and payload, and
+  its change is decided alone as before (#1974). An edit in a file without such an opener reads
+  nothing more for it. After such a repair, rejecting the edit gives the file's reading back, not its
+  bytes: the opener stays on its line. The older form is not one Redlines writes, and it is the form
+  that read otherwise; the two forms have the same views and decisions, and giving the bytes back
+  would give back a file that reads otherwise than its newest view.
 - In a GitHub alert, the opener is appended to the `[!NOTE]` line. A mark that starts at the start
   of the alert's body is written as any mark at the start of a wrapped line is (§3.2): its opener
   goes at the end of the `[!TYPE]` line and the line break is in the change, so that no marker

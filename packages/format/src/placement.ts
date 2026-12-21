@@ -352,7 +352,6 @@ function scaffolds(
   before: Parsed,
   eol: string,
   removing: boolean,
-  blankLines: boolean,
 ): TextChange[] {
   const warned = new Set(
     before.warnings.flatMap((warning) =>
@@ -363,18 +362,13 @@ function scaffolds(
   const spots = markerSpots(parsed);
   const repairs: TextChange[] = [];
   // A marker that started a line of text before the edit is left where it stands, but for an opener
-  // that starts an item's text, which reads as the text's start only while its list is tight: once
-  // the list is loose, the item's text is a paragraph, and a line that starts with a marker is an
-  // HTML block instead (#1974). Where the file reads otherwise for it, it gets its line (§3.3).
+  // that starts an item's text: a line that starts with a marker opens an HTML block, in a tight
+  // list (`**bob**` stays as it is written) and a loose one (`<li>bob</li>` where the newest view has
+  // `<li><p>bob</p></li>`), #1974. Where the file reads otherwise, an edit gives it its line (§3.3).
   let otherwise: boolean | undefined;
-  // (Read only where the changes write or take away a blank line, which is what makes a list loose:
-  // a keystroke pays nothing for an old marker in a tight list.)
+  // (Read only where the file holds such an opener: a keystroke in a file without one pays nothing.)
   const itemOpenerReadsOtherwise = (at: number) =>
-    blankLines &&
-    /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(
-      current.slice(lineStart(current, at), at).replace(/<!--[^]*?-->/g, ''),
-    ) &&
-    (otherwise ??= readsOtherwise(current, []));
+    startsItemText(current, at) && (otherwise ??= readsOtherwise(current, []));
   for (const warning of parsed.warnings) {
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
@@ -506,26 +500,26 @@ export function placementRepairs(
   // of a block are only known when none is left.
   const stale = staleCarriers(text, changes, current, before, bodyEnd);
   if (stale.length > 0) return stale.sort((a, b) => a.from - b.from);
-  const blankLines = changes.some((change) => changesBlankLines(text, change));
-  return scaffolds(current, parsed, before, eol, removing, blankLines).sort(
-    (a, b) => a.from - b.from,
+  return scaffolds(current, parsed, before, eol, removing).sort((a, b) => a.from - b.from);
+}
+
+/** Whether the marker at `at` follows a bullet or a number on its line, at an item's text's start. */
+function startsItemText(text: string, at: number): boolean {
+  return /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(
+    text.slice(lineStart(text, at), at).replace(/<!--[^]*?-->/g, ''),
   );
 }
 
-/** A blank line, after the quote markers, read where a line break ends the line before it. */
-const BLANK_LINE = /\n(?=[ \t>]*\r?\n)/g;
-
 /**
- * Whether a change writes or takes away a blank line, which is what makes a list loose or tight: the
- * lines around it hold as many blank lines before the change as after it, or not.
+ * Whether a file holds an opener that starts an item's text with text after it on its line (an
+ * older form, which line-start-marker warns of): an edit there goes the whole way, where the
+ * placement can give it its line (#1974).
  */
-export function changesBlankLines(text: string, change: TextChange): boolean {
-  const from = lineStart(text, Math.max(0, lineStart(text, change.from) - 1));
-  const next = text.indexOf('\n', change.to);
-  const after = next < 0 ? text.length : text.indexOf('\n', next + 1);
-  const to = after < 0 ? text.length : after + 1;
-  const old = text.slice(from, to);
-  const made = text.slice(from, change.from) + change.insert + text.slice(change.to, to);
-  const count = (lines: string) => lines.match(BLANK_LINE)?.length ?? 0;
-  return count(old) !== count(made);
+export function holdsItemOpener(text: string, parsed: Parsed): boolean {
+  return parsed.warnings.some(
+    (warning) =>
+      warning.code === 'line-start-marker' &&
+      warning.range !== undefined &&
+      startsItemText(text, warning.range.from),
+  );
 }

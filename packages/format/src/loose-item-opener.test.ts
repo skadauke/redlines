@@ -1,9 +1,10 @@
 // An opener that starts an item's text with the text after it on its line (`- <!--ins b2cd-->bob`,
 // an older form that line-start-marker warns of), once an edit makes its list loose (#1974): the
 // item's text is a paragraph then, and a line that starts with a marker is an HTML block, so the file
-// read `<li>bob</li>` where its newest view has `<li><p>bob</p></li>`. The placement gives the opener
-// its line (format §3.3), with Track Changes on and off, where the edit writes or takes away a blank
-// line; a keystroke that doesn't leaves it as it stands.
+// read `<li>bob</li>` where its newest view has `<li><p>bob</p></li>`. In a tight list too, a line
+// that starts with a marker is an HTML block, and `**bob**` stays as it is written. The placement
+// gives the opener its line (format §3.3), with Track Changes on and off, on any edit in a file that
+// reads otherwise for it; where the file reads as its newest view, the opener stands.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
@@ -18,10 +19,10 @@ import { newestView } from './views.ts';
 
 /** Bo's mark at the start of the item's text, in the old form. */
 const MARKS: [string, string, Record<string, string>, string[]][] = [
-  ['an insertion', '<!--ins b2cd-->bob<!--/b2cd-->', { b2cd: 'bo' }, []],
-  ['a replacement', '<!--sub b2cd old-->bob<!--/b2cd-->', { b2cd: 'bo' }, []],
-  ['a deletion', '<!--del b2cd old -->bob', { b2cd: 'bo' }, []],
-  ['a comment', '<!--cmt b2cd-->bob<!--/b2cd-->', {}, thread('b2cd', 'bo')],
+  ['an insertion', '<!--ins b2cd-->**bob**<!--/b2cd-->', { b2cd: 'bo' }, []],
+  ['a replacement', '<!--sub b2cd old-->**bob**<!--/b2cd-->', { b2cd: 'bo' }, []],
+  ['a deletion', '<!--del b2cd old -->**bob**', { b2cd: 'bo' }, []],
+  ['a comment', '<!--cmt b2cd-->**bob**<!--/b2cd-->', {}, thread('b2cd', 'bo')],
 ];
 /** Lists whose second item starts with the mark (`BOB`), with what is typed after `one` to make
  * them loose: an item with a second paragraph pasted, and a blank line. */
@@ -31,8 +32,13 @@ const LISTS: [string, string, string, string][] = [
   ['a numbered list', '1. one\n2. BOB\n3. three', '\n2. pqa\n\n   pqb', '\n'],
   ['a nested list', '- a\n  - one\n  - BOB\n  - three', '\n  - pqa\n\n    pqb', '\n'],
   ['a list in a quote', '> - one\n> - BOB\n> - three', '\n> - pqa\n>\n>   pqb', '\n>'],
+  ['a task list', '- [ ] one\n- [ ] BOB\n- [ ] three', '\n- [ ] pqa\n\n  pqb', '\n'],
 ];
-const EDITS = ['an item with a second paragraph pasted', 'a blank line typed'] as const;
+const EDITS = [
+  'an item with a second paragraph pasted',
+  'a blank line typed',
+  'a letter typed',
+] as const;
 
 const IDS = ['k3x9', 'w8nn', 'p5qm', 'q6rs'];
 const reads = (text: string) => readAs(bodyOf(text)) === readAs(newestView(text).text);
@@ -52,7 +58,9 @@ describe('an old opener at the start of an item, once its list is loose (#1974)'
                   marks,
                   threads,
                 ).replaceAll('\n', eol);
-                const typed = (edit === EDITS[0] ? paste : blank).replaceAll('\n', eol);
+                const typed = (
+                  edit === EDITS[0] ? paste : edit === EDITS[1] ? blank : 'x'
+                ).replaceAll('\n', eol);
                 const at = before.indexOf('one') + 3;
                 const change: TextChange = { from: at, to: at, insert: typed };
                 const changes = tracked
@@ -78,13 +86,19 @@ describe('an old opener at the start of an item, once its list is loose (#1974)'
             );
           }
 
-  it('a keystroke that writes no blank line leaves the old opener as it stands', () => {
+  it('a keystroke leaves the old opener where the file reads as its newest view', () => {
     const before = file('- one\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.', { b2cd: 'bo' });
     const at = before.indexOf('one') + 3;
-    const after = applyChanges(
-      before,
-      untrackedEdit(before, { from: at, to: at, insert: 'X' }, {}),
-    );
-    expect(bodyOf(after).trimEnd()).toBe('- oneX\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.');
+    for (const tracked of [true, false]) {
+      const change: TextChange = { from: at, to: at, insert: 'X' };
+      const changes = tracked
+        ? trackedEdits(before, [change], context(ada, IDS)).changes
+        : untrackedEdit(before, change, {});
+      expect(bodyOf(applyChanges(before, changes)).trimEnd()).toBe(
+        tracked
+          ? '- one<!--ins k3x9-->X<!--/k3x9-->\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.'
+          : '- oneX\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.',
+      );
+    }
   });
 });
