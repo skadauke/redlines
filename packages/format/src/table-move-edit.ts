@@ -94,7 +94,9 @@ function writeFromOffsets(
 
 /**
  * The changes of a plain edit in a cell of a move's copy: the edit, and the new payload of the kept
- * copy. Refused, in words, if the two halves can't be decided afterwards.
+ * copy. Refused, in words, if the two halves can't be decided afterwards. `made` is the copy's change
+ * already written, for what is no typing in a cell (the pipes of a cell the row lacks, format §3.7
+ * rule 7): only the kept copy is written for it.
  *
  * @throws EditError
  */
@@ -104,14 +106,17 @@ export function editMoveCopy(
   edit: TextChange,
   ctx: UntrackedContext,
   at?: MovedCopy,
+  made?: TextChange[],
 ): TextChange[] {
   const found = at ?? (movedCopyAt(text, edit, parsed) as MovedCopy);
   // A row with no mark in it but the move's own, and plain text typed: the edit is the change, as
   // it is, and the kept copy's cell is the old one with the same replacement.
   const typed = inEol(edit.insert, eolOf(text, parsed.ledgerRange));
-  const quick = writeFromOffsets(text, [{ from: edit.from, to: edit.to, insert: typed }], found);
+  const quick = made
+    ? null
+    : writeFromOffsets(text, [{ from: edit.from, to: edit.to, insert: typed }], found);
   if (quick) return quick;
-  const own = untrackedEditHalf(text, edit, ctx);
+  const own = made ?? untrackedEditHalf(text, edit, ctx);
   const noun = found.axis === 'col' ? 'column' : 'row';
   const by = found.copy.entry.by;
   const who =

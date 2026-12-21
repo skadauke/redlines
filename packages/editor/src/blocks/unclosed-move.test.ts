@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 import { moveBlocks } from './move.ts';
 import { scriptRows } from './script.ts';
+import { parsed } from '../test-editors.ts';
 
 describe('⌥↑ on code with no closing fence', () => {
   scriptRows([
@@ -101,18 +102,20 @@ describe('where the move can not be tracked (#1236 review)', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const asked: string[] = [];
-    const editor = createEditor(parent, {
-      doc: DOC,
-      author: { handle: 'ada', name: 'Ada' },
-      tracking: true,
-      askUntracked: {
-        ask: (reason) => {
-          asked.push(reason);
-          return Promise.resolve(answer);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: DOC,
+        author: { handle: 'ada', name: 'Ada' },
+        tracking: true,
+        askUntracked: {
+          ask: (reason) => {
+            asked.push(reason);
+            return Promise.resolve(answer);
+          },
+          skip: () => false,
         },
-        skip: () => false,
-      },
-    });
+      }),
+    );
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: DOC.length } });
     return { editor, asked };

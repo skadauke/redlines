@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ViewMode } from '../api.ts';
 import { createEditor, type Editor } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const LEDGER = [
   '',
@@ -36,12 +37,14 @@ afterEach(() => {
 function load(body: string, view: ViewMode = 'redlines'): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: body + LEDGER,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    view,
-    tracking: false,
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc: body + LEDGER,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      view,
+      tracking: false,
+    }),
+  );
   open.push(editor);
   return editor;
 }

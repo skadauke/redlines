@@ -774,7 +774,12 @@ Redlines covers everything in the Markdown Guide's
   measure the same whether the table is drawn whole or in part (the room under a table is counted as
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
-  (#1875). A
+  (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
+  padding. A list item's lines and a quote's are counted in the narrower width past their marker or
+  rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
+  its cells' words will wrap to in the columns' widths, with its code in the code's font. Each row
+  counts for itself, so a row drawn changes the page only by what it alone was counted short. A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
@@ -1104,7 +1109,7 @@ mode has no counterpart in the desktop app.
   refuse it ([format §3.12](format.md#312-widened-replacements)), and says so once, in a passing
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
-  paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
+  paragraph; #1188; a run of several blocks side by side is "these blocks", #2052). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
   or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
   tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
   with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
@@ -1115,7 +1120,18 @@ mode has no counterpart in the desktop app.
   Changes off, an edit that can't be made beside the pending changes around it asks "Making this
   edit accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?" (#1601; "next to this
   paragraph" for a change at its edge, such as the line break before it): Make Edit accepts them
-  (never rejects) and makes the edit, as one step to undo, and it is asked every time. With Track
+  (never rejects) and makes the edit, as one step to undo, and it is asked every time. A format
+  command asks the same with the format's name, "Making this edit accepts Bo Chen's 1 pending change
+  in this paragraph. Make the text bold?", where the format can't be written in the change (bold,
+  italic and the other inline formats on text of another person's insertion, a box checked, a whole
+  insertion or a part of it, in either direction, a whole paragraph or list item another person
+  inserted, and with others' changes beside it, #2080); a format that can be written in it (one
+  taken away) asks nothing, and no format is written around the whole of a pending insertion, which
+  rejecting it would leave behind (`****` reads as a rule): Bold on another person's whole
+  paragraph asks too. Text of your own pending
+  insertion takes the format inside it, as typed text of the insertion, with no question (accepting
+  keeps it with the rest, rejecting takes it with the rest); only a whole paragraph or item of your
+  own, where the syntax would follow the line's opening marker or go around the insertion, asks. With Track
   Changes on, an edit that another person's pending change is in the way of, which no unit holds,
   asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
   edit?", and tracks the edit after. A block key asks first too where accepting another person's
@@ -1176,7 +1192,10 @@ mode has no counterpart in the desktop app.
   has no markup.
 - **Each kind of change** looks as in Word, with Word's wording on its card:
   - a substitution is the struck old text followed by the underlined new text, with one card
-    ("Replaced 'March' with 'April'");
+    ("Replaced 'March' with 'April'"); old text that holds other changes (a widened replacement,
+    format §3.12) is struck as it read when it was replaced, a held deletion's text left out and
+    no marker shown, a comment's and a highlight's included, in text and in code, and the card, the
+    note and a copy quote it the same (#1740);
   - a format change has a dotted underline ("Formatted: Bold");
   - a block-type change has a bar along the block's left edge ("Formatted: Heading 2");
   - a split or join shows no mark by default: the change bar marks its line, its card at the
@@ -1561,8 +1580,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   text is fitted to the grid, the column made wider where there is no room, and a tracked change is
   a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
   table ([format §9.7](format.md)). An **HTML table** with blank lines around
-  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
-  pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
+  block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
+  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
+  drawn as any drawn HTML table is (#689), as a browser draws one with no style: rules only with
+  `border`. The printed page draws it as one table too, and a copy gives its text whole, as a copy
+  gives any HTML block; the Word export still writes its tags (#2084). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
   Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
@@ -1779,7 +1802,16 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   tint, underline or struck text: a deleted row has no row of its own there, so its bar is on the
   row that stands where it was (the row below it, or the last row), as the bar of a block deleted
   whole is on the block below (#1877: it had none, and the deletion left no sign), and a moved row's
-  bar is at its new place alone. Simple shows what
+  bar is at its new place alone. A comment or a highlight that was wholly in a row deleted with
+  Track Changes on stays with the deletion until it is decided (format §3.7, rule 4; #1475): the
+  ghost row draws the cells without its markers and the commented text in the tint of the comment's
+  author, around the struck text, as deleted text in a comment's range is drawn (#1376), and the
+  comment's note is in the rail beside the ghost (level with the row it comes back in front of).
+  Rejecting the deletion gives the row back with the comment on its words; accepting it makes the
+  comment a point comment. A deleted column's ghost cells do the same for a comment in one of
+  them, the note level with that cell's row. In a table with a pending move, a comment is not kept
+  (it is a point at once, as before), since where its point goes would depend on which is decided
+  first. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").
@@ -2334,7 +2366,9 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
+  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
@@ -3330,8 +3364,8 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
-signs it in (below).
+("Claude isn't signed in."), with Sign In…, which opens the agent's sheet in Preferences › Agents
+and starts the agent's own sign-in there (below).
 
 **When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
 one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
@@ -3342,7 +3376,13 @@ away. Out of view, the notification has the same button. The provider says which
 `plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
 is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
 its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
-of agents to choose another. Try Again runs
+of agents to choose another. Sign In… also starts the agent's own sign-in in its sheet
+(`claude auth login`, `codex login`), once the sheet has found it signed out; the sheet follows it
+to the end, as its own Sign In does ("Signing in…", "Finish in your browser."). Preferences says
+it started it (`announceSignInStarted`, `apps/desktop/src/agent-changes.ts`), and only then is the
+line's button Try Again, for when it is done: the same button, so that the focus stays on it. An
+agent found signed in, or one that can't be signed in from the sheet (an ACP agent), gets the sheet
+alone, and the line keeps Sign In…. Try Again runs
 the same comment's run, or asks the same question, again, of the agent as it is now. A change the
 person allowed that couldn't be made is no run to try again, and has no button.
 

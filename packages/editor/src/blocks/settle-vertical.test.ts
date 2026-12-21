@@ -10,6 +10,7 @@ import { EditorSelection } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { settleVertical } from './motion.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -27,12 +28,14 @@ const ROWS = { above: [0, 20], short: [100, 120], item: [140, 160] } as const;
 function setUp() {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: BODY + LEDGER,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking: false,
-    view: 'clean',
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc: BODY + LEDGER,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: false,
+      view: 'clean',
+    }),
+  );
   open.push(editor);
   const real = editor.view;
   const closers = BODY.indexOf('<!--/k3x9-->');

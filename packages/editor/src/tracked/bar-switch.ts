@@ -314,7 +314,7 @@ const barsHotTheme = EditorView.baseTheme({
   // Every bar is wider (3 px instead of 2) while the pointer is over any one: they can be clicked.
   '&.rl-bars-hot .rl-bar-seg': { width: '3px' },
   '&.rl-bars-hot .rl-bar:not(.cm-line)::before': { width: '3px' },
-  '&.rl-bars-hot .rl-trow.rl-bar > .rl-tc:first-child::before': { width: '3px' },
+  '&.rl-bars-hot .rl-trow.rl-bar > .rl-tc:nth-child(1 of .rl-tc)::before': { width: '3px' },
   // The hand: whatever is under the pointer in the margin.
   '&.rl-bars-hot .cm-scroller, &.rl-bars-hot .cm-content, &.rl-bars-hot .cm-line': {
     cursor: 'pointer',

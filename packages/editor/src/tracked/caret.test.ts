@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { visibleSelection } from './decorations.ts';
 import { atomic } from './test-helpers.ts';
+import { parsed } from '../test-editors.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -25,7 +26,9 @@ afterEach(() => {
 function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, ...options });
+  const editor = parsed(
+    createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, ...options }),
+  );
   open.push(editor);
   return editor;
 }

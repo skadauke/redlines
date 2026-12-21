@@ -125,6 +125,11 @@ export interface AskDeps {
    */
   onBlocked?: (notice: BlockedNotice) => void;
   /**
+   * The question's line, each time it changes, with the question's own id (#2100): the window's dev
+   * log writes a line when its state changes.
+   */
+  onLine?: (run: string, line: LiveLine | null) => void;
+  /**
    * What lets a question suggest changes (#1593). Without it a question changes nothing, as before:
    * the agent is given the tools that read, and the document it reads refuses a write.
    */
@@ -420,9 +425,30 @@ export function createAskSession(
   /** The agents as last listed, for the picker to follow a draft without asking the host again. */
   let known: readonly AgentInfo[] = [];
 
+  /** The question whose line was told last, by its id, while it has one (#2100). */
+  let toldRun: string | null = null;
+  /**
+   * Tells the window's dev log of the line, with the id of the question it is about: a line put
+   * away is the one that was told, whichever question is asked by then, and a new question's line
+   * puts the last one away first.
+   */
+  const tellLine = (line: LiveLine | null) => {
+    if (!deps.onLine) return;
+    const now = `ask-${tag}-${epoch}`;
+    try {
+      if (toldRun !== null && (line === null || toldRun !== now)) deps.onLine(toldRun, null);
+      toldRun = line === null ? null : now;
+      if (line !== null) deps.onLine(now, line);
+    } catch (error) {
+      console.error('An Ask line listener failed', error);
+    }
+  };
+
   const set = (next: Partial<AskState>) => {
     if (closed) return;
+    const before = state.line;
     state = { ...state, ...next };
+    if (state.line !== before) tellLine(state.line);
     for (const listener of [...listeners]) {
       try {
         listener(state);

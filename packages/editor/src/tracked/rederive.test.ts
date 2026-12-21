@@ -11,6 +11,7 @@ import { createEditor, type Editor } from '../index.ts';
 import { intentOf, type TypingIntent } from './intent.ts';
 import { anchorIntent, rederiveIntent } from './rederive.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -34,22 +35,24 @@ function editor(doc: string, tracking = true, seed = 7) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const intents: { start: EditorState; intent: TypingIntent; changes: ChangeSet }[] = [];
-  const made = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking,
-    extensions: [
-      editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z'), random: source(seed) }),
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) {
-          const intent = intentOf(tr);
-          if (intent?.kind === 'typing') {
-            intents.push({ start: tr.startState, intent, changes: tr.changes });
+  const made = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking,
+      extensions: [
+        editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z'), random: source(seed) }),
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) {
+            const intent = intentOf(tr);
+            if (intent?.kind === 'typing') {
+              intents.push({ start: tr.startState, intent, changes: tr.changes });
+            }
           }
-        }
-      }),
-    ],
-  });
+        }),
+      ],
+    }),
+  );
   open.push(made);
   return { editor: made, intents };
 }

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { applyChanges, parse, setView } from '@redlines/format';
 import { createEditor, type Editor, type EditorOptions, redoDepth, undoDepth } from '../index.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const NOTE =
@@ -21,15 +22,17 @@ afterEach(() => {
 function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    ...options,
-    extensions: [
-      editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z') }),
-      ...(options.extensions ?? []),
-    ],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      ...options,
+      extensions: [
+        editSourceFacet.of({ now: () => new Date('2026-11-01T10:00:30Z') }),
+        ...(options.extensions ?? []),
+      ],
+    }),
+  );
   open.push(editor);
   return editor;
 }

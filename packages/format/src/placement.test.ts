@@ -398,11 +398,10 @@ describe('Backspace over the break of a split (format §3.4)', () => {
       expect(bodyText(applyChanges(after, accept(after, 's3vb')))).toBe(
         `One<!--del d3x9 ${brk.replaceAll('\n', '\\n')}-->two three.\n\nNext.`,
       );
-      // Rejecting the deletion brings the break back, still bo's pending split.
+      // Rejecting the deletion brings the break back, still bo's pending split; accepting it
+      // decides the split too, whose break is gone (format §3.4, #1811).
       expect(bodyText(applyChanges(after, reject(after, 'd3x9')))).toBe(bodyText(before));
-      expect(bodyText(applyChanges(after, accept(after, 'd3x9')))).toBe(
-        'One<!--split s3vb-->two three.\n\nNext.',
-      );
+      expect(bodyText(applyChanges(after, accept(after, 'd3x9')))).toBe('Onetwo three.\n\nNext.');
       expect(start).toBeLessThan(end);
     }
   });

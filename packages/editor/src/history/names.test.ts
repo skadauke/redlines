@@ -7,6 +7,7 @@ import { applyChanges, reply } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { redo, undo } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 const fixture = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../../format/src/fixtures/launch-plan.md'),
@@ -25,7 +26,7 @@ afterEach(() => {
 function load(doc = 'Some plain words here.\n'): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, tracking: false });
+  const editor = parsed(createEditor(parent, { doc, author: ada, tracking: false }));
   open.push(editor);
   return editor;
 }

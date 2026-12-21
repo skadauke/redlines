@@ -6,6 +6,7 @@ import { htmlToMarkdown } from '../clipboard/paste-html.ts';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { loadedMathEngine } from '../preview/math.ts';
 import { plainText } from './clipboard.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -45,7 +46,7 @@ const doc = [
 function load(text: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc: text, author: ada, ...options });
+  const editor = parsed(createEditor(parent, { doc: text, author: ada, ...options }));
   open.push(editor);
   return editor;
 }
@@ -122,6 +123,15 @@ describe('copy and cut', () => {
     // A selection that holds more than the deletion still copies the newest text alone.
     const [start, end] = between(doc, 'merges.', marker);
     expect(await copy(editor, start!, end!)).toBe('merges.');
+  });
+
+  it('copy struck text that holds marks as it reads, never its markers (#1740)', async () => {
+    const held = `Intro. <!--del k3x9 One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.--> End.\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-10-31T09:30Z}\n  m2bd: {by: bo, at: 2026-10-31T09:30Z}\n  p5q6: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+    const editor = load(held);
+    const from = held.indexOf('<!--del k3x9');
+    const to = held.indexOf('--> End.') + 3;
+    const text = (await copyData(editor, from, to)).getData('text/plain');
+    expect(text.trim()).toBe('One new word.');
   });
 
   it('copy the source as written in Plain', async () => {

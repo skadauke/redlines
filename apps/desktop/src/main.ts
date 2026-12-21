@@ -58,7 +58,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { trackAgentRuns } from './agent-activity.ts';
-import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createRunLog } from './run-log.ts';
+import { announceAgentsChanged, waitForSignIn, watchAgentsChanged } from './agent-changes.ts';
 import { createAgentUpdates, offersOf } from './agent-updates.ts';
 import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
@@ -338,8 +339,13 @@ const documentNotice = createDocumentNotice(notifications);
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
 let runsSawChange = () => {};
-/** Each agent run's line, by thread, for a dev log mark. */
-const runLines = new Map<string, string>();
+/**
+ * Each agent run's changes of state, in the dev log (#2100): a comment's run, a question in Ask and
+ * a message in the chat. Its last line for each run is in a dev log mark.
+ */
+const runLog = createRunLog((text) => {
+  if (devLog.enabled) devLog.log('agent', text);
+});
 /** Where the pictures of a drop on the window go while Write to Log… is open, in place of the
  * document. */
 let takeDrop: ((id: number) => void) | null = null;
@@ -1661,6 +1667,8 @@ const chat = createChat({
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // A read the agent couldn't make, said as a comment's run says it (#383).
   onBlocked: tellBlockedRead,
+  // Its changes of state, in the dev log (#2100).
+  onLine: (run, line) => runLog.seen(run, line),
   store: chatStore,
   changes: changeTracker,
   // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
@@ -1916,19 +1924,8 @@ const runs = createRuns({
   onEnded: () => void sidebar.refresh(),
 });
 runsSawChange = () => runs.documentChanged();
-// Each change of an agent run's line is a line of the dev log: which agent, and how it stands.
-if (devLog.enabled) {
-  runs.subscribe((thread) => {
-    const line = runs.line(thread);
-    const text =
-      line === null
-        ? `thread ${thread} line cleared`
-        : `thread ${thread} ${line.agentName} ${line.kind}${line.kind === 'failed' ? `: ${line.message}` : ''}`;
-    if (line === null) runLines.delete(thread);
-    else runLines.set(thread, text);
-    devLog.log('agent', text);
-  });
-}
+// Each change of state of an agent run is a line of the dev log: which agent, and how it stands.
+if (devLog.enabled) runs.subscribe((thread) => runLog.seen(thread, runs.line(thread)));
 // Each thread's live line, drawn again in its note whenever it changes. A failure the person
 // can't see, or a question waiting where nobody sees it, in a thread scrolled away, is also told of
 // in the lower-right corner.
@@ -2002,6 +1999,8 @@ const ask = createAsk(editor, {
   onTurn: (turn) => chat.addTurn(turn),
   // A read the agent couldn't make, said as a comment's run says it (#383).
   onBlocked: tellBlockedRead,
+  // Its changes of state, in the dev log (#2100).
+  onLine: (run, line) => runLog.seen(run, line),
   openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
@@ -2140,17 +2139,26 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  */
 /**
  * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
- * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879).
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879). For Sign
+ * In…, whether Preferences then started the agent's sign-in.
  */
-function openAgentPreferences(place?: PreferencesPlace): void {
+function openAgentPreferences(place?: PreferencesPlace): void | Promise<boolean> {
   if (typeof place === 'object' && 'setting' in place) {
     openPreferencesPane('agents', undefined, place.setting);
     return;
   }
+  // Listening before asking, so that an answer can't come first.
+  const begun =
+    typeof place === 'object' && place.signIn === true ? waitForSignIn(place.agent) : undefined;
   openPreferencesPane(
     'agents',
-    place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
+    place === 'add'
+      ? 'add'
+      : place
+        ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
+        : undefined,
   );
+  return begun;
 }
 
 /**
@@ -3050,7 +3058,7 @@ function markState(): MarkState {
       notice: texts('.rl-notice:not([hidden])')[0] || null,
       notifications: texts('.rl-notification-text'),
     },
-    runs: [...runLines.values()],
+    runs: [...runLog.lines().values()],
   };
 }
 

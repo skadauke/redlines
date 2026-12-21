@@ -311,3 +311,82 @@ describe('a word typed against a deletion that took the space (the review of #19
     }
   });
 });
+
+describe('a word typed after deleting the last word of a heading in a quote (#2010)', () => {
+  /** The file after `insert` typed right after the deletion `k3x9`, by Ada. */
+  const typed = (text: string, by: string, insert = 'x') => {
+    const before = file(text, { k3x9: by });
+    const at = text.indexOf('<!--del k3x9');
+    return applyChanges(
+      before,
+      trackedEdits(before, [{ from: at, to: at, insert }], context(ada, ['v8gh'])).changes,
+    );
+  };
+
+  it('replaces the heading with its quote, as outside the quote', () => {
+    const del = '<!--del k3x9 gamma-->';
+    for (const [text, by, written] of [
+      [`> ## ${del} ##`, 'ada', '<!--sub v8gh > ## gamma ##-->\n\n> ## x ##\n<!--/v8gh-->'],
+      [
+        `> ## alpha ${del} ##`,
+        'ada',
+        '<!--sub v8gh > ## alpha gamma ##-->\n\n> ## alpha x ##\n<!--/v8gh-->',
+      ],
+      // Another person's deletion stays pending in the old text.
+      [
+        `> ## alpha ${del} ##`,
+        'bo',
+        '<!--sub v8gh > ## alpha <!-\\-del k3x9 gamma-\\-> ##-->\n\n> ## alpha x ##\n<!--/v8gh-->',
+      ],
+      [
+        `Intro.\n\n> ## alpha ${del} ##\n\nEnd.`,
+        'ada',
+        'Intro.\n\n<!--sub v8gh > ## alpha gamma ##-->\n\n> ## alpha x ##\n<!--/v8gh-->\n\nEnd.',
+      ],
+      [
+        `> > ## alpha ${del} ##`,
+        'ada',
+        '<!--sub v8gh > > ## alpha gamma ##-->\n\n> > ## alpha x ##\n<!--/v8gh-->',
+      ],
+      // A quote in an item: the list is replaced.
+      [
+        `- > ## alpha ${del} ##`,
+        'ada',
+        '<!--sub v8gh - > ## alpha gamma ##-->\n- > ## alpha x ##\n<!--/v8gh-->',
+      ],
+      [
+        `> - ## alpha ${del} ##`,
+        'ada',
+        '<!--sub v8gh > - ## alpha gamma ##-->\n\n> - ## alpha x ##\n<!--/v8gh-->',
+      ],
+    ] as const) {
+      const after = typed(text, by);
+      expect(body(after), text).toBe(written);
+      expect(readsAsNewest(after), text).toBe(true);
+      expectSound(text, after);
+    }
+  });
+
+  it('writes the word, for every level, container, run and author', () => {
+    let written = 0;
+    for (let level = 1; level <= 6; level++) {
+      for (const container of ['> ', '> > ', '- > ', '> - ', '1. > ']) {
+        for (const closing of [' #', ' ##', ' ##  ', '  ##', '']) {
+          for (const lead of ['', 'alpha ']) {
+            for (const by of ['ada', 'bo']) {
+              const head = `${container}${'#'.repeat(level)} ${lead}`;
+              const text = `${head}<!--del k3x9 gamma-->${closing}`;
+              const after = typed(text, by);
+              const label = `${JSON.stringify(text)} by ${by}: ${body(after)}`;
+              expect(readsAsNewest(after), label).toBe(true);
+              expect(view(after), label).toBe(`${head}x${closing}`);
+              expectSound(label, after);
+              written++;
+            }
+          }
+        }
+      }
+    }
+    expect(written).toBe(600);
+  }, 60_000);
+});
