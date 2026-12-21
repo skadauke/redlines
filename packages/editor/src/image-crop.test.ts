@@ -74,12 +74,12 @@ describe('the crop’s handles, drawn as every handle is (#1893)', () => {
 
   it('are small white squares with one dark line, in a 22 px reach, and no shadow', () => {
     load();
-    const style = document.getElementById('rl-crop-style')!.textContent!;
+    const style = document.getElementById('rl-crop-style')!.textContent;
     const rule = (selector: string) =>
-      new RegExp(`${selector.replace(/[.:\[\]'=-]/g, '\\$&')} \\{([^}]*)\\}`).exec(style)?.[1];
+      new RegExp(`${selector.replace(/[.:]/g, '\\$&')} \\{([^}]*)\\}`).exec(style ?? '')?.[1];
     expect(rule('.rl-crop-handle')).toMatch(/width: 22px; height: 22px/);
     expect(rule('.rl-crop-handle::before')).toMatch(/width: 10px; height: 10px/);
-    expect(style).not.toMatch(/0 1px 3px/);
+    expect(style ?? '').not.toMatch(/0 1px 3px/);
     expect(handles()[0]!.style.left).toBe('-1px');
   });
 });
