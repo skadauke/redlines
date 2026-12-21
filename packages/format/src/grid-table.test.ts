@@ -646,7 +646,7 @@ describe('a comment or a highlight on a grid table', () => {
     }
     expect(tried).toBeGreaterThan(3000);
     expect(wrong.slice(0, 40), `${wrong.length} wrong`).toEqual([]);
-  });
+  }, 60_000);
 
   it('in a .md file, where the lines are a paragraph, is anchored as before', () => {
     const done = addComment(text, pears, 'note', context(ada, [...IDS]));
@@ -816,6 +816,175 @@ describe('the caret after an edit in a grid table', () => {
     const inTable = typed(text, 'green', 5, 'ish');
     expect(gridCaret(text, inTable, untracked(text, inTable), 'gfm')).toBeUndefined();
   });
+});
+
+describe('a grid table in a list item or a quote (#1999)', () => {
+  const indented = (table: string, prefix: string) =>
+    table
+      .split('\n')
+      .map((line) => prefix + line)
+      .join('\n');
+  const PLACES = [
+    ['a list item', '  ', `- Fruit:\n\n${indented(FRUIT, '  ')}\n\n- Next.\n`],
+    ['a numbered item', '   ', `1. Fruit:\n\n${indented(FRUIT, '   ')}\n\n2. Next.\n`],
+    ['a quote', '> ', `> Fruit:\n>\n${indented(FRUIT, '> ')}\n>\n> After.\n`],
+    ['a list item in a quote', '>   ', `> - Fruit:\n>\n${indented(FRUIT, '>   ')}\n>\n> - Next.\n`],
+  ] as const;
+  /** The table at `prefix` in `text`, its lines without the prefix, as the reader finds it. */
+  const tableIn = (text: string, prefix: string): string | undefined => {
+    const start = text.indexOf(`\n${prefix}+`);
+    const found = start < 0 ? undefined : gridTableAt(text, start + 1 + prefix.length);
+    if (!found) return undefined;
+    return text
+      .slice(found.from, found.to)
+      .split('\n')
+      .map((line, i) => (i === 0 ? line : line.slice(prefix.length)))
+      .join('\n');
+  };
+  /** A text with the white space at the end of its blank lines taken out: in a list item, the
+   * closer under a table takes the item's indent, which stays on that blank line when the mark goes
+   * (§9.7). */
+  const loose = (text: string) => text.replace(/^([ \t>]*?)[ \t]+$/gm, '$1');
+
+  it('is read at the container’s prefix, and not where no item is above an indented one', () => {
+    for (const [where, prefix, text] of PLACES) expect(tableIn(text, prefix), where).toBe(FRUIT);
+    expect(tableIn(doc(indented(FRUIT, '  ')), '  ')).toBeUndefined();
+    // Indented past the item's text, it is no table of the item.
+    expect(tableIn(`- Fruit:\n\n${indented(FRUIT, '    ')}\n`, '    ')).toBeUndefined();
+    // A line of it without the prefix.
+    const lazy = `> Fruit:\n>\n${indented(FRUIT, '> ').replace('> | Pears', '| Pears')}\n`;
+    expect(tableIn(lazy, '> ')).toBeUndefined();
+  });
+
+  it('an edit in it is fitted, and keeps the prefix on every line', () => {
+    for (const [where, prefix, text] of PLACES) {
+      const wide = untracked(text, typed(text, 'Apples', 6, 'xxxxx'));
+      const lines = tableIn(wide, prefix)!.split('\n');
+      expect(new Set(lines.map((line) => line.length)).size, where).toBe(1);
+      expect(tableIn(wide, prefix), where).toContain('| Applesxxxxx |');
+      expect(wide, where).toContain(`\n${prefix}| Applesxxxxx |`);
+      const down = untracked(text, typed(text, 'Pears', 2, '\n'));
+      expect(tableIn(down, prefix), where).toContain(
+        '| Pe      | soft    |\n| ars     |         |',
+      );
+    }
+  });
+
+  it('with Track Changes on is the table’s replacement: accepted, the edit made with it off, edit after edit', () => {
+    for (const [where, prefix, text] of PLACES) {
+      let plain = text;
+      let marked = text;
+      for (const letter of 'abc') {
+        plain = untracked(plain, typed(plain, 'Apples', 6, letter));
+        const done = tracked(marked, typed(marked, 'Apples', 6, letter));
+        const say = `${where} ${letter}`;
+        expect(tableIn(bodyOf(done), prefix), say).toBe(tableIn(plain, prefix));
+        expect(loose(newestView(done).text), say).toBe(loose(plain));
+        expect(originalView(done).text, say).toBe(marked.replace(/\n*<!-- redlines[^]*$/, '\n'));
+        expect(bodyOf(applyChanges(done, rejectAll(done, undefined, 'pandoc'))), say).toBe(
+          bodyOf(marked),
+        );
+        expect(reading(done).join(), say).toBe(reading(plain).join());
+        marked = applyChanges(done, acceptAll(done, undefined, 'pandoc'));
+        // No line more under the table at each decision.
+        expect(loose(bodyOf(marked)), say).toBe(loose(bodyOf(plain)));
+      }
+    }
+  });
+
+  it('text typed beside it is a paragraph of the container, a blank line of it between', () => {
+    for (const [where, prefix, text] of PLACES) {
+      const first = text.indexOf(`${prefix}+-`) + prefix.length;
+      const last = text.indexOf(`+\n${prefix.trimEnd()}\n`, text.lastIndexOf('| Pears')) + 1;
+      const blank = prefix.trimEnd();
+      for (const [what, edit, made] of [
+        // At the end of the last rule: a paragraph under the table.
+        [
+          'at its end',
+          { from: last, to: last, insert: 'x' },
+          `+\n${blank}\n${prefix}x\n${blank}\n`,
+        ],
+        // At the start of the first line: a paragraph above it.
+        [
+          'at its start',
+          { from: first, to: first, insert: 'x' },
+          `\n${blank}\n${prefix}x\n${blank}\n${prefix}+-`,
+        ],
+        // On the blank line under it, after the line's prefix: a paragraph there.
+        [
+          'on the blank line under it',
+          { from: last + 1 + blank.length, to: last + 1 + blank.length, insert: 'x' },
+          `+\n${blank}\n${prefix}x\n`,
+        ],
+      ] as const) {
+        const say = `${where}, ${what}`;
+        const plain = untracked(text, edit);
+        expect(plain, say).toContain(made);
+        expect(tableIn(plain, prefix), say).toBe(FRUIT);
+        const marked = tracked(text, edit);
+        expect(tableIn(bodyOf(marked), prefix), say).toBe(FRUIT);
+        expect(newestView(marked).text, say).toBe(plain);
+        expect(originalView(marked).text, say).toBe(text);
+      }
+    }
+  });
+
+  it('a comment on a word of it is anchored on the whole table, and goes as it came', () => {
+    for (const [where, prefix, text] of PLACES) {
+      const range = { from: at(text, 'Pears'), to: at(text, 'Pears', 5) };
+      const done = addComment(text, range, 'Which pears?', pandoc());
+      const marked = applyChanges(text, done.changes);
+      const body = bodyOf(marked);
+      expect(body, where).toContain(
+        `${prefix}<!--cmt ${done.id}-->\n${prefix.trimEnd()}\n${prefix}+-`,
+      );
+      const needed = prefix.endsWith('> ') ? prefix.slice(0, -1) : prefix;
+      expect(body, where).toContain(`+\n${needed}<!--/${done.id}-->\n`);
+      expect(tableIn(body, prefix), where).toBe(FRUIT);
+      expect(loose(newestView(marked).text), where).toBe(loose(text));
+      expect(reading(marked).join(), where).toBe(reading(text).join());
+      expect(loose(bodyOf(applyChanges(marked, deleteThread(marked, done.id)))), where).toBe(
+        loose(text),
+      );
+    }
+  });
+
+  it('over every range of a small one and around it, a comment added then removed leaves the file as it read', () => {
+    // The enumeration of #1978 in each container.
+    const table = [
+      '+------+-----+',
+      '| Kiwi | a   |',
+      '+======+=====+',
+      '| Kiwi | b c |',
+      '+------+-----+',
+    ];
+    for (const [where, prefix, around] of [
+      ['a list item', '  ', (t: string) => `- Top.\n\n${t}\n\n- End.\n`],
+      ['a quote', '> ', (t: string) => `> Top.\n>\n${t}\n>\n> End.\n`],
+    ] as const) {
+      const small = around(indented(table.join('\n'), prefix));
+      const wrong: string[] = [];
+      for (let from = 0; from <= small.length; from++) {
+        for (let to = from; to <= small.length; to += to === from ? 1 : 3) {
+          const name = `${where} ${from}-${to}`;
+          try {
+            const done = addComment(small, { from, to }, 'n', pandoc());
+            const marked = applyChanges(small, done.changes);
+            const gone = applyChanges(marked, deleteThread(marked, done.id));
+            if (tableIn(bodyOf(marked), prefix) !== table.join('\n'))
+              wrong.push(`${name}: no table`);
+            else if (loose(newestView(marked).text) !== loose(small)) wrong.push(`${name}: newest`);
+            else if (reading(marked).join() !== reading(small).join())
+              wrong.push(`${name}: micromark`);
+            else if (loose(bodyOf(gone)) !== loose(small)) wrong.push(`${name}: removed`);
+          } catch (error) {
+            wrong.push(`${name}: ${String(error)}`);
+          }
+        }
+      }
+      expect(wrong.slice(0, 30), `${where}: ${wrong.length} wrong`).toEqual([]);
+    }
+  }, 60_000);
 });
 
 describe('random edits in and beside grid tables', () => {

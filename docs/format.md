@@ -5612,9 +5612,24 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   cell and no row without a line. Width is counted as pandoc counts it, a character at a time: an
   East Asian wide character and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are
   two columns, a combining mark, a joiner and the emoji selector none, any other character one. Lines
-  right under a line of text are that paragraph's, for pandoc as here. A table that is indented, in a
-  list item or a quote, or that has a marker on one of its lines already, is not read: an edit in it
-  is written as an edit of any text.
+  right under a line of text are that paragraph's, for pandoc as here. A table that has a marker on
+  one of its lines already is not read: an edit in it is written as an edit of any text.
+- **In a list item or a quote** (#1999), a table is read the same after the container's prefix:
+  every line of it starts with the same prefix, the quote's markers (`> `), the item's indent (the
+  column the item's text starts at, after its bullet or number), or both, and the blank lines around
+  it are blank after their prefix (in a quote, `>` alone). An indent is the item's only where the
+  first line above the table that is indented less is that item's line: a table indented with no
+  item above it, or past the item's text, is not read, and an edit in it is written as before.
+  Everything below holds for such a table, its lines fitted after the prefix and the prefix kept on
+  every line, the new lines too. A mark's opener stands after the prefix on a line of its own, with
+  a blank line of the container under it (`>` in a quote); its closer stands on the blank line under
+  the table after the part of the prefix that line has, with what it lacks: a quote's `>`, whose
+  one space may be left out, and a list item's indent, which may not, since a closer at the first
+  column would end the list. So where the blank line under a table in a list item is empty, the
+  closer's line has the item's indent, and when the mark is decided or the thread deleted that
+  line stays as a blank line of spaces: it reads as the blank line it was, and is not the byte it
+  was. A tracked replacement there takes that blank line into its old text, so that rejecting it
+  gives the line back and accepting it leaves one blank line, never one more.
 - **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
   cell's text take it up, one space staying in front of the bar. Where there is no room, the column
   is made wider on every line of the table, by more of the rule (in front of its colon, if it has
@@ -5673,7 +5688,9 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   starts a block, and its closer alone on the line under the table, in place of the blank line
   there, as a replacement's is; so no marker stands in a cell, every view reads the file as it was,
   and deleting the thread or dismissing the highlight gives the file back byte for byte. An end in
-  the white space at a table's edge (a selection to the start of the line under it) is the table's.
+  the white space at a table's edge (a selection to the start of the line under it, or a quote's `>`
+  there) is the table's, and so is an end that the usual rules move to a table's edge (from the
+  marker of the list item under it, say): it is placed as an end in the table is.
   A comment quotes the words that were selected, not the table. A range that only starts or ends at
   the edge of a table, or in the white space beside it, the rest outside it, is placed outside it.
 - **A format change of text in a table** (bold, italic, code, a link) is made on each line of each

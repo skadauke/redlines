@@ -515,13 +515,16 @@ The gate's runs were checked by a review's probe of about 10,000 random edits an
 beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
 than the file did.
 
-**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column with blank
-lines around it, and for typing, deleting, pasting and replacing text. Not held:
+**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column, in a list
+item or in a quote, with blank lines around it, and for typing, deleting, pasting and replacing text. Not held:
 
 - A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
-  lines that pandoc misreads. The same goes for a grid table that is indented, in a list item or a
-  quote, which pandoc reads and the library doesn't, and for a table that has a marker on a line
-  already: an edit in it is written as before.
+  lines that pandoc misreads. The same goes for a table that has a marker on a line already: an
+  edit in it is written as before. A table in a list item or a quote is read (#1999), but one in an
+  item whose indent the library can't tie to the item's line above it is not.
+- In a list item whose blank line under a table is empty, a mark that ends under the table leaves
+  the item's indent on that line when it goes: a blank line of spaces, which reads the same, and
+  is not the file byte for byte (§9.7).
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is

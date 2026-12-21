@@ -195,7 +195,7 @@ export function addHighlight(
       {
         from: to,
         to,
-        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : (around.closerIndent ?? '')}<!--/${id}-->`,
       },
     ];
     const changes = commitEdit(text, anchors, ledger, {

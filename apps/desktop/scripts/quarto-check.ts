@@ -133,13 +133,25 @@ const SPANS = [
   '|             | max   | 56.7 °C  |',
   '+-------------+-------+----------+',
 ].join('\n');
+/** A small table in a list item or a quote (#1999), its lines after the container's prefix. */
+const NESTED = (prefix: string, kind: string, taste: string) =>
+  [
+    '+---------+---------+',
+    `| Kind    | Taste   |`,
+    '+=========+=========+',
+    `| ${kind.padEnd(7)} | ${taste.padEnd(7)} |`,
+    '+---------+---------+',
+  ]
+    .map((line) => prefix + line)
+    .join('\n');
 
 /**
  * The grid table probe (format §9.7, #1901): pandoc reads a grid table by its lines, so an edit in
  * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
  * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
  * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
- * is `marked` with them accepted. `long` and `marker` are what an edit used to write, a line one
+ * is `marked` with them accepted. Two more tables are in a list item and in a quote, edited and
+ * commented on too (#1999). `long` and `marker` are what an edit used to write, a line one
  * character longer and a marker in a cell: the check's guards, which must not read as the tables.
  */
 export function gridProbe(): Record<
@@ -159,6 +171,18 @@ export function gridProbe(): Record<
     '',
     SPANS,
     '',
+    '- An item with a table:',
+    '',
+    NESTED('  ', 'Plums', 'sweet'),
+    '',
+    '- An item after it.',
+    '',
+    '> A quote with a table:',
+    '>',
+    NESTED('> ', 'Figs', 'dry'),
+    '>',
+    '> The end of the quote.',
+    '',
     'After the tables.',
     '',
   ].join('\n');
@@ -175,16 +199,30 @@ export function gridProbe(): Record<
   // Emoji, which pandoc counts as two columns each.
   edited = off(edited, 'soft', '🚀');
   edited = off(edited, '- red', ' ✅');
+  edited = off(edited, 'Plums', ' and quinces');
+  edited = off(edited, 'Figs', 'x');
   let marked = edit(plain, 'Apples', ' and plums', 6, 0);
   marked = edit(marked, 'Pears', '\n', 2, 0);
   marked = edit(marked, 'Earth', 'Mars');
   marked = edit(marked, 'soft', '🚀', 4, 0);
+  marked = edit(marked, 'Plums', ' and quinces', 5, 0);
+  marked = edit(marked, 'Figs', 'x', 4, 0);
   // A comment on a word of a cell, which is anchored on the whole table.
   const view = newestView(marked);
   const word = view.text.indexOf('green');
   const range = { from: view.map.toSource(word, 1), to: view.map.toSource(word + 5, -1) };
   const comment = addComment(marked, range, 'Which green?', CTX);
   marked = applyChanges(marked, comment.changes);
+  // And on a word of each table in a container.
+  for (const [find, note] of [
+    ['sweet', 'How sweet?'],
+    ['dry', 'How dry?'],
+  ] as const) {
+    const now = newestView(marked);
+    const at = now.text.indexOf(find);
+    const span = { from: now.map.toSource(at, 1), to: now.map.toSource(at + find.length, -1) };
+    marked = applyChanges(marked, addComment(marked, span, note, CTX).changes);
+  }
   return {
     plain,
     long: plain.replace('| Apples  |', '| Applesx  |'),
@@ -200,14 +238,17 @@ export const GRID_WORDS = {
   plain: [
     ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
     ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums', 'sweet', 'Figs', 'dry'],
   ],
   edited: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Propertyx', 'Earth', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
   ],
   marked: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
   ],
 };
 

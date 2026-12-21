@@ -78,6 +78,24 @@ describe('the Quarto check’s grid table probe', () => {
     expect(newestView(files.marked).text.trim()).toBe(newestView(files.accepted).text.trim());
   });
 
+  it('holds a table in a list item and one in a quote, the prefix on every line, in every file', () => {
+    // #1999: their lines start with the item's indent or the quote's marker, and are as long.
+    for (const name of ['plain', 'edited', 'marked', 'accepted'] as const) {
+      for (const prefix of ['  ', '> ']) {
+        const lines = files[name]
+          .split('\n')
+          .filter((line) => /^[+|]/.test(line.slice(prefix.length)) && line.startsWith(prefix));
+        expect(lines.length, `${name} ${JSON.stringify(prefix)}`).toBeGreaterThanOrEqual(5);
+        expect(new Set(lines.map(columns)).size, `${name}: ${lines.join('\n')}`).toBe(1);
+        expect(lines.join('\n'), name).not.toContain('<!--');
+      }
+    }
+    expect(files.edited).toContain('  | Plums and quinces | sweet   |');
+    expect(files.edited).toContain('> | Figsx   | dry     |');
+    expect(files.marked).toMatch(/\n {2}<!--cmt [a-z0-9]+-->\n\n {2}\+-/);
+    expect(files.marked).toMatch(/\n> <!--cmt [a-z0-9]+-->\n>\n> \+-/);
+  });
+
   it('has two broken tables for its guards', () => {
     expect(grids(files.long)[0]!.some((line) => line.length !== 21)).toBe(true);
     expect(grids(files.marker)[0]!.join('\n')).toContain('<!--ins');
