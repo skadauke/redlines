@@ -2504,8 +2504,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
+offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
@@ -3305,6 +3315,17 @@ second copy earlier on the PATH shows), and the version beside the name in the s
   installed, which its path says: `brew upgrade --cask` for a Homebrew install, `npm install -g
   <package>@latest` for a global npm install, and the agent's own `update` for any other
   (`claude update`, `codex update`). Redlines looks again when it ends.
+- **While an update runs** (#1889) its button says so, with the theme's quiet spinner (a gray ring
+  that turns, and stands still for less motion) and "Updating…", and waits; so do the other
+  buttons, but Cancel. The chip says Updating… too, and the Account line keeps its state. It ends
+  with "Updated to version 0.41.0.", or, when the newest is out still (a package manager's list can
+  lag), "The update ran, but version 0.40.0 is still installed." with what it said; one that failed
+  says why in plain words with what to do (not allowed to write where the program is: run it in
+  Terminal, with its command; no network; the package manager missing; the disk full; its time up;
+  else Show Log), with the updater's own last line small under it for a bug report
+  (`updateResult` in `agent-setup-result.ts`, which the update notices use too). The look after
+  keeps that line, and the sheet offers **Show Log**, which opens the agent logs: the app writes each update's output there (`<time>-update-<agent>.jsonl`), filtered as its
+  last line is, with anything like a secret left out.
 - **A newer version** (#527): a program that is fine but older than the newest shows Update too, and
   says "Version 2.2.0 is available." Update shows only then, or when the program is too old. The newest
   is the version npm's registry lists for the agent's package (the one its own updater installs), which
