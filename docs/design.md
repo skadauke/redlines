@@ -1888,9 +1888,9 @@ Export as PDF are built.
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an
   item, another person's mark beside the caret), the unit around them is replaced, with the items
-  written as items (format §3.12), and the notice says so; in a list of tasks that is never the
-  task, whose box stays in front of the opener, but its list. The paste never goes in as text
-  there.
+  written as items (format §3.12), and the notice says so: the paste never goes in as text there.
+  In a list of tasks it does, as before, since a widened change of a task can start between its
+  bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way

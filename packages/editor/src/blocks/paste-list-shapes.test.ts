@@ -606,14 +606,6 @@ describe('an item that holds code where it has no fine form: the list is replace
       on: '<sub - one⏎- ⏎- three>⏎- one⏎- pqa⏎  ```⏎  pqb⏎  ```‸⏎- three</sub>',
     },
     {
-      name: 'into an empty task',
-      doc: '- [ ] one⏎- [ ] ‸⏎',
-      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '<sub - [ ] one⏎- [ ] >⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
-      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
-    },
-    {
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
@@ -630,24 +622,11 @@ describe('an item that holds code where it has no fine form: the list is replace
   ]);
 });
 
-describe('a task list replaced where the items have no fine form: its boxes stay in front of the opener', () => {
+// Where the items have no fine form in a list of tasks (an item that holds code), the paste goes in
+// as text as before: a widened change of a task can start between its marker and its box, which
+// #1993 settles in the format (#2043).
+describe('a list of tasks: the items are items where they have a fine form', () => {
   shapes([
-    {
-      name: 'an item with code into an empty task',
-      doc: '- [ ] one⏎- [ ] ‸⏎',
-      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '<sub - [ ] one⏎- [ ] >⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
-      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
-    },
-    {
-      name: 'an item with code at the end of a task',
-      doc: '- [ ] one⏎- [x] two‸⏎',
-      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
-      on: '<sub - [ ] one⏎- [x] two>⏎- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎</sub>',
-      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎⏎',
-    },
     {
       name: 'a list and then code at the end of a task',
       doc: '- [ ] one⏎- [x] two‸⏎',
@@ -663,14 +642,6 @@ describe('a task list replaced where the items have no fine form: its boxes stay
       off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  - pqb‸⏎⏎pqc⏎',
       on: '- [ ] one⏎- [x] two<ins><split>⏎- [ ] pqa<split>⏎  - pqb‸<split>⏎⏎pqc</ins>',
       tight: true,
-    },
-    {
-      name: 'an item with code into an empty nested task',
-      doc: '- [ ] one⏎  - [ ] ‸⏎',
-      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
-      off: '- [ ] one⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```‸⏎',
-      on: '- [ ] one⏎  <sub - [ ] >⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```‸⏎  </sub>',
-      newest: '- [ ] one⏎  - [ ] pqa⏎    ```⏎    pqb⏎    ```⏎  ⏎',
     },
   ]);
 });

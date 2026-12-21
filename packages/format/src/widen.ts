@@ -424,14 +424,6 @@ function widenIn(
       closed.kind === 'quote' &&
       closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
     const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
-    // (Before it counts as tried: the list around a task of one item spans the same lines.)
-    // A task's box stays in front of an opener (format §3.3): a replacement that would start
-    // between an item's marker and its box is no replacement a reader takes for a task, and the
-    // unit around it is tried.
-    if (/^\[[ xX]\](?=[ \t\n]|$)/.test(text.slice(closed.from, closed.from + 4))) {
-      rung = widerThan(closed);
-      continue;
-    }
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
