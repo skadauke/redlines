@@ -216,8 +216,8 @@ describe('Shift-Return', () => {
         name: 'the same behind two deletions, in an item, and in a quote (#248)',
         doc: '- one alph‸<del a><del b>⏎  x café',
         keys: ['Shift-Enter'],
-        off: { caret: '- one alph<del a><del b>\\⏎‸  x café' },
-        on: { caret: '- one alph<del a><del b><sub ⏎  x>\\⏎‸  x</sub> café' },
+        off: { caret: '- one alph<del a><del b>\\⏎  ‸x café' },
+        on: { caret: '- one alph<del a><del b><sub ⏎  x>\\⏎  ‸x</sub> café' },
       },
       {
         name: "the same behind another person's deletion (#248)",
@@ -232,6 +232,29 @@ describe('Shift-Return', () => {
         doc: '> one alph‸<del a>⏎> x café',
         keys: ['Shift-Enter', { type: 'y' }, 'Mod-z', 'Mod-z'],
         ...same('> one alph‸<del a>⏎> x café'),
+      },
+      // #1960: the caret goes to the next line's text, after its `>` and its indent, so that what
+      // is typed next goes there, not in front of the quote's syntax.
+      {
+        name: 'at a soft line break in a quote, then a letter (#1960)',
+        doc: '> one‸⏎> two⏎⏎after⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '> one\\⏎> x‸two⏎⏎after⏎' },
+        on: { caret: '> one<sub ⏎> two>\\⏎> x‸two</sub>⏎⏎after', newest: '> one\\⏎> xtwo⏎⏎after⏎' },
+      },
+      {
+        name: 'at a soft line break in a list item, then a letter (#1960)',
+        doc: '- one‸⏎  goes on⏎- two⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '- one\\⏎  x‸goes on⏎- two⏎' },
+        on: { newest: '- one\\⏎  xgoes on⏎- two⏎' },
+      },
+      {
+        name: 'at the start of the next line in a quote, in front of its `>`, then a letter (#1960)',
+        doc: '> one⏎‸> two⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '> one\\⏎> x‸two⏎' },
+        on: { newest: '> one\\⏎> xtwo⏎' },
       },
       {
         name: 'inside emphasis: a hard break inside it',
