@@ -2293,9 +2293,11 @@ syntax Markdown needs, and never shows them.
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
   at its end (a fence, a setext heading's underline, a heading with a paragraph right under it), or
-  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, and a
-  tag alone on its line, format §3.4), the text is written on its own line, as before, and so it is
-  below them at the end of the document, where ↓ opens the paragraph (#514).
+  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, a
+  tag alone on its line that is no block tag, and a rule, format §3.4), the text is written on its
+  own line, as before (#514). Below such a block at the end of the document, where ↓ opens the
+  paragraph, its opener stands alone on the line right under the block, and its closer on the line
+  after the text, so that rejecting it gives the file back as it was (#1847).
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`

@@ -128,7 +128,7 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { parse } from './parse.ts';
+import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
 import type { Verbatim } from './scan.ts';
@@ -6960,6 +6960,50 @@ function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
 }
 
 /**
+ * A paragraph typed under the last block of the file, where that block is a table, an image alone,
+ * a tag alone or a rule (`opensUnderBlock`, #1847): one edit that types a paragraph break and a
+ * line of text at the end of the block's last line, or at the start of the line under it, with
+ * nothing but blank lines and the ledger after it. Its opener goes alone on the line right under the
+ * block, and its closer alone on the line after the text, `| 1 | 2 |⏎<!--ins k3x9-->⏎⏎x⏎<!--/k3x9-->`: the opener's carrier is its own line break and
+ * the blank line is the insertion's (format §3.3), so rejecting it gives the file back byte for byte
+ * and accepting it leaves `| 1 | 2 |⏎⏎x`, and the block's own lines are as they were. A split at the
+ * block's end (#1834) would change the block while the change is pending; an opener after a blank
+ * line (#514) left that blank line behind when rejected. Undefined for any other edit.
+ */
+function paragraphUnderBlock(
+  plan: Plan,
+  edits: readonly TextChange[],
+  views: Views,
+): TrackedEdits | undefined {
+  const { text, eol } = plan;
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.from !== edit.to) return undefined;
+  const typed = /^\r?\n[ \t]*\r?\n([^\r\n]*)$/.exec(edit.insert)?.[1];
+  if (typed === undefined) return undefined;
+  // The block's last line ends at the edit, or the edit starts the line under it.
+  let end = edit.from;
+  if (end >= eol.length && text.startsWith(eol, end - eol.length)) end -= eol.length;
+  else if (!text.startsWith(eol, end)) return undefined;
+  const under = end + eol.length;
+  const start = lineStart(text, end);
+  const line = text.slice(start, end);
+  if (start <= plan.frontEnd || !opensUnderBlock(line, typed)) return undefined;
+  plan.verbatim ??= scan(text).verbatim;
+  if (plan.verbatim.some((v) => v.from <= end && v.to >= start)) return undefined;
+  // Nothing after it but blank lines, then the ledger or the end of the file.
+  const body = plan.parsed.ledgerRange?.from ?? text.length;
+  if (text.slice(under, body).trim() !== '') return undefined;
+  const id = newMark(plan);
+  const changes = commitTracked(
+    text,
+    [{ from: under, to: under, insert: `<!--ins ${id}-->${eol}${eol}${typed}${eol}<!--/${id}-->` }],
+    plan.ledger,
+    { parsed: plan.parsed, created: [id], views },
+  );
+  return { changes, markIds: [id], extendedIds: [] };
+}
+
+/**
  * Edits inside one block of code, display math or raw text (format §3.5, rule 9): a substitution of
  * the whole block, with the old block as its payload and the newest code in the file. Edits in a
  * block that the author's own pending insertion or substitution holds edit the code and make no
@@ -7198,6 +7242,10 @@ function editsOnce(
   // (format §3.5).
   const code = codeEdits(plan, edits, views);
   if (code) return code;
+  // A paragraph typed under the last block of the file where that block is a table, a picture or a
+  // tag alone, or a rule: its opener goes on the line right under the block (#1847).
+  const under = paragraphUnderBlock(plan, edits, views);
+  if (under) return under;
   // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
   edits = cellEdits(text, edits, plan.parsed);
   checkTableEdits(text, edits, plan.parsed);
