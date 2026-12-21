@@ -14,7 +14,6 @@ import {
   newCodexState,
   parseCodexLine,
   plugin,
-  SIGNED_OUT_HELP,
 } from './index.ts';
 
 const endpoint: McpEndpoint = {
@@ -362,7 +361,8 @@ describe('parseCodexLine', () => {
   it('is a failure on turn.failed, and an unrecognized setting is not', () => {
     const events = eventsOf(fixture('real-not-signed-in.jsonl'));
     expect(events.filter((event) => event.type === 'error')).toEqual([
-      { type: 'error', message: `Codex isn't signed in. ${SIGNED_OUT_HELP}` },
+      // What to do about it is the line's button, never a command to type (#1878).
+      { type: 'error', message: "Codex isn't signed in.", cause: 'signed-out' },
     ]);
     expect(eventsOf(fixture('real-unrecognized-config.jsonl')).at(-1)).toEqual({
       type: 'done',
@@ -387,16 +387,36 @@ describe('parseCodexLine', () => {
     [
       'stream error: error sending request for url (https://api.openai.com): dns error',
       "Codex can't reach the network.",
+      'network',
+    ],
+    ['unexpected status 401 Unauthorized: Missing bearer', "Codex isn't signed in.", 'signed-out'],
+    ["You've hit your usage limit.", 'Codex has hit its usage limit.', 'limit'],
+    [
+      'The model `gpt-nope` does not exist or you do not have access to it.',
+      "Codex can't use the model that was chosen.",
+      'model',
     ],
     [
-      'unexpected status 401 Unauthorized: Missing bearer',
-      `Codex isn't signed in. ${SIGNED_OUT_HELP}`,
+      "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.",
+      "Codex can't use the model that was chosen.",
+      'model',
     ],
-    ["You've hit your usage limit.", 'Codex has hit its usage limit. Try again later.'],
-    ['something odd\nsecond line', 'Codex stopped: something odd'],
-  ])('maps the failure %j to one line', (message, line) => {
+    // A timeout may pass on its own; bare 'connect' in other words is no network failure.
+    ['request timed out after 300s', 'Codex stopped: it took too long.', 'timed-out'],
+    // What Codex wrote is never shown: it can hold a path or an address (review of #1929).
+    [
+      'something odd at /Users/someone/secret.txt\nsecond line',
+      'Codex stopped. Show log has what it said.',
+      undefined,
+    ],
+    ['could not reconnect the tool', 'Codex stopped. Show log has what it said.', undefined],
+  ])('maps the failure %j to one line, with its cause', (message, line, cause) => {
     const failed = JSON.stringify({ type: 'turn.failed', error: { message } });
-    expect(parseCodexLine(failed, newCodexState())).toEqual({ type: 'error', message: line });
+    expect(parseCodexLine(failed, newCodexState())).toEqual({
+      type: 'error',
+      message: line,
+      ...(cause === undefined ? {} : { cause }),
+    });
   });
 
   // #529: Codex's search is off unless the person allowed the web; a command is the only way a run
@@ -706,15 +726,15 @@ describe('run', () => {
     const fake = fakeProcesses({ lines: fixture('real-not-signed-in.jsonl'), code: 1 });
     const events = await run(fake);
     expect(events.filter((event) => event.type === 'error')).toHaveLength(1);
-    // A failed sign-in is one Preferences can put right, which the line offers to open.
+    // A failed sign-in says so, and the line's button signs in.
     expect(events.at(-1)).toEqual({
       type: 'error',
-      message: `Codex isn't signed in. ${SIGNED_OUT_HELP}`,
-      setup: true,
+      message: "Codex isn't signed in.",
+      cause: 'signed-out',
     });
   });
 
-  it('does not offer Preferences for a failure they cannot put right', async () => {
+  it('says a usage limit is a limit, which can only be tried again', async () => {
     const lines = [
       '{"type":"thread.started","thread_id":"x"}',
       '{"type":"turn.failed","error":{"message":"You hit your usage limit."}}',
@@ -722,7 +742,8 @@ describe('run', () => {
     const events = await run(fakeProcesses({ lines, code: 1 }));
     expect(events.at(-1)).toEqual({
       type: 'error',
-      message: 'Codex has hit its usage limit. Try again later.',
+      message: 'Codex has hit its usage limit.',
+      cause: 'limit',
     });
   });
 
@@ -745,7 +766,7 @@ describe('run', () => {
     controller.abort();
     expect(await running).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Stopped.' },
+      { type: 'error', message: 'Stopped.', cause: 'stopped' },
     ]);
     expect(fake.stopped()).toBeGreaterThan(0);
   });
@@ -810,7 +831,7 @@ describe('hard lines', () => {
           new AbortController().signal,
         ),
       ),
-    ).toEqual([{ type: 'error', message: "Codex couldn't be started: no shell" }]);
+    ).toEqual([{ type: 'error', message: "Codex couldn't be started." }]);
 
     const throwing = fakeProcesses();
     throwing.processes.start = () =>
@@ -834,8 +855,26 @@ describe('hard lines', () => {
       ),
     ).toEqual([
       { type: 'started', logPath: '' },
-      { type: 'error', message: 'Codex stopped: pipe broke' },
+      { type: 'error', message: 'Codex stopped.' },
     ]);
+  });
+
+  it.each([
+    // Signed out, or its sign-in ran out: Sign In…, never a connection Codex doesn't have (#1929).
+    ['401 Unauthorized', { message: "Codex isn't signed in.", cause: 'signed-out' }],
+    ['Error: Authentication required', { message: "Codex isn't signed in.", cause: 'signed-out' }],
+    // A Gateway's words are no program's.
+    ['pairing required', { message: 'Codex stopped. Show log has what it said.' }],
+  ])('reads a last line of "%s" as a program on this Mac', async (stderr, said) => {
+    const fake = fakeProcesses({ code: 1, stderr: `${stderr}\n` });
+    const events = await collect(
+      createCodexProvider(fake.processes).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(events.at(-1)).toEqual({ type: 'error', ...said });
   });
 
   it('does not wait on stdout that an orphan holds open after the program ended', async () => {
@@ -906,7 +945,7 @@ describe('hard lines', () => {
           new AbortController().signal,
         ),
       ),
-    ).toEqual([{ type: 'error', message: "Codex couldn't be started: no empty folder to run in" }]);
+    ).toEqual([{ type: 'error', message: "Codex couldn't be started." }]);
     expect(fake.specs).toHaveLength(0);
   });
 });

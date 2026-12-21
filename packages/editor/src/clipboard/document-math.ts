@@ -12,6 +12,7 @@
 // selection is not even known: it counts the formulas of the whole file).
 
 import { Text } from '@codemirror/state';
+import type { MarkdownDialect } from '../api.ts';
 import { type MathEngine, type MathRange, mathOf } from '../preview/math.ts';
 import { targetsOf } from '../preview/quarto-refs.ts';
 
@@ -69,11 +70,15 @@ function wordFormula(range: MathRange, engine: MathEngine): string | null {
  * source as written. A formula inside a tag (an image's alt text) is its source. For a copy for Word
  * (`office`), each is the MathML element alone, and one that can't be drawn is its source.
  */
-export function pageFormulas(engine: MathEngine | null, office = false): PageFormulas {
+export function pageFormulas(
+  engine: MathEngine | null,
+  office = false,
+  dialect: MarkdownDialect = 'gfm',
+): PageFormulas {
   return (source) => {
     let mark = 'RLMATHQX';
     while (source.includes(mark)) mark += 'Q';
-    const formulas = source.includes('$') ? mathOf(Text.of(source.split('\n'))) : [];
+    const formulas = source.includes('$') ? mathOf(Text.of(source.split('\n')), dialect) : [];
     let text = source;
     for (let n = formulas.length - 1; n >= 0; n--) {
       const { from, to } = formulas[n]!;
