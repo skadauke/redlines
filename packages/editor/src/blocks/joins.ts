@@ -827,17 +827,13 @@ function removeEmpty(
 /**
  * The first block of a quote taken out of it, one level: a block alone in its quote as the
  * format's block change, otherwise each of its lines' marker taken out, and the blank line under
- * it, as edits of the break.
+ * it, as edits of the break. With `keep` (the default), lines that would underline its text out of
+ * the quote are written so that they read as they did.
  */
-function unquote(state: EditorState, block: Block, quote: SyntaxNode): KeyEdit {
+function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = true): KeyEdit {
   const { doc } = state;
   const userEvent = 'delete.backward.block';
   const blocks = quote.getChildren('Paragraph').length + countOtherBlocks(quote);
-  if (blocks <= 1) {
-    const change = formatted(state, block.text.from, { kind: 'block', to: 'p' }, userEvent);
-    if (change) return { ...change, caretAt: block.text.from };
-  }
-  const changes: ChangeSpec[] = [];
   const first = doc.lineAt(block.lines.from);
   const last = doc.lineAt(block.lines.to);
   const markOn = (line: Line): { from: number; to: number } | null => {
@@ -860,13 +856,42 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode): KeyEdit {
     const space = /[ \t]/.test(state.sliceDoc(mark.to, mark.to + 1)) ? 1 : 0;
     return { from: mark.from, to: mark.to + space };
   };
-  const { prev } = neighbours(state, block);
   const own = markOn(first);
+  const outer = own ? state.sliceDoc(first.from, own.from) : '';
+  // Out of the quote, a line of the block that has no `>` (a lazy line: `--`, `===`, `=`) would
+  // underline its text as a heading, and so would a rule right under the quote (`---`): the lazy
+  // line is written with a backslash in front, which keeps it text, and the rule gets a blank line
+  // above it, which keeps it a rule, as for a file's first list item (#1979, #1838).
+  const underlines: number[] = [];
+  if (keep && block.kind === 'paragraph') {
+    for (let n = first.number + 1; n <= last.number; n++) {
+      const line = doc.line(n);
+      if (!line.text.startsWith(outer) || markOn(line)) continue;
+      const shape = /^( {0,3})(?:=+|-+)[ \t]*$/.exec(line.text.slice(outer.length));
+      if (shape) underlines.push(line.from + outer.length + shape[1]!.length);
+    }
+  }
+  const below = last.number < doc.lines ? doc.line(last.number + 1) : null;
+  const ruleBelow =
+    keep &&
+    block.kind === 'paragraph' &&
+    below !== null &&
+    below.from >= quote.to &&
+    below.text.startsWith(outer) &&
+    /^ {0,3}-+[ \t]*$/.test(below.text.slice(outer.length))
+      ? below
+      : null;
+  const kept = underlines.length > 0 || ruleBelow !== null;
+  if (blocks <= 1 && !kept) {
+    const change = formatted(state, block.text.from, { kind: 'block', to: 'p' }, userEvent);
+    if (change) return { ...change, caretAt: block.text.from };
+  }
+  const changes: ChangeSpec[] = [];
+  const { prev } = neighbours(state, block);
   let before: string | null = null;
   if (own && prev) {
     // The first line's marker goes as a change of the break in front of it, which the format
     // writes as a join and a split; right under text of the block above, a blank line between.
-    const outer = state.sliceDoc(first.from, own.from);
     const between = isGapLine(state, doc.line(first.number - 1))
       ? state.sliceDoc(prev.lines.to, first.from)
       : `\n${blankOf(outer)}\n`;
@@ -888,6 +913,32 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode): KeyEdit {
       const change = markOn(under);
       if (change) changes.push(change);
     }
+  }
+  for (const at of underlines) changes.push({ from: at, insert: '\\' });
+  if (ruleBelow) changes.push({ from: ruleBelow.from, insert: `${blankOf(outer)}\n` });
+  if (kept && state.field(trackingField, false)) {
+    // A backslash alone, or a blank line, is no change the format writes beside the marks' removal:
+    // the edit is one replacement of the lines at once, as the newest view reads them (#1838). Where
+    // the format would write it otherwise, the key is made as before.
+    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const to = (ruleBelow ?? last).to;
+    const mapped = state.changes(changes);
+    const text = mapped
+      .apply(doc)
+      .sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1))
+      .replace(MARKER, '');
+    const widened = [{ from, to, insert: text }];
+    if (trackedAsPlanned(state, widened, userEvent)) {
+      return {
+        ...edit(state, widened, block.text.from, userEvent),
+        widenFirst: true,
+        caretAfterText: {
+          from,
+          text: prev && before !== null && from === prev.lines.to ? before : `\n${outer}`,
+        },
+      };
+    }
+    return unquote(state, block, quote, false);
   }
   if (before && prev) {
     return {

@@ -1955,7 +1955,16 @@ that line so that it reads as it did (#1838):
 Where the format would still write the replacement otherwise than the edit reads (it keeps the
 marker as the prefix of the new text: under front matter, for an item whose underline is its own,
 which makes it a heading, and beside some of another person's marks in the list's lines), the editor
-keeps the item in its list, in its words, as before. The editor's Backspace
+keeps the item in its list, in its words, as before.
+
+Backspace at the start of a quote's first block, which takes its `>` away, follows the same rule
+(#1979): a lazy line of the block (`--`, `===`, `=`, with no `>`) is written with a backslash in front
+(`> two⏎--` leaves `two⏎\--`), and a rule right under the quote gets a blank line above it (`> two⏎---`
+leaves `two⏎⏎---`). With Track Changes on they are one replacement, written at once from the block
+above where there is one; at the file's start the format would keep the quote's `>` as the prefix
+of the replacement's text (§3.4), and the editor keeps the quote, in its words, as before.
+
+The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
 on or off, taking its marker away (the first item of a list at the top level going out of its list,
 the first item of a nested list going up a level, and Delete at the end of the paragraph above a
