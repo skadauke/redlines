@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const NOW = new Date('2026-11-01T10:00:30Z');
@@ -33,14 +33,15 @@ function load(doc: string, options: Partial<EditorOptions> & { ids?: string[] } 
   const { ids = ['b2b2', 'c3c3'], ...rest } = options;
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    typing: ALL,
-    ...rest,
-    extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      typing: ALL,
+      ...rest,
+      extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
+    }),
+  );
   open.push(editor);
   return editor;
 }

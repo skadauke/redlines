@@ -2,7 +2,6 @@
 // Dragging selected blocks (#623): the gap the pointer picks, what counts as a selection of whole
 // blocks, and the drop that moves them, with Track Changes off and on. The page has no layout here, so
 // the drag is given its geometry: the gaps' lines are at heights it names.
-import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { newestView, originalView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,6 +10,7 @@ import { openBlock } from './open.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { BlockDrag, type DragGeometry, draggableRead, draggableRun, pickGap } from './drag.ts';
 import { runOfSelection } from './move.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -24,18 +24,19 @@ function mount(doc: string, select: [number, number], tracking: boolean): Editor
   const parent = document.createElement('div');
   document.body.append(parent);
   let n = 0;
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    tracking,
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking,
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   editor.view.dispatch({ selection: EditorSelection.range(select[0], select[1]) });
   mounted.push(editor);
   return editor;

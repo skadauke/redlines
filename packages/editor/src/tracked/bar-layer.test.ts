@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { type Extension, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,6 +19,7 @@ import {
   type DrawnPiece,
   type ScreenLine,
 } from './bar-layer.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -367,13 +367,14 @@ describe('the layer', () => {
   ) {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: options.doc ?? doc,
-      author: ada,
-      view,
-      extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
-    });
-    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    const editor = parsed(
+      createEditor(parent, {
+        doc: options.doc ?? doc,
+        author: ada,
+        view,
+        extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
+      }),
+    );
     open.push(editor);
     return editor;
   }

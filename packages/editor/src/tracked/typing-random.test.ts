@@ -2,7 +2,6 @@
 // Random typing with Track Changes on and off: wherever text is typed or pasted, the caret ends
 // right after it in the newest text. Seeded, so a failure repeats.
 /// <reference types="node" />
-import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +9,7 @@ import { newestView } from '@redlines/format';
 import { afterEach, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 const fixture = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../../format/src/fixtures/launch-plan.md'),
@@ -116,15 +116,16 @@ function randomTyping(
     for (let session = 0; session < 8; session++) {
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc,
-        author: { handle: 'ada', name: 'Ada Lovelace' },
-        tracking,
-        extensions: [
-          editSourceFacet.of({ now: () => new Date('2026-11-01T10:00Z'), random: bytes }),
-        ],
-      });
-      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      const editor = parsed(
+        createEditor(parent, {
+          doc,
+          author: { handle: 'ada', name: 'Ada Lovelace' },
+          tracking,
+          extensions: [
+            editSourceFacet.of({ now: () => new Date('2026-11-01T10:00Z'), random: bytes }),
+          ],
+        }),
+      );
       open.push(editor);
       for (let step = 0; step < 6; step++) {
         const before = newestView(editor.getParsed().text);
@@ -268,12 +269,13 @@ it.each([
 ])('puts the caret after a space typed $name', ({ doc, at, offset, after: rest }) => {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking: true,
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: true,
+    }),
+  );
   open.push(editor);
   const start = newestView(editor.getParsed().text);
   const from = start.text.indexOf(at) + offset;

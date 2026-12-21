@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
-import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +17,7 @@ import {
   UNDO_IN_PLAIN,
   undo,
 } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -37,8 +37,9 @@ afterEach(() => {
 function load(doc: string, notices: string[] = []): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, onNotice: (m) => notices.push(m) });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, { doc, author: ada, onNotice: (m) => notices.push(m) }),
+  );
   open.push(editor);
   return editor;
 }

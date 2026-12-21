@@ -2,7 +2,6 @@
 // Per-person undo (multiuser plan, PR 6): a step knows whose it is. Undo takes back what is left of
 // your own step and keeps what others did since; it never refuses and never takes another person's
 // work with it. Their changes come in as remote changes.
-import { forceParsing } from '@codemirror/language';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { acceptMarks, parse, rejectMarks, trackedEdit, type TextChange } from '@redlines/format';
@@ -13,6 +12,7 @@ import { intentAnnotation } from '../tracked/intent.ts';
 import { refusedEditEffect, setTrackingEffect } from '../tracked/typing.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
 import { history, historyField, remoteStep, undoDepth } from './history.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -24,19 +24,20 @@ function made(doc: string, tracking: boolean) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const said: string[] = [];
-  const editor = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking,
-    extensions: [
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions)
-          for (const effect of tr.effects)
-            if (effect.is(refusedEditEffect)) said.push(effect.value);
-      }),
-    ],
-  });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking,
+      extensions: [
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions)
+            for (const effect of tr.effects)
+              if (effect.is(refusedEditEffect)) said.push(effect.value);
+        }),
+      ],
+    }),
+  );
   open.push(editor);
   return { editor, said };
 }

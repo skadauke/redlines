@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
-import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +7,7 @@ import { applyChanges, reply } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { redo, undo } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 const fixture = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../../format/src/fixtures/launch-plan.md'),
@@ -26,8 +26,7 @@ afterEach(() => {
 function load(doc = 'Some plain words here.\n'): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, tracking: false });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(createEditor(parent, { doc, author: ada, tracking: false }));
   open.push(editor);
   return editor;
 }
