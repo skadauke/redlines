@@ -1889,6 +1889,15 @@ The importer ships in April.
   view, not its bytes: the opener stays on its line. The older form is not one Redlines writes, and
   it is the form that read otherwise; the two forms have the same views and decisions, and giving
   the bytes back would give back a file that reads otherwise.
+- The same older form starts a paragraph at the top level or in a quote:
+  `<!--ins k3x9-->My paragraph.<!--/k3x9-->` is an HTML block, which shows its text raw. An inline
+  format with Track Changes on that writes its syntax as typed text into the author's own insertion
+  right after such an opener (Bold on all of a paragraph they typed) gives the opener, and the
+  openers before it on the line, the line of the form above first: `<!--ins k3x9-->⏎⏎**My
+  paragraph.**<!--/k3x9-->`, so that the format shows in the file and in every decision, not as the
+  characters typed (#2112). The opener keeps its id, author and payload. An opener on a wrapped
+  line of a paragraph keeps its place, which a line of its own would part, and a list item's is put
+  right as above.
 - In a GitHub alert, the opener is appended to the `[!NOTE]` line. A mark that starts at the start
   of the alert's body is written as any mark at the start of a wrapped line is (§3.2): its opener
   goes at the end of the `[!TYPE]` line and the line break is in the change, so that no marker

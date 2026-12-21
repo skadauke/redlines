@@ -32,6 +32,7 @@ import {
 import type { SyntaxNode } from '@lezer/common';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import {
+  type DeletedBlock,
   type DeletedBlockKind,
   closerRange,
   continuationPrefix,
@@ -429,6 +430,31 @@ function replacedTable(
   return blocks?.length === 1 && block?.kind.kind === 'table' ? block : null;
 }
 
+/** A line of a list item with no text: its prefix, bullet and box alone. */
+const EMPTY_ITEM = /^([ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?)[ \t]*$/gm;
+
+/**
+ * The blocks a substitution replaced whole when its opener stands alone on its line and the line
+ * under it, its new text's first, is a list item (#2106), as a list replaced whole writes it; null
+ * for any other. `old` is its old text as it read, inside its quotes.
+ */
+function replacedBeforeItem(doc: Text, segment: Segment, old: string): DeletedBlock[] | null {
+  const line = doc.lineAt(segment.open.from);
+  if (!segment.close || segment.open.to !== line.to || line.number >= doc.lines) return null;
+  const lead = doc.sliceString(line.from, segment.open.from).replace(MARKER, '');
+  if (!BLANK.test(lead)) return null;
+  const next = doc.line(line.number + 1).text;
+  if (!ITEM_LINE.test(next.slice(quoteMarks(next, quoteDepth(lead))))) return null;
+  // An item with no text, as the item Numbered List was given on writes it (#1601), is a struck
+  // item still: a zero-width space is its text, which `deletedBlocks` would read as a join without.
+  const payload = old.replace(EMPTY_ITEM, '$1 \u200b');
+  const blocks = deletedBlocks(
+    { ...segment, payload },
+    { atEnd: true, alone: true, tableRows: GHOST_ROWS },
+  );
+  return blocks?.length ? blocks : null;
+}
+
 /**
  * The whole-block deletions to draw as blocks (design: Part 3), by their marks, and the marks of
  * other people that they hold, whose deleted text is part of the blocks. A deletion is whole when
@@ -472,27 +498,37 @@ function struckBlocks(
     const quotes = mark.segments[0] ? quoteDepth(doc.lineAt(mark.segments[0].open.from).text) : 0;
     // A deletion of whole blocks, or a substitution of one block of code (format §3.5).
     const sub = mark.segments[0] && unquotedSegments([{ segment: mark.segments[0] }], quotes)[0];
-    const replaced =
+    // The old text of a substitution, as it read when it was replaced (#1740), inside its quotes.
+    const oldText =
       mark.kind === 'sub' && mark.segments.length === 1 && !!sub?.segment.carrier
-        ? (replacedCode(
-            unquoted(
-              [
-                newestOldText(
-                  parsed,
-                  mark,
-                  mark.segments[0]!,
-                  state.sliceDoc(
-                    state.doc.lineAt(mark.segments[0]!.open.from).from,
-                    mark.segments[0]!.open.from,
-                  ),
+        ? (unquoted(
+            [
+              newestOldText(
+                parsed,
+                mark,
+                mark.segments[0]!,
+                state.sliceDoc(
+                  state.doc.lineAt(mark.segments[0]!.open.from).from,
+                  mark.segments[0]!.open.from,
                 ),
-              ],
-              quotes,
-            )[0] ?? '',
-          ) ?? replacedTable(sub.segment))
+              ),
+            ],
+            quotes,
+          )[0] ?? '')
+        : null;
+    const replaced =
+      oldText !== null && sub ? (replacedCode(oldText) ?? replacedTable(sub.segment)) : null;
+    // A list written as one replacement, its opener alone on its line above the first new item
+    // (#2106): its old text is drawn as struck blocks above the list, as blocks deleted whole are.
+    // Drawn on the item's line, in front of its bullet, it would push the bullet to the text's
+    // column, as if the item were in a sublist.
+    const blocksReplaced = replaced
+      ? [replaced]
+      : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
+        ? replacedBeforeItem(doc, sub.segment, oldText)
         : null;
     if (
-      (mark.kind !== 'del' && !replaced) ||
+      (mark.kind !== 'del' && !blocksReplaced) ||
       !isDrawnChange(mark) ||
       isTableDeletion(mark) ||
       absorbed.has(mark)
@@ -516,7 +552,7 @@ function struckBlocks(
     // the break after the marker is the opener's carrier, so the marker is the first line's, and
     // the text below is paragraphs of their own.
     const lone =
-      !replaced &&
+      !blocksReplaced &&
       !!first.carrier &&
       mark.segments.length === 1 &&
       line.number === 1 &&
@@ -535,7 +571,7 @@ function struckBlocks(
         bare = where === 'before' ? n !== line.number || text === lead : BLANK.test(text);
       }
       if (!bare || (where === 'before' && mark.segments.length > 1)) continue;
-      if (where === 'lines' && !replaced) {
+      if (where === 'lines' && !blocksReplaced) {
         // Other people's deletions in the same lines belong to the blocks: found among the
         // segments of all deletions, in file order, by search (not by a scan of every mark).
         const inside = (segment: Segment) =>
@@ -584,8 +620,8 @@ function struckBlocks(
     }
     // Read inside the quotes they are in, with no marker of those quotes (#1904).
     segments = unquotedSegments(segments, quotes);
-    const blocks = replaced
-      ? [replaced]
+    const blocks = blocksReplaced
+      ? blocksReplaced
       : deletedBlocks(
           segments.map(({ segment }) => segment),
           {
@@ -606,6 +642,8 @@ function struckBlocks(
       total += plainPayload(segment.payload ?? '').length;
       owners.push({ to: total, color: colorOf(owner) });
     }
+    // The last holds the rest: the text of an empty item that a list replaced reads it with (#2106).
+    owners.at(-1)!.to = Infinity;
     const drawn = new Set<number>();
     const struckBlock = blocks.map((block): StruckBlock => {
       // A table is drawn as a table, with its cells' text in the colors of whose it is.
