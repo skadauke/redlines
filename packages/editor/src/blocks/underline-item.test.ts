@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { SYNTAX_ONLY, newestView, originalView } from '@redlines/format';
-import { invariantProblems, notation, runScript, scriptRows } from './script.ts';
+import { checkInvariants, invariantProblems, notation, runScript, scriptRows } from './script.ts';
 
 describe('typing in an empty item the file reads as an underline (#1652)', () => {
   scriptRows([
@@ -197,7 +197,7 @@ describe('pasting text that starts with a line break there (#1706, #1732)', () =
     '- o⏎  - t⏎    - ‸⏎- z⏎',
   ];
   for (const doc of docs) {
-    for (const paste of ['⏎x', '⏎⏎x', ' ⏎x', ' ⏎- b', '\u00a0⏎x', '\f⏎x']) {
+    for (const paste of ['⏎x', '⏎⏎x', ' ⏎x', '\u00a0⏎x', '\f⏎x']) {
       it(`${doc} + ${paste}`, () => {
         const result = runScript(
           { name: doc, doc, keys: [{ paste: paste.replaceAll('⏎', '\n') }], tc: true, expect: {} },
@@ -207,5 +207,16 @@ describe('pasting text that starts with a line break there (#1706, #1732)', () =
         expect(result.file).toBe(result.start);
       });
     }
+    // A list item after a blank line is a paste of list items (#1876: the blank lines at the ends
+    // of such a paste are no part of it), which fills the empty item as `- b` alone does, with
+    // every invariant of a script. It was refused with the texts above.
+    it(`${doc} +  ⏎- b fills the item, as - b does`, () => {
+      const pasted = (paste: string) =>
+        runScript({ name: doc, doc, keys: [{ paste }], tc: true, expect: {} });
+      const result = pasted(' \n- b');
+      checkInvariants(result);
+      expect(result.file).toBe(pasted('- b').file);
+      expect(newestView(result.file).text).toContain('    - b');
+    });
   }
 });

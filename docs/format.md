@@ -598,6 +598,36 @@ syntax (an inserted heading: its `#`s are the insertion's), and a block whose ty
 pending change changed, which is decided first ("A pending change or a comment starts this block,
 and would have to move. Decide it first.").
 
+The block is the same where the selection starts on the line of the opener, before the carrier
+(the start of the item's line, a selection from there into the text, or the whole list): it changes
+as it does with the caret in its text, or is refused as it is there (#1601). Its text ends where an
+item nested in it starts, under one opener or several one after another (`- a⏎  - <!--del…-->⏎
+<!--ins…-->⏎    New …here.⏎    - c` keeps `- c` an item of its own). A block step's spaces at the
+start of a line are written as they are, never typed: the lines under an item whose marker gets
+wider (`was=column=N`) move by them, and the carrier line of a nested item that a mark starts moves
+with the item (`1. one⏎   - <!--ins k3x9-->⏎     New <!--/k3x9-->Text here.`), where typed spaces
+would go after the opener and leave the text short of its item. A task's box is not written in front of a mark that
+starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
+its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
+reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
+the change is written).
+
+An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
+list (#1601): its marker is all there is to change, and it is written as the list's other items are
+(`- a⏎- ⏎- c` to `1. a⏎1. ⏎1. c`; a bare `-` gets its space). Only where Markdown reads it as an item
+both before and after: the first line of the body, after a blank line, or under an item with the
+same container in front of it, past that item's own lines (its text on more lines, a lazy line,
+the carriers of the marks that start it, the items nested in it); under an item with another kind
+of marker it starts a list of its own, and is an item still. Under a paragraph's line an empty item
+can't interrupt the paragraph, and is its setext underline or its text. It changes to no other
+type: `- [ ]` with nothing after it is no task to a Markdown reader, and a paragraph, a heading or a
+quote would have no text; nor does a task's empty box, `- [ ] `, change to a bulleted or numbered
+list, since the box is the item's text. Those stay refused ("This block can't change type…").
+Tracked, the marker holds no text for a mark to stand against: the list is replaced as a unit
+(§3.12), the empty item alone, a part of the list or the whole list selected. An item already of the
+type asked for changes in nothing, also where the marks that start its text keep its block from
+being read.
+
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
 block gets that type back. A heading that is your pending change of a paragraph, made a quote with
@@ -1748,7 +1778,11 @@ The importer ships in April.
 
 - The line break after the opener, the blank line if there is one, and the container prefix of the
   block's lines (`> `, the content indentation of a list item) belong to the opener, not to the
-  text. They are hidden in every view, and they go with the opener when its mark is accepted,
+  text. But the opener of an insertion at top level whose line is right under the last line of a
+  table, an image alone, a tag alone that is no block tag or a rule (lines of markers alone between
+  them passed over, and the blank line above a deleted row's or column's) has its own line break
+  only: the blank line after it is the insertion's text, which opens a paragraph under that block
+  (§3.4, #1847). They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. The block is the opener's only where its line has the whole
   container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
   past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
@@ -1886,19 +1920,39 @@ the empty paragraph, #1826), and reads the same in every order of decisions. Bac
 
 **A paragraph typed below a block.** With Track Changes on, a paragraph typed in the empty
 paragraph that Return (or ↓ at the end of the document) opens below a paragraph, a heading, a quote,
-an alert or an HTML block (but a tag alone on its line, below) is one insertion at the end of that block's last line, the break first as
-a split of the author's own: `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->`
-(#1826). Rejecting it gives the file back byte for byte; rejecting only the split joins the text to
-the line above, as any rejected split does. Below a table, an image alone in its paragraph (with
-pandoc's attributes or not) or a tag alone on its line, it is an insertion of its own, its opener
-alone on a line after a blank line (`| 1 | 2 |\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->`, #514), and
-the block's lines are left as they are: a split ending a table's last row, rejected with the
-insertion accepted, would leave the text after the row's last pipe, a cell past the header's that
-every reader drops; a marker on an image's line keeps pandoc from making it a figure (§3.3); and a
-marker after a tag alone makes its HTML block a paragraph while the change is pending. So it is
-below a fence and a rule, which no marker may follow on their line. There, rejecting the insertion
-leaves the blank lines around its opener, which read as the one blank line the file had (at the end
-of the file, blank lines that nothing reads).
+an alert or an HTML block (but a tag alone on its line that is no block tag, below) is one insertion
+at the end of that block's last line, the break first as a split of the author's own:
+`> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->` (#1826). Rejecting it gives the
+file back byte for byte; rejecting only the split joins the text to the line above, as any rejected
+split does. A tag alone is a block tag when its name starts an HTML block whatever follows it
+(CommonMark's sixth kind: `<div>`, `</div>`, `<details>`, `<table>` and the like), so a marker after
+it changes nothing. Below a table, an image alone in its paragraph (with pandoc's attributes or not),
+a tag alone that is no block tag (`<img …>`, `<br>`) or a rule, no split goes on the block's last
+line: a split ending a table's last row, rejected with the insertion accepted, would leave the text
+after the row's last pipe, a cell past the header's that every reader drops; a marker on an image's
+line keeps pandoc from making it a figure (§3.3); a marker after such a tag makes its HTML block a
+paragraph while the change is pending; and no marker may follow a rule on its line.
+
+There, as the last block of the file with its line break after it, the paragraph is an insertion
+whose opener stands alone on the line right under the block, and whose closer stands alone on the
+line after the text (#1847):
+
+```
+| 1 | 2 |
+<!--ins k3x9-->
+
+x
+<!--/k3x9-->
+```
+
+The opener's line is an HTML block, which ends the table, the paragraph of the image or the tag's
+HTML block, so every reader reads the block as it was and the paragraph after it. The opener's
+carrier is its own line break only, not the blank line after it, which is the insertion's (§3.3):
+accepting the insertion leaves `| 1 | 2 |\n\nx\n`, and rejecting it gives the file back byte for
+byte. Elsewhere below these blocks (a block after them, the file's last line with no line break, a
+container), the insertion's opener stands alone on a line after a blank line
+(`| 1 | 2 |\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->`, #514), and rejecting it leaves the blank lines
+around its opener, which read as the one blank line the file had.
 
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one
 paragraph, across a heading, to the middle of a third paragraph:
