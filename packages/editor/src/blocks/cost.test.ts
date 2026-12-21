@@ -856,7 +856,9 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
 // code check), with no one change to blame (#1991). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 0.83 paragraph keys and at most 1.04, so it is held
 // to 1.2 paragraph keys plus a millisecond, about a sixth over the worst, which leaves that run at
-// 0.79 of it, under #432's 0.85: a code key 1.6 times slower than on the median run fails it. Timing tests: they run with REDLINES_COST set, and a run
+// 0.79 of it, under #432's 0.85: a code key 1.6 times slower than on CI's median run fails it.
+// Only CI shows that: a development Mac reads the code key at 0.54 to 0.67 paragraph keys, so there
+// a code key twice as slow still passes. Timing tests: they run with REDLINES_COST set, and a run
 // over the bound is timed twice more, each time with its yardstick, before it fails.
 
 function codeDocument(lines = 200): string {
