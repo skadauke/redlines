@@ -261,9 +261,21 @@ The window, on the desktop:
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
   person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
-  Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
-  of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
-  that doesn't take the link there opens the page nearest to it. The line is drawn only where
+  Preferences › General › Quick Look previews of Markdown files says whether the app's two
+  extensions (§10), the preview and Finder's thumbnails, are on (#1872): the app reads what this
+  user chose for each from `pluginkit -m`, which System Settings' switches write. While they aren't
+  both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
+  first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
+  System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
+  turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
+  opens the page nearest to it. An extension nobody chose for counts as not on: the first install
+  #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where
   there is a preview to turn off: in the installed app (not run from the sources, nor from a disk
   image), on macOS 13.3 or later.
 - **Crashes and recovery.** While a document has unsaved edits, its window keeps a copy of the text
@@ -1501,7 +1513,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
   **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
   paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
-  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
+  text is fitted to the grid, the column made wider where there is no room, and a tracked change is
+  a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
+  table ([format §9.7](format.md)). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
   pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
@@ -2110,8 +2125,10 @@ Then comes the **tour**, which the document window runs when Preferences says th
    Agents.
 3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
-   Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
-   on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
+   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
+   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
+   Settings and names the two switches; where both are on already the row says "Already on.", its
+   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
@@ -3101,15 +3118,16 @@ Agent edits are animated, like a streaming chat answer.
     Allow writes them as steps of the same question; Only the Selection drops them, and so do the
     next question, Esc and the close button. (The question comes after the answer, and not while the
     agent waits, since a tool call of an agent can't wait for a person.)
-  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
-    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
-    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
-    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
-    back." The list is every change this Ask's agents suggested that stands in the text: one
-    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
-    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
-    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
-    question that was stopped or failed after the agent changed something lists the change too,
+  - **The changes, in one line** (#1593, #1880). Under the answer, above its actions, one quiet
+    line in the caption's gray and size says what the agent did: "Claude changed the text · Show",
+    or "Claude made 3 changes · Show", with the name of the agent that made them. **Show**, a link
+    in the line, puts the caret at the next undecided change and scrolls to it, going round. The
+    bubble never asks for the decision: a change of the agent's is decided on its card in the
+    margin, or in the review bar, as anyone's is, and the line says what became of it, from
+    watching the editor as the chat does: "2 of Claude's 3 changes are undecided · Show", then
+    "Claude's change was accepted", "was rejected", or "is no longer in the text" (Undo took the
+    agent's step back, or the words were typed away). No dot, no bold, no buttons, never red. A
+    question that was stopped or failed after the agent changed something says the change too,
     since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
     a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
@@ -3843,22 +3861,22 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
-- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
-  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
-  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
-  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
-  is read again where nothing was seen to decide it). A decision made outside the window (the
-  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
-  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
-  through, an arrow, and what it put in, underlined, in the color the document gives the agent
-  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
-  from the text is all gray). A click on a pending card puts the caret at the change in the text
-  and the keys in the document, as a click on a cited passage does; the others do nothing. The
-  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
-  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
-  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
-  takes the kept word out. The changes the person allows later, past the selection, are put with
-  the same turn, which is told again with them and takes the place of its first telling in the
+- **The changes an Ask suggested** (#1593, #1880) are one quiet line under its answer, as in the
+  bubble, so that the history says what was done without a card for each: "Claude changed the
+  text · Show" while they stand undecided, "2 of Claude's 3 changes are undecided · Show" while
+  some do, and then what became of them: "Claude's change was accepted", "was rejected", "is no
+  longer in the text" (Undo took the agent's step back, the words were typed away, or the chat is
+  read again where nothing was seen to decide it), or for several "Of Claude's 3 changes, 2
+  accepted, 1 rejected". A decision made outside the window (the file reloaded, another person's
+  decision arriving as a plain change) was not seen, so it reads "no longer in the text" as well;
+  Undo and then Redo of a decision made here read it again. **Show** puts the caret at the next
+  undecided change in the text and the keys in the document, as a click on a cited passage does,
+  going round with each press; it is there only while a change is undecided. The chat learns a
+  decision by watching the editor for it, whoever makes it and wherever (the card in the margin,
+  the review bar, Accept All), and keeps what it learned in the turn's record, since the marks are
+  gone from the text by then: Undo of the decision counts the change undecided again and takes
+  the kept word out. The changes the person allows later, past the selection, are put with the
+  same turn, which is told again with them and takes the place of its first telling in the
   history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
@@ -4034,8 +4052,9 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     Applications and removing the app removes it. It needs macOS 13.3, the first whose
     JavaScriptCore has the regular-expression lookbehind that the format library's patterns use
     (its array methods came with 13.0). System Settings lists it with the other Quick Look
-    extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
-    files has a button that opens that list (§5.1).
+    extensions, where it is turned on and off; Preferences › General › Quick Look previews of
+    Markdown files says whether it and the thumbnails are on, turns them on, and opens that list
+    (§5.1, #1872).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
     have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
     to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them
