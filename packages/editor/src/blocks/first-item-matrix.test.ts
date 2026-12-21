@@ -26,9 +26,14 @@ const BELOW = [
   '  ---',
   '  --',
   '  - a⏎--',
+  // A lazy line under the item's text, then dashes or `=` (#1952's review: a task item's).
+  'lazy⏎--',
+  'lazy⏎---',
+  'lazy⏎===',
+  '    - a',
 ];
-// Right under front matter too (#1952).
-const PREFIXES = ['- ', '1. ', '> - ', '---⏎title: T⏎---⏎- '];
+// Right under front matter too (#1952), and a task item (#1952's review).
+const PREFIXES = ['- ', '1. ', '- [ ] ', '> - ', '---⏎title: T⏎---⏎- ', '---⏎title: T⏎---⏎- [ ] '];
 /** Where the mark goes, and whose it is. */
 const MARKS: { name: string; mark: (below: string) => string | null; others?: string }[] = [
   { name: 'no mark', mark: () => '' },
@@ -87,7 +92,9 @@ describe('Backspace at a file’s first item above dashes, `=` and rules: kept, 
             expect(problems, 'every invariant').toEqual([]);
             const before = newestView(result.start).text;
             const after = newestView(result.file).text;
-            expect(after, 'the item is out of its list').not.toMatch(/^(?:> )?(?:[-*]|1\.) one/m);
+            expect(after, 'the item is out of its list').not.toMatch(
+              /^(?:> )?(?:[-*]|1\.) (?:\[ \] )?one/m,
+            );
             expect(tags(after), 'as many headings and rules').toEqual(tags(before));
           });
         }

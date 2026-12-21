@@ -1970,7 +1970,9 @@ that line so that it reads as it did (#1838):
 
 - A line of the item's own text that would underline it once the marker goes (`--`, `===`, `=`: a
   lazy line, at the list's column or indented less than the item's text) is written with a backslash
-  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. With Track
+  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. The item's
+  text is read as CommonMark reads it, with every lazy line under it: a task item's
+  (`- [ ] one⏎lazy⏎--` leaves `one⏎lazy⏎\--`) and one whose text starts with a mark too. With Track
   Changes on, the marker's removal and the backslash are one change, which the editor writes as a
   replacement of the list at once (§3.12), since its finer form would keep the marker as the prefix
   of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
@@ -1985,9 +1987,13 @@ that line so that it reads as it did (#1838):
   (`- one⏎  ---` gives `<!--sub k3x9 - one\n  -\-\x2d-->`⏎`one`⏎`  ---`⏎`<!--/k3x9-->`, an h2 in
   every order), a sublist with a lazy line under it (`- one⏎  - a⏎--`), a quote's list with a lazy
   line under it (`> - one⏎--`), and the item right under front matter, whose backslashed line is
-  written as above. With a paragraph after the sublist's or the quote's lazy line, or right under
-  the heading item's underline, the replacement has no form yet that keeps the blank line before
-  it as it was, and the item is kept (#2051).
+  written as above. A sublist keeps its indentation as the item's text had it and stays a list
+  (`- one⏎    - a` gives `one⏎  - a`). With a paragraph after the sublist's or the quote's lazy line,
+  or right under the heading item's underline, the replacement has no form yet that keeps the blank
+  line before it as it was, and the item is kept (#2051). The replacement's new text ends with a
+  line break, since its closer stands alone on the line after it (`  ---<!--/k3x9-->` would be no
+  underline): in a file that has none at its end, accepting it leaves one there, which the same edit
+  with Track Changes off doesn't. It reads the same; only the file's last byte differs.
 
 Where the format would still write the replacement otherwise than the edit reads (it keeps the
 marker as the prefix of the new text beside some of another person's marks in the list's lines),

@@ -1169,6 +1169,41 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
 }
 
 /**
+ * Whether a line right under a paragraph is more of its text as CommonMark reads it, a lazy line
+ * after its containers' prefix `outer`: not blank, and nothing that can start a block there. Any
+ * line that starts as a list item, a heading, a fence, a quote, HTML, a table or math, or is a
+ * rule, is taken for a block, as the editor read it before; so is a line of dashes or `=` as far in
+ * as the item's text (`offset`), its underline, and a line that holds a mark, which the key reads as
+ * it did (#291).
+ */
+function continuesText(row: string, outer: string, offset: number): boolean {
+  if (row.replace(MARKER, '') !== row || !row.startsWith(outer)) return false;
+  const rest = row.slice(outer.length);
+  if (/^[ \t]*$/.test(rest)) return false;
+  // A line as far in as the item's text is the item's own, where a block starts after that far.
+  const own = /^ */.exec(rest)![0].length >= offset;
+  if (own && /^ *(?:=+|-+)[ \t]*$/.test(rest)) return false;
+  return !/^ {0,3}(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|[>|<]|\$\$|:::|([*_])[ \t]*(?:\1[ \t]*){2,}$|-[ \t]*-[ \t]*-[-\t ]*$)/.test(
+    own ? rest.slice(offset) : rest,
+  );
+}
+
+/** An item's paragraph with the lazy lines under it that the editor's blocks leave out. */
+function withLazyLines(state: EditorState, block: Block, item: SyntaxNode): Block {
+  if (block.kind !== 'paragraph') return block;
+  const { doc } = state;
+  const first = doc.lineAt(block.lines.from);
+  const outer = state.sliceDoc(first.from, block.containers.at(-1)?.prefix.from ?? first.from);
+  const offset = textOffset(state, item);
+  let end = doc.lineAt(block.lines.to);
+  while (end.number < doc.lines && continuesText(doc.line(end.number + 1).text, outer, offset)) {
+    end = doc.line(end.number + 1);
+  }
+  if (end.to === block.lines.to) return block;
+  return { ...block, text: { ...block.text, to: end.to }, lines: { ...block.lines, to: end.to } };
+}
+
+/**
  * The first item of a list at the top level, out of the list: a paragraph. A one-item list as the
  * format's block change; otherwise the break and the item's marker replaced by a blank line, as a
  * substitution of the break. A blank line goes above it under other text (a lazy line otherwise),
@@ -1176,12 +1211,18 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
  */
 function outOfList(
   state: EditorState,
-  block: Block,
+  taken: Block,
   item: SyntaxNode,
   above: Block | null,
 ): KeyEdit {
   const userEvent = 'delete.backward.block';
   const { doc } = state;
+  // The item's text as CommonMark reads it, with its lazy lines: the editor's blocks end a task
+  // item's text at its first line (the parse's `Task` is no block of theirs), and a paragraph whose
+  // first line starts with a mark's marker at that line (it reads as an HTML line). Out of the list,
+  // a lazy line there that would underline the text once the marker goes is written to stay text,
+  // as in an item read whole (#1952's review: the key wrote a heading the person didn't make).
+  const block = withLazyLines(state, taken, item);
   // Front matter is no block of the body: the line right under its closing `---` is the body's
   // first, as the file's first line is, and no blank line goes between (#291). Under it with no
   // blank line, the edit took the front matter's closing line break, which the format leaves to

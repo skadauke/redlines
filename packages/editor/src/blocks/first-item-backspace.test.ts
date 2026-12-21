@@ -297,6 +297,51 @@ describe('#1952: Backspace at a file’s first item, the shapes #1951 left', () 
   }
 });
 
+// A task item with a lazy line under its text (#1952's review): the editor's blocks read a task's
+// text as its first line alone, where CommonMark reads its lazy lines into it too. Out of the list,
+// a lazy `--` or `===` gets its backslash and a rule its blank line, as under an item without a box:
+// with Track Changes on the key wrote a heading the person didn't make.
+describe('#1952: a task item with a lazy line, out of the list (and a sublist after)', () => {
+  const MATTER = '---⏎title: T⏎---⏎';
+  const rows: [string, string][] = [
+    ['- [ ] ‸one⏎lazy⏎--', 'one⏎lazy⏎\\--'],
+    ['- [ ] ‸one⏎lazy⏎===', 'one⏎lazy⏎\\==='],
+    ['- [ ] ‸one⏎lazy⏎---', 'one⏎lazy⏎⏎---'],
+    ['- [ ] ‸one⏎lazy⏎---⏎After.', 'one⏎lazy⏎⏎---⏎After.'],
+    [`${MATTER}- [ ] ‸one⏎lazy⏎--`, `${MATTER}one⏎lazy⏎\\--`],
+    [`${MATTER}- [ ] ‸one⏎lazy⏎---`, `${MATTER}one⏎lazy⏎⏎---`],
+    // A line as far in as the item's text is the item's own: a sublist there stays a list.
+    ['- ‸one⏎    - a', 'one⏎  - a'],
+  ];
+  for (const [doc, newest] of rows) {
+    const original = doc.replace('‸', '');
+    scriptRows([
+      {
+        name: `${doc}, Track Changes on`,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: { newest, original },
+      },
+      {
+        name: `${doc}, Track Changes off`,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: { file: newest },
+      },
+    ]);
+    it(`${doc}: micromark reads no heading the item didn't have`, () => {
+      const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      const body = (text: string) => text.replace(/^---\ntitle: T\n---\n/, '');
+      const html = micromark(body(newestView(on.file).text));
+      const before = micromark(body(original.replaceAll('⏎', '\n')));
+      expect(html).not.toMatch(/<h\d/);
+      expect(html.includes('<hr />'), 'a rule stays a rule').toBe(before.includes('<hr />'));
+    });
+  }
+});
+
 // The same shapes with a block after them (#1952): written, every invariant holding, but for three
 // whose replacement has no form yet that keeps the blank line before the block, which keep the
 // item, as before (#2051).
