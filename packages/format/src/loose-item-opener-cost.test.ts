@@ -17,6 +17,10 @@ vi.mock('./micromark-read.ts', async (original) => {
       reads.count++;
       return actual.readHtml(...args);
     },
+    readHtmlExactly: (...args: Parameters<typeof actual.readHtmlExactly>) => {
+      reads.count++;
+      return actual.readHtmlExactly(...args);
+    },
   };
 });
 

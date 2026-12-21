@@ -26,7 +26,7 @@ import {
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { readHtml } from './micromark-read.ts';
+import { readHtml, readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
@@ -363,18 +363,22 @@ function scaffolds(
   const repairs: TextChange[] = [];
   // A marker that started a line of text before the edit is left where it stands, but for an opener
   // that starts an item's text: a line that starts with a marker opens an HTML block, in a tight
-  // list (`**bob**` stays as it is written) and a loose one (`<li>bob</li>` where the newest view has
-  // `<li><p>bob</p></li>`), #1974. Where the file reads otherwise, an edit gives it its line (§3.3).
+  // list (`**bob**` stays as it is written, and plain text keeps a line break, `<li>bob\n</li>`) and
+  // a loose one (`<li>bob</li>` where the newest view has `<li><p>bob</p></li>`), #1974. An edit
+  // gives it its line (§3.3) where the file reads otherwise and then reads as its newest view, with
+  // its line breaks read (a lazy line under a paragraph, `2. <!--ins x-->bob`, is left). Only a file
+  // that holds such an opener pays for it: `holdsItemOpener` sends its edits here.
   let otherwise: boolean | undefined;
-  // (Read only where the file holds such an opener: a keystroke in a file without one pays nothing.)
-  const itemOpenerReadsOtherwise = (at: number) =>
-    startsItemText(current, at) && (otherwise ??= readsOtherwise(current, []));
   for (const warning of parsed.warnings) {
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
     if (current.startsWith('<!--split', range.from)) continue;
     const old = warned.has(warning.id);
-    if (old && !itemOpenerReadsOtherwise(range.from)) continue;
+    if (
+      old &&
+      !(startsItemText(current, range.from) && (otherwise ??= readsOtherwiseExactly(current, [])))
+    )
+      continue;
     const read = lineStartKind(current, range.from, hidden);
     // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
     // An old opener after a bullet is at its item's start, where the reader of line starts may take
@@ -420,7 +424,7 @@ function scaffolds(
       : [];
     // (An old marker is put right only where that reads as the newest view.)
     if (old) {
-      if (above || readsOtherwise(current, each)) continue;
+      if (above || readsOtherwiseExactly(current, each)) continue;
       repairs.push(...each);
       continue;
     }
@@ -478,6 +482,14 @@ function readsOtherwise(current: string, repairs: readonly TextChange[]): boolea
   const ledger = parse(file).ledgerRange;
   const body = ledger ? file.slice(0, ledger.from) : file;
   return readHtml(body) !== readHtml(newestView(file).text);
+}
+
+/** `readsOtherwise`, with the line breaks read, as the oracle of the suites reads them (format §12). */
+function readsOtherwiseExactly(current: string, repairs: readonly TextChange[]): boolean {
+  const file = applyChanges(current, repairs);
+  const ledger = parse(file).ledgerRange;
+  const body = ledger ? file.slice(0, ledger.from) : file;
+  return readHtmlExactly(body) !== readHtmlExactly(newestView(file).text);
 }
 
 /**

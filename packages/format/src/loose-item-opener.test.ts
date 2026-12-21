@@ -2,9 +2,9 @@
 // an older form that line-start-marker warns of), once an edit makes its list loose (#1974): the
 // item's text is a paragraph then, and a line that starts with a marker is an HTML block, so the file
 // read `<li>bob</li>` where its newest view has `<li><p>bob</p></li>`. In a tight list too, a line
-// that starts with a marker is an HTML block, and `**bob**` stays as it is written. The placement
-// gives the opener its line (format §3.3), with Track Changes on and off, on any edit in a file that
-// reads otherwise for it; where the file reads as its newest view, the opener stands.
+// that starts with a marker is an HTML block: `**bob**` stays as it is written, and plain text keeps
+// a line break (`<li>bob\n</li>`). The placement gives the opener its line (format §3.3), with Track
+// Changes on and off, on any edit in a file that reads otherwise.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
@@ -86,19 +86,37 @@ describe('an old opener at the start of an item, once its list is loose (#1974)'
             );
           }
 
-  it('a keystroke leaves the old opener where the file reads as its newest view', () => {
-    const before = file('- one\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.', { b2cd: 'bo' });
-    const at = before.indexOf('one') + 3;
+  it('a keystroke anywhere gives the old opener its line, in a tight list too', () => {
+    const before = file('- one\n- <!--ins b2cd-->bob<!--/b2cd-->\n- three\n\nAfter.', {
+      b2cd: 'bo',
+    });
+    const at = before.indexOf('After') + 5;
     for (const tracked of [true, false]) {
       const change: TextChange = { from: at, to: at, insert: 'X' };
       const changes = tracked
         ? trackedEdits(before, [change], context(ada, IDS)).changes
         : untrackedEdit(before, change, {});
-      expect(bodyOf(applyChanges(before, changes)).trimEnd()).toBe(
+      const after = applyChanges(before, changes);
+      expect(bodyOf(after).trimEnd()).toBe(
         tracked
-          ? '- one<!--ins k3x9-->X<!--/k3x9-->\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.'
-          : '- oneX\n- <!--ins b2cd-->bob<!--/b2cd-->\n\nAfter.',
+          ? '- one\n- <!--ins b2cd-->\n  bob<!--/b2cd-->\n- three\n\nAfter<!--ins k3x9-->X<!--/k3x9-->.'
+          : '- one\n- <!--ins b2cd-->\n  bob<!--/b2cd-->\n- three\n\nAfterX.',
       );
+      expectSound(JSON.stringify(after), after);
     }
+  });
+
+  it('an opener after a task box stands: the box is the text start', () => {
+    const before = file('- [ ] one\n- [ ] <!--ins b2cd-->**bob**<!--/b2cd-->\n\nAfter.', {
+      b2cd: 'bo',
+    });
+    const at = before.indexOf('one') + 3;
+    const after = applyChanges(
+      before,
+      untrackedEdit(before, { from: at, to: at, insert: 'X' }, {}),
+    );
+    expect(bodyOf(after).trimEnd()).toBe(
+      '- [ ] oneX\n- [ ] <!--ins b2cd-->**bob**<!--/b2cd-->\n\nAfter.',
+    );
   });
 });
