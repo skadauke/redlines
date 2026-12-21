@@ -335,8 +335,9 @@ export const SHIFT_RETURN: Row[] = [
     odd: 'the first line of a callout',
     file: '> [!NOTE]⏎> xapples pears⏎',
     known: {
-      off: { issue: 2018, file: '> [!NOTE]\\⏎x> apples pears⏎' },
-      on: { issue: 2018, file: '> [!NOTE]\\⏎x> apples pears⏎' },
+      // The letter goes after the `> ` since #1960; the backslash that ends the alert stays.
+      off: { issue: 2018, file: '> [!NOTE]\\⏎> xapples pears⏎' },
+      on: { issue: 2018, file: '> [!NOTE]\\⏎> xapples pears⏎' },
     },
   },
   {

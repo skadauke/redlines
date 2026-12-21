@@ -1971,6 +1971,8 @@ const ask = createAsk(editor, {
   openLink: (address) => openAddress(address),
   ...fileLinks(linkOpening),
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,
@@ -3053,7 +3055,7 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 // The menus show the commands registered by now: plugins register theirs above this line.
 if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
 const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
-shortcutBook.setEntries(shortcutEntries(menuModel));
+shortcutBook.setEntries(shortcutEntries(menuModel, editor.commands.list()));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
 publishShortcutEntries(shortcutBook.entries());
 const checkDrawnCommands = drawnCommandsCheck(editor.commands);

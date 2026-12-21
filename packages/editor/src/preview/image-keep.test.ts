@@ -71,6 +71,19 @@ describe('a picture drawn again', () => {
     expect(pictures(editor)[1]).toBe(before[1]);
   });
 
+  it('is drawn at its size at the text size when handed over before its load was told (#1884)', () => {
+    // The image had loaded (complete, with its size) and its load event was still to come when its
+    // line was drawn again: the event went to listeners taken away, and the picture stayed at its
+    // natural size, half its width at 200%.
+    const editor = editorOf();
+    const before = loaded(editor);
+    expect(before[0]!.style.width).toBe('');
+    editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+    const after = pictures(editor);
+    expect(after[0]).toBe(before[0]);
+    expect(after[0]!.style.width).toBe('calc(120px * var(--rl-text-scale, 1))');
+  });
+
   it('keeps the element of one the selection passes, a block at a time', () => {
     const editor = editorOf();
     const before = loaded(editor);
@@ -122,6 +135,20 @@ describe('a picture drawn again', () => {
     // and its wrap must not be drawn as missing by a listener it left on the image.
     after[0]!.dispatchEvent(new Event('error'));
     expect(oldWrap!.classList.contains('rl-image-missing')).toBe(false);
+  });
+
+  it('gives the moved image its width times the text size when it came before its load event', () => {
+    // An image is complete, with its size, before its load event is dispatched: handed over in
+    // between, it lost the listener that would have set its width times the text size, and was
+    // drawn at its own pixels at 200% text (#1857).
+    const editor = editorOf();
+    const before = loaded(editor);
+    editor.view.dispatch({ selection: { anchor: 0, head: DOC.length } });
+    const after = pictures(editor);
+    expect(after[0], 'the image is the one that moved').toBe(before[0]);
+    expect(after[0]!.style.getPropertyValue('width')).toBe('calc(120px * var(--rl-text-scale, 1))');
+    after[0]!.dispatchEvent(new Event('load'));
+    expect(after[0]!.style.getPropertyValue('width')).toBe('calc(120px * var(--rl-text-scale, 1))');
   });
 
   it('takes the new element when the old one has not loaded, or the picture is not the same', () => {

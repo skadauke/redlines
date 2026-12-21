@@ -534,7 +534,12 @@ The window, on the desktop:
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
   with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
-  and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
+  and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
+  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
+  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  selected picture these keys are what they were, the next binding's, and say nothing (#1884:
+  `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
   Save, and, where an agent can see pictures, "Describe with <agent>" (the default agent, or the one in Ask's
   picker, by its display name). While the agent writes, the field and Save wait; its text then goes into the
@@ -934,6 +939,10 @@ README-style snippets) holds the editor to it.
   WebKit's DOMParser, nothing runs, and links and sources use GitHub's protocols only (`http`,
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
+- **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
+  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
+  The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
 **Links** are drawn underlined and stay text to edit: a click places the caret. ⌘-click opens the
 address in the default browser (Ctrl-click off a Mac), and a pointer at rest on a link shows its
@@ -1652,8 +1661,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
   A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
   the pointer, Return runs it and Escape closes the menu.
-- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
-  Word's keys align the paragraph) are in the Table menu and the column grip's menu, the caret's
+- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (⌘L, ⌘E and ⌘R
+  for the first three, Word's keys for a paragraph's alignment, since a table's alignment is its
+  columns'; they are the table's only with the caret in a table, and elsewhere what they were, #1884)
+  are in the Table menu and the column grip's menu, the caret's
   column checked, and align the columns the selection touches, one step to undo with the selection
   where it was. **They work with Track Changes off and on.** Off, they write the delimiter row as it
   says, in the old row of a pending alignment change and in a pending move's copy too. On, they write
@@ -1765,7 +1776,10 @@ block handles.
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
 read it, so a change works at once and survives a restart. Preferences › Shortcuts lists every
-command under its menu with its key. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
+command under its menu with its key, and after the menus every command that has a key and no menu
+row: a selected picture's alignments, steps, crop and alt text under Image (#1884). Two commands
+can come with one key where each acts in its own place (⌘L aligns a table's column, or a selected
+picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
 ⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
@@ -1789,6 +1803,9 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Code, strikethrough            | ⌃` and ⌃⇧`                                                                                    | Ctrl+` and Ctrl+Shift+`   |
 | Subscript, superscript         | ⌥⌘, and ⌥⌘. (Word's ⌘= and ⇧⌘= are Zoom In here)                                              | Ctrl+Alt+, and Ctrl+Alt+. |
 | Link, clear formatting         | ⌘K and ⌘\                                                                                     | Ctrl+K and Ctrl+\         |
+| A selected picture: align left, center, right | ⌘L, ⌘E and ⌘R (the same in a table align the caret's columns; elsewhere ⌘E is Use Selection for Find) | Ctrl+L, Ctrl+E and Ctrl+R |
+| A selected picture: a step bigger, smaller; crop | ⇧⌘. and ⇧⌘, (⌘> and ⌘<); ⌘K (elsewhere Link)                                   | Ctrl+Shift+. and Ctrl+Shift+,; Ctrl+K |
+| A picture's alt text           | ⌃⌘A                                                                                           | Ctrl+Win+A                |
 | Body, Heading 1 to 6           | ⇧⌘N and ⌘1 to ⌘6                                                                              | Ctrl+Shift+N and Ctrl+1 to Ctrl+6 |
 | Quote, bulleted, numbered, task list | ⌘⌥Q, ⌘⌥U, ⌘⌥O and ⌘⌥X                                                                    | Ctrl+Alt+Q, U, O and X    |
 | Check item (task list)         | ⇧⌘U (checks or unchecks the task items in the selection; it replaces CodeMirror's "redo selection" on the Mac, which Redlines no longer binds there) | Ctrl+Shift+U              |
@@ -1802,7 +1819,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Ctrl+L, Esc |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
 | In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
@@ -3107,15 +3124,16 @@ Agent edits are animated, like a streaming chat answer.
     Allow writes them as steps of the same question; Only the Selection drops them, and so do the
     next question, Esc and the close button. (The question comes after the answer, and not while the
     agent waits, since a tool call of an agent can't wait for a person.)
-  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
-    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
-    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
-    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
-    back." The list is every change this Ask's agents suggested that stands in the text: one
-    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
-    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
-    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
-    question that was stopped or failed after the agent changed something lists the change too,
+  - **The changes, in one line** (#1593, #1880). Under the answer, above its actions, one quiet
+    line in the caption's gray and size says what the agent did: "Claude changed the text · Show",
+    or "Claude made 3 changes · Show", with the name of the agent that made them. **Show**, a link
+    in the line, puts the caret at the next undecided change and scrolls to it, going round. The
+    bubble never asks for the decision: a change of the agent's is decided on its card in the
+    margin, or in the review bar, as anyone's is, and the line says what became of it, from
+    watching the editor as the chat does: "2 of Claude's 3 changes are undecided · Show", then
+    "Claude's change was accepted", "was rejected", or "is no longer in the text" (Undo took the
+    agent's step back, or the words were typed away). No dot, no bold, no buttons, never red. A
+    question that was stopped or failed after the agent changed something says the change too,
     since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
     a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
@@ -3849,22 +3867,22 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
-- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
-  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
-  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
-  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
-  is read again where nothing was seen to decide it). A decision made outside the window (the
-  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
-  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
-  through, an arrow, and what it put in, underlined, in the color the document gives the agent
-  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
-  from the text is all gray). A click on a pending card puts the caret at the change in the text
-  and the keys in the document, as a click on a cited passage does; the others do nothing. The
-  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
-  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
-  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
-  takes the kept word out. The changes the person allows later, past the selection, are put with
-  the same turn, which is told again with them and takes the place of its first telling in the
+- **The changes an Ask suggested** (#1593, #1880) are one quiet line under its answer, as in the
+  bubble, so that the history says what was done without a card for each: "Claude changed the
+  text · Show" while they stand undecided, "2 of Claude's 3 changes are undecided · Show" while
+  some do, and then what became of them: "Claude's change was accepted", "was rejected", "is no
+  longer in the text" (Undo took the agent's step back, the words were typed away, or the chat is
+  read again where nothing was seen to decide it), or for several "Of Claude's 3 changes, 2
+  accepted, 1 rejected". A decision made outside the window (the file reloaded, another person's
+  decision arriving as a plain change) was not seen, so it reads "no longer in the text" as well;
+  Undo and then Redo of a decision made here read it again. **Show** puts the caret at the next
+  undecided change in the text and the keys in the document, as a click on a cited passage does,
+  going round with each press; it is there only while a change is undecided. The chat learns a
+  decision by watching the editor for it, whoever makes it and wherever (the card in the margin,
+  the review bar, Accept All), and keeps what it learned in the turn's record, since the marks are
+  gone from the text by then: Undo of the decision counts the change undecided again and takes
+  the kept word out. The changes the person allows later, past the selection, are put with the
+  same turn, which is told again with them and takes the place of its first telling in the
   history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
