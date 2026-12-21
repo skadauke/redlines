@@ -40,8 +40,9 @@
 }
 
 .rl-onb-fields {
+  --rl-onb-fields-gap: 10px;
   display: grid;
-  gap: 10px;
+  gap: var(--rl-onb-fields-gap);
   margin-top: 12px;
 }
 
@@ -60,6 +61,16 @@
   margin-top: 8px;
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-fields .rl-onb-from {
+  /* 4px under the fields it speaks of (#1869), whatever the grid's gap. */
+  margin-top: calc(4px - var(--rl-onb-fields-gap));
+}
+
+.rl-onb-from.is-gone {
+  /* Edited away: no longer shown or read, but its line stays, so the buttons don't move. */
+  visibility: hidden;
 }
 
 .rl-onb-installs {

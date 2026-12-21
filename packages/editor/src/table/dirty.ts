@@ -48,7 +48,8 @@ function sameShape(old: Table, table: Table): boolean {
 }
 
 /** The end of what a row draws: a header's is its delimiter row's. */
-const rowEnd = (table: Table, row: Row): number => (row.header ? table.delimiter.to : row.to);
+export const rowEnd = (table: Table, row: Row): number =>
+  row.header ? table.delimiter.to : row.to;
 
 const memo = new WeakMap<Transaction, Dirty | null>();
 

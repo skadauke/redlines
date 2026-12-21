@@ -195,9 +195,14 @@ describe("another person's pending marks around the change (#81)", () => {
       '**Start<!--del k3x9 \\n\\n-->‸middle** End',
       'Start<!--del k3x9 \\n\\n-->middle ‸End',
       // A run typed before or after a word that holds his pending emphasis, across a letter (#265).
-      // A paste that holds an HTML tag, beside his bold (#1135). Left out: 'x ca<!--ins k3x9-->_f_<!--/k3x9-->é‸z',
-      // whose own file reads his `_f_` as emphasis where its newest view does not (the marker is
-      // punctuation to the run), so that rejecting any change of the paste gives that file back.
+      // A paste that holds an HTML tag, beside his bold (#1135), and beside his `_f_` typed between
+      // `ca` and `é` as it is written (#1306: the change takes the letters in). The file
+      // 'x ca<!--ins k3x9-->_f_<!--/k3x9-->é‸z', which no edit leaves now, reads his `_f_` as
+      // emphasis where its newest view does not (the marker is punctuation to the run), so that
+      // rejecting any change of the paste gives that file back: it is no target.
+      'x c<!--sub k3x9 aé-->a_f_é<!--/k3x9-->‸z',
+      'x ‸c<!--sub k3x9 aé-->a_f_é<!--/k3x9-->z',
+      'x c<!--sub k3x9 a-->a_f_<!--/k3x9-->‸ éz',
       'x ca<!--fmt k3x9 +bold-->**f**<!--/k3x9-->‸éz',
       'x ca<!--fmt k3x9 +bold-->**f**<!--/k3x9-->é‸z',
       'x ‸ca<!--fmt k3x9 +bold-->**f**<!--/k3x9-->é',

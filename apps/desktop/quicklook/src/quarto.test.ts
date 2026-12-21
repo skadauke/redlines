@@ -66,11 +66,46 @@ describe('the preview of a .qmd file', () => {
     expect(textOf(page)).not.toMatch(/^: /m);
   });
 
-  it('draws references as their labels, and leaves a missing target as it is', () => {
+  it('draws references as their labels', () => {
     expect(page).toContain('<span class="rl-xref">Section 2</span>');
     expect(page).toContain('<span class="rl-xref">Figure 1</span>');
     expect(page).toContain('<span class="rl-xref">Table 1</span>');
-    expect(textOf(renderPreview('See @fig-none.\n', 'x.qmd'))).toContain('@fig-none');
+  });
+
+  it('prints a reference with no target as Quarto does: bold, with a question mark (#1709)', () => {
+    const part = renderPreview(
+      '## Results\n\nThese follow @sec-methods and @fig-sketch, and `@sec-methods` is code.\n',
+      '_results.qmd',
+    );
+    expect(bodyOf(part)).toContain(
+      'These follow <strong>?@sec-methods</strong> and <strong>?@fig-sketch</strong>',
+    );
+    expect(bodyOf(part)).toContain('<code>@sec-methods</code>');
+    // A target that the file has is drawn as its label beside one that it hasn't.
+    expect(
+      bodyOf(renderPreview('# Intro {#sec-intro}\n\n@sec-intro, @fig-none.\n', 'x.qmd')),
+    ).toContain('<span class="rl-xref">Intro</span>, <strong>?@fig-none</strong>');
+  });
+
+  it('reads no reference in an address, or after a letter of any script (#1709)', () => {
+    const body = bodyOf(
+      renderPreview(
+        'See <https://x.org/@sec-x> and https://x.org/@fig-y, ada@sec-x.org and 中@sec-x.\n',
+        'a.qmd',
+      ),
+    );
+    expect(body).toContain('>https://x.org/@sec-x</a>');
+    expect(body).toContain('>https://x.org/@fig-y</a>');
+    expect(body).toContain('中@sec-x');
+    expect(body).not.toContain('?@');
+  });
+
+  it('leaves a reference as written in a file that includes others, whose targets it can’t read', () => {
+    const body = bodyOf(
+      renderPreview('# Report\n\n{{< include _methods.qmd >}}\n\nSee @sec-methods.\n', 'r.qmd'),
+    );
+    expect(body).toContain('See @sec-methods.');
+    expect(body).not.toContain('?@');
   });
 
   it('draws subscripts and superscripts, and not in code or strikethrough', () => {

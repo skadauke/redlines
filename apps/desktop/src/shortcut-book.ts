@@ -9,6 +9,7 @@ import {
   assess as assessKey,
   assign,
   commandEntryId,
+  heldByAnother,
   keyOf as keyIn,
   menuKey,
   normalizeKey,
@@ -103,6 +104,9 @@ export function createShortcutBook(
       const { id } = row;
       if (id && id in overrides && !LOCKED.has(id))
         return overrides[id] ? menuKey(overrides[id]) : undefined;
+      // A key the person gave another command is theirs, not this row's.
+      if (id && row.accelerator && !LOCKED.has(id) && heldByAnother(overrides, id, row.accelerator))
+        return undefined;
       return row.accelerator;
     },
     assess: (id, key) => assessKey(entries, overrides, id, key),
@@ -124,7 +128,8 @@ export function createShortcutBook(
     commandKeys: {
       keyOf(id, fallback) {
         const entry = commandEntryId(id);
-        if (!(entry in overrides)) return fallback;
+        if (!(entry in overrides))
+          return fallback && heldByAnother(overrides, entry, fallback) ? undefined : fallback;
         return overrides[entry] ? normalizeKey(overrides[entry]) : undefined;
       },
       subscribe,
