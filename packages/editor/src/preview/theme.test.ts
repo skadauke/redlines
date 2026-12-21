@@ -26,9 +26,21 @@ describe('the column', () => {
     expect(spec['.rl-quote']).toMatchObject({ paddingLeft: s(18) });
     expect(spec['.rl-image-own']).toMatchObject({ padding: `${s(6)} 0` });
     expect(spec['.rl-codeblock, .rl-frontmatter']).toMatchObject({ padding: `0 ${s(16)}` });
+    // The room above a table is its box's where the first row is drawn, and the room under it is
+    // counted as a block of its own (#1875).
     expect(spec['.rl-tbl-scroll']).toMatchObject({
       margin: '0 0 0 -24px',
-      padding: `${s(6)} 0 ${s(6)} 24px`,
+      padding: `0 0 ${s(6)} 24px`,
+    });
+    expect(spec['.rl-tbl-scroll:has(.rl-th)']).toEqual({ paddingTop: s(6) });
+    // The space between two tables is room above the second one's first row.
+    expect(spec['.rl-tbl-scroll:has(> .rl-tbl > .rl-space-block-table)']).toEqual({
+      paddingTop: `calc(${space('block')} + 3 * ${s(6)})`,
+    });
+    // The block lies over the padding and takes no room of its own.
+    expect(spec['.rl-tbl-room']).toMatchObject({
+      height: s(6),
+      marginBottom: `calc(-1 * ${s(6)})`,
     });
     expect(spec['.rl-tc']).toMatchObject({
       padding: `${s(10)} ${s(16)} ${s(10)} 0`,

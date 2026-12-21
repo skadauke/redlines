@@ -74,18 +74,19 @@ describe('clearing selected cells', () => {
         on: { newest: G('| 11 |  |  |', '| 21 |  |  |') },
       },
       {
-        name: 'a whole row is cleared and stays a row',
-        doc: G('| 11 | 12 | 13 |', '| [21 | 22 | 23] |'),
+        // (A whole row goes with the key, #1877: `emptied.test.ts`.)
+        name: 'all but one cell of a row are cleared, and the row stays',
+        doc: G('| 11 | 12 | 13 |', '| [21 | 22] | 23 |'),
         keys: ['Backspace'],
-        off: { file: G('| 11 | 12 | 13 |', '|  |  |  |') },
-        on: { newest: G('| 11 | 12 | 13 |', '|  |  |  |') },
+        off: { file: G('| 11 | 12 | 13 |', '|  |  | 23 |') },
+        on: { newest: G('| 11 | 12 | 13 |', '|  |  | 23 |') },
       },
       {
         name: 'cells with a <br> and an empty cell among them clear whole',
-        doc: G('| [11<br>x | 12 |  |', '| 21 | 22 | 23] |'),
+        doc: G('| [11<br>x |  | 13 |', '| 21 | 22] | 23 |'),
         keys: ['Backspace'],
-        off: { file: G('|  |  |  |', '|  |  |  |') },
-        on: { newest: G('|  |  |  |', '|  |  |  |') },
+        off: { file: G('|  |  | 13 |', '|  |  | 23 |') },
+        on: { newest: G('|  |  | 13 |', '|  |  | 23 |') },
       },
     ]),
   );
@@ -354,7 +355,7 @@ describe('a rectangle’s edits are one step to undo', () => {
 
   for (const tracking of [false, true]) {
     it(`restores the rectangle selection, Track Changes ${tracking ? 'on' : 'off'}`, () => {
-      const doc = '| a | b |\n| - | - |\n| 11 | 12 |\n| 21 | 22 |\n';
+      const doc = '| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 | 22 | 23 |\n';
       const parent = document.createElement('div');
       document.body.append(parent);
       const editor = createEditor(parent, {
@@ -373,7 +374,8 @@ describe('a rectangle’s edits are one step to undo', () => {
       // The rectangle stays selected after the clear.
       const rect = rectOf(editor.view.state);
       expect(rect?.rows).toEqual([1, 2]);
-      expect(rect && whole(rect)).toBe('row');
+      // No whole rows: these are cleared, where whole rows would go (#1877).
+      expect(rect && whole(rect)).toBeNull();
       expect(undo(editor.view)).toBe(true);
       expect(editor.getDoc()).toBe(doc);
       const { anchor: a, head: h } = editor.view.state.selection.main;
@@ -384,7 +386,7 @@ describe('a rectangle’s edits are one step to undo', () => {
   }
 
   it('writes four deletions in one group with Track Changes on', () => {
-    const doc = '| a | b |\n| - | - |\n| 11 | 12 |\n| 21 | 22 |\n';
+    const doc = '| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 | 22 | 23 |\n';
     const parent = document.createElement('div');
     document.body.append(parent);
     const editor = createEditor(parent, {
