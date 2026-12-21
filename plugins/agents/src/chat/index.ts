@@ -45,7 +45,8 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   /** Shows a one-line message that doesn't interrupt. */
   notice(message: string): void;
   showLog?: (path: string) => void;
-  openPreferences?: () => void;
+  /** Opens Preferences › Agents, at `setting` if one (#1879). */
+  openPreferences?: (setting?: string) => void;
   /** Puts text on the clipboard. Default: the page's own. */
   copy?: (text: string) => Promise<void> | void;
   /** Opens a web address in the person's browser. */

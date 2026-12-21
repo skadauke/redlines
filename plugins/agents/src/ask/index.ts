@@ -75,8 +75,9 @@ export interface AskOptions extends AskDeps {
   /**
    * Opens Preferences › Agents, where an agent is updated or signed in: what a failed line offers
    * when Preferences can put the failure right. Without it, such a failure offers no way there.
+   * `setting` is the row to show, for a sentence's link to it (#1879).
    */
-  openPreferences?: () => void;
+  openPreferences?: (setting?: string) => void;
   /**
    * Where the size the person gives the bubble by its edges is kept, for the next bubble and the
    * next launch (#1378). Without it, the size is kept for as long as Ask is.

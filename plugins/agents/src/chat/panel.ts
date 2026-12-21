@@ -102,7 +102,7 @@ interface ChatHandlers {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  openPreferences?: () => void;
+  openPreferences?: (setting?: string) => void;
   /** Asks the message that failed again, of the built-in agent the failure offers (#1595). */
   askInstead?: (agent: string) => void;
   copy(text: string): void;

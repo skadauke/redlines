@@ -36,7 +36,10 @@ function actions(): LiveLineActions & { calls: string[] } {
 const HOLDS =
   ' Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.';
 
-const buttons = (el: ParentNode) => [...el.querySelectorAll('button')];
+/** The line's buttons, but a sentence's link to Preferences (#1879), which is tested apart. */
+const buttons = (el: ParentNode) => [
+  ...el.querySelectorAll<HTMLButtonElement>('button:not(.rl-prefs-link)'),
+];
 const named = (button: HTMLButtonElement) =>
   button.getAttribute('aria-label') ?? button.textContent ?? '';
 const press = (el: ParentNode, name: string) => {
@@ -137,6 +140,28 @@ describe('renderLiveLine', () => {
     id === null
       ? null
       : (id.split(' ').map((one) => el.querySelector(`#${one}`)?.textContent) ?? []);
+
+  it('makes Preferences › Agents in the question a link to Agents may read (#1879)', () => {
+    const opened: (string | undefined)[] = [];
+    const el = renderLiveLine(ASK, {
+      ...actions(),
+      openPreferences: (setting) => opened.push(setting),
+    });
+    const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
+    const link = note.querySelector<HTMLButtonElement>('.rl-prefs-link');
+    expect(link?.textContent).toBe('Preferences › Agents');
+    expect(link?.getAttribute('aria-label')).toBe('Open Preferences › Agents at Agents may read');
+    // The look of the line's other link, Show log.
+    expect(link?.classList.contains('rl-live-line-log')).toBe(true);
+    link?.click();
+    expect(opened).toEqual(['Agents may read']);
+    // Where Preferences can't be opened, it is the sentence as it was.
+    const without = actions();
+    delete without.openPreferences;
+    const plain = renderLiveLine(ASK, without).querySelector('.rl-ask-note')!;
+    expect(plain.querySelector('button')).toBeNull();
+    expect(plain.textContent).toBe(note.textContent);
+  });
 
   it('says a question changes nothing, where a run says it changes this document', () => {
     const el = renderLiveLine({ ...ASK, readOnly: true }, actions());

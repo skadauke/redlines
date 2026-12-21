@@ -42,9 +42,11 @@ import { startsFilter } from './filter-key.ts';
 import {
   takePaneRequest,
   takeRequestedAction,
+  takeRequestedSetting,
   watchPaneRequests,
   type RequestedAction,
 } from './pane-request.ts';
+import { markSetting } from './mark-setting.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
@@ -612,11 +614,22 @@ window.addEventListener('keydown', (event) => {
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
 const requested = takePaneRequest();
 agentsAction = takeRequestedAction();
-show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
+/** Takes the mark of the setting asked for last away, for a pane that changes first. */
+let unmark = () => {};
+/** Shows `id`, and the setting a sentence's link asked for in it, marked (#1879). */
+const showRequested = (id: PaneId, setting: string | null) => {
+  unmark();
+  show(id);
+  if (setting) unmark = markSetting(pane, setting);
+};
+showRequested(
+  requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
+  takeRequestedSetting(),
+);
 watchPaneRequests((id) => {
   clearFilter();
   agentsAction = takeRequestedAction();
-  show(id);
+  showRequested(id, takeRequestedSetting());
 });
 
 if (isTauri) {

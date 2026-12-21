@@ -11,6 +11,7 @@ import { LIMITS } from '@redlines/agent-tools';
 import { assignColors, type Author, type MetPerson } from '@redlines/editor';
 import type { Parsed } from '@redlines/format';
 import type { AgentScope } from '@redlines/plugin-api';
+import { preferencesLinked } from '@redlines/plugin-api/preferences-link';
 import { icon } from '@redlines/review';
 import { agentHandle, type LiveLine, type RunController } from './runs.ts';
 
@@ -22,9 +23,10 @@ export interface LiveLineActions {
   showLog?: (path: string) => void;
   /**
    * Opens Preferences › Agents, where an agent is updated or signed in. Without it, a failure that
-   * Preferences could put right offers no way there.
+   * Preferences could put right offers no way there. `setting` is the row to show (a sentence's
+   * link to it, #1879).
    */
-  openPreferences?: () => void;
+  openPreferences?: (setting?: string) => void;
   /**
    * Asks the question that failed again, of the agent the failure offers (`instead`, #1595): the
    * built-in agent, for a question put to an agent with no toolbox whose Gateway didn't answer.
@@ -69,7 +71,7 @@ export interface LiveLinesDeps {
   refresh(thread: string): void;
   showLog?: (path: string) => void;
   /** As `LiveLineActions.openPreferences`. */
-  openPreferences?: () => void;
+  openPreferences?: (setting?: string) => void;
   /** Posts a notice in the window's notifications, and returns a way to take it away. */
   notify?: (notice: LiveLineNotice) => { close(): void };
   /** Whether `el` is where the person can see it. By default, by where it is in the window. */
@@ -498,7 +500,15 @@ function asking(
     described.push(folder.id);
     children.push(folder);
   }
-  const note = block('rl-ask-note', askNote(line));
+  // "Preferences › Agents" in it opens the pane at Agents may read (#1879).
+  const open = actions.openPreferences;
+  const note = block('rl-ask-note', '');
+  note.append(
+    preferencesLinked(askNote(line), open && ((place) => open(place.setting)), {
+      setting: 'Agents may read',
+      className: 'rl-live-line-log',
+    }),
+  );
   note.id = `${id}-note`;
   described.push(note.id);
   children.push(note);

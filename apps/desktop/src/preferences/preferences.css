@@ -158,6 +158,24 @@ body {
   column-gap: 14px;
   align-items: start;
   margin-bottom: 14px;
+  border-radius: 6px;
+  transition:
+    background-color 0.6s ease-out,
+    box-shadow 0.6s ease-out;
+}
+
+/* The row a sentence's link asked for (#1879, mark-setting.ts): marked for a moment, then faded.
+   The shadow widens the mark past the row's edges without moving anything. */
+.rl-pref-row-marked {
+  background-color: var(--rl-pressed);
+  box-shadow: 0 0 0 6px var(--rl-pressed);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-pref-row {
+    transition: none;
+  }
 }
 
 .rl-pref-label {

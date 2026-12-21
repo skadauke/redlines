@@ -1635,7 +1635,7 @@ const chat = createChat({
   }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (setting) => openAgentPreferences(setting),
   openLink: (address) => openAddress(address),
   // A cited passage (#1381): one in this document is selected, one in another file opens it.
   passages: documentPassages(
@@ -1921,7 +1921,7 @@ const liveLines = createLiveLines({
   getMet: () => settings.people,
   refresh: (thread) => review.refreshThread(thread),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (setting) => openAgentPreferences(setting),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
   notify: ({ key, kind, text, action }) =>
@@ -2014,7 +2014,7 @@ const ask = createAsk(editor, {
   // bubble by the selection itself.
   pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (setting) => openAgentPreferences(setting),
   // A long answer worth keeping or editing: an Untitled document in a new window. Ask keeps the
   // bubble until the window is open, and says so in a notice when it can't be (a browser tab is
   // refused text on purpose); this logs why.
@@ -2113,17 +2113,23 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  * run's line offers when the agent is too old or signed out. The window can't update or sign in an
  * agent itself; it asks for the pane, and Preferences shows it.
  */
-function openAgentPreferences(): void {
-  openPreferencesPane('agents');
+function openAgentPreferences(setting?: string): void {
+  openPreferencesPane('agents', undefined, setting);
 }
 
 /**
  * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
- * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again),
+ * and the setting to show (a sentence's link to it, #1879).
  */
-function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
+function openPreferencesPane(
+  pane: RequestedPane,
+  action?: RequestedAction,
+  setting?: string,
+): void {
+  // Asked for in a browser too, where the dev page's Preferences (preferences.html) takes it.
+  requestPane(pane, Date.now(), action, setting);
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
