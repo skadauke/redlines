@@ -531,6 +531,11 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
   else if (action) {
     const found = entries().find(({ id }) => id === action.agent);
     if (found) showSheet(found);
+    // Sign In… on a failed run's line starts the agent's own sign-in here, which the card follows
+    // to the end (#1878).
+    if (found && action.signIn === true) {
+      providers.find(({ id }) => id === action.agent)?.card.signIn();
+    }
   }
 
   return () => {

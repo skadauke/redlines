@@ -39,7 +39,8 @@ import {
   prefixLength,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
-import { accept, acceptAll, acceptMarks, reject } from './decide.ts';
+import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
+import { readHtml } from './micromark-read.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -1884,6 +1885,39 @@ function proveDecisions(
   }
 }
 
+/** The blocks micromark reads a text as, in order, without what is inside them. */
+const blocksOf = (text: string): string =>
+  (
+    readHtml(text).match(/<\/?(?:p|h[1-6]|hr|pre|ul|ol|li|blockquote|table|tr|th|td)\b/g) ?? []
+  ).join('');
+
+/**
+ * Whether deciding a pending change, each one alone or all of them, leaves blocks after an inline
+ * format of text with Track Changes off that the same decision leaves no trace of before it (#2080):
+ * syntax written around the whole text of another person's insertion stays when it is rejected, and
+ * `****` reads as a rule, `~~~~` as the start of code. The words in a block may change, as the format
+ * changes them; the blocks may not. A decision that can't be made in either is the walk's to judge.
+ */
+function leavesBlocks(before: string, after: string, ids: readonly string[]): boolean {
+  const decided = (text: string, set: readonly string[], action: 'accept' | 'reject') => {
+    try {
+      return applyChanges(text, (action === 'accept' ? acceptMarks : rejectMarks)(text, [...set]));
+    } catch (error) {
+      if (error instanceof EditError) return undefined;
+      throw error;
+    }
+  };
+  const sets = ids.length > 1 ? [...ids.map((id) => [id]), ids] : [ids];
+  for (const set of sets) {
+    for (const action of ['reject', 'accept'] as const) {
+      const was = decided(before, set, action);
+      const now = decided(after, set, action);
+      if (was !== undefined && now !== undefined && blocksOf(now) !== blocksOf(was)) return true;
+    }
+  }
+  return false;
+}
+
 /** What a region is, for the words of a refusal, and how long it is, which is what a decision on
  * it costs. */
 interface RegionSize {
@@ -3501,6 +3535,15 @@ function ownTypeChanged(
   }
 }
 
+/** Whether a change of a block step puts spaces at the start of a line, and nothing else. */
+function movesLine(text: string, change: TextChange): boolean {
+  return (
+    change.from === change.to &&
+    /^ +$/.test(change.insert) &&
+    (change.from === 0 || text[change.from - 1] === '\n')
+  );
+}
+
 function formatUntrackedIn(
   text: string,
   range: Range,
@@ -3535,7 +3578,14 @@ function formatUntrackedIn(
       } else if (step.kind === 'relink') {
         edits.push({ ...step.url, insert: step.insert });
       } else if (step.kind === 'block') {
-        edits.push(...step.write('', ''));
+        // Spaces put at the start of a line move the line (under an item whose marker gets wider):
+        // they are written there as they are, since typed at the start of a mark's carrier they
+        // would go where the caret stands, after the opener (#1601).
+        edits.push(
+          ...step
+            .write('', '')
+            .map((change) => (movesLine(text, change) ? { ...change, was: '' } : change)),
+        );
         // The first line of a block whose text a mark starts, and the mark's carrier, are written as
         // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
         if (step.direct) {
@@ -3619,6 +3669,9 @@ function formatUntrackedIn(
     if (marks.some((mark) => mark.kind === 'cmt' || mark.kind === 'hl')) {
       const bare = { reading: withoutAnnotations(local) };
       proveDecisions(bare, withoutAnnotations(after), [], others, size, pending);
+    }
+    if (!isBlockOp(op) && others.length > 0 && leavesBlocks(local, after, others)) {
+      throw refused(NEAR_PENDING);
     }
   }
   return changes;

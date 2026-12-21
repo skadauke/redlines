@@ -8,6 +8,7 @@ import {
   CONTAINER_PREFIX,
   breakEnd,
   closerRange,
+  deletedBreakOf,
   lineEnd,
   lineStart,
   openerRange,
@@ -20,6 +21,7 @@ import {
   hiddenError,
   markerRanges,
   paragraphBreaks,
+  PLACEMENT,
   restoredPayload,
   spliceRepairs,
   workingLedger,
@@ -660,6 +662,17 @@ function decide(
   try {
     return widenForKeys(text, parsed, marks, action, decideOnce(text, parsed, marks, action));
   } catch (error) {
+    // A split rejected under a replacement's closer that starts its line (#2005): the closer goes
+    // to the end of the line the split joins.
+    if (
+      error instanceof EditError &&
+      error.message === PLACEMENT.rawHtml &&
+      action === 'reject' &&
+      marks.length === 1
+    ) {
+      const carried = closerCarried(text, parsed, marks[0]!);
+      if (carried) return carried;
+    }
     // A replacement that gives its old text back with other people's marks in it, where those marks
     // can't stand at the top level as they are (a deletion line with typed text after it): the
     // decision is widened to the unit, and the marks in the old text are rejected with it (#936).
@@ -687,6 +700,53 @@ function decide(
       if (!(again instanceof EditError)) throw again;
       throw error;
     }
+  }
+}
+
+/**
+ * The reject of a split whose marker stands right after a replacement's closer at the start of its
+ * line, where the replacement's new text ends in a blank line (an image given a size that parts its
+ * paragraph, beside another person's split, format §3.5, #2005): taking the split's break out would
+ * start the joined line with the closer, which a reader of the file takes, with the rest of the
+ * line, for HTML. The closer goes to the end of that line instead, and the line's text into the
+ * replacement's old text as well, which then holds what the original view reads after it: both views
+ * are what rejecting the split alone gives. Undefined where the shape is not that one.
+ */
+function closerCarried(text: string, parsed: Parsed, split: MarkRange): TextChange[] | undefined {
+  if (split.kind !== 'split' || split.segments.length !== 1) return undefined;
+  const { open } = split.segments[0]!;
+  const start = lineStart(text, open.from);
+  const closer = /^([ \t>]*)<!--\/([a-z0-9]{4})-->$/.exec(text.slice(start, open.from));
+  if (!closer) return undefined;
+  const sub = parsed.marks.find((mark) => mark.id === closer[2] && mark.kind === 'sub');
+  const segment = sub?.segments.length === 1 ? sub.segments[0]! : undefined;
+  const close = segment?.close;
+  if (!sub || !segment || close?.from !== start + closer[1]!.length) return undefined;
+  if (!/\n[ \t>]*\r?\n[ \t>]*$/.test(text.slice(segment.content.from, close.from))) {
+    return undefined;
+  }
+  const end = breakEnd(text, open.to, parsed.ledgerRange?.from);
+  if (end === open.to) return undefined;
+  const to = lineEnd(text, end);
+  const rest = text.slice(end, to);
+  if (rest.trim() === '' || rest.includes('<!--') || rest.includes('-->')) return undefined;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const opener = `<!--sub ${sub.id} ${encodePayload(`${sub.payload ?? ''}${rest}`, eol)}-->`;
+  const ledger = workingLedger(parsed.ledger);
+  delete ledger.marks[split.id];
+  try {
+    return commitEdit(
+      text,
+      [
+        { from: segment.open.from, to: segment.open.to, insert: opener },
+        { from: close.from, to, insert: `${rest}<!--/${sub.id}-->` },
+      ],
+      ledger,
+      { parsed, removes: true, keeps: 'original' },
+    );
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
   }
 }
 
@@ -960,6 +1020,23 @@ function decideNow(
     for (const mark of move.inner) travelling.add(mark.id);
   }
   raw.push(...piecesJoined(text, parsed, marks));
+  // Accepting the deletion of a pending split's whole break cancels the split (format §3.4, #1811):
+  // it stands for nothing then, and its marker would take the next line break written after it for
+  // its own.
+  const joins = new Set(
+    action === 'accept' ? marks.flatMap((mark) => (mark.kind === 'del' ? mark.segments : [])) : [],
+  );
+  if (joins.size > 0) {
+    for (const split of parsed.marks) {
+      if (split.kind !== 'split' || decidedIds.has(split.id)) continue;
+      for (const { open } of split.segments) {
+        const gone = deletedBreakOf(text, open, deletions);
+        if (!gone || !joins.has(gone)) continue;
+        raw.push({ from: open.from, to: open.to, insert: '' });
+        decidedIds.add(split.id);
+      }
+    }
+  }
   if (rowMarks.length > 0) {
     // The rows of a table are decided together, a move's two halves with each other.
     const wanted = new Set(rowMarks.map((mark) => mark.id));

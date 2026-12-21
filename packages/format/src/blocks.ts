@@ -400,7 +400,22 @@ export function splitEnd(
 ): number {
   const end = breakEnd(text, open.to, limit);
   if (end > open.to) return end;
-  const gone = deletions.find((segment) => {
+  const gone = deletedBreakOf(text, open, deletions);
+  return gone ? openerRange(gone).to : open.to;
+}
+
+/**
+ * The deletion of the whole break of a `split`, recorded right after its marker (format §3.4), if
+ * the split's break is deleted so: `open` is the split's marker, and `deletions` the segments of the
+ * deletions of the text. Rejecting the split takes that deletion with it (`splitEnd`), and accepting
+ * that deletion cancels the split, which stands for nothing then (#1811).
+ */
+export function deletedBreakOf(
+  text: string,
+  open: Range,
+  deletions: readonly Segment[],
+): Segment | undefined {
+  return deletions.find((segment) => {
     const { payload } = segment;
     return (
       segment.open.from === open.to &&
@@ -409,7 +424,6 @@ export function splitEnd(
       breakLength(linePrefixAt(text, open.to), payload) === payload.length
     );
   });
-  return gone ? openerRange(gone).to : open.to;
 }
 
 /**
@@ -679,10 +693,18 @@ function readHolder(
   let line = start;
   /** The paragraph's top line so far, after its quote markers. */
   let top: string | undefined;
+  /** Whether the line read last, below this one, starts inside markers. */
+  let carried = false;
   for (let lines = 0; lines < 100 && !isBodyStart(text, line); lines++) {
     line = lineStart(text, line - 1);
     const shown = masked(text, line, lineEnd(text, line), hidden).replace(/\r$/, '');
     const bare = shown.replaceAll('\0', '');
+    // A line of nothing but markers, carried from the line above and on into the line below, is a
+    // link in a chain of carriers (format §3.3), as a second mark's opener under the first one's
+    // stands: the paragraph is in the item whose text the marks start, further up (#2026).
+    const carrier = bare === '' && shown.startsWith('\0') && carried;
+    carried = shown.startsWith('\0');
+    if (carrier) continue;
     const above = quotedColumns(shown.replace(/\0+/g, 'x'));
     if (above.depth !== quotes) return undefined;
     if (HAS_BULLET.test(bare.slice(0, prefixLength(bare)))) {

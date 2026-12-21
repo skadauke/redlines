@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createEditor,
@@ -21,6 +22,7 @@ function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc, author: ada, ...options });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }

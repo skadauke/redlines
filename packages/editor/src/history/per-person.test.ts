@@ -2,6 +2,7 @@
 // Per-person undo (multiuser plan, PR 6): a step knows whose it is. Undo takes back what is left of
 // your own step and keeps what others did since; it never refuses and never takes another person's
 // work with it. Their changes come in as remote changes.
+import { forceParsing } from '@codemirror/language';
 import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { acceptMarks, parse, rejectMarks, trackedEdit, type TextChange } from '@redlines/format';
@@ -35,6 +36,7 @@ function made(doc: string, tracking: boolean) {
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return { editor, said };
 }

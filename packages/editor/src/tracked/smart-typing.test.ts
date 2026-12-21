@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
@@ -39,6 +40,7 @@ function load(doc: string, options: Partial<EditorOptions> & { ids?: string[] } 
     ...rest,
     extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }

@@ -84,6 +84,26 @@ scriptRows([
     expect: { original: '## gamma 42 ##' },
   },
   {
+    // A word typed after deleting a heading's last word in a quote, in front of its closing run, is
+    // a replacement of the heading with its quote, as outside the quote (#2010).
+    name: 'a word typed after the deleted last word of a heading in a quote replaces it',
+    doc: '> ## alpha [gamma] ##',
+    keys: ['Backspace', { type: 'x' }],
+    tc: true,
+    expect: {
+      file: '<sub > ## alpha gamma ##>⏎⏎> ## alpha x ##⏎</sub>',
+      newest: '> ## alpha x ##⏎',
+      original: '> ## alpha gamma ##',
+    },
+  },
+  {
+    name: 'the same for its only word, and in a quote in an item',
+    doc: '- > # [gamma] #',
+    keys: ['Backspace', { type: 'x' }],
+    tc: true,
+    expect: { newest: '- > # x #⏎', original: '- > # gamma #' },
+  },
+  {
     name: 'with Track Changes off the keys type as ever',
     doc: '## [gamma] 42',
     keys: ['Backspace', { type: ' ' }],

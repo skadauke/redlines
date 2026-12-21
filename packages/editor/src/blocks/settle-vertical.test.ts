@@ -6,6 +6,7 @@
 // end of the row above when it aimed at that row, or at the space between the blocks (#491), and is
 // left where it landed when it aimed at the next block's own row, its goal in the block's indent
 // (#650).
+import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -33,6 +34,7 @@ function setUp() {
     tracking: false,
     view: 'clean',
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   const real = editor.view;
   const closers = BODY.indexOf('<!--/k3x9-->');

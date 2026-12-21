@@ -80,6 +80,12 @@ export interface AgentCard {
   start(): void;
   /** Whether an update or a sign-in is under way. */
   busy(): boolean;
+  /**
+   * Starts the agent's own sign-in, as its Sign In does, once the card has found it signed out: at
+   * once when it knows, else when the look under way ends (a failed run's Sign In…, #1878). An
+   * agent that is signed in, or can't be signed in from here, is left as it is.
+   */
+  signIn(): void;
   /** Draws the Ask row again, after the default agent changed. */
   syncDefault(): void;
   /** The Redlines skill's folder and state, for Advanced: set once it has been looked at. */
@@ -192,6 +198,8 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
   let asked = 0;
   /** An update or a sign-in is under way: nothing else is started meanwhile. */
   let activity: 'update' | 'sign-in' | null = null;
+  /** A sign-in was asked for before the card knew whether the agent is signed out (#1878). */
+  let signInWanted = false;
   let last: AgentState | null = null;
   /** What the last look that ended found, which stays while the next look is under way. */
   let settled: AgentState | null = null;
@@ -286,6 +294,10 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
         if (!alive() || mine !== asked || activity !== null) return;
         settled = state;
         draw(state);
+        if (signInWanted) {
+          signInWanted = false;
+          if (signsIn(state)) signInIt();
+        }
         lookForNewer(state, mine, fresh);
         links.looked(state?.found === true && state.signedIn);
         skillUi.look(state?.found === true);
@@ -424,6 +436,12 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     }
     void follow(doing, started);
   };
+  /** Whether the agent is signed out and can be signed in from here. */
+  const signsIn = (state: AgentState | null) =>
+    state?.found === true &&
+    !state.signedIn &&
+    state.reason === 'signed-out' &&
+    agent.signIn !== undefined;
   const updateIt = () => begin('update', () => agent.update!());
   const signInIt = () => begin('sign-in', () => agent.signIn!());
   const showLog = () => {
@@ -472,6 +490,11 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     },
     check,
     busy: () => activity !== null,
+    signIn() {
+      if (activity !== null) return;
+      if (settled !== null && last === settled && signsIn(settled)) signInIt();
+      else signInWanted = true;
+    },
     start() {
       const going = agent.running?.();
       if (going) void follow(going.doing, going.ended);

@@ -3,6 +3,7 @@
 // reopen and a decision are recorded with what was asked, and deriving the record gives what the
 // first time wrote. A decision carries the mark as the person saw it, and on newer text it is not
 // applied to a mark that changed or is gone.
+import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { accept, acceptMarks, applyChanges, reject, rejectMarks } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -204,6 +205,7 @@ describe('in the editor', () => {
         }),
       ],
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     return { editor, seen };
   }

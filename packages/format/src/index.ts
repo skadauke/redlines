@@ -29,7 +29,7 @@ export { describePictureChange, pictureOf } from './picture-change.ts';
 export { embeddedPictures, hideEmbedded, lighten, standInOf, withoutEmbedded } from './embedded.ts';
 export type { EmbeddedPicture, LightDocument } from './embedded.ts';
 export type { Picture } from './picture-change.ts';
-export { parse, parseStats } from './parse.ts';
+export { loneInlineTag, opensUnderBlock, parse, parseStats } from './parse.ts';
 export type { Change as ParseChange } from './scan.ts';
 export { applyChanges, eolOf } from './changes.ts';
 export {
@@ -132,7 +132,8 @@ export { tierOfCode } from './refusals.ts';
 export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';
-export { findInPayload, payloadMarksOf } from './payload-marks.ts';
+export { findInPayload, newestOldText, newestOldTextOf, payloadMarksOf } from './payload-marks.ts';
+export { keptInDeletion, keptThreadPlace } from './table-kept.ts';
 export type { PayloadFound } from './payload-marks.ts';
 export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './block-move.ts';
 export type { BlockGap, BlockRun } from './block-move.ts';
