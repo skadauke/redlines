@@ -23,10 +23,11 @@ export type FailureStep =
   | 'try-again';
 
 /**
- * Where in Preferences › Agents a failure's button opens: the sheet of the agent that failed
- * (`agent`, its id), the menu of Add Agent… (`add`), or the pane as it opens (none).
+ * Where in Preferences › Agents a button or a link opens: the sheet of the agent that failed
+ * (`agent`, its id), the menu of Add Agent… (`add`), a setting's row (`setting`, its label, for a
+ * sentence's link to it, #1879), or the pane as it opens (none).
  */
-export type PreferencesPlace = { agent: string } | 'add' | undefined;
+export type PreferencesPlace = { agent: string } | { setting: string } | 'add' | undefined;
 
 /** Where `step`, for the agent `agent`, is put right. */
 export function placeOf(step: FailureStep, agent: string): PreferencesPlace {

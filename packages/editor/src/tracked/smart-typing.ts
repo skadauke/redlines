@@ -10,6 +10,7 @@ import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, type TransactionSpec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { EditorTyping } from '../api.ts';
+import { dialectFacet } from '../dialect.ts';
 import { mathOf } from '../preview/math.ts';
 import { citationsOf } from '../preview/quarto-cites.ts';
 import { bodyEnd, parsedField, viewModeField } from './field.ts';
@@ -78,7 +79,11 @@ export function autocorrects(state: EditorState, from: number, to: number): bool
   if (inUncorrected(state, from) || inUncorrected(state, to)) return false;
   // Math, inline or a display, and a citation's key (`@smith2020`): the parser leaves both as text.
   const within = (range: { from: number; to: number }) => range.from <= from && to <= range.to;
-  if (mathOf(state.doc).some(within) || citationsOf(state.doc).some(within)) return false;
+  if (
+    mathOf(state.doc, state.facet(dialectFacet)).some(within) ||
+    citationsOf(state.doc).some(within)
+  )
+    return false;
   const front = syntaxTree(state).topNode.firstChild;
   if (front?.name === 'FrontMatter' && from <= front.to) return false;
   const ledger = bodyEnd(state.field(parsedField));

@@ -24,6 +24,8 @@ import { referenceDefinition, referenceLabel } from '../reference-definitions.ts
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
+import { dragBlockAt } from '../blocks/drag.ts';
+import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -211,6 +213,10 @@ export function columnWidth(view: EditorView): number {
   return width > 0 ? width : 720;
 }
 
+/** The handles of a drawn picture, which a press on takes for itself: the resize strips and the move
+ * handle (#1883). */
+const PICTURE_HANDLES = '.rl-image-handle, .rl-image-move';
+
 /** The picture, or its alt text. */
 class ImageWidget extends WidgetType {
   readonly alt: string;
@@ -395,6 +401,8 @@ class ImageWidget extends WidgetType {
       });
       frame.append(handle);
     }
+    // A picture on a line of its own is a block, and has a table's handle at its top left (#1883).
+    if (this.own) frame.append(moveHandle(view, wrap));
     shown.set(wrap, this);
     keepFor(view, this, wrap, frame, img);
     return wrap;
@@ -464,8 +472,43 @@ class ImageWidget extends WidgetType {
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
   override ignoreEvent(event: Event): boolean {
-    return event.target instanceof Element && event.target.closest('.rl-image-handle') !== null;
+    return event.target instanceof Element && event.target.closest(PICTURE_HANDLES) !== null;
   }
+}
+
+/**
+ * The handle at the top left of a picture on a line of its own, as a table has (#1883): a press
+ * selects the picture, and a drag from it moves the picture's line as blocks are moved (one step to
+ * undo, tracked with Track Changes on). A right-click on it is the picture's, as one on the picture
+ * is: the toolbar opens there with the Image menu down.
+ */
+function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
+  const handle = document.createElement('span');
+  handle.className = 'rl-image-move';
+  // A button VoiceOver names and explains; the keyboard selects and moves the picture without it.
+  handle.setAttribute('role', 'button');
+  handle.setAttribute('aria-label', objectHandleLabel('picture'));
+  handle.setAttribute('aria-description', objectHandleDescription('picture'));
+  handle.title = objectHandleLabel('picture');
+  handle.append(handleDots());
+  handle.addEventListener('mousedown', (event) => {
+    // The press is the handle's: the caret doesn't come here, and the source stays hidden.
+    event.preventDefault();
+    event.stopPropagation();
+    // A Control-click is a right-click on a Mac: no drag.
+    if (event.button !== 0 || event.ctrlKey) return;
+    const image = pictureAt(view, wrap);
+    if (!image) return;
+    view.dispatch({
+      selection: { anchor: image.from, head: image.to },
+      userEvent: 'select.pointer',
+    });
+    view.focus();
+    const line = view.state.doc.lineAt(image.from);
+    // The press already selected the picture, which is all a click does: nothing to run.
+    dragBlockAt(view, { from: line.from, to: line.to }, event, () => {});
+  });
+  return handle;
 }
 
 /** The widget each drawn image shows, for `updateDOM` to tell what changed. */
@@ -962,21 +1005,30 @@ const selectedImageLook = EditorView.editorAttributes.compute(
   },
 );
 
+/**
+ * The text of the picture drawn at `element` (the picture, or anything in it, its handles among
+ * them), or null where no picture is drawn there: what a right-click on it selects (#1883).
+ */
+export function pictureAt(view: EditorView, element: Element): { from: number; to: number } | null {
+  const wrap = element.closest('.rl-image');
+  if (!wrap || !view.contentDOM.contains(wrap)) return null;
+  let node: SyntaxNode | null;
+  try {
+    node = imageNodeAt(view.state, view.posAtDOM(wrap));
+  } catch {
+    return null;
+  }
+  const image = node && imageOfNode(view.state, node);
+  return image ? { from: image.from, to: image.to } : null;
+}
+
 // A click, not the press: a press that starts a drag across text is the editor's own.
 const clickSelects = EditorView.domEventHandlers({
   click(event, view) {
     if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     const target = event.target;
-    if (!(target instanceof Element) || target.closest('.rl-image-handle')) return false;
-    const wrap = target.closest('.rl-image');
-    if (!wrap || !view.contentDOM.contains(wrap)) return false;
-    let node: SyntaxNode | null;
-    try {
-      node = imageNodeAt(view.state, view.posAtDOM(wrap));
-    } catch {
-      return false;
-    }
-    const image = node && imageOfNode(view.state, node);
+    if (!(target instanceof Element) || target.closest(PICTURE_HANDLES)) return false;
+    const image = pictureAt(view, target);
     if (!image) return false;
     view.focus();
     view.dispatch({
@@ -1015,7 +1067,7 @@ export function imagePress(
     if (event.detail >= 2) {
       const hit = event.target instanceof Element ? event.target : null;
       const wrap = hit?.closest('.rl-image');
-      if (wrap && view.contentDOM.contains(wrap) && !hit?.closest('.rl-image-handle')) {
+      if (wrap && view.contentDOM.contains(wrap) && !hit?.closest(PICTURE_HANDLES)) {
         first = null;
         let node: SyntaxNode | null = null;
         try {

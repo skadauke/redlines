@@ -2129,9 +2129,13 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  */
 /**
  * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
- * failed, or Add Agent… (#1878).
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879).
  */
 function openAgentPreferences(place?: PreferencesPlace): void {
+  if (typeof place === 'object' && 'setting' in place) {
+    openPreferencesPane('agents', undefined, place.setting);
+    return;
+  }
   openPreferencesPane(
     'agents',
     place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
@@ -2140,11 +2144,17 @@ function openAgentPreferences(place?: PreferencesPlace): void {
 
 /**
  * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
- * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again),
+ * and the setting to show (a sentence's link to it, #1879).
  */
-function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
-  // Asked first, in a browser tab too, where the journeys read what was asked.
-  requestPane(pane, Date.now(), action);
+function openPreferencesPane(
+  pane: RequestedPane,
+  action?: RequestedAction,
+  setting?: string,
+): void {
+  // Asked first, in a browser tab too, where the journeys read what was asked and the dev page's
+  // Preferences (preferences.html) takes it.
+  requestPane(pane, Date.now(), action, setting);
   if (!isTauri) return notice.flash('Preferences are in the app.');
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
