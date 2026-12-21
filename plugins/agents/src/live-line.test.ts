@@ -22,7 +22,13 @@ import { createRuns, type LiveLine } from './runs.ts';
 
 const me: Author = { handle: 'ada', name: 'Ada Lovelace' };
 
-function actions(): LiveLineActions & { calls: string[] } {
+/** Whether Preferences says it started a sign-in for a Sign In… (#1878): what `begins` holds. */
+const asksSignIn = (place: PreferencesPlace) => typeof place === 'object' && 'signIn' in place;
+
+/** Lets what Preferences answered reach the line. */
+const answered = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+function actions(begins = true): LiveLineActions & { calls: string[] } {
   const calls: string[] = [];
   return {
     calls,
@@ -30,8 +36,10 @@ function actions(): LiveLineActions & { calls: string[] } {
     stop: () => calls.push('stop'),
     dismiss: () => calls.push('dismiss'),
     showLog: (path) => calls.push(`log ${path}`),
-    openPreferences: (place) =>
-      calls.push(place === undefined ? 'preferences' : `preferences ${JSON.stringify(place)}`),
+    openPreferences: (place) => {
+      calls.push(place === undefined ? 'preferences' : `preferences ${JSON.stringify(place)}`);
+      return asksSignIn(place) ? Promise.resolve(begins) : undefined;
+    },
     tryAgain: () => calls.push('again'),
     askInstead: (agent) => calls.push(`instead ${agent}`),
   };
@@ -150,7 +158,9 @@ describe('renderLiveLine', () => {
     const opened: PreferencesPlace[] = [];
     const el = renderLiveLine(ASK, {
       ...actions(),
-      openPreferences: (place) => opened.push(place),
+      openPreferences: (place) => {
+        opened.push(place);
+      },
     });
     const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
     const link = note.querySelector<HTMLButtonElement>('.rl-prefs-link');
@@ -172,7 +182,12 @@ describe('renderLiveLine', () => {
     const opened: PreferencesPlace[] = [];
     const el = renderLiveLine(
       { ...ASK, agentName: 'Preferences › General' },
-      { ...actions(), openPreferences: (place) => opened.push(place) },
+      {
+        ...actions(),
+        openPreferences: (place) => {
+          opened.push(place);
+        },
+      },
     );
     const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
     expect(note.textContent).toContain('Preferences › General reads files here');
@@ -513,7 +528,8 @@ describe('renderLiveLine', () => {
     const ROWS: [AgentFailure | undefined, string, string][] = [
       ['not-installed', 'Install…', SHEET],
       ['too-old', 'Update…', SHEET],
-      ['signed-out', 'Sign In…', SHEET],
+      // Sign In… starts the agent's own sign-in in its sheet.
+      ['signed-out', 'Sign In…', 'preferences {"agent":"claude","signIn":true}'],
       // A refused token or pairing: trying again sends the same, so the connection's sheet.
       ['refused', 'Check Connection…', SHEET],
       ['no-agent', 'Set Up an Agent…', 'preferences "add"'],
@@ -591,11 +607,53 @@ describe('renderLiveLine', () => {
           new RegExp(`^${message.replace(/[.?]/g, '\\$&')} ${label}`),
         );
         press(el, label);
+        const place = cause === 'signed-out' ? { agent: sheet, signIn: true } : { agent: sheet };
         expect(act.calls).toEqual([
-          sheet === '' ? 'again' : `preferences ${JSON.stringify({ agent: sheet })}`,
+          sheet === '' ? 'again' : `preferences ${JSON.stringify(place)}`,
         ]);
       },
     );
+
+    it('is Try Again once Preferences has started the sign-in, drawn again or not', async () => {
+      const act = actions();
+      const line = { ...failure('signed-out'), logPath: '/logs/run.jsonl' };
+      const el = renderLiveLine(line, act);
+      document.body.append(el);
+      const signIn = buttons(el)[0]!;
+      signIn.focus();
+      press(el, 'Sign In…');
+      await answered();
+      expect(buttons(el).map(named)).toEqual(['Try Again', 'Show log', 'Dismiss']);
+      // The same button, with its words changed: the focus stays where the person was.
+      expect(buttons(el)[0]).toBe(signIn);
+      expect(document.activeElement).toBe(signIn);
+      el.remove();
+      press(el, 'Try Again');
+      expect(act.calls).toEqual(['preferences {"agent":"claude","signIn":true}', 'again']);
+      // The same failure, drawn again, stays so; another is asked to sign in afresh.
+      expect(buttons(renderLiveLine(line, act)).map(named)[0]).toBe('Try Again');
+      expect(buttons(renderLiveLine({ ...line }, act)).map(named)[0]).toBe('Sign In…');
+    });
+
+    it('stays Sign In… where Preferences started no sign-in', async () => {
+      // The agent was found signed in, or can't be signed in from its sheet.
+      const act = actions(false);
+      const el = renderLiveLine(failure('signed-out'), act);
+      press(el, 'Sign In…');
+      await answered();
+      expect(buttons(el).map(named)[0]).toBe('Sign In…');
+      expect(buttons(renderLiveLine(failure('signed-out'), act)).map(named)[0]).toBe('Sign In…');
+    });
+
+    it('stays Sign In… where the place can’t try again', async () => {
+      const act = actions();
+      delete act.tryAgain;
+      const el = renderLiveLine(failure('signed-out'), act);
+      press(el, 'Sign In…');
+      await answered();
+      expect(buttons(el).map(named)).toEqual(['Sign In…', 'Dismiss']);
+      expect(act.calls).toEqual(['preferences {"agent":"claude","signIn":true}']);
+    });
 
     it('names no agent when there is none: the agent asked for is gone', () => {
       const el = renderLiveLine(
@@ -767,7 +825,10 @@ function liveLines(overrides: Partial<LiveLinesDeps> = {}) {
     getParsed: () => PLAIN,
     refresh: (thread) => refreshed.push(thread),
     showLog: (path) => logs.push(path),
-    openPreferences: () => logs.push('preferences'),
+    openPreferences: (place) => {
+      logs.push('preferences');
+      return asksSignIn(place) ? Promise.resolve(true) : undefined;
+    },
     notify: (notice) => {
       const shown = { notice, closed: false };
       notices.push(shown);
@@ -972,13 +1033,15 @@ describe('createLiveLines', () => {
       cause: 'signed-out',
     };
     s.set('c2dk', setupFailure);
-    press(s.lines.footer('c2dk')!, 'Sign In…');
-    expect(s.logs).toEqual(['preferences']);
     await frame();
     // What the person can do about it is sign in, so that is the notification's button too.
     expect(s.notices.map(({ notice }) => notice.action?.label)).toEqual(['Sign In…']);
     s.notices[0]?.notice.action?.run();
-    expect(s.logs).toEqual(['preferences', 'preferences']);
+    expect(s.logs).toEqual(['preferences']);
+    await answered();
+    // Then the line's button is Try Again, which runs the thread again.
+    press(s.lines.footer('c2dk')!, 'Try Again');
+    expect(s.calls).toEqual(['retry c2dk']);
   });
 
   it('tries the thread’s run again from the line', () => {
