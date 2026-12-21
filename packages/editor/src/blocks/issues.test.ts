@@ -328,13 +328,14 @@ describe('the linked issues', () => {
         },
       },
       {
-        name: '#204: Delete in an empty nested item whose break is another person’s split: written whole',
+        name: '#204: Delete in an empty nested item whose break is another person’s split: its break deleted',
         doc: '- one<split>⏎  - ‸⏎- two',
         others: 'bo',
         keys: ['Delete'],
         off: { file: '- one<split>⏎  - ⏎- two', refusal: SELF_CHECK },
-        // The item and its split are the old text of a replacement (#808).
-        on: { file: '- <sub one<!--split zbb9-->⏎  - >⏎  one</sub>⏎- two' },
+        // The deletion of Bo's whole break, as the item without a split is deleted: accepting it
+        // cancels the split (#1811). It was the old text of a replacement with the split (#808).
+        on: { file: '- one<split><del ⏎  - >⏎- two' },
       },
       {
         name: '#204: a character with a combining accent goes in two presses, as elsewhere',

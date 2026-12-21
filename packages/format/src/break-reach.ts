@@ -144,15 +144,14 @@ function readings(
 /**
  * Whether a line break can come to follow `at` with nothing but the syntax of a hard break before
  * it (`syntax` so far), once the markers there are decided: each removed, or its change rejected,
- * which takes an insertion's text away or brings a deletion's back. The markers of `stays` stay,
- * and the deletion `joined` is only accepted. True or false; undefined where that can't be told.
+ * which takes an insertion's text away or brings a deletion's back. The markers of `stays` stay.
+ * True or false; undefined where that can't be told.
  */
 function breakAhead(
   text: string,
   at: number,
   syntax: string,
   stays: ReadonlySet<string>,
-  joined: string | undefined,
   markerAt: (position: number) => MarkerAt | undefined,
   limit: number,
   budget: { left: number },
@@ -184,10 +183,10 @@ function breakAhead(
     const then = (from: number, restored = ''): boolean | undefined => {
       const so = through(restored, syntax);
       if (typeof so === 'boolean') return so;
-      return breakAhead(text, from, so, stays, joined, markerAt, limit, budget);
+      return breakAhead(text, from, so, stays, markerAt, limit, budget);
     };
     const ways = [then(marker.end)];
-    if (marker.id !== joined && marker.role === 'open') {
+    if (marker.role === 'open') {
       if (marker.kind === 'split') ways.push(then(marker.breakEnd ?? marker.end));
       if (marker.kind === 'ins' || marker.kind === 'sub') {
         ways.push(then(marker.through ?? marker.end, marker.restores));
@@ -319,7 +318,8 @@ function breakDependsOn(
     // two lines, or other changes. Once those are decided, a line break behind them, with nothing
     // but the syntax of a hard break between, would be the split's. The deletion of the split's
     // break belongs to it: rejecting it gives the split its break back, which rejecting the split
-    // takes away as it takes the deletion, so that is no other reading.
+    // takes away as it takes the deletion, so that is no other reading; and accepting it cancels
+    // the split.
     const join = markerAt(at);
     const own =
       join?.kind === 'del' &&
@@ -330,18 +330,23 @@ function breakDependsOn(
     let ahead = at;
     while (/[ \t\\]/.test(text[ahead] ?? '')) ahead++;
     const named = markerAt(ahead)?.id;
-    const grows = breakAhead(text, at, '', new Set([id]), own, markerAt, limit, {
-      left: READINGS,
-    });
+    // Behind the deletion of its own break there is no such reading: accepting that deletion
+    // cancels the split (format §3.4, #1811), and until then the deletion stands between them.
+    const grows =
+      own === undefined &&
+      breakAhead(text, at, '', new Set([id]), markerAt, limit, { left: READINGS });
     if (grows !== false && named !== id) return named;
     // Rejected, the deletion gives the split its break back, read with what follows it now.
     if (own !== undefined && join) {
       const restored = join.restores ?? '';
       const lines = readings(text, join.end, id, markerAt, { left: READINGS, limit }, '');
       const linePrefix = linePrefixAt(text, at);
+      // (A line that goes on from the opener of a rejected insertion is read from that opener, which
+      // stands behind the deletion: an insertion that opens in front of it holds the split.)
       const reads = (line: Reading) =>
+        line.joined ||
         breakLength(linePrefix, restored + line.before + line.rest + line.following) ===
-        restored.length;
+          restored.length;
       if (!lines || !lines.every(reads)) return markerAt(join.end)?.id ?? own;
     }
     return undefined;

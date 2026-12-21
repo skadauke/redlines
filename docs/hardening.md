@@ -97,6 +97,21 @@ can't hold a marker, such as code, is changed whole, as a substitution with the 
 payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd` files, #370), and
 §3.7's agreement with micromark on what a table is.
 
+**A decision that takes a second mark with it.** Accepting the deletion of a pending split's whole
+break, recorded right after the split's marker (a join), cancels the split (§3.4, #1811). It is a
+change to what a decision does, made for one reason: a split with no break read the next line break
+written after its marker as its own, so no form at the grain of the edit held text typed on the
+blank line of another person's paragraph break (it was a replacement of the two paragraphs). The
+check that reads a split's break in every way its neighbours can be decided (`breakDependsOn` in
+`break-reach.ts`) goes by the same rule: behind the deletion of its whole break a split reads
+nothing once that deletion is accepted, and its break as it was once it is rejected, with what
+follows. `their-break-typed.test.ts` holds the decision (the join accepted, rejected, and the split
+rejected with it; a deletion that is not the whole break cancels nothing) and the writer's form in
+a paragraph, a quote, a list item, a numbered item and under a heading, for words, white space,
+lines and blocks typed, in LF and CRLF, each read in every order by micromark. The review's
+differential, over documents drawn with splits, joins and text typed in breaks, is in the pull
+request.
+
 ### The random suites: `packages/format/src`
 
 `random-docs.ts` has the seeded generators: `randomDocument` (blocks with other people's insertions,

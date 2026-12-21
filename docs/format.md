@@ -2053,6 +2053,13 @@ the second cancels it. Deleting the break of someone else's pending split is a j
 of the break stands right after the split's marker, with the break as its payload
 (`One<!--split s3vb--><!--del d3x9 \n\n-->two`). It belongs to the split. The original view leaves
 it out, and rejecting the split removes both. Accepting the split leaves the deletion pending.
+**Accepting the deletion cancels the split** (#1811): its marker and its ledger entry go with the
+deletion's, and the two blocks are one, with no mark. A split with no break stands for nothing, and
+would read the next line break written after its marker as its own: text and a line break typed
+behind the join, the join accepted and the split then rejected, lost that line break in one order
+of decisions and kept it in the other. The deletion that cancels is the one rejecting the split
+takes with it: recorded right after the marker, its payload the whole break as the split's line
+reads it. Rejecting the deletion gives the split its break back.
 
 **Typing on the line after a break.** Text typed right after the break of your own pending split
 becomes one insertion with the split, as if the break and the text had been typed together:
@@ -2093,9 +2100,22 @@ and the break stays, plain: a blank line there changes nothing that is rendered,
 its white space and its line break out plain too, leaving the blocks as far apart as the original
 has them. Where the next block follows with no blank line and the blocks would read otherwise, the
 split is cancelled as before.
-Taking the last line break out of the break cancels the split. In another person's break, the text
-is refused until that change is decided, white space too: it would part the break, and rejecting the
-split would then take one of its line breaks away and leave the other. Deleting the text again gives
+Taking the last line break out of the break cancels the split. Text in another person's break,
+white space too, would part the break, and rejecting the split would then take one of its line
+breaks away and leave the other. So their break is deleted, which is a join (above), and typed again
+with the text behind the join, as your own: `new` on the blank line of Bo's paragraph break is
+`One <!--split s3vb--><!--del k3x9 \n\n--><!--ins w8nn--><!--split p3qz-->\nnew<!--/w8nn--><!--split q4gt-->\ntwo`,
+in a quote and a list item with the prefix of their lines
+(`> One <!--split s3vb--><!--del k3x9 \n>\n> --><!--ins w8nn--><!--split p3qz-->\n> new<!--/w8nn--><!--split q4gt-->\n> two`),
+and white space alone is the join and one split whose break has the blank line
+(`One <!--split s3vb--><!--del k3x9 \n\n--><!--split w8nn-->\n \ntwo`). Accepting the join cancels
+their split, so the split never reads a typed line break as its own; rejecting it gives their break
+back in front of what was typed; and rejecting their split takes the join with it (#1811; it was a
+replacement of the two paragraphs, §3.12). The replacement stays where the fine form would read
+otherwise: in the syntax of a hard break, where the break given back would take the next line break
+for a blank line; where the break does not take all the indentation of the line after it (an item
+in a quote), which would leave the typed text's markers outside the item; and for more than one
+line typed in a list item. Deleting the text again gives
 the blank line back: where a deletion brings two of your splits together, the second right behind
 the first's break, the first's break takes the second's in, as far as it reads, and the second's
 marker goes, or moves behind it with the rest of its break, as Enter makes them. Deleting such a

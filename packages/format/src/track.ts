@@ -243,6 +243,9 @@ interface Plan {
   readonly raw: string[];
   /** Line breaks were written as they are, with no mark: the original text has more of them. */
   plain: boolean;
+  /** The split of another person whose break this call typed text in: the break is deleted and
+   * typed again with the text (`typedInBreak`). */
+  inBreakOf?: SplitUnit;
   /** Where a blank line is content (`Scan.verbatim`), once asked for. */
   verbatim?: readonly Verbatim[];
   /** The marks this call made or changed. */
@@ -4594,6 +4597,13 @@ function ownTextOnly(plan: Plan, from: number, to: number): boolean {
   return true;
 }
 
+/** The refusal of text typed inside another person's break, where no fine form holds it. */
+function inTheirBreak(plan: Plan, unit: SplitUnit): EditError {
+  const mark = plan.parsed.marks.find((candidate) => candidate.id === unit.id);
+  const name = mark ? nameOf(plan.parsed, mark, plan.ctx.author) : 'this line break';
+  return new EditError(`Text typed inside ${name} can't be tracked.`, 'no-legal-placement');
+}
+
 /**
  * Text typed inside the break of a split, past its marker, but for the line after it: in the syntax
  * of a hard break, or on the blank line of a paragraph break (format §3.4). In front of the marker
@@ -4603,24 +4613,24 @@ function ownTextOnly(plan: Plan, from: number, to: number): boolean {
  * line of the split's block, after the prefix that the block's lines have (`> ` in a quote, the
  * indentation of a list item's lines), so that its line breaks read as the split's did. Splits of
  * the author's own right behind the break, which Enter three times leaves, are typed again with it:
- * the line break after the text would stand right in front of theirs. In another person's break,
- * the text is refused until that change is decided: parted by the text, the break would read
- * otherwise once the split is decided.
+ * the line break after the text would stand right in front of theirs. Another person's break can't
+ * be parted by the text: it would read otherwise once the split is decided. It is deleted, which is
+ * a join (`join` in what is returned), and typed again with the text behind the join (#1811):
+ * accepting the join cancels their split, so the split never reads a typed line break as its own.
  *
- * @throws EditError when the split is another person's.
+ * @throws EditError when the split is another person's and the break does not take all the
+ *   indentation of the next line (an item in a quote): given back by rejecting the join, the break
+ *   would leave the markers of the typed text in front of that indentation, outside the item. Where
+ *   the line breaks typed with the text would stand next to another, `checkBreaks` says the same.
  */
 function typedInBreak(
   plan: Plan,
   unit: SplitUnit,
   at: number,
   typed: string,
-): { from: number; to: number; typed: string } {
-  const { text, parsed } = plan;
-  if (!unit.own) {
-    const mark = parsed.marks.find((candidate) => candidate.id === unit.id);
-    const name = mark ? nameOf(parsed, mark, plan.ctx.author) : 'this line break';
-    throw new EditError(`Text typed inside ${name} can't be tracked.`, 'no-legal-placement');
-  }
+): { from: number; to: number; typed: string; join?: true } {
+  const { text } = plan;
+  if (!unit.own && /[ \t]/.test(text[unit.end] ?? '')) throw inTheirBreak(plan, unit);
   let head = text.slice(unit.marker.to, at);
   let tail = text.slice(at, unit.end);
   // The blank line: from the end of the first line break to the line break that ends it.
@@ -4633,6 +4643,7 @@ function typedInBreak(
     head = text.slice(unit.marker.to, start) + prefix;
     tail = text.slice(blankEnd, unit.end);
   }
+  if (!unit.own) return { from: unit.end, to: unit.end, typed: head + typed + tail, join: true };
   plan.units.push({ ...unit, how: 'cancel' });
   const units = splitUnits(plan);
   let end = unit.end;
@@ -4920,7 +4931,17 @@ function planEdit(plan: Plan, edit: TextChange): void {
         // (`coverBreaks`); in the syntax of a hard break or on a blank line, `typedInBreak` places it.
         if (unit.marker.to < from && from < unit.end) {
           if (from >= lineStart(text, unit.end)) from = to = unit.end;
-          else ({ from, to, typed } = typedInBreak(plan, unit, from, typed));
+          else {
+            const placed = typedInBreak(plan, unit, from, typed);
+            if (placed.join) {
+              // In another person's break: the join, and then the text with the break typed again.
+              plan.inBreakOf = unit;
+              planEdit(plan, { from: unit.marker.to, to: unit.end, insert: '' });
+              planEdit(plan, { from: placed.from, to: placed.to, insert: placed.typed });
+              return;
+            }
+            ({ from, to, typed } = placed);
+          }
         }
         // Text typed right after the marker, at the end of the line, goes in front of marker and
         // break, which is the same place to the eye.
@@ -4933,7 +4954,13 @@ function planEdit(plan: Plan, edit: TextChange): void {
           typed = plan.text.slice(unit.marker.to, unit.end) + typed;
           from = unit.marker.from;
           to = unit.end;
-        } else if (from === unit.end && STARTS_WITH_BREAK.test(typed) && !/\d+[.)]/.test(typed)) {
+        } else if (
+          from === unit.end &&
+          STARTS_WITH_BREAK.test(typed) &&
+          !/\d+[.)]/.test(typed) &&
+          // (not behind a break that this edit deleted: the split has none for it to stand after)
+          !plan.units.some((u) => u.marker.from === unit.marker.from && u.how === 'join')
+        ) {
           // Another break right after the break of a split, which it can't make longer (it is a
           // blank line, or a bullet follows): a split of its own, in front of that one. A break
           // that carries a list number stays behind it, where the number was counted for.
@@ -5232,6 +5259,8 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
 function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
   const depends = breakComesToDepend(plan.text, plan.parsed, after, parsed, plan.markers);
   if (!depends) return;
+  // Text typed in another person's break, which the line breaks typed with it stand next to.
+  if (plan.inBreakOf) throw inTheirBreak(plan, plan.inBreakOf);
   const words = pairWords(parsed, depends, plan.ctx.author, plan.ledger, plan.created);
   throw new EditError(
     `This edit would leave ${words.pair}, so it can't be tracked.`,
