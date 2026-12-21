@@ -28,6 +28,12 @@ export interface WelcomeDeps {
   container: HTMLElement;
   /** What the fields start with: what Preferences hold, else git's. */
   identity: { name: string; handle: string };
+  /**
+   * Where `identity` came from, said under the fields (#1869): absent when it is what Preferences
+   * hold, or when the app found nothing. It goes once either field is edited, when it is no
+   * longer true.
+   */
+  identityFrom?: string;
   saveIdentity(name: string, handle: string): void;
   /** The author color of your changes now, 1 to 8: the first, red, until you pick another (#1316). */
   color: number;
@@ -43,6 +49,11 @@ export interface WelcomeDeps {
   saveDefaultAgent(id: string): void;
   /** Whether there is a Quick Look preview to turn on (only the app can say). */
   quickLook: boolean;
+  /**
+   * Whether the Quick Look preview and Finder's thumbnails are both on already (#1872): the row then
+   * says so, and installs nothing. Resolves false where the app can't tell.
+   */
+  quickLookOn?: () => Promise<boolean>;
   install: {
     skills(agents: readonly OnboardingAgent[]): Promise<InstallResult>;
     quickLook(): Promise<InstallResult>;
@@ -245,11 +256,30 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       handle.autocomplete = 'off';
       // The handle follows the name until the person writes one of their own.
       let own = deps.identity.handle !== '' && deps.identity.handle !== deriveHandle(name.value);
+      // Where the two came from, under them, until either is edited (#1869). Nothing when they
+      // start empty: then nothing was filled in. Each field is described by it, so VoiceOver reads
+      // it with the field. Edited, it would no longer be true: it goes, and with it the fields'
+      // tie to it, but keeps its line, so that Skip and Continue don't move under the typing.
+      const from =
+        deps.identityFrom && (name.value || handle.value)
+          ? el('div', 'rl-onb-note rl-onb-from', deps.identityFrom)
+          : null;
+      if (from) {
+        from.id = 'rl-onb-from';
+        for (const input of [name, handle]) input.setAttribute('aria-describedby', from.id);
+      }
+      const edited = () => {
+        if (!from || from.classList.contains('is-gone')) return;
+        from.classList.add('is-gone');
+        for (const input of [name, handle]) input.removeAttribute('aria-describedby');
+      };
       name.addEventListener('input', () => {
         if (!own) handle.value = deriveHandle(name.value);
+        edited();
       });
       handle.addEventListener('input', () => {
         own = true;
+        edited();
       });
       const fields = el('div', 'rl-onb-fields');
       const label = (text: string, input: HTMLElement) => {
@@ -258,6 +288,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         return l;
       };
       fields.append(label('Name', name), label('Handle', handle));
+      if (from) fields.append(from);
       // The color your changes and comments are drawn in, picked from the theme's eight (#1316).
       let color = deps.color;
       const sample = el('div', 'rl-color-sample');
@@ -390,7 +421,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
               {
                 key: 'quickLook' as const,
                 title: 'Quick Look preview',
-                text: 'Shows a document’s changes when you press Space on it in Finder. Opens System Settings, where macOS turns it on.',
+                text: 'Shows a document’s changes when you press Space on it in Finder, and its first page as its icon.',
               },
             ]
           : []),
@@ -422,6 +453,19 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         item.append(box, words);
         list.append(item);
       }
+      // Both already on: the row says so and asks for nothing (#1872).
+      const quickLookBox = checks.get('quickLook');
+      if (quickLookBox && deps.quickLookOn) {
+        void deps.quickLookOn().then(
+          (on) => {
+            if (!on || busy || ended) return;
+            quickLookBox.disabled = true;
+            quickLookBox.checked = true;
+            results.get('quickLook')!.textContent = 'Already on.';
+          },
+          () => {},
+        );
+      }
       const install = button('Install and Continue', true);
       const skip = button('Skip');
       let busy = false;
@@ -436,7 +480,9 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         void (async () => {
           const found = await deps.agents().catch(() => []);
           for (const row of rows) {
-            if (!checks.get(row.key)?.checked) continue;
+            const box = checks.get(row.key);
+            // A box that is off, or that says it's done already, installs nothing.
+            if (!box?.checked || box.disabled) continue;
             const result = results.get(row.key)!;
             result.textContent = 'Installing…';
             const done =

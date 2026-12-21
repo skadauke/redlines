@@ -196,6 +196,119 @@ pub fn install_in(home: &Path, program: &Path, path: &str) -> Result<Linked, Str
     })
 }
 
+/// What the command line's row says when Preferences opens (#1890): whether `redlines` is linked
+/// in either place Install links it, and whose it is. The window tells it by `state`.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Present {
+    /// A link to this copy's program: where, whether its folder is on the shell's `PATH`, and
+    /// whether Remove can take it away without an administrator (its folder is this user's to
+    /// write).
+    This {
+        linked: String,
+        #[serde(rename = "onPath")]
+        on_path: bool,
+        removable: bool,
+        /// In the shared folder, as against the home one.
+        shared: bool,
+    },
+    /// A link to the program of another copy of Redlines, which Install replaces: whether that
+    /// copy is gone (moved or deleted), and whether the link is in the shared folder.
+    Other {
+        linked: String,
+        gone: bool,
+        shared: bool,
+    },
+    /// Somebody else's `redlines`, which Install leaves as it is: where, what it is, and whether it
+    /// is in the shared folder, where Install can't link, so the home folder is offered.
+    #[serde(rename = "notOurs")]
+    NotOurs {
+        linked: String,
+        what: String,
+        shared: bool,
+    },
+    /// Nothing in either place.
+    None,
+}
+
+/// What is in `folders` (the shared one first, then the home one), for `Present`. This copy's link
+/// anywhere comes first, then another copy's, then somebody else's. Only looks.
+pub fn present_in(folders: &[PathBuf], program: &Path, path: &str) -> Present {
+    let mut other = None;
+    let mut not_ours = None;
+    for (index, folder) in folders.iter().enumerate() {
+        let link = folder.join(PROGRAM);
+        let linked = link.to_string_lossy().into_owned();
+        let shared = index == 0;
+        match found(&link, program) {
+            Ok(Found::This) => {
+                return Present::This {
+                    linked,
+                    on_path: on_path(folder, path),
+                    removable: writable(folder),
+                    shared,
+                };
+            }
+            Ok(Found::Stale) => {
+                // `exists` follows the link: a copy that has moved or been deleted is gone.
+                let gone = !link.exists();
+                other.get_or_insert(Present::Other {
+                    linked,
+                    gone,
+                    shared,
+                });
+            }
+            Ok(Found::NotOurs(what)) => {
+                not_ours.get_or_insert(Present::NotOurs {
+                    linked,
+                    what,
+                    shared,
+                });
+            }
+            Ok(Found::Nothing) | Err(_) => {}
+        }
+    }
+    other.or(not_ours).unwrap_or(Present::None)
+}
+
+/// Remove (#1890): takes away this copy's link in the first of `folders` that has one, and nothing
+/// else: never a link to another program, a file or a folder, and never as an administrator.
+pub fn remove_in(folders: &[PathBuf], program: &Path) -> Result<(), String> {
+    for folder in folders {
+        let link = folder.join(PROGRAM);
+        if found(&link, program).ok() == Some(Found::This) {
+            return std::fs::remove_file(&link)
+                .map_err(|error| format!("Couldn’t remove {}: {error}", link.display()));
+        }
+    }
+    Err("The command line isn’t installed from this copy of Redlines.".to_owned())
+}
+
+/// Whether this user may make and remove files in `folder` without an administrator.
+#[cfg(unix)]
+fn writable(folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(name) = std::ffi::CString::new(folder.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `name` is a valid C string for the length of the call.
+    unsafe { libc::access(name.as_ptr(), libc::W_OK) == 0 }
+}
+
+#[cfg(not(unix))]
+fn writable(_folder: &Path) -> bool {
+    false
+}
+
+/// The two places Install links the command line: the shared folder, then `~/.local/bin`.
+fn link_folders() -> Vec<PathBuf> {
+    let mut folders = vec![PathBuf::from(SHARED_FOLDER)];
+    if let Some(home) = std::env::var_os("HOME") {
+        folders.push(PathBuf::from(home).join(".local").join("bin"));
+    }
+    folders
+}
+
 /// Says so when the program isn't in this copy of the app.
 fn shipped(program: &Path) -> Result<(), String> {
     if program.is_file() {
@@ -342,6 +455,23 @@ pub async fn install_command_line() -> Result<Installed, String> {
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Whether the command line is linked, and whose it is, for its row in Preferences (#1890). Only
+/// looks.
+#[tauri::command(async)]
+pub fn command_line_status() -> Result<Present, String> {
+    Ok(present_in(
+        &link_folders(),
+        &shipped_program()?,
+        &shell_path(),
+    ))
+}
+
+/// Takes away this copy's link, where the person may without an administrator (#1890).
+#[tauri::command(async)]
+pub fn remove_command_line() -> Result<(), String> {
+    remove_in(&link_folders(), &shipped_program()?)
 }
 
 /// Links it in `~/.local/bin` instead, which needs no administrator: for when `/usr/local/bin`
@@ -535,6 +665,123 @@ mod tests {
             format!("{shown} is a link to /opt/node/bin/redlines, so Redlines left it.")
         );
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn says_whose_redlines_is_linked_and_this_copys_first() {
+        let (home, program) = home("present");
+        let shared = home.join("shared");
+        let local = home.join(".local/bin");
+        let folders = [shared.clone(), local.clone()];
+        let path = local.to_string_lossy().into_owned();
+        let at = |folder: &Path| folder.join(PROGRAM).to_string_lossy().into_owned();
+        // Nothing in either.
+        assert_eq!(present_in(&folders, &program, &path), Present::None);
+
+        // Somebody else's in the shared folder, where Install can't link.
+        std::fs::create_dir_all(&shared).unwrap();
+        symlink("/opt/node/bin/redlines", shared.join(PROGRAM)).unwrap();
+        assert_eq!(
+            present_in(&folders, &program, &path),
+            Present::NotOurs {
+                linked: at(&shared),
+                what: "a link to /opt/node/bin/redlines".to_owned(),
+                shared: true,
+            }
+        );
+
+        // Another copy's, gone, in the home folder: before somebody else's.
+        std::fs::create_dir_all(&local).unwrap();
+        symlink(
+            "/Volumes/Redlines/Redlines.app/Contents/MacOS/redlines",
+            local.join(PROGRAM),
+        )
+        .unwrap();
+        assert_eq!(
+            present_in(&folders, &program, &path),
+            Present::Other {
+                linked: at(&local),
+                gone: true,
+                shared: false,
+            }
+        );
+
+        // Another copy's that is there.
+        let old = home.join("Old/Redlines.app/Contents/MacOS");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(PROGRAM), "#!/bin/sh\n").unwrap();
+        std::fs::remove_file(local.join(PROGRAM)).unwrap();
+        symlink(old.join(PROGRAM), local.join(PROGRAM)).unwrap();
+        assert_eq!(
+            present_in(&folders, &program, &path),
+            Present::Other {
+                linked: at(&local),
+                gone: false,
+                shared: false,
+            }
+        );
+
+        // This copy's, before everything.
+        std::fs::remove_file(local.join(PROGRAM)).unwrap();
+        symlink(&program, local.join(PROGRAM)).unwrap();
+        assert_eq!(
+            present_in(&folders, &program, &path),
+            Present::This {
+                linked: at(&local),
+                on_path: true,
+                removable: true,
+                shared: false,
+            }
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn removes_only_this_copys_link() {
+        let (home, program) = home("remove");
+        let shared = home.join("shared");
+        let local = home.join(".local/bin");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        let folders = [shared.clone(), local.clone()];
+        // Somebody else's, and another copy's, are left.
+        symlink("/opt/node/bin/redlines", shared.join(PROGRAM)).unwrap();
+        symlink(
+            "/Old/Redlines.app/Contents/MacOS/redlines",
+            local.join(PROGRAM),
+        )
+        .unwrap();
+        assert!(remove_in(&folders, &program).is_err());
+        assert!(shared.join(PROGRAM).symlink_metadata().is_ok());
+        assert!(local.join(PROGRAM).symlink_metadata().is_ok());
+        // This copy's goes, and only the link: the program stays.
+        std::fs::remove_file(local.join(PROGRAM)).unwrap();
+        symlink(&program, local.join(PROGRAM)).unwrap();
+        remove_in(&folders, &program).unwrap();
+        assert!(local.join(PROGRAM).symlink_metadata().is_err());
+        assert!(shared.join(PROGRAM).symlink_metadata().is_ok());
+        assert!(program.is_file());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn says_a_folder_it_may_not_write_is_not_removable() {
+        let (home, program) = home("unwritable");
+        let local = home.join(".local/bin");
+        std::fs::create_dir_all(&local).unwrap();
+        symlink(&program, local.join(PROGRAM)).unwrap();
+        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let present = present_in(std::slice::from_ref(&local), &program, "");
+        std::fs::set_permissions(&local, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(
+            present,
+            Present::This {
+                removable: false,
+                on_path: false,
+                ..
+            }
+        ));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

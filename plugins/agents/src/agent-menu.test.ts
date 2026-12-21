@@ -125,6 +125,26 @@ describe('the agent menu (#1379)', () => {
     expect(done()).toBe(1);
   });
 
+  it('lets a model drawn under a still pointer take nothing from the keys (#1857)', () => {
+    const { menu } = setup();
+    // The pointer's last move: where the submenu's Sonnet will be drawn.
+    document.body.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: 300, clientY: 80, bubbles: true }),
+    );
+    menu.button.click();
+    key('ArrowRight');
+    const [, opus, sonnet] = [...sub().querySelectorAll<HTMLButtonElement>('.rl-agent-item')];
+    expect(document.activeElement).toBe(sonnet);
+    key('ArrowUp');
+    expect(document.activeElement).toBe(opus);
+    // The page drew Sonnet under the pointer, which didn't move: WebKit sends an enter.
+    sonnet!.dispatchEvent(new PointerEvent('pointerenter', { clientX: 300, clientY: 80 }));
+    expect(document.activeElement, 'the keys keep Opus').toBe(opus);
+    // The pointer moves on Sonnet: it takes the row then.
+    sonnet!.dispatchEvent(new PointerEvent('pointermove', { clientX: 304, clientY: 81 }));
+    expect(document.activeElement).toBe(sonnet);
+  });
+
   it('moves the submenu to another agent after a moment, and closes it over one with no models', () => {
     vi.useFakeTimers();
     const { menu } = setup();

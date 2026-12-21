@@ -28,7 +28,8 @@ const PLUGINS = 'plugins';
 
 function sourcesIn(directory: string, found: string[] = []): string[] {
   for (const name of readdirSync(directory)) {
-    if (name === 'node_modules') continue;
+    // The tables of boundaries (#1898) are test data: a row's `refusal` is what a test expects.
+    if (name === 'node_modules' || name === 'boundaries') continue;
     const path = join(directory, name);
     if (statSync(path).isDirectory()) sourcesIn(path, found);
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$|test-helpers|\.node\.ts$/.test(name))
