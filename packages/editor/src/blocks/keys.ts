@@ -646,7 +646,8 @@ export function pasteListItems(view: EditorView, text: string): boolean {
    * with its own words: never half a paste, and never a paste that says nothing. */
   const finish = (base: Text): boolean => {
     if (holdsPaste(base.toString(), view.state.doc.toString(), text)) return true;
-    if (!view.state.doc.eq(state.doc)) undo({ state: view.state, dispatch: view.dispatch });
+    if (!view.state.doc.eq(state.doc))
+      undo({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
     if (!view.state.doc.eq(state.doc)) console.error('A list paste taken back left a change');
     return false;
   };
