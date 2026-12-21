@@ -628,6 +628,15 @@ describe('where the editor takes no image', () => {
     expect(editor.getDoc()).toBe('Text `code` here\n\n```\nfenced\n```\n');
   });
 
+  it('refuses in a code block far down a long document, where the parse has not got to (#2091)', () => {
+    const above = 'A line of text.\n\n'.repeat(20_000);
+    const { editor, given, notices } = load(`${above}\`\`\`\nfenced\n\`\`\`\n`);
+    editor.view.dispatch({ selection: { anchor: above.length + '```\nfen'.length } });
+    pasteFiles(editor, [png()]);
+    expect(given).toEqual([]);
+    expect(notices).toEqual([IMAGE_IN_CODE]);
+  });
+
   /** What a paste of an image at the caret, after `before` of the document, does: the notices. */
   function pasteAfter(doc: string, before: string): string[] {
     const { editor, given, notices } = load(doc);

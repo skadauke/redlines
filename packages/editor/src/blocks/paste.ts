@@ -279,8 +279,12 @@ export function bareMarkerAt(state: EditorState): number | null {
  * spacing (in a loose list, where a mark starts an item's text, a Markdown reader takes it for
  * HTML, #1974).
  */
-export function planListPaste(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
-  const list = outermostList(state, state.selection.main.head);
+export function planListPaste(
+  state: EditorState,
+  pasted: PastedItem[],
+  clock: ParseClock = parseClock(),
+): KeyEdit | null {
+  const list = outermostList(state, state.selection.main.head, clock);
   const tight =
     !!list &&
     !state
@@ -320,14 +324,14 @@ function itemOnly(item: PastedItem, tight: boolean): PastedItem {
 export function planRest(
   state: EditorState,
   pasted: PastedItem[],
-  budget = PARSE_BUDGET,
+  clock: ParseClock = parseClock(),
 ): KeyEdit | null {
   const trailing = pasted.at(-1)?.trailing;
   if (!trailing) return null;
   const head = state.selection.main.head;
   // Where no list is found around the pasted items, the text goes after the caret's line: never
   // dropped (#2091).
-  const list = outermostList(state, head, budget) ?? afterQuote(state, head);
+  const list = outermostList(state, head, clock) ?? afterQuote(state, head);
   const { doc } = state;
   const first = doc.lineAt(list.from);
   // The containers outside the list (quotes) are written in front of every line, as on its first.
@@ -347,28 +351,54 @@ export function planRest(
   };
 }
 
-/** How long, in milliseconds, a paste may wait for the parser to reach the end of the document. */
-const PARSE_BUDGET = 500;
+/** How long, in milliseconds, one paste may wait for the parser, in all. */
+export const PARSE_BUDGET = 500;
+
+/** The time left of one paste's budget for parsing: every step of the paste takes from it. */
+export interface ParseClock {
+  left(): number;
+}
+
+/** A budget of `ms` for one paste, from now. */
+export function parseClock(
+  ms = PARSE_BUDGET,
+  now: () => number = () => performance.now(),
+): ParseClock {
+  const end = now() + ms;
+  return { left: () => Math.max(0, end - now()) };
+}
 
 /**
  * The outermost list that holds `pos`, or null. The tree is parsed to the end of the document
  * first: the state's own tree covers only what the parser has reached, which in a long document, or
  * right after an edit on a busy machine, can end before the list or inside it (#2091). Where that
  * takes longer than `budget`, the list is read from its lines (`listByLines`), never from a tree that
- * stops short of it.
+ * stops short of it. The time is the paste's (`clock`), shared by every step of it: a parse that
+ * has used it up is not waited for again.
  */
 export function outermostList(
   state: EditorState,
   pos: number,
-  budget = PARSE_BUDGET,
+  clock: ParseClock = parseClock(),
 ): { from: number; to: number } | null {
-  const tree = ensureSyntaxTree(state, state.doc.length, budget);
+  const tree = ensureSyntaxTree(state, state.doc.length, clock.left());
   if (!tree) return listByLines(state, pos);
   let list: { from: number; to: number } | null = null;
   for (let node: Node | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name === 'BulletList' || node.name === 'OrderedList') list = node;
   }
-  return list;
+  return list && withoutBlankEnd(state, list);
+}
+
+/** `list` without the blank lines (in a quote, `>` alone) that the parser counts in it at its end:
+ * what follows it goes after its last line of text, and the list's spacing is read without them. */
+function withoutBlankEnd(
+  state: EditorState,
+  list: { from: number; to: number },
+): { from: number; to: number } {
+  let end = state.doc.lineAt(list.to);
+  while (end.from > list.from && /^[ \t>]*$/.test(end.text)) end = state.doc.line(end.number - 1);
+  return { from: list.from, to: Math.min(list.to, end.to) };
 }
 
 /** The caret's line from after the quote's markers it starts with. */
@@ -378,8 +408,16 @@ function afterQuote(state: EditorState, pos: number): { from: number; to: number
 }
 
 const ITEM_LINE = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
-/** A line that no lazy line of a paragraph can be: a heading, a fence, a quote, a rule. */
-const NO_LAZY_LINE = /^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|>|(?:[-*_][ \t]*){3,}$)/;
+/** A line that no lazy line of a paragraph can be: a heading, a fence, a quote, a rule, an HTML
+ * block, a table's row. */
+const NO_LAZY_LINE =
+  /^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|>|(?:[-*_][ \t]*){3,}$|<[A-Za-z/!?]|\|)/;
+
+/** An item line's indent and its kind of marker (`-`, `*`, `+`, `.` or `)`), which a list keeps. */
+function markerOf(text: string): { indent: number; kind: string } | null {
+  const m = /^([ \t]*)(?:([-+*])|\d{1,9}([.)]))(?:[ \t]|$)/.exec(text);
+  return m ? { indent: m[1]!.length, kind: (m[2] ?? m[3])! } : null;
+}
 
 /**
  * The list around `pos` as its lines show it, where no parsed tree can be had in time: up from the
@@ -401,11 +439,19 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
   const blank = (text: string) => text.trim() === '';
   const inItem = (text: string) => ITEM_LINE.test(text) || /^[ \t]+\S/.test(text);
   let start = line.number;
+  let outer = markerOf(content(start) ?? '');
   for (let n = line.number - 1; n >= 1; n--) {
     const text = content(n);
     if (text === null) break;
-    if (ITEM_LINE.test(text)) start = n;
-    else if (blank(text) || inItem(text)) continue;
+    const marker = markerOf(text);
+    if (marker) {
+      // A marker of another kind at the same indent starts another list.
+      if (outer && marker.indent === outer.indent && marker.kind !== outer.kind) break;
+      if (!outer || marker.indent <= outer.indent) outer = marker;
+      start = n;
+    } else if (blank(text) || inItem(text)) continue;
+    // A fence, a heading, an HTML block or a table above ends the list there: no lazy line.
+    else if (NO_LAZY_LINE.test(text)) break;
     else if (n > 1 && !blank(content(n - 1) ?? '')) continue;
     else break;
   }
@@ -417,6 +463,8 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
     if (text === null) break;
     if (blank(text)) continue;
     if (NO_LAZY_LINE.test(text) && !inItem(text)) break;
+    const marker = markerOf(text);
+    if (marker && outer && marker.indent <= outer.indent && marker.kind !== outer.kind) break;
     if (inItem(text) || !blank(content(n - 1) ?? '')) end = n;
     else break;
   }
@@ -428,8 +476,12 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
  * pasted items, the paste goes in as text, as it did before #1876: a widened change of a task can
  * start between its marker and its box, which #1993 settles in the format (#2043).
  */
-export function inTaskList(state: EditorState, pos: number): boolean {
-  const list = outermostList(state, pos);
+export function inTaskList(
+  state: EditorState,
+  pos: number,
+  clock: ParseClock = parseClock(),
+): boolean {
+  const list = outermostList(state, pos, clock);
   if (!list) return false;
   const text = state.sliceDoc(state.doc.lineAt(list.from).from, list.to);
   return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t]|$)/m.test(text);
