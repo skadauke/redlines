@@ -1,6 +1,6 @@
 export type * from './types.ts';
 export { EditError } from './errors.ts';
-export { dialectOfName } from './dialect.ts';
+export { CROSS_REFERENCE, dialectOfName } from './dialect.ts';
 export type { MarkdownDialect } from './dialect.ts';
 export type { EditErrorCode } from './errors.ts';
 export {

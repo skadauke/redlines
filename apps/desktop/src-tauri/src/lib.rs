@@ -68,6 +68,10 @@ mod file_scope;
 mod crash;
 mod chats;
 mod dev_log;
+// Start as a New Install and Restore My Setup (dev builds): the account's folders, links and
+// preferences are a Mac's (see docs/platforms.md).
+#[cfg(unix)]
+mod new_install;
 mod recovery;
 mod session;
 mod updates;
@@ -411,6 +415,10 @@ fn open_openclaw_setup(app: AppHandle) -> tauri::Result<()> {
 /// Starts the app. The desktop binary calls this from `main`; mobile builds start here directly.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Start as a New Install and Restore My Setup (dev builds) move the web view's storage, so
+    // they happen before anything of WebKit or Tauri starts.
+    #[cfg(unix)]
+    new_install::on_launch();
     // Spelling is checked while typing: WebKit reads its switch once, before the first window.
     spelling::register_defaults();
     let builder = tauri::Builder::default();
@@ -546,6 +554,8 @@ pub fn run() {
             zoom::zoom_level,
             command_line::install_command_line,
             command_line::install_command_line_at_home,
+            command_line::command_line_status,
+            command_line::remove_command_line,
             default_app::default_app,
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
@@ -579,6 +589,12 @@ pub fn run() {
             updates::update_install,
             updates::update_dismiss,
             updates::relaunch,
+            #[cfg(unix)]
+            new_install::setup_state,
+            #[cfg(unix)]
+            new_install::start_as_new_install,
+            #[cfg(unix)]
+            new_install::restore_setup,
             windows::opened_files,
             windows::open_window,
             windows::open_acknowledgements,

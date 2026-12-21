@@ -7,7 +7,7 @@
 // since every marker is a token of its own and so ends an atom.
 
 import { parse, plainPayload } from '@redlines/format';
-import type { Ledger, MarkRange, Segment, Thread } from '@redlines/format';
+import type { Ledger, MarkdownDialect, MarkRange, Segment, Thread } from '@redlines/format';
 import {
   AlignmentType,
   BookmarkEnd,
@@ -358,6 +358,12 @@ function documentStyles() {
 export interface ExportOptions {
   /** The program that wrote the file, for its properties. */
   creator?: string;
+  /**
+   * The dialect of the file, by its name: `pandoc` for a `.qmd` or `.Rmd` file, whose
+   * cross-references are Quarto's even where it has no other Quarto syntax (#1709). Unknown is
+   * Markdown's.
+   */
+  dialect?: MarkdownDialect;
   /** Whether to write the carriers of a round trip: the source part, the block bookmarks, the
    * comments' durable ids and the revisions' UTC times. On unless `false`. */
   carriers?: boolean;
@@ -377,7 +383,7 @@ export interface ExportOptions {
 export async function exportDocx(source: string, given: ExportOptions = {}): Promise<Uint8Array> {
   // Quarto's own syntax is written as Word's terms (quarto.ts). The text is then no longer the
   // file's, so a round trip's carriers, which hold the file's text and its blocks, are left out.
-  const quarto = isQuarto(source);
+  const quarto = isQuarto(source, given.dialect);
   const report = given.report ?? [];
   // An include's text is in its place, with its changes and comments (include.ts).
   const whole = quarto ? await withIncludes(source, given, report) : source;

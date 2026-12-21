@@ -325,11 +325,12 @@ describe('the question for an edit that no mark and no unit holds', () => {
   });
 
   it("keeps the refusal where the edit can't be made without tracking either", async () => {
-    // A backtick that would make code of Bo's insertion: no mark holds it, and made without tracking
-    // it would hide his change in code, which no edit does. Nobody is asked a question whose yes
-    // would be refused.
+    // A backtick that would make code of Bo's insertion, in a cell of a table: no mark holds it and
+    // no unit (in a paragraph, the paragraph is replaced, at the end of the file too since #1306),
+    // and made without tracking it would hide his change in code, which no edit does. Nobody is
+    // asked a question whose yes would be refused.
     const doc =
-      'x` <!--ins k3x9-->b<!--/k3x9--> c\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-29T09:02Z}\n-->\n';
+      '| a | d |\n| - | - |\n| x` <!--ins k3x9-->b<!--/k3x9--> c | e |\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-29T09:02Z}\n-->\n';
     const { editor, asked, notices } = loadWords(doc, ['make']);
     caret(editor, doc.indexOf(' c') + 2);
     type(editor, '`');
