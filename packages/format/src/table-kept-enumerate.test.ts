@@ -41,10 +41,10 @@ function tableOf(rows: number, cols: number, layout: string): string {
     return inner;
   };
   const letters = 'abcdefgh';
-  const out = [line([...Array(cols)].map((_, c) => `H${letters[c]}`))];
-  out.push(line([...Array(cols)].map(() => '--')));
+  const out = [line(Array.from({ length: cols }, (_, c) => `H${letters[c]}`))];
+  out.push(line(Array.from({ length: cols }, () => '--')));
   for (let r = 1; r <= rows; r++)
-    out.push(line([...Array(cols)].map((_, c) => `${letters[c]}${r}`)));
+    out.push(line(Array.from({ length: cols }, (_, c) => `${letters[c]}${r}`)));
   return out.join('\n');
 }
 
@@ -65,7 +65,7 @@ const tableIn = (text: string): TableRead | undefined => readTables(text, parse(
 
 function made(text: string, op: Shape, by: Person, ids: string[]): string {
   const table = tableIn(text)?.from ?? 0;
-  return applyChanges(text, tableEdit(text, { ...op, table } as TableOp, context(by, ids)).changes);
+  return applyChanges(text, tableEdit(text, { ...op, table }, context(by, ids)).changes);
 }
 
 /** The row or column of the table that holds the comment's opener, now. */
