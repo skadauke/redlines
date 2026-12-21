@@ -1428,6 +1428,19 @@ mode has no counterpart in the desktop app.
     `plan.md:42`, opens in a new window at that line, an image or a PDF opens in its default app,
     and any other file, such as `importer.ts:42`, opens nothing and says in one line that Redlines
     opens Markdown and text files.
+  - **Links in an answer are links** (#1881), in a reply, Ask's bubble and the chat alike. A
+    Markdown link, `[words](address)`, shows its words, and a web address written out shows
+    itself, without the full stop or bracket that ends the sentence after it. An `https:`, `http:`
+    or `mailto:` address opens in the browser or the mail app; a file inside the document's project,
+    with a line as `notes.md:12` or `notes.md#L12`, opens as a file named in a reply does. Any other
+    address (`javascript:`, `file:`, `data:`, a file outside the project) is no link, and the link
+    is shown as the agent wrote it. A link shows the address it really goes to on hover, whatever
+    its words say, and words that are an address of another host say the host beside them
+    ("https://good.example (evil.example)"). An answer is the agent's text, so its link carries no
+    address the window could go to: a click, a middle click, ⌘-click or Return asks the app to open
+    it, and nothing else does, and the window goes to none of the web, whatever a page asks
+    (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
+    they typed them.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -3764,7 +3777,7 @@ the page, as the file list does.
 
 - **The column of messages.** The person's own message is a subtle bubble, aligned to the right and
   tinted in the theme's gray. The agent's is plain text on the sidebar's ground with no bubble,
-  rendered as Markdown (paragraphs, lists, code, links), never as raw marks. A message has a hover
+  rendered as Markdown (paragraphs, lists, code, links, which open as §5.7 says), never as raw marks. A message has a hover
   row with Copy and, for the agent's, **Make Comment** (it posts the answer as a thread on the
   quoted passage, §8.5) and Retry; its time is a hover hint. Answers cite the text with links that
   select the passage (§8.5). While it works, the agent's place shows its live line (what it is
