@@ -19,7 +19,7 @@ const DOC = [
 async function askAbout(j: Journey, text: string, question: string): Promise<void> {
   const bubble = j.page.locator('.rl-qa');
   await j.page.locator('.cm-content').getByText(text).click({ clickCount: 3 });
-  await j.press('Alt+Meta+a');
+  await j.press('Alt+Meta+k');
   await expect(bubble).toBeVisible();
   await j.page.locator('.rl-qa textarea').fill(question);
   await j.press('Enter');

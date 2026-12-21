@@ -44,7 +44,7 @@ function readingOf(state: EditorState): Reading {
  * headings 2 to 6, `item` between the items of a tight list, `loose` between the items of a loose
  * list and between the paragraphs of a quote or an item. Each is a line class, `rl-space-<kind>`.
  */
-export type Spacing = 'block' | 'h1' | 'heading' | 'item' | 'loose';
+type Spacing = 'block' | 'h1' | 'heading' | 'item' | 'loose';
 
 /** What the blocks are read from: a reading, its tree, and its positions in the document. */
 interface ReadTree {
@@ -211,8 +211,8 @@ interface Space {
    */
   clip?: boolean;
   /**
-   * A table under a table: neither has a line to take the space, so a spacer of this height stands
-   * above the second.
+   * A table under a table: neither has a line to take the space, so the second table's box takes
+   * it above its first row.
    */
   spacer?: boolean;
 }
@@ -257,7 +257,7 @@ export function spacings(
       const clip =
         apartBoxes && leaf.name === 'Table' && tinted(above) && above.name !== 'FrontMatter';
       const below = !apart && !clip && boxed(leaf) && !boxed(above);
-      // Under a table, a table has no line to take the space: a spacer stands between them.
+      // Under a table, a table has no line to take the space: the second table's box takes it.
       const spacer = above.name === 'Table' && leaf.name === 'Table';
       found.push({
         line: clip

@@ -16,7 +16,7 @@ test.describe('Ask and the chat', () => {
     const bubble = j.page.locator('.rl-qa');
 
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     await j.page.locator('.rl-qa textarea').fill('When does it ship?');
     await j.press('Enter');
@@ -53,7 +53,7 @@ test.describe('Ask and the chat', () => {
       .locator('.cm-content')
       .getByText('The importer ships in April.')
       .click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     await j.press('Escape');
@@ -65,7 +65,7 @@ test.describe('Ask and the chat', () => {
 
     // The chat was not open: Open in Chat is the way to it, from a second Ask.
     await j.page.locator('.cm-content').getByText('The tests run in CI.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     await bubble.getByRole('button', { name: 'Open in Chat' }).click();
