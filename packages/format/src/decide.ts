@@ -8,6 +8,7 @@ import {
   CONTAINER_PREFIX,
   breakEnd,
   closerRange,
+  deletedBreakOf,
   lineEnd,
   lineStart,
   openerRange,
@@ -1019,6 +1020,23 @@ function decideNow(
     for (const mark of move.inner) travelling.add(mark.id);
   }
   raw.push(...piecesJoined(text, parsed, marks));
+  // Accepting the deletion of a pending split's whole break cancels the split (format §3.4, #1811):
+  // it stands for nothing then, and its marker would take the next line break written after it for
+  // its own.
+  const joins = new Set(
+    action === 'accept' ? marks.flatMap((mark) => (mark.kind === 'del' ? mark.segments : [])) : [],
+  );
+  if (joins.size > 0) {
+    for (const split of parsed.marks) {
+      if (split.kind !== 'split' || decidedIds.has(split.id)) continue;
+      for (const { open } of split.segments) {
+        const gone = deletedBreakOf(text, open, deletions);
+        if (!gone || !joins.has(gone)) continue;
+        raw.push({ from: open.from, to: open.to, insert: '' });
+        decidedIds.add(split.id);
+      }
+    }
+  }
   if (rowMarks.length > 0) {
     // The rows of a table are decided together, a move's two halves with each other.
     const wanted = new Set(rowMarks.map((mark) => mark.id));

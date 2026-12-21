@@ -2364,6 +2364,13 @@ the second cancels it. Deleting the break of someone else's pending split is a j
 of the break stands right after the split's marker, with the break as its payload
 (`One<!--split s3vb--><!--del d3x9 \n\n-->two`). It belongs to the split. The original view leaves
 it out, and rejecting the split removes both. Accepting the split leaves the deletion pending.
+**Accepting the deletion cancels the split** (#1811): its marker and its ledger entry go with the
+deletion's, and the two blocks are one, with no mark. A split with no break stands for nothing, and
+would read the next line break written after its marker as its own: text and a line break typed
+behind the join, the join accepted and the split then rejected, lost that line break in one order
+of decisions and kept it in the other. The deletion that cancels is the one rejecting the split
+takes with it: recorded right after the marker, its payload the whole break as the split's line
+reads it. Rejecting the deletion gives the split its break back.
 
 **Typing on the line after a break.** Text typed right after the break of your own pending split
 becomes one insertion with the split, as if the break and the text had been typed together:
