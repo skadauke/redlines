@@ -160,6 +160,29 @@ body {
   margin-bottom: 14px;
 }
 
+/* The row a sentence's link asked for (#1879, mark-setting.ts): marked for a moment, then faded,
+   and nothing of it stays on the row. The shadow widens the mark past the row's edges without
+   moving anything. */
+.rl-pref-row-marked,
+.rl-pref-row-unmarking {
+  border-radius: 6px;
+}
+.rl-pref-row-marked {
+  background-color: var(--rl-pressed);
+  box-shadow: 0 0 0 6px var(--rl-pressed);
+}
+.rl-pref-row-unmarking {
+  transition:
+    background-color 0.6s ease-out,
+    box-shadow 0.6s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-pref-row-unmarking {
+    transition: none;
+  }
+}
+
 .rl-pref-label {
   padding-top: 2px;
   color: var(--rl-ink-2);

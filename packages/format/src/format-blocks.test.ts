@@ -1590,16 +1590,13 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           };
           const label = JSON.stringify([base, op, side, insert]);
           const refusal = message(() => trackedEdit(made, edit, bos()));
-          // Right after the marker (`1. ‸<!--fmt …-->`, before Ada's opener), typed spaces are left
-          // out (format §3.2, #1565): they show in no view, and four would make code. Nothing is
-          // written, so there is nothing to refuse. After her opener the text's own line starts,
-          // and her change is in the way as before. White space at the start of a heading's text,
-          // on either side of her opener, is left out too (#1608).
+          // At an item's text start, right after the marker (`1. ‸<!--fmt …-->`) or after Ada's
+          // opener on the line under it, typed spaces are left out (format §3.2, #1565, #1993):
+          // they show in no view, and four would make code. Nothing is written, so there is
+          // nothing to refuse. White space at the start of a heading's text, on either side of her
+          // opener, is left out too (#1608).
           const heading = op.kind === 'block' && op.to === 'h2';
-          if (
-            refused &&
-            (heading || (insert === '    ' && base.includes('- Title') && side === -1))
-          ) {
+          if (refused && (heading || (insert === '    ' && base.includes('- Title')))) {
             expect(refusal, label).toBe('no error');
             expect(trackedEdit(made, edit, bos()), label).toEqual([]);
           } else if (refused) expect(refusal, label).toBe(DECIDE);

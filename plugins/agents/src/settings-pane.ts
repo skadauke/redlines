@@ -522,10 +522,16 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     // that is already under way is followed instead.
     card.start();
   }
-  // What the palette asked for in opening the pane: the menu of Add Agent…, or another look.
+  // What the palette asked for in opening the pane: the menu of Add Agent…, or another look; or a
+  // failed run's button, the sheet of the agent that failed (#1878). One that isn't listed opens
+  // nothing more than the pane.
   const action = deps.takeAction?.();
   if (action === 'add') add?.open();
   else if (action === 'check') for (const { card } of providers) card.check(true);
+  else if (action) {
+    const found = entries().find(({ id }) => id === action.agent);
+    if (found) showSheet(found);
+  }
 
   return () => {
     alive = false;

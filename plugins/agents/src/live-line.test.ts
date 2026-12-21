@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { PreferencesPlace } from './failure.ts';
 import { assignColors, createEditor, type Author, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
 import { createReview } from '@redlines/review';
@@ -14,6 +15,8 @@ import {
   type LiveLineActions,
   type LiveLinesDeps,
 } from './live-line.ts';
+import type { AgentFailure } from '@redlines/plugin-api';
+import { FAILURE_CAUSES } from './failure.ts';
 import { createMacAgents } from './mac-agents.ts';
 import { createRuns, type LiveLine } from './runs.ts';
 
@@ -27,7 +30,9 @@ function actions(): LiveLineActions & { calls: string[] } {
     stop: () => calls.push('stop'),
     dismiss: () => calls.push('dismiss'),
     showLog: (path) => calls.push(`log ${path}`),
-    openPreferences: () => calls.push('preferences'),
+    openPreferences: (place) =>
+      calls.push(place === undefined ? 'preferences' : `preferences ${JSON.stringify(place)}`),
+    tryAgain: () => calls.push('again'),
     askInstead: (agent) => calls.push(`instead ${agent}`),
   };
 }
@@ -36,7 +41,10 @@ function actions(): LiveLineActions & { calls: string[] } {
 const HOLDS =
   ' Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.';
 
-const buttons = (el: ParentNode) => [...el.querySelectorAll('button')];
+/** The line's buttons, but a sentence's link to Preferences (#1879), which is tested apart. */
+const buttons = (el: ParentNode) => [
+  ...el.querySelectorAll<HTMLButtonElement>('button:not(.rl-prefs-link)'),
+];
 const named = (button: HTMLButtonElement) =>
   button.getAttribute('aria-label') ?? button.textContent ?? '';
 const press = (el: ParentNode, name: string) => {
@@ -137,6 +145,52 @@ describe('renderLiveLine', () => {
     id === null
       ? null
       : (id.split(' ').map((one) => el.querySelector(`#${one}`)?.textContent) ?? []);
+
+  it('makes Preferences › Agents in the question a link to Agents may read (#1879)', () => {
+    const opened: PreferencesPlace[] = [];
+    const el = renderLiveLine(ASK, {
+      ...actions(),
+      openPreferences: (place) => opened.push(place),
+    });
+    const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
+    const link = note.querySelector<HTMLButtonElement>('.rl-prefs-link');
+    expect(link?.textContent).toBe('Preferences › Agents');
+    expect(link?.getAttribute('aria-label')).toBe('Open Preferences › Agents at Agents may read');
+    // The look of the line's other link, Show log.
+    expect(link?.classList.contains('rl-live-line-log')).toBe(true);
+    link?.click();
+    expect(opened).toEqual([{ setting: 'Agents may read' }]);
+    // Where Preferences can't be opened, it is the sentence as it was.
+    const without = actions();
+    delete without.openPreferences;
+    const plain = renderLiveLine(ASK, without).querySelector('.rl-ask-note')!;
+    expect(plain.querySelector('button')).toBeNull();
+    expect(plain.textContent).toBe(note.textContent);
+  });
+
+  it('links only its own words to Preferences, whatever the agent is called (#1879)', () => {
+    const opened: PreferencesPlace[] = [];
+    const el = renderLiveLine(
+      { ...ASK, agentName: 'Preferences › General' },
+      { ...actions(), openPreferences: (place) => opened.push(place) },
+    );
+    const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
+    expect(note.textContent).toContain('Preferences › General reads files here');
+    const links = [...note.querySelectorAll<HTMLButtonElement>('.rl-prefs-link')];
+    expect(links.map((link) => link.textContent)).toEqual(['Preferences › Agents']);
+    links[0]?.click();
+    expect(opened).toEqual([{ setting: 'Agents may read' }]);
+    // A name with "›" alone, or with markup, is text too: one link, the app's own.
+    for (const agentName of ['Moby › Work', '›', '<b>Preferences</b> › Agents']) {
+      const named = renderLiveLine({ ...ASK, agentName }, actions());
+      const own = named.querySelector('.rl-ask-note')!;
+      expect(own.textContent, agentName).toContain(`${agentName} reads files here`);
+      expect([...own.querySelectorAll('button')].map((link) => link.textContent)).toEqual([
+        'Preferences › Agents',
+      ]);
+      expect(own.querySelector('b')).toBeNull();
+    }
+  });
 
   it('says a question changes nothing, where a run says it changes this document', () => {
     const el = renderLiveLine({ ...ASK, readOnly: true }, actions());
@@ -425,55 +479,182 @@ describe('renderLiveLine', () => {
         kind: 'failed',
         agent: 'claude',
         agentName: 'Claude',
-        message: "Claude isn't signed in. Run `claude auth login`.",
+        message: 'Claude stopped: run `claude doctor`.',
         logPath: '/logs/run.jsonl',
       },
       act,
       { color: 'rl-author-4' },
     );
     // The name starts the message, as on the running line; a command reads as code.
-    expect(said(el)).toBe("Claude isn't signed in. Run claude auth login.");
-    expect(el.querySelector('.rl-live-line-text code')?.textContent).toBe('claude auth login');
+    expect(said(el)).toBe('Claude stopped: run claude doctor.');
+    expect(el.querySelector('.rl-live-line-text code')?.textContent).toBe('claude doctor');
     // In the agent's color, never red.
     expect(el.classList).toContain('rl-author-4');
     expect(el.classList).not.toContain('rl-author-1');
-    expect(buttons(el).map(named)).toEqual(['Show log', 'Dismiss']);
+    expect(buttons(el).map(named)).toEqual(['Try Again', 'Show log', 'Dismiss']);
     press(el, 'Show log');
     press(el, 'Dismiss');
     expect(act.calls).toEqual(['log /logs/run.jsonl', 'dismiss']);
   });
 
-  it('offers to open Preferences for a failure they can put right, beside its log', () => {
-    const act = actions();
-    const signedOut: LiveLine = {
+  describe('the one button of a failure (#1878)', () => {
+    const failure = (cause?: AgentFailure): LiveLine & { kind: 'failed' } => ({
       kind: 'failed',
       agent: 'claude',
       agentName: 'Claude',
-      message: "Claude isn't signed in. Run `claude auth login`.",
-      setup: true,
-    };
-    const el = renderLiveLine(signedOut, act);
-    // A run that never started has no log: only Preferences, which has the Sign In button.
-    expect(buttons(el).map(named)).toEqual(['Open Preferences', 'Dismiss']);
-    press(el, 'Open Preferences');
-    expect(act.calls).toEqual(['preferences']);
+      message: 'Claude failed.',
+      ...(cause === undefined ? {} : { cause }),
+    });
+    /**
+     * Every cause, and what its button says and does: Preferences › Agents at the sheet of the
+     * agent that failed, at Add Agent…, or as it opens; or the same run again.
+     */
+    const SHEET = 'preferences {"agent":"claude"}';
+    const ROWS: [AgentFailure | undefined, string, string][] = [
+      ['not-installed', 'Install…', SHEET],
+      ['too-old', 'Update…', SHEET],
+      ['signed-out', 'Sign In…', SHEET],
+      // A refused token or pairing: trying again sends the same, so the connection's sheet.
+      ['refused', 'Check Connection…', SHEET],
+      ['no-agent', 'Set Up an Agent…', 'preferences "add"'],
+      ['model', 'Choose a Model…', SHEET],
+      ['unsupported', 'Choose an Agent…', 'preferences'],
+      ['unreachable', 'Try Again', 'again'],
+      ['network', 'Try Again', 'again'],
+      ['limit', 'Try Again', 'again'],
+      ['busy', 'Try Again', 'again'],
+      ['timed-out', 'Try Again', 'again'],
+      ['stopped', 'Try Again', 'again'],
+      ['changed', 'Try Again', 'again'],
+      ['tools', 'Try Again', 'again'],
+      [undefined, 'Try Again', 'again'],
+    ];
 
-    const logged = renderLiveLine({ ...signedOut, logPath: '/logs/run.jsonl' }, actions());
-    expect(buttons(logged).map(named)).toEqual(['Show log', 'Open Preferences', 'Dismiss']);
-  });
+    it('has a row for every cause there is', () => {
+      expect(ROWS.flatMap(([cause]) => (cause === undefined ? [] : [cause])).sort()).toEqual(
+        [...FAILURE_CAUSES].sort(),
+      );
+    });
 
-  it('offers no way to Preferences for any other failure, or where the host has none', () => {
-    const other: LiveLine = {
-      kind: 'failed',
-      agent: 'claude',
-      agentName: 'Claude',
-      message: "Claude can't reach the network.",
-    };
-    expect(buttons(renderLiveLine(other, actions())).map(named)).toEqual(['Dismiss']);
-    const without = actions();
-    delete without.openPreferences;
-    const el = renderLiveLine({ ...other, setup: true }, without);
-    expect(buttons(el).map(named)).toEqual(['Dismiss']);
+    it.each(ROWS)('for %s is "%s"', (cause, label, does) => {
+      const act = actions();
+      const el = renderLiveLine({ ...failure(cause), logPath: '/logs/run.jsonl' }, act);
+      // One button that does the next thing, then the log, then the cross: never two buttons.
+      expect(buttons(el).map(named)).toEqual([label, 'Show log', 'Dismiss']);
+      expect(el.querySelectorAll('.rl-live-line-do')).toHaveLength(1);
+      press(el, label);
+      expect(act.calls).toEqual([does]);
+    });
+
+    /**
+     * Each provider's own sentence for a cause, as its tests have it said (agent-claude,
+     * agent-codex, agent-acp), and the button it gets: a signed-out program signs in, and only
+     * OpenClaw's bridge has a connection to check (#1929).
+     */
+    const PROVIDERS: [string, string, string, AgentFailure, string, string][] = [
+      ['claude', 'Claude', "Claude isn't signed in.", 'signed-out', 'Sign In…', 'claude'],
+      ['codex', 'Codex', "Codex isn't signed in.", 'signed-out', 'Sign In…', 'codex'],
+      ['gemini', 'Gemini', "Gemini isn't signed in.", 'signed-out', 'Sign In…', 'gemini'],
+      [
+        'moby',
+        'Moby',
+        'Moby stopped: it didn’t accept the token.',
+        'refused',
+        'Check Connection…',
+        'moby',
+      ],
+      [
+        'moby',
+        'Moby',
+        'Moby stopped: this Mac isn’t paired with it yet.',
+        'refused',
+        'Check Connection…',
+        'moby',
+      ],
+      [
+        'moby',
+        'Moby',
+        'Moby couldn’t be reached: the connection was refused.',
+        'unreachable',
+        'Try Again',
+        '',
+      ],
+    ];
+
+    it.each(PROVIDERS)(
+      'for %s, says "%s" and offers its button',
+      (agent, agentName, message, cause, label, sheet) => {
+        const act = actions();
+        const el = renderLiveLine({ kind: 'failed', agent, agentName, message, cause }, act);
+        expect(el.querySelector('.rl-live-line-name')?.textContent).toBe(agentName);
+        expect(el.querySelector('.rl-live-line-text')?.textContent).toMatch(
+          new RegExp(`^${message.replace(/[.?]/g, '\\$&')} ${label}`),
+        );
+        press(el, label);
+        expect(act.calls).toEqual([
+          sheet === '' ? 'again' : `preferences ${JSON.stringify({ agent: sheet })}`,
+        ]);
+      },
+    );
+
+    it('names no agent when there is none: the agent asked for is gone', () => {
+      const el = renderLiveLine(
+        { ...failure('no-agent'), message: 'There is no agent named claude here.' },
+        actions(),
+      );
+      expect(el.querySelector('.rl-live-line-name')).toBeNull();
+      expect(el.querySelector('.rl-live-line-text')?.textContent).toMatch(
+        /^There is no agent named claude here\. Set Up an Agent…/,
+      );
+    });
+
+    it('is a button, on a row of its own under the words, and Show log a smaller link', () => {
+      const el = renderLiveLine(
+        { ...failure('signed-out'), logPath: '/logs/run.jsonl' },
+        actions(),
+      );
+      const next = el.querySelector('.rl-live-line-text > .rl-live-line-next');
+      expect([...(next?.querySelectorAll('button') ?? [])].map((b) => b.className)).toEqual([
+        'rl-live-line-do',
+        'rl-live-line-log',
+      ]);
+      const sheet = styleSheet();
+      const rule = (selector: string) =>
+        [...sheet.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+          ([, name]) => name?.trim() === selector,
+        )?.[2] ?? '';
+      expect(rule('.rl-live-line-do')).toMatch(/border:\s*1px solid/);
+      expect(rule('.rl-live-line-do')).toContain('font-size: var(--rl-size-ui-scaled)');
+      expect(rule('.rl-live-line-next .rl-live-line-log')).toContain(
+        'font-size: var(--rl-size-ui-small-scaled)',
+      );
+      expect(rule('.rl-live-line-next')).toContain('flex-wrap: wrap');
+    });
+
+    it('is not offered where this place can’t do it, and the row then has only the log', () => {
+      const without = actions();
+      delete without.openPreferences;
+      delete without.tryAgain;
+      expect(buttons(renderLiveLine(failure('signed-out'), without)).map(named)).toEqual([
+        'Dismiss',
+      ]);
+      expect(buttons(renderLiveLine(failure('network'), without)).map(named)).toEqual(['Dismiss']);
+      const logged = renderLiveLine({ ...failure(), logPath: '/logs/run.jsonl' }, without);
+      expect(buttons(logged).map(named)).toEqual(['Show log', 'Dismiss']);
+    });
+
+    it('is not offered for what was no run to try again', () => {
+      const line: LiveLine = {
+        kind: 'failed',
+        agent: 'claude',
+        agentName: 'Claude',
+        message: 'One of the changes was not made: its passage is no longer as it was.',
+        final: true,
+      };
+      const el = renderLiveLine(line, actions());
+      expect(buttons(el).map(named)).toEqual(['Dismiss']);
+      expect(el.querySelector('.rl-live-line-next')).toBeNull();
+    });
   });
 
   describe('a failure of an agent with no toolbox (#1595)', () => {
@@ -489,7 +670,7 @@ describe('renderLiveLine', () => {
       const act = actions();
       const el = renderLiveLine(down, act);
       expect(said(el)).toBe('Moby couldn’t be reached: the Gateway isn’t answering.');
-      expect(buttons(el).map(named)).toEqual(['Ask Claude instead', 'Dismiss']);
+      expect(buttons(el).map(named)).toEqual(['Try Again', 'Ask Claude instead', 'Dismiss']);
       // Nothing was asked of anyone by drawing it.
       expect(act.calls).toEqual([]);
       press(el, 'Ask Claude instead');
@@ -501,16 +682,24 @@ describe('renderLiveLine', () => {
         { ...down, logPath: '/logs/run.jsonl', instead: { id: 'codex', name: 'Codex' } },
         actions(),
       );
-      expect(buttons(el).map(named)).toEqual(['Ask Codex instead', 'Show log', 'Dismiss']);
+      expect(buttons(el).map(named)).toEqual([
+        'Try Again',
+        'Ask Codex instead',
+        'Show log',
+        'Dismiss',
+      ]);
     });
 
-    it('offers nothing where the host has no way to ask, or when no agent is offered', () => {
+    it('offers no other agent where the host has no way to ask, or when none is offered', () => {
       const without = actions();
       delete without.askInstead;
-      expect(buttons(renderLiveLine(down, without)).map(named)).toEqual(['Dismiss']);
+      expect(buttons(renderLiveLine(down, without)).map(named)).toEqual(['Try Again', 'Dismiss']);
       const alone: LiveLine = { ...down };
       delete (alone as { instead?: unknown }).instead;
-      expect(buttons(renderLiveLine(alone, actions())).map(named)).toEqual(['Dismiss']);
+      expect(buttons(renderLiveLine(alone, actions())).map(named)).toEqual([
+        'Try Again',
+        'Dismiss',
+      ]);
     });
 
     it('is a control with a name a screen reader can say, in the line’s own style', () => {
@@ -527,7 +716,7 @@ describe('renderLiveLine', () => {
       actions(),
     );
     expect(said(el)).toBe('Claude Stopped.');
-    expect(buttons(el).map(named)).toEqual(['Dismiss']);
+    expect(buttons(el).map(named)).toEqual(['Try Again', 'Dismiss']);
   });
 
   it('keeps the keyboard in the document when its buttons are pressed', () => {
@@ -552,6 +741,7 @@ function handRuns() {
     answerConsent: (thread, answer) => calls.push(`answer ${thread} ${answer}`),
     stop: (thread) => calls.push(`stop ${thread}`),
     dismiss: (thread) => calls.push(`dismiss ${thread}`),
+    retry: (thread) => calls.push(`retry ${thread}`),
   };
   const set = (thread: string, line: LiveLine | null) => {
     if (line) lines.set(thread, line);
@@ -620,7 +810,7 @@ describe('createLiveLines', () => {
     s.set('c2dk', FAILED);
     expect(s.lines.footer('c2dk')).toBe(el);
     expect(el?.classList).toContain('rl-live-line-failed');
-    expect(buttons(el!).map(named)).toEqual(['Show log', 'Dismiss']);
+    expect(buttons(el!).map(named)).toEqual(['Try Again', 'Show log', 'Dismiss']);
 
     s.set('c2dk', null);
     expect(s.lines.footer('c2dk')).toBeNull();
@@ -741,7 +931,7 @@ describe('createLiveLines', () => {
     inView = false;
     const failure: LiveLine = {
       ...FAILED,
-      message: "Claude isn't signed in. Run `claude auth login`.",
+      message: 'Claude stopped: run `claude doctor`.',
     };
     s.set('c3fm', running('Thinking…'));
     s.lines.footer('c3fm');
@@ -749,15 +939,15 @@ describe('createLiveLines', () => {
     s.lines.footer('c3fm');
     await frame();
     expect(s.notices.map(({ notice }) => notice.text)).toEqual([
-      "Claude isn't signed in. Run claude auth login.",
+      'Claude stopped: run claude doctor.',
     ]);
     const [shown] = s.notices;
     // A run that failed is a warning, which the window shows at the top center (#1556).
     expect(shown?.notice.kind).toBe('warning');
-    // The notification offers the log, too.
-    expect(shown?.notice.action?.label).toBe('Show log');
+    // The notification has the line's one button, which does the next thing (#1878).
+    expect(shown?.notice.action?.label).toBe('Try Again');
     shown?.notice.action?.run();
-    expect(s.logs).toEqual(['/logs/run.jsonl']);
+    expect(s.calls).toEqual(['retry c3fm']);
 
     // The same failure, drawn again, isn't told of twice.
     s.set('c3fm', failure);
@@ -771,33 +961,49 @@ describe('createLiveLines', () => {
     expect(shown?.closed).toBe(true);
   });
 
-  it('sends Open Preferences to the window, in the line and in the notification', async () => {
+  it('sends a failure’s button to the window, in the line and in the notification', async () => {
     const s = liveLines({ inView: () => false });
     const setupFailure: LiveLine = {
       kind: 'failed',
       agent: 'claude',
       agentName: 'Claude',
-      message: "Claude isn't signed in. Run `claude auth login`.",
+      message: "Claude isn't signed in.",
       logPath: '/logs/run.jsonl',
-      setup: true,
+      cause: 'signed-out',
     };
     s.set('c2dk', setupFailure);
-    press(s.lines.footer('c2dk')!, 'Open Preferences');
+    press(s.lines.footer('c2dk')!, 'Sign In…');
     expect(s.logs).toEqual(['preferences']);
     await frame();
-    // What the person can do about it is open Preferences, so that is the notification's button.
-    expect(s.notices.map(({ notice }) => notice.action?.label)).toEqual(['Open Preferences']);
+    // What the person can do about it is sign in, so that is the notification's button too.
+    expect(s.notices.map(({ notice }) => notice.action?.label)).toEqual(['Sign In…']);
     s.notices[0]?.notice.action?.run();
     expect(s.logs).toEqual(['preferences', 'preferences']);
   });
 
-  it('names the agent in a notification for a failure that doesn’t, and offers no log without one', async () => {
+  it('tries the thread’s run again from the line', () => {
+    const s = liveLines();
+    s.set('c2dk', FAILED);
+    press(s.lines.footer('c2dk')!, 'Try Again');
+    expect(s.calls).toEqual(['retry c2dk']);
+  });
+
+  it('names the agent in a notification for a failure that doesn’t', async () => {
     const s = liveLines({ inView: () => false });
     s.set('c2dk', { kind: 'failed', agent: 'codex', agentName: 'Codex', message: 'Stopped.' });
     await frame();
-    expect(s.notices.map(({ notice }) => [notice.text, notice.action])).toEqual([
-      ['Codex: Stopped.', undefined],
+    expect(s.notices.map(({ notice }) => [notice.text, notice.action?.label])).toEqual([
+      ['Codex: Stopped.', 'Try Again'],
     ]);
+  });
+
+  it('offers the log in a notification for a failure that has no button', async () => {
+    const s = liveLines({ inView: () => false });
+    s.set('c2dk', { ...FAILED, final: true });
+    await frame();
+    expect(s.notices.map(({ notice }) => notice.action?.label)).toEqual(['Show log']);
+    s.notices[0]?.notice.action?.run();
+    expect(s.logs).toEqual(['/logs/run.jsonl']);
   });
 
   describe('a question', () => {
