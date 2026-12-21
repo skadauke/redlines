@@ -1305,9 +1305,10 @@ function planType(
       columnsOf(lineAt(text, below)) >= lead + old;
     if (underline && ((width > old && children) || between))
       throw refused(width > old ? UNDER_IT : NARROWER);
-    // With Track Changes off, a box in front of a mark that starts a heading's text would put the
-    // mark's carrier, a line break, in the heading, which the newest view reads without it.
-    if (underline && to === 'task' && block.leads) throw refused(AT_START);
+    // A box in front of a mark that starts a heading's text would put the mark's carrier, a line
+    // break, in the heading, which the newest view reads without it: with Track Changes off another
+    // mark's, and with it on the change's own (#2027).
+    if (underline && to === 'task' && (block.leads || tracked)) throw refused(AT_START);
     if (width > old && (children || between)) {
       // A wider marker moves the item's text: the lines under it move with it, as one change, and
       // rejecting moves them back (`was=column=N`, format §2.6).

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context } from './test-helpers.ts';
 import { addComment } from './comments.ts';
@@ -313,6 +313,34 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
         refusal(() => off(doc, 'task', from, to)),
         `${from}..${to}`,
       ).toMatch(/^A pending change or a comment starts this block/);
+    }
+  });
+
+  it('keeps the tracked box off a heading whose underline is an empty item (#2027)', () => {
+    // The change's own opener would stand after the box, and its carrier's line break in the
+    // heading, which the newest view reads without it: the fine form is refused as with Track
+    // Changes off, and the change is the replacement of the list that holds it (format §3.12).
+    for (const eol of ['\n', '\r\n']) {
+      const doc = '- a\n  - \n  - c\n- d\n'.replaceAll('\n', eol);
+      for (const [from, to] of [
+        [0, 0],
+        [0, 1],
+        [0, 3],
+        [2, 3],
+      ] as const) {
+        const range = { from, to };
+        expect(
+          refusal(() => fineFormat(doc, range, block('task'), context(ada, ['p4q8']))),
+          `${from}..${to}`,
+        ).toMatch(/^A pending change or a comment starts this block/);
+        const after = tracked(doc, 'task', from, to);
+        expect(bodyOf(after).replaceAll('\r\n', '\n').trimEnd()).toBe(
+          '<!--sub p4q8 - a\\n  - \\n  - c\\n- d-->\n- [ ] a\n  - \n  - c\n- d<!--/p4q8-->',
+        );
+        expectSound(`${from}..${to}`, after);
+      }
+      // Untracked, it is the box in the heading's text, which the file and its views read alike.
+      expect(off(doc, 'task', 0, 1)).toBe('- [ ] a\n  - \n  - c\n- d\n'.replaceAll('\n', eol));
     }
   });
 });
