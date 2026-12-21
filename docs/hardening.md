@@ -412,10 +412,12 @@ its case; each is a bug. The list is what has been found, not a count of what is
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
-- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
-  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
-  with a leading space in the heading where the view has none (#1608). A change on disk under
-  unsaved edits is written the same way.
+- A space at the start of a heading's text that a pending change's marker stands in front of
+  (#1608, narrowed). New edits leave it out (format §3.2), but two shapes still read with a leading
+  space while the change is pending: the author's own replacement of the first word whose new text
+  they then delete (`## <!--sub k3x9 gamma--><!--/k3x9--> 42`; every form that takes the space
+  leaves a decision that reads so), and files written before the rule (`## <!--del k3x9 gamma-->
+  42`). Their decisions read right.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at

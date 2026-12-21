@@ -116,7 +116,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
-import { itemStartSpacesAll } from './item-spaces.ts';
+import { headingStartSpacesAll, itemStartSpacesAll } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -6072,7 +6072,8 @@ export function widenedFirstEdits(
     // In or beside a grid table, the edit is fitted first (format §9.7).
     if (gridEdits(text, edits)) return editsWidening(text, edits, ctx, true);
     // Spaces typed at the start of an item's text are left out (format §3.2).
-    const spaced = itemStartSpacesAll(text, cellEdits(text, edits));
+    // Nor is white space at the start of a heading's text, after the marker (#1608).
+    const spaced = headingStartSpacesAll(text, itemStartSpacesAll(text, cellEdits(text, edits)));
     if (spaced.length === 0) return { ...NO_EDITS };
     return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
   });
@@ -6215,6 +6216,9 @@ function editsWideningIn(
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);
+  // White space at the start of a heading's text is in no view, and a marker in front of it would
+  // show it (format §3.2, #1608): it is left out, and a deletion there takes it.
+  edits = headingStartSpacesAll(text, edits);
   // Text typed at an inserted row's or column's marker goes past the marker's space (#1787).
   edits = pastTableMarks(text, edits);
   if (edits.length === 0) return { ...NO_EDITS };
