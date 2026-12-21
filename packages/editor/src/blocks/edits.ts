@@ -532,19 +532,35 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
     // person's split is theirs to decide first, as for Tab.
     const split = state.field(trackingField, false) ? splitAbove(state, line) : null;
     if (split === 'theirs') return { ...nothing(state), refusal: THEIR_SPLIT };
+    // Over an item of its list that can't interrupt a paragraph (numbered from other than 1, or
+    // empty), the first letter typed in the new item puts a blank line between them
+    // (`apartFromList`, typed.ts), with Track Changes on only in a replacement of the author's own
+    // that holds them both: the list's, at once (#2004).
+    const next = line.number < doc.lines ? doc.line(line.number + 1).text : '';
+    const child = /^[ \t>]*(?:(\d{1,9})[.)]|[-*+])([ \t]+\S)?/.exec(next);
+    const apart =
+      child !== null && (child[1] === undefined ? !child[2] : !(child[1] === '1' && child[2]));
     return {
       changes: [change],
       selection: EditorSelection.single(line.from + target.length),
       userEvent: 'input.break',
       ...(split === 'own' ? { final: true, caretAt: syntaxEnd } : {}),
+      // (The caret after the new syntax, as far from the end of the list's new text as it was.)
+      ...(split === null && apart && state.field(trackingField, false)
+        ? { widenFirst: true, caretAt: syntaxEnd }
+        : {}),
     };
   }
   // Out of the list: an empty paragraph after it, in the containers around it. With Track Changes
   // on, the format takes a line of a quote's `> ` alone for syntax it won't write: the empty
   // paragraph's line is `>`, which typing fills as well.
   const tracking = state.field(trackingField, false);
-  const cont = tracking ? blankOf(item.indent) : item.indent;
   const above = textLineAbove(state, line);
+  // The next item, or block, right under it.
+  const below = !nested && line.number < doc.lines && !BLANK.test(doc.line(line.number + 1).text);
+  // (Between a line of text and the next item the write is a replacement of the list, which holds
+  // the quote's `> ` as it is.)
+  const cont = tracking && !(below && above) ? blankOf(item.indent) : item.indent;
   const from = above ? above.to : line.from;
   const insert = `${above ? '\n' : ''}${blankOf(cont)}\n${cont}`;
   // At the end of a file with no ledger yet, a Return that writes a mark makes the tracked layer
@@ -599,10 +615,11 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
     // The next item, or block, right under it: a blank line between them too, in the same edit.
     // With Track Changes on that is line breaks alone, which the format writes behind text that is
     // no item of the list (the empty first item of a list). Behind an item of the same list it
-    // refuses them: the newest view would read one loose list, and the closer in front of the next
-    // item would end it for other readers. The key then opens the empty paragraph right above the
-    // next item, which a bullet can start under text.
-    const below = line.number < doc.lines && !BLANK.test(doc.line(line.number + 1).text);
+    // has no fine form for them (the newest view would read one loose list, and the closer in
+    // front of the next item would end it for other readers), and replaces the list: the same
+    // text as with Track Changes off, so that what is typed in the empty paragraph gives the file
+    // that gives (#2004), not one blank line short, where a letter typed was the next item's lazy
+    // line.
     changes.push({
       from,
       to: line.to,
@@ -612,24 +629,33 @@ function returnInEmptyItem(state: EditorState, block: Block, items: Item[], bare
     at = below ? line.to : from;
     caret = from + insert.length;
     if (below) {
+      // Where the format refuses the fine form outright (a bare marker's line, made only of
+      // formatting symbols), the same text as the list's replacement at once.
+      const widened: KeyEdit = {
+        changes: [...changes],
+        selection: EditorSelection.single(caret),
+        userEvent: 'input.break',
+        open: { at, assoc: 1, up: 1 },
+        caretInOpen: true,
+        widenFirst: true,
+      };
+      // On the file's first line, with nothing above to write a mark behind: the empty paragraph
+      // right above the next item, and else the empty item's deletion alone (#248).
+      const first: KeyEdit = {
+        changes: [{ from, to: line.to, insert: insert + tail(line.to) }],
+        selection: EditorSelection.single(caret),
+        userEvent: 'input.break',
+        open: { at: from, assoc: 1, down: lineBreaks(insert) },
+        caretInOpen: true,
+        ...(atFileStart ? { fallback: atFileStart } : {}),
+      };
       return {
         changes,
         selection: EditorSelection.single(caret),
         userEvent: 'input.break',
         open: { at, assoc: 1, up: 1 },
         ...(tracking ? { caretInOpen: true } : {}),
-        ...(tracking
-          ? {
-              fallback: {
-                changes: [{ from, to: line.to, insert: insert + tail(line.to) }],
-                selection: EditorSelection.single(caret),
-                userEvent: 'input.break',
-                open: { at: from, assoc: 1, down: lineBreaks(insert) },
-                caretInOpen: true,
-                ...(atFileStart ? { fallback: atFileStart } : {}),
-              },
-            }
-          : {}),
+        ...(tracking ? { fallback: above ? widened : first } : {}),
       };
     }
   }
@@ -1099,12 +1125,34 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
     // The block above is right on top of this one: a blank line between it and the new paragraph.
     changes.push({ from: above.to, insert: `\n${blankOf(cont)}` });
   }
-  changes.push({ from: at, insert: `\n${blankOf(cont)}\n${cont}` });
+  const insert = `\n${blankOf(cont)}\n${cont}`;
+  // In a container, where the block above ends one blank line up and this line's syntax is the
+  // block's continuation, the text between the end of that block and this one's syntax is the very
+  // text inserted (`⏎⏎  `, `⏎>⏎> `): put at that end instead, it writes the same text, as line
+  // breaks typed at the end of a block, which the tracked layer writes as they are (format §3.4),
+  // a quote's blank lines included, and the open paragraph's line is then out of the file whole.
+  // Put after the syntax, it reads as a paragraph break typed in the block's line, a split of it
+  // with Track Changes on, which typing next to it took into the file (#2003).
+  const text = line.number > 2 ? doc.line(line.number - 2) : null;
+  const end = text && !BLANK.test(text.text) ? text.to : -1;
+  // Only where the lines are blank lines the format writes plain: an item's indentation, or the
+  // markers of the quote the block is right in. In a list in a quote (`>   `) they are blank lines
+  // of the list as well, which the format replaces the item to hold, and the Return stays as it is.
+  const plainLines = /^[ \t]*$/.test(cont) || /^[ \t]*(?:> ?)+$/.test(cont);
+  const atEnd =
+    plainLines &&
+    at > line.from &&
+    changes.length === 0 &&
+    end >= 0 &&
+    doc.sliceString(end, at) === insert;
+  changes.push({ from: atEnd ? end : at, insert });
   return {
     changes,
     selection: EditorSelection.single(start),
     userEvent: 'input.break',
-    open: { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
+    open: atEnd
+      ? { at: end, assoc: 1, pressedIn: { from: start, to: block.lines.to } }
+      : { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
   };
 }
@@ -1750,14 +1798,15 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     const brk = line.to;
     if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
     const next = doc.line(line.number + 1);
-    const text = next.from + (/^[ \t>]*/.exec(next.text)?.[0].length ?? 0);
-    // After the hard break, however the format writes the backslash (a line break is never in a
-    // marker's payload as it is).
+    const lead = /^[ \t>]*/.exec(next.text)?.[0] ?? '';
+    // After the hard break and the next line's `>` and indent, at its text, however the format
+    // writes the backslash (a line break is never in a marker's payload as it is). In front of
+    // them, what was typed or pasted next went in front of the quote's `>` (#1960).
     return {
       changes: [{ from: brk, insert: '\\' }],
-      selection: EditorSelection.single(text + 1),
+      selection: EditorSelection.single(next.from + lead.length + 1),
       userEvent: 'input.break.line',
-      caretAfterText: { from: brk, text: '\\\n' },
+      caretAfterText: { from: brk, text: `\\\n${lead}` },
     };
   }
   // Right next to a hard break already: a second one would be a paragraph, which Return makes.
@@ -1768,11 +1817,13 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     head <= line.from + (/^[ \t>]*/.exec(line.text)?.[0].length ?? 0)
   ) {
     const above = doc.line(line.number - 1);
+    const lead = /^[ \t>]*/.exec(line.text)?.[0] ?? '';
+    // The caret at the line's text, after its `>` and indent, as at the end of the line above.
     return {
       changes: [{ from: above.to, insert: '\\' }],
-      selection: EditorSelection.single(head + 1),
+      selection: EditorSelection.single(line.from + lead.length + 1),
       userEvent: 'input.break.line',
-      caretAfterText: { from: above.to, text: '\\\n' },
+      caretAfterText: { from: above.to, text: `\\\n${lead}` },
     };
   }
   // Never inside an atom or a code span, where a line break reads as a space: after it.

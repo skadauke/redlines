@@ -323,10 +323,49 @@ export type AgentEvent =
    */
   | { type: 'web'; allowed: boolean; text: string }
   /**
-   * `setup` is true when Preferences › Agents can put it right: the agent is signed out, or too
-   * old to run here.
+   * The run failed or couldn't start: `message` says what happened in a sentence, and `cause` which
+   * of the failures Redlines knows it is, where it is one.
    */
-  | { type: 'error'; message: string; setup?: true };
+  | { type: 'error'; message: string; cause?: AgentFailure };
+
+/**
+ * Why a run failed or couldn't start, where that is known (#1878). The failure's line offers one
+ * thing to do next, which follows from the cause (`failureOffer` in `@redlines/agents`): a run with
+ * no cause can only be tried again.
+ *
+ * - `not-installed`: the agent's program isn't on this Mac.
+ * - `too-old`: it is older than the provider was tested with.
+ * - `signed-out`: it isn't signed in, or its sign-in ran out during the run.
+ * - `no-agent`: there is no agent to ask: none is set up, or the one named is gone.
+ * - `model`: the model chosen isn't offered to this account or by this program.
+ * - `unsupported`: the agent can't work with this Redlines (a protocol neither side shares).
+ * - `unreachable`: an agent on another computer, or its Gateway, couldn't be reached.
+ * - `refused`: it was reached, and refused what Redlines connects with (a token, a pairing):
+ *   its connection, in Preferences, puts that right.
+ * - `network`: the agent's program couldn't reach its service.
+ * - `limit`: a usage or rate limit was reached.
+ * - `busy`: the agent's service is overloaded or had an error of its own.
+ * - `timed-out`: it took too long.
+ * - `stopped`: the person stopped it.
+ * - `changed`: the document changed under the run, or wasn't saved, so nothing could be written.
+ * - `tools`: Redlines' tools didn't start for the agent.
+ */
+export type AgentFailure =
+  | 'not-installed'
+  | 'too-old'
+  | 'signed-out'
+  | 'no-agent'
+  | 'model'
+  | 'unsupported'
+  | 'unreachable'
+  | 'refused'
+  | 'network'
+  | 'limit'
+  | 'busy'
+  | 'timed-out'
+  | 'stopped'
+  | 'changed'
+  | 'tools';
 
 /** How an agent's program reaches Redlines' tools: a command that speaks MCP. */
 export interface McpEndpoint {
