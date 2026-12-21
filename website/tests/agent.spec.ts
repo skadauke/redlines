@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { noSidewaysScroll } from './helpers';
+import { noSidewaysScroll, watchRequests } from './helpers';
 
 // The agent panel: the real editor with a scripted Claude the visitor asks. Run after
 // `npm run embed && npm run build`.
@@ -23,6 +23,23 @@ async function ask(page: Page) {
   await expect(sheet(page).locator('textarea')).toHaveValue(/@Claude is this still right/);
   await page.keyboard.press('ControlOrMeta+Enter');
 }
+
+test('fetches the agent panel’s file once, when the panel’s demo mounts, and not for the hero', async ({
+  page,
+}) => {
+  const log = await watchRequests(page);
+  const panel = () => log.embed.filter((path) => /^\/embed\/redlines-embed-agent-/.test(path));
+  await page.goto('/');
+  await expect(page.locator('section[aria-labelledby="hero-title"] .cm-content')).toBeVisible({
+    timeout: 5000,
+  });
+  await page.waitForLoadState('networkidle');
+  expect(panel()).toEqual([]);
+  await page.locator('#changes').scrollIntoViewIfNeeded();
+  await expect(editor(page)).toContainText('Uploads retry', { timeout: 8000 });
+  await page.waitForLoadState('networkidle');
+  expect(panel()).toHaveLength(1);
+});
 
 test('Ask Claude, then Post from the keyboard, brings a reply and a tracked edit', async ({
   page,

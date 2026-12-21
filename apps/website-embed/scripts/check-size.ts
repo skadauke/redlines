@@ -1,5 +1,5 @@
-// Gzips the built bundle and its stylesheet, adds up its fonts, and fails when one is over
-// size-budget.json. `vite build` writes website/public/embed/ with a manifest. Run through
+// Gzips the built bundle (the entry, and the files it fetches later) and its stylesheet, adds up
+// its fonts, and fails when one is over size-budget.json. `vite build` writes website/public/embed/ with a manifest. Run through
 // `pnpm --filter @redlines/website-embed size`; the site's `npm run embed:check` runs the same
 // script. Raising a budget takes a deliberate commit that edits size-budget.json.
 //
@@ -7,6 +7,11 @@
 // the JavaScript may go past its budget by the file's `jsEpicAllowanceBytes`, with a warning, as
 // in apps/embed-smoke/scripts/check-size.ts, which says why. The stylesheet and the fonts keep
 // their budgets everywhere.
+//
+// The bundle is the entry, which the first load fetches, and the files the entry fetches when a
+// demo needs them (the agent panel's, which only the 'design' demo loads). `jsGzipBytes` is the
+// entry's, `lazyGzipBytes` the others' together: bytes moved there are no cut of the page that
+// loads both, which is why each has a budget of its own.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -22,6 +27,7 @@ const fail = (message: string): never => {
 
 const budget = JSON.parse(readFileSync(join(root, 'size-budget.json'), 'utf8')) as {
   jsGzipBytes: number;
+  lazyGzipBytes: number;
   cssGzipBytes: number;
   fontBytes: number;
   jsEpicAllowanceBytes: number;
@@ -41,7 +47,8 @@ const css = entry?.css?.[0];
 if (!js || !css) fail('the manifest has no entry with a script and a stylesheet');
 
 const scripts = readdirSync(out).filter((name) => name.endsWith('.js'));
-if (scripts.length !== 1) fail(`the bundle was split: ${scripts.join(', ') || 'no .js file'}`);
+if (!scripts.includes(js!)) fail(`the entry ${js} is not in the bundle: ${scripts.join(', ')}`);
+const lazy = scripts.filter((name) => name !== js);
 const fontFiles = existsSync(join(out, 'fonts')) ? readdirSync(join(out, 'fonts')) : [];
 const old = [...readdirSync(out), ...fontFiles].filter((name) => name.endsWith('.woff'));
 if (old.length > 0) fail(`a .woff file ships: ${old.join(', ')}; only woff2 is for this bundle`);
@@ -72,7 +79,14 @@ const check = (label: string, what: string, bytes: number, limit: number, allowa
     );
   }
 };
-check('js', 'gzipped', gzipped(js!), budget.jsGzipBytes, budget.jsEpicAllowanceBytes);
+check('js (the entry)', 'gzipped', gzipped(js!), budget.jsGzipBytes, budget.jsEpicAllowanceBytes);
+check(
+  'js on demand',
+  `gzipped, ${lazy.length} ${lazy.length === 1 ? 'file' : 'files'}`,
+  lazy.reduce((sum, name) => sum + gzipped(name), 0),
+  budget.lazyGzipBytes,
+  budget.jsEpicAllowanceBytes,
+);
 check('css', 'gzipped', gzipped(css!), budget.cssGzipBytes);
 check('fonts', 'as served', fonts, budget.fontBytes);
 if (over > 0) process.exit(1);

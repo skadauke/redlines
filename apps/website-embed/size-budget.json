@@ -1,7 +1,8 @@
 {
-  "jsGzipBytes": 646144,
+  "jsGzipBytes": 601088,
+  "lazyGzipBytes": 41984,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 49152,
-  "note": "Lowered from 712,704 (696 KB) with #315's first cut, the bundle without the HTML, JavaScript and CSS grammars, which were 67,467 bytes of it: set on 2026-12-20 to what epic/1899 at 2ab56b2ea measures with the cut (645,826 bytes), rounded up to a KB (631 KB), as Epic #1563's final sweep rounded its 712,202. On an Epic's branch each PR may go jsEpicAllowanceBytes over this (48 KB since Epic #1563); the Epic's final sweep sets it to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Lowered from 646,144 (631 KB) with #315's further cuts: the first load, the entry, is 600,719 bytes gzipped (it was 648,294 at 17ed70d55), set on 2026-12-20 to that, rounded up to a KB (587 KB), as Epic #1563's final sweep rounded its 712,202. lazyGzipBytes is the file the demo with an agent fetches when it mounts (the agent panel, the tools' toolbox and the scripted Claude): 41,357 bytes, rounded up to 41 KB. A byte moved from the first to the second is no cut of a page that loads both, so each has its own budget. On an Epic's branch each PR may go jsEpicAllowanceBytes over either (48 KB since Epic #1563); the Epic's final sweep sets them to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }
