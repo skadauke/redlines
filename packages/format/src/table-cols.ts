@@ -28,7 +28,14 @@ import {
   rowMarker,
   setPositions,
 } from './table-rows.ts';
-import { commentsOfCols, tableExtent } from './table-rules.ts';
+import { colPointAt, commentsOfCols, tableExtent } from './table-rules.ts';
+import {
+  deletionRewritten,
+  keptInDeletion,
+  payloadWithPoints,
+  payloadWithoutKept,
+  waitingBeside,
+} from './table-kept.ts';
 import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
 
 /** The lines of a table as cells: the header, the delimiter row, and the body rows. */
@@ -484,7 +491,66 @@ export function decideCols(
       changes.push({ from: open.from, to, insert: '' });
     }
     changes.push(...removeDeletionLines(text, table, decidedLines));
-    return { changes, decided, ...none };
+    // A comment that a cell of the deleted column kept is a point comment now, in the same row, where
+    // the rule puts the comment of a column that leaves (rule 4): in the cell after it, or the cell
+    // before it for the last column. That cell is the one of the nearest deleted column that waits
+    // at the same place, in its payload, where there is one in front of the column that stands. A
+    // highlight that the column kept goes with it.
+    const points: TextChange[] = [];
+    const passed = new Map<number, string>();
+    // (The first column of a table whose rows have no pipe at their start would start its line
+    // with the marker when it comes back.)
+    const bare = table.rows.some((row) => !row.leadingPipe);
+    const takes = (found: { deletion: TableDeletionRead } | undefined) =>
+      found !== undefined && !(bare && found.deletion.position === 1) ? found : undefined;
+    for (const line of [...decidedLines].sort((a, b) => a - b)) {
+      const deletion = table.deletions[line] as TableDeletionRead;
+      const site = keptInDeletion(parsed, deletion.mark);
+      if (!site?.marks.some((mark) => mark.kind === 'cmt')) continue;
+      const last = deletion.position - 1 >= table.aligns.length;
+      const next = takes(waitingBeside(table.deletions, line, decidedLines, 1));
+      const before =
+        !next && last ? takes(waitingBeside(table.deletions, line, decidedLines, -1)) : undefined;
+      const beside = next ?? before;
+      const where = (cell: number) => (next ? { cell } : { cell, end: true });
+      for (const mark of site.marks) {
+        const open = mark.segments[0]?.open;
+        if (mark.kind !== 'cmt' || !open) continue;
+        // The cells of the payload are one to a line: the header, the delimiter row, the rows.
+        const cell = site.text.slice(0, open.from).split('\n').length;
+        if (beside) {
+          const at = table.deletions.indexOf(beside.deletion);
+          const now = passed.get(at) ?? beside.deletion.mark.payload ?? '';
+          const written = payloadWithPoints(
+            { ...beside.deletion, mark: { ...beside.deletion.mark, payload: now } },
+            `<!--cmt ${mark.id}-->`,
+            where(cell - 1),
+          );
+          if (written !== undefined) {
+            passed.set(at, written);
+            continue;
+          }
+        }
+        const row = table.rows[cell === 1 ? 0 : cell - 2];
+        const at = row
+          ? colPointAt(
+              text,
+              table,
+              row,
+              Math.min(deletion.position - 1, table.aligns.length),
+              () => true,
+            )
+          : null;
+        if (at !== null) points.push({ from: at, to: at, insert: `<!--cmt ${mark.id}-->` });
+      }
+    }
+    for (const [line, payload] of passed) {
+      const change = deletionRewritten(table.deletions[line] as TableDeletionRead, payload);
+      if (change) changes.push(change);
+    }
+    if (points.length === 0) return { changes, decided, ...none };
+    const grid = gridOf(text, table, parsed);
+    return { changes: joinPoints(withCommentPoints(changes, points, grid)), decided, ...none };
   }
 
   const twinLine = (col: number): number | undefined => {
@@ -508,7 +574,11 @@ export function decideCols(
     const deletion = table.deletions[line] as TableDeletionRead;
     const copy = [...insOfId].find(([, col]) => twinLine(col) === line && relocate(col))?.[1];
     const id = copy === undefined ? undefined : table.colMarks.find((c) => c.col === copy)?.mark.id;
-    const cells = deletedColCells(deletion.mark.payload);
+    // The original view reads the cells without the markers of the comments they keep (rule 4);
+    // rejecting writes them back with the column.
+    const cells = deletedColCells(
+      original ? payloadWithoutKept(parsed, deletion.mark) : deletion.mark.payload,
+    );
     const item: ColItem =
       copy === undefined || id === undefined
         ? { text: (k) => cells[k] ?? '' }

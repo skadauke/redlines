@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { undo } from '../history/index.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
@@ -52,6 +53,7 @@ function load(doc: string, options: Partial<EditorOptions> & { ids?: string[] } 
     ...rest,
     extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds(...ids) })],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, so the
   // editor stays unfocused, as in the other tests: the page's caret is set by hand.
   open.push(editor);

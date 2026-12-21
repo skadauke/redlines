@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
@@ -46,6 +47,7 @@ function load(text: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc: text, author: ada, ...options });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }

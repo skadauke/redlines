@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -55,6 +56,7 @@ function load(options: Partial<EditorOptions> = {}) {
     extensions: [barSwitch({ geometry: layout })],
     ...options,
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }
@@ -436,6 +438,7 @@ describe('the click on a change bar', () => {
       view: 'simple',
       extensions: [barSwitch({ geometry })],
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     Object.defineProperty(around, 'clientHeight', { configurable: true, get: () => 100 });
     Object.defineProperty(around, 'scrollHeight', {
@@ -476,6 +479,7 @@ describe('the click on a change bar', () => {
         view,
         extensions: [barMeasure.of(page)],
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -530,6 +534,7 @@ describe('the click on a change bar', () => {
         view: 'simple',
         extensions: [barMeasure.of(counting)],
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -559,6 +564,7 @@ describe('the click on a change bar', () => {
           }),
         ],
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       Object.assign(editor.view.contentDOM, {
         getBoundingClientRect: () => ({ left: LEFT, right: LEFT + 600, top: 0, bottom: 72 }),
@@ -611,6 +617,7 @@ describe('the click on a change bar', () => {
         author: ada,
         extensions: [barSwitch({ geometry }), ...handlers.map((h) => barClickHandlers.of(h))],
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       return editor;
     }

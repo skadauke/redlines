@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
+import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,7 @@ import {
   trackedFormat,
   type FormatOp,
 } from '@redlines/format';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createEditor,
   type Editor,
@@ -85,6 +86,7 @@ function load(doc: string, options: Partial<EditorOptions> & { ids?: string[] } 
     ...rest,
     extensions: [source, ...extensions],
   });
+  parsed(editor);
   open.push(editor);
   return editor;
 }
@@ -116,8 +118,18 @@ function caret(editor: Editor, at: number): void {
   editor.view.dispatch({ selection: { anchor: at }, userEvent: 'select' });
 }
 
+/**
+ * The tree parsed to the document's end, before a key reads it (#2113): after a change CodeMirror
+ * parses for 20 ms and the edit paths wait 50 ms more, which a runner that stalls for a moment uses
+ * up, and the key is then judged on a tree that stops short of it.
+ */
+function parsed(editor: Editor): void {
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+}
+
 /** Types text over the selection, as the keyboard does. */
 function type(editor: Editor, text: string): void {
+  parsed(editor);
   editor.view.dispatch(editor.view.state.replaceSelection(text), { userEvent: 'input.type' });
 }
 
@@ -130,6 +142,7 @@ const mac = /Mac/.test(navigator.platform);
  * editing makes it is the block suite's (`blocks/*-keys.test.ts`).
  */
 function press(editor: Editor, key: string): boolean {
+  parsed(editor);
   if (key === 'Enter') {
     return insertNewlineContinueMarkup(editor.view) || insertNewlineAndIndent(editor.view);
   }
@@ -493,6 +506,30 @@ describe('tracked typing', () => {
         expect(editor.getDoc(), doc).toContain('<!--/');
       }
     }
+  });
+
+  it('judges each key on the whole tree, however slowly the machine runs (#2113)', () => {
+    // A runner that stalls during each key: its clock jumps past the parse's budgets. The keys of
+    // the test below still meet a tree parsed to the end, through `press`.
+    const doc = '- one\n    - two\n        - three\n';
+    const notices: string[] = [];
+    const ids = ['q4gt', 'w8nn', 'p3qz', 'k3x9', 'm2bd', 'c9qf', 'b953', 'g3rp', 'h4jk', 'n5pq'];
+    const editor = load(doc, { ids, onNotice: (m) => notices.push(m) });
+    caret(editor, doc.indexOf('    - two') + '    - two'.length);
+    let clock = Date.now();
+    const stalled = (key: string) => {
+      const slow = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 100));
+      try {
+        press(editor, key);
+      } finally {
+        slow.mockRestore();
+      }
+    };
+    stalled('Enter');
+    stalled('Backspace');
+    expect(notices).toEqual([
+      "This edit would turn the empty list item into code, so it can't be tracked.",
+    ]);
   });
 
   it('says what to do when Backspace after Enter would make indented code of a nested item (#153)', () => {

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { forceParsing } from '@codemirror/language';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkSpellingNow,
   createEditor,
@@ -85,6 +86,7 @@ function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
     ...options,
     extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3') })],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return editor;
 }
@@ -202,6 +204,38 @@ describe('the underlines', () => {
       suggestions: ['an apple'],
       message: 'Use “an” before a vowel.',
     });
+  });
+
+  it('are asked about again when the parse reaches what was not parsed yet (#2113)', async () => {
+    // A Mac too busy to parse the whole document while it opens: its clock runs past the parse's
+    // budget, and the table at the end isn't parsed when the first check reads the tree.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { checker, asked } = fakeChecker();
+      const doc = 'A heding.\n\n| Hedr | Two |\n| --- | --- |\n| cel | b |\n';
+      let clock = Date.now();
+      const slow = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 25));
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, {
+        doc,
+        author: ada,
+        typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
+        spelling: checker,
+      });
+      slow.mockRestore();
+      open.push(editor);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked.flat()).toContain('A heding.');
+      expect(asked.flat().join('\n')).not.toContain('Hedr');
+      // The parse catches up, as it does a moment later in the app; the cells are asked about.
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asked.flat()).toContain('Hedr');
+      expect(asked.flat()).toContain('cel');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ask about each block once, and again only for a block that changed', async () => {

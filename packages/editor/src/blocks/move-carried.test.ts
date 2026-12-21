@@ -3,6 +3,7 @@
 // change past a section with a picture whose replacement is pending, to the gap above a paragraph.
 // The move is tracked with no question: one change of Ada's, whose copy carries Bo's change. Rejecting
 // it puts everything back exactly; accepting it leaves Bo's change pending at the new place.
+import { forceParsing } from '@codemirror/language';
 import { acceptMarks, applyChanges, parse, rejectMarks } from '@redlines/format';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -64,6 +65,7 @@ function load() {
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: DOC.indexOf('| Q1') + 3 } });
   return { editor, asked, intents };

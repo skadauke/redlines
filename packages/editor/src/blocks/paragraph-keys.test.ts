@@ -2,6 +2,7 @@
 // Return in paragraphs, headings and quotes (design: block editing, the matrix's Paragraphs,
 // Headings and Quotes), with Track Changes off and on. `file` is what the file gets (the empty
 // paragraph never), `caret` the text as it is, with the caret.
+import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -425,6 +426,7 @@ describe('the file around Return', () => {
         author: { handle: 'ada', name: 'Ada Lovelace' },
         tracking,
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       mounted.push(editor);
       // At the end: the file never gets the empty paragraph; leaving takes it back.
       editor.view.dispatch({ selection: { anchor: 'One two.'.length } });

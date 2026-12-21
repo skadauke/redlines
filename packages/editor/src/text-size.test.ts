@@ -6,7 +6,20 @@
 import { EditorState } from '@codemirror/state';
 import { Decoration, EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { plainTextSize, steadyTextSize, type TextSize } from './text-size.ts';
+import {
+  columnShare,
+  expectedRows,
+  plainTextSize,
+  steadyTextSize,
+  type TextSize,
+} from './text-size.ts';
+
+interface Oracle {
+  lineWrapping: boolean;
+  lineLength: number;
+  lineHeight: number;
+  heightForLine(length: number): number;
+}
 
 interface Internals {
   docView: { measureTextSize(): TextSize };
@@ -78,6 +91,41 @@ describe('the sample of a line of text', () => {
     const size = (view as unknown as Internals).docView.measureTextSize();
     expect(size).toEqual({ lineHeight: LINE, charWidth: 8, textHeight: 21 });
     expect(plainTextSize(view)).toEqual(size);
+  });
+
+  it('counts the letters in a row of the column, where the content keeps room at its sides (#1972)', () => {
+    // CodeMirror divides the content's width by a letter's: 600 / 8 is 75 letters where the column
+    // holds 552 / 8, 69, and every long paragraph was counted short. The letter it is given is
+    // wider by the same share.
+    steadyTextSize(view);
+    const { contentDOM } = view;
+    contentDOM.style.padding = '0 24px';
+    Object.defineProperty(contentDOM, 'clientWidth', { configurable: true, get: () => 600 });
+    expect(columnShare(contentDOM)).toBeCloseTo(600 / 552, 6);
+    const size = (view as unknown as Internals).docView.measureTextSize();
+    expect(size.charWidth).toBeCloseTo((8 * 600) / 552, 6);
+    expect(600 / size.charWidth).toBeCloseTo(552 / 8, 6);
+    // The line's height and the text's are their own.
+    expect(size.lineHeight).toBe(LINE);
+    expect(size.textHeight).toBe(21);
+  });
+
+  it('counts a line not drawn at the rows it is expected to fill, over its letters’ widths', () => {
+    // A row of 100 letters: a line of 98 is one row unless its letters are wider than the sample's,
+    // and one of 60 one row whatever they are.
+    expect(expectedRows(60, 100)).toBe(1);
+    expect(expectedRows(98, 100)).toBeGreaterThan(1);
+    expect(expectedRows(98, 100)).toBeLessThan(2);
+    expect(expectedRows(300, 100)).toBeCloseTo(300 / 95 + 0.5, 0);
+    steadyTextSize(view);
+    const oracle = (view as unknown as { viewState: { heightOracle: Oracle } }).viewState
+      .heightOracle;
+    oracle.lineWrapping = true;
+    oracle.lineLength = 100;
+    oracle.lineHeight = LINE;
+    expect(oracle.heightForLine(98)).toBeCloseTo(expectedRows(98, 100) * LINE, 6);
+    oracle.lineWrapping = false;
+    expect(oracle.heightForLine(980)).toBe(LINE);
   });
 
   it('leaves nothing in the content, and the editor reads no edit from taking it', () => {
