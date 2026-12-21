@@ -22,6 +22,7 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { expectedRows } from '../text-size.ts';
 import { viewModeField } from '../tracked/field.ts';
 import { colGhostField, ghostColumnsOf } from './colghosts.ts';
 import { type Cell, type Table, shownCells, tablesOf } from './model.ts';
@@ -345,6 +346,43 @@ interface TableWidths {
   id: number;
   columns: readonly number[];
   scrolls: boolean;
+  /**
+   * The lines of text each row is expected to be drawn in, its tallest cell's, from the widths
+   * (`counted.ts` counts the rows not drawn yet with them, #1972). None where nothing is laid out.
+   */
+  rows?: readonly number[];
+}
+
+/** The letters a sample of text is measured with, to find a letter's width in a cell. */
+const SAMPLE = 'abc def ghi jkl mno pqr stu';
+
+/**
+ * The lines of text each row of `cells` is expected to be drawn in with the columns' `widths`:
+ * each cell's lines, wrapped in its column's room as CodeMirror counts a line's rows
+ * (`expectedRows`, in the cells' letters), and a row's tallest cell.
+ */
+export function rowLines(
+  cells: readonly (readonly string[])[],
+  measure: (text: string, row: number) => Measured,
+  widths: readonly number[],
+): number[] {
+  // A cell's padding is the width of an empty body cell; a letter's, the sample's over its letters.
+  const padding = measure('', 1).longestLine;
+  const letter = Math.max(1, (measure(SAMPLE, 1).longestLine - padding) / SAMPLE.length);
+  return cells.map((row, r) => {
+    let tallest = 1;
+    row.forEach((text, c) => {
+      const room = (widths[c] ?? 0) - padding;
+      if (room <= 0) return;
+      let lines = 0;
+      for (const line of text.split('\n')) {
+        const width = Math.max(0, measure(line, r).longestLine - padding);
+        lines += expectedRows(width / letter, room / letter);
+      }
+      tallest = Math.max(tallest, lines);
+    });
+    return tallest;
+  });
 }
 
 /** The environment widths are measured in: the page's, unless a test gives another. */
@@ -465,7 +503,10 @@ class WidthPlugin {
     const mode =
       update.startState.field(viewModeField, false) !== update.state.field(viewModeField, false);
     const pasted = update.transactions.some(isPaste);
-    const immediate = !this.measured || structure || ghosts || leaves || mode || pasted;
+    // A table with no widths: one the parse found while the tables before it were measured, whose
+    // measure the next could take the place of (#1972). It is drawn without them until measured.
+    const missing = !update.docChanged && widthsOf(update.state).length < now.length;
+    const immediate = !this.measured || structure || ghosts || leaves || mode || pasted || missing;
     if (immediate) this.measure();
     else if (update.geometryChanged) this.checkEnvironment();
     // Typing in a table: after a pause, not on each keystroke. Not when it was just measured.
@@ -513,8 +554,14 @@ class WidthPlugin {
           signature,
           none: false,
           widths: tables.map((table): TableWidths => {
-            const columns = columnWidths(cellsOf(view.state, table), measure, room);
-            return { id: table.id, columns, scrolls: columns.reduce((a, b) => a + b, 0) > room };
+            const cells = cellsOf(view.state, table);
+            const columns = columnWidths(cells, measure, room);
+            return {
+              id: table.id,
+              columns,
+              scrolls: columns.reduce((a, b) => a + b, 0) > room,
+              rows: rowLines(cells, measure, columns),
+            };
           }),
         };
       },

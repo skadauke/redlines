@@ -738,7 +738,10 @@ Redlines covers everything in the Markdown Guide's
   measure the same whether the table is drawn whole or in part (the room under a table is counted as
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
-  (#1875). A
+  (#1875). A line not drawn is counted at the rows it is expected to fill in the column (not in the
+  page's padding), a list item's lines in the narrower width under their marker, and a table's rows
+  at the lines their cells will wrap to in the columns' widths, so the page is as long when the
+  document opens as once every line has been drawn (#1972). A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a

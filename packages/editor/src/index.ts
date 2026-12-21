@@ -118,6 +118,7 @@ import { longSelection } from './long-selection.ts';
 import { blockSelection } from './block-selection.ts';
 import { selectionEdgeScroll } from './edge-scroll.ts';
 import { tableReach } from './table/reach.ts';
+import { tableCounts } from './table/counted.ts';
 import { tableWidths } from './table/widths.ts';
 import { tableGhosts } from './table/ghosts.ts';
 import { tableLayout } from './table/layout.ts';
@@ -574,6 +575,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     selectionEdgeScroll,
     tableReach(),
     tableWidths(),
+    // The rows of tables counted as they will be drawn, from the widths (#1972).
+    tableCounts(),
     quartoRefs(),
     linkCardsOnHover(),
     quartoDivs(),
