@@ -13,6 +13,7 @@ import { icon } from '@redlines/review';
 import { createAgentMenu } from '../agent-menu.ts';
 import { changeLine, totalOf, type ChangeCount } from '../change-line.ts';
 import { attachSuggestion, fitField } from '../field.ts';
+import type { LinkDeps } from '../links.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
@@ -66,7 +67,7 @@ export interface BubbleView {
 /** What the bubble says of the changes its agents suggested (#1880): how many came to what. */
 export type AskChangesView = ChangeCount;
 
-interface BubbleHandlers {
+interface BubbleHandlers extends LinkDeps {
   /** The field was submitted: a question, or a follow-up, possibly empty. */
   submit(text: string): void;
   /** The close button. */
@@ -508,6 +509,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       renderAnswer(answer, {
         has: (quote) => handlers.has(quote),
         show: (quote) => handlers.show(quote),
+        openLink: handlers.openLink,
+        findFile: handlers.findFile,
       }),
       // Said when the agent used the web for this answer (#529), so that its sources are read as such.
       ...(web === true ? [webNote()] : []),

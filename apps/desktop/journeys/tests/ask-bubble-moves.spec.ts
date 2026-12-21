@@ -56,7 +56,7 @@ async function shotBubble(j: Journey, name: string): Promise<void> {
 /** Opens Ask on the second sentence of the first paragraph, asks nothing yet. */
 async function openAsk(j: Journey): Promise<void> {
   await j.page.locator('.cm-content').getByText('The tests run in CI').click({ clickCount: 3 });
-  await j.press('Alt+Meta+a');
+  await j.press('Alt+Meta+k');
   await expect(j.page.locator('.rl-qa')).toBeVisible();
   await j.settle();
   // The rail slides its notes to make room for the bubble.

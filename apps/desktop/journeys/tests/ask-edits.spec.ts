@@ -34,7 +34,7 @@ async function asked(j: Journey, question: string): Promise<void> {
   await j.page.locator('.cm-content').getByText('The rollout to all customers').click({
     clickCount: 3,
   });
-  await j.press('Alt+Meta+a');
+  await j.press('Alt+Meta+k');
   const bubble = j.page.locator('.rl-qa');
   await expect(bubble).toBeVisible();
   await j.page.locator('.rl-qa textarea').fill(question);

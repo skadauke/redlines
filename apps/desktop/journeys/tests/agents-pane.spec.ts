@@ -143,7 +143,7 @@ test.describe('the agents pane @views', () => {
     const ask = async (question: string) => {
       await j.page.bringToFront();
       await j.selectText('sentence');
-      await j.page.keyboard.press('Meta+Alt+a');
+      await j.page.keyboard.press('Meta+Alt+k');
       await j.page.keyboard.type(question);
       await j.page.keyboard.press('Enter');
     };

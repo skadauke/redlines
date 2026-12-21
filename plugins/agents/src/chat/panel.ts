@@ -17,6 +17,7 @@ import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
 import type { KeepScope } from './keep.ts';
+import type { LinkDeps } from '../links.ts';
 import { renderMarkdown } from './markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
@@ -118,6 +119,7 @@ interface ChatHandlers {
     run(turn: AskTurn, scope: KeepScope, summary: KeepSummary): void;
   };
   openLink?: (url: string) => void;
+  findFile?: LinkDeps['findFile'];
   /** The panel needs the agents listed again (the menu opened). */
   refreshAgents?: () => void;
   /** What a click on a cited passage does (#1381); without it, citations are text. */
@@ -727,10 +729,10 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     // are links to the passages (#1381), worked out as they are drawn, so in a chat read again later
     // too.
     const parsed = parseAnswer(turn.answer);
-    const body = renderMarkdown(
-      parsed.body,
-      handlers.openLink ? { openLink: handlers.openLink } : {},
-    );
+    const body = renderMarkdown(parsed.body, {
+      openLink: handlers.openLink,
+      findFile: handlers.findFile,
+    });
     theirs.append(body);
     const list = linkSources(body, parsed.sources, handlers.passages);
     if (list) theirs.append(list);
