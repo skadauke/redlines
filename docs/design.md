@@ -1121,10 +1121,12 @@ mode has no counterpart in the desktop app.
   italic and the other inline formats on text of another person's insertion, a box checked, a whole
   insertion or a part of it, in either direction, a whole paragraph or list item another person
   inserted, and with others' changes beside it, #2080); a format that can be written in it (one
-  taken away, bold around a whole inserted paragraph) asks nothing. Text of your own pending
+  taken away) asks nothing, and no format is written around the whole of a pending insertion, which
+  rejecting it would leave behind (`****` reads as a rule): Bold on another person's whole
+  paragraph asks too. Text of your own pending
   insertion takes the format inside it, as typed text of the insertion, with no question (accepting
   keeps it with the rest, rejecting takes it with the rest); only a whole paragraph or item of your
-  own, where the syntax would follow the line's opening marker, asks. With Track
+  own, where the syntax would follow the line's opening marker or go around the insertion, asks. With Track
   Changes on, an edit that another person's pending change is in the way of, which no unit holds,
   asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
   edit?", and tracks the edit after. A block key asks first too where accepting another person's

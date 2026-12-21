@@ -562,7 +562,15 @@ words beside Bo's pending insertion, with Track Changes off, bolds them and leav
 decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
-because it would split the insertion, and its new part has no decisions of the old.
+because it would split the insertion, and its new part has no decisions of the old. An inline
+format (bold, italic, strikethrough, code, subscript, superscript, Clear Formatting, a link) must
+also leave the same blocks after each decision, each change alone and all of them, as the same
+decision leaves without it: the words of a block may change, its blocks may not. So Bold around the
+whole text of Bo's inserted paragraph, `**<!--ins k3x9-->Text<!--/k3x9-->**`, is refused, since
+rejecting it leaves `****`, a thematic break nobody wrote (#2080); the editor then offers to accept
+his change and bold the text, §3.13. In the author's own insertion, the editor writes an inline
+format as Track Changes on does, inside it as typed text of the insertion, where that makes no mark
+and puts no syntax around the insertion or right after the markers that start a line.
 
 A change of a block's type is made too where a pending change or a comment starts the block's
 text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format

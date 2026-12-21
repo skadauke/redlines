@@ -5,6 +5,8 @@
 // formats, Cancel leaves the text as it was. No refusal where the offer can be made.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, undo, type UntrackedAnswer } from '@redlines/editor';
+import { acceptMarks, applyChanges, parse, rejectMarks } from '@redlines/format';
+import { readHtml } from '../../../packages/format/src/micromark-read.ts';
 import { createFormatting } from './index.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -224,13 +226,117 @@ describe("your own insertion, and a whole block of another person's, with Track 
     }
   });
 
-  it('bolds a whole paragraph that Bo inserted around his change, with no question', async () => {
-    const doc = OWN("First.\n\n<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->");
-    const { editor, asked, refused } = mount(doc, around(doc, "Bo's paragraph."), []);
-    expect(editor.commands.run('format.bold')).toBe(true);
-    await settle();
-    expect(asked).toEqual([]);
-    expect(refused).toEqual([]);
-    expect(body(editor)).toBe("First.\n\n**<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->**");
+  it("asks before Bold around a whole paragraph, Bo's or your own: rejecting it would leave a rule", async () => {
+    for (const [what, doc, word, who] of [
+      [
+        "Bo's",
+        OWN("First.\n\n<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->"),
+        "Bo's paragraph.",
+        "Bo Chen's",
+      ],
+      [
+        'your own',
+        OWN('First.\n\n<!--ins p9q8-->My paragraph.<!--/p9q8-->'),
+        'My paragraph.',
+        'your',
+      ],
+    ] as const) {
+      const { editor, asked, refused } = mount(doc, around(doc, word), ['make']);
+      expect(editor.commands.run('format.bold'), what).toBe(true);
+      await settle();
+      expect(refused, what).toEqual([]);
+      expect(
+        asked.map((one) => one.title),
+        what,
+      ).toEqual([
+        `Making this edit accepts ${who} 1 pending change in this paragraph. Make the text bold?`,
+      ]);
+      expect(body(editor), what).toBe(`First.\n\n**${word}**`);
+    }
   });
+});
+
+/**
+ * Every format command over every shape, with Track Changes off, answered both ways: what is
+ * written leaves each pending change, accepted or rejected (each alone and all together), reading
+ * as the same blocks as that decision did before it (#2080). Syntax around the whole of an
+ * insertion would stay when it is rejected: `****` reads as a rule nobody wrote.
+ */
+describe('no format leaves blocks of its own when a pending change is decided (#2080)', () => {
+  const OWN = (body: string) =>
+    `${body}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n  cy: {name: Cy Diaz}\nmarks:\n  p9q8: {by: ada, at: 2026-11-30T09:00Z}\n  k3x9: {by: bo, at: 2026-11-30T09:00Z}\n  m7w2: {by: cy, at: 2026-11-30T09:05Z}\n-->\n`;
+  const SHAPES: [string, string, string][] = [
+    ["Bo's sentence", 'The ferry.<!--ins k3x9--> Bo adds this.<!--/k3x9-->', 'Bo adds this.'],
+    ["a part of Bo's", 'The ferry.<!--ins k3x9--> Bo adds this.<!--/k3x9-->', 'adds'],
+    [
+      "Bo's with its space",
+      'The ferry.<!--ins k3x9--> Bo adds this.<!--/k3x9-->',
+      ' Bo adds this.',
+    ],
+    ["Bo's paragraph", "First.\n\n<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->", "Bo's paragraph."],
+    ["Bo's item", "- one\n- <!--ins k3x9-->Bo's item<!--/k3x9-->", "Bo's item"],
+    ["Bo's task", "- [ ] one\n- [ ] <!--ins k3x9-->Bo's task<!--/k3x9-->", "Bo's task"],
+    ['your sentence', 'Ada.<!--ins p9q8--> My own words.<!--/p9q8-->', 'My own words.'],
+    ['a part of yours', 'Ada.<!--ins p9q8--> My own words.<!--/p9q8-->', 'own'],
+    ['your paragraph', 'First.\n\n<!--ins p9q8-->My paragraph.<!--/p9q8-->', 'My paragraph.'],
+    ['your item', '- one\n- <!--ins p9q8-->My item<!--/p9q8-->', 'My item'],
+    [
+      "yours and Bo's",
+      'Ada.<!--ins p9q8--> Mine.<!--/p9q8--><!--ins k3x9--> His.<!--/k3x9-->',
+      'Mine.<!--/p9q8--><!--ins k3x9--> His',
+    ],
+    [
+      "Cy's deletion and Bo's",
+      'The ferry<!--del m7w2  old--> leaves.<!--ins k3x9--> Bo adds.<!--/k3x9-->',
+      'leaves.<!--ins k3x9--> Bo',
+    ],
+  ];
+  const COMMANDS = [
+    'format.bold',
+    'format.italic',
+    'format.code',
+    'format.strike',
+    'format.sub',
+    'format.sup',
+    'format.clear',
+  ];
+  const blocks = (text: string) =>
+    (
+      readHtml(text).match(/<\/?(?:p|h[1-6]|hr|pre|ul|ol|li|blockquote|table|tr|th|td)\b/g) ?? []
+    ).join('');
+  const decided = (text: string, ids: string[], action: 'accept' | 'reject') =>
+    applyChanges(text, (action === 'accept' ? acceptMarks : rejectMarks)(text, ids));
+
+  it('holds for every shape, command and answer', async () => {
+    let written = 0;
+    for (const [shape, text, word] of SHAPES) {
+      const doc = OWN(text);
+      for (const command of COMMANDS) {
+        for (const answer of ['make', 'cancel'] as const) {
+          for (const backward of [false, true]) {
+            const label = `${shape}, ${command}, ${answer}${backward ? ', backwards' : ''}`;
+            const { editor } = mount(doc, around(doc, word, backward), [answer]);
+            editor.commands.run(command);
+            await settle();
+            const after = editor.getDoc();
+            if (after === doc) continue;
+            written++;
+            const pending = parse(after)
+              .marks.filter((mark) => mark.kind !== 'cmt')
+              .map((mark) => mark.id);
+            for (const set of [...pending.map((id) => [id]), pending]) {
+              if (set.length === 0) continue;
+              for (const action of ['accept', 'reject'] as const) {
+                expect(
+                  blocks(decided(after, set, action)),
+                  `${label}: ${action} ${set.join(' ')}`,
+                ).toBe(blocks(decided(doc, set, action)));
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(written).toBeGreaterThan(150);
+  }, 60_000);
 });

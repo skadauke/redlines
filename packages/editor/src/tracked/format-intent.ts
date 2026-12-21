@@ -161,7 +161,7 @@ function one(
       });
     } catch (error) {
       const own =
-        author && error instanceof EditError ? inOwnInsertion(text, range, op, ctx) : null;
+        author && error instanceof EditError ? inOwnInsertion(text, range, op, ctx, author) : null;
       if (own) return own;
       throw error;
     }
@@ -188,6 +188,7 @@ function inOwnInsertion(
   range: Range,
   op: FormatOp,
   ctx: () => EditContext,
+  author: Person,
 ): TextChange[] | null {
   if (op.kind !== 'inline' && op.kind !== 'clear' && op.kind !== 'link') return null;
   let changes: TextChange[];
@@ -197,12 +198,22 @@ function inOwnInsertion(
     if (error instanceof EditError) return null;
     throw error;
   }
+  const parsed = parse(text);
   // The ledger is left as it is: no entry is added, and nothing else in it changes.
-  const limit = parse(text).ledgerRange?.from ?? text.length;
+  const limit = parsed.ledgerRange?.from ?? text.length;
   const inText = changes.filter((change) => change.to <= limit);
   if (inText.length === 0 || changes.some((change) => change.from < limit && change.to > limit)) {
     return null;
   }
+  // Every change is inside the text of an insertion of the author's own, never around it: syntax
+  // around a whole insertion would stay when it is rejected (#2080).
+  const own = parsed.marks
+    .filter((mark) => mark.kind === 'ins' && mark.entry.by === author.handle)
+    .flatMap((mark) => mark.segments)
+    .filter((segment) => segment.close !== undefined);
+  const inside = (change: TextChange) =>
+    own.some((segment) => segment.open.to <= change.from && change.to <= segment.close!.from);
+  if (!inText.every(inside)) return null;
   // Syntax right after the markers that start a line would be read as part of an HTML block.
   if (
     inText.some(
