@@ -255,7 +255,7 @@ fn places(home: &Path, own_home: bool, shared: &Path) -> Vec<Place> {
         ]);
     }
     for (name, kind) in [
-        ("the Claude Code skill", crate::agents::SkillKind::Claude),
+        ("the Claude skill", crate::agents::SkillKind::Claude),
         ("the Codex skill", crate::agents::SkillKind::Codex),
         ("the OpenClaw skill", crate::agents::SkillKind::OpenClaw),
     ] {
