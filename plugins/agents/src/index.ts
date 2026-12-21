@@ -5,7 +5,7 @@ export { isNewer } from './versions.ts';
 export { attachPicker, defaultFirst } from './picker.ts';
 export { ALL_AGENTS } from './reach.ts';
 export { createRuns } from './runs.ts';
-export type { BlockedNotice, RunController } from './runs.ts';
+export type { BlockedNotice, LiveLine, RunController } from './runs.ts';
 export { blockedMessage } from './blocked-message.ts';
 export { createLiveLines } from './live-line.ts';
 export { FAILURE_CAUSES, failureOffer, placeOf } from './failure.ts';
