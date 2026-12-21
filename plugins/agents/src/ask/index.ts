@@ -197,7 +197,7 @@ interface Open {
 }
 
 /**
- * Adds Ask to an editor: the command Ask… (⌥⌘A, in the Format menu beside Add Comment) and the
+ * Adds Ask to an editor: the command Ask… (⌥⌘K, in the Format menu beside Add Comment) and the
  * bubble it opens. Register it where the Format menu lists it, after the review interface, and
  * before the menus are drawn.
  */
@@ -742,7 +742,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     {
       id: 'ask.start',
       title: 'Ask…',
-      shortcut: 'Mod-Alt-a',
+      shortcut: 'Mod-Alt-k',
       menu: 'review',
       group: 'comment',
       // The question's own box is a field: choosing Ask again, from the menu, asks about the new

@@ -20,7 +20,7 @@ test.describe('an OpenClaw agent in Ask and the chat', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     // Preferences name it the default agent, so it is the one that answers.
     const who = bubble.locator('.rl-qa-who');
@@ -70,7 +70,7 @@ test.describe('an OpenClaw agent in Ask and the chat', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await bubble.locator('textarea').fill('Who decides when it ships?');
     await j.press('Enter');
     await bubble.getByRole('button', { name: 'Allow', exact: true }).click();

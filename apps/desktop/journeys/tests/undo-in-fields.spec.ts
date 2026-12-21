@@ -66,7 +66,7 @@ const BOXES: { name: string; open: (j: Journey) => Promise<Locator> }[] = [
     name: 'Ask’s box',
     open: async (j) => {
       await j.selectText('exporter');
-      await j.press('Alt+Meta+a');
+      await j.press('Alt+Meta+k');
       return j.page.locator('.rl-qa textarea');
     },
   },
