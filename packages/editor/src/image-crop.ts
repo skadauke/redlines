@@ -8,7 +8,7 @@
 
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { imageAt, imageInSelection, setImageSrc } from './image-size.ts';
+import { canPointImage, imageAt, imageInSelection, setImageSrc } from './image-size.ts';
 import { localImageAt } from './preview/image.ts';
 
 /** The part of an image that is kept, as fractions (0 to 1) of its width and height from its top left. */
@@ -61,21 +61,28 @@ const STYLE_ID = 'rl-crop-style';
 const STYLE = `
 .rl-crop { position: absolute; z-index: 30; overflow: hidden; touch-action: none; user-select: none; }
 .rl-crop-box { position: absolute; box-sizing: border-box; cursor: move; border: 1px solid #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0 100vmax rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 0 100vmax rgba(0, 0, 0, 0.5);
   background-image: linear-gradient(to right, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
     linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.33% - 0.5px), rgba(255, 255, 255, 0.55) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px), transparent calc(66.66% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.66% - 0.5px), rgba(255, 255, 255, 0.55) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)); }
 .rl-crop-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.rl-crop-handle:focus-visible { outline: 2px solid var(--rl-ink); outline-offset: 2px; }
+.rl-crop-handle:focus-visible { outline: none; }
+.rl-crop-handle:focus-visible::before { outline: 2px solid var(--rl-ink); outline-offset: 2px; }
 .rl-crop-box:focus-visible { outline: 2px solid var(--rl-ink); outline-offset: 2px; }
-.rl-crop-handle { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; box-sizing: border-box;
-  background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.35); }
+/* A handle is a 22 px reach with a 10 px white square in it, one dark line and no shadow (#1893): it
+   sits on a picture and the scrim, not on the page, so it is white in both themes. */
+.rl-crop-handle { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; }
+.rl-crop-handle::before { content: ''; box-sizing: border-box; width: 10px; height: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.65); border-radius: 2px; background: #fff; }
+.rl-crop-handle:hover::before { border-color: #000; }
+.rl-crop-handle:active::before { background: #1d1d1f; border-color: #fff; }
 .rl-crop-handle[data-side='nw'], .rl-crop-handle[data-side='se'] { cursor: nwse-resize; }
 .rl-crop-handle[data-side='ne'], .rl-crop-handle[data-side='sw'] { cursor: nesw-resize; }
 .rl-crop-handle[data-side='n'], .rl-crop-handle[data-side='s'] { cursor: ns-resize; }
 .rl-crop-handle[data-side='e'], .rl-crop-handle[data-side='w'] { cursor: ew-resize; }
 .rl-crop-bar { position: absolute; z-index: 31; display: flex; align-items: center; gap: 4px; padding: 4px 6px;
   border-radius: var(--rl-radius-card, 8px); background: var(--rl-card, #fff); color: var(--rl-ink);
-  box-shadow: var(--rl-shadow, 0 2px 10px rgba(0, 0, 0, 0.25)); font: inherit; font-family: var(--rl-font-ui); }
+  border: 1px solid var(--rl-rule); box-shadow: var(--rl-shadow, 0 2px 10px rgba(0, 0, 0, 0.25)); font: inherit; font-family: var(--rl-font-ui); }
 .rl-crop-size { margin-right: 8px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); font-variant-numeric: tabular-nums; }
 .rl-crop-button { height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2);
   font: inherit; font-size: var(--rl-size-ui); cursor: default; }
@@ -138,6 +145,8 @@ export function startCrop(
   // The command is disabled, with its reason (`disabledReason`), where there is no picture to crop:
   // none selected, a remote one, or one not drawn (yet), so none of these is a refusal here.
   if (!image) return null;
+  // Nor where its address is in a link definition, which no crop can point elsewhere (#1849).
+  if (image.definition) return null;
   const local = localImageAt(view.state);
   if (local === null) return null;
   const img = drawnImage(view, image.from, image.to);
@@ -175,8 +184,17 @@ export function startCrop(
     handle.setAttribute('role', 'button');
     handle.setAttribute('aria-label', `${HANDLE_NAMES[side]}, crop handle`);
     handle.title = `Drag the ${HANDLE_NAMES[side].toLowerCase()}`;
-    handle.style.left = side.includes('w') ? '0%' : side.includes('e') ? '100%' : '50%';
-    handle.style.top = side.includes('n') ? '0%' : side.includes('s') ? '100%' : '50%';
+    // On the middle of the frame's two lines: the white border inside, the dark ring outside.
+    handle.style.left = side.includes('w')
+      ? '-1px'
+      : side.includes('e')
+        ? 'calc(100% + 1px)'
+        : '50%';
+    handle.style.top = side.includes('n')
+      ? '-1px'
+      : side.includes('s')
+        ? 'calc(100% + 1px)'
+        : '50%';
     box.append(handle);
   }
   const bar = doc.createElement('div');
@@ -202,6 +220,9 @@ export function startCrop(
   const done = button('Done', true, () => void apply());
   bar.append(size, cancel, done);
   view.scrollDOM.append(root, bar);
+  // The picture's own handles go while it is cropped (#1893): a class on the scroller, whose classes
+  // CodeMirror leaves alone (the editor's own it writes again on every update).
+  view.scrollDOM.classList.add('rl-image-cropping');
 
   // The box, as fractions of the picture, so that it follows the picture when its size changes.
   let f: CropRect = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
@@ -319,6 +340,7 @@ export function startCrop(
     observer?.disconnect();
     root.remove();
     bar.remove();
+    view.scrollDOM.classList.remove('rl-image-cropping');
     if (refocus) view.focus();
   }
 
@@ -332,6 +354,12 @@ export function startCrop(
     size.textContent = 'Cropping…';
     status.textContent = 'Cropping…';
     const doc0 = view.state.doc;
+    // A copy is written only for a picture whose address it can then take: never one left that
+    // nothing points to (#1849).
+    if (!canPointImage(view.state, at)) {
+      notice(CROP_NOT_POINTED);
+      return close(true);
+    }
     try {
       const copy = await crop(path, { ...f });
       if (gone) return;

@@ -100,6 +100,40 @@ function startsCode(text: string, at: number, lead: string): boolean {
   return columns(/^[ \t]*/.exec(line)![0]) - column >= 4;
 }
 
+/** A list marker and the white space after it, with a task's box after that or none, at the end of
+ * what comes before a place on its line. */
+const ENDS_IN_ITEM_START = /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/** Whether `at` is at the start of an item's text where a mark starts it: between the item's
+ * marker, or a task's box, and the mark's opener, which is alone after it with its carrier (format
+ * §3.3), or right after the carrier, where the text is. */
+export function startsItemAtCarrier(
+  text: string,
+  markers: readonly MarkerRange[],
+  at: number,
+): boolean {
+  const carries = (marker: MarkerRange) => marker.role === 'open' && !!marker.segment?.carrier;
+  // Back over the openers that end here, each with its carrier: to the first of them.
+  let start = at;
+  for (let m = markers.find((r) => r.to === start && carries(r)); m;) {
+    start = m.from;
+    const from = start;
+    m = markers.find((r) => r.to === from && r.from < from && carries(r));
+  }
+  // On over the openers that stand one after the other on the line, as a task's do in a loose
+  // list (§2.6), to the one with the carrier.
+  let opener = markers.find((marker) => marker.from === start && marker.role === 'open');
+  while (opener && !carries(opener)) {
+    const to = opener.to;
+    opener = markers.find((marker) => marker.from === to && marker.role === 'open');
+  }
+  if (!opener) return false;
+  const before = text
+    .slice(text.lastIndexOf('\n', start - 1) + 1, start)
+    .replace(/<!--.*?-->/g, '');
+  return ENDS_IN_ITEM_START.test(before);
+}
+
 /**
  * `edit` without the spaces it starts with, where it starts the text of a list item whose marker
  * has white space after it already: nothing but containers, the marker and white space (and markers
@@ -118,6 +152,11 @@ export function itemStartSpaces(text: string, edit: TextChange): TextChange {
   if (edit.from < 0 || edit.to < edit.from || edit.to > text.length) return edit;
   const start = startOfLine(text, edit.from);
   const markers = markerRanges(parse(text));
+  // Spaces alone, typed where a mark that starts the item's text stands on the line before it
+  // (format §3.3): the line the edit is on is the text's, and has no marker in front of it.
+  if (edit.from === edit.to && /^[ \t]+$/.test(edit.insert)) {
+    if (startsItemAtCarrier(text, markers, edit.from)) return { ...edit, insert: '' };
+  }
   const before = /^([^]*?)([ \t]*)$/.exec(withoutMarkersIn(text, start, edit.from, markers));
   if (!before || !ENDS_IN_MARKER.test(before[1] ?? '')) return edit;
   // What stays after the edit, on the line its end is on, comes right after it.

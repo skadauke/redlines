@@ -76,19 +76,7 @@ const CHAT_STYLE = `
 .rl-chat-bubble { max-width: 88%; padding: 6px 11px; border-radius: var(--rl-radius-card); background: var(--rl-pressed); white-space: pre-wrap; }
 .rl-chat-from { margin: 0 0 2px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-theirs { position: relative; }
-.rl-chat-md > :first-child { margin-top: 0; }
-.rl-chat-md > :last-child { margin-bottom: 0; }
-.rl-chat-md p { margin: 0 0 8px; }
-.rl-chat-md ul, .rl-chat-md ol { margin: 0 0 8px; padding-left: 20px; }
-.rl-chat-md li { margin: 0 0 3px; }
-.rl-chat-md code { padding: 0 3px; border-radius: 4px; background: var(--rl-pressed); font-family: var(--rl-font-mono); font-size: var(--rl-size-ui-small); }
-.rl-chat-md pre { margin: 0 0 8px; padding: 8px 10px; overflow-x: auto; border-radius: 8px; background: var(--rl-pressed); }
-.rl-chat-md pre code { padding: 0; background: transparent; }
-.rl-chat-md blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid var(--rl-rule); color: var(--rl-ink-2); }
-.rl-chat-md hr { margin: 10px 0; border: 0; border-top: 1px solid var(--rl-rule); }
-.rl-chat-md a { color: inherit; text-decoration: underline; text-decoration-color: var(--rl-ink-3); text-underline-offset: 2px; }
-.rl-chat-h { margin: 10px 0 4px; font-weight: 700; }
-.rl-chat-md .rl-chat-h:first-child { margin-top: 0; }
+/* A message's Markdown is drawn as every answer is: MARKDOWN_STYLE (markdown.ts, #1956). */
 .rl-chat-ended { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-sources { margin: 4px 0 0; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-chat-source { overflow-wrap: anywhere; }
@@ -99,21 +87,9 @@ const CHAT_STYLE = `
 .rl-chat-cite:focus-visible, .rl-chat-source-link:focus-visible { outline: 2px solid var(--rl-ink-2); outline-offset: 1px; }
 .rl-chat-cite-lost { color: var(--rl-ink-2); }
 .rl-chat-source-note { font-style: italic; }
-/* The changes an Ask's agent suggested, each a card with what it did and what became of it (#1593). */
-.rl-chat-changes { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; }
-.rl-chat-change { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 7px 10px 8px; border: 1px solid var(--rl-rule); border-radius: var(--rl-radius-card); background: transparent; color: var(--rl-ink); font: inherit; text-align: left; cursor: default; box-sizing: border-box; }
-.rl-chat-change[data-state="pending"]:hover { background: var(--rl-pressed); }
-.rl-chat-change:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--rl-ink-3); }
-.rl-chat-change-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rl-chat-change-kind { font-weight: 700; }
-.rl-chat-change-state { display: inline-flex; align-items: center; gap: 4px; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); white-space: nowrap; }
-.rl-chat-change-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; overflow-wrap: anywhere; }
-.rl-chat-change-old { color: var(--rl-change-color, var(--rl-ink-2)); text-decoration: line-through; }
-.rl-chat-change-new { color: var(--rl-change-color, var(--rl-ink)); text-decoration: underline; text-underline-offset: 2px; }
-.rl-chat-change-arrow { margin: 0 5px; color: var(--rl-ink-2); }
-.rl-chat-change[data-state="rejected"] .rl-chat-change-old { color: var(--rl-ink); text-decoration: none; }
-.rl-chat-change[data-state="rejected"] .rl-chat-change-new { color: var(--rl-ink-2); text-decoration: line-through; }
-.rl-chat-change[data-state="gone"] .rl-chat-change-old, .rl-chat-change[data-state="gone"] .rl-chat-change-new { color: var(--rl-ink-2); text-decoration: none; }
+/* What an Ask's agent's changes came to, one quiet line under the answer (#1880). */
+.rl-chat-changes { margin: 6px 0 0; }
+.rl-chat-change-line { color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); overflow-wrap: anywhere; }
 .rl-chat-hover { display: flex; gap: 2px; height: 22px; margin-top: 2px; opacity: 0; transition: opacity 120ms ease; }
 .rl-chat-theirs:hover .rl-chat-hover, .rl-chat-theirs:focus-within .rl-chat-hover { opacity: 1; }
 .rl-chat-act { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2); cursor: default; }

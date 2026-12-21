@@ -30,8 +30,11 @@ export interface LinkDeps {
 // pairs, as in `https://en.wikipedia.org/wiki/Markdown_(disambiguation)`.
 const TARGET = String.raw`[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*`;
 
-/** A Markdown link, `[words](address)` or `[words](<address>)`: two groups, the words and the address. */
-export const MARKDOWN_LINK = String.raw`\[([^\]\n]+)\]\(<?(${TARGET})>?\)`;
+/**
+ * A Markdown link, `[words](address)` or `[words](<address>)`: two groups, the words and the address.
+ * The words hold no bracket, so that a long line of `[a` is read once (review of #2032).
+ */
+export const MARKDOWN_LINK = String.raw`\[([^\[\]\n]+)\]\(<?(${TARGET})>?\)`;
 
 /**
  * A web address written out: one group. Not in the middle of a word or of another address; what
@@ -40,12 +43,17 @@ export const MARKDOWN_LINK = String.raw`\[([^\]\n]+)\]\(<?(${TARGET})>?\)`;
 export const BARE_LINK = String.raw`(?<![\w/@.:-])((?:https?:\/\/|mailto:)[^\s<>()\[\]\`"]+(?:\([^\s<>()\`"]*\)[^\s<>()\[\]\`"]*)*)`;
 
 /** What ends a sentence, or a bold or italic span, after an address, and isn't part of it. */
-const TRAILING = /[.,;:!?'*_]+$/;
+const TRAILING = ".,;:!?'*_";
 
-/** A written-out address as `BARE_LINK` matched it: the address, and what follows it that isn't. */
+/**
+ * A written-out address as `BARE_LINK` matched it: the address, and what follows it that isn't.
+ * Taken off from the end, not by a pattern: one anchored at the end tries again from every mark
+ * in a long run of them (review of #2032).
+ */
 export function bareLink(matched: string): { url: string; rest: string } {
-  const trailing = TRAILING.exec(matched)?.[0] ?? '';
-  return { url: matched.slice(0, matched.length - trailing.length), rest: trailing };
+  let end = matched.length;
+  while (end > 0 && TRAILING.includes(matched[end - 1] ?? '')) end--;
+  return { url: matched.slice(0, end), rest: matched.slice(end) };
 }
 
 const WEB = /^(?:https?:\/\/[^/?#\s]|mailto:[^\s])/i;
@@ -107,6 +115,26 @@ function addStyle(): void {
   document.head.append(style);
 }
 
+/** The characters that turn text's direction around, which could make an address read backwards. */
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * An address as a person is shown it, on hover: a web address in the form the browser opens (the
+ * host in punycode, so that a look-alike of another alphabet doesn't read as Latin, and other
+ * letters escaped), and never a control that turns the text around.
+ */
+export function shownAddress(address: string): string {
+  let shown = address;
+  if (WEB.test(address)) {
+    try {
+      shown = new URL(address).href;
+    } catch {
+      // As written, without its controls.
+    }
+  }
+  return shown.replace(BIDI_CONTROLS, '');
+}
+
 /**
  * A link that only `follow` follows. It has no `href`: an answer is an agent's text, and an address
  * on the link would let a middle click, a ⌘-click, Open Link or a drag take the window there
@@ -119,9 +147,11 @@ function anchor(words: string, address: string, follow: () => void, host?: strin
   link.setAttribute('role', 'link');
   link.tabIndex = 0;
   link.dataset['address'] = address;
-  // The words may say one address and the link go to another: the real one shows on hover.
-  link.title = address;
-  link.textContent = words;
+  // The words may say one address and the link go to another: the real one shows on hover, as
+  // the browser would open it (review of #1957).
+  link.title = shownAddress(address);
+  // Nor do the words turn around, to read as an address they aren't (review of #2032).
+  link.textContent = words.replace(BIDI_CONTROLS, '');
   // Words that look like an address of another host say where the link goes, in sight.
   if (host !== undefined) {
     const shown = document.createElement('span');
@@ -152,7 +182,8 @@ function anchor(words: string, address: string, follow: () => void, host?: strin
  * (`[https://good.example](https://evil.example/p)`): else undefined.
  */
 function otherHost(words: string, url: string): string | undefined {
-  const said = words.trim();
+  // As they are drawn: a control that turns them around is taken out (review of #2032).
+  const said = words.replace(BIDI_CONTROLS, '').trim();
   if (!/^(?:[a-z][\w+.-]*:\/\/|www\.)\S+$/i.test(said)) return undefined;
   try {
     const wordsHost = new URL(/^www\./i.test(said) ? `https://${said}` : said).host;

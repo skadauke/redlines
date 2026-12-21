@@ -5,13 +5,17 @@
 // It is one quiet gray line: the agent's dot, in the color it writes in, its name and its status,
 // which changes in place, with Stop on hover. The dot pulses gently while the agent works, and is
 // hollow once the run has failed or stopped. A failure is the line too, never a dialog; only when
-// the thread is out of view does it also post a notification.
+// the thread is out of view does it also post a notification. Every failure has one shape, here and
+// in Ask's bubble and the chat, which draw this line (#1878): what happened in a few plain words,
+// then one button that does the next thing (`failureOffer`), and Show log, smaller.
 
 import { LIMITS } from '@redlines/agent-tools';
 import { assignColors, type Author, type MetPerson } from '@redlines/editor';
 import type { Parsed } from '@redlines/format';
 import type { AgentScope } from '@redlines/plugin-api';
+import { preferencesLinked } from '@redlines/plugin-api/preferences-link';
 import { icon } from '@redlines/review';
+import { failureOffer, placeOf, type FailureOffer, type OpenPreferences } from './failure.ts';
 import { agentHandle, type LiveLine, type RunController } from './runs.ts';
 
 export interface LiveLineActions {
@@ -21,10 +25,16 @@ export interface LiveLineActions {
   /** Shows a failed run's log. Without it, a failure offers none. */
   showLog?: (path: string) => void;
   /**
-   * Opens Preferences › Agents, where an agent is updated or signed in. Without it, a failure that
-   * Preferences could put right offers no way there.
+   * Opens Preferences › Agents, where an agent is installed, updated or signed in, and where the
+   * agents and their models are chosen: at `place` in it, the failed agent's own sheet where there
+   * is one. Without it, a failure that Preferences could put right offers no way there.
    */
-  openPreferences?: () => void;
+  openPreferences?: OpenPreferences;
+  /**
+   * Runs again what failed: the same comment's run, or the same question (#1878). Without it, a
+   * failure that can only be tried again offers no button.
+   */
+  tryAgain?: () => void;
   /**
    * Asks the question that failed again, of the agent the failure offers (`instead`, #1595): the
    * built-in agent, for a question put to an agent with no toolbox whose Gateway didn't answer.
@@ -58,7 +68,7 @@ export interface LiveLineNotice {
 }
 
 export interface LiveLinesDeps {
-  runs: Pick<RunController, 'line' | 'subscribe' | 'answerConsent' | 'stop' | 'dismiss'>;
+  runs: Pick<RunController, 'line' | 'subscribe' | 'answerConsent' | 'stop' | 'dismiss' | 'retry'>;
   /** You, as you are now: an agent writes as `<agent>-<you>`. */
   author: Author;
   /** The document as it is now, for the color the agent writes in. */
@@ -69,7 +79,7 @@ export interface LiveLinesDeps {
   refresh(thread: string): void;
   showLog?: (path: string) => void;
   /** As `LiveLineActions.openPreferences`. */
-  openPreferences?: () => void;
+  openPreferences?: OpenPreferences;
   /** Posts a notice in the window's notifications, and returns a way to take it away. */
   notify?: (notice: LiveLineNotice) => { close(): void };
   /** Whether `el` is where the person can see it. By default, by where it is in the window. */
@@ -220,14 +230,41 @@ export const LIVE_LINE_STYLE = `
 .rl-ask-answers button:hover, .rl-ask-answers button:focus-visible { background: color-mix(in srgb, var(--rl-pressed) 55%, transparent); outline: none; }
 
 /*
- * Failed or stopped: the dot is hollow. Show log follows the message, in its words; the cross that
- * puts the line away sits at the end of its first row, as a notification's does.
+ * Failed or stopped: the dot is hollow. Under the message, on a row of its own, are the one button
+ * that does the next thing, a button of the first-run question's kind, and Show log, a smaller link
+ * in the line's own ink; the cross that puts the line away sits at the end of the first row, as a
+ * notification's does.
  */
 .rl-live-line-failed .rl-live-line-dot {
   background-color: transparent;
   box-shadow: inset 0 0 0 1.25px var(--rl-color);
 }
 .rl-live-line-text code { white-space: nowrap; }
+.rl-live-line-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(4px * var(--rl-note-scale, 1)) calc(10px * var(--rl-note-scale, 1));
+  margin-top: calc(6px * var(--rl-note-scale, 1));
+}
+.rl-live-line-do {
+  min-height: calc(22px * var(--rl-note-scale, 1));
+  padding: calc(1px * var(--rl-note-scale, 1)) calc(10px * var(--rl-note-scale, 1));
+  border: 1px solid var(--rl-ink-3);
+  border-radius: calc(6px * var(--rl-note-scale, 1));
+  background: var(--rl-page);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.06);
+  color: var(--rl-ink);
+  font: inherit;
+  font-size: var(--rl-size-ui-scaled);
+  cursor: default;
+}
+.rl-live-line-do:hover, .rl-live-line-do:focus-visible {
+  background: color-mix(in srgb, var(--rl-pressed) 55%, transparent);
+  outline: none;
+}
+.rl-live-line-do:focus-visible { border-color: var(--rl-ink-2); }
+.rl-live-line-next .rl-live-line-log { font-size: var(--rl-size-ui-small-scaled); }
 .rl-live-line-log {
   padding: 0;
   border: 0;
@@ -328,6 +365,50 @@ function startsWithName(message: string, name: string): boolean {
   return message.startsWith(name) && /^(?:$|[\s'’:,.])/.test(message.slice(name.length));
 }
 
+/**
+ * The failures whose Sign In… started the agent's own sign-in, as Preferences said: it goes on
+ * there, which follows it to the end, and what is left to do here is to try again (#1878).
+ */
+const signingIn = new WeakSet<LiveLine>();
+
+/**
+ * What a failure's one button is and does, for the actions this place has (#1878): to try again, or
+ * to open Preferences › Agents, where the rest is put right. None for a failure that was no run
+ * (`final`), or where this place can't do it. Once Sign In… has started the sign-in, it is Try
+ * Again.
+ */
+function offerOf(
+  line: LiveLine & { kind: 'failed' },
+  actions: Pick<LiveLineActions, 'tryAgain' | 'openPreferences'>,
+  started?: () => void,
+): (FailureOffer & { run(): void }) | null {
+  if (line.final === true) return null;
+  const offer = failureOffer(line.cause);
+  const { tryAgain, openPreferences } = actions;
+  if (offer.step === 'try-again' || (offer.step === 'sign-in' && signingIn.has(line))) {
+    return tryAgain ? { ...failureOffer(undefined), run: () => tryAgain() } : null;
+  }
+  const place = placeOf(offer.step, line.agent);
+  if (!openPreferences) return null;
+  return {
+    ...offer,
+    run: () => {
+      const opened = openPreferences(place);
+      // Try Again only once Preferences says it started the sign-in: an agent found signed in, or
+      // one it can't sign in, is left with Sign In….
+      if (offer.step !== 'sign-in' || !tryAgain || !opened) return;
+      void opened.then(
+        (begun) => {
+          if (!begun) return;
+          signingIn.add(line);
+          started?.();
+        },
+        () => {},
+      );
+    },
+  };
+}
+
 /** A failure's words, with a `command` in backticks as code. */
 function withCode(text: string): Node[] {
   return text.split(/`([^`]+)`/).map((part, i) => {
@@ -367,34 +448,43 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
     case 'failed': {
       const { agentName, message, logPath } = line;
       const text = span('rl-live-line-text');
-      const named = startsWithName(message, agentName);
-      text.append(
-        span('rl-live-line-name', agentName),
-        ...withCode(named ? message.slice(agentName.length) : ` ${message}`),
-      );
-      const { showLog, openPreferences, askInstead } = actions;
+      if (line.cause === 'no-agent') {
+        // There is no agent to name: the agent asked for isn't there ("There is no agent named
+        // claude here."), or none is set up.
+        text.append(...withCode(message));
+      } else {
+        const named = startsWithName(message, agentName);
+        text.append(
+          span('rl-live-line-name', agentName),
+          ...withCode(named ? message.slice(agentName.length) : ` ${message}`),
+        );
+      }
+      const { showLog, askInstead } = actions;
+      const next = span('rl-live-line-next');
+      // The one button that does the next thing: what the failure's cause says it is.
+      // Sign In… is Try Again once Preferences has started the sign-in: the same button, with
+      // its words and what it does changed, so that the focus stays on it.
+      let doIt: HTMLButtonElement | undefined;
+      let offered = offerOf(line, actions, () => {
+        const after = offerOf(line, actions);
+        if (!after || !doIt) return;
+        offered = after;
+        doIt.textContent = after.label;
+      });
+      if (offered) doIt = button('rl-live-line-do', offered.label, () => offered?.run());
+      if (doIt) next.append(doIt);
       // The agent that failed is never answered for: the line says so, and the person asks the
       // built-in agent if they want its answer (#1595).
       if (line.instead !== undefined && askInstead) {
         const { id, name } = line.instead;
-        text.append(
-          ' ',
-          button('rl-live-line-log', `Ask ${name} instead`, () => askInstead(id)),
-        );
+        if (next.childNodes.length > 0) next.append(' ');
+        next.append(button('rl-live-line-log', `Ask ${name} instead`, () => askInstead(id)));
       }
       if (logPath !== undefined && showLog) {
-        text.append(
-          ' ',
-          button('rl-live-line-log', 'Show log', () => showLog(logPath)),
-        );
+        if (next.childNodes.length > 0) next.append(' ');
+        next.append(button('rl-live-line-log', 'Show log', () => showLog(logPath)));
       }
-      // The line can't update or sign in: Preferences can, and the button opens them.
-      if (line.setup === true && openPreferences) {
-        text.append(
-          ' ',
-          button('rl-live-line-log', 'Open Preferences', () => openPreferences()),
-        );
-      }
+      if (next.childNodes.length > 0) text.append(' ', next);
       return [dot, text, dismissButton(() => actions.dismiss())];
     }
   }
@@ -433,7 +523,7 @@ function askNote({
   readOnly,
   suggests,
   toolbox,
-}: LiveLine & { kind: 'asking' }): string {
+}: LiveLine & { kind: 'asking' }): { text: string; stopAsking?: true } {
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
   // Allow keeps is the folder, which it reads none of.
   if (toolbox === false) {
@@ -442,13 +532,17 @@ function askNote({
     // A question, which is in no thread, is sent the document and the question, and answers in
     // place; a comment is sent the thread, and its answer is posted as a reply.
     if (readOnly === true) {
-      return `When you ask ${agentName}, it is sent the document and your question, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is shown as the answer. What else it can read is up to its own settings.`;
+      return {
+        text: `When you ask ${agentName}, it is sent the document and your question, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is shown as the answer. What else it can read is up to its own settings.`,
+      };
     }
-    return `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`;
+    return {
+      text: `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`,
+    };
   }
   if (readLimit === 'machine') {
     const reads = `Redlines can’t keep ${agentName} to one folder: its own settings decide what it reads.`;
-    return readOnly === true ? `${reads} It may also act on its own.` : reads;
+    return { text: readOnly === true ? `${reads} It may also act on its own.` : reads };
   }
   // An agent held to its folder: the answer is one for the folder, for every such agent (#1594), and
   // Preferences can answer for every folder at once.
@@ -460,7 +554,7 @@ function askNote({
         ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
         : `${agentName} reads files here to answer, and changes nothing.`
       : `${agentName} reads files here to answer, and changes only this document.`;
-  return `${changes} Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.`;
+  return { text: `${changes} Your answer holds for every agent.`, stopAsking: true };
 }
 
 let askCount = 0;
@@ -498,7 +592,25 @@ function asking(
     described.push(folder.id);
     children.push(folder);
   }
-  const note = block('rl-ask-note', askNote(line));
+  // How to stop being asked is the app's own sentence, whose "Preferences › Agents" opens the pane
+  // at Agents may read (#1879); the words before it may hold the agent's name, and are only text.
+  const open = actions.openPreferences;
+  const said = askNote(line);
+  const note = block('rl-ask-note', said.text);
+  if (said.stopAsking) {
+    note.append(
+      preferencesLinked(
+        ' To stop being asked, set Agents may read in ',
+        { pane: 'agents', setting: 'Agents may read' },
+        '.',
+        open &&
+          ((target) => {
+            void open(target.setting ? { setting: target.setting } : undefined);
+          }),
+        'rl-live-line-log',
+      ),
+    );
+  }
   note.id = `${id}-note`;
   described.push(note.id);
   children.push(note);
@@ -644,6 +756,7 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
     dismiss: () => runs.dismiss(thread),
     ...(deps.showLog ? { showLog: deps.showLog } : {}),
     ...(deps.openPreferences ? { openPreferences: deps.openPreferences } : {}),
+    tryAgain: () => runs.retry(thread),
     ...(deps.focusDocument ? { focusDocument: deps.focusDocument } : {}),
   });
 
@@ -670,19 +783,20 @@ export function createLiveLines(deps: LiveLinesDeps): LiveLines {
   }
 
   function tell(thread: string, line: LiveLine & { kind: 'failed' }): void {
-    const { showLog, openPreferences } = deps;
+    const { showLog } = deps;
     if (runs.line(thread) !== line) return;
     const el = drawn.get(thread)?.el;
     if (el && inView(el)) return;
     const { logPath } = line;
-    // What the person can do about a failure Preferences can put right is open them; any other
-    // has its log, if it has one.
+    // The notification has the line's own button, which does the next thing; a failure that offers
+    // none has its log, if it has one.
+    const offered = offerOf(line, actionsFor(thread));
     post(thread, line, {
       key: `live-line ${thread}`,
       kind: 'warning',
       text: noticeText(line),
-      ...(line.setup === true && openPreferences
-        ? { action: { label: 'Open Preferences', run: () => openPreferences() } }
+      ...(offered
+        ? { action: { label: offered.label, run: () => offered.run() } }
         : logPath !== undefined && showLog
           ? { action: { label: 'Show log', run: () => showLog(logPath) } }
           : {}),

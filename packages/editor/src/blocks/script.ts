@@ -75,7 +75,7 @@ type KeyName =
 export type Step =
   | KeyName
   | { type: string }
-  | { paste: string; plain?: boolean }
+  | { paste: string; plain?: boolean; html?: string }
   | { agent: string }
   | { command: string }
   | { decide: 'accept' | 'reject' }
@@ -136,6 +136,9 @@ export interface Script {
   tc: boolean;
   /** Whether line break marks (¶) are shown (Preferences › Editor, #161). Default: hidden. */
   lineBreakMarks?: boolean;
+  /** The file's Markdown: `pandoc` for a Quarto document (its callouts, attribute blocks). Default
+   * `gfm`. */
+  dialect?: 'gfm' | 'pandoc';
   /** The ids, in order, of the document's shortened markers and then of the marks the keys make. */
   ids?: string[];
   /** Whose the document's shortened markers are: a handle. Default: the editing author's, Ada's. */
@@ -388,6 +391,7 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
     author: ada,
     tracking: script.tc,
     showLineBreakMarks: script.lineBreakMarks ?? false,
+    ...(script.dialect ? { dialect: script.dialect } : {}),
     // The notice of a widened edit says what was written; a refusal is what a row is held to.
     onNotice: (message) => {
       if (!isWidenedNotice(message)) refusals.push(message);
@@ -432,6 +436,8 @@ function play(editor: Editor, step: Step): boolean {
     forceParsing(view, view.state.doc.length, 5000);
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', step.paste);
+    // What a browser or Word puts beside the text: the paste is read from it first.
+    if (step.html !== undefined) clipboardData.setData('text/html', step.html);
     const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
     // Paste as Plain Text: the text goes in as text, whatever it is.
     if (step.plain) plainPastes.add(event);

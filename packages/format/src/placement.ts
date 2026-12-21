@@ -9,11 +9,14 @@
 import {
   HARD_BREAK,
   afterBullet,
+  afterDefinitions,
   bodyStart,
   breakEnd,
   openerRange,
   carrierEnd,
   closerRange,
+  continuationPrefix,
+  holdsPrefix,
   lineEnd,
   lineStart,
   lineStartKind,
@@ -22,6 +25,8 @@ import {
 } from './blocks.ts';
 import { EditError } from './errors.ts';
 import { inspectPlace } from './inline.ts';
+import { applyChanges } from './changes.ts';
+import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
@@ -41,6 +46,14 @@ export function forward(changes: readonly TextChange[], position: number): numbe
 /** Whether a change touches the text between `from` and `to`, or the place between its characters. */
 function touches(changes: readonly TextChange[], from: number, to: number): boolean {
   return changes.some((change) => change.from < to && change.to > from);
+}
+
+/** Whether the line that a carrier ends on, the first of the opener's block, holds the whole prefix
+ * of the container the opener at `from` is in: what comes before it on its line, without markers. */
+function inContainer(text: string, from: number, carrierTo: number): boolean {
+  const before = text.slice(lineStart(text, from), from).replace(/<!--.*?-->/g, '');
+  const line = lineStart(text, carrierTo);
+  return holdsPrefix(text.slice(line, lineEnd(text, line)), continuationPrefix(before));
 }
 
 /**
@@ -69,8 +82,21 @@ function staleCarriers(
       const carrier = text.slice(end, segment.carrier.to);
       const newEnd = start + markerLength;
       if (!current.startsWith(carrier, newEnd)) continue;
-      // Still the carrier of the opener in its new place, or more of it than before.
-      if (carrierEnd(current.slice(0, bodyEnd), start, newEnd) >= newEnd + carrier.length) continue;
+      // Still the carrier of the opener in its new place, or more of it than before. Not where
+      // the block's first line was in the opener's container and no longer is: a list marker typed
+      // over, or text typed in front of the opener, moved the column the item's text starts at,
+      // and the carrier is read on only because the item now starts a list under a line of text
+      // (`carrierEnd`, #1509). The text at the old column would be outside the item (#1948): the
+      // carrier goes, and the opener gets the one of its new place (`scaffolds`).
+      if (
+        carrierEnd(current.slice(0, bodyEnd), start, newEnd) >= newEnd + carrier.length &&
+        !(
+          inContainer(text, open.from, segment.carrier.to) &&
+          !inContainer(current, start, newEnd + carrier.length)
+        )
+      ) {
+        continue;
+      }
       repairs.push({ from: newEnd, to: newEnd + carrier.length, insert: '' });
     }
   }
@@ -339,7 +365,10 @@ function scaffolds(
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
     if (warned.has(warning.id) || current.startsWith('<!--split', range.from)) continue;
-    const kind = lineStartKind(current, range.from, hidden);
+    const read = lineStartKind(current, range.from, hidden);
+    // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    const kind =
+      read === 'continuation' && afterDefinitions(current, range.from, hidden) ? 'block' : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
     const chain = markersFrom(spots, range.from);
     const stop = chain.findIndex((spot) => !spot.closes && !spot.carries);
@@ -357,8 +386,32 @@ function scaffolds(
     if (kind !== 'block') continue;
     const prefix = current.slice(lineStart(current, range.from), range.from);
     const form = scaffold(prefix, eol, afterBullet(current, range.from, hidden));
-    for (const spot of run) {
-      if (spot.carries) repairs.push({ from: spot.to, to: spot.to, insert: form });
+    const carrying = run.filter((spot) => spot.carries);
+    const each = carrying.map((spot) => ({ from: spot.to, to: spot.to, insert: form }));
+    // On a task's box, where an opener's line under the box would end its paragraph (a loose
+    // list), the openers stand one after the other on the box's line, and the last one carries the
+    // line break (format §2.6, #1993).
+    const lastCarrier = each.at(-1);
+    // An opener on the line under another opener's carrier, on a task's box (a second mark that
+    // starts the text after the first one): where its own line would end the box's paragraph, it
+    // goes up to the box's line, after the opener above, whose carrier it then has (#1969).
+    const above = run.every((spot) => !spot.closes)
+      ? underBox(current, spots, range.from, prefix, eol)
+      : undefined;
+    const up: TextChange[] = above
+      ? [
+          { from: above.to, to: above.to, insert: current.slice(range.from, last.to) },
+          { from: range.from, to: last.to, insert: '' },
+        ]
+      : [];
+    if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
+      repairs.push(...up);
+    } else {
+      repairs.push(
+        ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
+          ? [lastCarrier]
+          : each),
+      );
     }
     // Closers at the end of the line keep the text off no opener: they get a line of their own,
     // where that does not split a paragraph in either view.
@@ -367,6 +420,44 @@ function scaffolds(
     }
   }
   return repairs;
+}
+
+/**
+ * The opener on a task's box whose carrier puts the line of `at` under it: `at` stands after the
+ * carrier's prefix (`prefix`, nothing but spaces and quote markers), and the opener ends the line
+ * before. Undefined where there is none.
+ */
+function underBox(
+  current: string,
+  spots: readonly MarkerSpot[],
+  at: number,
+  prefix: string,
+  eol: string,
+): MarkerSpot | undefined {
+  if (!/^[ \t>]*$/.test(prefix)) return undefined;
+  const start = lineStart(current, at);
+  if (start < eol.length || current.slice(start - eol.length, start) !== eol) return undefined;
+  const end = start - eol.length;
+  const opener = spots.find((spot) => spot.to === end && !spot.closes && spot.carries);
+  if (!opener) return undefined;
+  return onTaskBox(current.slice(lineStart(current, opener.from), opener.from))
+    ? opener
+    : undefined;
+}
+
+/** Whether the text in front of an opener on its line, without markers, ends with a task's box. */
+function onTaskBox(prefix: string): boolean {
+  return /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]+$/.test(
+    prefix.replace(/<!--[^]*?-->/g, ''),
+  );
+}
+
+/** Whether `current` with `repairs` reads otherwise than its newest view, to micromark. */
+function readsOtherwise(current: string, repairs: readonly TextChange[]): boolean {
+  const file = applyChanges(current, repairs);
+  const ledger = parse(file).ledgerRange;
+  const body = ledger ? file.slice(0, ledger.from) : file;
+  return readHtml(body) !== readHtml(newestView(file).text);
 }
 
 /**

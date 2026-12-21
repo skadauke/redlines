@@ -432,7 +432,14 @@ function readBlock(
         if (read.has(segment)) continue;
         const opener = segment.open.from;
         const after = segment.carrier?.to ?? segment.open.to;
-        const starts = opener === head || (segment.carrier !== undefined && after === head);
+        // With Track Changes off, read from the first line on: the opener of the next mark that
+        // starts the text stands under the carrier of the one before (#1601).
+        const below = under !== undefined && segment.carrier !== undefined && opener === under;
+        // With Track Changes off, also an opener right in front of the one read last, on its line:
+        // the openers of a task in a loose list stand one after the other on the line of the box.
+        const chained = under !== undefined && !segment.carrier && segment.open.to === head;
+        const starts =
+          opener === head || (segment.carrier !== undefined && after === head) || below || chained;
         if (!starts) continue;
         read.add(segment);
         found = true;
@@ -464,11 +471,16 @@ function readBlock(
             if (opener < line) {
               line = lineStart(text, opener);
               container = containerAt(text, line, items);
-              if (line + container.lead + container.syntax.length !== opener) {
-                throw refused(AT_START);
-              }
               leads.unshift({ from: segment.open.to, to: after });
               under ??= head;
+              head = opener;
+            } else if (segment.carrier !== undefined && (opener === head || below)) {
+              // The block is read from its first line, the opener's (a selection from the start
+              // of a list item): the text is under the carrier, as above.
+              leads.push({ from: segment.open.to, to: after });
+              under = after;
+            } else if (chained) {
+              leads.unshift({ from: segment.open.to, to: after });
               head = opener;
             }
             continue;
@@ -511,6 +523,10 @@ function readBlock(
   // The text under the opener is a paragraph's: a heading, an item or a quote that a pending
   // change holds whole is that change's block, which is decided first.
   if (under !== undefined && BLOCK_START.test(lineAt(text, under))) throw refused(AT_START);
+  // The first of the openers stands right after the container's syntax.
+  if (under !== undefined && !own && head !== line + container.lead + container.syntax.length) {
+    throw refused(AT_START);
+  }
   let { type, syntax } = container;
   const indent = line + container.lead;
   const prefix = indent + syntax.length;
@@ -584,14 +600,57 @@ function readBlock(
   return block;
 }
 
+/**
+ * Whether an item with no text, only its marker, changes to the list type `to` with Track Changes
+ * off (#1601): its marker is all there is to change. A bulleted or numbered list only, since an empty
+ * `- [ ]` is no task box (micromark reads it as the text `[ ]`); and only where Markdown reads it as
+ * an item, both before and after: an empty item can't interrupt a paragraph as the first item of a
+ * list (`Text⏎- ` is a setext heading, `- a⏎  - ` a heading in the item). So it stands at the start
+ * of the body or after a blank line, or under an item with the same containers, past that item's
+ * own lines (its text, its carriers, lazy lines and the items nested in it); one with another kind
+ * of marker starts a list of its own, and is an item still. A line with a mark's marker on it keeps its refusal: the mark, and not
+ * the marker, is what it holds.
+ */
+function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
+  const { text } = reader;
+  if (to !== 'ul' && to !== 'ol') return false;
+  if (!isList(block.type) || block.type === 'task') return false;
+  const line = lineAt(text, block.line);
+  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*$/.exec(line);
+  if (line.includes('<!--') || !own) return false;
+  const prefix = own[1] ?? '';
+  if (block.line === 0 || isBodyStart(text, block.line)) return true;
+  if (isBlank(text, lineStart(text, block.line - 1))) return true;
+  /** Whether the line passed last, below the one read, stands indented in its containers. */
+  let indented = true;
+  for (let at = lineStart(text, block.line - 1); ; at = lineStart(text, at - 1)) {
+    const above = lineAt(text, at);
+    if (above.trim() === '') {
+      // A blank line in the item: what follows it is the item's only where it is indented.
+      if (!indented) return false;
+    } else {
+      const item = /^([ \t>]*)([-*+]|\d{1,9}[.)])(?:[ \t]|$)/.exec(above);
+      if (item && (item[1] ?? '') === prefix) return true;
+      // An item in fewer containers ends the list; one in more is nested in the item above.
+      if (item && (item[1] ?? '').length < prefix.length) return false;
+      if (!above.startsWith(prefix)) return false;
+      indented = item !== null || /^[ \t]/.test(above.slice(prefix.length));
+    }
+    if (at === 0 || isBodyStart(text, at)) return false;
+  }
+}
+
 /** Throws unless the block's type can be read and written back: the forms Markdown has other ways
  * of writing, which a change could not give back, are refused. */
-function assertTypable(reader: BlockReader, block: Block, tracked: boolean): void {
+function assertTypable(reader: BlockReader, block: Block, tracked: boolean, to?: BlockType): void {
   const { text } = reader;
   const lead = block.indent - block.line;
   const first = lineAt(text, block.first);
   if (first.replace(/<!--.*?-->/g, '').trim() === '' && block.lines.length === 0) {
-    throw refused(NOT_A_TYPE);
+    // With Track Changes off an item with no text changes its marker with the list (#1601).
+    // Tracked, the marker has no text to hold the change: the list is replaced where a unit holds
+    // it, and otherwise the editor asks to make it without tracking (`BLOCK_UNTRACKED_WHAT`).
+    if (tracked || !emptyItemTypable(reader, block, to)) throw refused(NOT_A_TYPE);
   }
   // A heading's closing #s: with Track Changes off they go with its syntax (`closingOf`), where the
   // heading has text before them; a change can't give them back.
@@ -786,9 +845,13 @@ type BlockPlan =
       /**
        * With Track Changes off, of a block whose text a pending change or a comment starts: the
        * changes of its first line and of the marks' carriers, which are written as they are, and
-       * not as typed text (`write` leaves them out); `end` is where the block ends.
+       * not as typed text (`write` leaves them out); `end` is where the block ends. `onBoxLine`
+       * is the same for a task that more marks than one start, with their openers one after the
+       * other on the line of the box and the carrier after the last: in a loose list an item's
+       * lines are paragraphs, and an opener on a line of its own under the box ends the box's
+       * paragraph, so that the box is text of its own. Written where `changes` reads so.
        */
-      direct?: { changes: TextChange[]; end: number };
+      direct?: { changes: TextChange[]; end: number; onBoxLine?: TextChange[] };
     }
   | { kind: 'edit'; at: number; extent: Range; id: string; kept: boolean; changes: TextChange[] };
 
@@ -1162,7 +1225,7 @@ function planType(
     throw refused(NOT_A_TYPE);
   }
   if (to === block.type) return undefined;
-  assertTypable(reader, block, tracked);
+  assertTypable(reader, block, tracked, to);
   // A line of the block that can start a block of its own would split off in a list item or a
   // quote, or go on in one, as a lazy line no longer does; and a heading's text as the first line
   // of a paragraph or an item can start one too, as `1. Intro` does.
@@ -1188,7 +1251,10 @@ function planType(
   // which `trackedFormat`'s replacement of the block is written from: a closer on a line of its own
   // after a hard break's backslash would end the list the block is in (#1823 review).
   const closing = !tracked && isHeading(block.type) ? closingOf(text, block) : undefined;
-  if (!closing) assertPlace(reader, block.end);
+  // An item with no text, with Track Changes off, changes its marker only: nothing goes at its end.
+  const markerOnly =
+    !tracked && block.lines.length === 0 && lineAt(text, block.first).trim() === '';
+  if (!closing && !markerOnly) assertPlace(reader, block.end);
   if (isList(to) && !isList(block.type)) {
     // The block after the blank line, indented to the item's text or more, would be the item's.
     let next = nextLine(reader, block.end);
@@ -1239,6 +1305,9 @@ function planType(
       columnsOf(lineAt(text, below)) >= lead + old;
     if (underline && ((width > old && children) || between))
       throw refused(width > old ? UNDER_IT : NARROWER);
+    // With Track Changes off, a box in front of a mark that starts a heading's text would put the
+    // mark's carrier, a line break, in the heading, which the newest view reads without it.
+    if (underline && to === 'task' && block.leads) throw refused(AT_START);
     if (width > old && (children || between)) {
       // A wider marker moves the item's text: the lines under it move with it, as one change, and
       // rejecting moves them back (`was=column=N`, format §2.6).
@@ -1375,7 +1444,7 @@ function planType(
   // written as the new type has it (format §3.3): none in a heading, a blank line in a paragraph,
   // a line of `>` in a quote, and the column of the text in a list item.
   const led = block.leads?.length ? block.leads : undefined;
-  const start = (): TextChange[] => {
+  const start = (onBoxLine = false): TextChange[] => {
     const [lead] = led ?? [];
     if (!led || !lead) return [];
     const eol = /\r?\n/.exec(text.slice(lead.from, lead.to))?.[0] ?? eolOf(text);
@@ -1392,9 +1461,10 @@ function planType(
         to: block.prefix,
         insert: container + (isHeading(to) ? SYNTAX[to] : ''),
       },
+      // On the box's line, the openers stand one after the other and the last has the carrier.
       ...led
-        .filter(({ from, to }) => text.slice(from, to) !== carrier)
-        .map((range) => ({ ...range, insert: carrier })),
+        .map((range, i) => ({ ...range, insert: onBoxLine && i < led.length - 1 ? '' : carrier }))
+        .filter(({ from, to, insert }) => text.slice(from, to) !== insert),
     ]);
   };
   const write = (open: string, close: string): TextChange[] => {
@@ -1458,7 +1528,16 @@ function planType(
         open.replace('{op}', moved ? `${was} was=column=${columnOf(block.syntax)}` : was),
         close,
       ),
-    ...(block.leads ? { direct: { changes: start(), end } } : {}),
+    ...(block.leads
+      ? {
+          direct: {
+            changes: start(),
+            end,
+            // A task under more openers than one (see `Step`).
+            ...(to === 'task' && led && led.length > 1 ? { onBoxLine: start(true) } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -2167,7 +2246,8 @@ export const isBlockOp = (op: FormatOp): boolean =>
   op.kind === 'callout' ||
   op.kind === 'callout-title' ||
   op.kind === 'check' ||
-  op.kind === 'indent';
+  op.kind === 'indent' ||
+  op.kind === 'quote';
 
 /**
  * What a block format change does to the block of `paragraph`: undefined where it has what is asked
@@ -2192,13 +2272,24 @@ export function planBlock(
     if (op.kind === 'callout-title') throw refused(NOT_AN_ALERT);
     return planCallout(reader, paragraph, op.type, tracked);
   }
-  const block = readBlock(
-    reader,
-    paragraph,
-    op.kind === 'indent' || op.kind === 'check',
-    op.kind === 'indent' && tracked,
-    tracked || op.kind !== 'block',
-  );
+  let block: Block;
+  try {
+    block = readBlock(
+      reader,
+      paragraph,
+      op.kind === 'indent' || op.kind === 'check',
+      op.kind === 'indent' && tracked,
+      tracked || op.kind !== 'block',
+    );
+  } catch (error) {
+    // An item that is already of the type asked for changes in nothing, also where the marks that
+    // start its text would keep its block from being read (#2026 review).
+    const line = lineStart(reader.text, paragraph.from);
+    if (op.kind === 'block' && isList(op.to) && containerAt(reader.text, line).type === op.to) {
+      return undefined;
+    }
+    throw error;
+  }
   switch (op.kind) {
     case 'block':
       return planType(reader, block, op.to, tracked, range);

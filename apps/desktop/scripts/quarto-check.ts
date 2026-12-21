@@ -133,13 +133,26 @@ const SPANS = [
   '|             | max   | 56.7 °C  |',
   '+-------------+-------+----------+',
 ].join('\n');
+/** A small table in a list item or a quote (#1999), its lines after the container's prefix. */
+const NESTED = (prefix: string, kind: string, taste: string) =>
+  [
+    '+---------+---------+',
+    `| Kind    | Taste   |`,
+    '+=========+=========+',
+    `| ${kind.padEnd(7)} | ${taste.padEnd(7)} |`,
+    '+---------+---------+',
+  ]
+    .map((line) => prefix + line)
+    .join('\n');
 
 /**
  * The grid table probe (format §9.7, #1901): pandoc reads a grid table by its lines, so an edit in
  * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
  * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
  * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
- * is `marked` with them accepted. `long` and `marker` are what an edit used to write, a line one
+ * is `marked` with them accepted. Four more tables are in a list item and in a quote, edited and
+ * commented on too (#1999): two with more of their container under them, and two that end it, with
+ * text after it. `long` and `marker` are what an edit used to write, a line one
  * character longer and a marker in a cell: the check's guards, which must not read as the tables.
  */
 export function gridProbe(): Record<
@@ -159,6 +172,32 @@ export function gridProbe(): Record<
     '',
     SPANS,
     '',
+    '- An item with a table:',
+    '',
+    NESTED('  ', 'Plums', 'sweet'),
+    '',
+    '- An item after it.',
+    '',
+    '> A quote with a table:',
+    '>',
+    NESTED('> ', 'Figs', 'dry'),
+    '>',
+    '> The end of the quote.',
+    '',
+    // Two more that end their container, with text after it, which pandoc's lazy lines would take
+    // into the item or the quote if a mark's closer stood at the first column right under it.
+    '- A last item with a table:',
+    '',
+    NESTED('  ', 'Quinces', 'tangy'),
+    '',
+    'Text after the list.',
+    '',
+    '> A quote that ends with a table:',
+    '>',
+    NESTED('> ', 'Limes', 'zesty'),
+    '',
+    'Text after the quote.',
+    '',
     'After the tables.',
     '',
   ].join('\n');
@@ -175,16 +214,36 @@ export function gridProbe(): Record<
   // Emoji, which pandoc counts as two columns each.
   edited = off(edited, 'soft', '🚀');
   edited = off(edited, '- red', ' ✅');
+  edited = off(edited, 'Plums', ' and quinces');
+  edited = off(edited, 'Figs', 'x');
+  edited = off(edited, 'Quinces', 'x');
+  edited = off(edited, 'Limes', 'x');
   let marked = edit(plain, 'Apples', ' and plums', 6, 0);
   marked = edit(marked, 'Pears', '\n', 2, 0);
   marked = edit(marked, 'Earth', 'Mars');
   marked = edit(marked, 'soft', '🚀', 4, 0);
+  marked = edit(marked, 'Plums', ' and quinces', 5, 0);
+  marked = edit(marked, 'Figs', 'x', 4, 0);
+  marked = edit(marked, 'Quinces', 'x', 7, 0);
+  marked = edit(marked, 'Limes', 'x', 5, 0);
   // A comment on a word of a cell, which is anchored on the whole table.
   const view = newestView(marked);
   const word = view.text.indexOf('green');
   const range = { from: view.map.toSource(word, 1), to: view.map.toSource(word + 5, -1) };
   const comment = addComment(marked, range, 'Which green?', CTX);
   marked = applyChanges(marked, comment.changes);
+  // And on a word of each table in a container.
+  for (const [find, note] of [
+    ['sweet', 'How sweet?'],
+    ['dry', 'How dry?'],
+    ['tangy', 'How tangy?'],
+    ['zesty', 'How zesty?'],
+  ] as const) {
+    const now = newestView(marked);
+    const at = now.text.indexOf(find);
+    const span = { from: now.map.toSource(at, 1), to: now.map.toSource(at + find.length, -1) };
+    marked = applyChanges(marked, addComment(marked, span, note, CTX).changes);
+  }
   return {
     plain,
     long: plain.replace('| Apples  |', '| Applesx  |'),
@@ -200,14 +259,19 @@ export const GRID_WORDS = {
   plain: [
     ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
     ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums', 'sweet', 'Figs', 'dry', 'Quinces', 'tangy', 'Limes', 'zesty'],
   ],
   edited: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Propertyx', 'Earth', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
   ],
   marked: [
     ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
   ],
 };
 
@@ -242,6 +306,8 @@ function textOf(format: Format, folder: string): string {
   if (format === 'html') {
     text = readFileSync(pick('.html'), 'utf8')
       .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/g, ' ')
+      // Comments first: a marker's payload holds `>` (a quote's), which would end a tag there.
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<[^>]*>/g, ' ');
   } else if (format === 'docx') {
     const run = spawnSync('unzip', ['-p', pick('.docx'), 'word/document.xml'], {
@@ -474,10 +540,24 @@ export function calloutProbe(): string {
     '  The body under the item title.',
     '  :::',
     '',
+    '> ::: {.callout-important}',
+    '> The first line in a quote,',
+    '> and its second line.',
+    '> :::',
+    '',
+    '- A third item',
+    '',
+    '  ::: {.callout-caution}',
+    '  The first line in an item,',
+    '  and its second line.',
+    '  :::',
+    '',
   ].join('\n');
 }
 
-/** The callout probe with a comment from the first column of each body's first line. */
+/** The callout probe with a comment from the first column of each body's first line, and, in a
+ * quote and in an item, on the whole first line of a body of two as a triple-click selects it: from
+ * the line's start to the start of the next (the review of #1973). */
 export function calloutsCommented(): string {
   let text = calloutProbe();
   for (const words of ['The start', 'A title', 'An item title']) {
@@ -488,6 +568,11 @@ export function calloutsCommented(): string {
       from: view.map.toSource(line, 1),
       to: view.map.toSource(at + words.length, -1),
     };
+    text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
+  }
+  for (const words of ['The first line in a quote', 'The first line in an item']) {
+    const at = text.indexOf(words);
+    const range = { from: text.lastIndexOf('\n', at) + 1, to: text.indexOf('\n', at) + 1 };
     text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
   }
   return text;
@@ -523,7 +608,9 @@ function checkCallouts(dir: string, format: Format): Result[] {
     if (a !== b) return result('fail', `differs: ${firstDifference(a, b)}`);
     if (
       format === 'html' &&
-      !/callout-title[^]*A title[^]*callout-title[^]*An item title/.test(a)
+      !/callout-title[^]*A title[^]*callout-title[^]*An item title[^]*callout-important[^]*first line in a quote[^]*callout-caution[^]*first line in an item/.test(
+        a,
+      )
     ) {
       return result('fail', 'a heading at the start of a body is not its callout’s title');
     }

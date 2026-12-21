@@ -14,7 +14,7 @@ import {
 import type { AgentProvider, AgentState } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { announceAgentsChanged } from '../agent-changes.ts';
+import { announceAgentsChanged, announceSignInStarted } from '../agent-changes.ts';
 import { askAgainInAllDocuments } from '../untracked-answers.ts';
 import {
   agentSetup,
@@ -42,9 +42,11 @@ import { startsFilter } from './filter-key.ts';
 import {
   takePaneRequest,
   takeRequestedAction,
+  takeRequestedSetting,
   watchPaneRequests,
   type RequestedAction,
 } from './pane-request.ts';
+import { markSetting } from './mark-setting.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
 import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from '../quick-look-state.ts';
@@ -434,7 +436,11 @@ const deps: PaneDeps = {
         ...(isTauri
           ? {
               update: () => setups.track(provider.id, 'update', agentSetup.update(provider.id)),
-              signIn: () => setups.track(provider.id, 'sign-in', agentSetup.signIn(provider.id)),
+              signIn: () => {
+                // A failed run's Sign In… that asked for it then offers Try Again (#1878).
+                announceSignInStarted(provider.id);
+                return setups.track(provider.id, 'sign-in', agentSetup.signIn(provider.id));
+              },
               signInInTerminal: () => agentSetup.signInInTerminal(provider.id),
               stop: () => agentSetup.stop(provider.id),
               // The newest version, so that Update shows only when there is one (#527).
@@ -678,11 +684,22 @@ window.addEventListener('keydown', (event) => {
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
 const requested = takePaneRequest();
 agentsAction = takeRequestedAction();
-show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
+/** Takes the mark of the setting asked for last away, for a pane that changes first. */
+let unmark = () => {};
+/** Shows `id`, and the setting a sentence's link asked for in it, marked (#1879). */
+const showRequested = (id: PaneId, setting: string | null) => {
+  unmark();
+  show(id);
+  if (setting) unmark = markSetting(pane, setting);
+};
+showRequested(
+  requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
+  takeRequestedSetting(),
+);
 watchPaneRequests((id) => {
   clearFilter();
   agentsAction = takeRequestedAction();
-  show(id);
+  showRequested(id, takeRequestedSetting());
 });
 
 if (isTauri) {

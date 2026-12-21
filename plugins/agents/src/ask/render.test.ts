@@ -32,13 +32,12 @@ describe('renderAnswer', () => {
 
   /** The blocks of an answer, as `tag: text`, for `list` and `paragraph` shapes at a glance. */
   const shape = (root: HTMLElement) =>
-    [...root.children]
-      .filter((child) => !child.classList.contains('rl-qa-sources'))
-      .map((child) =>
-        child.tagName === 'UL' || child.tagName === 'OL'
-          ? `${child.tagName.toLowerCase()}: ${[...child.children].map((li) => li.textContent).join(' | ')}`
-          : `${child.tagName.toLowerCase()}: ${child.textContent}`,
-      );
+    // The prose is drawn as every answer is (#1956), in a block of its own before the sources.
+    [...(root.querySelector('.rl-qa-prose')?.children ?? [])].map((child) =>
+      child.tagName === 'UL' || child.tagName === 'OL'
+        ? `${child.tagName.toLowerCase()}: ${[...child.children].map((li) => li.textContent).join(' | ')}`
+        : `${child.tagName.toLowerCase()}: ${child.textContent}`,
+    );
 
   it('draws bullets that follow a line of text directly, with no blank line', () => {
     const { root } = draw('The obligations are:\n- pay on time\n- keep the property insured');
@@ -96,7 +95,7 @@ describe('renderAnswer', () => {
       'Plain words, 1.5 times a rate of 3.2%.\nA dash - in the middle, and *emphasis* here.\n-5 degrees is cold.\n\nA second paragraph.',
     );
     expect(shape(root)).toEqual([
-      'p: Plain words, 1.5 times a rate of 3.2%. A dash - in the middle, and *emphasis* here. -5 degrees is cold.',
+      'p: Plain words, 1.5 times a rate of 3.2%. A dash - in the middle, and emphasis here. -5 degrees is cold.',
       'p: A second paragraph.',
     ]);
     expect(root.querySelector('ul, ol')).toBeNull();
@@ -125,11 +124,34 @@ describe('renderAnswer', () => {
     ]);
   });
 
-  it('draws code and bold, and nothing else of Markdown', () => {
+  it('draws code, bold and italic (#1956)', () => {
     const { root } = draw('The `lien` is **first**, and *this* stays.');
     expect(root.querySelector('code')?.textContent).toBe('lien');
     expect(root.querySelector('strong')?.textContent).toBe('first');
-    expect(root.textContent).toContain('*this*');
+    expect(root.querySelector('em')?.textContent).toBe('this');
+    expect(root.textContent).not.toContain('*');
+  });
+
+  it('draws what the chat draws: headings, quotes, fenced code, rules and tables (#1956)', () => {
+    const { root, shown } = draw(
+      '## The lien\n\n> Held until paid.\n\n```\nlien = first\n```\n\n---\n\n| Who | Holds |\n|---|---|\n| Lender | a first lien [1] |\n\nSources:\n[1] "the Lender shall hold a first lien"',
+    );
+    const heading = root.querySelector('[role="heading"]');
+    expect(heading?.textContent).toBe('The lien');
+    expect(heading?.getAttribute('aria-level')).toBe('2');
+    expect(root.querySelector('blockquote')?.textContent).toBe('Held until paid.');
+    expect(root.querySelector('pre code')?.textContent).toBe('lien = first');
+    expect(root.querySelector('hr')).not.toBeNull();
+    expect([...root.querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'Lender',
+      'a first lien [1]',
+    ]);
+    // Nothing of the Markdown shows.
+    expect(root.querySelector('.rl-qa-prose')?.textContent).not.toMatch(/##|```|^>|\|/);
+    // A citation in a cell is a link to its passage, as one in a line is.
+    root.querySelector<HTMLButtonElement>('td .rl-qa-cite')?.click();
+    expect(shown).toHaveBeenCalledWith('the Lender shall hold a first lien');
+    expect(root.querySelector('.rl-qa-sources')).not.toBeNull();
   });
 
   it('never makes HTML of the answer’s text', () => {

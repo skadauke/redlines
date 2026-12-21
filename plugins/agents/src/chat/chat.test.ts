@@ -7,7 +7,7 @@ import type { AskChange } from '../ask/changes.ts';
 import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
 import { createChat } from './index.ts';
 import { conversationTitle, memoryStore, parseRecord, recordText, whenOf } from './history.ts';
-import { renderMarkdown } from './markdown.ts';
+import { renderMarkdown } from '../markdown.ts';
 
 const REPO: ProjectRoot = { folder: '/repo', isRepo: true, tooBroad: false };
 
@@ -384,8 +384,16 @@ describe('the chat of a document', () => {
     );
     // The words the person wrote are still in the column, and in the history.
     expect(chat.el.querySelector('.rl-chat-bubble')?.textContent).toBe('What is the plan?');
-    expect(chat.el.querySelector('.rl-chat-ended')?.textContent).toBe(
-      'Couldn’t answer: Claude stopped.',
+    const ended = chat.el.querySelector<HTMLElement>('.rl-chat-ended');
+    expect(ended?.textContent).toBe('Couldn’t answer: Claude stopped.');
+    // Said once: the line says it while it shows, and the history once it is put away.
+    expect(ended?.hidden).toBe(true);
+    const dismiss = [...chat.el.querySelectorAll<HTMLButtonElement>('.rl-chat-live button')].find(
+      (button) => (button.getAttribute('aria-label') ?? button.textContent) === 'Dismiss',
+    );
+    dismiss?.click();
+    await vi.waitFor(() =>
+      expect(chat.el.querySelector<HTMLElement>('.rl-chat-ended')?.hidden).toBe(false),
     );
     await vi.waitFor(() => expect(store.kept.has('/repo/plan.md')).toBe(true));
     expect(keptTurns(store)).toMatchObject([
@@ -393,6 +401,38 @@ describe('the chat of a document', () => {
     ]);
     // It is never sent to an agent as an answer.
     expect(claude.requests).toHaveLength(1);
+  });
+
+  it('asks a message that failed again from its Try Again, and the answer follows it (#1878)', async () => {
+    let calls = 0;
+    const { chat, store, claude } = setup(async function* ({ tools }) {
+      await tools.initialize();
+      calls++;
+      if (calls === 1) {
+        yield { type: 'error', message: "Claude can't reach the network.", cause: 'network' };
+        return;
+      }
+      await tools.call('view', {});
+      yield { type: 'done', finalText: 'It ships in April.' };
+    });
+    chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    send(chat, 'When?');
+    const again = () =>
+      [...chat.el.querySelectorAll<HTMLButtonElement>('.rl-chat-live button')].find(
+        (button) => button.textContent === 'Try Again',
+      );
+    await vi.waitFor(() => expect(again()).toBeDefined());
+    again()?.click();
+    await vi.waitFor(() => expect(theirs(chat)).toHaveLength(1));
+    expect(claude.requests.map(({ prompt }) => prompt)).toEqual(['When?', 'When?']);
+    // The message that failed stays in the history, as failed; the one asked again is answered.
+    await vi.waitFor(() =>
+      expect(keptTurns(store)).toMatchObject([
+        { question: 'When?', ended: 'failed' },
+        { question: 'When?', answer: 'It ships in April.' },
+      ]),
+    );
   });
 
   it('keeps a message that was stopped, as Stopped, and does not quote it to the agent', async () => {
@@ -775,11 +815,13 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     };
   }
 
-  const cards = (chat: { el: HTMLElement }) => [
-    ...chat.el.querySelectorAll<HTMLElement>('.rl-chat-change'),
+  /** The lines of changes, one an answer. */
+  const lines = (chat: { el: HTMLElement }) => [
+    ...chat.el.querySelectorAll<HTMLElement>('.rl-chat-change-line'),
   ];
-  const label = (card: HTMLElement, name: string) =>
-    card.querySelector(`.rl-chat-change-${name}`)?.textContent;
+  const said = (chat: { el: HTMLElement }) => lines(chat).map((line) => line.textContent);
+  const showOf = (chat: { el: HTMLElement }) =>
+    chat.el.querySelector<HTMLButtonElement>('.rl-chat-change-line button');
 
   async function opened(changes: readonly AskChange[], tracker?: ReturnType<typeof fakeTracker>) {
     const made = setup(undefined, [], undefined, tracker?.tracker);
@@ -791,86 +833,101 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     return made;
   }
 
-  it('draws each change under the answer: what it did, its words, and what became of it', async () => {
+  it('says in one quiet line under the answer who changed the text, with Show (#1880)', async () => {
     const fake = fakeTracker();
     fake.quietly('p5m3', 'pending');
-    fake.quietly('q4k2', 'accepted');
-    fake.quietly('r7t2', 'rejected');
-    const { chat } = await opened([REPLACE, INSERT, DELETE], fake);
-    const found = cards(chat);
-    expect(found).toHaveLength(3);
-    expect(found.map((card) => label(card, 'kind'))).toEqual(['Replaced', 'Inserted', 'Deleted']);
-    expect(found.map((card) => label(card, 'state'))).toEqual(['Pending', 'Accepted', 'Rejected']);
-    expect(found.map((card) => card.dataset['state'])).toEqual(['pending', 'accepted', 'rejected']);
-    expect(found[0]?.querySelector('del.rl-chat-change-old')?.textContent).toBe(
-      'after the security review',
-    );
-    expect(found[0]?.querySelector('ins.rl-chat-change-new')?.textContent).toBe(
-      'once security signs off',
-    );
-    // An insertion has no old words, nor a deletion new ones, and no arrow between none.
-    expect(found[1]?.querySelector('del')).toBeNull();
-    expect(found[1]?.querySelector('ins')?.textContent).toBe(', in full');
-    expect(found[2]?.querySelector('ins')).toBeNull();
-    expect(found[2]?.querySelector('del')?.textContent).toBe('very ');
-    expect(found[1]?.textContent).not.toContain('→');
-    // They come after the answer, in the agent's message, before its hover row.
+    const { chat } = await opened([REPLACE], fake);
+    expect(said(chat)).toEqual(['Claude changed the text · Show']);
+    // No card of the change: its words, its kind and Accept and Reject are the margin's.
+    expect(chat.el.querySelector('.rl-chat-change, del, ins')).toBeNull();
+    // It comes after the answer, in the agent's message, before its hover row.
     const message = theirs(chat)[0]!;
     const order = [...message.children].map((child) => child.className);
-    expect(order.indexOf('rl-chat-md')).toBeLessThan(
-      order.findIndex((c) => c.includes('rl-chat-change')),
-    );
-    expect(order.findIndex((c) => c.includes('rl-chat-change'))).toBeLessThan(
-      order.indexOf('rl-chat-hover'),
-    );
+    expect(order.indexOf('rl-chat-md')).toBeLessThan(order.indexOf('rl-chat-changes'));
+    expect(order.indexOf('rl-chat-changes')).toBeLessThan(order.indexOf('rl-chat-hover'));
   });
 
-  it('says Not in the text for a change whose marks are gone and that no one was seen to decide', async () => {
+  it('counts several changes in one line, and says how many are left to decide', async () => {
     const fake = fakeTracker();
-    const { chat } = await opened([REPLACE], fake);
-    expect(label(cards(chat)[0]!, 'state')).toBe('Not in the text');
-    expect(cards(chat)[0]?.dataset['state']).toBe('gone');
+    fake.quietly('p5m3', 'pending');
+    fake.quietly('q4k2', 'pending');
+    fake.quietly('r7t2', 'pending');
+    const { chat } = await opened([REPLACE, INSERT, DELETE], fake);
+    expect(said(chat)).toEqual(['Claude made 3 changes · Show']);
+    fake.set('q4k2', 'accepted');
+    expect(said(chat)).toEqual(['2 of Claude’s 3 changes are undecided · Show']);
+    fake.set('p5m3', 'rejected');
+    fake.set('r7t2', 'accepted');
+    expect(said(chat)).toEqual(['Of Claude’s 3 changes, 2 accepted, 1 rejected']);
+    expect(showOf(chat)).toBeNull();
   });
 
-  it('draws the same cards again, in place, when the tracker says something changed', async () => {
+  it('says what became of one change, in place, when the tracker says something changed', async () => {
     const fake = fakeTracker();
     fake.quietly('p5m3', 'pending');
     const { chat } = await opened([REPLACE], fake);
-    const [card] = cards(chat);
+    const box = chat.el.querySelector('.rl-chat-changes');
     fake.set('p5m3', 'accepted');
-    expect(cards(chat)[0]).toBe(card);
-    expect(label(card!, 'state')).toBe('Accepted');
-    expect(card?.dataset['state']).toBe('accepted');
+    expect(chat.el.querySelector('.rl-chat-changes')).toBe(box);
+    expect(said(chat)).toEqual(['Claude’s change was accepted']);
     fake.set('p5m3', 'rejected');
-    expect(label(card!, 'state')).toBe('Rejected');
+    expect(said(chat)).toEqual(['Claude’s change was rejected']);
     fake.set('p5m3', 'pending');
-    expect(label(card!, 'state')).toBe('Pending');
-    // A screen reader is told what it is and what became of it.
-    expect(card?.getAttribute('aria-label')).toMatch(/Replaced.*Pending/);
+    expect(said(chat)).toEqual(['Claude changed the text · Show']);
+    expect(box?.getAttribute('aria-live')).toBe('polite');
   });
 
-  it('draws the new words in the color the document gave the agent, and gray where it is not known', async () => {
+  it('leaves the live line alone for an edit that changes nothing it says, so it is read once (review of #2016)', async () => {
     const fake = fakeTracker();
-    fake.quietly('p5m3', 'pending', 3);
-    fake.quietly('q4k2', 'pending', 0);
-    const { chat } = await opened([REPLACE, INSERT], fake);
-    const [first, second] = cards(chat);
-    expect(first?.style.getPropertyValue('--rl-change-color')).toBe('var(--rl-author-3)');
-    expect(second?.style.getPropertyValue('--rl-change-color')).toBe('');
+    fake.quietly('p5m3', 'pending');
+    const { chat } = await opened([REPLACE], fake);
+    const box = chat.el.querySelector<HTMLElement>('.rl-chat-changes')!;
+    expect(box.getAttribute('aria-live')).toBe('polite');
+    const changed: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changed.push(...records));
+    watch.observe(box, { childList: true, subtree: true, characterData: true, attributes: true });
+    // The tracker tells of every edit, as it does of each keystroke: the state stays the same.
+    fake.set('p5m3', 'pending');
+    fake.set('p5m3', 'pending');
+    fake.set('p5m3', 'pending');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed.push(...watch.takeRecords());
+    expect(changed).toHaveLength(0);
+    // A decision changes what it says: then it is drawn again.
+    fake.set('p5m3', 'accepted');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    changed.push(...watch.takeRecords());
+    watch.disconnect();
+    expect(changed.length).toBeGreaterThan(0);
+    expect(said(chat)).toEqual(['Claude’s change was accepted']);
   });
 
-  it('shows a pending change in the text when its card is clicked, and does nothing for the others', async () => {
+  it('says a change is no longer in the text when its marks are gone and no one was seen to decide it', async () => {
+    const { chat } = await opened([REPLACE], fakeTracker());
+    expect(said(chat)).toEqual(['Claude’s change is no longer in the text']);
+  });
+
+  it('names the agent that made the changes', async () => {
+    const fake = fakeTracker();
+    fake.quietly('p5m3', 'pending');
+    const made = setup(undefined, [], undefined, fake.tracker);
+    made.chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(made.chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    made.chat.addTurn({ ...turn([REPLACE]), agent: { id: 'codex', name: 'Codex' } });
+    made.chat.show('t1');
+    await vi.waitFor(() => expect(said(made.chat)).toEqual(['Codex changed the text · Show']));
+  });
+
+  it('shows the next undecided change in the text with each press of Show, going round', async () => {
     const fake = fakeTracker();
     fake.quietly('p5m3', 'pending');
     fake.quietly('q4k2', 'accepted');
-    const { chat } = await opened([REPLACE, INSERT], fake);
-    const [pending, decided] = cards(chat);
-    decided?.click();
-    expect(fake.shown).toEqual([]);
-    pending?.click();
-    expect(fake.shown).toEqual([REPLACE]);
-    expect(pending?.getAttribute('aria-disabled')).toBeNull();
-    expect(decided?.getAttribute('aria-disabled')).toBe('true');
+    fake.quietly('r7t2', 'pending');
+    const { chat } = await opened([REPLACE, INSERT, DELETE], fake);
+    showOf(chat)?.click();
+    showOf(chat)?.click();
+    showOf(chat)?.click();
+    expect(fake.shown).toEqual([REPLACE, DELETE, REPLACE]);
   });
 
   it('keeps what became of a change in the record, and clears it when Undo makes the change pending again', async () => {
@@ -887,10 +944,10 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     // A change that is gone, or pending, is not kept as decided.
     fake.set('p5m3', 'pending');
     await vi.waitFor(() => expect(kept()).toBeUndefined());
-    expect(chat.el.querySelectorAll('.rl-chat-change')).toHaveLength(1);
+    expect(lines(chat)).toHaveLength(1);
   });
 
-  it('says what was kept of a change when the tracker no longer knows it, as after the app was closed', async () => {
+  it('says what was kept of the changes when the tracker no longer knows them, as after the app was closed', async () => {
     const store = memoryStore();
     await store.write(
       '/repo/plan.md',
@@ -926,11 +983,9 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     chat.follow('/repo/plan.md', 1, 'plan.md');
     await vi.waitFor(() => expect(chat.el.querySelector('.rl-chat-row-main')).not.toBeNull());
     chat.el.querySelector<HTMLButtonElement>('.rl-chat-row-main')!.click();
-    await vi.waitFor(() => expect(cards(chat)).toHaveLength(3));
-    expect(cards(chat).map((card) => label(card, 'state'))).toEqual([
-      'Accepted',
-      'Rejected',
-      'Not in the text',
+    await vi.waitFor(() => expect(lines(chat)).toHaveLength(1));
+    expect(said(chat)).toEqual([
+      'Of Claude’s 3 changes, 1 accepted, 1 rejected, 1 no longer in the text',
     ]);
     chat.destroy();
   });
@@ -941,7 +996,7 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     fake.quietly('q4k2', 'pending');
     const { chat, store } = await opened([REPLACE], fake);
     chat.addTurn(turn([REPLACE, INSERT]));
-    await vi.waitFor(() => expect(cards(chat)).toHaveLength(2));
+    await vi.waitFor(() => expect(said(chat)).toEqual(['Claude made 2 changes · Show']));
     expect(theirs(chat)).toHaveLength(1);
     await vi.waitFor(() => expect(keptTurns(store)).toHaveLength(1));
     const [kept] = keptTurns(store);
@@ -950,24 +1005,25 @@ describe('the changes an Ask suggested, in the chat (#1593)', () => {
     expect(kept?.at).toEqual(expect.any(Number));
   });
 
-  it('draws the words of the cards as text, whatever the agent wrote in them', async () => {
-    const fake = fakeTracker();
-    fake.quietly('p5m3', 'pending');
-    const { chat } = await opened(
-      [{ ...REPLACE, old: '<img src=x onerror=alert(1)>', new: '<b>bold</b>' }],
-      fake,
-    );
-    expect(chat.el.querySelector('.rl-chat-change img')).toBeNull();
-    expect(chat.el.querySelector('.rl-chat-change b')).toBeNull();
-    expect(chat.el.querySelector('.rl-chat-change-new')?.textContent).toBe('<b>bold</b>');
+  it('draws the agent’s name as text, whatever it is', async () => {
+    const made = setup(undefined, [], undefined, fakeTracker().tracker);
+    made.chat.follow('/repo/plan.md', 1, 'plan.md');
+    await vi.waitFor(() => expect(made.chat.el.querySelector('.rl-chat-empty')).not.toBeNull());
+    made.chat.addTurn({
+      ...turn([REPLACE]),
+      agent: { id: 'x', name: '<img src=x onerror=alert(1)>' },
+    });
+    made.chat.show('t1');
+    await vi.waitFor(() => expect(lines(made.chat)).toHaveLength(1));
+    expect(made.chat.el.querySelector('.rl-chat-changes img')).toBeNull();
   });
 
-  it('draws no card, and no state, for a turn with no changes, and cards with no state where there is no tracker', async () => {
+  it('draws no line for a turn with no changes, and a line with no Show where there is no tracker', async () => {
     const { chat } = await opened([]);
-    expect(cards(chat)).toHaveLength(0);
+    expect(lines(chat)).toHaveLength(0);
     const without = await opened([REPLACE]);
-    expect(cards(without.chat).length).toBeGreaterThan(0);
-    expect(without.chat.el.querySelector('.rl-chat-change-state')).toBeNull();
+    expect(said(without.chat)).toEqual(['Claude changed the text']);
+    expect(showOf(without.chat)).toBeNull();
   });
 });
 

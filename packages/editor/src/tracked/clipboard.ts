@@ -15,6 +15,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
+import { dialectFacet } from '../dialect.ts';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   newestView,
@@ -23,7 +24,7 @@ import {
   serializeLedger,
   type Thread,
   type WarningCode,
-  plainPayload,
+  newestOldTextOf,
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
@@ -189,13 +190,14 @@ function withMarkers(text: string, start: number, end: number): number {
  * hold none.
  */
 function struckText(state: EditorState, ranges: readonly Range[]): string | null {
-  const { marks } = parse(state.doc.toString());
+  const parsed = parse(state.doc.toString());
+  const { marks } = parsed;
   const parts: string[] = [];
   for (const { from, to } of ranges) {
     for (const mark of marks) {
       if (mark.kind !== 'del') continue;
       const open = mark.segments[0]?.open;
-      if (open && open.from < to && from < open.to) parts.push(plainPayload(mark.payload ?? ''));
+      if (open && open.from < to && from < open.to) parts.push(newestOldTextOf(parsed, mark));
     }
   }
   return parts.length ? parts.join(state.lineBreak) : null;
@@ -294,8 +296,10 @@ function inCode(state: EditorState, pos: number): boolean {
     let node = syntaxTree(state).resolveInner(pos, -1) as { name: string; parent: unknown } | null;
     node;
   ) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'InlineCode')
-      return true;
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+    // A code span, but not the place right behind its closing mark, which is text again (list
+    // items pasted there left their first marker in the item, #1876).
+    if (node.name === 'InlineCode' && pos < (node as unknown as { to: number }).to) return true;
     node = node.parent as typeof node;
   }
   return false;
@@ -592,7 +596,11 @@ export function clipboard(): Extension {
                 embedImage: (shown) => embedded(view, shown),
                 // A formula is the MathML that Word makes an equation of, once the engine is loaded
                 // (#1588); before that, its source.
-                formulas: pageFormulas(loadedMathEngine(view.state), true),
+                formulas: pageFormulas(
+                  loadedMathEngine(view.state),
+                  true,
+                  view.state.facet(dialectFacet),
+                ),
               }),
         );
       };

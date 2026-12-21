@@ -449,6 +449,92 @@ describe('marker lines', () => {
   });
 });
 
+describe("a replacement's old text that holds marks (#1740)", () => {
+  // Ada's replacement of a sentence that holds Bo's pending insertion, deletion and line break: the
+  // struck old text is drawn as it read when she replaced it, Bo's markers hidden and his deleted
+  // word left out, never as the markers themselves.
+  const struck = (editor: Editor) =>
+    list(editor)
+      .filter((each) => each.widget?.className?.includes('rl-del'))
+      .map((each) => each.widget!.text);
+
+  it('draws the old text as its newest view', () => {
+    const doc = withLedger(
+      'Intro. <!--sub k3x9 One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada', m2bd: 'bo', p5q6: 'bo' },
+    );
+    const editor = load(doc);
+    expect(struck(editor)).toEqual(['One new word.']);
+  });
+
+  it('draws a held deletion of a paragraph as nothing of it, and the rest as text', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 <!-\\-del m2bd Gone paragraph.\\\\n\\\\n-\\->Kept one.-->New one.<!--/k3x9-->\n\nEnd.',
+      { k3x9: 'ada', m2bd: 'bo' },
+    );
+    expect(struck(load(doc))).toEqual(['Kept one.']);
+  });
+
+  const COMMENT =
+    'comments:\n  c8d2:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: |-\n      Hm.\n';
+
+  it.each([
+    [
+      'a comment',
+      'Intro. <!--sub k3x9 One <!-\\-cmt c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada' },
+      COMMENT,
+      'One two word.',
+    ],
+    [
+      'a highlight',
+      'Intro. <!--sub k3x9 One <!-\\-hl c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada', c8d2: 'bo' },
+      '',
+      'One two word.',
+    ],
+  ])('draws the old text without the markers of %s', (_, body, marks, more, wanted) => {
+    const editor = load(withLedger(body, marks, more));
+    expect(struck(editor)).toEqual([wanted]);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+  });
+
+  it('draws no marker that the old text holds as text, such as a comment with no thread', () => {
+    const doc = withLedger(
+      'Intro. <!--sub k3x9 One <!-\\-cmt c8d2-\\->two<!-\\-/c8d2-\\-> word.-->Replaced.<!--/k3x9--> End.',
+      { k3x9: 'ada' },
+    );
+    expect(struck(load(doc))).toEqual(['One two word.']);
+  });
+
+  it('draws a list that Quote replaced, with a comment in it, without its markers', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 - a <!-\\-cmt c8d2-\\->b<!-\\-/c8d2-\\->\\n- c-->\n\n> - a b\n> - c<!--/k3x9-->\n\nEnd.',
+      { k3x9: 'ada' },
+      COMMENT,
+    );
+    const editor = load(doc);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+  });
+
+  it('draws a replaced code block that holds an insertion as the code it read', () => {
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 ```js\\nlet <!-\\-ins m2bd-\\->a<!-\\-/m2bd-\\-> = 1;\\n```\\n-->\n\n```js\nlet b = 1;\n```\n<!--/k3x9-->\nEnd.',
+      { k3x9: 'ada', m2bd: 'bo' },
+    );
+    const editor = load(doc);
+    expect(editor.view.contentDOM.textContent).not.toContain('<!--');
+    expect(editor.view.contentDOM.textContent).toContain('let a = 1;');
+  });
+
+  it('draws an old text that holds no mark as it is', () => {
+    const doc = withLedger('Intro. <!--sub k3x9 Old words.-->New.<!--/k3x9--> End.', {
+      k3x9: 'ada',
+    });
+    expect(struck(load(doc))).toEqual(['Old words.']);
+  });
+});
+
 describe('line break marks', () => {
   // Bo's line breaks: one inserted in a paragraph, the break between two deleted, and a hard break
   // deleted, its two spaces and its line break (format §3.4).
@@ -635,6 +721,24 @@ describe('Deleted blocks', () => {
     expect(blocksOf(part)).toEqual([]);
     const join = load(withLedger('One.<!--del b2b2 \\n\\n-->Two.\n\nThree.', { b2b2: 'bo' }));
     expect(blocksOf(join)).toEqual([]);
+  });
+
+  // #1943: a heading deleted inside a quote is drawn as a heading, at its level, in the quote's
+  // shell, in each form of a deleted block (format §3.4): its `## ` is no text of it.
+  it('draws a heading deleted inside a quote as a heading, in every form', () => {
+    for (const body of [
+      '> One\n>\n> <!--del b2b2 ## Three\\n>\\n> -->\n>\n> Four',
+      '> One<!--del b2b2 \\n>\\n> ## Three-->\n>\n> Four',
+      '> One\n>\n> Two<!--del b2b2 \\n>\\n> ## Three-->',
+    ]) {
+      const editor = load(withLedger(body, { b2b2: 'bo' }));
+      const struck = editor.view.contentDOM.querySelector<HTMLElement>(
+        '.rl-struck[data-mark="b2b2"]',
+      );
+      expect(struck?.classList.contains('rl-quote-shell'), body).toBe(true);
+      expect(struck?.querySelector('.rl-h2')?.textContent, body).toBe('Three');
+      expect(struck?.textContent, body).not.toContain('#');
+    }
   });
 
   it('draws a block of its own kind: a heading at its level, an item with its bullet, a quote', () => {

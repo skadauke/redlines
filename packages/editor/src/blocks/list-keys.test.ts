@@ -196,10 +196,51 @@ describe('Return in a list item', () => {
         name: 'in an empty top-level item in the middle: an empty paragraph between two lists',
         doc: '- one⏎- ‸⏎- two',
         off: { file: '- one⏎- ⏎- two', caret: '- one⏎⏎‸⏎⏎- two' },
-        // The format refuses line breaks alone behind an item of the same list with Track Changes
-        // on (the newest view reads one loose list, the closer before `- two` would end it): the
-        // empty paragraph opens right above the next item, which a bullet starts under text.
-        on: { file: '- one⏎- ⏎- two', caret: '- one<del ⏎- ><split>⏎⏎‸⏎- two' },
+        // The format has no fine form for line breaks alone behind an item of the same list with
+        // Track Changes on (the newest view reads one loose list, the closer before `- two` would
+        // end it): it replaces the list, with the text Track Changes off gives (#2004).
+        on: { file: '- one⏎- ⏎- two', caret: '<sub - one⏎- ⏎- two>⏎- one⏎⏎‸⏎⏎- two</sub>' },
+      },
+      // #2004: then a letter, the file Track Changes off gives, in each place.
+      {
+        name: 'in an empty top-level item in the middle, then text typed (#2004)',
+        doc: '- one⏎- ‸⏎- two',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- one⏎⏎x⏎⏎- two' },
+        on: { newest: '- one⏎⏎x⏎⏎- two' },
+      },
+      {
+        name: 'in an empty item, its marker alone on the line, then text typed (#2004)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- one⏎⏎x⏎⏎- two' },
+        on: { newest: '- one⏎⏎x⏎⏎- two' },
+      },
+      {
+        name: 'in an empty numbered item in the middle, then text typed (#2004)',
+        doc: '1. one⏎2. ‸⏎3. two',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '1. one⏎⏎x⏎⏎3. two' },
+        on: { newest: '1. one⏎⏎x⏎⏎3. two' },
+      },
+      {
+        name: 'in an empty item in the middle of a list in a quote, then text typed (#2004)',
+        doc: '> - one⏎> - ‸⏎> - two',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> - one⏎>⏎> x⏎>⏎> - two' },
+        on: { newest: '> - one⏎>⏎> x⏎>⏎> - two' },
+      },
+      {
+        name: 'in an empty nested numbered item, up a level, then text typed (#2004)',
+        doc: '- outer⏎  1. one⏎  2. ‸⏎  3. two⏎- after',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- outer⏎  1. one⏎- x⏎⏎  3. two⏎- after' },
+        // The blank line over the list numbered from 3 goes into the replacement Return wrote, with
+        // the letter, as they are.
+        on: {
+          file: '<sub - outer⏎  1. one⏎  2. ⏎  3. two⏎- after>⏎- outer⏎  1. one⏎- x⏎⏎  3. two⏎- after</sub>',
+          newest: '- outer⏎  1. one⏎- x⏎⏎  3. two⏎- after',
+        },
       },
       {
         name: 'in an empty first item, under a paragraph: an empty paragraph above the list',

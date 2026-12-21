@@ -10,6 +10,7 @@ import { createCodexProvider } from '@redlines/agent-codex';
 import {
   attachPicker,
   blockedMessage,
+  type BlockedNotice,
   createAltDescriber,
   createAltText,
   createAsk,
@@ -22,6 +23,7 @@ import {
   createRuns,
   defaultFirst,
   renderCommentText,
+  type PreferencesPlace,
   fileLinks,
   type CommentTextDeps,
 } from '@redlines/agents';
@@ -56,7 +58,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { trackAgentRuns } from './agent-activity.ts';
-import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { announceAgentsChanged, waitForSignIn, watchAgentsChanged } from './agent-changes.ts';
 import { createAgentUpdates, offersOf } from './agent-updates.ts';
 import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
@@ -1615,6 +1617,32 @@ function reportWindow(): void {
 const changeTracker = trackChanges(editor);
 const memoryChats = isTauri ? null : browserChatStore();
 const chatStore = memoryChats ?? tauriChatStore();
+/**
+ * An agent that couldn't read a file inside what it may read, from a comment's run, Ask or the chat
+ * alike (#383): which file, why and what to do.
+ */
+function tellBlockedRead(notice: BlockedNotice): void {
+  const { text, action } = blockedMessage(notice);
+  notifications.show({
+    key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+    // The agent couldn't do what it was asked to: a warning, with what to do about it.
+    kind: 'warning',
+    text,
+    ...(action
+      ? {
+          action: {
+            label: action.label,
+            run: (card) => {
+              if (action.do === 'log') showAgentLogs();
+              else openFilesAndFoldersSettings();
+              card.close();
+            },
+          },
+        }
+      : {}),
+  });
+}
+
 const chat = createChat({
   agents,
   author,
@@ -1631,6 +1659,8 @@ const chat = createChat({
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   store: chatStore,
   changes: changeTracker,
   // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
@@ -1641,7 +1671,7 @@ const chat = createChat({
   }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   openLink: (address) => openAddress(address),
   // A file an answer links to opens as a comment's link to it does (#1881).
   ...fileLinks(linkOpening),
@@ -1881,27 +1911,7 @@ const runs = createRuns({
   ...(isTauri ? { homeReach, homeAccess } : {}),
   settings: agentSettings,
   // An agent that couldn't read a file inside what it may read: which file, why and what to do.
-  onBlocked: (notice) => {
-    const { text, action } = blockedMessage(notice);
-    notifications.show({
-      key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
-      // The agent couldn't do what it was asked to: a warning, with what to do about it.
-      kind: 'warning',
-      text,
-      ...(action
-        ? {
-            action: {
-              label: action.label,
-              run: (card) => {
-                if (action.do === 'log') showAgentLogs();
-                else openFilesAndFoldersSettings();
-                card.close();
-              },
-            },
-          }
-        : {}),
-    });
-  },
+  onBlocked: tellBlockedRead,
   // The agent may have changed files the sidebar lists.
   onEnded: () => void sidebar.refresh(),
 });
@@ -1929,7 +1939,7 @@ const liveLines = createLiveLines({
   getMet: () => settings.people,
   refresh: (thread) => review.refreshThread(thread),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
   notify: ({ key, kind, text, action }) =>
@@ -1971,6 +1981,8 @@ const ask = createAsk(editor, {
   openLink: (address) => openAddress(address),
   ...fileLinks(linkOpening),
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,
@@ -1988,6 +2000,8 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
@@ -2025,7 +2039,7 @@ const ask = createAsk(editor, {
   // bubble by the selection itself.
   pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   // A long answer worth keeping or editing: an Untitled document in a new window. Ask keeps the
   // bubble until the window is open, and says so in a notice when it can't be (a browser tab is
   // refused text on purpose); this logs why.
@@ -2124,17 +2138,44 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  * run's line offers when the agent is too old or signed out. The window can't update or sign in an
  * agent itself; it asks for the pane, and Preferences shows it.
  */
-function openAgentPreferences(): void {
-  openPreferencesPane('agents');
+/**
+ * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879). For Sign
+ * In…, whether Preferences then started the agent's sign-in.
+ */
+function openAgentPreferences(place?: PreferencesPlace): void | Promise<boolean> {
+  if (typeof place === 'object' && 'setting' in place) {
+    openPreferencesPane('agents', undefined, place.setting);
+    return;
+  }
+  // Listening before asking, so that an answer can't come first.
+  const begun =
+    typeof place === 'object' && place.signIn === true ? waitForSignIn(place.agent) : undefined;
+  openPreferencesPane(
+    'agents',
+    place === 'add'
+      ? 'add'
+      : place
+        ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
+        : undefined,
+  );
+  return begun;
 }
 
 /**
  * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
- * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again),
+ * and the setting to show (a sentence's link to it, #1879).
  */
-function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
+function openPreferencesPane(
+  pane: RequestedPane,
+  action?: RequestedAction,
+  setting?: string,
+): void {
+  // Asked first, in a browser tab too, where the journeys read what was asked and the dev page's
+  // Preferences (preferences.html) takes it.
+  requestPane(pane, Date.now(), action, setting);
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -3053,7 +3094,7 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 // The menus show the commands registered by now: plugins register theirs above this line.
 if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
 const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
-shortcutBook.setEntries(shortcutEntries(menuModel));
+shortcutBook.setEntries(shortcutEntries(menuModel, editor.commands.list()));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
 publishShortcutEntries(shortcutBook.entries());
 const checkDrawnCommands = drawnCommandsCheck(editor.commands);
@@ -3375,6 +3416,7 @@ if (isTauri) {
         const enabled = !row.disabled && (row.enabled?.(menuState) ?? true);
         return {
           enabled,
+          checked: row.checked?.(menuState) ?? false,
           run: () => {
             if (enabled) row.action();
             return enabled;

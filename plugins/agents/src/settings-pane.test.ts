@@ -2860,6 +2860,52 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       expect(container.querySelector('[role="menu"]')).toBeNull();
     });
 
+    it('opens the sheet of the agent a failure’s button names (#1878)', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+    });
+
+    it('starts the agent’s own sign-in for a failure’s Sign In…, once it is found signed out (#1878)', async () => {
+      const { deps, container, signer } = setup({ claude: ready, codex: signedOut });
+      signer.mockImplementationOnce(() => new Promise<SetupResult>(() => {}));
+      deps.takeAction = () => ({ agent: 'codex', signIn: true });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+      expect(signer).toHaveBeenCalledTimes(1);
+      expect(signer).toHaveBeenCalledWith('codex');
+      // The sheet follows it, as its own Sign In does.
+      expect(container.querySelector('.rl-pref-sheet')?.textContent).toContain('Signing in…');
+    });
+
+    it('starts no sign-in for an agent that is signed in, or with the sheet alone', async () => {
+      const first = setup({ claude: ready, codex: signedOut });
+      first.deps.takeAction = () => ({ agent: 'claude', signIn: true });
+      renderAgentsPane(first.container, first.deps);
+      await settle();
+      expect(first.signer).not.toHaveBeenCalled();
+      const second = setup({ claude: ready, codex: signedOut });
+      second.deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(second.container, second.deps);
+      await settle();
+      expect(second.signer).not.toHaveBeenCalled();
+    });
+
+    it('opens no sheet for an agent that isn’t listed', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'gone' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet')).toBeNull();
+    });
+
     it('does nothing more when it asks for nothing', async () => {
       const { deps, container, detect } = setup({ claude: ready, codex: signedOut });
       deps.takeAction = () => null;

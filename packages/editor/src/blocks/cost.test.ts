@@ -856,7 +856,9 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
 // code check), with no one change to blame (#1991). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 0.83 paragraph keys and at most 1.04, so it is held
 // to 1.2 paragraph keys plus a millisecond, about a sixth over the worst, which leaves that run at
-// 0.79 of it, under #432's 0.85: a code key 1.6 times slower than on the median run fails it. Timing tests: they run with REDLINES_COST set, and a run
+// 0.79 of it, under #432's 0.85: a code key 1.6 times slower than on CI's median run fails it.
+// Only CI shows that: a development Mac reads the code key at 0.54 to 0.67 paragraph keys, so there
+// a code key twice as slow still passes. Timing tests: they run with REDLINES_COST set, and a run
 // over the bound is timed twice more, each time with its yardstick, before it fails.
 
 function codeDocument(lines = 200): string {
@@ -1043,8 +1045,9 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
 // the whole table for each cell would cost 300 times). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 29.5 times and at most 38 (0.95 of the bound before,
 // 40 times): the bound is about a sixth over the worst, which leaves that run at 0.84 of it, under
-// #432's 0.85, and a column 1.5 times slower than on the median run fails it. A timing test: it runs with REDLINES_COST
-// set, and a run over the bound is timed twice more, each time with its yardstick, before it fails.
+// #432's 0.85, and a column 1.5 times slower than on the median run fails it. A timing test: it
+// runs with REDLINES_COST set, and a run over the bound is timed twice more, each time with its
+// yardstick, before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column of cells', () => {
   it('costs at most 45 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
     const { doc } = longDocument({ table: true });
@@ -1179,4 +1182,81 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌫ over a 300-row c
     );
     expect(result.ours).toBeLessThan(result.limit);
   }, 600_000);
+});
+
+/**
+ * A document that is one long quote (#1904): 300 groups of a paragraph, a list and a quote in the
+ * quote, about 2400 lines; or, `quoted` false, the same blocks with no quote around them.
+ */
+function quoteDocument(quoted: boolean): string {
+  const groups = Array.from({ length: 300 }, (_, n) =>
+    [
+      `${WORDS} ${n}, with *emphasis* and more.`,
+      '',
+      `- an item ${n}`,
+      `- another item ${n}`,
+      '',
+      `> ${WORDS} in the quote ${n},`,
+      `> its second line.`,
+    ].join('\n'),
+  );
+  const text = `${groups.join('\n\n')}\n\nThe end.`;
+  return quoted
+    ? text
+        .split('\n')
+        .map((line) => (line === '' ? '>' : `> ${line}`))
+        .join('\n')
+    : text;
+}
+
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a long quote', () => {
+  /** Milliseconds per typed letter and Backspace at the end of the document's last paragraph. */
+  function lastTime(editor: Editor): number {
+    const { view } = editor;
+    let total = 0;
+    for (let i = 0; i < ROUNDS; i++) {
+      const at = view.state.doc.toString().lastIndexOf('The end') + 'The end'.length;
+      view.dispatch({ selection: EditorSelection.cursor(at) });
+      const start = performance.now();
+      view.dispatch({
+        changes: { from: at, insert: 'x' },
+        selection: EditorSelection.cursor(at + 1),
+        userEvent: 'input.type',
+      });
+      press(view, 'Backspace');
+      total += performance.now() - start;
+    }
+    return total / ROUNDS;
+  }
+
+  function quoteEditor(quoted: boolean): Editor {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const doc = quoteDocument(quoted);
+    const editor = createEditor(parent, { doc, author: ada, tracking: false });
+    open.push(editor);
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    return editor;
+  }
+
+  // A key here measured 1.96 to 2.36 parses before #1904's quotes in quotes (`epic/1899` at
+  // 88e489101, on the dev Mac at a load of 19, four runs) and 2.11 to 2.27 after: the bound is three
+  // parses, a quarter over the most before, which catches work that grows with the quote's lines.
+  it('is at most three times the document’s parse plus 2 ms, Track Changes off', () => {
+    const inside = quoteEditor(true);
+    const doc = quoteDocument(true);
+    lastTime(inside);
+    parseTime(doc);
+    const attempt = (): Held =>
+      againstParse(
+        () => lastTime(inside),
+        () => doc,
+        3,
+      );
+    const result = held(attempt(), attempt);
+    console.log(
+      `cost: a key in a long quote: bound ${result.limit.toFixed(2)} ms (three parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+    );
+    expect(result.ours, 'in a long quote').toBeLessThan(result.limit);
+  }, 120_000);
 });

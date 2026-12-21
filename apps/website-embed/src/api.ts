@@ -46,4 +46,8 @@ export interface DemoHandle {
   destroy(): void;
 }
 
-export type MountDemo = (parent: HTMLElement, options: DemoOptions) => DemoHandle;
+/**
+ * Mounts a demo. It resolves once the demo is whole: a demo with an agent fetches the agent
+ * panel's file first (the 'plan' demo has none), and rejects when that fails.
+ */
+export type MountDemo = (parent: HTMLElement, options: DemoOptions) => Promise<DemoHandle>;
