@@ -3184,7 +3184,8 @@ it, one per line:
   the payload, encoded, and keeps its range while the deletion is pending, as in a row (rule 4):
   `<!--del k3x9 col=2  <!-\-cmt c9qf-\->Count<!-\-/c9qf-\-> \n -\-\-\-\- \n 3     \n 5     -->`.
   Rejecting the deletion writes the column back with the comment's markers, byte for byte where
-  the table's rows end in a pipe (a column comes back with one at the end of every row); accepting
+  the table's rows start and end in a pipe (a column comes back with one at the end of every row, and
+  the first column with one at the start); accepting
   it makes the comment a point comment, as below, with its thread's `quote`; every order of the
   decisions reads alike. As in a row, where the column after it (or, for the last, the one before
   it) is a deleted column that waits at the same position, the point goes in that deletion's

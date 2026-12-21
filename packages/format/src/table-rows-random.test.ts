@@ -15,6 +15,7 @@ import { applyChanges } from './changes.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { isAlignPoint } from './table-align.ts';
 import { expectCommentsTravel } from './table-move-oracle.ts';
@@ -272,15 +273,18 @@ function notedDelete(
     expectEveryOrderAlike(label, text, bodyOf);
     expectNoDecisionRefused(label, text);
     // Every comment that stayed in a deletion: rejecting all is the file before the deletions, byte
-    // for byte for rows; a column comes back with a pipe at the end of every row, which a table
-    // without one had not, so there the words and the comments' ranges are the same.
+    // for byte for rows; a column comes back with a pipe at the end of every row, and the first
+    // column with one at the start, which a table without them had not, so there the words and the
+    // comments' ranges are the same.
     // (after each deletion: one that made a point at once and a second that kept what it left
     // gives back the point, not the comment as it was)
     const outside = (file: string) => scanIds(bodyOf(file)).some((id) => threads.includes(id));
     const kept = threads.length > 0 && !outside(afterFirst) && !outside(text);
     if (kept) {
       const back = applyChanges(text, rejectAll(text));
-      const piped = first.rows.every((row) => /\|[ \t]*$/.test(initial.slice(row.from, row.to)));
+      const piped = first.rows.every((row) =>
+        /^[ \t]*\|.*\|[ \t]*$/.test(initial.slice(row.from, row.to)),
+      );
       if (axis === 'row' || piped) {
         expect(back, label).toBe(commented);
       } else {
@@ -373,7 +377,10 @@ function expectWholeTableDeleted(
     const other = parsed.marks.find(
       (mark) => mark.kind !== 'cmt' && mark.kind !== 'hl' && mark.entry.by !== who?.handle,
     );
-    const comments = parsed.marks.some((mark) => mark.kind === 'cmt');
+    // (a comment kept in a deleted row's payload is in the table too, format §3.7 rule 4)
+    const comments =
+      parsed.marks.some((mark) => mark.kind === 'cmt') ||
+      payloadMarksOf(parsed).some((found) => found.mark.kind === 'cmt');
     let after: string;
     try {
       const done = who ? tableEdit(body, op, context(who, ids())) : untrackedTableEdit(body, op);
