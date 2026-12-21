@@ -623,8 +623,7 @@ function join(
 /** Whether the file the tracked layer writes for `changes` reads, in every reader, no worse than
  * the file did: a closer the format puts after a rule in a quote makes it text (#2056). */
 function readsAsWritten(state: EditorState, changes: ChangeSpec[], userEvent: string): boolean {
-  const tr = state.update({ changes, userEvent, annotations: widenFirstAnnotation.of(true) });
-  return !readsWorse(state.doc.toString(), tr.newDoc.toString());
+  return !readsWorse(state.doc.toString(), trackedWrite(state, changes, userEvent));
 }
 
 /**
