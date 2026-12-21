@@ -13,6 +13,7 @@ import { LIMITS } from '@redlines/agent-tools';
 import { assignColors, type Author, type MetPerson } from '@redlines/editor';
 import type { Parsed } from '@redlines/format';
 import type { AgentScope } from '@redlines/plugin-api';
+import { preferencesLinked } from '@redlines/plugin-api/preferences-link';
 import { icon } from '@redlines/review';
 import { failureOffer, placeOf, type FailureOffer, type PreferencesPlace } from './failure.ts';
 import { agentHandle, type LiveLine, type RunController } from './runs.ts';
@@ -489,7 +490,7 @@ function askNote({
   readOnly,
   suggests,
   toolbox,
-}: LiveLine & { kind: 'asking' }): string {
+}: LiveLine & { kind: 'asking' }): { text: string; stopAsking?: true } {
   // An agent with no toolbox is sent the document and the thread, and answers in a reply. What
   // Allow keeps is the folder, which it reads none of.
   if (toolbox === false) {
@@ -498,13 +499,17 @@ function askNote({
     // A question, which is in no thread, is sent the document and the question, and answers in
     // place; a comment is sent the thread, and its answer is posted as a reply.
     if (readOnly === true) {
-      return `When you ask ${agentName}, it is sent the document and your question, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is shown as the answer. What else it can read is up to its own settings.`;
+      return {
+        text: `When you ask ${agentName}, it is sent the document and your question, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is shown as the answer. What else it can read is up to its own settings.`,
+      };
     }
-    return `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`;
+    return {
+      text: `When you write ${agentName}’s name in a comment, it is sent the document and that comment thread, which go to its OpenClaw Gateway, wherever that runs. Allow remembers it for ${kept}. It can’t change the document: what it says is posted as a reply. What else it can read is up to its own settings.`,
+    };
   }
   if (readLimit === 'machine') {
     const reads = `Redlines can’t keep ${agentName} to one folder: its own settings decide what it reads.`;
-    return readOnly === true ? `${reads} It may also act on its own.` : reads;
+    return { text: readOnly === true ? `${reads} It may also act on its own.` : reads };
   }
   // An agent held to its folder: the answer is one for the folder, for every such agent (#1594), and
   // Preferences can answer for every folder at once.
@@ -516,7 +521,7 @@ function askNote({
         ? `${agentName} reads files here to answer, and may suggest changes to your selection.`
         : `${agentName} reads files here to answer, and changes nothing.`
       : `${agentName} reads files here to answer, and changes only this document.`;
-  return `${changes} Your answer holds for every agent. To stop being asked, set Agents may read in Preferences › Agents.`;
+  return { text: `${changes} Your answer holds for every agent.`, stopAsking: true };
 }
 
 let askCount = 0;
@@ -554,7 +559,22 @@ function asking(
     described.push(folder.id);
     children.push(folder);
   }
-  const note = block('rl-ask-note', askNote(line));
+  // How to stop being asked is the app's own sentence, whose "Preferences › Agents" opens the pane
+  // at Agents may read (#1879); the words before it may hold the agent's name, and are only text.
+  const open = actions.openPreferences;
+  const said = askNote(line);
+  const note = block('rl-ask-note', said.text);
+  if (said.stopAsking) {
+    note.append(
+      preferencesLinked(
+        ' To stop being asked, set Agents may read in ',
+        { pane: 'agents', setting: 'Agents may read' },
+        '.',
+        open && ((target) => open(target.setting ? { setting: target.setting } : undefined)),
+        'rl-live-line-log',
+      ),
+    );
+  }
   note.id = `${id}-note`;
   described.push(note.id);
   children.push(note);

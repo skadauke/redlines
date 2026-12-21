@@ -58,6 +58,27 @@ export const HTML_STARTS: readonly (readonly [RegExp, RegExp | null])[] = [
     null,
   ],
 ];
+/** CommonMark's attribute of an open tag (§6.6): its value, unquoted or quoted, may hold a `$`. */
+const TAG_ATTRIBUTE = String.raw`(?:[ \t]+[A-Za-z_:][\w.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?)`;
+/** A line that is one whole open or closing tag and nothing more: CommonMark's type 7 start. */
+const WHOLE_TAG = new RegExp(
+  String.raw`^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*${TAG_ATTRIBUTE}*[ \t]*\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$`,
+);
+
+/**
+ * Whether `line` starts an HTML block, as CommonMark reads it (§4.6): its end (null for a blank
+ * line), or undefined where it starts none. Only a type 6 name (`<div>`) or a line that is one whole
+ * tag and nothing after it (type 7) starts one, so `<b>Note:</b> $x$` is a paragraph's text, not
+ * HTML; `inParagraph`: the line before is a paragraph's, which a type 7 line doesn't end. The editor's and Quick Look's reading of formulas leave an HTML block's dollars alone
+ * by this one rule (#1965).
+ */
+export function htmlBlockStart(line: string, inParagraph = false): RegExp | null | undefined {
+  const found = HTML_STARTS.find(([start]) => start.test(line));
+  if (found) return found[1];
+  if (inParagraph || /^ {0,3}<(?:script|pre|style|textarea)\b/i.test(line)) return undefined;
+  return WHOLE_TAG.test(line) ? null : undefined;
+}
+
 /** The start of a link reference definition, which is no paragraph, and leaves none for the
  * underline of a heading after it. */
 const DEFINITION = /^ {0,3}\[(?:[^\]\\]|\\.)+\]:/;

@@ -87,7 +87,7 @@ interface BubbleHandlers extends LinkDeps {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  /** Opens Preferences › Agents, for a failure they can put right. */
+  /** Opens Preferences › Agents, for a failure they can put right, at `place` in it. */
   openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
