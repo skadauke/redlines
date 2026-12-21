@@ -78,6 +78,42 @@ describe('the Quarto check’s grid table probe', () => {
     expect(newestView(files.marked).text.trim()).toBe(newestView(files.accepted).text.trim());
   });
 
+  it('holds two tables in list items and two in quotes, the prefix on every line, in every file', () => {
+    // #1999: their lines start with the item's indent or the quote's marker, and are as long.
+    for (const name of ['plain', 'edited', 'marked', 'accepted'] as const) {
+      for (const prefix of ['  ', '> ']) {
+        const tables: string[][] = [];
+        let last = false;
+        for (const line of files[name].split('\n')) {
+          const ours = line.startsWith(prefix) && /^[+|]/.test(line.slice(prefix.length));
+          if (ours && !last) tables.push([]);
+          if (ours) tables.at(-1)!.push(line);
+          last = ours;
+        }
+        expect(tables.length, `${name} ${JSON.stringify(prefix)}`).toBe(2);
+        for (const lines of tables) {
+          expect(lines.length, `${name} ${JSON.stringify(prefix)}`).toBe(5);
+          expect(new Set(lines.map(columns)).size, `${name}: ${lines.join('\n')}`).toBe(1);
+          expect(lines.join('\n'), name).not.toContain('<!--');
+        }
+      }
+    }
+    // Where a table ends its item or its quote, with text after it, a closer stands on a line of
+    // the container above the empty line, never at the first column under it (pandoc's lazy lines).
+    for (const name of ['marked', 'accepted'] as const) {
+      expect(files[name], name).toMatch(
+        /\n {2}\+-+\+-+\+\n {2}(?:<!--\/[a-z0-9]+-->)+\n\nText after the list\./,
+      );
+      expect(files[name], name).toMatch(
+        /\n> \+-+\+-+\+\n>(?:<!--\/[a-z0-9]+-->)+\n\nText after the quote\./,
+      );
+    }
+    expect(files.edited).toContain('  | Plums and quinces | sweet   |');
+    expect(files.edited).toContain('> | Figsx   | dry     |');
+    expect(files.marked).toMatch(/\n {2}<!--cmt [a-z0-9]+-->\n\n {2}\+-/);
+    expect(files.marked).toMatch(/\n> <!--cmt [a-z0-9]+-->\n>\n> \+-/);
+  });
+
   it('has two broken tables for its guards', () => {
     expect(grids(files.long)[0]!.some((line) => line.length !== 21)).toBe(true);
     expect(grids(files.marker)[0]!.join('\n')).toContain('<!--ins');

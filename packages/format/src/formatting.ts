@@ -3356,7 +3356,7 @@ function gridFormat(
   );
   if (!grid) return undefined;
   const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
-  const done = made && closedUnder(made);
+  const done = made && closedUnder(made, text);
   if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
   throw new EditError(GRID_TRACK, 'no-legal-placement');
 }

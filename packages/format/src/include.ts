@@ -27,6 +27,9 @@ export interface AroundInclude extends Range {
    * list item (div-ends.ts). */
   openerLead?: string;
   closerLead?: string;
+  /** Written in front of a closer that stands on a line that is there (`closerLine` false): the
+   * part of the container's prefix that the line lacks, under a grid table in a list item (§9.7). */
+  closerIndent?: string;
 }
 
 const OPENERS = /^(?:<!--(?:cmt|hl) \w+-->)+\r?$/;

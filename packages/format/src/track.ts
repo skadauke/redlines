@@ -6236,7 +6236,7 @@ function editsWidening(
     // Heard as a table only where the edit is in one: beside it, the unit is the text's own.
     const write = () => widenedAtOnce(text, grid.edits, ctx);
     const made = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
-    const done = made && closedUnder(made);
+    const done = made && closedUnder(made, text);
     if (done && stands(done)) return done;
     throw new EditError(GRID_TRACK, 'no-legal-placement');
   };
