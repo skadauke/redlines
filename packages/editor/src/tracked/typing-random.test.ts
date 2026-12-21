@@ -2,6 +2,7 @@
 // Random typing with Track Changes on and off: wherever text is typed or pasted, the caret ends
 // right after it in the newest text. Seeded, so a failure repeats.
 /// <reference types="node" />
+import { forceParsing } from '@codemirror/language';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -123,6 +124,7 @@ function randomTyping(
           editSourceFacet.of({ now: () => new Date('2026-11-01T10:00Z'), random: bytes }),
         ],
       });
+      forceParsing(editor.view, editor.view.state.doc.length, 5000);
       open.push(editor);
       for (let step = 0; step < 6; step++) {
         const before = newestView(editor.getParsed().text);
@@ -271,6 +273,7 @@ it.each([
     author: { handle: 'ada', name: 'Ada Lovelace' },
     tracking: true,
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   const start = newestView(editor.getParsed().text);
   const from = start.text.indexOf(at) + offset;

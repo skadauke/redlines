@@ -14,6 +14,7 @@
 // Ignore Spelling is this editor's alone; Learn Spelling also asks the checker to keep the word,
 // and forgets every answer that held it.
 
+import { syntaxTree } from '@codemirror/language';
 import {
   type EditorState,
   type Extension,
@@ -265,6 +266,12 @@ class SpellingPlugin {
   update(update: ViewUpdate): void {
     if (update.docChanged) this.schedule(AFTER_EDIT_MS);
     else if (update.viewportChanged) this.schedule(AFTER_SCROLL_MS);
+    // The parse went further: blocks it hadn't reached when the last check read the tree, as on a
+    // Mac too busy to parse a document while it opens, are prose to check now (#2113). What was
+    // asked about already is answered from the cache.
+    else if (syntaxTree(update.startState) !== syntaxTree(update.state)) {
+      this.schedule(AFTER_SCROLL_MS);
+    }
   }
 
   private schedule(ms: number): void {
