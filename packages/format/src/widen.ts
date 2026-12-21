@@ -423,7 +423,17 @@ function widenIn(
     const quoteOfList =
       closed.kind === 'quote' &&
       closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
+    // A list whose container holds any blocks spans the lines of its first item's blocks, and is the
+    // rung that holds an edit that takes the item's marker out (its first item out of the list, a
+    // heading item or one with a sublist, #1952): for such an edit it is tried after them, not
+    // taken for them. (An edit inside the item keeps the ladder it had: beside another person's
+    // mark there, the key asks, #204. A list in a quote keeps it too: the quote is the rung there,
+    // #1518.)
+    const marker =
+      closed.kind === 'list' &&
+      closed.prefix === '' &&
+      sourceFrom < (closed.units[0]?.children[0]?.from ?? sourceFrom);
+    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList || marker ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;

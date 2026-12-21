@@ -243,23 +243,87 @@ describe('#1838: Backspace at a file’s first item above `--`, `===` or a rule'
 // the item), and a lazy underline under front matter. The format's replacement keeps the marker
 // there, as the prefix of the text typed over it, so the key keeps the item, as before. With Track
 // Changes off the heading leaves the list a heading, and the line stays text.
-describe('#1838: what is left, Track Changes on', () => {
-  for (const [doc, off] of [
-    ['- ‸one⏎  ---', 'one⏎  ---'],
-    ['- ‸one⏎  ===', 'one⏎  ==='],
-    ['- ‸one⏎  --', 'one⏎  --'],
-    ['---⏎title: T⏎---⏎- ‸one⏎--', '---⏎title: T⏎---⏎one⏎\\--'],
-    // From the review of #1951: a sublist between the item and the line, and a quote's list whose
-    // line under it is lazy (no quote marker).
-    ['- ‸one⏎  - a⏎--', 'one⏎  - a⏎--'],
-    ['> - ‸one⏎--', '> one⏎--'],
-  ] as const) {
-    it(`${doc}: kept, as before, and out of the list with Track Changes off`, () => {
+// The shapes #1951 left (#1952): a heading item whose underline is its own, a lazy underline under
+// front matter, a sublist between the item and a lazy line, a quote's list. With Track Changes on,
+// the marker's removal is the list's replacement, written at once: the format reads a dashed
+// underline as the heading it is, and tries the list after the item's blocks on the same lines.
+// Each reads as it does with Track Changes off.
+describe('#1952: Backspace at a file’s first item, the shapes #1951 left', () => {
+  const rows: [string, string, string, string][] = [
+    ['- ‸one⏎  ---', '<sub - one⏎  ---><nl>‸one⏎  ---⏎</sub>', 'one⏎  ---⏎', 'one⏎  ---'],
+    ['- ‸one⏎  ===', '<sub - one⏎  ===><nl>‸one⏎  ===⏎</sub>', 'one⏎  ===⏎', 'one⏎  ==='],
+    ['- ‸one⏎  --', '<sub - one⏎  --><nl>‸one⏎  --⏎</sub>', 'one⏎  --⏎', 'one⏎  --'],
+    [
+      '---⏎title: T⏎---⏎- ‸one⏎--',
+      '---⏎title: T⏎---⏎<sub - one⏎--><nl>‸one⏎\\--</sub>',
+      '---⏎title: T⏎---⏎one⏎\\--',
+      '---⏎title: T⏎---⏎one⏎\\--',
+    ],
+    [
+      '- ‸one⏎  - a⏎--',
+      '<sub - one⏎  - a⏎--><nl>‸one⏎  - a⏎--⏎</sub>',
+      'one⏎  - a⏎--⏎',
+      'one⏎  - a⏎--',
+    ],
+    ['> - ‸one⏎--', '<sub > - one⏎--><nl>⏎> ‸one⏎--⏎</sub>', '> one⏎--⏎', '> one⏎--'],
+  ];
+  for (const [doc, caret, newest, off] of rows) {
+    const original = doc.replace('‸', '');
+    scriptRows([
+      {
+        name: `${doc}, Track Changes on`,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: { caret: caret.replace('<nl>', '⏎'), newest, original },
+      },
+      {
+        name: `${doc}, Track Changes off`,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: { file: off },
+      },
+    ]);
+    it(`${doc}: micromark reads the item's text as it read in the item`, () => {
+      const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      const html = micromark(newestView(on.file).text);
+      const before = micromark(original.replaceAll('⏎', '\n'));
+      // A heading stays a heading of its level; text stays text.
+      for (const tag of ['<h1>', '<h2>', '<hr />']) {
+        expect(html.includes(tag), tag).toBe(before.includes(tag));
+      }
+    });
+  }
+});
+
+// The same shapes with a block after them (#1952): written, every invariant holding, but for three
+// whose replacement has no form yet that keeps the blank line before the block, which keep the
+// item, as before (#2051).
+describe('#1952: the shapes #1951 left, with a block after them', () => {
+  const SHAPES = [
+    '- ‸one⏎  ---',
+    '- ‸one⏎  ===',
+    '- ‸one⏎  --',
+    '---⏎title: T⏎---⏎- ‸one⏎--',
+    '- ‸one⏎  - a⏎--',
+    '> - ‸one⏎--',
+  ];
+  const KEPT = ['- ‸one⏎  - a⏎--⏎⏎After.', '> - ‸one⏎--⏎⏎After.', '- ‸one⏎  ---⏎After.'];
+  for (const tail of ['⏎⏎After.', '⏎After.', '⏎⏎- b']) {
+    for (const shape of SHAPES) {
+      const doc = shape + tail;
+      if (KEPT.includes(doc)) continue;
+      scriptRows([
+        { name: `${doc}, Track Changes on`, doc, keys: ['Backspace'], tc: true, expect: {} },
+      ]);
+    }
+  }
+  for (const doc of KEPT) {
+    it(`${doc}: kept, the file as it was (#2051)`, () => {
       const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
       expect(on.refusals).toHaveLength(1);
       expect(on.file).toBe(on.start);
-      const plain = runScript({ name: doc, doc, keys: ['Backspace'], tc: false, expect: {} });
-      expect(newestView(plain.file).text.replace(/\n$/, '')).toBe(off.replaceAll('⏎', '\n'));
     });
   }
 });

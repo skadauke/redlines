@@ -2,7 +2,7 @@
 // The differential the review of #1951 asked for: Backspace at the start of a file's first item
 // above `--`, `---`, `===` and a rule (under the item, indented, or under the next item), with
 // Track Changes on and off, with and without another person's split or insertion, and with the
-// author's own split. Each row either keeps the file as it was, in words (a refusal, or the
+// author's own split, and (#1952) a heading item's own underline, a sublist and front matter. Each row either keeps the file as it was, in words (a refusal, or the
 // question that stands for one), or takes the item out of its list so that every invariant of the
 // suite holds, the newest view holds no item of `one`, and micromark reads as many headings and
 // rules as it did: never a change the person didn't make, and never a heading the key made.
@@ -22,8 +22,13 @@ const BELOW = [
   '- two⏎---',
   '- two⏎===',
   '* two⏎--',
+  // A heading item's own underline, and a sublist above a lazy line (#1952).
+  '  ---',
+  '  --',
+  '  - a⏎--',
 ];
-const PREFIXES = ['- ', '1. ', '> - '];
+// Right under front matter too (#1952).
+const PREFIXES = ['- ', '1. ', '> - ', '---⏎title: T⏎---⏎- '];
 /** Where the mark goes, and whose it is. */
 const MARKS: { name: string; mark: (below: string) => string | null; others?: string }[] = [
   { name: 'no mark', mark: () => '' },

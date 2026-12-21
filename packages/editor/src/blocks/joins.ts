@@ -1163,11 +1163,10 @@ function outOfList(
         /-{3,}[ \t]*$/.test(doc.line(textEnd.number + 1).text)));
   // Lines of the item's own paragraph that would underline its text once the bullet goes (`--`,
   // `===`, a lazy line of the item that a rule's dashes or an item's marker are not): each is
-  // written with a backslash in front, which keeps it text, as it reads in the item (#1838). (With
-  // Track Changes on under front matter, the format's replacement would keep the marker: the key
-  // keeps the item there, as before.)
+  // written with a backslash in front, which keeps it text, as it reads in the item (#1838), under
+  // front matter too (#1952).
   const underlines: number[] = [];
-  if (block.kind === 'paragraph' && !(matter && state.field(trackingField, false))) {
+  if (block.kind === 'paragraph') {
     for (let n = line.number + 1; n <= textEnd.number; n++) {
       const row = doc.line(n);
       if (!row.text.startsWith(outer)) continue;
@@ -1188,6 +1187,10 @@ function outOfList(
     return { ...nothing(state), refusal: FIRST_NUMBERED };
   }
   let ruleUnder = false;
+  // A line under the item that would read as more of its text once the marker goes, as the format's
+  // finer form writes it (a heading item's own underline, a sublist's lines, a lazy line in a quote,
+  // #1952): the marker's removal is written as the list's replacement at once (below).
+  let whole = false;
   if (!prev && !blankBelow && state.field(trackingField, false)) {
     for (let n = line.number + 1; n <= doc.lines; n++) {
       const row = doc.line(n).text;
@@ -1208,8 +1211,11 @@ function outOfList(
         }
         break;
       }
+      // (Only an item that opens alone on its line: under another item's marker there, `- - a`, the
+      // key asks, as before.)
       if (bodyFirst && readsAsText(row)) {
-        return { ...nothing(state), refusal: FIRST_NUMBERED };
+        if (!/^[ \t>]*$/.test(outer)) return { ...nothing(state), refusal: FIRST_NUMBERED };
+        whole = true;
       }
       // A line of the author's own pending marks and nothing else (their insertion of a line
       // break, `- a⏎<ins>⏎</ins>2. b`), or with them in front of text that would join this one:
@@ -1280,7 +1286,8 @@ function outOfList(
   // the marker's removal and the item's own lines are one replacement, which it writes as a
   // replacement of the list at once (`widenFirst`), where its finer form would keep the marker as
   // the prefix of the text typed over it (format §3.4) (#1838).
-  const widenFirst = state.field(trackingField, false) && (underlines.length > 0 || ruleUnder);
+  const widenFirst =
+    state.field(trackingField, false) && (underlines.length > 0 || ruleUnder || whole);
   if (widenFirst && !folded) {
     const mapped = state.changes(changes);
     const from = Math.min(...changes.map((c) => (c as { from: number }).from));
