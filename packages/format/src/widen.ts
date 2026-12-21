@@ -42,7 +42,6 @@ import {
   payloadOfFile,
 } from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
-import { isTableRowAt } from './table-rules.ts';
 import { shapeOf, unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
@@ -355,12 +354,10 @@ function widenIn(
   // file's last, after the ledger, so the point after the line's last character maps past the
   // ledger, where no unit is (#1306). It is the point in front of the markers that end the line. An
   // edit there had no replacement: one whose fine form read otherwise was written so, and one that
-  // had none was refused. Not in a table's row, which keeps what it did: text typed into a cell
-  // that the last row of the file lacks, in the copy of a row that is moving, is refused there
-  // (`table-fill.test.ts`).
+  // had none was refused. A table's last row too: text typed into a cell it lacks, in the copy of a
+  // row that is moving, is the table's replacement there as it is above a block (#1983).
   if (spanFrom === spanTo && parsed.ledgerRange && sourceFrom > parsed.ledgerRange.from) {
-    const before = view.map.toSource(spanFrom, -1);
-    if (!isTableRowAt(text, before)) sourceFrom = Math.min(sourceFrom, before);
+    sourceFrom = Math.min(sourceFrom, view.map.toSource(spanFrom, -1));
   }
   const sourceTo = Math.max(sourceFrom, view.map.toSource(spanTo, -1));
   if (
