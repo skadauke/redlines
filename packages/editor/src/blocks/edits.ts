@@ -1156,7 +1156,13 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
     // In a container, the lines go in as they are: the file never gets them, and a letter typed
     // then at the block's start is written without them (#2003). As a split of the block's line, the
     // letter's insertion took them into the file.
-    ...(!atEnd && !outside && block.containers.length && changes.length === 1
+    // Only where the open line is then container syntax alone, which its take-back removes whole: on
+    // a marker's line (`> - > ‸a`, `- > ‸a`) nothing could take them back (#2088's second look).
+    ...(!atEnd &&
+    !outside &&
+    block.containers.length &&
+    changes.length === 1 &&
+    BLANK.test(doc.sliceString(line.from, at))
       ? { plain: true }
       : {}),
   };

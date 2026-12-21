@@ -1247,39 +1247,47 @@ function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlock
 }
 
 /**
- * A single insertion typed at the start of the block that Return opened an empty paragraph above, in
- * a quote or a list item, right where the paragraph's take-back ends: the take-back, and the edit in
- * the offsets of the file's text, the text without the paragraph. Null for any other edit, and where
- * the take-back puts any text back (a replacement the Return wrote).
+ * A single edit at the start of the block that Return opened an empty paragraph above, in a quote or
+ * a list item: typed (or deleted) right where the paragraph's take-back ends, or deleting across the
+ * whole of it (a Backspace that joins the block to the one above). The take-back, and the edit in the
+ * offsets of the file's text, the text without the paragraph, which the file has: written against
+ * the document, the edit's old text took the paragraph's lines in, and a rejection wrote them into
+ * the file (#2088's second look). Null for any other edit, and where the take-back puts any text
+ * back (a replacement the Return wrote).
  */
 function belowOpenBlock(
   state: EditorState,
   edits: readonly Edit[],
-): { back: ChangeSet; edit: Edit } | null {
+): { back: ChangeSet; edit: Edit; whole: boolean } | null {
   const edit = edits.length === 1 ? edits[0] : undefined;
-  if (!edit || edit.insert === '' || edit.from !== edit.to) return null;
+  if (!edit || (edit.insert === '' && edit.from === edit.to)) return null;
   const open = state
     .facet(openBlockFacet)
     .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
-  if (!open || open.item || edit.from < open.to) return null;
+  if (!open || open.item) return null;
   const { doc } = state;
   // Below the open paragraph's line, in a quote or a list item (at the top level the file has the
   // fine write as it stands).
-  const line = doc.lineAt(edit.from);
+  const line = doc.lineAt(edit.to);
   if (line.number <= doc.lineAt(open.to).number || !/^(?:[ \t]*>|[ \t]+\S)/.test(line.text)) {
     return null;
   }
   const ledger = state.field(parsedField).ledgerRange?.from ?? doc.length;
+  let start = doc.length;
   let end = -1;
   let inserts = false;
   open.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
     if (fromA >= ledger) return;
     if (inserted.length) inserts = true;
+    start = Math.min(start, fromA);
     end = Math.max(end, toA);
   });
-  if (inserts || end !== edit.from) return null;
-  const at = open.back.mapPos(edit.from, 1);
-  return { back: open.back, edit: { ...edit, from: at, to: at } };
+  if (inserts || end < 0) return null;
+  const whole = edit.from <= start && edit.to >= end && edit.from < edit.to;
+  if (!whole && edit.from !== end) return null;
+  const from = open.back.mapPos(edit.from, -1);
+  const to = Math.max(from, open.back.mapPos(edit.to, 1));
+  return { back: open.back, edit: { ...edit, from, to }, whole };
 }
 
 /**
@@ -1291,14 +1299,29 @@ function belowOpenBlock(
  */
 function writtenBelowOpenBlock(
   state: EditorState,
-  below: { back: ChangeSet; edit: Edit },
+  below: { back: ChangeSet; edit: Edit; whole: boolean },
   write: (text: string, parsed: Parsed) => Tracked,
 ): Tracked | null {
   const { doc } = state;
   const docText = doc.toString();
   const fileText = below.back.apply(doc);
   const text = fileText.toString();
-  const made = write(text, parse(text));
+  const parsed = parse(text);
+  const made = write(text, parsed);
+  // An edit across the whole paragraph takes it away: the take-back, then the edit in the file.
+  if (below.whole) {
+    const changes = below.back.compose(made.changes);
+    return { changes, caret: made.caret, intent: plainIntent(state, changes) };
+  }
+  // What the edit wrote starts where it was typed, after the open lines: a write that reaches back
+  // past them (an insertion of the author's own above, that it goes on, as a split a Return in the
+  // text wrote) would put them after it, into the file (#2088's second look).
+  const ledger = parsed.ledgerRange?.from ?? text.length;
+  let reachesBack = false;
+  made.changes.iterChangedRanges((fromA) => {
+    if (fromA < below.edit.from && fromA < ledger) reachesBack = true;
+  });
+  if (reachesBack) return null;
   // The open lines again, in front of what the edit put in where they were: the take-back's
   // changes undone, but for the ledger's, which the ledger's entries put back below.
   const lines: TextChange[] = [];
