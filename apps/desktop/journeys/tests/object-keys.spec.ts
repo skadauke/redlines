@@ -68,11 +68,11 @@ test.describe('a selected picture’s keys, and a table’s (#1884) @tables', ()
       await j.press('Meta+e');
       expect(await pictureLine(j)).toBe('<img src="red.png" alt="A red square" align="center">');
       await expect(j.page.locator('.rl-image.rl-image-center')).toHaveCount(1);
-      await select(j);
+      // The picture stays selected: the next key is for it, with no click between.
+      await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
       await j.shot('picture-centered-by-key');
       await j.press('Meta+r');
       expect(await pictureLine(j)).toBe('<img src="red.png" alt="A red square" align="right">');
-      await select(j);
       await j.press('Meta+l');
       expect(await pictureLine(j)).toBe(PICTURE);
       // One Undo for each.
@@ -91,7 +91,6 @@ test.describe('a selected picture’s keys, and a table’s (#1884) @tables', ()
     expect(await pictureLine(j)).toMatch(/width="\d+"/);
     await expect.poll(drawn).toBeGreaterThan(first);
     const bigger = await drawn();
-    await select(j);
     await j.press('Meta+Shift+Comma');
     await expect.poll(drawn).toBeLessThan(bigger);
   });
@@ -115,6 +114,33 @@ test.describe('a selected picture’s keys, and a table’s (#1884) @tables', ()
     await j.press('Meta+r');
     expect(await j.text()).toMatch(/<!--sub \w{4} !\[A red square\]\(red\.png\)-->/);
   });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`with Track Changes on, keys in a row act on the picture, which stays selected (${scheme})`, async ({
+      start,
+    }) => {
+      const j = await open(start, scheme, true);
+      /** The picture the document shows: the last line it is on, the new side of a change. */
+      const shown = async () =>
+        (await j.text())
+          .split('\n')
+          .filter((line) => /^(<img|!\[)[^>]*red\.png/.test(line))
+          .at(-1) ?? '';
+      const widths: number[] = [];
+      for (let step = 0; step < 2; step++) {
+        await j.press('Meta+Shift+Period');
+        await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
+        widths.push(Number(/width="(\d+)"/.exec(await shown())?.[1]));
+      }
+      expect(widths[1], 'the second step is bigger than the first').toBeGreaterThan(widths[0]!);
+      await j.press('Meta+e');
+      expect(await shown()).toMatch(/align="center"/);
+      await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
+      // One change, written as a tracked substitution of the picture.
+      expect((await j.text()).match(/<!--sub /g)).toHaveLength(1);
+      await j.shot(`picture-keys-in-a-row-tracked-${scheme}`);
+    });
+  }
 
   test('in a table, ⌘E and ⌘R align the caret’s column', async ({ start }) => {
     const j = await open(start);

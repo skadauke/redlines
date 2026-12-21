@@ -144,7 +144,15 @@ export function imageSizeCommands(notice?: (message: string) => void): EditorCom
         const image = imageInSelection(state);
         return image !== null && aloneInItsLine(state, image) && drawnAlign(state, image) === align;
       },
-      run: run({ align }),
+      // Already so: it says so, as a table's column does, and writes nothing.
+      run: (editor: Parameters<EditorCommand['run']>[0]) => {
+        const image = imageInSelection(editor.view.state);
+        if (image !== null && drawnAlign(editor.view.state, image) === align) {
+          notice?.('The image is already aligned this way.');
+          return false;
+        }
+        return run({ align })(editor);
+      },
     })),
   ];
 }

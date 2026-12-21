@@ -571,7 +571,28 @@ export function setImageLook(
     notice(IMAGE_PARTS_PARAGRAPH);
     return false;
   }
-  view.dispatch(spec);
+  const selected = selectedImage(view.state);
+  const tr = view.state.update(spec);
+  view.dispatch(tr);
+  // The picture that was selected stays the selection, so that the next key is for it (#1884). With
+  // Track Changes on, the new picture is written apart from the old one, where the selection
+  // doesn't follow it: it is found where the change is, the last image written there.
+  if (selected?.from === image.from && !selectedImage(view.state)) {
+    const insert = changes[0]!.insert;
+    let from = view.state.doc.length;
+    let to = 0;
+    tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+      from = Math.min(from, fromB);
+      to = Math.max(to, toB);
+    });
+    from = Math.max(0, from - insert.length);
+    to = Math.min(view.state.doc.length, to + insert.length);
+    const found = view.state.sliceDoc(from, to).lastIndexOf(insert);
+    const now = found < 0 ? null : imageAt(view.state, from + found);
+    if (now && now.from === from + found && now.to === now.from + insert.length) {
+      view.dispatch({ selection: { anchor: now.from, head: now.to }, userEvent: 'select' });
+    }
+  }
   return view.state.doc !== before;
 }
 

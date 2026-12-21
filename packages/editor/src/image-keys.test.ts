@@ -128,6 +128,71 @@ describe('a selected picture’s keys (#1884)', () => {
   });
 });
 
+describe('keys in a row, the picture staying selected (#1884)', () => {
+  /** The picture the document shows now: the last image written, the new one of a substitution. */
+  const last = (editor: Editor) =>
+    text(editor)
+      .match(/<img [^>]*>|!\[\]\(cat\.png\)/g)!
+      .at(-1)!;
+  for (const tracking of [false, true]) {
+    const named = tracking ? 'on' : 'off';
+    it(`⌘R, ⌘E, ⌘R again and ⌘L, with no selecting between, Track Changes ${named}`, () => {
+      const notices: string[] = [];
+      const editor = load(PICTURE, 0, PICTURE.length, notices);
+      if (tracking) editor.setTracking(true, { inFile: false });
+      for (const [key, align] of [
+        ['Mod-r', 'right'],
+        ['Mod-e', 'center'],
+        ['Mod-r', 'right'],
+        ['Mod-l', null],
+      ] as const) {
+        expect(press(editor, key).defaultPrevented, key).toBe(true);
+        expect(last(editor), key).toBe(align ? `<img src="cat.png" align="${align}">` : PICTURE);
+        // The picture shown is still the selection, so that the next key is for it.
+        const { main } = editor.view.state.selection;
+        expect(editor.view.state.sliceDoc(main.from, main.to), key).toBe(last(editor));
+      }
+      expect(notices).toEqual([]);
+      if (tracking) expect(text(editor).match(/<!--sub /g)).toHaveLength(1);
+    });
+
+    it(`⇧⌘. three times and ⇧⌘, once, with no selecting between, Track Changes ${named}`, () => {
+      const doc = '<img src="cat.png" width="200">';
+      const editor = load(doc, 0, doc.length);
+      if (tracking) editor.setTracking(true, { inFile: false });
+      for (const [key, char, width] of [
+        ['Mod-Shift-.', '>', 360],
+        ['Mod-Shift-.', '>', 540],
+        ['Mod-Shift-.', '>', 720],
+        ['Mod-Shift-,', '<', 540],
+      ] as const) {
+        expect(press(editor, key, char).defaultPrevented, `${key} to ${width}`).toBe(true);
+        expect(last(editor), `${key} to ${width}`).toBe(`<img src="cat.png" width="${width}">`);
+        const { main } = editor.view.state.selection;
+        expect(editor.view.state.sliceDoc(main.from, main.to)).toBe(last(editor));
+      }
+    });
+  }
+});
+
+describe('a key for the alignment a picture has (#1884)', () => {
+  it('says so, as a table’s column does, and writes nothing', () => {
+    const notices: string[] = [];
+    const editor = load(PICTURE, 0, PICTURE.length, notices);
+    // A picture with no alignment stands at the left (#1866).
+    expect(press(editor, 'Mod-l').defaultPrevented).toBe(true);
+    expect(text(editor)).toBe(PICTURE);
+    expect(notices).toEqual(['The image is already aligned this way.']);
+    press(editor, 'Mod-e');
+    press(editor, 'Mod-e');
+    expect(text(editor)).toBe('<img src="cat.png" align="center">');
+    expect(notices).toEqual([
+      'The image is already aligned this way.',
+      'The image is already aligned this way.',
+    ]);
+  });
+});
+
 describe('the keys without a selected picture (#1884)', () => {
   it('go on to the next binding: the caret beside a picture, and words around one', () => {
     for (const [doc, from, to] of [
