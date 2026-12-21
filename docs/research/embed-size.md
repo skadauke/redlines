@@ -163,6 +163,33 @@ A, C, D and E together are 88 KB gzipped, an eighth of the bundle; with the firs
 would be near 540 KB. The rest of the weight is the editor's and the format's own code for tracked
 editing, which is what the demos show.
 
+## The cuts made (#315)
+
+Stephan took B (with F), D and G. First load, the entry, gzipped at level 9 as the budget is, from
+652,525 bytes (`epic/1899` at `00d405fce`) to **603,548** with the cuts merged into it (−48,977,
+7.5%); the file the demo with an agent fetches, which the first load no longer holds, is 43,175.
+The figures per cut below were measured earlier, at `17ed70d55` (648,294 to 600,719, −47,575, and
+41,357 for the file): each is the entry with that cut taken out of the finished build and put
+back, and differs a little from the table above, which measured each module in the bundle as it
+was.
+
+| | Cut | Entry, gzipped | What it costs |
+| --- | --- | ---: | --- |
+| B | The agent panel (`plugins/agents`, the tools' toolbox, the scripted Claude) is its own file, `src/agent.ts`, which `mountDemo` fetches when the demo has an agent | −40,806 (B, D and G are 47,575 together) | `mountDemo` returns a promise: a demo with an agent is whole when the file has come, so no click reaches a panel that isn't there. The hero's demo has no agent and a visitor who never scrolls to the agent demo never fetches the file (a test holds that); one who does fetches 43,175 bytes more, which is 5,802 fewer than both demos took before in all (646,723 against 652,525). If the file can't be fetched, the demo keeps its fallback, as when the bundle can't load |
+| D | What draws Quarto's own syntax (`preview/quarto-*`: references, divs, scripts, headings and captions, citations, includes, outputs) is one module, `preview/quarto-drawing.ts`, which the embed leaves out for a stand-in that installs nothing | −4,292 | None the demos can show: Quarto's syntax is drawn only in `.qmd` and `.Rmd` files, and the demos are `.md`. A test draws a `.md` file full of Quarto syntax with and without the module and finds the same. **It is far less than the 20.5 KB the table above gave**, because that was the whole `quarto-*` folder, and the rest of the editor reads it: `preview/decorations.ts` draws callouts, figures and heading chips from it, `preview/math.ts`, `clipboard/document-*.ts` and `tracked/smart-typing.ts` read its references and citations. Those 14 files need an API to stand on before the rest can go |
+| G | The spell check (`spelling/spelling.ts`) is left out for a stand-in with its exports that flags nothing | −2,477 | None: the demos pass no checker and the browser's own is off |
+| F | **Not done** | | See below |
+
+**F stayed.** The picture code that is not the editor's drawing of a picture is small: the
+commands, the drop and the sources are 1.1 KB, and crop (424 lines) is read by `index.ts` alone. What is
+left, `images.ts`, `image-size.ts`, `preview/image.ts` and `preview/image-estimate.ts` (3,000 lines),
+is the drawing, and fourteen files reach it, among them the preview's own decorations, reading, HTML
+blocks and the Quarto figures (`image-size.ts` by twelve). A picture on demand means the preview
+asks a registry for its widget, draws the picture's source until the code has come, and again when
+it has, in every one of those places; that is a change to how the editor draws, not a cut of the
+embed, and it saves 13.1 KB of a bundle whose demos hold no picture. It wants a seam study of its
+own, as C's, before anyone moves a line.
+
 ## Not measured
 
 - **Time to compile**, the issue's fourth point: `website`'s `npm run perf` times the hero editor's

@@ -136,6 +136,92 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
   });
 
+  it('says the preview and thumbnails are on already, and installs nothing for them (#1872)', async () => {
+    const { container, deps, click } = setup({ quickLookOn: () => Promise.resolve(true) });
+    void runWelcome(deps);
+    click('Continue');
+    await tick();
+    click('Continue');
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Quick Look preview"]',
+    )!;
+    await tick();
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(true);
+    const row = box.closest('.rl-onb-install')!;
+    expect(row.textContent).toContain('Already on.');
+    // It says what the preview is, and sends nobody to System Settings.
+    expect(row.textContent).not.toContain('System Settings');
+    click('Install and Continue');
+    await tick();
+    await tick();
+    expect(deps.install.quickLook).not.toHaveBeenCalled();
+    expect(deps.install.commandLine).toHaveBeenCalledOnce();
+    expect(row.textContent).toContain('Already on.');
+  });
+
+  it('turns them on with the others where they aren’t on, or the app can’t tell (#1872)', async () => {
+    for (const quickLookOn of [
+      () => Promise.resolve(false),
+      () => Promise.reject(new Error('no')),
+    ]) {
+      const { container, deps, click } = setup({ quickLookOn });
+      void runWelcome(deps);
+      click('Continue');
+      await tick();
+      click('Continue');
+      await tick();
+      const box = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Quick Look preview"]',
+      )!;
+      expect(box.disabled).toBe(false);
+      click('Install and Continue');
+      await tick();
+      await tick();
+      expect(deps.install.quickLook).toHaveBeenCalledOnce();
+      container.replaceChildren();
+    }
+  });
+
+  it('says under the fields where they came from, until either is edited (#1869)', () => {
+    for (const field of ['Name', 'Handle']) {
+      const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });
+      void runWelcome(deps);
+      const from = () => container.querySelector('.rl-onb-from');
+      expect(from()?.textContent).toBe('Filled in from your git settings.');
+      // Under the two fields, before the color.
+      const fields = container.querySelector('.rl-onb-fields')!;
+      expect(fields.children[2]).toBe(from());
+      // Each field is described by it, so VoiceOver reads it with the field.
+      const inputs = ['Name', 'Handle'].map((label) =>
+        container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!,
+      );
+      expect(from()?.id).toBeTruthy();
+      for (const each of inputs) expect(each.getAttribute('aria-describedby')).toBe(from()?.id);
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${field}"]`)!;
+      input.value += 'x';
+      input.dispatchEvent(new Event('input'));
+      // Edited, the line would no longer be true: hidden in its place, so the buttons stay put,
+      // and no field is described by it any more.
+      expect(from()?.classList.contains('is-gone')).toBe(true);
+      expect(fields.children[2]).toBe(from());
+      for (const each of inputs) expect(each.hasAttribute('aria-describedby')).toBe(false);
+      container.replaceChildren();
+    }
+  });
+
+  it('says nothing of where they came from when nothing does, or the fields are empty', () => {
+    const plain = setup();
+    void runWelcome(plain.deps);
+    expect(plain.container.querySelector('.rl-onb-from')).toBeNull();
+    const empty = setup({
+      identity: { name: '', handle: '' },
+      identityFrom: 'Filled in from this Mac’s account.',
+    });
+    void runWelcome(empty.deps);
+    expect(empty.container.querySelector('.rl-onb-from')).toBeNull();
+  });
+
   it('says so when no agent is found, and leaves the Quick Look row out when there is no preview', async () => {
     const { container, deps, click, step } = setup({
       agents: () => Promise.resolve([]),

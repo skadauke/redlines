@@ -59,6 +59,8 @@ import {
   type TextChange,
   fineEdit,
   fineEdits,
+  gridCaret,
+  type MarkdownDialect,
   trackedEdit,
   type Unit,
   type UnitKind,
@@ -785,6 +787,7 @@ function trackEditsWith(
     },
     fileTextFor(state, text),
     true,
+    ctx.dialect,
   );
 }
 
@@ -873,6 +876,8 @@ function untrackEdits(
     backward,
     (doc, edit) => untrackedEdit(doc, edit, { random, author, dialect: state.facet(dialectFacet) }),
     fileTextFor(state, text),
+    false,
+    state.facet(dialectFacet),
   );
   return {
     ...made,
@@ -949,6 +954,7 @@ function formatEdits(
   make: (text: string, edit: TextChange, parsed: Parsed) => TextChange[],
   file: string | null = null,
   tracked = false,
+  dialect?: MarkdownDialect,
 ): Tracked {
   // A file with line breaks of more than one kind is written on its own text, so that the format
   // sees the kind of each break a change takes out (#924); what it writes comes back as the
@@ -999,8 +1005,10 @@ function formatEdits(
         'no-legal-placement',
       );
     }
-    if (edit.main) caret = caretAfter(before, after, mapped, backward);
-    else if (caret !== null) caret = step.mapPos(caret, -1);
+    if (edit.main) {
+      // In a grid table the format fits the edit to the grid, and knows where the caret is then.
+      caret = gridCaret(text, mapped, next, dialect) ?? caretAfter(before, after, mapped, backward);
+    } else if (caret !== null) caret = step.mapPos(caret, -1);
     changes = changes.compose(step);
     text = next;
     before = after;

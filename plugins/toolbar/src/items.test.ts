@@ -71,13 +71,13 @@ describe('the toolbar menus', () => {
   it('gives Comment its word and its shortcut, as its hint says them', () => {
     const bar = shownBar(
       [
-        command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-a' }),
+        command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-k' }),
         command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m' }),
       ],
       state,
     );
     expect(bar.leads.map((item) => [item.label, item.name, item.keys])).toEqual([
-      ['Ask', 'Ask', '⌥⌘A'],
+      ['Ask', 'Ask', '⌥⌘K'],
       ['Comment', 'Add Comment', '⌥⌘M'],
     ]);
   });
