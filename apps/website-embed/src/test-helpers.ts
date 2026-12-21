@@ -18,12 +18,12 @@ interface Mounted {
 const mounted: { handle: DemoHandle; parent: HTMLElement }[] = [];
 
 /** A demo mounted on a fresh element of the page. */
-export function mountForTest(demo: DemoName): Mounted {
+export async function mountForTest(demo: DemoName): Promise<Mounted> {
   const parent = document.createElement('div');
   document.body.append(parent);
   const states: DemoState[] = [];
   const notices: string[] = [];
-  const handle = mountDemo(parent, {
+  const handle = await mountDemo(parent, {
     demo,
     onState: (state) => states.push(state),
     onNotice: (message) => notices.push(message),
