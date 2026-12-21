@@ -27,6 +27,10 @@ export type FormatOp =
   /** Sets the title of a Quarto callout (`title="…"` on its fence), or takes it away with null. */
   | { kind: 'callout-title'; title: string | null }
   | { kind: 'indent'; by: 1 | -1 }
+  /** Puts the blocks of the range in a quote, `> ` on each of their lines, or takes one quote off
+   * them (format §2.6, "Quote levels"). The blocks stay what they are: a heading in a quote is a
+   * heading. */
+  | { kind: 'quote'; on: boolean }
   /** Columns of a table aligned otherwise: each with its name (the newest view of its header cell), the
    * alignment it has now and the one it had (format §3.7). Never asked for; read from a change's
    * `align=` for views. */
