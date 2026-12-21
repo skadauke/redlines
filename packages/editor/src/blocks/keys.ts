@@ -611,15 +611,19 @@ export function pasteListItems(
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  /** The text before and after the last step that went in, read only where `rest` needs it. */
+  let written: { before: EditorState; after: EditorState } | null = null;
   /**
    * A step after the first: made only where the tracked layer makes it as it is (a question in the
    * middle of a paste would leave its first steps made and the rest to an answer). Whether it went in.
    */
   const step = (edit: KeyEdit | null): boolean => {
     if (!edit || probe(view.state, edit) !== 'made') return false;
-    const before = view.state.doc;
+    const before = view.state;
     applyKeyEdit(view, edit);
-    return !view.state.doc.eq(before);
+    if (view.state.doc.eq(before.doc)) return false;
+    written = { before, after: view.state };
+    return true;
   };
   /** The paste as text at the caret, joined to its step, where the items didn't go in. */
   const asText = (): boolean => {
@@ -638,7 +642,18 @@ export function pasteListItems(
     if (!trailing) return;
     const planned = planRest(view.state, pasted, clock);
     if (planned && step({ ...planned, joinsNewest: true })) return;
-    const end = view.state.doc.lineAt(view.state.selection.main.head).to;
+    // After the line of the last pasted item, found in what the items' step wrote: with Track
+    // Changes on, the caret the tracked layer leaves can stand on another line (#2123).
+    const { doc } = view.state;
+    const last = lastPastedText(pasted);
+    const range =
+      written?.after === view.state ? changedRange(written.before, written.after) : null;
+    const found = range && last ? doc.sliceString(0, range.to).lastIndexOf(last) : -1;
+    const at =
+      range && found >= 0 && found + last.length >= range.from
+        ? found + last.length
+        : view.state.selection.main.head;
+    const end = doc.lineAt(at).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
       selection: view.state.selection,
@@ -695,6 +710,7 @@ export function pasteListItems(
     if (!applyKeyEdit(view, planned)) return false;
     // Asked about: the question writes it, or nothing.
     if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
+    written = { before: state, after: view.state };
     rest();
     return finish(state.doc);
   }
@@ -738,6 +754,39 @@ export function pasteListItems(
   if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
+}
+
+/**
+ * What an edit that made `after` of `before` wrote, in `after`'s text: from past the text the two
+ * bodies share at their start to before the text they share at their end (the ledger, which a
+ * tracked edit changes too, left out).
+ */
+function changedRange(before: EditorState, after: EditorState): { from: number; to: number } {
+  const body = (state: EditorState) =>
+    state.sliceDoc(0, bodyEnd(state.field(parsedField)) ?? state.doc.length);
+  const was = body(before);
+  const now = body(after);
+  let from = 0;
+  const shorter = Math.min(was.length, now.length);
+  while (from < shorter && was[from] === now[from]) from++;
+  let end = 0;
+  while (end < shorter - from && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
+  return { from, to: now.length - end };
+}
+
+/** An item of a pasted list, as `pastedItems` reads it. */
+type PastedItem = NonNullable<ReturnType<typeof pastedItems>>[number];
+
+/** The last line of text of the last pasted item, without its marker: the deepest last one's. */
+function lastPastedText(items: readonly PastedItem[]): string {
+  const item = items.at(-1);
+  if (!item) return '';
+  if (item.more?.some((line) => line.trim() !== '')) {
+    const line = item.more.findLast((each) => each.trim() !== '')!;
+    return line.trim().replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '');
+  }
+  if (item.kids.length) return lastPastedText(item.kids);
+  return item.text.split('\n').at(-1)!.trim();
 }
 
 /** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
