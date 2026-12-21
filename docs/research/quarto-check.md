@@ -53,7 +53,8 @@ The checks, for every format and engine:
 
 6. **A grid table** (markdown engine; format §9.7, #1901). pandoc reads a grid table by its lines, so
    an edit in one must leave lines it still reads as a table. A second probe has two grid tables,
-   one with cells over several rows and columns, and six files of it are rendered: the tables as
+   one with cells over several rows and columns, and two more, one in a list item and one in a
+   quote, each edited both ways and commented on (#1999); six files of it are rendered: the tables as
    written; with edits made with Track Changes off (text typed past a cell's padding, Return in a
    cell, a deletion across a rule, a letter in a cell over two columns, and two emoji, 🚀 and ✅,
    which pandoc counts as two columns each); with tracked edits pending, and a comment on a word of
