@@ -72,9 +72,17 @@ function segmentOf(
   closer: Marker | undefined,
   lines: LineIndex,
 ): Segment {
-  const end = startsBlocks(opener, closer)
+  let end = startsBlocks(opener, closer)
     ? carrierEnd(body, opener.from, opener.to, lines)
     : opener.to;
+  // An insertion's opener alone on a line of the top level right under a line of text, with blank
+  // lines after it: the blank lines are the insertion's, which opens a paragraph under that line's
+  // block (a table, a picture, a tag alone, a rule, #1847). Its carrier is its own line break, so
+  // that accepting it keeps them and rejecting it takes them, and the block's lines are as they
+  // were.
+  if (opener.kind === 'ins' && end > opener.to && underText(body, opener.from)) {
+    end = body.indexOf('\n', opener.to) + 1;
+  }
   const segment: Segment = {
     open: rangeOf(opener),
     content: { from: opener.to, to: closer ? closer.from : opener.to },
@@ -83,6 +91,17 @@ function segmentOf(
   if (closer) segment.close = rangeOf(closer);
   if (opener.payload !== undefined) segment.payload = opener.payload;
   return segment;
+}
+
+/** Whether `from` starts a line right under a line that holds text, not markers alone, nor a heading. */
+function underText(body: string, from: number): boolean {
+  if (from === 0 || body[from - 1] !== '\n') return false;
+  const above = lineStart(body, from - 1);
+  const line = body.slice(above, from - 1).replace(/\r$/, '');
+  const words = line.replace(/<!--.*?-->/g, '').trim();
+  // Not a heading, which is one line: no text goes on into it, and the writer's opener under it
+  // takes the blank lines as its carrier.
+  return words !== '' && !/^#{1,6}(?:\s|$)/.test(words);
 }
 
 /** Whether a marker starts its line and has other text after it. A marker alone on its line is
