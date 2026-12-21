@@ -1045,8 +1045,9 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
 // the whole table for each cell would cost 300 times). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 29.5 times and at most 38 (0.95 of the bound before,
 // 40 times): the bound is about a sixth over the worst, which leaves that run at 0.84 of it, under
-// #432's 0.85, and a column 1.5 times slower than on the median run fails it. A timing test: it runs with REDLINES_COST
-// set, and a run over the bound is timed twice more, each time with its yardstick, before it fails.
+// #432's 0.85, and a column 1.5 times slower than on the median run fails it. A timing test: it
+// runs with REDLINES_COST set, and a run over the bound is timed twice more, each time with its
+// yardstick, before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column of cells', () => {
   it('costs at most 45 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
     const { doc } = longDocument({ table: true });
