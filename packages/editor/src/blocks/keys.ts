@@ -918,6 +918,21 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
 const returnAtEndKey = blockKey((view) => {
+  // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
+  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
+  const open = openBlock(view.state);
+  const { main } = view.state.selection;
+  if (
+    open &&
+    !open.item &&
+    !open.line &&
+    main.empty &&
+    main.head >= open.empty.from &&
+    main.head <= open.empty.to &&
+    /^[ \t]*>/.test(view.state.sliceDoc(open.empty.from, open.empty.to))
+  ) {
+    return returnKey(view);
+  }
   const atEnd = atBlockEnd(view.state);
   const edit = atEnd && planReturn(atEnd);
   return edit ? applyKeyEdit(view, edit) : false;
