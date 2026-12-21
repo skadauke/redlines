@@ -21,7 +21,7 @@ test.describe('the agents pane @views', () => {
     // The list first: a row for each agent, with its state and its model.
     const rows = prefs.locator('.rl-agent-row');
     await expect(rows).toHaveCount(2);
-    await expect(rows.first()).toContainText('Claude Code');
+    await expect(rows.first()).toContainText('Claude');
     await shot('agents-pane');
     const done = prefs.getByRole('button', { name: 'Done' });
 
@@ -29,19 +29,19 @@ test.describe('the agents pane @views', () => {
     await rows.first().click();
     const claude = prefs.locator('[data-handle-of="claude"]');
     await expect(claude).toBeVisible();
-    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude')).toHaveValue('claude');
     await expect(claude).toContainText('Shown as Claude');
     await shot('agents-pane-sheet');
 
     // Another agent's handle is refused, with a note, and the old one comes back.
-    await claude.getByLabel('Handle for Claude Code').fill('codex');
-    await claude.getByLabel('Handle for Claude Code').blur();
+    await claude.getByLabel('Handle for Claude').fill('codex');
+    await claude.getByLabel('Handle for Claude').blur();
     await expect(claude).toContainText('Another agent is @codex.');
-    await expect(claude.getByLabel('Handle for Claude Code')).toHaveValue('claude');
+    await expect(claude.getByLabel('Handle for Claude')).toHaveValue('claude');
     await shot('agents-pane-handle-refused');
 
-    await claude.getByLabel('Handle for Claude Code').fill('ada');
-    await claude.getByLabel('Handle for Claude Code').blur();
+    await claude.getByLabel('Handle for Claude').fill('ada');
+    await claude.getByLabel('Handle for Claude').blur();
     await expect(claude).toContainText('Shown as Ada');
     await shot('agents-pane-handle-ada');
 
@@ -56,7 +56,7 @@ test.describe('the agents pane @views', () => {
 
     // The Model of an agent (#530): Default, then the models its program takes.
     await prefs.bringToFront();
-    const model = prefs.getByLabel('Model for Claude Code');
+    const model = prefs.getByLabel('Model for Claude');
     await expect(model.locator('option')).toHaveText(['Default', 'Opus', 'Sonnet', 'Haiku']);
     await model.selectOption('opus');
     await shot('agents-pane-model');
@@ -77,6 +77,50 @@ test.describe('the agents pane @views', () => {
     await expect(rows.nth(1)).toContainText('Default agent');
     await expect(rows.first()).not.toContainText('Default agent');
     await shot('agents-pane-default-agent');
+  });
+
+  // An update shows that it runs (#1889): Update becomes a spinner and Updating…, waiting, and the
+  // sheet ends with the version it came to; one that failed says so and offers its log. The page's
+  // update takes a moment and brings Codex to 0.41.0; `?update=fail` makes it fail.
+  test('an update shows that it runs, and how it ended (#1889)', async ({ start }) => {
+    const j = await start({ doc: 'Hello world, this is a sentence.\n', tracking: false });
+    const prefs = await j.page.context().newPage();
+    await prefs.setViewportSize({ width: 560, height: 440 });
+    const shot = (name: string) => writeShot(prefs, j.info, shotName(name, j.options));
+    const open = async (url: string) => {
+      await prefs.goto(url);
+      await prefs.emulateMedia({ colorScheme: j.options.scheme });
+      await prefs.getByRole('tab', { name: 'Agents' }).click();
+      await prefs.locator('.rl-agent-row').nth(1).click();
+    };
+
+    await open('/preferences.html');
+    const sheet = prefs.locator('.rl-pref-sheet');
+    await prefs.getByRole('button', { name: 'Update Codex' }).click();
+    const running = prefs.getByRole('button', { name: 'Updating Codex' });
+    await expect(running).toBeDisabled();
+    await expect(running).toHaveText('Updating…');
+    await expect(running.locator('.rl-pref-spinner')).toBeVisible();
+    await expect(prefs.getByRole('button', { name: 'Check Codex again' })).toBeDisabled();
+    // The chip says it too; the Account line keeps its state.
+    await expect(sheet.getByText('Updating…', { exact: true })).toHaveCount(2);
+    await shot('agents-update-running');
+    await expect(sheet).toContainText('Updated to version 0.41.0.');
+    await expect(running).toHaveCount(0);
+    await expect(sheet).not.toContainText('is available');
+    await shot('agents-update-done');
+
+    await open('/preferences.html?update=fail');
+    await prefs.getByRole('button', { name: 'Update Codex' }).click();
+    // In plain words, with what to do; the updater's own line small under it.
+    await expect(sheet).toContainText(
+      'The update didn’t finish. It wasn’t allowed to write where the program is installed. Run it in Terminal yourself: npm install -g @openai/codex@latest',
+    );
+    await expect(sheet.locator('.rl-pref-detail')).toHaveText('npm error code EACCES');
+    await expect(
+      prefs.getByRole('button', { name: 'Show the log of the update of Codex' }),
+    ).toBeEnabled();
+    await shot('agents-update-failed');
   });
 
   // Web access (#529): one switch for every agent, off by default. With it off, an agent that

@@ -1836,6 +1836,38 @@ const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  */
 let ownNextForm = { allowed: true, used: false };
 
+/**
+ * The form the deletion of whole blocks is written in (`coverBlocks`): `first`, as the rules there
+ * say; `front`, the break in front of the blocks taken in place of the one after them; `inside`, the
+ * opener after the part of the blocks' prefix that the block after shares. `offered` is whether a
+ * write could have taken another form than the first: `editsWidening` writes a change again in the
+ * next one where the file reads otherwise than its newest view.
+ */
+let deletedForm: { form: 'first' | 'front' | 'inside'; offered: boolean } = {
+  form: 'first',
+  offered: false,
+};
+
+/** A line that starts inside a container: indented, or with a quote's or a list's marker (or with
+ * a marker, which hides what it starts with). */
+const STARTS_IN_CONTAINER = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|<!--)/;
+
+/** The start of the first line of the block that ends at the break starting at `end`. */
+function firstLineBefore(
+  plan: Plan,
+  blocks: readonly { start: number; end: number }[],
+  end: number,
+) {
+  const { text } = plan;
+  const prior = blocks.findLast((found) => found.end <= end);
+  let line = prior ? lineStart(text, prior.end) : plan.bodyStart;
+  // The blank lines at the start of the body are no line of the block.
+  while (!prior && line < end && /^[ \t]*\r?\n/.test(text.slice(line, line + 200))) {
+    line = nextLineStart(text, lineEnd(text, line));
+  }
+  return text.slice(line, line + 12);
+}
+
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
 const BLOCK_LEAD =
@@ -1971,7 +2003,45 @@ function coverBlocks(plan: Plan, from: number, to: number): Cover | undefined {
       newlines(before.start, lineStart(text, before.end)) < newlines(firstAfter.start, next);
     if (keepsAfter) return { from: before.start, to: Math.max(firstAfter.start, start) };
     if (sibling) return { from: start, to: after.end };
-    return lead === '' ? { from: first, to: next } : { from: first, to: next, at: start };
+    // The opener goes to the start of the blocks' line, and their prefix goes with them: its line,
+    // an HTML block at the left edge, ends every quote and list item. Where the block in front and
+    // the block after are in one (a loose item's last paragraph, with an item after it; a paragraph
+    // of a quote, with a heading of the quote after it; a paragraph between two lists, which are
+    // one without it), the file would read as two quotes or two lists, or the block after as no
+    // part of the item, and its newest view otherwise. Two more forms are offered there, and
+    // `editsWidening` takes the first that the file reads as its newest view: the break in front of
+    // the blocks goes instead, as above, the opener at the end of the block in front; or the opener
+    // stays on the blocks' line, after the part of their prefix that the block after has too,
+    // inside the container the two share. The breaks that can't go are the ones above.
+    if (
+      before &&
+      STARTS_IN_CONTAINER.test(text.slice(next, next + 12)) &&
+      STARTS_IN_CONTAINER.test(firstLineBefore(plan, blocks, before.start))
+    ) {
+      deletedForm.offered = true;
+      if (
+        deletedForm.form === 'front' &&
+        !underlined &&
+        underlineOfBreak(text, firstAfter.start) === undefined &&
+        visibleText(text, markers, plan.bodyStart, before.start).trim() !== ''
+      ) {
+        return { from: before.start, to: Math.max(firstAfter.start, start) };
+      }
+      if (deletedForm.form === 'inside') {
+        // The white space and quote markers that start both lines.
+        let shared = 0;
+        while (
+          line + shared < start &&
+          /[ \t>]/.test(text[line + shared]!) &&
+          text[line + shared] === text[next + shared]
+        ) {
+          shared++;
+        }
+        if (shared > 0) return { from: line + shared, to: next + shared, at: start };
+      }
+    }
+    if (lead === '') return { from: first, to: next };
+    return { from: first, to: next, at: start };
   }
   if (before && !underlined) return { from: before.start, to };
   return lead === '' ? { from: first, to } : { from: first, to, at: start };
@@ -2594,6 +2664,94 @@ function ownBackslashEnd(plan: Plan, from: number, to: number, typed: string): b
   return true;
 }
 
+/**
+ * An edit in the text of your own insertion or substitution after which its markers would change
+ * how an emphasis delimiter next to them flanks (format §3.1, rule 5): `_f_` typed key by key after
+ * a letter leaves the opener between the letter and the first `_`, which a renderer then reads as
+ * the start of emphasis where the newest view has none (#1306). The mark takes the character on one
+ * side, or on both, as a new change there does: the insertion becomes a substitution of the same
+ * id, and a substitution takes more. Returns whether it wrote that.
+ *
+ * Only a mark of one piece on one line, with no marker in its text or against its own (`ownPlain`),
+ * outside a table: any other is written as before. Where no character can be taken, the edit has no
+ * fine form (`ReadsOtherwise`), and the unit that holds it is replaced; unless the markers changed
+ * the reading before the edit too, which is the file's doing and stays as it is.
+ */
+function ownEmphasisTakes(plan: Plan, from: number, to: number, typed: string): boolean {
+  const { text, markers } = plan;
+  const c = ownPlain(plan, 'ins', from, to) ?? ownPlain(plan, 'sub', from, to);
+  const segment = c?.mark.segments[0];
+  if (!c || !segment) return false;
+  const was = text.slice(c.content.from, c.content.to);
+  const now = text.slice(c.content.from, from) + typed + text.slice(to, c.content.to);
+  if (now === '' || /[\r\n]/.test(now) || /[\r\n]/.test(was)) return false;
+  // Cheap first: a delimiter next to one of the two markers, before the edit or after it.
+  const next = [text[c.open.from - 1], was[0], was.at(-1), now[0], now.at(-1), text[c.close.to]];
+  if (!next.some((char) => char !== undefined && DELIMITERS.test(char))) return false;
+  if (isTableRowAt(text, from)) return false;
+  // The opener of a mark that starts its block has a line of its own (§3.3): only its closer is
+  // next to text.
+  const carried = segment.carrier !== undefined;
+  const start = carried ? c.content.from : c.open.from;
+  if (emphasisKept(plan, start, c.close.to, now, '', !carried)) return false;
+  const free = (a: number, b: number) =>
+    a < b &&
+    !/[\r\n]/.test(text.slice(a, b)) &&
+    !markers.some((m) => m.from < b && m.to > a) &&
+    !plan.containers.some((k) => k !== c && k.content.to > a && k.content.from < b);
+  // No marker stands against the mark's own on the side that grows: the character is the next one.
+  const l =
+    carried || markers.some((m) => m.to === c.open.from)
+      ? c.open.from
+      : stepLeft(text, markers, c.open.from);
+  const r = markers.some((m) => m.from === c.close.to)
+    ? c.close.to
+    : stepRight(text, markers, c.close.to);
+  const grown = (a: number, b: number) =>
+    text.slice(a, c.open.from) + now + text.slice(c.close.to, b);
+  const fits = (a: number, b: number) =>
+    (a === c.open.from || free(a, c.open.from)) &&
+    (b === c.close.to || free(c.close.to, b)) &&
+    emphasisKept(plan, a === c.open.from ? start : a, b, grown(a, b), '', !carried) &&
+    (a === c.open.from ||
+      inspectPlace(text, markers, a, { after: grown(a, b) + visibleAfter(plan, b) }).kind ===
+        'ok') &&
+    (b === c.close.to || closerFits(plan, from, to, typed, b));
+  const ways: [number, number][] = [
+    [c.open.from, r],
+    [l, c.close.to],
+    [l, r],
+  ];
+  const way = ways.find(([a, b]) => (a < c.open.from || b > c.close.to) && fits(a, b));
+  if (!way) {
+    if (!emphasisKept(plan, start, c.close.to, was, '', !carried)) return false;
+    throw new ReadsOtherwise();
+  }
+  const [a, b] = way;
+  const { id } = c.mark;
+  const old =
+    payloadText(text.slice(a, c.open.from), plan.eol) +
+    (c.mark.kind === 'sub' ? (c.mark.payload ?? '') : '') +
+    payloadText(text.slice(c.close.to, b), plan.eol);
+  const opener = `<!--sub ${id} ${encodePayloadText(old)}-->`;
+  if (a < c.open.from) {
+    plan.changes.push(
+      { from: a, to: a, insert: opener },
+      { from: segment.open.from, to: segment.open.to, insert: '' },
+    );
+  } else plan.changes.push({ from: segment.open.from, to: segment.open.to, insert: opener });
+  plan.changes.push({ from, to, insert: typed });
+  if (b > c.close.to) {
+    plan.changes.push(
+      { from: c.close.from, to: c.close.to, insert: '' },
+      { from: b, to: b, insert: `<!--/${id}-->` },
+    );
+  }
+  plan.spans.push({ from: a, to: b });
+  plan.touched.push(id);
+  return true;
+}
+
 /** What Enter and Shift-Enter type: a hard break's backslash, line breaks, and the next line's
  * prefix, a list item's bullet or number and box among it. */
 const TYPED_BREAK =
@@ -2857,6 +3015,9 @@ function emphasisKept(
   to: number,
   content: string,
   trail: string,
+  /** Whether an opener stands at `from`: not one that has a line of its own above the block it
+   * starts (format §3.3), which no delimiter is next to. */
+  opener = true,
 ): boolean {
   // The whole line: an emphasis opened far back on it pairs with a closer here (#81).
   const before = visibleText(plan.text, plan.markers, lineStart(plan.text, from), from);
@@ -2866,7 +3027,7 @@ function emphasisKept(
       : (visibleText(plan.text, plan.markers, to, lineEnd(plan.text, to)).split(/\r?\n/)[0] ?? '');
   // The splits are markers too: each stands where its `SPLIT` was.
   let text = before;
-  const joints = new Set<number>([before.length]);
+  const joints = new Set<number>(opener ? [before.length] : []);
   for (let i = 0; i < content.length; i++) {
     if (content[i] === SPLIT) {
       i++;
@@ -3223,6 +3384,27 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
       const way = ways.find(([a, b]) => emphasisKept(plan, a, b, '', ''));
       if (way) {
         [from, to] = way;
+        continue;
+      }
+      // No space to take (`a*b_*  c` without its spaces, where the marker lets the `*` close in
+      // front of the letter): the character on one side, or on both, written again, as for typed
+      // text (#1306).
+      const again = (a: number, b: number) =>
+        visibleText(text, markers, a, from) + visibleText(text, markers, to, b);
+      const wider = (
+        [
+          [from, r],
+          [l, to],
+          [l, r],
+        ] as const
+      ).find(
+        ([a, b]) =>
+          (a === from || room(a, from)) &&
+          (b === to || room(to, b)) &&
+          emphasisKept(plan, a, b, again(a, b), ''),
+      );
+      if (wider) {
+        grow(...wider);
         continue;
       }
     }
@@ -4616,7 +4798,8 @@ function planEdit(plan: Plan, edit: TextChange): void {
     ownBringLeft(plan, from, to, typed) ||
     ownBreakAfterBackslash(plan, from, to, typed) ||
     ownBackslashEnd(plan, from, to, typed) ||
-    ownBackslashLeft(plan, from, to, typed)
+    ownBackslashLeft(plan, from, to, typed) ||
+    ownEmphasisTakes(plan, from, to, typed)
   ) {
     return;
   }
@@ -6118,9 +6301,33 @@ function editsWidening(
   let written: TrackedEdits | undefined;
   let error: unknown;
   const outer = ownNextForm;
+  const outerForm = deletedForm;
   ownNextForm = { allowed: outer.allowed, used: false };
+  deletedForm = { form: 'first', offered: false };
   try {
     written = fine();
+    // Deleted blocks whose opener's line, at the left edge, parts the quote or the list that the
+    // blocks around them share (micromark): the change is written again in the other forms of
+    // `coverBlocks`, with the same ids, the break in front of the blocks first, then the opener
+    // inside the container, and the first that reads as its newest view, and alike in every order
+    // of deciding the marks around it, is taken. Where neither does, or is written, no fine form
+    // is, and the unit is replaced.
+    if (deletedForm.offered && cutsContainer(text, written.changes)) {
+      written = undefined;
+      error = new EditError(NO_FINE_FORM, 'no-legal-placement');
+      for (const form of ['front', 'inside'] as const) {
+        deletedForm = { form, offered: false };
+        try {
+          const other = fine(edits, again());
+          if (!cutsContainer(text, other.changes) && !ordersDifferAround(text, other.changes)) {
+            written = other;
+            break;
+          }
+        } catch (thrown) {
+          if (!(thrown instanceof EditError)) throw thrown;
+        }
+      }
+    }
   } catch (thrown) {
     error = thrown;
     if (ownNextForm.used && thrown instanceof EditError) {
@@ -6145,6 +6352,7 @@ function editsWidening(
     }
   } finally {
     ownNextForm = outer;
+    deletedForm = outerForm;
   }
   // A deletion of whole lines that no form writes as asked (the selection starts on the blank line
   // above a block, #1675) leaves the text that the same deletion a line break later or earlier
@@ -6306,6 +6514,30 @@ function blockFormReadsOtherwise(
   const next = after.indexOf('\n\n', to);
   const last = next < 0 ? to : next + 2;
   return bodyReadsOtherMicromark(text, changes) || ordersDifferNear(after, first, last);
+}
+
+/** Whether `changes`, the write of deleted blocks, puts a marker in the body and makes a file that
+ * micromark reads otherwise than its newest view (`deletedForm`). */
+function cutsContainer(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  return (
+    changes.some((change) => change.from < ledger && change.insert.includes('<!--')) &&
+    bodyReadsOtherMicromark(text, changes)
+  );
+}
+
+/** Whether the marks of the paragraphs `changes` are written in, and of the paragraph on either
+ * side, give another text in one order of deciding them than in another (`ordersDifferNear`). */
+function ordersDifferAround(text: string, changes: readonly TextChange[]): boolean {
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < ledger);
+  if (body.length === 0) return false;
+  const after = applyChanges(text, changes);
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.from + change.insert.length));
+  const first = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, from - 1)));
+  const next = after.indexOf('\n\n', to);
+  return ordersDifferNear(after, first, next < 0 ? to : next + 2);
 }
 
 /**

@@ -46,6 +46,13 @@ export interface SetupResult {
   needsTerminal?: boolean;
   /** The person stopped it, or the window that asked for it closed. */
   stopped?: true;
+  /** What it printed is in the agent logs, which Show Log opens (#1889). */
+  log?: true;
+  /**
+   * The program's own last line, where `message` says what failed in plain words (#1889): shown
+   * small under it, for a bug report.
+   */
+  detail?: string;
 }
 
 /** An update or a sign-in under way, which the pane shows and follows to its end. */
@@ -57,7 +64,14 @@ export interface SetupUnderWay {
 /** An agent of the pane, and what the host can do about it. */
 export interface PaneAgent {
   id: string;
+  /** What the agent is called: Claude (#1870). */
   name: string;
+  /**
+   * The program it runs, where that isn't called as the agent is: Claude Code. What is about the
+   * program says it: Advanced's programs and install commands, Copy, and Update. Without it, the
+   * agent's name.
+   */
+  program?: string;
   /** The models the agent can be told to run (#530); without any, the card has no Model field. */
   models?: readonly AgentModel[];
   /** Installs the Redlines skill for the agent. Without it, the row says nothing of a skill. */

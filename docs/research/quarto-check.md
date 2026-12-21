@@ -45,10 +45,15 @@ The checks, for every format and engine:
    with a change pending renders as the same file with the change accepted: the included file's
    marks are comments to Quarto too. (Whether Quarto expands an include that stands inside a mark
    is not tested: no mark holds an include, which stands alone on its line.)
+6. **Comments at the start of callouts** (markdown engine): a callout in a list item commented from
+   the first column of its body (the opener on a line of the item's own under the fence), and two
+   callouts whose bodies start with a heading, at the top level and in an item, commented from the
+   heading line's first column (the opener in the heading, after its `#`s). The output is the
+   uncommented file's, and in HTML each heading is its callout's title (#1704).
 
 `src/quarto-check.node.test.ts` holds the part that needs no Quarto: the probe is marked at those
 places, no marker stands on a fence line or inside the reference, and accept and reject give files
-that differ.
+that differ; the callout probe has its three comments where they are meant to stand.
 
 ## In CI
 

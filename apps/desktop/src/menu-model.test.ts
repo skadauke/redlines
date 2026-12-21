@@ -265,7 +265,7 @@ describe('the menu model', () => {
       ['Larger Text', 'Ctrl+Cmd+='],
       ['Smaller Text', 'Ctrl+Cmd+-'],
       '---',
-      ['Show Files', 'Ctrl+Cmd+S'],
+      ['Show Sidebar', 'Ctrl+Cmd+S'],
       ['Show Chat', 'Ctrl+Cmd+C'],
       ['Show Word Count', undefined],
       '---',
@@ -336,6 +336,39 @@ describe('the menu model', () => {
     expect(writeToLog).toHaveBeenCalledOnce();
   });
 
+  it('has Start as a New Install… and Restore My Setup in a dev build, Restore only while a setup is set aside (#1874)', () => {
+    const startAsNewInstall = vi.fn();
+    const restoreSetup = vi.fn();
+    let setAside = false;
+    const model = appMenuModel(
+      {
+        ...commands(),
+        writeToLog: vi.fn(),
+        revealDevLog: vi.fn(),
+        startAsNewInstall,
+        restoreSetup,
+        canRestoreSetup: () => setAside,
+      },
+      registryOf(),
+    );
+    const help = readsAll(model, 'Help');
+    expect(help).toContainEqual(['Start as a New Install…', undefined]);
+    expect(help).toContainEqual(['Restore My Setup', undefined]);
+    const restore = actionRow(model, 'Help', 'Restore My Setup');
+    const state = {} as Parameters<NonNullable<typeof restore.enabled>>[0];
+    expect(restore.enabled?.(state)).toBe(false);
+    setAside = true;
+    expect(restore.enabled?.(state)).toBe(true);
+    actionRow(model, 'Help', 'Start as a New Install…').action();
+    expect(startAsNewInstall).toHaveBeenCalledOnce();
+    restore.action();
+    expect(restoreSetup).toHaveBeenCalledOnce();
+    // A release build has neither.
+    expect(readsAll(appMenuModel(commands(), registryOf()), 'Help').flat().join()).not.toMatch(
+      /New Install|Restore My Setup/,
+    );
+  });
+
   it('runs each item’s command', () => {
     const c = commands();
     const model = appMenuModel(c, registryOf());
@@ -389,7 +422,7 @@ describe('the menu model', () => {
     expect(c.zoomOut).toHaveBeenCalledOnce();
     click('Edit', 'Paste as Plain Text');
     expect(c.pastePlain).toHaveBeenCalledOnce();
-    click('View', 'Show Files');
+    click('View', 'Show Sidebar');
     expect(c.toggleSidebar).toHaveBeenCalledOnce();
     click('File', 'Back');
     expect(c.goBack).toHaveBeenCalledOnce();
@@ -458,9 +491,13 @@ describe('the menu model', () => {
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
 
-    const files = actionRow(model, 'View', 'Show Files');
-    expect(files.textFor?.(state({ sidebarOpen: false }))).toBe('Show Files');
-    expect(files.textFor?.(state({ sidebarOpen: true }))).toBe('Hide Files');
+    // One name for the sidebar, which holds the files and the chat (#1892).
+    const sidebar = actionRow(model, 'View', 'Show Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: false }))).toBe('Show Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: true }))).toBe('Hide Sidebar');
+    expect(sidebar.textFor?.(state({ sidebarOpen: true, sidebarView: 'chat' }))).toBe(
+      'Hide Sidebar',
+    );
 
     const words = actionRow(model, 'View', 'Show Word Count');
     expect(words.textFor?.(state({ showWordCount: false }))).toBe('Show Word Count');
@@ -589,7 +626,7 @@ describe('the menu model', () => {
     ]);
     // Enter Full Screen closes View, as it does on the Mac: what plugins register comes before it.
     expect(readsAll(model, 'View').slice(-10)).toEqual([
-      ['Show Files', 'Ctrl+Cmd+S'],
+      ['Show Sidebar', 'Ctrl+Cmd+S'],
       ['Show Chat', 'Ctrl+Cmd+C'],
       ['Show Word Count', undefined],
       '---',

@@ -305,6 +305,16 @@
   height: 30px;
 }
 
+/*
+ * A field in a row takes the row's width (flex: 1 above). In the step's column, where it stands on
+ * its own, the same rule made its height the free space of the column (a flex basis of 0), so that
+ * the agent's name was a bar 10 px short where the step is full (#1859). Alone in the column it
+ * has the height of its rule.
+ */
+.rl-oc-body > .rl-oc-field {
+  flex: none;
+}
+
 .rl-oc-secret {
   font-family: var(--rl-font-mono);
   letter-spacing: 0.08em;

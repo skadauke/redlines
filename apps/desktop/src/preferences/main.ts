@@ -28,7 +28,7 @@ import {
 import { openClawConnections, openClawNode } from '../openclaw-commands.ts';
 import { copyText } from '../copy-text.ts';
 import { reportIconRotation } from '../dock-icon.ts';
-import { currentIdentity } from '../identity.ts';
+import { guessedFrom, guessedIdentity, type AppIdentity, type Guessed } from '../identity.ts';
 import { loadSettings, updateSettings, watchSettings, type Settings } from '../settings.ts';
 import { ignorePinch } from '../text-size.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
@@ -59,6 +59,7 @@ import {
   renderPane,
   type CommandLineInstall,
   type CommandLineLink,
+  type CommandLineStatus,
   type DefaultApp,
   type DefaultAppChange,
   type PaneDeps,
@@ -106,9 +107,28 @@ const plugins = {
   },
 };
 
-const git = await currentIdentity()
-  .then(({ name, handle }) => ({ name, handle }))
-  .catch(() => undefined);
+/**
+ * In a plain browser, `?identity-from=<source>` answers as the app does on a Mac where the name and
+ * handle come from `git` (its name and email), the `account` (its full and short names), the
+ * account's name with git's email (`mixed`), or `none` (#1869), with Ada's made-up names, for a
+ * look at the line under the setup's fields. The page's own code makes the line from it.
+ */
+function devIdentity(): Guessed | null {
+  if (!import.meta.env.DEV || isTauri) return null;
+  const asked = new URLSearchParams(location.search).get('identity-from');
+  const answers: Record<string, AppIdentity> = {
+    git: { name: 'Ada Lovelace', email: 'ada@example.org', source: 'git' },
+    account: { name: 'Ada Lovelace', email: null, login: 'ada', source: 'account' },
+    mixed: { name: 'Ada Lovelace', email: 'ada@example.org', login: 'ada', source: 'account' },
+    none: { name: 'Me', email: null, source: 'none' },
+  };
+  const answer = asked === null ? undefined : answers[asked];
+  return answer ? guessedFrom(answer) : null;
+}
+
+/** Who the app guesses the person is, before Preferences hold a name, and where that came from. */
+const guessed = devIdentity() ?? (await guessedIdentity().catch(() => undefined));
+const git = guessed && { name: guessed.author.name, handle: guessed.author.handle };
 
 // The agents are asked about when the Agents pane opens, never at launch (agentsPane below). An
 // answer is kept while the pane stays open, so that redrawing it for a changed setting asks nothing
@@ -227,6 +247,49 @@ function devQuartoClaimed(): Partial<PaneDeps> {
  * files: the row as it was before). The button answers as `&answer=made` (the default) or
  * `&answer=kept` (macOS kept the other app for `.qmd` files) says.
  */
+/**
+ * The command line's row in a plain page in development (#1890), for the journeys: `?cli=this`
+ * (this copy's link), `root` (one only an administrator may remove), `other` (another copy's),
+ * `gone` (a gone copy's, at home), `notOurs` (somebody else's in /usr/local/bin) or `none`. Install
+ * and Remove answer as the app would, and the row asks again after each.
+ */
+function devCommandLine(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri) return {};
+  const state = new URLSearchParams(location.search).get('cli');
+  if (state === null) return {};
+  const linked = '/usr/local/bin/redlines';
+  const home = '/Users/ada/.local/bin/redlines';
+  const states: Record<string, CommandLineStatus> = {
+    this: { state: 'this', linked, onPath: true, removable: true, shared: true },
+    root: { state: 'this', linked, onPath: true, removable: false, shared: true },
+    other: { state: 'other', linked, gone: false, shared: true },
+    gone: { state: 'other', linked: home, gone: true, shared: false },
+    notOurs: {
+      state: 'notOurs',
+      linked,
+      what: 'a link to /opt/node/bin/redlines',
+      shared: true,
+    },
+    none: { state: 'none' },
+  };
+  let now = states[state] ?? states['none']!;
+  return {
+    commandLineStatus: () => Promise.resolve(now),
+    installCommandLine: () => {
+      now = states['this']!;
+      return Promise.resolve<CommandLineInstall>({ outcome: 'linked', linked, onPath: true });
+    },
+    removeCommandLine: () => {
+      now = states['none']!;
+      return Promise.resolve();
+    },
+    installCommandLineAtHome: () => {
+      now = { state: 'this', linked: home, onPath: true, removable: true, shared: false };
+      return Promise.resolve({ linked: home, onPath: true });
+    },
+  };
+}
+
 function devDefaultApp(): Partial<PaneDeps> {
   if (!import.meta.env.DEV || isTauri) return {};
   const query = new URLSearchParams(location.search);
@@ -275,6 +338,9 @@ const deps: PaneDeps = {
   installCommandLine: () => installCommandLine<CommandLineInstall>('install_command_line'),
   installCommandLineAtHome: () =>
     installCommandLine<CommandLineLink>('install_command_line_at_home'),
+  commandLineStatus: () => installCommandLine<CommandLineStatus>('command_line_status'),
+  removeCommandLine: () => installCommandLine<void>('remove_command_line'),
+  copyText,
   defaultApp: () => defaultAppCommand<DefaultApp>('default_app'),
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.
@@ -286,6 +352,7 @@ const deps: PaneDeps = {
     : {}),
   ...devQuartoClaimed(),
   ...devDefaultApp(),
+  ...devCommandLine(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
@@ -294,8 +361,10 @@ const deps: PaneDeps = {
     renderAgentsPane(container, {
       agents: providers.map((provider) => ({
         id: provider.id,
-        // The card is the program's: what is shown of the agent in a document is its handle.
-        name: provider.id === 'claude' ? 'Claude Code' : provider.name,
+        // The agent's name, Claude (#1870): what is shown of it in a document is its handle. What
+        // is about its program (Advanced, Update, the install command) says the program's.
+        name: provider.name,
+        ...(provider.id === 'claude' ? { program: 'Claude Code' } : {}),
         ...(provider.models ? { models: provider.models } : {}),
         detect: (fresh?: boolean) => {
           if (fresh) detections.delete(provider.id);
@@ -344,8 +413,9 @@ const deps: PaneDeps = {
         // A plain page in development says a newer Codex is out, so that Update can be seen.
         ...(!isTauri && import.meta.env.DEV
           ? {
-              // Nothing to update here: an update ends well, and changes nothing.
-              update: () => Promise.resolve({ ok: true, message: '' }),
+              // The page's update takes a moment and brings the agent to the newest (#1889).
+              update: () =>
+                import('./dev-detect.ts').then(({ devUpdate }) => devUpdate(provider.id)),
               latest: () =>
                 import('./dev-detect.ts').then(({ devLatest }) => devLatest(provider.id)),
             }
@@ -605,7 +675,7 @@ async function startWelcome(): Promise<void> {
     const installs = isTauri
       ? (await import('../onboarding-tauri.ts')).tauriInstalls
       : {
-          skills: () => pretend('Installed for Claude Code and Codex.'),
+          skills: () => pretend('Installed for Claude and Codex.'),
           quickLook: () => pretend('System Settings is open: turn on Redlines under Quick Look.'),
           commandLine: () => pretend('Installed: type redlines in Terminal.'),
         };
@@ -622,12 +692,14 @@ async function startWelcome(): Promise<void> {
         .filter(({ state }) => state.found)
         .map(({ provider }) => ({
           id: provider.id,
-          name: provider.id === 'claude' ? 'Claude Code' : provider.name,
+          name: provider.name,
         }));
     };
     const ended = await runWelcome({
       container: document.body,
       identity: settings.identity ?? git ?? { name: '', handle: '' },
+      // Where the guess came from, only while it is what the fields show (#1869).
+      ...(!settings.identity && guessed?.from ? { identityFrom: guessed.from } : {}),
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
       },

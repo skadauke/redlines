@@ -42,6 +42,7 @@ import {
   payloadOfFile,
 } from './payload-marks.ts';
 import { decodePayload, encodePayload } from './payload.ts';
+import { isTableRowAt } from './table-rules.ts';
 import { shapeOf, unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
@@ -348,6 +349,17 @@ function widenIn(
     const before = view.map.toSource(spanFrom, -1);
     const rest = text.slice(before, parsed.ledgerRange.from).replace(/<!--[^]*?-->/g, '');
     if (/[*_~]/.test(rest) && /^[*_~\s]*$/.test(rest)) sourceFrom = Math.min(sourceFrom, before);
+  }
+  // The end of the body's last line, whatever it ends in: the newest view's last line break is the
+  // file's last, after the ledger, so the point after the line's last character maps past the
+  // ledger, where no unit is (#1306). It is the point in front of the markers that end the line. An
+  // edit there had no replacement: one whose fine form read otherwise was written so, and one that
+  // had none was refused. Not in a table's row, which keeps what it did: text typed into a cell
+  // that the last row of the file lacks, in the copy of a row that is moving, is refused there
+  // (`table-fill.test.ts`).
+  if (spanFrom === spanTo && parsed.ledgerRange && sourceFrom > parsed.ledgerRange.from) {
+    const before = view.map.toSource(spanFrom, -1);
+    if (!isTableRowAt(text, before)) sourceFrom = Math.min(sourceFrom, before);
   }
   const sourceTo = Math.max(sourceFrom, view.map.toSource(spanTo, -1));
   if (
@@ -1756,8 +1768,10 @@ function stretchOf(
   body: string,
   parsed: Parsed,
   changes: readonly TextChange[],
+  atEnd = false,
 ): string | undefined {
-  const stretch = changedStretch(changes, body.length);
+  // (`atEnd`: a change at the end of the body is one of its last paragraph, not of the ledger.)
+  const stretch = changedStretch(changes, body.length + (atEnd ? 1 : 0));
   if (!stretch || stretch.to > body.length || body.length <= 2000 || body.includes('\r')) {
     return undefined;
   }
@@ -1977,8 +1991,20 @@ export function readsOtherMicromark(
   // reads otherwise only if it is read in the file differently than it is in the newest view.
   const old = parse(text);
   const oldBody = old.ledgerRange ? text.slice(0, old.ledgerRange.from) : text;
-  const same = changes.map((c) => ({ from: c.from, to: c.to, insert: ' '.repeat(c.to - c.from) }));
-  const oldHere = here !== undefined ? stretchOf(oldBody, old, same) : undefined;
+  // Text written at the end of the old body is in the body the file has now, and at the limit of
+  // the old one: there it is a change of the last paragraph all the same, not one of the ledger,
+  // which is left out (#1306: the old text had no stretch then, and a key at the end of a long last
+  // paragraph that begins with a marker was taken to read otherwise).
+  let delta = 0;
+  const written = new Set<TextChange>();
+  for (const c of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    if (c.from + delta < body.length) written.add(c);
+    delta += c.insert.length - (c.to - c.from);
+  }
+  const same = changes
+    .filter((c) => c.from < oldBody.length || written.has(c))
+    .map((c) => ({ from: c.from, to: c.to, insert: ' '.repeat(c.to - c.from) }));
+  const oldHere = here !== undefined ? stretchOf(oldBody, old, same, true) : undefined;
   if (here !== undefined && oldHere === undefined) return true;
   const oldRead = oldHere ?? oldBody;
   const oldNewest = oldHere !== undefined ? newestView(oldHere).text : newestView(text).text;

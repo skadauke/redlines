@@ -19,7 +19,7 @@ function setup(over: Partial<WelcomeDeps> = {}) {
     saveColor: vi.fn(),
     agents: () =>
       Promise.resolve([
-        { id: 'claude', name: 'Claude Code' },
+        { id: 'claude', name: 'Claude' },
         { id: 'codex', name: 'Codex' },
       ]),
     defaultAgent: null,
@@ -134,6 +134,45 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     click('Skip Setup');
     expect(await ended).toBe('skipped');
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
+  });
+
+  it('says under the fields where they came from, until either is edited (#1869)', () => {
+    for (const field of ['Name', 'Handle']) {
+      const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });
+      void runWelcome(deps);
+      const from = () => container.querySelector('.rl-onb-from');
+      expect(from()?.textContent).toBe('Filled in from your git settings.');
+      // Under the two fields, before the color.
+      const fields = container.querySelector('.rl-onb-fields')!;
+      expect(fields.children[2]).toBe(from());
+      // Each field is described by it, so VoiceOver reads it with the field.
+      const inputs = ['Name', 'Handle'].map((label) =>
+        container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!,
+      );
+      expect(from()?.id).toBeTruthy();
+      for (const each of inputs) expect(each.getAttribute('aria-describedby')).toBe(from()?.id);
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${field}"]`)!;
+      input.value += 'x';
+      input.dispatchEvent(new Event('input'));
+      // Edited, the line would no longer be true: hidden in its place, so the buttons stay put,
+      // and no field is described by it any more.
+      expect(from()?.classList.contains('is-gone')).toBe(true);
+      expect(fields.children[2]).toBe(from());
+      for (const each of inputs) expect(each.hasAttribute('aria-describedby')).toBe(false);
+      container.replaceChildren();
+    }
+  });
+
+  it('says nothing of where they came from when nothing does, or the fields are empty', () => {
+    const plain = setup();
+    void runWelcome(plain.deps);
+    expect(plain.container.querySelector('.rl-onb-from')).toBeNull();
+    const empty = setup({
+      identity: { name: '', handle: '' },
+      identityFrom: 'Filled in from this Mac’s account.',
+    });
+    void runWelcome(empty.deps);
+    expect(empty.container.querySelector('.rl-onb-from')).toBeNull();
   });
 
   it('says so when no agent is found, and leaves the Quick Look row out when there is no preview', async () => {
