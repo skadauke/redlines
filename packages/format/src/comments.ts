@@ -92,8 +92,10 @@ export function addComment(
   settled = false,
 ): { changes: TextChange[]; id: string } {
   return withDialect(ctx.dialect, () => {
+    // Every try at a place takes the ids the first drew, a try within a widening to whole rows too
+    // (#1836): what this call draws is recorded, whether its context replays a caller's or not.
     const recorded = recordIds(ctx);
-    if (!rowsWidened) ctx = recorded.ctx;
+    ctx = recorded.ctx;
     assertRange(text, range);
     const parsed = parse(text);
     const markers = markerRanges(parsed);
