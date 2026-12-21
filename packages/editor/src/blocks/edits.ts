@@ -1750,14 +1750,15 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     const brk = line.to;
     if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
     const next = doc.line(line.number + 1);
-    const text = next.from + (/^[ \t>]*/.exec(next.text)?.[0].length ?? 0);
-    // After the hard break, however the format writes the backslash (a line break is never in a
-    // marker's payload as it is).
+    const lead = /^[ \t>]*/.exec(next.text)?.[0] ?? '';
+    // After the hard break and the next line's `>` and indent, at its text, however the format
+    // writes the backslash (a line break is never in a marker's payload as it is). In front of
+    // them, what was typed or pasted next went in front of the quote's `>` (#1960).
     return {
       changes: [{ from: brk, insert: '\\' }],
-      selection: EditorSelection.single(text + 1),
+      selection: EditorSelection.single(next.from + lead.length + 1),
       userEvent: 'input.break.line',
-      caretAfterText: { from: brk, text: '\\\n' },
+      caretAfterText: { from: brk, text: `\\\n${lead}` },
     };
   }
   // Right next to a hard break already: a second one would be a paragraph, which Return makes.
@@ -1768,11 +1769,13 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     head <= line.from + (/^[ \t>]*/.exec(line.text)?.[0].length ?? 0)
   ) {
     const above = doc.line(line.number - 1);
+    const lead = /^[ \t>]*/.exec(line.text)?.[0] ?? '';
+    // The caret at the line's text, after its `>` and indent, as at the end of the line above.
     return {
       changes: [{ from: above.to, insert: '\\' }],
-      selection: EditorSelection.single(head + 1),
+      selection: EditorSelection.single(line.from + lead.length + 1),
       userEvent: 'input.break.line',
-      caretAfterText: { from: above.to, text: '\\\n' },
+      caretAfterText: { from: above.to, text: `\\\n${lead}` },
     };
   }
   // Never inside an atom or a code span, where a line break reads as a space: after it.
