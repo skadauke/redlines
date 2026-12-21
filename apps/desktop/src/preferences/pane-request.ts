@@ -22,17 +22,26 @@ export const PANE_REQUEST_KEY = 'redlines.preferences-pane';
 /** How long a request waits for a window to open before it is no request. */
 export const REQUEST_MS = 10_000;
 
-/** Asks for `pane`, which a Preferences window shows as it opens, or at once if it is open. */
+/**
+ * Asks for `pane`, which a Preferences window shows as it opens, or at once if it is open, and for
+ * `setting` in it (a row's label, #1879), which it scrolls to and marks.
+ */
 export function requestPane(
   pane: RequestedPane,
   now: number = Date.now(),
   action?: RequestedAction,
+  setting?: string,
 ): void {
   try {
     // The time makes every request a change, which a window that is open is told of.
     localStorage.setItem(
       PANE_REQUEST_KEY,
-      JSON.stringify({ pane, at: now, ...(action ? { action } : {}) }),
+      JSON.stringify({
+        pane,
+        at: now,
+        ...(action ? { action } : {}),
+        ...(setting ? { setting } : {}),
+      }),
     );
   } catch {
     // Storage can be switched off: Preferences then opens as it would have.
@@ -43,6 +52,15 @@ const PANES: readonly string[] = ['general', 'appearance', 'editor', 'agents', '
 
 /** What the request last read asked besides the pane, until it is taken. */
 let waitingAction: RequestedAction | null = null;
+/** The setting the request last read named, until it is taken. */
+let waitingSetting: string | null = null;
+
+/** The setting the request just taken or heard of named, once: none the second time. */
+export function takeRequestedSetting(): string | null {
+  const setting = waitingSetting;
+  waitingSetting = null;
+  return setting;
+}
 
 /** The action the request just taken or heard of asked for, once: none the second time. */
 export function takeRequestedAction(): RequestedAction | null {
@@ -54,6 +72,7 @@ export function takeRequestedAction(): RequestedAction | null {
 /** The pane a stored request asks for, if it is one and is not too old. */
 function paneOf(stored: string | null, now: number): RequestedPane | null {
   waitingAction = null;
+  waitingSetting = null;
   if (stored === null) return null;
   let request: unknown;
   try {
@@ -62,13 +81,17 @@ function paneOf(stored: string | null, now: number): RequestedPane | null {
     return null;
   }
   if (typeof request !== 'object' || request === null) return null;
-  const { pane, at, action } = request as Record<string, unknown>;
+  const { pane, at, action, setting } = request as Record<string, unknown>;
   if (typeof pane !== 'string' || !PANES.includes(pane)) return null;
   if (typeof at !== 'number' || now - at > REQUEST_MS || at - now > REQUEST_MS) return null;
   if (action === 'add' || action === 'check') waitingAction = action;
   else if (typeof action === 'object' && action !== null) {
     const { agent } = action as Record<string, unknown>;
     if (typeof agent === 'string' && agent !== '') waitingAction = { agent };
+  }
+  // A row's label: short words, never markup, which only finds a row by its label.
+  if (typeof setting === 'string' && setting.length > 0 && setting.length <= 80) {
+    waitingSetting = setting;
   }
   return pane as RequestedPane;
 }

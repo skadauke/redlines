@@ -609,9 +609,10 @@ The window, on the desktop:
   every window (`apps/desktop/src/ui/context-menu.ts`, installed by each): in the document's text,
   the toolbar (above); on a control that has actions of its own, a menu of them, drawn where the
   pointer is, in the look of the table handles' menu: your own comment's or reply's Edit and
-  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
-  table's corner handle's Clear Contents and Delete Table (the row and column handles have their
-  own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
+  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; where
+  no toolbar answers (a page that embeds the editor), the table's corner handle's Clear Contents and
+  Delete Table (the row and column handles have their own menus; in the app a table's handles open
+  the toolbar's Table menu, #1883); in a text field (the find field, a comment's box, a field of Preferences), Cut,
   Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
   misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
   checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
@@ -743,7 +744,12 @@ Redlines covers everything in the Markdown Guide's
   its aspect kept; a centered image has one on each edge, and one at the right has it on its left:
   an image has no handle on the edge it is anchored to (#798, #1866); the image follows the pointer
   as it is dragged, and
-  one Undo takes the size back. A large image fits the text column and a small one keeps its own
+  one Undo takes the size back. A picture on a line of its own has the table's corner handle at its
+  top left, its 24 px reach ending at its corner (#1883): a click selects the picture, and a drag
+  from it moves the picture's line as a table moves, with the line between blocks, one step to undo
+  and a tracked move with Track Changes on. A right-click on a picture or on any of its handles
+  selects it and opens the toolbar at the pointer with the Image menu down, as a right-click on a
+  table's handle opens the Table menu. A large image fits the text column and a small one keeps its own
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
@@ -1617,9 +1623,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
   its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
-  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens its
-  menu (Insert Above and Below, Delete, Delete Table, Move Up and Down, Clear Contents), Esc closes
-  it and keeps the selection; a drag moves the rows, and the others selected with it, to any
+  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens the
+  toolbar at the pointer with the Table menu down, for the rows (#1883: a table has one menu, as a
+  picture has; a page with no toolbar opens the handle's own menu, Insert Above and Below, Delete,
+  Delete Table, Move Up and Down, Clear Contents), Esc closes it and keeps the selection; a drag moves the rows, and the others selected with it, to any
   boundary, the last included: nothing is highlighted while it lasts, the rows dim, a copy follows
   the pointer, a 3 px faint blue line (the theme's `--rl-drop`, the one drop marker of the blocks, the table, the rows and the pictures) marks the drop and shows only where the
   rows would go, never at their own place, the page scrolls near its edges, Esc cancels. A + shows
@@ -1630,8 +1637,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
-  when it is released, and a right-click selects it and opens its menu (Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
+  (22 × 6 px, the pressed ground under the pointer), drawn as every handle of a table and a picture is (#1893): the card's ground and one 1 px line in the ink's lightest gray, no shadow, in the theme's tokens, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  when it is released, and a right-click selects it and opens the toolbar with the Table menu down, for
+  the columns (a page with no toolbar opens the handle's own menu: Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
   others selected with them, to any boundary, the last included, with a vertical drop line and the
   page's table scrolling sideways near its edge; a + shows within 8 px of a column boundary in the
@@ -1647,9 +1655,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   or the strip; **Add row** is a strip as wide as the table, 4 px below it, while the pointer is
   over the bottom row or the strip. A click adds a column (or a row) at the end: the same insertion
   as the + between columns and rows and the Table menu, so with Track Changes on it is the tracked
-  insertion, with its bars, tint and card. A small square at the table's top-left corner, 2 px off it, drawn
-  as the handles are and with a move icon (four arrows), selects the whole table, as Select Table
-  does, and a drag from it moves the whole table: a line shows between blocks where it will land,
+  insertion, with its bars, tint and card. A small square at the table's top-left corner, its 24 px reach ending
+  there, drawn as the handles are and with six dots, a button VoiceOver names "Select the table, or
+  drag it" (a picture on a line of its own has the same handle, #1883), selects the whole table, as Select Table
+  does, a right-click on it selects the table and opens the toolbar with the Table menu down (#1883;
+  Delete clears the selected cells, which the corner's menu of Clear Contents and Delete Table did,
+  and which it still offers in a page with no toolbar), and a drag from it moves the whole table: a line shows between blocks where it will land,
   letting go moves it there as one step (tracked as a move with Track Changes on), and Escape lets it
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
@@ -1662,8 +1673,8 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   whose copy carries their change is one move from where it first stood, with one card; moved back
   there, the move is taken back. A block moved past such a copy is widened, or asks where no unit
   holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
-  A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
-  the pointer, Return runs it and Escape closes the menu.
+  A grip's own menu (in a page with no toolbar) is used from the keyboard: Down, Up and Tab choose
+  an item, which looks as one under the pointer, Return runs it and Escape closes the menu.
 - **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (⌘L, ⌘E and ⌘R
   for the first three, Word's keys for a paragraph's alignment, since a table's alignment is its
   columns'; they are the table's only with the caret in a table, and elsewhere what they were, #1884)
@@ -2427,7 +2438,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
 | `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
 | `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
-| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), a cloud file that may not be downloaded ("…: it’s in Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
 | `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
 | `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
 | `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
@@ -3665,7 +3676,13 @@ document could try to make it quote a private file into a comment (the home fold
 (§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
 settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
 folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
-to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+to stop being asked, in a sentence whose "Preferences › Agents" is a link (#1879): it opens
+Preferences at the Agents pane, scrolled to Agents may read, which has the keyboard and is marked
+for a moment. The link is a button that asks the app for its own window (`preferencesLinked` in
+`@redlines/plugin-api`, the one helper for a sentence that names a setting, and the pane request's
+`setting`, which `mark-setting.ts` finds by the row's label); it never navigates. Only the app's own
+words are a link: the helper is given the words around it and the pane, and looks for nothing in
+the text, so an agent whose name is "Preferences › General" makes no link. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
 is asked is whether it may be sent the document, which no level of reading answers; its answer for
 the folder stands once given, and so does one for the home folder that an earlier version kept, as the
@@ -3736,7 +3753,15 @@ first time, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  do; a file in a cloud folder (Dropbox, Google Drive, OneDrive, Box, iCloud Drive) that timed out
+  or that the system gave up on (`ETIMEDOUT`, `EDEADLK`, `ECANCELED`) is most likely online only and
+  not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
+  Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
+  Show Log, the provider by the name people know it by and never the account in its folder's
+  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
+  refusals, which say what is really wrong, and never from a word in the file's name; from
+  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
+  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
   gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
   none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
   doesn't repeat, and the log holds. A
@@ -3748,9 +3773,8 @@ first time, and the pane says plainly what the choice means:
   refused. The limit holds either way; only the message is missed.
 
 Not done: search that skips files not downloaded from a cloud folder (macOS marks them dataless),
-which the agents' own search tools decide; the agents are not stopped from downloading a file they
-read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
-own words where the agent says it timed out. Search skips links in both agents, and the prompt says
+which the agents' own search tools decide; and the agents are not stopped from downloading a file
+they read. Search skips links in both agents, and the prompt says
 so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
 home folder, and says when that list is cut and not closed (the others are readable too, if the
 person names one); and it, and the pane's note, say which names are left out whatever the folder

@@ -55,12 +55,17 @@ A pill (a change's bar, a person's name, a count) is a small rounded rectangle o
 row, with icon buttons at a 28 px target. The only color in either is a person's author color, and
 the pen's red.
 
-The table's widgets follow it (`plugins/tables/src/grips.ts`): the + between rows and columns and
-the strips at the table's edge are one widget, on `--rl-card` with a 1 px `--rl-rule` border and a
-6 px radius, `--rl-ink-2`, and under the pointer `--rl-pressed` and `--rl-ink`. The handles are not
-that widget but the picture's resize handles (`.rl-image-handle`): a row's or column's pill, and the
-select-table square with its move icon, are white with a 1 px dark hairline and a soft shadow, the
-same in both themes, so that they show on any ground and look alike. A grip's menu is a menu as above (12 px radius, 32 px rows), and the row dragged is a card.
+The table's widgets follow it (`plugins/tables/src/grips.ts`), and so does every handle of a table
+and a picture (#1893, "Hairline"): one widget, on `--rl-card` with a 1 px border in `--rl-ink-3`
+(`--rl-rule` for the strips at the table's edge), `--rl-ink-2`, and under the pointer `--rl-pressed`
+with the border in `--rl-ink-2`; pressed, it fills with `--rl-ink-2`. No shadow, the same tokens in
+both themes, and placed on whole pixels. The + between rows and columns and on the strips is two 1 px
+lines. A row's or column's handle is a 6 × 22 px pill (radius 3) in a wider reach; a picture's resize
+handle a 6 × 32 px pill in a 14 px strip. The object handle at a table's and a picture's top left
+(#1883) is a 20 px square (radius 6) with six dots, inside a 24 px reach that ends at the object's
+corner; it is a button with a name and a description for VoiceOver. A crop's handles sit on a picture
+and the scrim, not on the page: 10 px white squares with one dark line, in a 22 px reach, centred on
+the frame's line, and the picture's own handles are hidden while it is cropped. A grip's menu is a menu as above (12 px radius, 32 px rows), and the row dragged is a card.
 
 ## The drop marker
 

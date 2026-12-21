@@ -36,6 +36,7 @@
 import { EditorSelection } from '@codemirror/state';
 import type { Editor, Table, TableCell } from '@redlines/editor';
 import { rectOf, tablesOf, touchedCols, undo, wholeRect } from '@redlines/editor';
+import { OBJECT_MENU_EVENT } from '@redlines/plugin-api/context-menu';
 import sample from './sample.md?raw';
 
 const FRUIT = [
@@ -335,11 +336,17 @@ function hover(editor: Editor, x: number, y: number): void {
 
 /**
  * A right-click on a grip, which opens its menu: a click on a grip only selects its row or column
- * (5e885b9f), so the menu comes from the `contextmenu` event, as the grip listens for it.
+ * (5e885b9f), so the menu comes from the `contextmenu` event, as the grip listens for it. In the app
+ * the toolbar answers it with its Table menu (#1883, the journeys look at that); here the request is
+ * kept from the toolbar, and the grip's own menu opens, as it does in a page with no toolbar.
  */
 function openGripMenu(grip: HTMLElement): void {
   const box = grip.getBoundingClientRect();
+  const editor = grip.closest('.cm-editor');
+  const unanswered = (event: Event) => event.stopImmediatePropagation();
+  editor?.addEventListener(OBJECT_MENU_EVENT, unanswered, { capture: true });
   mouse(grip, 'contextmenu', box.left + 3, box.top + 3, { button: 2, buttons: 2 });
+  editor?.removeEventListener(OBJECT_MENU_EVENT, unanswered, { capture: true });
 }
 
 /** A mouse event at a point, on `target` (or the element there). */
