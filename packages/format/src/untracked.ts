@@ -68,6 +68,7 @@ import {
 import type { MarkEntry, MarkRange, Parsed, Person, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalChanges, originalViewOfText } from './views.ts';
 import { atDelimiter, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
+import { editsItemOpenerList } from './placement.ts';
 import { unitsOf } from './widen-units.ts';
 import { wrappedLineStart } from './wrapped-line.ts';
 
@@ -394,6 +395,9 @@ function awayFromMarks(
   const ledger = parsed.ledgerRange;
   if (ledger && edit.from < ledger.to && ledger.from < edit.to) return undefined;
   if (markers.some((marker) => marker.role !== 'ledger' && touches(marker))) return undefined;
+  // An opener that starts an item's text with text after it on its line (an old form) opens an HTML
+  // block: the placement puts it right (#1974), so an edit in its list goes the whole way.
+  if (editsItemOpenerList(text, parsed, edit)) return undefined;
   const limit = parsed.ledgerRange?.from;
   for (const { kind, segments } of parsed.marks) {
     for (const segment of segments) {

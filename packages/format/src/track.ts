@@ -5385,8 +5385,14 @@ function checkMarks(plan: Plan, after: string, parsed: Parsed): void {
     parsed.marks.some(
       (mark) => mark.id === id && mark.kind === 'del' && mark.entry.by === plan.ctx.author.handle,
     );
+  // (Nor an opener that started an item's text with text after it on its line, which the placement
+  // gives its line once its list is loose, in a mark of as many segments as before, #1974.)
+  const startedLine = new Set(
+    plan.parsed.warnings.flatMap((w) => (w.code === 'line-start-marker' && w.id ? [w.id] : [])),
+  );
   for (const [id, count] of carriers(parsed.marks, after)) {
     if (grown(id)) continue;
+    if (startedLine.has(id) && segments.get(id) === had.get(id)) continue;
     if (count > (carried.get(id) ?? Infinity)) {
       throw new EditError("These changes can't be tracked together.", 'no-legal-placement');
     }

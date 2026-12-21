@@ -103,15 +103,16 @@ describe('a join with a block that starts with another person’s insertion', ()
         name: 'Return at the end of such an item keeps the list tight',
         doc: '- <ins>one‸</ins>⏎- two',
         keys: ['Enter'],
-        off: { caret: '- <ins>one</ins>⏎- ‸⏎- two' },
-        on: { caret: '- <ins>one</ins><split>⏎- ‸⏎- two' },
+        // (Bo's opener, written in the older form, gets its line, format §3.3, #1974.)
+        off: { caret: '- <ins>⏎  one</ins>⏎- ‸⏎- two' },
+        on: { caret: '- <ins>⏎  one</ins><split>⏎- ‸⏎- two' },
       },
       {
         name: 'Return at the end of a numbered item that starts with the mark',
         doc: '3. <ins>one‸</ins>⏎4. two',
         keys: ['Enter'],
-        off: { caret: '3. <ins>one</ins>⏎4. ‸⏎4. two' },
-        on: { caret: '3. <ins>one</ins><split>⏎4. ‸⏎4. two' },
+        off: { caret: '3. <ins>⏎   one</ins>⏎4. ‸⏎4. two' },
+        on: { caret: '3. <ins>⏎   one</ins><split>⏎4. ‸⏎4. two' },
       },
     ]),
   );
