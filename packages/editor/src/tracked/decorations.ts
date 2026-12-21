@@ -44,6 +44,7 @@ import {
   type Segment,
   plainPayload,
   pictureOf,
+  quoteLevelChange,
 } from '@redlines/format';
 import {
   blankLines,
@@ -601,6 +602,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
     const color = colors.get(mark.entry.by) ?? 0;
     const author = colorClass(color);
     const change = isDrawnChange(mark);
+    // Blocks put in a quote, or taken out of one, as a replacement of them (format §2.6, "Quote
+    // levels", #1882): the words are the same, so it is drawn as the format change it is, with no
+    // text struck and none underlined as new. The bar and the card mark it.
+    const quoteLevel = mark.kind === 'sub' && quoteLevelChange(parsed, mark) !== null;
     // A resolved comment is settled, and its text is no longer tinted.
     const tinted = mark.kind === 'hl' || (mark.kind === 'cmt' && !threads.get(mark.id)?.resolved);
     for (const segment of mark.segments) {
@@ -626,7 +631,9 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
           const text =
-            redlines && !picture ? deletedText(segment.payload, marks, inTable(state, from)) : '';
+            redlines && !picture && !quoteLevel
+              ? deletedText(segment.payload, marks, inTable(state, from))
+              : '';
           const whole =
             redlines &&
             text !== '' &&
@@ -742,7 +749,13 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
           const moved = mark.kind === 'ins' && mark.entry.move !== undefined ? ' rl-moved' : '';
-          const className = redlines ? `rl-ins${moved} ${author}` : `rl-ins-plain ${author}`;
+          const className = quoteLevel
+            ? redlines
+              ? `rl-fmt ${author}`
+              : ''
+            : redlines
+              ? `rl-ins${moved} ${author}`
+              : `rl-ins-plain ${author}`;
           // A substitution's text starts after the carrier of an opener alone on its line, which
           // its old text is drawn after: struck text is no inserted text.
           const start =
@@ -2416,6 +2429,9 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // A deleted row, a ghost at its place (`table/ghosts.ts`): struck text in the author's color on
   // the author's tint; a moved row's old place has a double strikethrough. Not editable.
   '.rl-trow.rl-ghost': { display: 'table-row', cursor: 'default', userSelect: 'none' },
+  // The deleted headers of a table, drawn first: a table's header group stands above its rows
+  // wherever it is (`table/ghosts.ts`, #1946).
+  '.rl-ghost-head': { display: 'table-header-group' },
   '.rl-trow.rl-ghost > .rl-tc': { backgroundColor: 'var(--rl-color-tint)' },
   '.rl-trow.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // A deleted column, a ghost cell in each row (`table/colghosts.ts`): the same, a cell among cells.

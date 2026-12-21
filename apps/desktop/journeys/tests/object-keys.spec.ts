@@ -35,11 +35,11 @@ async function save(page: Page, width: number, height: number) {
 }
 
 /** The document with the picture drawn 300 px wide, selected by a click. */
-async function open(start: Start, scheme: Scheme = 'light', tracking = false) {
+async function open(start: Start, scheme: Scheme = 'light', tracking = false, doc = DOC) {
   const j = await start({ tracking: false, view: 'redlines', scheme });
   const scale = j.options.textSize;
   await save(j.page, 300 / scale, 150 / scale);
-  await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), DOC);
+  await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
   await j.caretAtEnd();
   if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
   const image = j.page.locator('.rl-image img');
@@ -139,6 +139,29 @@ test.describe('a selected picture’s keys, and a table’s (#1884) @tables', ()
       // One change, written as a tracked substitution of the picture.
       expect((await j.text()).match(/<!--sub /g)).toHaveLength(1);
       await j.shot(`picture-keys-in-a-row-tracked-${scheme}`);
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`with Track Changes on, a picture in a list item’s second paragraph stays selected (${scheme})`, async ({
+      start,
+    }) => {
+      const j = await open(start, scheme, true, `- First paragraph.\n\n  ${PICTURE}\n\nThe end.\n`);
+      /** The picture the document shows: the last line it is on, the new side of a change. */
+      const shown = async () =>
+        (await j.text())
+          .split('\n')
+          .filter((line) => /^\s*(<img|!\[)[^>]*red\.png/.test(line))
+          .at(-1) ?? '';
+      const widths: number[] = [];
+      for (let step = 0; step < 2; step++) {
+        await j.press('Meta+Shift+Period');
+        await expect(j.page.locator('.rl-image-selected')).toHaveCount(1);
+        widths.push(Number(/width="(\d+)"/.exec(await shown())?.[1]));
+      }
+      expect(widths[1], 'the second step is bigger than the first').toBeGreaterThan(widths[0]!);
+      expect((await j.text()).match(/<!--sub /g)).toHaveLength(1);
+      await j.shot(`picture-in-a-list-keys-in-a-row-tracked-${scheme}`);
     });
   }
 
