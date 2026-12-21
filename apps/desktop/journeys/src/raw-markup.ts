@@ -44,7 +44,8 @@ const RULES: readonly Rule[] = [
   { name: 'sub-sup-strike', pattern: /~~?[^\s~][^~]*~~?|\^[^\s^][^^]*\^/ },
   // A cross-reference to a section, figure, table, equation or listing, written as it is typed.
   // (One whose target is in another file is printed as Quarto prints it, `?@sec-x`, #1531.)
-  { name: 'reference', pattern: /(?<!\?)@(?:sec|fig|tbl|eq|lst)-[\w-]+/ },
+  // Not after a letter, a digit, `@`, or an address's `/` or `.`, as CROSS_REFERENCE reads one.
+  { name: 'reference', pattern: /(?<![?\p{L}\p{N}_@/.])@(?:sec|fig|tbl|eq|lst)-[\w-]+/u },
   // A div's fence.
   { name: 'fence', pattern: /^\s*:{3,}/ },
 ];
@@ -122,16 +123,7 @@ export interface KnownCase {
  * longer shows": delete the entry in that PR (and nothing else). A case that comes back after that
  * is then a failure of this check, with no entry to hide behind.
  */
-const KNOWN: readonly KnownCase[] = [
-  {
-    issue: 1709,
-    doc: '_results.qmd',
-    surfaces: ['word', 'quicklook'],
-    rule: 'reference',
-    text: /^@(?:sec|fig)-/,
-    why: 'a part opened by itself: a reference whose target is in the file that includes it',
-  },
-];
+const KNOWN: readonly KnownCase[] = [];
 
 export interface Found {
   doc: string;

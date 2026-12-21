@@ -72,8 +72,33 @@
   padding: 16px 18px;
 }
 
+/*
+ * What the steps hold never gives up its height for the others: the body is a column that holds at
+ * least the window (min-height). Everything in it keeps its size, and the prompt's box is the one
+ * thing that gives: it is no taller than what the window has to spare, and scrolls inside. A
+ * window too small for even that scrolls as a page, with the foot's row in view.
+ */
+.rl-ocw-scroll .rl-oc-body > * {
+  flex-shrink: 0;
+}
+
 .rl-ocw-scroll .rl-oc-pre {
-  max-height: 260px;
+  max-height: clamp(120px, calc(100vh - 520px), 260px);
+}
+
+/*
+ * The row at the foot (Cancel, Back, the step's main button) stays in view: at the foot of the
+ * window where the step is short, and over the page's end where it scrolls, so that the step's
+ * main button is never out of sight (#1859). It covers the body's bottom padding, so that what
+ * scrolls under it doesn't show below it.
+ */
+.rl-ocw-scroll .rl-oc-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-bottom: -28px;
+  padding-bottom: 28px;
+  background: var(--rl-page);
 }
 
 /* A failure of the window itself (it can't be set up outside the app). */

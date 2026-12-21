@@ -62,7 +62,7 @@ describe('ghost rows', () => {
     expect(ghost!.getAttribute('aria-label')).toBe('Deleted row');
     expect(ghost!.closest('.rl-tbl')).not.toBeNull();
     // At its place: between Apples and Plums.
-    const rows = [...dom(editor).querySelectorAll('.rl-tbl > *')].map((el) =>
+    const rows = [...dom(editor).querySelectorAll('.rl-tbl > :not(.rl-tbl-room)')].map((el) =>
       el.classList.contains('rl-ghost') ? 'ghost' : el.textContent?.trim().slice(0, 6),
     );
     expect(rows.slice(-3)).toEqual(['Apples', 'ghost', 'Plums7']);
@@ -73,9 +73,12 @@ describe('ghost rows', () => {
   it('draws a ghost after the last row inside the wrapper', () => {
     const doc = DELETED.replace('row=2', 'row=3');
     const editor = load('redlines', doc);
-    const children = [...dom(editor).querySelectorAll('.rl-tbl > *')];
+    const children = [...dom(editor).querySelectorAll('.rl-tbl > :not(.rl-tbl-room)')];
     expect(children.at(-1)?.classList.contains('rl-ghost')).toBe(true);
     expect(children.at(-2)?.textContent?.trim()).toContain('Plums');
+    // The room under the table is under the ghost too (#1875).
+    expect(dom(editor).querySelector('.rl-tbl > :last-child')?.className).toBe('rl-tbl-room');
+    expect(dom(editor).querySelectorAll('.rl-tbl-room')).toHaveLength(1);
   });
 
   it('draws none in Clean or Simple, and hides the deletion line and the blank line before it', () => {
@@ -103,7 +106,7 @@ describe('ghost rows', () => {
     expect(lines[1]!.classList.contains('rl-moved-row')).toBe(true);
     expect(lines[1]!.classList.contains('rl-ins-row')).toBe(true);
     // The ghost is after the last row, where Plums was.
-    const children = [...dom(editor).querySelectorAll('.rl-tbl > *')];
+    const children = [...dom(editor).querySelectorAll('.rl-tbl > :not(.rl-tbl-room)')];
     expect(children.at(-1)).toBe(ghost);
   });
 
