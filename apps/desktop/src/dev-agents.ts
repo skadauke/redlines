@@ -40,6 +40,27 @@ const SCRIPTED_LINKS = [
   '- This one is no link: [run me](javascript:alert(1))',
 ].join('\n');
 
+/** The answer to a question that asks for Markdown (#1956): every kind of block an answer may have. */
+const SCRIPTED_MARKDOWN = [
+  'The release, in *Markdown*, for development.',
+  '',
+  '## Two steps',
+  '',
+  '1. Draft the **notes**',
+  '2. Sign them in `release.md`',
+  '',
+  '> Nothing ships on a Friday.',
+  '',
+  '| Step | When | Who |',
+  '| :--- | :---: | ---: |',
+  '| Draft | June 3 | Ada |',
+  '| Sign | June 10 | Bo |',
+  '',
+  '```',
+  'pnpm release --dry-run',
+  '```',
+].join('\n');
+
 /** The first sentence of the document as a reader sees it, which the canned answer cites. */
 function firstSentence(text: string): string {
   const plain = newestView(text).text.replace(/^#+\s.*\n+/, '');
@@ -135,9 +156,9 @@ export function createDevAgents(
       return;
     }
     const seen = await tools.call('view', {});
-    // A comment that asks it to read "the cloud file" reads one that isn't downloaded to the Mac,
-    // which times out, and the window says what to do about it (#383).
-    if (/\bread the cloud file\b/i.test(request.prompt) && !request.thread.startsWith('ask-')) {
+    // A comment, an Ask or a chat message that asks it to read "the cloud file" reads one that isn't
+    // downloaded to the Mac, which times out, and the window says what to do about it (#383).
+    if (/\bread the cloud file\b/i.test(request.prompt)) {
       yield {
         type: 'status',
         text: 'Couldn’t read plan.md',
@@ -148,7 +169,12 @@ export function createDevAgents(
         },
       };
       await new Promise((resolve) => setTimeout(resolve, 300));
-      await tools.call('reply', { text: 'Scripted reply, for development: plan.md timed out.' });
+      const answer = 'Scripted reply, for development: plan.md timed out.';
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: answer };
+        return;
+      }
+      await tools.call('reply', { text: answer });
       yield { type: 'done' };
       return;
     }
@@ -161,6 +187,17 @@ export function createDevAgents(
       }
       // A reply is one short paragraph, and the rest is its details.
       const [text = '', ...details] = SCRIPTED_LINKS.split('\n\n');
+      await tools.call('reply', { text, details: details.join('\n\n') });
+      yield { type: 'done' };
+      return;
+    }
+    // One that asks for Markdown is answered with each kind of block (#1956).
+    if (/\bshow markdown\b/i.test(request.prompt)) {
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: SCRIPTED_MARKDOWN };
+        return;
+      }
+      const [text = '', ...details] = SCRIPTED_MARKDOWN.split('\n\n');
       await tools.call('reply', { text, details: details.join('\n\n') });
       yield { type: 'done' };
       return;

@@ -7,7 +7,7 @@ import type { AskChange } from '../ask/changes.ts';
 import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
 import { createChat } from './index.ts';
 import { conversationTitle, memoryStore, parseRecord, recordText, whenOf } from './history.ts';
-import { renderMarkdown } from './markdown.ts';
+import { renderMarkdown } from '../markdown.ts';
 
 const REPO: ProjectRoot = { folder: '/repo', isRepo: true, tooBroad: false };
 
