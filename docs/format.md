@@ -562,7 +562,15 @@ words beside Bo's pending insertion, with Track Changes off, bolds them and leav
 decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
-because it would split the insertion, and its new part has no decisions of the old.
+because it would split the insertion, and its new part has no decisions of the old. An inline
+format (bold, italic, strikethrough, code, subscript, superscript, Clear Formatting, a link) must
+also leave the same blocks after each decision, each change alone and all of them, as the same
+decision leaves without it: the words of a block may change, its blocks may not. So Bold around the
+whole text of Bo's inserted paragraph, `**<!--ins k3x9-->Text<!--/k3x9-->**`, is refused, since
+rejecting it leaves `****`, a thematic break nobody wrote (#2080); the editor then offers to accept
+his change and bold the text, §3.13. In the author's own insertion, the editor writes an inline
+format as Track Changes on does, inside it as typed text of the insertion, where that makes no mark
+and puts no syntax around the insertion or right after the markers that start a line.
 
 A change of a block's type is made too where a pending change or a comment starts the block's
 text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format
@@ -2155,7 +2163,9 @@ Backspace at the start of a quote's first block, which takes its `>` away, follo
 by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
 spaces in), is written with a backslash in front (`> two⏎--` leaves `two⏎\--`), and dashes alone
 right under the quote, a rule or one dash (an empty item), get a blank line above them (`> two⏎---`
-leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). In a list item or another quote the lines are read
+leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
+as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
+parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
 after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's

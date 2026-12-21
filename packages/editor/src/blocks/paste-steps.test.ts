@@ -6,10 +6,13 @@
 // as text: nothing pasted is dropped (#2107). The plans are made to fail here as they would.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-/** Which call of each plan fails, and how: no plan, or a refusal. */
+/** How a plan fails: no plan, a refusal, or a question (a refusal the person is asked about). */
+type How = 'none' | 'refused' | 'asked';
+
+/** Which call of each plan fails, and how. */
 const failing = {
-  list: { call: 0, how: 'none' as 'none' | 'refused' },
-  rest: { call: 0, how: 'none' as 'none' | 'refused' },
+  list: { call: 0, how: 'none' as How },
+  rest: { call: 0, how: 'none' as How },
 };
 const calls = { list: 0, rest: 0 };
 
@@ -18,7 +21,10 @@ vi.mock('./paste.ts', async (importOriginal) => {
   const fail = <T extends object>(plan: T | null, which: 'list' | 'rest'): T | null => {
     calls[which]++;
     if (calls[which] !== failing[which].call || !plan) return plan;
-    return failing[which].how === 'none' ? null : { ...plan, refusal: 'This edit is refused.' };
+    const how = failing[which].how;
+    if (how === 'none') return null;
+    const refused = { ...plan, refusal: 'This edit is refused.' };
+    return how === 'refused' ? refused : { ...refused, untracked: plan };
   };
   return {
     ...paste,
@@ -61,6 +67,33 @@ function paste(doc: string, from: number, to: number, text: string, tracking: bo
 }
 
 const TEXT = '- pqa\n- pqb\n\npqc';
+
+describe('what followed the list, where its plan is not made (#2107)', () => {
+  // Not at the caret, which has the rest of the item's text after it with Track Changes on: after
+  // the last pasted item's line. Asked about, it goes there too: a question in the middle of a paste
+  // would leave the items made and the rest to an answer.
+  for (const how of ['refused', 'asked'] as const) {
+    for (const [where, offset] of [
+      ['start', 0],
+      ['middle', 1],
+      ['end', 3],
+    ] as const) {
+      for (const tracking of [true, false]) {
+        it(`${how}, at an item's ${where}, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+          failing.rest = { call: 1, how };
+          const doc = '- one\n- two\n- three\n';
+          const at = doc.indexOf('two') + offset;
+          const { taken, newest } = paste(doc, at, at, TEXT, tracking);
+          expect(taken).toBe(true);
+          expect(newest).toMatch(/pqa[^]*pqb[^]*\n\npqc\n/);
+          // The item's text stays whole in its item, and nothing is glued to the rest.
+          expect(newest).toMatch(where === 'middle' ? /- t[^]*wo/ : /- (?:pqb)?two|two\n/);
+          expect(newest).not.toMatch(/pqc[a-z]/);
+        });
+      }
+    }
+  }
+});
 
 describe('a later step of a list paste that writes nothing (#2107)', () => {
   for (const how of ['none', 'refused'] as const) {
