@@ -191,20 +191,15 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
     // Before the change all but the heading's were refused.
     expect(written).toBeGreaterThan(450);
     // In a loose list an item's lines are paragraphs, and the line of a second opener under a
-    // task's box ends the box's paragraph: no form of it reads as its view, so it stays refused
-    // (tracked, the list is replaced).
-    const otherwise =
-      "This formatting can't be written here: Markdown would read the text next to it differently.";
-    expect(held).toEqual(
-      [
-        'a deletion and an insertion',
-        'a comment and an insertion',
-        'an insertion with a comment on it',
-      ].map((stack) => `an item of a loose list, ${stack}, to task: ${otherwise}`),
-    );
+    // task's box ends the box's paragraph: the openers are written on the box's line there. Where
+    // the last of them is a comment's, deleting the comment would take the line break from the
+    // opener before it, so that one is refused, with what to do.
+    expect(held).toEqual([
+      "an item of a loose list, an insertion with a comment on it, to task: This formatting can't be written next to these pending changes: deciding them could leave stray syntax. Accept or reject them first.",
+    ]);
   }, 60_000);
 
-  it('refuses a task in a loose list under two openers, which no form reads right, and widens it tracked', () => {
+  it("writes a task's openers on the line of its box in a loose list, where a line of their own reads otherwise", () => {
     // Review of #1949: `- [ ] <!--del …-->⏎  <!--ins …-->⏎  New here.` in a loose list is read as
     // two paragraphs, `[ ]` and the text, where the view shows one.
     let doc = cut('- one\n\n- Text here.\n\n- three\n', 9, 14, bo, 'k3x9');
@@ -212,13 +207,28 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
     expect(bodyOf(doc)).toBe(
       '- one\n\n- <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n\n- three',
     );
-    expect(refusal(() => off(doc, 'here', 'task'))).toMatch(/Markdown would read/);
-    // Any other type of list, and a heading, read right.
+    const task = off(doc, 'here', 'task');
+    expect(bodyOf(task)).toBe(
+      '- one\n\n- [ ] <!--del k3x9 Text --><!--ins m7w2-->\n  New <!--/m7w2-->here.\n\n- three',
+    );
+    expectSound('loose, stacked, to task', task);
+    expect(parse(task).warnings).toEqual([]);
+    expect(newestView(task).text).toBe('- one\n\n- [ ] New here.\n\n- three\n');
+    expect(originalView(task).text).toBe('- one\n\n- [ ] Text here.\n\n- three\n');
+    // Back to a bullet from that form, each opener on a line of its own again; and to other types.
+    expect(off(task, 'here', 'ul')).toBe(doc);
+    for (const to of ['ol', 'p', 'h2', 'quote'] as const)
+      expectSound(`loose task on the box's line, to ${to}`, off(task, 'here', to));
+    // Any other type of list, and a heading, keep each opener on a line of its own.
     for (const to of ['ol', 'h2'] as const)
       expectSound(`loose, stacked, to ${to}`, off(doc, 'here', to));
-    // The same item in a tight list reads as its view does: its lines are no paragraphs.
+    // So does the same item in a tight list, whose lines are no paragraphs.
     const tight = doc.replace('- one\n\n', '- one\n').replace('here.\n\n- three', 'here.\n- three');
-    expectSound('tight, stacked, to task', off(tight, 'here', 'task'));
+    const tightTask = off(tight, 'here', 'task');
+    expect(bodyOf(tightTask)).toBe(
+      '- one\n- [ ] <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n- three',
+    );
+    expectSound('tight, stacked, to task', tightTask);
     // With Track Changes on the list is replaced, as before.
     const at = doc.indexOf('here');
     const tracked = applyChanges(

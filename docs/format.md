@@ -576,10 +576,20 @@ another's, each carrier is written so. These are written as they are, and not as
 would leave the text of an item in the middle of a list at the old marker's column, out of its item
 to a Markdown reader. Every order of deciding the marks in the block must then read as its newest
 view does, to a Markdown reader, and so must the file as it is, read whole, or the change is
-refused as above. One form is: a task in a loose list whose text two marks start, one opener under
-the other. In a loose list an item's lines are paragraphs, and the second opener's line ends the
-paragraph of the box, which would be text of its own (`[ ]`, then the item's text). Tracked, the
-list is replaced (§3.12). The block changes exactly where
+refused as above. One form reads otherwise: a task in a loose list whose text two marks start, one
+opener under the other. In a loose list an item's lines are paragraphs, and the second opener's
+line ends the paragraph of the box, which would be text of its own (`[ ]`, then the item's text).
+There, and only there, the openers are written one after the other on the line of the box, with
+the carrier after the last (`- [ ] <!--del k3x9 Text --><!--ins m7w2-->⏎  New…`), which reads as
+its view in every order. What is written after it keeps that form: where an edit or a decision
+leaves more than one opener at the start of a task's text, each is given its carrier only where
+that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
+box's line one after the other and the last carries the line break, as the change of type writes
+them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
+would take the line break from the opener before it, and the change is refused: "This formatting
+can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
+reject them first." Tracked, the list is replaced (§3.12). The block changes exactly where
 it would without the mark, and each view is that view with the type changed: with Bo's insertion
 `New ` at the start of a paragraph pending, Numbered List writes
 `1. <!--ins k3x9-->⏎   New <!--/k3x9-->Text here.`, which is `1. New Text here.` accepted and
@@ -1550,7 +1560,11 @@ stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, o
 its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
-(a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
+(a selection replaced by a space and a word). Where a mark starts the item's text (§3.3: its
+opener alone after the marker or a task's box, the text on the next line), an edit with Track
+Changes on or off that is nothing but spaces writes nothing in front of the opener or at the start
+of the text under it, after a task's box too: there the spaces would stand on the marker's line,
+apart from the text, or move the text's column (#1948). Front matter, code, an HTML block and a comment take
 every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
 HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
 on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
@@ -1655,7 +1669,12 @@ The importer ships in April.
   line of text (its parent's, or a paragraph's) with no blank line after it: Markdown has no empty
   item there (an empty bullet is the setext underline of the text above, #1509), so the line after
   the marker is the opener's carrier as it was, and a decision that would leave that item empty is
-  refused (a marker would be left alone on its line before a carrier). Text typed in
+  refused (a marker would be left alone on its line before a carrier). That holds for a carrier
+  that is read, not for one an edit leaves behind: when the item's marker is typed over (`- `
+  made `1. ` or `10. `), or a marker is typed in front of the opener (`- - `), with Track Changes
+  off, the column of the item's text moves, and the carrier is written again for the new one,
+  wherever the item stands in its list (`- one⏎1. <!--ins k3x9-->⏎   two…`, #1948). Left at the
+  old column, the text would be outside the item: an empty item and a paragraph. Text typed in
   front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
