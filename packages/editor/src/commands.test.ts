@@ -606,6 +606,32 @@ describe('a command that can say why it is disabled', () => {
     expect(notices).toEqual([]);
   });
 
+  it('leaves a key to the next binding, in silence, where it is not the command’s (#1884)', () => {
+    const notices: string[] = [];
+    const editor = mount({ doc: 'One two.', onNotice: (m) => notices.push(m) });
+    const picture = vi.fn(() => true);
+    const link = vi.fn(() => true);
+    editor.commands.register([
+      command({
+        id: 'image.crop',
+        shortcut: 'Mod-k',
+        keyWhere: (state) => !state.selection.main.empty,
+        disabledReason: () => 'No picture.',
+        run: picture,
+      }),
+      command({ id: 'format.link', shortcut: 'Mod-k', run: link }),
+    ]);
+    caretAt(editor, 2);
+    press(editor, 'Mod-k');
+    expect([picture.mock.calls.length, link.mock.calls.length]).toEqual([0, 1]);
+    expect(notices).toEqual([]);
+    // Where the key is the command's, it is the command's, disabled or not.
+    editor.view.dispatch({ selection: { anchor: 0, head: 3 } });
+    press(editor, 'Mod-k');
+    expect([picture.mock.calls.length, link.mock.calls.length]).toEqual([0, 1]);
+    expect(notices).toEqual(['No picture.']);
+  });
+
   it('runs a command that has no reason', () => {
     const notices: string[] = [];
     const run = vi.fn(() => true);

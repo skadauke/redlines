@@ -98,16 +98,9 @@ import { guardCoords } from './coords-guard.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
-import { quartoDivs } from './preview/quarto-div.ts';
-import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
-import { quartoFigureCaptions } from './preview/quarto-figure.ts';
-import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
-import { quartoRefs } from './preview/quarto-refs.ts';
-import { quartoScripts } from './preview/quarto-script.ts';
-import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
-import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
-import { linkCardsOnHover } from './preview/quarto-hover.ts';
-import { quartoOutputs } from './preview/quarto-output.ts';
+import { bibliographyUnreadFacet, citationsFacet } from './preview/quarto-cites.ts';
+import { quartoDocuments, quartoMarkup } from './preview/quarto-drawing.ts';
+import { includeFacet } from './preview/quarto-include.ts';
 import { readingFacet } from './preview/reading.ts';
 import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
@@ -124,7 +117,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
-import { imageInSelection } from './image-size.ts';
+import { imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { noticeFacet } from './image-size.ts';
@@ -203,6 +196,7 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  selectedImage,
   imageSources,
   setImageAlt,
   setImageSrc,
@@ -504,13 +498,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableLayout(),
     tableGhosts(),
     tableWidths(),
-    quartoRefs(),
-    quartoDivs(),
-    quartoScripts(),
-    quartoHeadingAttributes(),
-    quartoTableCaptions(),
-    quartoFigureCaptions(),
-    quartoCites(),
+    quartoMarkup(false),
     math(),
     imageFetcherFacet.of(options.onFetchImage),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
@@ -519,8 +507,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
     options.math ? mathFacet.of(options.math) : [],
-    quartoIncludes(),
-    quartoOutputs(),
+    quartoDocuments(),
     baseTheme,
     EditorView.lineWrapping,
   ];
@@ -574,14 +561,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     selectionEdgeScroll,
     tableReach(),
     tableWidths(),
-    quartoRefs(),
-    linkCardsOnHover(),
-    quartoDivs(),
-    quartoScripts(),
-    quartoHeadingAttributes(),
-    quartoTableCaptions(),
-    quartoFigureCaptions(),
-    quartoCites(),
+    quartoMarkup(true),
     math(),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
     options.imageData ? imageReader.of(options.imageData) : [],
@@ -592,8 +572,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.citations ? citationsFacet.of(options.citations) : [],
     options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],
     options.math ? mathFacet.of(options.math) : [],
-    quartoIncludes(),
-    quartoOutputs(),
+    quartoDocuments(),
     imageSelection(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
@@ -1245,6 +1224,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
+        shortcut: 'Mod-k',
+        keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
           if (state.field(viewModeField) === 'raw') return CROP_RAW;
           if (imageInSelection(state) === null) return CROP_NO_IMAGE;

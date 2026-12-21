@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@redlines/editor';
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionRow, MenuModel } from './menu-model.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
@@ -30,6 +31,67 @@ function bookOf(initial = {}) {
 }
 
 describe('shortcutEntries', () => {
+  it('lists the commands with a key and no menu row after the menus, a picture’s under Image (#1884)', () => {
+    const command = (id: string, title: string, shortcut?: string): EditorCommand => ({
+      id,
+      title,
+      ...(shortcut ? { shortcut } : {}),
+      run: () => true,
+    });
+    const commands = [
+      command('italic', 'Italic', 'Mod-i'),
+      command('image.align.center', 'Align Image Center', 'Mod-e'),
+      command('image.size.bigger', 'Bigger Image', 'Mod-Shift-.'),
+      command('image.altText', 'Edit Image Alt Text…', 'Ctrl-Meta-a'),
+      command('image.size.small', 'Small'),
+      // A key the person changed: the pane's default is the one it came with.
+      { ...command('image.crop', 'Crop Image…', 'Mod-Alt-k'), defaultShortcut: 'Mod-k' },
+    ];
+    const entries = shortcutEntries(model, commands);
+    // italic has its row in the menus already: it is listed once, there.
+    expect(entries.filter(({ id }) => id === 'command:italic')).toHaveLength(1);
+    expect(entries.slice(4)).toEqual([
+      {
+        id: 'command:image.align.center',
+        menu: 'Image',
+        title: 'Align Image Center',
+        default: 'Mod-e',
+      },
+      {
+        id: 'command:image.size.bigger',
+        menu: 'Image',
+        title: 'Bigger Image',
+        default: 'Shift-Mod-.',
+      },
+      {
+        id: 'command:image.altText',
+        menu: 'Image',
+        title: 'Edit Image Alt Text…',
+        default: 'Ctrl-Mod-a',
+      },
+      { id: 'command:image.crop', menu: 'Image', title: 'Crop Image…', default: 'Mod-k' },
+    ]);
+  });
+
+  it('gives a listed picture command the key the person chose, for the editor', () => {
+    const save = vi.fn();
+    const book = createShortcutBook({}, save);
+    book.setEntries(
+      shortcutEntries(model, [
+        {
+          id: 'image.align.center',
+          title: 'Align Image Center',
+          shortcut: 'Mod-e',
+          run: () => true,
+        },
+      ]),
+    );
+    expect(book.keyOf('command:image.align.center')).toBe('Mod-e');
+    book.assign('command:image.align.center', 'Mod-Alt-e');
+    expect(book.commandKeys.keyOf('image.align.center', 'Mod-e')).toBe('Alt-Mod-e');
+    expect(save).toHaveBeenCalled();
+  });
+
   it('lists every row of the menus, with its default key', () => {
     expect(shortcutEntries(model).map(({ id, default: key }) => [id, key])).toEqual([
       ['File/Save', 'Mod-s'],
@@ -96,5 +158,51 @@ describe('the shortcut book', () => {
     expect(book.keyOf('File/Rename')).toBe('Alt-Mod-r');
     expect(heard).toHaveBeenCalledOnce();
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask’s key, ⌥⌘K since #1864', () => {
+  // Ask comes with ⌥⌘K: the menu row and the registry both say so.
+  const askModel: MenuModel = {
+    menus: [
+      {
+        title: 'Review',
+        rows: [row('command:ask.start', 'Alt+CmdOrCtrl+K'), row('Review/Show Comments')],
+      },
+    ],
+  };
+  const ask = askModel.menus[0]?.rows[0] as ActionRow;
+  function askBook(initial = {}) {
+    const book = createShortcutBook(initial, vi.fn());
+    book.setEntries(shortcutEntries(askModel));
+    return book;
+  }
+
+  it('is ⌥⌘K for a person who never changed it, and ⌥⌘A is no one’s', () => {
+    const book = askBook();
+    expect(book.keyOf('command:ask.start')).toBe('Alt-Mod-k');
+    expect(book.acceleratorOf(ask)).toBe('Alt+CmdOrCtrl+K');
+    expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBe('Mod-Alt-k');
+    expect(book.assess('Review/Show Comments', 'Mod-Alt-a')).toEqual({ kind: 'free' });
+  });
+
+  it('stays the person’s own key when they changed it, ⌥⌘A among them', () => {
+    for (const own of ['Alt-Mod-a', 'Ctrl-Mod-j', '']) {
+      const book = askBook({ 'command:ask.start': own });
+      expect(book.keyOf('command:ask.start')).toBe(own || null);
+      expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBe(own || undefined);
+    }
+  });
+
+  it('gives way to a ⌥⌘K the person gave another command, until they give Ask a key', () => {
+    const book = askBook({ 'Review/Show Comments': 'Alt-Mod-k' });
+    expect(book.keyOf('Review/Show Comments')).toBe('Alt-Mod-k');
+    expect(book.keyOf('command:ask.start')).toBeNull();
+    expect(book.acceleratorOf(ask)).toBeUndefined();
+    expect(book.commandKeys.keyOf('ask.start', 'Mod-Alt-k')).toBeUndefined();
+    // Given ⌥⌘K again in Preferences, Ask takes it, as Replace does.
+    book.assign('command:ask.start', 'Mod-Alt-k');
+    expect(book.keyOf('command:ask.start')).toBe('Alt-Mod-k');
+    expect(book.keyOf('Review/Show Comments')).toBeNull();
   });
 });

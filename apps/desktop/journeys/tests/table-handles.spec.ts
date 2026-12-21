@@ -349,6 +349,10 @@ test.describe('table handles @tables', () => {
       await j.caretAfter('First block to');
       await j.press('Alt+ArrowDown');
       await j.settle();
+      // At 200% text size the first block is below the window, and the caret took the page to it:
+      // back to the table, as a person scrolls to what they take hold of (#1857).
+      await j.page.locator('.rl-tbl').scrollIntoViewIfNeeded();
+      await j.settle();
       await j.hover('Q2');
       await expect(j.page.locator('.rl-table-select')).toBeVisible();
       const handle = (await j.page.locator('.rl-table-select').boundingBox())!;

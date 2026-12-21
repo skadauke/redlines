@@ -22,6 +22,9 @@ import {
   createRuns,
   defaultFirst,
   renderCommentText,
+  type PreferencesPlace,
+  fileLinks,
+  type CommentTextDeps,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
@@ -1172,6 +1175,45 @@ editor.commands.register([
   },
 ]);
 
+// How a link in a comment or an agent's answer opens (#1881): a web address in the browser, a file
+// inside the document's project in Redlines, at its line.
+const linkOpening: CommentTextDeps = {
+  openLink: (address) => openAddress(address),
+  documentPath: () => controller.state.path,
+  projectFolder: async (path) => {
+    const root = await projectOf(path);
+    // As for images: a folder too broad to be a project is no place to look (#451).
+    return root.tooBroad ? null : root.folder;
+  },
+  // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
+  realPath: isTauri
+    ? (path) => invoke<string>('real_path', { path })
+    : async (path) => {
+        const name = path.replace(/^\/+/, '');
+        if (name === '' || (await host.exists(name))) return path;
+        throw new Error(`${path} does not exist`);
+      },
+  // A document opens in a window, and an image or a PDF in its default app; any other
+  // file, which could be a program or an archive, opens nothing, and says so.
+  opensIn: opensFromLink,
+  open: (path, line) =>
+    void openCitation(
+      {
+        allowDocument: (file) => host.allowDocument(file),
+        openInNewWindow,
+        notice: (message) => notice.flash(message),
+      },
+      path,
+      line,
+    ),
+  openDefault: (path, root) => {
+    host.openDefault(path, root).catch((error: unknown) => {
+      notice.flash(error instanceof Error ? error.message : String(error));
+    });
+  },
+  cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
+};
+
 // A menu lists its commands in the order they are registered: Add Comment and Ask… come last in the Review menu, after its own rows: its
 // commands, and Ask… follows it (createAsk, below).
 const review = createReview(editor, {
@@ -1192,42 +1234,7 @@ const review = createReview(editor, {
   onPosted: (comment) => runs.posted(comment),
   attachToField: attachAgentPicker,
   extras: {
-    renderText: (entry, person) =>
-      renderCommentText(entry, person, {
-        documentPath: () => controller.state.path,
-        projectFolder: async (path) => {
-          const root = await projectOf(path);
-          // As for images: a folder too broad to be a project is no place to look (#451).
-          return root.tooBroad ? null : root.folder;
-        },
-        // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
-        realPath: isTauri
-          ? (path) => invoke<string>('real_path', { path })
-          : async (path) => {
-              const name = path.replace(/^\/+/, '');
-              if (name === '' || (await host.exists(name))) return path;
-              throw new Error(`${path} does not exist`);
-            },
-        // A document opens in a window, and an image or a PDF in its default app; any other
-        // file, which could be a program or an archive, opens nothing, and says so.
-        opensIn: opensFromLink,
-        open: (path, line) =>
-          void openCitation(
-            {
-              allowDocument: (file) => host.allowDocument(file),
-              openInNewWindow,
-              notice: (message) => notice.flash(message),
-            },
-            path,
-            line,
-          ),
-        openDefault: (path, root) => {
-          host.openDefault(path, root).catch((error: unknown) => {
-            notice.flash(error instanceof Error ? error.message : String(error));
-          });
-        },
-        cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
-      }),
+    renderText: (entry, person) => renderCommentText(entry, person, linkOpening),
     // A run's live line: never in the file.
     footer: (thread) => liveLines.footer(thread),
     // A resolved thread's note stays while its run asks, so that Show has a note to show.
@@ -1635,8 +1642,10 @@ const chat = createChat({
   }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   openLink: (address) => openAddress(address),
+  // A file an answer links to opens as a comment's link to it does (#1881).
+  ...fileLinks(linkOpening),
   // A cited passage (#1381): one in this document is selected, one in another file opens it.
   passages: documentPassages(
     () => editor.view,
@@ -1921,7 +1930,7 @@ const liveLines = createLiveLines({
   getMet: () => settings.people,
   refresh: (thread) => review.refreshThread(thread),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
   notify: ({ key, kind, text, action }) =>
@@ -1959,7 +1968,12 @@ function openFilesAndFoldersSettings(): void {
 // and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
+  // An answer's links open as a comment's do (#1881).
+  openLink: (address) => openAddress(address),
+  ...fileLinks(linkOpening),
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,
@@ -2014,7 +2028,7 @@ const ask = createAsk(editor, {
   // bubble by the selection itself.
   pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   // A long answer worth keeping or editing: an Untitled document in a new window. Ask keeps the
   // bubble until the window is open, and says so in a notice when it can't be (a browser tab is
   // refused text on purpose); this logs why.
@@ -2113,8 +2127,15 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  * run's line offers when the agent is too old or signed out. The window can't update or sign in an
  * agent itself; it asks for the pane, and Preferences shows it.
  */
-function openAgentPreferences(): void {
-  openPreferencesPane('agents');
+/**
+ * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
+ * failed, or Add Agent… (#1878).
+ */
+function openAgentPreferences(place?: PreferencesPlace): void {
+  openPreferencesPane(
+    'agents',
+    place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
+  );
 }
 
 /**
@@ -2122,8 +2143,9 @@ function openAgentPreferences(): void {
  * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
  */
 function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
-  if (!isTauri) return notice.flash('Preferences are in the app.');
+  // Asked first, in a browser tab too, where the journeys read what was asked.
   requestPane(pane, Date.now(), action);
+  if (!isTauri) return notice.flash('Preferences are in the app.');
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -3042,7 +3064,7 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 // The menus show the commands registered by now: plugins register theirs above this line.
 if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
 const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
-shortcutBook.setEntries(shortcutEntries(menuModel));
+shortcutBook.setEntries(shortcutEntries(menuModel, editor.commands.list()));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
 publishShortcutEntries(shortcutBook.entries());
 const checkDrawnCommands = drawnCommandsCheck(editor.commands);

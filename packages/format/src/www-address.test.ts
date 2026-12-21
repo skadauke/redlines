@@ -55,20 +55,23 @@ describe('a change right in front of a www. address (#1601)', () => {
     // The review of #1762: there a marker moved for the address or the shortcode could stand in a
     // delimiter run, after a `<`, or after a space that the file reads where the view has none. The
     // edit is written as before, a replacement of its unit, which reads alike in every order.
-    for (const [text, old, insert] of [
+    for (const row of [
       ['## www.c.io. www.b.com **bold** see\n', 'm *', 'ab'],
       ['- [ ] **www.f.org** www.a.org/x *it*:tent:\n', ' *i', '*'],
       [':smile:b _www.h.org_ *www.g.org* **ab**:tent:\n', '* *', '*'],
       ['- [ ] x <www.k.org> y\n', 'www', 'w w'],
       // A space typed at the start of a heading's or a task item's text, in front of an address.
-      ['## www.b.com.\n', 'www', ' www'],
+      // At a heading's it is left out (format §3.2, #1608): no view shows it, and nothing is
+      // written.
+      ['## www.b.com.\n', 'www', ' www', '## www.b.com.\n'],
       ['- [ ] www.b.com.\n', 'www', ' www'],
     ] as const) {
+      const [text, old, insert] = row;
       const at = text.indexOf(old);
       const edit = { from: at, to: at + old.length, insert };
       const after = applyChanges(text, trackedEdit(text, edit, context(ada, IDS)));
       expectSound(text, after);
-      expect(newestView(after).text, text).toBe(applyChanges(text, [edit]));
+      expect(newestView(after).text, text).toBe(row[3] ?? applyChanges(text, [edit]));
     }
   });
 

@@ -42,16 +42,16 @@ const ALLOWED: Record<string, { text: string; why: string }[]> = {
       why: 'says what to install',
     },
   ],
-  'plugins/agents/src/ask/session.ts': [
-    {
-      text: 'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
-      why: 'says what to install',
-    },
-  ],
   'plugins/agents/src/may-do-section.ts': [
     {
       text: 'when Claude Code, Codex or the Redlines skill can be updated',
       why: 'an update of the program, by its own updater',
+    },
+  ],
+  'apps/desktop/src/dev-agents.ts': [
+    {
+      text: "'too-old': 'Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer.',",
+      why: "the dev page's scripted too-old failure, as the look says it: the program's version",
     },
   ],
   'apps/desktop/src/preferences/main.ts': [

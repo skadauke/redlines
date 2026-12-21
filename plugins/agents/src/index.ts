@@ -8,6 +8,8 @@ export { createRuns } from './runs.ts';
 export type { RunController } from './runs.ts';
 export { blockedMessage } from './blocked-message.ts';
 export { createLiveLines } from './live-line.ts';
+export { FAILURE_CAUSES, failureOffer, placeOf } from './failure.ts';
+export type { FailureOffer, FailureStep, PreferencesPlace } from './failure.ts';
 export type { LiveLines } from './live-line.ts';
 export {
   renderAgentsPane,
@@ -22,7 +24,9 @@ export {
   type OpenClawDeps,
   type OpenClawInput,
 } from './openclaw-pane.ts';
-export { renderCommentText, resolveCitation } from './comment-text.ts';
+export { fileLinks, renderCommentText, resolveCitation } from './comment-text.ts';
+export type { CommentTextDeps } from './comment-text.ts';
+export type { FileTarget, LinkDeps } from './links.ts';
 export { createAsk, findQuote } from './ask/index.ts';
 export { trackChanges } from './ask/decisions.ts';
 export type { BubbleSize } from './ask/index.ts';

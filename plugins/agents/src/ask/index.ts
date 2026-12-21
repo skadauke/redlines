@@ -14,11 +14,14 @@ import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/edit
 import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
+import type { PreferencesPlace } from '../failure.ts';
+import type { LinkDeps } from '../links.ts';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
 import { agentHandle } from '../runs.ts';
-import { placeCaret } from './decisions.ts';
+import { countChanges } from '../change-line.ts';
+import { type ChangeTracker, placeCaret, trackChanges } from './decisions.ts';
 import { askHeld, setHeld } from './held.ts';
 import { EDGE, GRIP_REACH, holdToMargin, placeBubble } from './place.ts';
 import {
@@ -34,9 +37,14 @@ import { askTarget, setTarget, targetOf } from './target.ts';
 export { findQuote } from './answer.ts';
 export type { BubbleSize } from './bubble.ts';
 
-export interface AskOptions extends AskDeps {
+export interface AskOptions extends AskDeps, LinkDeps {
   /** Shows a one-line message that doesn't interrupt, for what can't be done. */
   notice(message: string): void;
+  /**
+   * What became of the changes the agents suggested (#1880), which the line under the answer says:
+   * the window's, which the chat shares (`trackChanges`). Without it Ask watches the editor itself.
+   */
+  changes?: ChangeTracker;
   /**
    * Has the comment rail lay the bubble out among its notes, level with the start of the text asked
    * about (`anchor`, a position that follows the text), as it does a new comment's box: the notes
@@ -74,9 +82,10 @@ export interface AskOptions extends AskDeps {
   showLog?: (path: string) => void;
   /**
    * Opens Preferences › Agents, where an agent is updated or signed in: what a failed line offers
-   * when Preferences can put the failure right. Without it, such a failure offers no way there.
+   * when Preferences can put the failure right, at `place` in it. Without it, such a failure offers
+   * no way there.
    */
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /**
    * Where the size the person gives the bubble by its edges is kept, for the next bubble and the
    * next launch (#1378). Without it, the size is kept for as long as Ask is.
@@ -187,8 +196,6 @@ interface Open {
   at: number;
   /** The conversation this Ask is in the chat (#1592): its turns carry it. */
   id: string;
-  /** What the person did with the changes the bubble lists, until they are decided again. */
-  decided: 'accepted' | 'rejected' | null;
   /** The change Show went to last, so that the next press goes on to the one after it. */
   shown: number;
   /** The passages marked in the text as held, to mark them again only when they change. */
@@ -197,12 +204,14 @@ interface Open {
 }
 
 /**
- * Adds Ask to an editor: the command Ask… (⌥⌘A, in the Format menu beside Add Comment) and the
+ * Adds Ask to an editor: the command Ask… (⌥⌘K, in the Format menu beside Add Comment) and the
  * bubble it opens. Register it where the Format menu lists it, after the review interface, and
  * before the menus are drawn.
  */
 export function createAsk(editor: Editor, options: AskOptions): Ask {
   const { view } = editor;
+  // Made before the changes can be decided, and before Ask's own listener, which reads it.
+  const tracker = options.changes ?? trackChanges(editor);
   const doc = view.dom.ownerDocument;
   const win = doc.defaultView ?? window;
   let open: Open | null = null;
@@ -278,16 +287,14 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     return turns.findLast((turn) => (turn.changes?.length ?? 0) > 0) ?? turns.at(-1);
   };
 
-  /** What the bubble says of the changes: how many are undecided, or what was done with them. */
+  /** What the line under the answer says of the changes: how many came to what (#1880). */
   const changesOf = (mine: Open): AskChangesView | null => {
     const { state } = mine.session;
     if (state.changes.length === 0) return null;
-    const pending = pendingChanges(mine).length;
-    return {
-      agentName: changesBy(mine)?.agent.name ?? state.choice?.agent.name ?? 'The agent',
-      pending,
-      decided: pending === 0 ? mine.decided : null,
-    };
+    return countChanges(
+      changesBy(mine)?.agent.name ?? state.choice?.agent.name ?? 'The agent',
+      state.changes.map((change) => tracker.stateOf(change).state),
+    );
   };
 
   /** The author color the document gives the agent of the changes: its marks have it, else gray. */
@@ -320,8 +327,6 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
   const render = () => {
     if (!open) return;
     const { state } = open.session;
-    // A new question is about changes that are not decided yet.
-    if (state.pending !== null) open.decided = null;
     open.bubble.render({
       turns: state.turns,
       pending: state.pending,
@@ -338,26 +343,6 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     });
     markHeld(open);
     place();
-  };
-
-  /** Accept or Reject on the changes the bubble lists: all that stand, in one step Undo takes back. */
-  const decide = (decision: 'accept' | 'reject') => {
-    const mine = open;
-    if (!mine) return;
-    const decidable = new Set(editor.getUiState().changes.map(({ id }) => id));
-    const ids = pendingChanges(mine)
-      .flatMap((change) => change.ids)
-      .filter((id) => decidable.has(id));
-    if (ids.length === 0) return render();
-    try {
-      if (decision === 'accept') editor.accept(ids);
-      else editor.reject(ids);
-      mine.decided = decision === 'accept' ? 'accepted' : 'rejected';
-    } catch (error) {
-      if (!(error instanceof EditError)) throw error;
-      options.notice(error.message);
-    }
-    render();
   };
 
   /** Show on the changes: the text where the next undecided one is, going round. */
@@ -621,11 +606,15 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       // The agent that failed is never answered for: the failure offers the built-in agent, and
       // the question is asked again of it only when the person presses (#1595).
       askInstead: (agent) => session.askInstead(agent),
+      // A failure's Try Again asks the same question once more (#1878).
+      askAgain: () => session.askAgain(),
       answerReach: (answer) => session.answerReach(answer),
-      decideChanges: decide,
       showChange,
       ...(options.showLog ? { showLog: options.showLog } : {}),
       ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
+      // An answer's links (#1881): a web address opens in the browser, a file in the project here.
+      openLink: options.openLink,
+      findFile: options.findFile,
       makeComment,
       openChat: () => {
         const turns = session.state.turns;
@@ -690,7 +679,6 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       lastQuestion: { text: drafts[draftAt(quote, range.from)]?.text ?? '', answers: 0 },
       at: range.from,
       id: conversationId,
-      decided: null,
       shown: 0,
       heldKey: '',
       opening: false,
@@ -742,7 +730,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     {
       id: 'ask.start',
       title: 'Ask…',
-      shortcut: 'Mod-Alt-a',
+      shortcut: 'Mod-Alt-k',
       menu: 'review',
       group: 'comment',
       // The question's own box is a field: choosing Ask again, from the menu, asks about the new
@@ -762,6 +750,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       close();
       removeCommand();
       removeExtension();
+      if (!options.changes) tracker.destroy();
     },
   };
 }
