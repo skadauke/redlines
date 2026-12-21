@@ -59,6 +59,8 @@ import {
   type TextChange,
   fineEdit,
   fineEdits,
+  gridCaret,
+  type MarkdownDialect,
   trackedEdit,
   type Unit,
   type UnitKind,
@@ -113,6 +115,8 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from './field.ts';
+import { picturesOn } from '../picture-line.ts';
+import { calloutOf } from '../preview/callout.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -783,6 +787,7 @@ function trackEditsWith(
     },
     fileTextFor(state, text),
     true,
+    ctx.dialect,
   );
 }
 
@@ -871,6 +876,8 @@ function untrackEdits(
     backward,
     (doc, edit) => untrackedEdit(doc, edit, { random, author, dialect: state.facet(dialectFacet) }),
     fileTextFor(state, text),
+    false,
+    state.facet(dialectFacet),
   );
   return {
     ...made,
@@ -947,6 +954,7 @@ function formatEdits(
   make: (text: string, edit: TextChange, parsed: Parsed) => TextChange[],
   file: string | null = null,
   tracked = false,
+  dialect?: MarkdownDialect,
 ): Tracked {
   // A file with line breaks of more than one kind is written on its own text, so that the format
   // sees the kind of each break a change takes out (#924); what it writes comes back as the
@@ -997,8 +1005,10 @@ function formatEdits(
         'no-legal-placement',
       );
     }
-    if (edit.main) caret = caretAfter(before, after, mapped, backward);
-    else if (caret !== null) caret = step.mapPos(caret, -1);
+    if (edit.main) {
+      // In a grid table the format fits the edit to the grid, and knows where the caret is then.
+      caret = gridCaret(text, mapped, next, dialect) ?? caretAfter(before, after, mapped, backward);
+    } else if (caret !== null) caret = step.mapPos(caret, -1);
     changes = changes.compose(step);
     text = next;
     before = after;
@@ -1306,9 +1316,6 @@ function throughOpenParagraph(
   return { back, text, edit: at, caret: { at: start, length }, item: false };
 }
 
-/** An image alone in its paragraph: `![…](…)`, with pandoc's attributes or not, or an `<img>` tag. */
-const PICTURE = /^(?:!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?|<img\b[^<>]*>)$/i;
-
 /** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
 const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
 
@@ -1318,21 +1325,44 @@ const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
  * (`throughOpenParagraph`, #1826). Not after a table's last row: with the split rejected and the
  * insertion accepted, the text would stand after the row's last pipe, a cell past the header's that
  * every reader drops, so that what was accepted shows nowhere. Nor after an image alone in its
- * paragraph, which a marker on its line keeps from being a figure (format §3.3), nor after a tag
+ * paragraph (`picturesOn`, as the view draws it), which a marker on its line keeps from being a
+ * figure (format §3.3), nor after a tag
  * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
- * pending. There the text is written on its own line below the block, as ↓ at the end of the
+ * pending, nor after a Quarto div's closing fence. There the text is written on its own line below the block, as ↓ at the end of the
  * document wrote it (#514), and the block's lines are left as they are. False where the parse
  * hasn't reached `pos`.
  */
 function splitsFromText(state: EditorState, pos: number): boolean {
   const tree = syntaxTree(state);
   if (tree.length < pos) return false;
+  // A Quarto div's closing fence, which a marker after it would keep from closing (#1848).
+  if (
+    state.facet(dialectFacet) === 'pandoc' &&
+    /^[ \t]*:{3,}[ \t]*$/.test(state.doc.lineAt(pos).text)
+  ) {
+    return false;
+  }
   for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name === 'Table') return false;
-    if (node.name === 'Paragraph') return !PICTURE.test(state.sliceDoc(node.from, pos).trim());
+    // A paragraph, or a task's text, of one line of pictures alone, in any container (#1848).
+    if (node.name === 'Paragraph' || node.name === 'Task') {
+      const line = state.doc.lineAt(pos);
+      return !(firstDrawnLine(state, node) === line.number && picturesOn(state, line));
+    }
     if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
   }
   return true;
+}
+
+/**
+ * The number of a paragraph's first line as the view draws it: its own first line, or, in an alert,
+ * the line after the alert's type (and title), which the view draws as the alert's head (#1848).
+ */
+function firstDrawnLine(state: EditorState, paragraph: SyntaxNode): number {
+  const first = state.doc.lineAt(paragraph.from).number;
+  const quote = paragraph.parent;
+  const alert = quote && calloutOf(state, quote);
+  return alert && state.doc.lineAt(alert.from).number === first ? first + 1 : first;
 }
 
 /**

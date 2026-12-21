@@ -36,7 +36,7 @@ test.describe('an agent’s links', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     await bubble.locator('textarea').fill('show links');
     await j.press('Enter');

@@ -552,9 +552,12 @@ describe('what an agent may read', () => {
     const c1 = ask(s, 'Look here.');
     runs.posted({ thread: c1, id: c1, text: '@Claude look' });
     await vi.waitFor(() =>
-      expect(runs.line(c1)).toMatchObject({
+      // What was thrown is no line's words: it may hold a path (review of #1929).
+      expect(runs.line(c1)).toEqual({
         kind: 'failed',
-        message: "Claude didn't start: The app could not be reached.",
+        agent: 'claude',
+        agentName: 'Claude',
+        message: "Claude didn't start.",
       }),
     );
     expect(s.claude.requests).toHaveLength(0);
@@ -1157,7 +1160,8 @@ describe('a run', () => {
         kind: 'failed',
         agent: 'claude',
         agentName: 'Claude',
-        message: "Claude couldn't start Redlines' tools. Try again, or restart Redlines.",
+        message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+        cause: 'tools',
       }),
     );
     expect(s.editor.getDoc()).toBe(posted);
@@ -1372,7 +1376,7 @@ describe('a run', () => {
     const s = setup({
       claude: events({
         type: 'error',
-        message: 'Claude has hit its usage limit. Try again later.',
+        message: 'Claude has hit its usage limit.',
       }),
       codex: waits(release.opened),
     });
@@ -1381,7 +1385,7 @@ describe('a run', () => {
       kind: 'failed',
       agent: 'claude',
       agentName: 'Claude',
-      message: 'Claude has hit its usage limit. Try again later.',
+      message: 'Claude has hit its usage limit.',
     };
     // While Codex runs, its line takes the failure's place.
     await vi.waitFor(() =>
@@ -1503,9 +1507,9 @@ describe('a run', () => {
     await vi.waitFor(() =>
       expect(signedOut.line(c1)).toMatchObject({
         kind: 'failed',
-        message: "Claude isn't signed in. Run `claude auth login`.",
-        // Preferences › Agents has the button for it, which the line offers to open.
-        setup: true,
+        // What to do is the line's button, never a command to type (#1878).
+        message: "Claude isn't signed in.",
+        cause: 'signed-out',
       }),
     );
   });
@@ -1538,16 +1542,16 @@ describe('a run', () => {
       expect(tooOld.line(c1)).toMatchObject({
         kind: 'failed',
         message: 'Update Claude Code to 2.1.318 or newer.',
-        setup: true,
+        cause: 'too-old',
       }),
     );
   });
 
-  it('marks a failure the agent says Preferences can put right, and no other', async () => {
-    const signedOut = "Claude isn't signed in. Run `claude auth login`.";
+  it('keeps the cause the agent gives a failure, and gives none to one that has none', async () => {
+    const signedOut = "Claude isn't signed in.";
     const s = setup({
-      claude: events({ type: 'error', message: signedOut, setup: true }),
-      codex: events({ type: 'error', message: 'Codex has hit its usage limit. Try again later.' }),
+      claude: events({ type: 'error', message: signedOut, cause: 'signed-out' }),
+      codex: events({ type: 'error', message: 'Codex has hit its usage limit.' }),
     });
     const claudeThread = ask(s, '@Claude hi');
     await vi.waitFor(() =>
@@ -1556,12 +1560,69 @@ describe('a run', () => {
         agent: 'claude',
         agentName: 'Claude',
         message: signedOut,
-        setup: true,
+        cause: 'signed-out',
       }),
     );
     const codexThread = ask(s, '@Codex hi');
     await vi.waitFor(() => expect(s.runs.line(codexThread)?.kind).toBe('failed'));
-    expect(s.runs.line(codexThread)).not.toHaveProperty('setup');
+    expect(s.runs.line(codexThread)).not.toHaveProperty('cause');
+  });
+
+  describe('Try Again on a failure (#1878)', () => {
+    it('runs the same post again, of the same agent, and the reply lands in the thread', async () => {
+      let calls = 0;
+      const s = setup({
+        async *claude({ tools }) {
+          await tools.initialize();
+          calls++;
+          if (calls === 1) {
+            yield { type: 'error', message: "Claude can't reach the network.", cause: 'network' };
+            return;
+          }
+          await tools.call('reply', { text: 'Done now.' });
+          yield { type: 'done' };
+        },
+      });
+      const thread = ask(s, '@Claude look');
+      await vi.waitFor(() => expect(s.runs.line(thread)).toMatchObject({ cause: 'network' }));
+      s.runs.retry(thread);
+      await vi.waitFor(() => expect(s.runs.line(thread)).toBeNull());
+      expect(s.claude.requests.map(({ prompt }) => prompt)).toEqual([
+        '@Claude look',
+        '@Claude look',
+      ]);
+      expect(entries(s.editor, thread).at(-1)).toMatchObject({ text: 'Done now.' });
+    });
+
+    it('looks at the agent afresh, which may be signed in since', async () => {
+      let state: AgentState = { found: true, signedIn: false, reason: 'signed-out' };
+      const s = setup({ detect: () => Promise.resolve(state) });
+      const thread = ask(s, '@Claude look');
+      await vi.waitFor(() =>
+        expect(s.runs.line(thread)).toMatchObject({
+          message: "Claude isn't signed in.",
+          cause: 'signed-out',
+        }),
+      );
+      expect(s.claude.requests).toHaveLength(0);
+      state = { found: true, signedIn: true };
+      s.runs.retry(thread);
+      await vi.waitFor(() => expect(s.runs.line(thread)).toBeNull());
+      expect(s.claude.requests).toHaveLength(1);
+    });
+
+    it('does nothing where nothing failed, and puts away a failure whose post is gone', async () => {
+      const s = setup({ claude: events({ type: 'error', message: 'Claude stopped.' }) });
+      const thread = ask(s, '@Claude look');
+      s.runs.retry('nothing-here');
+      await vi.waitFor(() => expect(s.runs.line(thread)?.kind).toBe('failed'));
+      // The comment that asked is taken back.
+      expect(undo(s.editor.view)).toBe(true);
+      s.runs.documentChanged();
+      s.runs.retry(thread);
+      expect(s.runs.line(thread)).toBeNull();
+      expect(s.claude.requests).toHaveLength(1);
+    });
   });
 
   it('asks the host to look for agents again after a run fails for sign-in', async () => {
@@ -1588,7 +1649,7 @@ describe('a run', () => {
     const s = setup({
       claude: events(
         { type: 'started', logPath: '/logs/claude.jsonl' },
-        { type: 'error', message: 'Claude has hit its usage limit. Try again later.' },
+        { type: 'error', message: 'Claude has hit its usage limit.' },
       ),
     });
     const thread = ask(s, '@Claude hi');
@@ -1597,7 +1658,7 @@ describe('a run', () => {
         kind: 'failed',
         agent: 'claude',
         agentName: 'Claude',
-        message: 'Claude has hit its usage limit. Try again later.',
+        message: 'Claude has hit its usage limit.',
         logPath: '/logs/claude.jsonl',
       }),
     );
@@ -1611,7 +1672,7 @@ describe('a run', () => {
     await vi.waitFor(() =>
       expect(s.runs.line(thread)).toMatchObject({
         kind: 'failed',
-        message: "Claude couldn't start Redlines' tools. Try again, or restart Redlines.",
+        message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
         logPath: '/logs/claude-2.jsonl',
       }),
     );
@@ -1622,7 +1683,7 @@ describe('a run', () => {
       async *claude({ tools }) {
         await tools.initialize();
         await tools.call('str_replace', { old_str: 'April', new_str: 'May' });
-        yield { type: 'error', message: 'Claude has hit its usage limit. Try again later.' };
+        yield { type: 'error', message: 'Claude has hit its usage limit.' };
       },
     });
     const thread = ask(s, '@Claude move it');

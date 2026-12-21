@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { mountForTest } from './test-helpers.ts';
 
 /** The classes of the picture the embed draws for a document that is `source` alone. */
-function drawn(source: string): string[] {
-  const { view } = mountForTest('plan');
+async function drawn(source: string): Promise<string[]> {
+  const { view } = await mountForTest('plan');
   view.dispatch({
     changes: { from: 0, to: view.state.doc.length, insert: `Before.\n\n${source}\n\nAfter.\n` },
     selection: { anchor: 0 },
@@ -19,23 +19,23 @@ function drawn(source: string): string[] {
 }
 
 describe('a picture in the website’s editor (#1866)', () => {
-  it('stands at the left with no alignment, as a block of its own', () => {
+  it('stands at the left with no alignment, as a block of its own', async () => {
     for (const source of [
       '![A chart](https://example.org/chart.png)',
       '<img src="https://example.org/chart.png" width="311">',
     ]) {
-      const classes = drawn(source);
+      const classes = await drawn(source);
       expect(classes).toContain('rl-image-own');
       expect(classes).not.toContain('rl-image-center');
       expect(classes).not.toContain('rl-image-right');
     }
   });
 
-  it('is centered, or at the right, where the file says so', () => {
-    expect(drawn('<img src="https://example.org/chart.png" align="center">')).toContain(
+  it('is centered, or at the right, where the file says so', async () => {
+    expect(await drawn('<img src="https://example.org/chart.png" align="center">')).toContain(
       'rl-image-center',
     );
-    expect(drawn('<img src="https://example.org/chart.png" align="right">')).toContain(
+    expect(await drawn('<img src="https://example.org/chart.png" align="right">')).toContain(
       'rl-image-right',
     );
   });

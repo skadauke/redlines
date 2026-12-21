@@ -573,21 +573,21 @@ describe('what goes wrong', () => {
     expect(session.state.line).toMatchObject({
       kind: 'failed',
       agentName: 'Claude',
-      message: "Claude isn't signed in. Run `claude auth login`.",
-      // Preferences can sign it in: the line offers them.
-      setup: true,
+      // What to do is the line's button, never a command to type (#1878).
+      message: "Claude isn't signed in.",
+      cause: 'signed-out',
     });
     session.dismiss();
     expect(session.state.line).toBeNull();
   });
 
-  it('flags a failure that Preferences can put right, and no other', async () => {
+  it('keeps the cause the agent gives a failure, and gives none to one that has none', async () => {
     const signedOut = setup({
-      claude: events({ type: 'error', message: "Claude isn't signed in.", setup: true }),
+      claude: events({ type: 'error', message: "Claude isn't signed in.", cause: 'signed-out' }),
     });
     signedOut.session.ask('What?');
     await done(signedOut.session);
-    expect(signedOut.session.state.line).toMatchObject({ kind: 'failed', setup: true });
+    expect(signedOut.session.state.line).toMatchObject({ kind: 'failed', cause: 'signed-out' });
 
     const limit = setup({
       claude: events({ type: 'error', message: 'Claude has hit its usage limit.' }),
@@ -595,14 +595,55 @@ describe('what goes wrong', () => {
     limit.session.ask('What?');
     await done(limit.session);
     expect(limit.session.state.line).toMatchObject({ kind: 'failed' });
-    expect(limit.session.state.line).not.toHaveProperty('setup');
+    expect(limit.session.state.line).not.toHaveProperty('cause');
+  });
+
+  it('says no agent is set up, which the line offers to set up (#1878)', async () => {
+    const { session } = setup({ noAgents: true });
+    session.ask('What?');
+    await done(session);
+    expect(session.state.line).toMatchObject({
+      kind: 'failed',
+      message: 'No agent is set up.',
+      cause: 'no-agent',
+    });
+  });
+
+  it('asks the question that failed again, of the agent as it is now (#1878)', async () => {
+    const { session, claude } = setup({
+      claude: events({ type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' }),
+    });
+    session.ask('What is it?');
+    await done(session);
+    expect(session.state.line).toMatchObject({ kind: 'failed', cause: 'limit' });
+    claude.script = answers('An answer.');
+    expect(session.askAgain()).toBe('What is it?');
+    await done(session);
+    expect(session.state.line).toBeNull();
+    expect(session.state.turns.map((turn) => [turn.question, turn.answer])).toEqual([
+      ['What is it?', 'An answer.'],
+    ]);
+    expect(claude.requests).toHaveLength(2);
+    // Nothing failed now: there is nothing to ask again.
+    expect(session.askAgain()).toBeNull();
+  });
+
+  it('asks nothing again after a failure was put away', async () => {
+    const { session, claude } = setup({
+      claude: events({ type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' }),
+    });
+    session.ask('What is it?');
+    await done(session);
+    session.dismiss();
+    expect(session.askAgain()).toBeNull();
+    expect(claude.requests).toHaveLength(1);
   });
 
   it('shows the failure the agent reports, with its log', async () => {
     const { session } = setup({
       claude: events(
         { type: 'started', logPath: '/logs/run.log' },
-        { type: 'error', message: 'Claude has hit its usage limit. Try again later.' },
+        { type: 'error', message: 'Claude has hit its usage limit.' },
       ),
     });
     session.ask('What?');
@@ -611,7 +652,7 @@ describe('what goes wrong', () => {
       kind: 'failed',
       agent: 'claude',
       agentName: 'Claude',
-      message: 'Claude has hit its usage limit. Try again later.',
+      message: 'Claude has hit its usage limit.',
       logPath: '/logs/run.log',
     });
     expect(session.state.turns).toEqual([]);
@@ -655,9 +696,10 @@ describe('what goes wrong', () => {
     stopped.session.ask('What?');
     await done(stopped.session);
     expect(stopped.claude.requests).toHaveLength(1);
+    // What was thrown is no line's words: it may hold a path or an address (review of #1929).
     expect(stopped.session.state.line).toMatchObject({
       kind: 'failed',
-      message: 'Claude stopped: The program crashed.',
+      message: 'Claude stopped.',
     });
 
     const never = setup({ rootFails: true });
@@ -666,7 +708,7 @@ describe('what goes wrong', () => {
     expect(never.claude.requests).toHaveLength(0);
     expect(never.session.state.line).toMatchObject({
       kind: 'failed',
-      message: "Claude didn't start: The folder is gone.",
+      message: "Claude didn't start.",
     });
   });
 
