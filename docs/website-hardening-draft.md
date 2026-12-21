@@ -201,8 +201,8 @@ in one of them that was wrong. Everything else here is *tested*.
   - Text pasted next to another person's HTML tag, or across a letter, can read differently in some
     order of decisions (#1135).
   - A change's marker between a letter and a run of underscores can make the file read emphasis that
-    the newest view does not have. A decision among one author's own changes can leave that shape
-    behind (#1306, #1926).
+    the newest view does not have. In rare cases a decision among one author's own changes can
+    still leave that shape behind (#1306, #2036).
   - Deleting a list item's first paragraph beside a rule, a task box, a heading or another person's
     deletion can write a file that does not read as its view, or is refused. A few more shapes are
     listed in #1519 and #1943.

@@ -16,6 +16,7 @@ import { applyChanges } from './changes.ts';
 import { isPandoc } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
+import { encodePayload } from './payload.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
 
@@ -40,9 +41,13 @@ interface Cell {
 
 /** A grid table in a text. A row is a line as columns: one entry for each column of the screen. */
 interface Grid {
+  /** Where the first line's text starts, after the container's prefix. */
   from: number;
   to: number;
+  /** A line break and the container's prefix, which every line but the first starts with. */
   eol: string;
+  /** The container's prefix: a list item's indent, a quote's `> `; empty at the top level. */
+  prefix: string;
   /** Where each line starts, and its text without the line break. */
   lines: { from: number; text: string }[];
   rows: string[][];
@@ -183,30 +188,63 @@ function cellsOf(lines: readonly string[], rows: readonly string[][]): Cell[] | 
   return trace(rows);
 }
 
+/** Whether the line at `from` is under the text of a list item whose content starts `indent` past
+ * `quote` (the quote markers its lines start with): the first line above it indented less is that
+ * item's line, a bullet or a number with its text at that column. */
+function inItemAt(text: string, from: number, quote: string, indent: number): boolean {
+  for (let at = from; at > 0;) {
+    const above = lineStart(text, at - 1);
+    at = above;
+    let line = text.slice(above, lineEnd(text, above)).replace(/\r$/, '');
+    if (line.startsWith(quote)) line = line.slice(quote.length);
+    else if (line.startsWith(quote.trimEnd())) line = line.slice(quote.trimEnd().length);
+    else return false;
+    if (line.trim() === '' || /^ */.exec(line)![0].length >= indent) continue;
+    const item = /^( *)([-+*]|\d{1,9}[.)])( {1,4})\S/.exec(line);
+    return item !== null && item[1]!.length + item[2]!.length + item[3]!.length === indent;
+  }
+  return false;
+}
+
 /**
  * The grid table that the line at `at` is a line of: the lines between two blank lines, or the ends
  * of the text, that are a grid table whole (the line under it may be a line of closers alone, where
- * a mark around the table ends). One that is indented, in a list or a quote, under a
- * line of text or with a marker on a line of it is not read: an edit in it is written as before.
+ * a mark around the table ends). In a list item or a quote, every line of it, and the blank lines
+ * around it, have the container's prefix: the item's content indent (checked against the item's
+ * line above), the quote's `> `, or both. Its lines are then the text after the prefix, and its
+ * line break is a line break and the prefix, so that every offset and join below is the table's
+ * own. One under a line of text or with a marker on a line of it is not read: an edit in it is
+ * written as before.
  */
 function gridAt(text: string, at: number): Grid | undefined {
   const lineAt = (from: number) => text.slice(from, lineEnd(text, from));
   let from = lineStart(text, Math.min(at, text.length));
-  if (!LINE.test(lineAt(from))) return undefined;
+  const prefix = /^[ >]*/.exec(lineAt(from))![0];
+  const own = (line: string) => (line.startsWith(prefix) ? line.slice(prefix.length) : undefined);
+  const blank = (line: string) =>
+    BLANK.test(line.replace(/\r$/, '')) || line.replace(/\r$/, '').trimEnd() === prefix.trimEnd();
+  if (!LINE.test(own(lineAt(from)) ?? '')) return undefined;
   while (from > 0) {
     const above = lineStart(text, from - 1);
     const line = lineAt(above);
-    if (BLANK.test(line)) break;
-    if (!LINE.test(line)) return undefined;
+    if (blank(line)) break;
+    if (!LINE.test(own(line) ?? '')) return undefined;
     from = above;
   }
+  // The quote markers, each with the one space it may have, and the indent of a list item after them.
+  const quote = /^(?:.*>)? ?/.exec(prefix)![0].replace(/^ $/, '');
+  const indent = prefix.length - quote.length;
+  if (indent > 0 && !inItemAt(text, from, quote, indent)) return undefined;
   const lines: Grid['lines'] = [];
   let to = from;
   for (let start = from; ;) {
     const line = lineAt(start);
-    if (start > from && (BLANK.test(line) || CLOSERS.test(line))) break;
-    if (!LINE.test(line)) return undefined;
-    lines.push({ from: start, text: line });
+    const body = own(line);
+    const rest = line.startsWith(prefix.trimEnd()) ? line.slice(prefix.trimEnd().length) : '';
+    const closers = CLOSERS.test(body ?? '') || CLOSERS.test(rest) || CLOSERS.test(line);
+    if (start > from && (blank(line) || closers)) break;
+    if (body === undefined || !LINE.test(body)) return undefined;
+    lines.push({ from: start + prefix.length, text: body });
     to = start + line.length;
     const next = text.indexOf('\n', to);
     if (next < 0) break;
@@ -218,8 +256,9 @@ function gridAt(text: string, at: number): Grid | undefined {
     rows,
   );
   if (!cells) return undefined;
-  const firstEnd = from + lines[0]!.text.length;
-  return { from, to, eol: text[firstEnd] === '\r' ? '\r\n' : '\n', lines, rows, cells };
+  const firstEnd = lines[0]!.from + lines[0]!.text.length;
+  const eol = (text[firstEnd] === '\r' ? '\r\n' : '\n') + prefix;
+  return { from: from + prefix.length, to, eol, lines, rows, cells, prefix };
 }
 
 /** The range of the grid table that the line at `at` is a line of, if it is one: what the file
@@ -514,6 +553,17 @@ const keptOf = (grid: Grid): GridKept => ({
   text: grid.lines.map((line) => line.text).join(grid.eol),
 });
 
+/** `count` line breaks written beside a table in a list item or a quote: each followed by the
+ * container's markers alone, a blank line of it, and the last by the whole prefix where text or the
+ * table's own line comes after it (`text`). At the top level, line breaks alone. */
+function lines(eol: string, prefix: string, count: number, text: boolean): string {
+  let out = '';
+  for (let i = 0; i < count; i++) {
+    out += eol + (i === count - 1 && text ? prefix : prefix.trimEnd());
+  }
+  return out;
+}
+
 /**
  * An edit beside a table, with the blank line that keeps the table apart from the text around it:
  * text typed at its end, or put where the blank line under it was, starts after a blank line, and
@@ -527,32 +577,42 @@ function apart(text: string, edit: TextChange): { edit: TextChange; tables: Grid
   const tables: GridKept[] = [];
   // The table that ends right in front of the edit, with nothing but white space between.
   let end = from;
-  while (end > 0 && isSpace(text[end - 1])) end--;
+  while (end > 0 && gap(text, end - 1)) end--;
   const above = end > 0 ? gridAt(text, end) : undefined;
   if (above && above.to === end) {
     tables.push(keptOf(above));
+    // In a list item or a quote, the lines written take the container's prefix: a blank line its
+    // markers alone (`blankOf`), a line of text all of it.
+    const prefix = above.prefix;
+    const space = prefix.includes('>') ? '[ \\t>]*' : '[ \\t]*';
     let have = breaksIn(text.slice(end, from));
     const lead = /^\s*/.exec(insert)![0];
     have += breaksIn(lead);
     if (lead.length === insert.length) {
       let next = to;
-      while (next < text.length && isSpace(text[next])) next++;
+      while (next < text.length && gap(text, next)) next++;
       have = next === text.length ? 2 : have + breaksIn(text.slice(to, next));
     }
     // The line breaks that the edit would delete there stay; the rest are written.
-    let added = '';
+    let breaks = 0;
     for (; have < 2; have++) {
-      const kept = /^[ \t]*\r?\n/.exec(text.slice(from, to));
+      const kept = new RegExp(`^${space}\\r?\\n`).exec(text.slice(from, to));
       if (kept) from += kept[0].length;
-      else added += eol;
+      else breaks++;
     }
-    if (added !== '' && from === to && from > end && text.startsWith(added, to)) {
+    const added = lines(eol, prefix, breaks, /^[^\s]/.test(insert));
+    const empty = new RegExp(`^${space}\\r?\\n`).exec(text.slice(to));
+    if (prefix && breaks === 1 && from === to && from > end && empty) {
+      // As below, on the blank line of a list item or a quote: the text takes the prefix.
+      from = to = to + empty[0].length;
+      insert = prefix + insert + eol;
+    } else if (breaks > 0 && from === to && from > end && text.startsWith(added, to)) {
       // Text typed on the empty line under the table: typed after the line break that follows it,
       // with that line break after it, which reads the same and keeps its markers off that line.
       from = to = to + added.length;
       insert += added;
     } else insert = added + insert;
-    const blank = /^(?:[ \t]*\r?\n){2}/.exec(text.slice(end, end + 64))?.[0];
+    const blank = new RegExp(`^(?:${space}\\r?\\n){2}`).exec(text.slice(end, end + 64))?.[0];
     if (from === end && blank) {
       const size = blank.length;
       const rest = text.slice(to, to + size);
@@ -581,30 +641,44 @@ function apart(text: string, edit: TextChange): { edit: TextChange; tables: Grid
   }
   // The table that starts right after it.
   let start = to;
-  while (start < text.length && isSpace(text[start])) start++;
+  while (start < text.length && gap(text, start)) start++;
   const below = start < text.length ? gridAt(text, start) : undefined;
   if (below && below.from === start) {
     tables.push(keptOf(below));
+    const prefix = below.prefix;
+    const space = prefix.includes('>') ? '[ \\t>]*' : '[ \\t]*';
     let have = breaksIn(text.slice(to, start));
     const trail = /\s*$/.exec(insert)![0];
     have += breaksIn(trail);
     if (trail.length === insert.length) {
       let last = from;
-      while (last > 0 && isSpace(text[last - 1])) last--;
+      while (last > 0 && gap(text, last - 1)) last--;
       have = last === 0 ? 2 : have + breaksIn(text.slice(last, from));
     }
-    let added = '';
+    let breaks = 0;
     for (; have < 2; have++) {
-      const kept = /\r?\n[ \t]*$/.exec(text.slice(from, to));
+      const kept = new RegExp(`\\r?\\n${space}$`).exec(text.slice(from, to));
       if (kept) to -= kept[0].length;
-      else added += eol;
+      else breaks++;
     }
-    if (added !== '' && from === to && to < start && text.endsWith(added, from)) {
+    // The last line break written is followed by the table's first line, which takes the prefix.
+    const added = lines(eol, prefix, breaks, true);
+    const line = lineStart(text, from);
+    const onBlank = new RegExp(`^${space}$`).test(text.slice(line, from));
+    if (prefix && breaks === 1 && from === to && to < start && onBlank && line > 0) {
+      // On the blank line of a list item or a quote above the table: as below, with the prefix.
+      const before = text[line - 2] === '\r' ? 2 : 1;
+      from = to = line - before;
+      insert = eol + prefix + insert;
+    } else if (breaks > 0 && from === to && to < start && text.endsWith(added, from)) {
       // On the empty line above the table: typed before the line break in front of it.
       from = to = from - added.length;
       insert = added + insert;
     } else insert += added;
-    const blank = /\r?\n[ \t]*\r?\n$/.exec(text.slice(Math.max(0, start - 64), start))?.[0];
+    const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const blank = new RegExp(`\\r?\\n${space}\\r?\\n${escaped}$`).exec(
+      text.slice(Math.max(0, start - 64), start),
+    )?.[0];
     if (to === start && blank) {
       const size = blank.length;
       if (
@@ -871,19 +945,108 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
 // The blank line between a table's last rule and a line of closers alone under it.
 const UNDER = /(^|\n)(\+[-=:+]*\+\r?\n)[ \t]*\r?\n(?=(?:<!--\/[a-z0-9]+-->)+(?:\r?\n|$))/g;
 
+/** In a list item or a quote: a replacement's closer on the line under the last rule, with the
+ * container's prefix, and the blank line that was under the table after it, in the change or in
+ * the text after it. */
+const UNDER_IN = /\n[ \t>]*\+[-=:+]*\+(\r?\n)([ \t>]+)<!--\/([a-z0-9]+)-->(?=\r?\n|$)/g;
+
+/** A replacement of a whole quote (a table's in it is written so, §9.7) that ends the quote: its
+ * closer after the blank line under the quote's last line. */
+const UNDER_QUOTE =
+  /(\n([ \t]*>[ >\t]*)[^\r\n]*)(\r?\n)[ \t]*\r?\n((?:<!--\/[a-z0-9]+-->)+)(?=\r?\n|$)/g;
+const BLANK_AFTER = /^\r?\n([ \t>]*)(?=\r?\n)/;
+
 /**
  * A tracked replacement of a grid table, closed right under the table: alone on the line in place
  * of the blank line there, as after a closing fence (format §9.7). After the blank line, the line
  * the closer stood on would be left blank by every decision, one more under the table each time.
+ * In a list item or a quote the closer has the container's prefix, and the replacement's old text
+ * takes the blank line in, so that rejecting it gives that line back.
  */
-export function closedUnder<T extends { changes: TextChange[] }>(done: T): T {
-  return {
-    ...done,
-    changes: done.changes.map((change) => ({
-      ...change,
-      insert: change.insert.replace(UNDER, '$1$2'),
-    })),
+export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: string): T {
+  const changes = done.changes.map((change) => ({
+    ...change,
+    insert: change.insert.replace(UNDER, '$1$2'),
+  }));
+  /** The old text of `id`'s replacement takes `add` in at its end, in whichever change has it. */
+  const lengthen = (id: string, add: string): boolean => {
+    for (const change of changes) {
+      const opener = change.insert.indexOf(`<!--sub ${id} `);
+      const end = opener < 0 ? -1 : change.insert.indexOf('-->', opener);
+      if (end < 0) continue;
+      change.insert = change.insert.slice(0, end) + add + change.insert.slice(end);
+      return true;
+    }
+    return false;
   };
+  /** Whether the old text of `id`'s replacement ends with a line break, which it then loses unless
+   * `dry`. */
+  const shorten = (id: string, dry: boolean): boolean => {
+    for (const change of changes) {
+      const opener = change.insert.indexOf(`<!--sub ${id} `);
+      const end = opener < 0 ? -1 : change.insert.indexOf('-->', opener);
+      if (end < 0) continue;
+      if (!change.insert.slice(0, end).endsWith('\\n')) return false;
+      if (dry) return true;
+      change.insert = change.insert.slice(0, end - 2) + change.insert.slice(end);
+      return true;
+    }
+    return false;
+  };
+  const shortened: string[] = [];
+  for (const change of changes) {
+    // In a quote the closer stands on the quote's last line, or on a line of the quote of its own
+    // under it, and the blank line that ends the quote stays: right under the quote, pandoc would
+    // take it and the text after it into the quote, and after the blank line, its line would be
+    // left as one more blank line at each decision. A blank line of the quote that is left is one,
+    // and it takes the closer the next time.
+    change.insert = change.insert.replace(
+      UNDER_QUOTE,
+      (
+        found: string,
+        last: string,
+        lead: string,
+        eol: string,
+        closers: string,
+        offset: number,
+        whole: string,
+      ) => {
+        // The replacement's old text ends with the quote's line break, which the closer's own line
+        // now stands for: it goes, so that rejecting gives the file back.
+        const ids = [...closers.matchAll(/<!--\/([a-z0-9]+)-->/g)].map((match) => match[1]!);
+        if (ids.length !== 1) return found;
+        // At the end of the file the old text has no line break to lose, and nothing follows.
+        const ends =
+          offset + found.length === whole.length &&
+          /^\s*(?:<!-- redlines[\s\S]*)?$/.test(text.slice(change.to));
+        if (ends && !shorten(ids[0]!, true)) return `${last}${eol}${lead.trimEnd()}${closers}`;
+        if (!shorten(ids[0]!, true)) return found;
+        shortened.push(ids[0]!);
+        return last.slice(1).trim() === lead.trim()
+          ? `${last}${closers}${eol}`
+          : `${last}${eol}${lead.trimEnd()}${closers}${eol}`;
+      },
+    );
+    for (const id of shortened.splice(0)) shorten(id, false);
+    const ids = [...change.insert.matchAll(UNDER_IN)].map(
+      (match) => [match[3]!, match[1]!, match[2]!] as const,
+    );
+    for (const [id, eol, prefix] of ids) {
+      const closer = `<!--/${id}-->`;
+      const after = () => change.insert.indexOf(closer) + closer.length;
+      const inside = after() < change.insert.length;
+      const rest = inside ? change.insert.slice(after()) : text.slice(change.to);
+      const blank = BLANK_AFTER.exec(rest);
+      // An empty line that ends the item stays, as it does under a comment's closer (`closed`).
+      // An empty line under a quote always ends it.
+      if (blank?.[1] === '' && (prefix.includes('>') || containerEnds(rest, 0, prefix))) continue;
+      if (!blank || !lengthen(id, encodePayload(eol + blank[1]!, eol === '\r\n' ? '\r\n' : '\n')))
+        continue;
+      if (!inside) change.to += blank[0].length;
+      else change.insert = change.insert.slice(0, after()) + rest.slice(blank[0].length);
+    }
+  }
+  return { ...done, changes };
 }
 
 /**
@@ -992,6 +1155,113 @@ export interface GridRange {
   tables: GridKept[];
 }
 
+/** Where a mark's opener stands above a table: at its first line, after the container's prefix,
+ * on a line of its own with a blank line under it, which in a list item or a quote take the
+ * container's prefix too (`lead`). */
+function opened(grid: Grid): { at: number; lead?: string } {
+  if (!grid.prefix) return { at: grid.from };
+  const eol = grid.eol.slice(0, -grid.prefix.length);
+  return { at: grid.from, lead: `${grid.prefix.trimEnd()}${eol}${grid.prefix}` };
+}
+
+/** Whether the container of a table with `prefix` has ended at the empty line at `at`: a quote
+ * always has, and a list item unless the next line with text is indented as the item's text, or is
+ * an item of a list. */
+function containerEnds(text: string, at: number, prefix: string): boolean {
+  if (prefix.includes('>')) return true;
+  // Line by line on the `\n`: `lineEnd` stops at a CRLF's `\r`, and a step past it lands on the `\n`.
+  for (let line = text.indexOf('\n', at) + 1; line > 0 && line < text.length;) {
+    const next = text.indexOf('\n', line);
+    const content = text.slice(line, next < 0 ? text.length : next).replace(/\r$/, '');
+    line = next + 1;
+    if (content.trim() === '') continue;
+    if (/^ */.exec(content)![0].length >= prefix.length) return false;
+    return !/^ *(?:[-+*]|\d{1,9}[.)])(?: |$)/.test(content);
+  }
+  return true;
+}
+
+/**
+ * Where a mark's closer stands under a table: alone on the blank line under it, in place of that
+ * line, as after a closing fence (§9.7). In a list item or a quote it stands after the part of the
+ * container's prefix that the line has, with what the line lacks of it (`indent`): a quote's `>`,
+ * whose one space may be left out, and a list item's indent, which may not. The line may hold the
+ * closers of marks that end there already: this one goes in front of them. With no line under the
+ * table, or one with text on it, the mark is refused.
+ */
+function closed(text: string, grid: Grid): { at: number; indent?: string; lead?: string } {
+  const below = text.indexOf('\n', grid.to);
+  if (below < 0) throw new EditError(GRID_MARK, 'no-legal-placement');
+  const at = below + 1;
+  if (!grid.prefix) return { at };
+  const blank = text.slice(at, lineEnd(text, at)).replace(/\r$/, '');
+  const needed = grid.prefix.endsWith('> ') ? grid.prefix.slice(0, -1) : grid.prefix;
+  // An empty line under the table that ends its container (a quote, whose lines need its `>`, or a
+  // list item followed by text that isn't the item's): that line stays, so the container ends
+  // where it did, and the closer stands on a line of its own above it, in the container, with its
+  // prefix. At the first column, under the container's last line, pandoc would take it and the
+  // text after it into the container as lazy lines; on the empty line, with the prefix, it would
+  // join the two. Gone, it leaves a blank line of the container there, which reads the same.
+  if (blank === '' && containerEnds(text, at, grid.prefix)) return { at: grid.to, lead: needed };
+  let kept = 0;
+  while (kept < blank.length && blank[kept] === grid.prefix[kept]) kept++;
+  if (kept < blank.length && !CLOSERS.test(blank.slice(kept))) {
+    throw new EditError(GRID_MARK, 'no-legal-placement');
+  }
+  return kept < needed.length ? { at: at + kept, indent: needed.slice(kept) } : { at: at + kept };
+}
+
+/** Whether the character at `at` is white space, or a quote's `>` in the prefix of its line: what
+ * lies between a table and the text beside it, in a quote as at the top. */
+function gap(text: string, at: number): boolean {
+  const char = text[at];
+  if (isSpace(char)) return true;
+  return char === '>' && /^[ >]*$/.test(text.slice(lineStart(text, at), at));
+}
+
+/** The opener of a mark that the usual rules put at the start of a table: it stands as an end in
+ * the table does, and the table is one the mark must leave whole (`tables`). */
+function edgeOpened(text: string, at: number, tables: GridKept[]) {
+  const grid = gridAt(text, at);
+  if (grid?.from !== at) return undefined;
+  if (!tables.some((table) => table.from === grid.from)) tables.push(keptOf(grid));
+  return opened(grid);
+}
+
+/** The closer of a mark that the usual rules put at the end of a table, as `edgeOpened`. */
+function edgeClosed(text: string, at: number, tables: GridKept[]) {
+  const grid = at > 0 ? gridAt(text, at) : undefined;
+  if (grid?.to !== at) return undefined;
+  if (!tables.some((table) => table.from === grid.from)) tables.push(keptOf(grid));
+  return closed(text, grid);
+}
+
+/**
+ * A range with no end in a table, as the usual rules placed it: an end they put at a table's edge
+ * (from a list item's marker after it, say, or a heading's text before it) would stand on the
+ * table's line, and stands as an end in the table does instead.
+ */
+function atEdges(text: string, placed: AroundInclude, tables: GridKept[]): AroundInclude {
+  const opener = placed.from === placed.to ? undefined : edgeOpened(text, placed.from, tables);
+  const closer = placed.from === placed.to ? undefined : edgeClosed(text, placed.to, tables);
+  if (!opener && !closer) return placed;
+  const around: AroundInclude = { ...placed };
+  if (opener) {
+    around.from = opener.at;
+    around.openerLine = true;
+    around.openerBlank = opener.lead === undefined;
+    if (opener.lead !== undefined) around.openerLead = opener.lead;
+    else delete around.openerLead;
+  }
+  if (closer) {
+    around.to = closer.at;
+    around.closerLine = closer.lead !== undefined;
+    if (closer.indent) around.closerIndent = closer.indent;
+    if (closer.lead !== undefined) around.closerLead = closer.lead;
+  }
+  return around;
+}
+
 /**
  * A comment's or a highlight's range with an end in a grid table (format §9.7): no marker stands in
  * a cell, so the end goes out to the whole table. The opener stands alone on a line in front of the
@@ -1010,13 +1280,13 @@ export function aroundGrids(text: string, range: Range): GridRange | undefined {
   let last = point ? first : gridAt(text, range.to);
   if (!point && !first) {
     let at = range.from;
-    while (at < range.to && isSpace(text[at])) at++;
+    while (at < range.to && gap(text, at)) at++;
     const grid = at < range.to ? gridAt(text, at) : undefined;
     if (grid?.from === at) first = grid;
   }
   if (!point && !last) {
     let at = range.to;
-    while (at > range.from && isSpace(text[at - 1])) at--;
+    while (at > range.from && gap(text, at - 1)) at--;
     const grid = at > range.from ? gridAt(text, at) : undefined;
     if (grid?.to === at) last = grid;
   }
@@ -1031,38 +1301,46 @@ export function aroundGrids(text: string, range: Range): GridRange | undefined {
     // An end at the edge of a table, or in the white space beside it, the rest outside it: the end
     // goes off the table's line, to the text past the white space.
     let back = range.from;
-    while (back > 0 && isSpace(text[back - 1])) back--;
+    while (back > 0 && gap(text, back - 1)) back--;
     const above = first ?? (back < range.from ? gridAt(text, back) : undefined);
     let on = range.to;
-    while (on < text.length && isSpace(text[on])) on++;
+    while (on < text.length && gap(text, on)) on++;
     const under = last ?? (on > range.to ? gridAt(text, on) : undefined);
     const edges = [above, under].flatMap((grid) =>
       grid && !tables.some((t) => t.from === grid.from) ? [keptOf(grid)] : [],
     );
-    if (tables.length + edges.length === 0) return undefined;
     let { from, to } = range;
-    if (above && from >= above.to) while (from < text.length && isSpace(text[from])) from++;
-    if (under && to <= under.from) while (to > 0 && isSpace(text[to - 1])) to--;
+    if (above && from >= above.to) while (from < text.length && gap(text, from)) from++;
+    if (under && to <= under.from) while (to > 0 && gap(text, to - 1)) to--;
     if (point) to = from;
     else if (to < from) to = from;
-    return { inner: { from, to }, apply: (placed) => placed, tables: [...tables, ...edges] };
+    const kept = [...tables, ...edges];
+    return { inner: { from, to }, apply: (placed) => atEdges(text, placed, kept), tables: kept };
   }
-  const startAt = head?.from;
-  let endAt: number | undefined;
-  if (tail) {
-    const below = text.indexOf('\n', tail.to);
-    if (below < 0) throw new EditError(GRID_MARK, 'no-legal-placement');
-    endAt = below + 1;
-  }
+  const open = head && opened(head);
+  const close = tail && closed(text, tail);
+  const startAt = open?.at;
+  const endAt = close?.at;
   const apply = (placed: AroundInclude): AroundInclude => {
-    const from = startAt ?? placed.from;
-    return {
+    // The usual rules may put the other end at the table's edge, from a list item's marker or the
+    // white space beside it: there it stands as an end in the table does.
+    if (!open && !close) return atEdges(text, placed, tables);
+    const opener = open ?? edgeOpened(text, placed.from, tables);
+    const closer = close ?? edgeClosed(text, placed.to, tables);
+    const from = opener?.at ?? placed.from;
+    const around: AroundInclude = {
+      ...placed,
       from,
-      to: Math.max(from, endAt ?? placed.to),
-      openerLine: startAt !== undefined || placed.openerLine,
-      openerBlank: startAt !== undefined || placed.openerBlank === true,
-      closerLine: endAt === undefined && placed.closerLine,
+      to: Math.max(from, closer?.at ?? placed.to),
+      openerLine: opener !== undefined || placed.openerLine,
+      openerBlank: opener ? opener.lead === undefined : placed.openerBlank === true,
+      closerLine: closer ? closer.lead !== undefined : placed.closerLine,
     };
+    if (opener?.lead !== undefined) around.openerLead = opener.lead;
+    else if (opener) delete around.openerLead;
+    if (closer?.indent) around.closerIndent = closer.indent;
+    if (closer?.lead !== undefined) around.closerLead = closer.lead;
+    return around;
   };
   if (startAt !== undefined && endAt !== undefined) {
     return {

@@ -36,6 +36,11 @@ describe('⌘Return twice at the end of a quote leaves it (#1962)', () => {
     'Above.⏎⏎> two‸⏎⏎after',
     '> > two‸⏎⏎after',
     '- item⏎⏎  > two‸⏎⏎after',
+    // A quote whose last line is lazy, at the file's end: with Track Changes on, the ledger the
+    // first ⌘Return adds took the open paragraph's line with it (#2047).
+    '> two‸⏎after',
+    '> two‸⏎after⏎',
+    '> one⏎two‸',
   ]) {
     for (const tc of [false, true]) {
       it(`${doc}, Track Changes ${tc ? 'on' : 'off'}: as Return does there`, () => {
@@ -62,5 +67,26 @@ describe('⌘Return twice at the end of a quote leaves it (#1962)', () => {
         expect(problems, 'every invariant').toEqual([]);
       });
     }
+  }
+});
+
+describe('⌘Return at the end of a quote whose last line is lazy, at the file’s end (#2047)', () => {
+  // The first ⌘Return opens the empty paragraph and writes nothing, Track Changes on as off; the
+  // second leaves the quote; the letter typed is a paragraph under it.
+  for (const tc of [false, true]) {
+    it(`Track Changes ${tc ? 'on' : 'off'}`, () => {
+      const doc = '> two‸⏎after';
+      const once = runScript({ name: doc, doc, keys: ['Mod-Enter'], tc, expect: {} });
+      expect(once.file).toBe(once.start);
+      const typed = runScript({
+        name: doc,
+        doc,
+        keys: ['Mod-Enter', 'Mod-Enter', TYPED],
+        tc,
+        expect: {},
+      });
+      expect(newestView(typed.file).text).toBe('> two\nafter\n\nx');
+      if (!tc) expect(typed.file).toBe('> two\nafter\n\nx');
+    });
   }
 });
