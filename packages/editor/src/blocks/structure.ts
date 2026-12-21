@@ -96,6 +96,8 @@ function treeTo(state: EditorState, to: number) {
 /** Leaf blocks by node name. Headings are found by their prefix below. */
 const LEAVES: Record<string, BlockKind> = {
   Paragraph: 'paragraph',
+  // A task's text, all its lines, which the parse gives in place of the item's paragraph (#1963).
+  Task: 'paragraph',
   FencedCode: 'code',
   CodeBlock: 'code',
   Table: 'table',
@@ -476,7 +478,9 @@ function blockOf(state: EditorState, leaf: SyntaxNode): Block {
   // text that follows markers at the start of a block is a paragraph's (review I4).
   if (kind === 'html' && startsWithMarkerText(state, node, first)) kind = 'paragraph';
   const lines = { from: first.from, to: last.to };
-  let text = { from: node.from, to: run ? run.to : node.to };
+  // A task's node starts at its box, which is the item's syntax: its text starts after the box.
+  const start = node.name === 'Task' ? (containers.at(-1)?.prefix.to ?? node.from) : node.from;
+  let text = { from: start, to: run ? run.to : node.to };
   const block: Block = {
     kind,
     text,
