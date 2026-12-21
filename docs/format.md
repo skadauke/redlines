@@ -3021,7 +3021,8 @@ it, one per line:
     the review view shows the rows, is itself a deleted row that waits (a deletion line at the same
     position, after this one, that is not the kept copy of a move), the point goes in that
     deletion's payload, at the start of the text of its first cell; for a row that comes back last,
-    where the row before it is such a deletion, at the end of the text of its last cell. Rejecting
+    or one whose next row has no pipe at its start (whose first cell can't take a marker), where
+    the row before it is such a deletion, at the end of the text of its last cell. Rejecting
     that deletion then writes the point back where accepting the first one after it would have put
     it, and accepting it passes the point on by the same rule.
   - **Every order** of the deletion's decision and the other decisions in the table reads alike
@@ -3032,7 +3033,14 @@ it, one per line:
     row that stands after them, in either order. Where the row next to the deleted one is another
     person's inserted row, deciding that row first moves the point with it, as this rule moves a
     comment of any row that leaves, and the words read alike in every order.
-  - **Which comments stay.** Only one with every marker in the text of the row's cells. One with a
+  - **Beside a pending move** the place would depend on whether the move is decided first: the row
+    that now stands after the deleted one leaves or comes back with the move's decision. So a table
+    with a pending move of rows or columns keeps no comment in a deletion: deleting a row there
+    makes the comment a point at once, as with Track Changes off (below); and a move made in a
+    table whose deletions keep comments makes each of them a point, where accepting its deletion
+    would put it now, in the same write as the move. A highlight has no point, and stays kept.
+  - **Which comments stay.** Only one with every marker in the text of the row's cells, in a table
+    with no pending move (above). One with a
     part outside the row (in another row, or after the row's closing pipe,
     `| 1 | <!--cmt c-->2 |<!--/c-->`), one whose opener stands at the end of the row above (a row
     with no pipe at its start, below), and one whose markers a backtick or a `<!--` elsewhere in the
@@ -3091,7 +3099,9 @@ it, one per line:
   it) is a deleted column that waits at the same position, the point goes in that deletion's
   payload, in its cell of the same row, so that deleted columns next to one another put the point
   in the same place in every order. A comment over two cells of the column, or with a marker
-  outside the column's cell, is not kept, and becomes a point at once. A highlight wholly in a cell of the column stays in the payload the same
+  outside the column's cell, is not kept, and becomes a point at once, and so does one in a table
+  with a pending move, as in a row (a move made beside a kept one makes it a point in the same
+  write). A highlight wholly in a cell of the column stays in the payload the same
   way, comes back when the deletion is rejected, and goes when it is accepted, having no point form
   (rule 4). A comment in a column that leaves the table otherwise (deleted with Track
   Changes off, a tracked deletion accepted, another person's pending column rejected), and the end

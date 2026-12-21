@@ -1692,7 +1692,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   comment's note is in the rail beside the ghost (level with the row it comes back in front of).
   Rejecting the deletion gives the row back with the comment on its words; accepting it makes the
   comment a point comment. A deleted column's ghost cells do the same for a comment in one of
-  them, the note level with that cell's row. Simple shows what
+  them, the note level with that cell's row. In a table with a pending move, a comment is not kept
+  (it is a point at once, as before), since where its point goes would depend on which is decided
+  first. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").
