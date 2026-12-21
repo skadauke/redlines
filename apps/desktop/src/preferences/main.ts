@@ -230,7 +230,8 @@ function devQuartoClaimed(): Partial<PaneDeps> {
  */
 /**
  * The command line's row in a plain page in development (#1890), for the journeys: `?cli=this`
- * (this copy's link), `other` (another copy's), `notOurs` (somebody else's) or `none`. Install
+ * (this copy's link), `root` (one only an administrator may remove), `other` (another copy's),
+ * `gone` (a gone copy's, at home), `notOurs` (somebody else's in /usr/local/bin) or `none`. Install
  * and Remove answer as the app would, and the row asks again after each.
  */
 function devCommandLine(): Partial<PaneDeps> {
@@ -238,10 +239,18 @@ function devCommandLine(): Partial<PaneDeps> {
   const state = new URLSearchParams(location.search).get('cli');
   if (state === null) return {};
   const linked = '/usr/local/bin/redlines';
+  const home = '/Users/ada/.local/bin/redlines';
   const states: Record<string, CommandLineStatus> = {
-    this: { state: 'this', linked, onPath: true, removable: true },
-    other: { state: 'other', linked },
-    notOurs: { state: 'notOurs', linked, what: 'a link to /opt/node/bin/redlines' },
+    this: { state: 'this', linked, onPath: true, removable: true, shared: true },
+    root: { state: 'this', linked, onPath: true, removable: false, shared: true },
+    other: { state: 'other', linked, gone: false, shared: true },
+    gone: { state: 'other', linked: home, gone: true, shared: false },
+    notOurs: {
+      state: 'notOurs',
+      linked,
+      what: 'a link to /opt/node/bin/redlines',
+      shared: true,
+    },
     none: { state: 'none' },
   };
   let now = states[state] ?? states['none']!;
@@ -254,6 +263,10 @@ function devCommandLine(): Partial<PaneDeps> {
     removeCommandLine: () => {
       now = states['none']!;
       return Promise.resolve();
+    },
+    installCommandLineAtHome: () => {
+      now = { state: 'this', linked: home, onPath: true, removable: true, shared: false };
+      return Promise.resolve({ linked: home, onPath: true });
     },
   };
 }
@@ -308,6 +321,7 @@ const deps: PaneDeps = {
     installCommandLine<CommandLineLink>('install_command_line_at_home'),
   commandLineStatus: () => installCommandLine<CommandLineStatus>('command_line_status'),
   removeCommandLine: () => installCommandLine<void>('remove_command_line'),
+  copyText,
   defaultApp: () => defaultAppCommand<DefaultApp>('default_app'),
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.

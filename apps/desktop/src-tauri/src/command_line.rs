@@ -209,37 +209,61 @@ pub enum Present {
         #[serde(rename = "onPath")]
         on_path: bool,
         removable: bool,
+        /// In the shared folder, as against the home one.
+        shared: bool,
     },
-    /// A link to the program of another copy of Redlines, moved or gone, which Install replaces.
-    Other { linked: String },
-    /// Somebody else's `redlines`, which Install leaves as it is: where, and what it is.
+    /// A link to the program of another copy of Redlines, which Install replaces: whether that
+    /// copy is gone (moved or deleted), and whether the link is in the shared folder.
+    Other {
+        linked: String,
+        gone: bool,
+        shared: bool,
+    },
+    /// Somebody else's `redlines`, which Install leaves as it is: where, what it is, and whether it
+    /// is in the shared folder, where Install can't link, so the home folder is offered.
     #[serde(rename = "notOurs")]
-    NotOurs { linked: String, what: String },
+    NotOurs {
+        linked: String,
+        what: String,
+        shared: bool,
+    },
     /// Nothing in either place.
     None,
 }
 
-/// What is in `folders` (the shared one, then the home one), for `Present`. This copy's link
+/// What is in `folders` (the shared one first, then the home one), for `Present`. This copy's link
 /// anywhere comes first, then another copy's, then somebody else's. Only looks.
 pub fn present_in(folders: &[PathBuf], program: &Path, path: &str) -> Present {
     let mut other = None;
     let mut not_ours = None;
-    for folder in folders {
+    for (index, folder) in folders.iter().enumerate() {
         let link = folder.join(PROGRAM);
         let linked = link.to_string_lossy().into_owned();
+        let shared = index == 0;
         match found(&link, program) {
             Ok(Found::This) => {
                 return Present::This {
                     linked,
                     on_path: on_path(folder, path),
                     removable: writable(folder),
+                    shared,
                 };
             }
             Ok(Found::Stale) => {
-                other.get_or_insert(Present::Other { linked });
+                // `exists` follows the link: a copy that has moved or been deleted is gone.
+                let gone = !link.exists();
+                other.get_or_insert(Present::Other {
+                    linked,
+                    gone,
+                    shared,
+                });
             }
             Ok(Found::NotOurs(what)) => {
-                not_ours.get_or_insert(Present::NotOurs { linked, what });
+                not_ours.get_or_insert(Present::NotOurs {
+                    linked,
+                    what,
+                    shared,
+                });
             }
             Ok(Found::Nothing) | Err(_) => {}
         }
@@ -650,18 +674,23 @@ mod tests {
         let local = home.join(".local/bin");
         let folders = [shared.clone(), local.clone()];
         let path = local.to_string_lossy().into_owned();
+        let at = |folder: &Path| folder.join(PROGRAM).to_string_lossy().into_owned();
+        // Nothing in either.
         assert_eq!(present_in(&folders, &program, &path), Present::None);
 
+        // Somebody else's in the shared folder, where Install can't link.
         std::fs::create_dir_all(&shared).unwrap();
         symlink("/opt/node/bin/redlines", shared.join(PROGRAM)).unwrap();
         assert_eq!(
             present_in(&folders, &program, &path),
             Present::NotOurs {
-                linked: shared.join(PROGRAM).to_string_lossy().into_owned(),
+                linked: at(&shared),
                 what: "a link to /opt/node/bin/redlines".to_owned(),
+                shared: true,
             }
         );
 
+        // Another copy's, gone, in the home folder: before somebody else's.
         std::fs::create_dir_all(&local).unwrap();
         symlink(
             "/Volumes/Redlines/Redlines.app/Contents/MacOS/redlines",
@@ -671,18 +700,37 @@ mod tests {
         assert_eq!(
             present_in(&folders, &program, &path),
             Present::Other {
-                linked: local.join(PROGRAM).to_string_lossy().into_owned()
+                linked: at(&local),
+                gone: true,
+                shared: false,
             }
         );
 
+        // Another copy's that is there.
+        let old = home.join("Old/Redlines.app/Contents/MacOS");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join(PROGRAM), "#!/bin/sh\n").unwrap();
+        std::fs::remove_file(local.join(PROGRAM)).unwrap();
+        symlink(old.join(PROGRAM), local.join(PROGRAM)).unwrap();
+        assert_eq!(
+            present_in(&folders, &program, &path),
+            Present::Other {
+                linked: at(&local),
+                gone: false,
+                shared: false,
+            }
+        );
+
+        // This copy's, before everything.
         std::fs::remove_file(local.join(PROGRAM)).unwrap();
         symlink(&program, local.join(PROGRAM)).unwrap();
         assert_eq!(
             present_in(&folders, &program, &path),
             Present::This {
-                linked: local.join(PROGRAM).to_string_lossy().into_owned(),
+                linked: at(&local),
                 on_path: true,
                 removable: true,
+                shared: false,
             }
         );
         let _ = std::fs::remove_dir_all(&home);

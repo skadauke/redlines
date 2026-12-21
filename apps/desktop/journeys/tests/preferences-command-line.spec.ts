@@ -33,13 +33,33 @@ test.describe('the Command line row of Preferences @views', () => {
     const row = prefs.locator(`[data-row="${LABEL}"]`);
     const status = row.locator('[role="status"]');
     await expect(status).toHaveText('Installed at /usr/local/bin/redlines.');
-    await expect(row.getByRole('button', { name: 'Install the command line' })).toBeHidden();
+    await expect(
+      row.getByRole('button', { name: 'Install the command line', exact: true }),
+    ).toBeHidden();
     await shot(j, prefs, 'preferences-command-line-installed');
     await row.getByRole('button', { name: 'Remove the command line' }).click();
-    await expect(status).toHaveText('Removed. redlines no longer works in a new Terminal window.');
-    await expect(row.getByRole('button', { name: 'Install the command line' })).toBeFocused();
+    await expect(status).toHaveText('Removed /usr/local/bin/redlines.');
+    await expect(
+      row.getByRole('button', { name: 'Install the command line', exact: true }),
+    ).toBeFocused();
     await expect(row.getByRole('button', { name: 'Remove the command line' })).toBeHidden();
     await shot(j, prefs, 'preferences-command-line-removed');
+  });
+
+  test('where only an administrator may remove it, says the command, and Copy takes it (#1890)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: 'Hello.\n', tracking: false });
+    const prefs = await preferences(j, 'root');
+    const row = prefs.locator(`[data-row="${LABEL}"]`);
+    await expect(row.locator('[role="status"]')).toHaveText(
+      'Installed at /usr/local/bin/redlines. To remove it, open Terminal and run: sudo rm /usr/local/bin/redlines',
+    );
+    await expect(row.getByRole('button', { name: 'Remove the command line' })).toBeHidden();
+    await expect(
+      row.getByRole('button', { name: 'Copy the command that removes the command line' }),
+    ).toBeVisible();
+    await shot(j, prefs, 'preferences-command-line-root');
   });
 
   test('offers Replace for another copy, and names somebody else’s (#1890)', async ({ start }) => {
@@ -56,12 +76,31 @@ test.describe('the Command line row of Preferences @views', () => {
     await row.getByRole('button', { name: 'Replace the other copy’s command line' }).click();
     await expect(row.getByRole('button', { name: 'Remove the command line' })).toBeVisible();
 
+    // A copy that has gone, linked at home: Replace links this one there.
+    const gone = await preferences(j, 'gone');
+    const goneRow = gone.locator(`[data-row="${LABEL}"]`);
+    await expect(goneRow.locator('[role="status"]')).toHaveText(
+      '/Users/ada/.local/bin/redlines is a link to a copy of Redlines that has moved or gone. Replace links this one.',
+    );
+    await goneRow.getByRole('button', { name: 'Replace the other copy’s command line' }).click();
+    await expect(goneRow.getByRole('button', { name: 'Remove the command line' })).toBeVisible();
+
+    // Somebody else's has the name in /usr/local/bin: the home folder, at once.
     const theirs = await preferences(j, 'notOurs');
     const theirRow = theirs.locator(`[data-row="${LABEL}"]`);
     await expect(theirRow.locator('[role="status"]')).toHaveText(
-      '/usr/local/bin/redlines is a link to /opt/node/bin/redlines, which Redlines leaves as it is.',
+      'Another program called redlines is at /usr/local/bin/redlines (a link to /opt/node/bin/redlines), which Redlines leaves as it is. Install in Your Home Folder puts this one in ~/.local/bin.',
     );
-    await expect(theirRow.getByRole('button', { name: 'Install the command line' })).toBeVisible();
+    await expect(
+      theirRow.getByRole('button', { name: 'Install the command line', exact: true }),
+    ).toBeHidden();
     await shot(j, theirs, 'preferences-command-line-not-ours');
+    await theirRow
+      .getByRole('button', { name: 'Install the command line in your home folder' })
+      .click();
+    await expect(theirRow.locator('[role="status"]')).toHaveText(
+      'Linked at /Users/ada/.local/bin/redlines, so redlines now works in a new Terminal window.',
+    );
+    await expect(theirRow.getByRole('button', { name: 'Remove the command line' })).toBeVisible();
   });
 });
