@@ -1245,11 +1245,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    inserts half of one is refused, in words that say so, since no edit could hold it (the editor
    never makes either; a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
    letters, digits, `_` and `-` with a letter among them, `+1`, `-1`, `100` and `1234`, and the
-   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions are rejected, too: a comment's or a
-   highlight's marker never stands between the pieces of an entity, a tag or a link's syntax that
-   rejecting deletions would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It goes to
-   the construct's nearest edge, the left one when both are as near, and the mark covers the
-   whole construct or none of it (#467);
+   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions and replacements are rejected, too: a
+   comment's or a highlight's marker never stands between the pieces of an entity, a tag or a link's
+   syntax that rejecting them would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It
+   goes to the construct's nearest edge, the left one when both are as near, and the mark covers the
+   whole construct or none of it (#467). Nor does it stand inside a code span that rejecting them
+   would put together, where it would be code (`` `x `` replaced by `q`, then `y`, then a comment on
+   the closing `` ` ``, is the span `` `xy` `` once the replacement is rejected): the mark takes the
+   whole span in, starting in front of the old text that opens it, and a point goes in front of it,
+   as for a span of the file's own (#1757). A change inside a replacement's new text is decided on
+   its own, so the text is read both with every change rejected and with the changes in a
+   replacement's new text rejected and that new text kept (a backtick typed, written as a
+   replacement of the block, then deleted inside it, makes a span once the deletion alone is
+   rejected); the mark takes in whatever span either reading makes;
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
@@ -1448,8 +1456,9 @@ middle of a paragraph it splits the paragraph.
 - A table row that holds a marker is written with a leading `|` (an alignment change's mark
   excepted: it ends a cell and never starts a line).
 - A closer alone on a line, with no text after it, starts no line of a paragraph: the line is an
-  HTML block that ends on that line. It stands after a closing fence (§3.3) and after the line
-  break that a change brings at the end of the document (§3.1, 4), which the ledger follows.
+  HTML block that ends on that line. It stands after a closing fence (§3.3), under a grid table's
+  last rule (§9.7), and after the line break that a change brings at the end of the document
+  (§3.1, 4), which the ledger follows.
 - The new text of a substitution that is a whole tag alone on its line, at the start of the file or after a blank line (CommonMark's
   seventh kind of HTML block: an image given a size is written as `<img …>`), has its closer on the
   next line, because a closer after the tag on its line would make the line a paragraph, which the
@@ -1548,6 +1557,44 @@ on a line that is only Markdown syntax: "A line that is only Markdown syntax tak
 Tested: `item-spaces.test.ts` of `packages/format` and of `packages/editor/src/blocks`, and
 `item-spaces.spec.ts` of the journeys.
 
+**White space at the start of a heading's text.** Markdown shows none of the white space between
+the `#`s of an ATX heading and its text: `##  42` reads as `## 42` does. The marker of a tracked
+change stands after the `#`s and their space, and is the first thing of the heading's text to a
+reader of the file, so that a space after it is text: `## <!--del k3x9 gamma--> 42` reads as ` 42`
+where its newest view, `##  42`, reads as `42` (micromark 4.0.2). So a tracked edit at the start of
+a heading's text leaves out the white space it starts with, as one at the start of an item's text
+does, and one that is nothing else writes nothing; a deletion there (the first word selected and
+deleted, or replaced by white space) takes the white space right after it too:
+`## <!--del k3x9 gamma -->42`, whose newest view is `## 42` (#1608). An agent's edit, compared word
+by word, is written the same way: `## gamma 42` to `##  42` is that deletion, not a substitution of
+`gamma ` by a space. The rule holds where nothing but the line's containers, the `#`s, white space
+and the markers of changes that show no text stand before the edit on its line, for an edit within
+the line. After `#`s that have no space yet, the space that makes them a heading is typed as it
+is; past the heading's first text every space is text; and front matter, code, an HTML block and a
+comment take every space as typed. With Track Changes off no marker is written, the space shows
+nowhere, and it stays as typed.
+
+A word typed against such a deletion, after it or in front of it, gets the space back at its end:
+`## <!--del k3x9 gamma --><!--ins m2bd-->del <!--/m2bd-->42` reads `## del 42`, as the same keys
+do with Track Changes off, and the caret comes before the space, so that the word goes on. It is
+so for text with no white space at its start or end, typed where only the line's containers, the
+`#`s, their white space and the markers of changes that show no text stand before it, right in
+front of the heading's text, where the last deletion among those markers ends in white space.
+
+A heading's closing run of `#`s closes it only after white space, and a marker right in front of
+it makes it text: `## <!--del k3x9 gamma -->##` reads as a heading whose text is `##`, where its
+newest view, `## ##`, is an empty heading. So a deletion (or what is only white space in its place)
+that ends right in front of a closing run, and whose text ends in white space, leaves that white
+space where it is: the first word taken with its space as above, and the last word deleted with
+the space after it, are written `## <!--del k3x9 gamma--> ##` and `## gamma <!--del k3x9 42--> ##`.
+Tested: `heading-spaces.test.ts` of `packages/format` (every level, in a quote and an item, with
+and without a closing run, one word and several, the first, the last and the only one deleted, by
+a person's edit and an agent's) and of `packages/editor`.
+
+Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
+author's own replacement of the first word whose new text they then delete,
+`## <!--sub k3x9 gamma--><!--/k3x9--> 42`, and files written before this rule.
+
 A numbered line other than `1.` right under the text of a list item (`1. a⏎   2. b`, or `2)`) is a
 line of that text, as CommonMark reads it: only a list that starts at 1 interrupts a paragraph, and
 micromark 4.0.2 reads `<li>a⏎2. b</li>`. The editor's parse reads a sublist there, because it lets
@@ -1616,8 +1663,8 @@ The importer ships in April.
   alone on its line. The closers of marks that end where the block starts may stand in front of
   the opener on its line (`<!--/k3x9--><!--del w2rf …-->`), which keeps a closer from starting a
   line of its own. A closer never stands at the start of a line that has text after it. (A closer alone on
-  a line, with nothing after it, is allowed: after a closing fence, and after the line break that a
-  change brings at the end of the document, §3.1.) An edit
+  a line, with nothing after it, is allowed: after a closing fence, under a grid table's last rule
+  (§9.7), and after the line break that a change brings at the end of the document, §3.1.) An edit
   is widened until none would (§3.2), or refused. A decision that takes away the opener in front
   of a closer (accepting or rejecting the mark, or deleting a thread) leaves no more of them than
   the file had either: the closer of a comment or a highlight goes back to the end of the line
@@ -3751,8 +3798,12 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   view (`foo*<!--hl k3x9-->bar<!--/k3x9-->` typed `*` at the end gives
   `foo<!--hl k3x9-->*bar*<!--/k3x9-->`); the range of the comment or highlight takes the run in or
   leaves it out (#1140). Only a marker on the line of the edit is moved, and only across a run that
-  holds a character the edit typed: a delimiter typed in the next list item, or in a table's
-  separator row, leaves the marker as it was.
+  holds a character the edit typed, or a run that the edit stands right against on its outer side:
+  a letter typed in front of `**` whose inner side holds a comment's opener, which the `|` before it
+  let open, would leave the run between a letter and the marker, where it can't open, so the opener
+  goes in front of the run (`|**<!--cmt k3x9-->b**<!--/k3x9-->|` typed `é` after the `|` gives
+  `|é<!--cmt k3x9-->**b**<!--/k3x9-->|`, #1757). A delimiter typed in the next list item, or in a
+  table's separator row, leaves the marker as it was.
 - Text typed next to a pending deletion goes where it is typed, before or after the deleted text,
   which the editor shows. Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
@@ -3944,7 +3995,8 @@ an edit that would read differently in some order of decisions: it is written th
 guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
-table), and nothing about its markers differs from theirs.
+table), and nothing about its markers differs from theirs. In a pandoc file a grid table is a unit
+too, and every tracked edit in one is written this way (§9.7).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer
@@ -5382,7 +5434,8 @@ Agents edit the newest view, and the library turns their edits into tracked chan
   (`dialectOfName`: `qmd` and `rmd` are pandoc's, every other name GitHub's) in the edit's context
   (`EditContext.dialect`, `UntrackedContext.dialect`), and it is GitHub's when left out. Rules that
   only pandoc has are held in a pandoc file alone: no marker on a `:::` fence line, in an `@fig-x`
-  or `[@a; @b]` token, or in `^x^`, and a typed div is one insertion (rule 9, §9.4). The same text
+  or `[@a; @b]` token, or in `^x^`, and a typed div is one insertion (rule 9, §9.4); no marker in a
+  grid table, whose edits are fitted to its grid (§9.7). The same text
   in a `.md` file is text, which takes marks as any other. The library reads the file's text in both
   alike, so the views, decisions and the ledger don't depend on the dialect.
 - Emoji are the character itself in every file type. Shortcodes (`:tent:`) don't render in pandoc,
@@ -5532,6 +5585,134 @@ A file changes only when its content does.
 Markers are hidden, not removed. A renderer that passes HTML through publishes deleted text and
 comment threads in the page source; GitHub strips them. Marp exports them into speaker notes.
 When a document leaves review, publish the newest view.
+
+### 9.7 Grid tables
+
+A grid table is pandoc's (`grid_tables`): rules of `+---+`, lines of `| a | b |`, a header rule of
+`=`, colons in a rule for alignment, and cells that hold blocks and may span rows and columns. Only
+a `.qmd` or `.Rmd` file has one (§9.1). In a `.md` file the same lines are a paragraph, as GitHub
+reads them, and nothing in this section applies.
+
+pandoc reads a grid table by position: it follows the rules and bars around each cell, so every line
+must be equally wide, with its bars under the pluses of the rules. A marker in a cell makes its line
+longer, and so does one typed letter:
+
+```
++---------+---------+          +---------+---------+
+| Fruit   | Notes   |          | Fruit   | Notes   |
++=========+=========+          +=========+=========+
+| Apples  | - red   |          | Apples<!--ins k3x9-->x<!--/k3x9-->  | - red   |
++---------+---------+          +---------+---------+
+```
+
+pandoc makes another table of the lines on the right: it can't follow the row's bars, so the row's
+cells run together into one, with the bars as text, and with a marker in the cell the header goes
+the same way (the Quarto check's guards, [research](research/quarto-check.md), show what Quarto
+1.11.9 makes of each). So:
+
+- **A grid table holds no marker,** and every edit in or beside one leaves it a grid table, in the
+  file and in both views. This is tested, not proved (`grid-table.test.ts`, which also draws edits at
+  random): what is written is read back by the library's own reader of grid tables, `trace` in
+  `grid-table.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
+  bars, and left and up again, and which takes no grid that leaves a part of itself in no cell
+  (pandoc does, and misreads it). The Quarto check ([research](research/quarto-check.md)) has pandoc
+  itself read what was written.
+- **What is read as one.** Lines at the first column, between two blank lines or the ends of the
+  text (the line under them may also be a line of closers alone, where a mark around the table
+  ends, below), each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
+  rule, all equally wide, whose rules and bars close every cell and leave no part of the grid in no
+  cell and no row without a line. Width is counted as pandoc counts it, a character at a time: an
+  East Asian wide character and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are
+  two columns, a combining mark, a joiner and the emoji selector none, any other character one. Lines
+  right under a line of text are that paragraph's, for pandoc as here. A table that is indented, in a
+  list item or a quote, or that has a marker on one of its lines already, is not read: an edit in it
+  is written as an edit of any text.
+- **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
+  cell's text take it up, one space staying in front of the bar. Where there is no room, the column
+  is made wider on every line of the table, by more of the rule (in front of its colon, if it has
+  one) or by spaces. A tab is written as four spaces. Deleted text gives its room back as spaces: a
+  column is never made narrower. A space typed onto the padding, and padding deleted, change no
+  character and move the caret.
+- **A line break in a cell** (Return, or pasted lines) starts the next line of the cell, at the
+  indent of the line it was typed in: the cell's lines under it move down, into the cell's empty last
+  lines if it has them, and otherwise the row gets a line more above the cell's bottom rule, with the
+  bars that pass there. Whether pandoc then reads two paragraphs or one in the cell is the cell's
+  Markdown, as anywhere.
+- **Text typed at the edge of a line** goes into the cell there: in front of a line's first bar, at
+  the start of its first cell's text; after its last bar, at the end of its last cell's text (Return
+  there starts the cell's next line). Backspace or Delete on a bar, a plus or a line break of the
+  table, and a selection of rules, bars and line ends alone, take nothing: the caret moves, as it does
+  over the blank line beside a table.
+- **A deletion or a replacement across cells, lines or rules** takes the text of the cells it covers
+  and leaves the grid: the text becomes spaces, what is left of the last line's text moves to where
+  that text began (left indented, it could read as code), and what was typed over the selection goes
+  where the first of its text was. Whole lines deleted that leave a grid table (a row with its rule)
+  are deleted as selected, and so is text in one line that leaves each of its bars and pluses
+  where it was (an agent's change of a row's words). Any other deletion is fitted, even where what
+  it would leave reads as some other grid: from the middle of a rule to the same column of the next
+  line, the text of the cells it covers goes and the rule stays.
+- **A selection from the text beside a table into it, or out of it,** is two edits: the text outside
+  is deleted as any text is, the blank line between it and the table kept, and the cells it covers
+  in the table are emptied as above. What was typed over it goes where the selection began: in the
+  text, or in the first cell it took. A whole table, alone or with text around it, is deleted or
+  replaced as any block. With Track Changes on, it is one replacement of the text and the table.
+- **With Track Changes on, the edit is a replacement of the whole table** (§3.12), the table as it
+  was as the old text and the fitted table as the new, in the block form of §3.3: the opener alone on
+  a line above the table, with a blank line between it and the table, and the closer alone on the
+  line under the table's last rule, in place of the blank line there, as after a closing fence
+  (§3.3). A closer after the blank line would leave its own line as a second blank line when the
+  change is decided, one more under the table with every change accepted; in its place, accepting
+  gives the file that the edit makes with Track Changes off, byte for byte. pandoc ends a grid table
+  at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
+  mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
+  substitution of a block.
+- **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
+  another, the last first, each to the table as the ones after it left it, and written as one
+  change of the table.
+- **With Track Changes off, the fitted lines are written as they are.** In a table that is the new
+  text of a pending insertion or replacement, the typed text would be that change's, so the edit is
+  refused in words that name the change and say to accept or reject it first, as §3.10 does beside
+  any pending change.
+- **The blank line beside a table is kept.** A deletion that would join a table to the text above or
+  below it leaves the blank line, and text typed right at a table's first or last line starts or ends
+  with one. A tracked edit that starts at a table's end, or on the empty line beside it, is written
+  on the far side of that line's break where that reads the same, so that its markers stand away
+  from the table. After every write, each table in or
+  beside the edit is looked for in the file as written; where a marker would stand on a line of a
+  table or right against it, the edit is written as the replacement above instead.
+- **A comment or a highlight with an end in a table is anchored on the whole table:** its opener
+  alone on a line in front of the table with a blank line after it, as §3.3 writes a mark that
+  starts a block, and its closer alone on the line under the table, in place of the blank line
+  there, as a replacement's is; so no marker stands in a cell, every view reads the file as it was,
+  and deleting the thread or dismissing the highlight gives the file back byte for byte. An end in
+  the white space at a table's edge (a selection to the start of the line under it) is the table's.
+  A comment quotes the words that were selected, not the table. A range that only starts or ends at
+  the edge of a table, or in the white space beside it, the rest outside it, is placed outside it.
+- **A format change of text in a table** (bold, italic, code, a link) is made on each line of each
+  cell it covers as on a paragraph of that line's text, and the delimiters are fitted to the grid as
+  typed text is. One from the text beside a table into a cell, or out of one, is made on the text as
+  anywhere and on the cells as here. With Track Changes on it is a replacement of the table (and of
+  the text beside it that the change takes in).
+- **What is refused,** each with its row in the ledger of refusals (`refusals.ts`):
+  - text typed in a rule (a `+---+` or `+===+` line), where no cell is: "The rules of a grid table
+    can't be typed in: the table would be misread. Type in a cell." Any character there leaves a
+    line that pandoc misreads, and no cell is on the line to take it.
+  - a tracked change in or right beside a table that is not written as the replacement, or whose
+    replacement would leave a marker against the table: "A change in a grid table can't be tracked
+    here.", after which the editor asks whether to make the edit without tracking. The writer that
+    is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
+    editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
+    several carets is not written as a replacement anywhere (§3.12), and is asked about.
+  - a comment or a highlight on a table that ends the text with no line break after it, where its
+    closer has no line: "A comment or a highlight can't be anchored in this grid table: its mark
+    needs a line under the table." Adding the line break would change the text that every view
+    reads.
+  - an edit whose fitted table does not read back as one (none is known), and edits made at once
+    that take each other's text: "This edit would leave a grid table that is misread, so it isn't
+    made."
+
+A change of blocks (a heading, a list) on a line of a table is written as before (#1901). Nothing
+here draws a grid table: it is shown as its lines.
 
 ## 10. Word
 

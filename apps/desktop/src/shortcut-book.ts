@@ -3,12 +3,13 @@
 // rules). A change is kept in the settings, which every window shares, so that it works at once in
 // all of them.
 
-import type { CommandKeys } from '@redlines/editor';
+import { baseTitle, type CommandKeys, type EditorCommand } from '@redlines/editor';
 import type { ActionRow, MenuModel, MenuRow } from './menu-model.ts';
 import {
   assess as assessKey,
   assign,
   commandEntryId,
+  heldByAnother,
   keyOf as keyIn,
   menuKey,
   normalizeKey,
@@ -28,10 +29,26 @@ function actionRows(rows: readonly MenuRow[]): ActionRow[] {
   });
 }
 
-/** The commands that can have a key, from the menu bar's table, in its order. */
-export function shortcutEntries(model: MenuModel): ShortcutEntry[] {
+/** Where the Shortcuts pane lists a command with a key and no menu row, by its id's first word. */
+const KEYED_GROUPS: Readonly<Record<string, string>> = { image: 'Image' };
+
+/** The key a registered command came with, before the person's own (commands.ts), or null. */
+function ownKey(command: EditorCommand): string | null {
+  const key = command.defaultShortcut !== undefined ? command.defaultShortcut : command.shortcut;
+  return key ? normalizeKey(key) : null;
+}
+
+/**
+ * The commands that can have a key, from the menu bar's table, in its order, then the registered
+ * commands that have a key and no menu row (a selected picture's, #1884), so that every key can be
+ * changed in the Shortcuts pane.
+ */
+export function shortcutEntries(
+  model: MenuModel,
+  commands: readonly EditorCommand[] = [],
+): ShortcutEntry[] {
   const seen = new Set<string>();
-  return model.menus.flatMap((menu) =>
+  const rows = model.menus.flatMap((menu) =>
     actionRows(menu.rows).flatMap((row) => {
       // Two rows with one id would share a key: the second is left out.
       if (!row.id || seen.has(row.id)) return [];
@@ -46,6 +63,15 @@ export function shortcutEntries(model: MenuModel): ShortcutEntry[] {
       return [entry];
     }),
   );
+  const keyed = commands.flatMap((command) => {
+    const id = commandEntryId(command.id);
+    const key = ownKey(command);
+    if (!key || seen.has(id)) return [];
+    seen.add(id);
+    const group = KEYED_GROUPS[command.id.split('.')[0] ?? ''] ?? 'Editor';
+    return [{ id, menu: group, title: baseTitle(command), default: key }];
+  });
+  return [...rows, ...keyed];
 }
 
 export interface ShortcutBook {
@@ -103,6 +129,9 @@ export function createShortcutBook(
       const { id } = row;
       if (id && id in overrides && !LOCKED.has(id))
         return overrides[id] ? menuKey(overrides[id]) : undefined;
+      // A key the person gave another command is theirs, not this row's.
+      if (id && row.accelerator && !LOCKED.has(id) && heldByAnother(overrides, id, row.accelerator))
+        return undefined;
       return row.accelerator;
     },
     assess: (id, key) => assessKey(entries, overrides, id, key),
@@ -124,7 +153,8 @@ export function createShortcutBook(
     commandKeys: {
       keyOf(id, fallback) {
         const entry = commandEntryId(id);
-        if (!(entry in overrides)) return fallback;
+        if (!(entry in overrides))
+          return fallback && heldByAnother(overrides, entry, fallback) ? undefined : fallback;
         return overrides[entry] ? normalizeKey(overrides[entry]) : undefined;
       },
       subscribe,
