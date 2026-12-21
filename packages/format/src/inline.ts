@@ -6,7 +6,14 @@
 import { isPandoc } from './dialect.ts';
 import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
-import { isBodyStart, lineEnd, lineStart, lineStartKind, prefixLength } from './blocks.ts';
+import {
+  afterDefinitions,
+  isBodyStart,
+  lineEnd,
+  lineStart,
+  lineStartKind,
+  prefixLength,
+} from './blocks.ts';
 import { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';
 import { cellEnd, tableRows } from './scan.ts';
 import { isTableRowAt } from './table-rules.ts';
@@ -950,7 +957,10 @@ export function inspectPlace(
 
   const kind = around.joined ? 'inline' : lineStartKind(text, position, hidden);
   if (kind === 'block') return { kind: 'block' };
-  if (kind === 'continuation') return { kind: 'continuation' };
+  if (kind === 'continuation') {
+    // Under the definitions a paragraph starts with, the marker can't go back onto their line.
+    return afterDefinitions(text, position, hidden) ? { kind: 'block' } : { kind: 'continuation' };
+  }
   if (kind === 'syntax') {
     return { kind: 'refuse', reason: SYNTAX_ONLY };
   }

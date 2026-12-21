@@ -1516,6 +1516,14 @@ middle of a paragraph it splits the paragraph.
   of the previous line, and the line break goes into the change. Typing `X ` at the start of the
   second line of `one two⏎three` is `one two<!--sub ID \n-->⏎X <!--/ID-->three`, a substitution of
   the break by itself and the new text, so that both views keep the break.
+- Not under the link reference definitions a paragraph starts with: no marker stands on a
+  definition's line (rule 9 above), and a marker after its address would leave it no definition,
+  every link and picture that uses it with no address. The line under them, in their container,
+  is where CommonMark starts the paragraph's own text, and what is typed at its start opens as at a
+  block's start (§3.3), the opener alone on its line: `x` typed under `[pic]: picture.png` is
+  `[pic]: picture.png⏎<!--ins ID-->⏎⏎x<!--/ID-->` (#1849). A footnote's definition takes the line
+  under it as its own text, and a lazy line is outside the definition's container: those go on as
+  wrapped lines.
 - A deletion of all the text of a wrapped line, a middle or the last line of a paragraph or an
   item, takes the line break in front of the line with it, and no new text brings the break back:
   `one⏎two⏎three` without `two` is `one<!--del ID \ntwo-->⏎three` (#427). The marker stands at the
@@ -1742,7 +1750,11 @@ The importer ships in April.
 
 - The line break after the opener, the blank line if there is one, and the container prefix of the
   block's lines (`> `, the content indentation of a list item) belong to the opener, not to the
-  text. They are hidden in every view, and they go with the opener when its mark is accepted,
+  text. But the opener of an insertion at top level whose line is right under the last line of a
+  table, an image alone, a tag alone that is no block tag or a rule (lines of markers alone between
+  them passed over, and the blank line above a deleted row's or column's) has its own line break
+  only: the blank line after it is the insertion's text, which opens a paragraph under that block
+  (§3.4, #1847). They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. The block is the opener's only where its line has the whole
   container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
   past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
@@ -1880,19 +1892,39 @@ the empty paragraph, #1826), and reads the same in every order of decisions. Bac
 
 **A paragraph typed below a block.** With Track Changes on, a paragraph typed in the empty
 paragraph that Return (or ↓ at the end of the document) opens below a paragraph, a heading, a quote,
-an alert or an HTML block (but a tag alone on its line, below) is one insertion at the end of that block's last line, the break first as
-a split of the author's own: `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->`
-(#1826). Rejecting it gives the file back byte for byte; rejecting only the split joins the text to
-the line above, as any rejected split does. Below a table, an image alone in its paragraph (with
-pandoc's attributes or not) or a tag alone on its line, it is an insertion of its own, its opener
-alone on a line after a blank line (`| 1 | 2 |\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->`, #514), and
-the block's lines are left as they are: a split ending a table's last row, rejected with the
-insertion accepted, would leave the text after the row's last pipe, a cell past the header's that
-every reader drops; a marker on an image's line keeps pandoc from making it a figure (§3.3); and a
-marker after a tag alone makes its HTML block a paragraph while the change is pending. So it is
-below a fence and a rule, which no marker may follow on their line. There, rejecting the insertion
-leaves the blank lines around its opener, which read as the one blank line the file had (at the end
-of the file, blank lines that nothing reads).
+an alert or an HTML block (but a tag alone on its line that is no block tag, below) is one insertion
+at the end of that block's last line, the break first as a split of the author's own:
+`> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->` (#1826). Rejecting it gives the
+file back byte for byte; rejecting only the split joins the text to the line above, as any rejected
+split does. A tag alone is a block tag when its name starts an HTML block whatever follows it
+(CommonMark's sixth kind: `<div>`, `</div>`, `<details>`, `<table>` and the like), so a marker after
+it changes nothing. Below a table, an image alone in its paragraph (with pandoc's attributes or not),
+a tag alone that is no block tag (`<img …>`, `<br>`) or a rule, no split goes on the block's last
+line: a split ending a table's last row, rejected with the insertion accepted, would leave the text
+after the row's last pipe, a cell past the header's that every reader drops; a marker on an image's
+line keeps pandoc from making it a figure (§3.3); a marker after such a tag makes its HTML block a
+paragraph while the change is pending; and no marker may follow a rule on its line.
+
+There, as the last block of the file with its line break after it, the paragraph is an insertion
+whose opener stands alone on the line right under the block, and whose closer stands alone on the
+line after the text (#1847):
+
+```
+| 1 | 2 |
+<!--ins k3x9-->
+
+x
+<!--/k3x9-->
+```
+
+The opener's line is an HTML block, which ends the table, the paragraph of the image or the tag's
+HTML block, so every reader reads the block as it was and the paragraph after it. The opener's
+carrier is its own line break only, not the blank line after it, which is the insertion's (§3.3):
+accepting the insertion leaves `| 1 | 2 |\n\nx\n`, and rejecting it gives the file back byte for
+byte. Elsewhere below these blocks (a block after them, the file's last line with no line break, a
+container), the insertion's opener stands alone on a line after a blank line
+(`| 1 | 2 |\n\n<!--ins k3x9-->\n\nx<!--/k3x9-->`, #514), and rejecting it leaves the blank lines
+around its opener, which read as the one blank line the file had.
 
 **A deletion across blocks** is one mark in the merged block. Deleting from the middle of one
 paragraph, across a heading, to the middle of a third paragraph:
@@ -2437,6 +2469,18 @@ such place (§3.12), and every order of decisions reads alike. Four things keep 
 the edit is refused as before: a split that is another person's, a gap behind the split that is not
 plain two line breaks, a next line that starts with a space, a tab or `>`, and a file with CRLF line
 breaks.
+
+Lines typed at once (a paste) whose splits would be such a pair, both of them the author's and one
+of them new, the one depending on the other, are written with the breaks between the lines as text
+of the one insertion, not as splits: rejecting the insertion takes them with it, and nothing else
+decides them. The breaks in front of the first line and after the last stay splits. Lines pasted
+into a bullet typed just before below a paragraph (empty, or at the start, in the middle or at the
+end of its text), the second indented as the item's text is, are that
+(`text<!--ins m2bd--><!--split p7qd-->⏎⏎- pqa⏎⏎  pqb<!--/m2bd-->`, #1964): written as splits, the
+second break takes the item's indentation only while the first is accepted. Where that write is no
+legal form either, or the file reads otherwise than its newest view (a paste whose last line is a
+rule or a setext underline, which the insertion's closer behind it makes text), the edit is widened
+as before (§3.12).
 
 **Whole-block deletion** uses the same mechanism: a deletion at the start of the following block,
 with a payload that ends in `\n\n`. At the end of the document, it is a deletion at the end of the
@@ -5767,9 +5811,45 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   cell and no row without a line. Width is counted as pandoc counts it, a character at a time: an
   East Asian wide character and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are
   two columns, a combining mark, a joiner and the emoji selector none, any other character one. Lines
-  right under a line of text are that paragraph's, for pandoc as here. A table that is indented, in a
-  list item or a quote, or that has a marker on one of its lines already, is not read: an edit in it
-  is written as an edit of any text.
+  right under a line of text are that paragraph's, for pandoc as here. A table that has a marker on
+  one of its lines already is not read: an edit in it is written as an edit of any text.
+- **In a list item or a quote** (#1999), a table is read the same after the container's prefix:
+  every line of it starts with the same prefix, the quote's markers (`> `), the item's indent (the
+  column the item's text starts at, after its bullet or number), or both, and the blank lines around
+  it are blank after their prefix (in a quote, `>` alone). An indent is the item's only where the
+  first line above the table that is indented less is that item's line: a table indented with no
+  item above it, or past the item's text, is not read, and an edit in it is written as before.
+  Everything below holds for such a table, its lines fitted after the prefix and the prefix kept on
+  every line, the new lines too. A mark's opener stands after the prefix on a line of its own, with
+  a blank line of the container under it (`>` in a quote); its closer stands on the blank line under
+  the table after the part of the prefix that line has, with what it lacks: a quote's `>`, whose
+  one space may be left out, and a list item's indent, which may not, since a closer at the first
+  column would end the list. Where the line under the table is empty and the container ends there
+  (a quote always does, its lines needing their `>`; a list item does when what comes next is
+  neither its text nor an item), that line stays, so the container ends where it did, and the
+  closer stands on a line of its own above it, in the container, with its prefix (`>` alone in a
+  quote, the item's indent in an item): a `>` on the empty line would join the quote to the next
+  one, and a closer at the first column, right under the container's last line, would be taken into
+  the container by pandoc's lazy lines, with the text after it. Removed, it leaves a blank line of
+  the container there, which reads the same, and is not the byte it was. So, too, where the blank
+  line under a table in a list item is empty and the item goes on, the closer's line has the item's
+  indent, and when the mark is decided or the thread deleted that line stays as a blank line of
+  spaces. A tracked replacement there takes that blank line into its old text, so that rejecting it
+  gives the line back and accepting it leaves one blank line, never one more; under a table that
+  ends its item, the empty line stays under the closer. A tracked edit in a quote's table is written
+  as a replacement of the whole quote, the unit that holds it. Where the table ends the quote, the
+  replacement's closer stands on the quote's last line (or a line of the quote of its own under it)
+  and the empty line after the quote stays; the old text gives up its last line break, which the
+  closer's line stands for. Rejecting gives the file back byte for byte, and accepting leaves one
+  blank line of the quote more, once. A quote whose line above the table is empty (not `>`), and a
+  quote in a quote, have no unit that holds the replacement: the edit is refused (`GRID_TRACK`), and
+  the editor asks to make it untracked.
+
+  Not read, and an edit in them written as before, its markers in the cells (which pandoc then
+  reads otherwise): a table that is an item's first child (`- +---+`), a table with the next item
+  right under it and no blank line between them, a quote's table with a lazy line (one with no
+  `>`), a tab at the item's content column, and a table in a quote in a quote with a line of the
+  outer quote under it (`> > +---+`, then `>`).
 - **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
   cell's text take it up, one space staying in front of the bar. Where there is no room, the column
   is made wider on every line of the table, by more of the rule (in front of its colon, if it has
@@ -5828,7 +5908,9 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   starts a block, and its closer alone on the line under the table, in place of the blank line
   there, as a replacement's is; so no marker stands in a cell, every view reads the file as it was,
   and deleting the thread or dismissing the highlight gives the file back byte for byte. An end in
-  the white space at a table's edge (a selection to the start of the line under it) is the table's.
+  the white space at a table's edge (a selection to the start of the line under it, or a quote's `>`
+  there) is the table's, and so is an end that the usual rules move to a table's edge (from the
+  marker of the list item under it, say): it is placed as an end in the table is.
   A comment quotes the words that were selected, not the table. A range that only starts or ends at
   the edge of a table, or in the white space beside it, the rest outside it, is placed outside it.
 - **A format change of text in a table** (bold, italic, code, a link) is made on each line of each
