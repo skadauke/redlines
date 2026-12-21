@@ -1,6 +1,7 @@
 import { newestView, parse } from '@redlines/format';
 import type { AgentAccess, AgentScope, AgentState, ProjectRoot } from '@redlines/plugin-api';
 import { describe, expect, it, vi } from 'vitest';
+import type { BlockedNotice } from '../runs.ts';
 import {
   events,
   fakeProvider,
@@ -68,6 +69,8 @@ interface Options {
   selection?: () => string;
   /** Hears each turn the session reports as answered (#1194). */
   onTurn?: (turn: AskTurn) => void;
+  /** Hears each read the agent couldn't make (#383). */
+  onBlocked?: (notice: BlockedNotice) => void;
   /** The words the selection starts with, in the text; it follows the agent's own changes. */
   selected?: string;
 }
@@ -151,6 +154,7 @@ function setup(options: Options = {}) {
         },
       },
       ...(options.onTurn ? { onTurn: options.onTurn } : {}),
+      ...(options.onBlocked ? { onBlocked: options.onBlocked } : {}),
       ...(options.defaultAgent ? { defaultAgent: () => options.defaultAgent } : {}),
       ...(options.documentAgent ? { documentAgent: () => options.documentAgent } : {}),
       ...(options.chosenModel ? { chosenModel: () => options.chosenModel } : {}),
@@ -304,6 +308,53 @@ describe('an Ask', () => {
     expect(lines).toContain('Reading plan.md');
     expect(lines).toContain('Thinking it over');
     expect(session.state.line).toBeNull();
+  });
+
+  it('tells of a read the agent couldn’t make, once for each cause and place, with the log (#383)', async () => {
+    const told: BlockedNotice[] = [];
+    const cloud = {
+      path: '/Users/ada/Library/CloudStorage/Dropbox/plan.md',
+      cause: 'cloud',
+      place: 'Dropbox',
+    } as const;
+    const { session } = setup({
+      onBlocked: (notice) => told.push(notice),
+      claude: async function* ({ tools }) {
+        await tools.initialize();
+        yield { type: 'started', logPath: '/logs/ask.log' };
+        yield { type: 'status', text: 'Couldn’t read plan.md', blocked: cloud };
+        // The same folder again, as a second read of it, is told once.
+        yield {
+          type: 'status',
+          text: 'Couldn’t read notes.md',
+          blocked: { ...cloud, path: '/Users/ada/Library/CloudStorage/Dropbox/notes.md' },
+        };
+        yield {
+          type: 'status',
+          text: 'Couldn’t read a.md',
+          blocked: { path: '/Users/ada/Documents/a.md', cause: 'privacy', place: 'Documents' },
+        };
+        yield { type: 'done', finalText: 'Answer.' };
+      },
+    });
+    session.ask('What?');
+    await done(session);
+    expect(told).toHaveLength(2);
+    const { thread, ...rest } = told[0] ?? { thread: '' };
+    expect(thread).toMatch(/^ask-/);
+    expect(rest).toEqual({
+      agent: 'claude',
+      agentName: 'Claude',
+      logPath: '/logs/ask.log',
+      ...cloud,
+    });
+    expect(told[1]).toMatchObject({ cause: 'privacy', place: 'Documents' });
+    // The answer is given all the same.
+    expect(session.state.turns.at(-1)?.answer).toBe('Answer.');
+    // A question asked again is told again.
+    session.ask('Again?');
+    await done(session);
+    expect(told).toHaveLength(4);
   });
 
   it('sends the question to the agent it names, without the name', async () => {

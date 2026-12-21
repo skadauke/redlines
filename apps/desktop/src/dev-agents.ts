@@ -156,9 +156,9 @@ export function createDevAgents(
       return;
     }
     const seen = await tools.call('view', {});
-    // A comment that asks it to read "the cloud file" reads one that isn't downloaded to the Mac,
-    // which times out, and the window says what to do about it (#383).
-    if (/\bread the cloud file\b/i.test(request.prompt) && !request.thread.startsWith('ask-')) {
+    // A comment, an Ask or a chat message that asks it to read "the cloud file" reads one that isn't
+    // downloaded to the Mac, which times out, and the window says what to do about it (#383).
+    if (/\bread the cloud file\b/i.test(request.prompt)) {
       yield {
         type: 'status',
         text: 'Couldn’t read plan.md',
@@ -169,7 +169,12 @@ export function createDevAgents(
         },
       };
       await new Promise((resolve) => setTimeout(resolve, 300));
-      await tools.call('reply', { text: 'Scripted reply, for development: plan.md timed out.' });
+      const answer = 'Scripted reply, for development: plan.md timed out.';
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: answer };
+        return;
+      }
+      await tools.call('reply', { text: answer });
       yield { type: 'done' };
       return;
     }

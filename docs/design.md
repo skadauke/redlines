@@ -1962,17 +1962,40 @@ Export as PDF are built.
   cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
-  is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  is the next number (the same number in a list numbered alike), a task keeps its checkbox, an
+  item pasted without one into a list of tasks is a task not done (as the item Return makes
+  there), and nested items keep their own markers. A loose list stays as loose as it was, and the items of a
   loose list pasted into a tight one are tight there, as any pasted item takes the target's
   spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
   markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, one with items that hold more than text
-  and nested items (a second paragraph, code), a selection over a marker, and
-  places where Return itself works another way (inside a code span's marks, at a line break inside
-  an item's text) go in as text, as they did.
+  A paste that went in as text left its first marker in the item, two bullets on one line
+  (`- - Example`, #1876), so every shape a list comes in is read as items: a marker with nothing
+  after it at either end of the paste (what a selection that stops at the start of the next item's
+  text copies, and a page's empty last item) is left out; indentation that all the lines share
+  goes, in tabs as in spaces; an item that holds more than text and nested items (a second
+  paragraph, a quote, code) keeps its lines, at the depth of its new place; an empty item is empty
+  with white space after the caret, and with the closer of its own insertion behind it (a marker
+  typed with Track Changes on, then a paste); at a line break inside an item's text the break
+  becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
+  an item the items follow it. What follows the list in the paste (the sentence after the
+  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
+  of their own (in its quote, where the list is in one), so that no marker of the paste is
+  written into an item's text and the list stays as tight as it was: under the last pasted item it
+  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
+  tight. One Undo takes back the items and what followed them. With Track Changes on, where the
+  items can't be written as one insertion (an item that holds code, anywhere but at the end of an
+  item, another person's mark beside the caret), the unit around them is replaced, with the items
+  written as items (format §3.12), and the notice says so: the paste never goes in as text there.
+  In a list of tasks it does, as before, since a widened change of a task can start between its
+  bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
+  Pasting list items into a paragraph outside any list, a paste that starts with anything but a
+  list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
+  in an item), a selection over a marker, and places where Return itself works another way
+  (inside a code span's marks, inside a heading in an item) go in as text, as they did. Right
+  behind a code span's closing mark the caret is in text again, and the items are items.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for
@@ -3803,13 +3826,14 @@ first time, and the pane says plainly what the choice means:
   not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
   Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
   Show Log, the provider by the name people know it by and never the account in its folder's
-  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
-  refusals, which say what is really wrong, and never from a word in the file's name; from
-  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
-  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
-  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
-  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
-  doesn't repeat, and the log holds. A
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed
+  some other way, a reason in Redlines' own words where the system gave one of a few (it took too
+  long, the disk reported an error, the system cancelled the read) and none otherwise, with Show
+  Log (#382): what the agent wrote of it is its own text, which the card doesn't repeat, and the
+  log holds. A cloud read is told after the refusals, which say what is really wrong, and never
+  from a word in the file's name. A comment's run, a question in Ask's bubble and a message in the
+  chat tell a failed read alike, once for each cause and place in a run or a question, and the
+  question is answered all the same; an ACP agent (OpenClaw and the others) tells none yet. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
