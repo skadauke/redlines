@@ -15,7 +15,7 @@ import type { Parsed } from '@redlines/format';
 import type { AgentScope } from '@redlines/plugin-api';
 import { preferencesLinked } from '@redlines/plugin-api/preferences-link';
 import { icon } from '@redlines/review';
-import { failureOffer, placeOf, type FailureOffer, type PreferencesPlace } from './failure.ts';
+import { failureOffer, placeOf, type FailureOffer, type OpenPreferences } from './failure.ts';
 import { agentHandle, type LiveLine, type RunController } from './runs.ts';
 
 export interface LiveLineActions {
@@ -29,7 +29,7 @@ export interface LiveLineActions {
    * agents and their models are chosen: at `place` in it, the failed agent's own sheet where there
    * is one. Without it, a failure that Preferences could put right offers no way there.
    */
-  openPreferences?: (place?: PreferencesPlace) => void;
+  openPreferences?: OpenPreferences;
   /**
    * Runs again what failed: the same comment's run, or the same question (#1878). Without it, a
    * failure that can only be tried again offers no button.
@@ -79,7 +79,7 @@ export interface LiveLinesDeps {
   refresh(thread: string): void;
   showLog?: (path: string) => void;
   /** As `LiveLineActions.openPreferences`. */
-  openPreferences?: (place?: PreferencesPlace) => void;
+  openPreferences?: OpenPreferences;
   /** Posts a notice in the window's notifications, and returns a way to take it away. */
   notify?: (notice: LiveLineNotice) => { close(): void };
   /** Whether `el` is where the person can see it. By default, by where it is in the window. */
@@ -366,23 +366,47 @@ function startsWithName(message: string, name: string): boolean {
 }
 
 /**
+ * The failures whose Sign In… started the agent's own sign-in, as Preferences said: it goes on
+ * there, which follows it to the end, and what is left to do here is to try again (#1878).
+ */
+const signingIn = new WeakSet<LiveLine>();
+
+/**
  * What a failure's one button is and does, for the actions this place has (#1878): to try again, or
  * to open Preferences › Agents, where the rest is put right. None for a failure that was no run
- * (`final`), or where this place can't do it.
+ * (`final`), or where this place can't do it. Once Sign In… has started the sign-in, it is Try
+ * Again.
  */
 function offerOf(
   line: LiveLine & { kind: 'failed' },
   actions: Pick<LiveLineActions, 'tryAgain' | 'openPreferences'>,
+  started?: () => void,
 ): (FailureOffer & { run(): void }) | null {
   if (line.final === true) return null;
   const offer = failureOffer(line.cause);
-  if (offer.step === 'try-again') {
-    const { tryAgain } = actions;
-    return tryAgain ? { ...offer, run: () => tryAgain() } : null;
+  const { tryAgain, openPreferences } = actions;
+  if (offer.step === 'try-again' || (offer.step === 'sign-in' && signingIn.has(line))) {
+    return tryAgain ? { ...failureOffer(undefined), run: () => tryAgain() } : null;
   }
-  const { openPreferences } = actions;
   const place = placeOf(offer.step, line.agent);
-  return openPreferences ? { ...offer, run: () => openPreferences(place) } : null;
+  if (!openPreferences) return null;
+  return {
+    ...offer,
+    run: () => {
+      const opened = openPreferences(place);
+      // Try Again only once Preferences says it started the sign-in: an agent found signed in, or
+      // one it can't sign in, is left with Sign In….
+      if (offer.step !== 'sign-in' || !tryAgain || !opened) return;
+      void opened.then(
+        (begun) => {
+          if (!begun) return;
+          signingIn.add(line);
+          started?.();
+        },
+        () => {},
+      );
+    },
+  };
 }
 
 /** A failure's words, with a `command` in backticks as code. */
@@ -438,8 +462,17 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
       const { showLog, askInstead } = actions;
       const next = span('rl-live-line-next');
       // The one button that does the next thing: what the failure's cause says it is.
-      const offered = offerOf(line, actions);
-      if (offered) next.append(button('rl-live-line-do', offered.label, () => offered.run()));
+      // Sign In… is Try Again once Preferences has started the sign-in: the same button, with
+      // its words and what it does changed, so that the focus stays on it.
+      let doIt: HTMLButtonElement | undefined;
+      let offered = offerOf(line, actions, () => {
+        const after = offerOf(line, actions);
+        if (!after || !doIt) return;
+        offered = after;
+        doIt.textContent = after.label;
+      });
+      if (offered) doIt = button('rl-live-line-do', offered.label, () => offered?.run());
+      if (doIt) next.append(doIt);
       // The agent that failed is never answered for: the line says so, and the person asks the
       // built-in agent if they want its answer (#1595).
       if (line.instead !== undefined && askInstead) {
@@ -570,7 +603,10 @@ function asking(
         ' To stop being asked, set Agents may read in ',
         { pane: 'agents', setting: 'Agents may read' },
         '.',
-        open && ((target) => open(target.setting ? { setting: target.setting } : undefined)),
+        open &&
+          ((target) => {
+            void open(target.setting ? { setting: target.setting } : undefined);
+          }),
         'rl-live-line-log',
       ),
     );

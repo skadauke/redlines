@@ -4,7 +4,7 @@
 // answers when it is tried again (src/dev-agents.ts). Each row of the table in docs/design.md §8.6
 // is a picture here, for the look review.
 
-import { expect, test } from '../src/journey.ts';
+import { expect, test, type Journey } from '../src/journey.ts';
 
 const DOC = 'The importer ships in April.\n\nThe tests run in CI.\n';
 
@@ -17,7 +17,8 @@ const ROWS: [string, string, string, unknown][] = [
     'Update…',
     { agent: 'claude' },
   ],
-  ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude' }],
+  // Sign In… starts the agent's own sign-in in its sheet (#1878).
+  ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude', signIn: true }],
   ['no-agent', 'There is no agent named claude here.', 'Set Up an Agent…', 'add'],
   ['model', "Claude can't use the model that was chosen.", 'Choose a Model…', { agent: 'claude' }],
   [
@@ -42,6 +43,21 @@ const ROWS: [string, string, string, unknown][] = [
 
 /** What the page last asked Preferences for: its pane, and where in it (`null` for nowhere). */
 const PANE_REQUEST = 'redlines.preferences-pane';
+
+/**
+ * What the Preferences window says when it starts an agent's sign-in (agent-changes.ts), which the
+ * dev page has no Preferences window to say: the journey says it, as that window would.
+ */
+async function preferencesSignsIn(j: Journey, agent: string): Promise<void> {
+  await j.page.evaluate((agent) => {
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'redlines.agent-signing-in',
+        newValue: JSON.stringify({ agent, at: Date.now() }),
+      }),
+    );
+  }, agent);
+}
 
 test.describe('a failure says what to do, with one button', () => {
   test('in Ask’s bubble, for every cause, and Try Again asks again', async ({ start }) => {
@@ -83,6 +99,13 @@ test.describe('a failure says what to do, with one button', () => {
         );
         expect(asked?.['pane'], label).toBe('agents');
         expect(asked?.['action'] ?? null, label).toEqual(place);
+        // Once Preferences says the sign-in has started, what is left to do here is to try again.
+        if (cause === 'signed-out') {
+          await expect(failed.getByRole('button', { name: 'Sign In…' })).toBeVisible();
+          await preferencesSignsIn(j, 'claude');
+          await expect(failed.getByRole('button', { name: 'Try Again' })).toBeVisible();
+          await expect(failed.getByRole('button', { name: 'Sign In…' })).toHaveCount(0);
+        }
         // The page says Preferences are in the app: gone before the next row's picture.
         await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({
           timeout: 20_000,
@@ -182,6 +205,24 @@ test.describe('a failure says what to do, with one button', () => {
     await expect(line.getByRole('button', { name: 'Sign In…' })).toBeVisible({ timeout: 6000 });
     await expect(line).toContainText("Claude isn't signed in.");
     await j.shot('failure-comment-signed-out');
+    // Sign In… starts the sign-in in Claude's sheet in Preferences, and the line then offers Try
+    // Again (#1878).
+    await j.page.evaluate((key) => localStorage.removeItem(key), PANE_REQUEST);
+    // From the keyboard, which is where the focus matters.
+    await line.getByRole('button', { name: 'Sign In…' }).focus();
+    await j.page.keyboard.press('Enter');
+    const asked = await j.page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null,
+      PANE_REQUEST,
+    );
+    expect(asked?.['action']).toEqual({ agent: 'claude', signIn: true });
+    // Sign In… until Preferences says it started the sign-in, then Try Again, with the focus kept.
+    await expect(line.getByRole('button', { name: 'Sign In…' })).toBeFocused();
+    await preferencesSignsIn(j, 'claude');
+    await expect(line.getByRole('button', { name: 'Try Again' })).toBeVisible();
+    await expect(line.getByRole('button', { name: 'Try Again' })).toBeFocused();
+    await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({ timeout: 20_000 });
+    await j.shot('failure-comment-signing-in');
 
     // The script fails this one once: Try Again runs the same post, and Claude replies.
     const network = await comment('tests', '@claude fail once network');
