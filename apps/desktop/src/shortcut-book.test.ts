@@ -1,3 +1,4 @@
+import type { EditorCommand } from '@redlines/editor';
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionRow, MenuModel } from './menu-model.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
@@ -30,6 +31,67 @@ function bookOf(initial = {}) {
 }
 
 describe('shortcutEntries', () => {
+  it('lists the commands with a key and no menu row after the menus, a picture’s under Image (#1884)', () => {
+    const command = (id: string, title: string, shortcut?: string): EditorCommand => ({
+      id,
+      title,
+      ...(shortcut ? { shortcut } : {}),
+      run: () => true,
+    });
+    const commands = [
+      command('italic', 'Italic', 'Mod-i'),
+      command('image.align.center', 'Align Image Center', 'Mod-e'),
+      command('image.size.bigger', 'Bigger Image', 'Mod-Shift-.'),
+      command('image.altText', 'Edit Image Alt Text…', 'Ctrl-Meta-a'),
+      command('image.size.small', 'Small'),
+      // A key the person changed: the pane's default is the one it came with.
+      { ...command('image.crop', 'Crop Image…', 'Mod-Alt-k'), defaultShortcut: 'Mod-k' },
+    ];
+    const entries = shortcutEntries(model, commands);
+    // italic has its row in the menus already: it is listed once, there.
+    expect(entries.filter(({ id }) => id === 'command:italic')).toHaveLength(1);
+    expect(entries.slice(4)).toEqual([
+      {
+        id: 'command:image.align.center',
+        menu: 'Image',
+        title: 'Align Image Center',
+        default: 'Mod-e',
+      },
+      {
+        id: 'command:image.size.bigger',
+        menu: 'Image',
+        title: 'Bigger Image',
+        default: 'Shift-Mod-.',
+      },
+      {
+        id: 'command:image.altText',
+        menu: 'Image',
+        title: 'Edit Image Alt Text…',
+        default: 'Ctrl-Mod-a',
+      },
+      { id: 'command:image.crop', menu: 'Image', title: 'Crop Image…', default: 'Mod-k' },
+    ]);
+  });
+
+  it('gives a listed picture command the key the person chose, for the editor', () => {
+    const save = vi.fn();
+    const book = createShortcutBook({}, save);
+    book.setEntries(
+      shortcutEntries(model, [
+        {
+          id: 'image.align.center',
+          title: 'Align Image Center',
+          shortcut: 'Mod-e',
+          run: () => true,
+        },
+      ]),
+    );
+    expect(book.keyOf('command:image.align.center')).toBe('Mod-e');
+    book.assign('command:image.align.center', 'Mod-Alt-e');
+    expect(book.commandKeys.keyOf('image.align.center', 'Mod-e')).toBe('Alt-Mod-e');
+    expect(save).toHaveBeenCalled();
+  });
+
   it('lists every row of the menus, with its default key', () => {
     expect(shortcutEntries(model).map(({ id, default: key }) => [id, key])).toEqual([
       ['File/Save', 'Mod-s'],

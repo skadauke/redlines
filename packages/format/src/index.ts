@@ -10,6 +10,7 @@ export {
   holdsPrefix,
   itemUnderText,
   openerRange,
+  prefixLength,
 } from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
 export type {
@@ -19,7 +20,7 @@ export type {
   DeletedCell,
   DeletedPiece,
 } from './deleted-blocks.ts';
-export { readBlocks } from './block-read.ts';
+export { htmlBlockStart, readBlocks } from './block-read.ts';
 export type { BlockRead } from './block-read.ts';
 export { idsIn, isId, newId } from './ids.ts';
 export { decodePayload, encodePayload } from './payload.ts';

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -16,5 +16,8 @@ export default defineConfig({
     // A stylesheet imported as text (`file.css?raw`, as the Quick Look renderer does) is its text.
     // Vitest otherwise blanks every stylesheet.
     css: { include: /\.css\?raw$/ },
+    // A change to CI's workflows runs every test in a pull request's run (`--changed`), as it sets
+    // every flag of the run's other jobs (ci.yml, `changes`).
+    forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/.github/workflows/**'],
   },
 });
