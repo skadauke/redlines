@@ -1538,6 +1538,23 @@ function typingOf(tokens: readonly Token[]): Typing {
   };
 }
 
+/**
+ * The breaks between two lines of typed text, written as text of the change, not as splits: the
+ * one insertion holds them, and rejecting it takes them with it (#1964). The breaks before the
+ * first text and after the last stay splits. True when a break was changed.
+ */
+function innerBreaks(tokens: Token[]): boolean {
+  let changed = false;
+  for (let i = 1; i + 1 < tokens.length; i++) {
+    const token = tokens[i];
+    if (token && 'brk' in token && 'text' in tokens[i - 1]! && 'text' in tokens[i + 1]!) {
+      tokens[i] = { text: token.brk };
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /** A line of a table: pipes, after the prefix of its container. */
 const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
 
@@ -1835,6 +1852,16 @@ const THEMATIC_BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  * again without it where no fine form of it is written.
  */
 let ownNextForm = { allowed: true, used: false };
+
+/**
+ * Whether the line breaks between the lines of a typed text are written as text of the insertion,
+ * not as splits: `editsWidening` writes a change again so where two splits that it makes would leave
+ * a break that reads otherwise in some order of decisions (#1964, format §3.4).
+ */
+let breaksAsText = false;
+
+/** The refusals of `checkBreaks` where both splits of the pair are new, made by the edit itself. */
+const ownBreaksDepend = new WeakSet<EditError>();
 
 /**
  * The form the deletion of whole blocks is written in (`coverBlocks`): `first`, as the rules there
@@ -5097,6 +5124,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     // split between them: a row that ends in a marker is no delimiter row, so the file read as it is
     // (every change pending) would show the table as a paragraph (#1279).
     if (tableRowBreaks(tokens)) plain = true;
+    // Where the splits of the breaks would read otherwise in some order, each depending on the
+    // other's decision, the breaks between the typed lines are text of the change (#1964).
+    if (breaksAsText && innerBreaks(tokens)) plain = true;
     // The line break in front of a prefix is typed again as text, not as a break: it is not new. A
     // split that the range took in is cancelled with its break, and the break is not typed again.
     if (lead !== '' && from === covers.from && to === covers.to) tokens.unshift({ text: lead });
@@ -5346,10 +5376,16 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
   const depends = breakComesToDepend(plan.text, plan.parsed, after, parsed, plan.markers);
   if (!depends) return;
   const words = pairWords(parsed, depends, plan.ctx.author, plan.ledger, plan.created);
-  throw new EditError(
+  const error = new EditError(
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
+  // Two splits the edit makes itself, the one depending on the other: written again with the
+  // breaks between its lines as text (`breaksAsText`).
+  if (plan.created.includes(depends.split) && plan.created.includes(depends.other)) {
+    ownBreaksDepend.add(error);
+  }
+  throw error;
 }
 
 /** The message of a change that came out different from the edit. */
@@ -6053,6 +6089,28 @@ export function trackedEdits(
   return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
 }
 
+/**
+ * A write, and where its own splits would leave a break that reads otherwise in some order of
+ * decisions, the same write with the breaks between its typed lines as text of the insertion:
+ * rejecting the insertion takes them with it, and nothing else decides them (format §3.4, #1964).
+ * Where that write is refused too, the first refusal stands.
+ */
+function asTextWhereBreaksDepend(write: (retry: boolean) => TrackedEdits): TrackedEdits {
+  try {
+    return write(false);
+  } catch (error) {
+    if (!(error instanceof EditError) || !ownBreaksDepend.has(error) || breaksAsText) throw error;
+    breaksAsText = true;
+    try {
+      return write(true);
+    } catch {
+      throw error;
+    } finally {
+      breaksAsText = false;
+    }
+  }
+}
+
 /** Nothing changed: what an edit that writes nothing makes. */
 const NO_EDITS: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
 
@@ -6228,7 +6286,10 @@ function editsWidening(
         throw new EditError(NO_FINE_FORM, 'no-legal-placement');
       }
       try {
-        const once = editsOnce(text, list, mode === 0 ? start : again(), mode);
+        // (Written again, with the ids the first try drew.)
+        const once = asTextWhereBreaksDepend((retry) =>
+          editsOnce(text, list, mode === 0 && !retry ? start : again(), mode),
+        );
         // A new item between a range's opener and items nested deeper: the opener goes to them
         // (#1570).
         const written = { ...once, changes: openerPastNewItem(text, once.changes) };
