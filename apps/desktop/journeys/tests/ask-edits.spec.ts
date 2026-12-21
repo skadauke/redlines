@@ -1,6 +1,7 @@
 // An Ask suggests changes (#1593): the agent's change in the selection is a tracked change in its
-// name, which the bubble lists, with Accept, Reject and Show; one that reaches past the selection
-// asks first, with the paragraphs marked in the text, and is written when the person allows it.
+// name, which one quiet line under the answer says, with Show (#1880): it is decided in the margin,
+// as anyone's is. One that reaches past the selection asks first, with the paragraphs marked in the
+// text, and is written when the person allows it.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -75,30 +76,36 @@ for (const textSize of [1, 2]) {
   for (const scheme of ['light', 'dark'] as const) {
     const look = `${scheme}${textSize === 2 ? '-200' : ''}`;
 
-    test(`lists a change in the selection, and accepts it (${look})`, async ({ start }) => {
+    test(`says a change in the selection in one line, and what became of it on its card (${look})`, async ({
+      start,
+    }) => {
       const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme, textSize });
       await asked(j, IN_SELECTION);
       const bubble = j.page.locator('.rl-qa');
       const list = bubble.locator('.rl-qa-changes');
-      await expect(list.locator('.rl-qa-changes-title')).toHaveText('1 suggested change');
-      await expect(list.getByRole('button', { name: 'Accept' })).toBeVisible();
-      await expect(list.getByRole('button', { name: 'Reject' })).toBeVisible();
-      await expect(list.getByRole('button', { name: 'Show' })).toBeVisible();
-      await expect(list).toContainText('tracked change in the text');
+      await expect(list).toHaveText('Claude changed the text · Show');
+      // Show alone: Accept and Reject are the change's card's, in the margin.
+      await expect(list.getByRole('button')).toHaveText(['Show']);
+      await expect(bubble.getByRole('button', { name: 'Accept' })).toHaveCount(0);
       // The text it is about is still tinted, and the change is drawn as a tracked one.
       await expect(j.page.locator('.rl-qa-target').first()).toBeVisible();
       await expect(j.page.locator('.cm-content')).toContainText('once security signs off');
       expect(await overflowing(j), 'nothing past the bubble').toEqual([]);
       await j.shot(`ask-edits-listed-${look}`);
 
-      await list.getByRole('button', { name: 'Accept' }).click();
-      await expect(list.locator('.rl-qa-changes-title')).toHaveText('Accepted');
+      // Accepted on its card, as anyone's change is.
+      await j.page.evaluate(() => {
+        const { editor } = window.__redlines!;
+        editor.accept(editor.getParsed().marks.map((mark) => mark.id));
+      });
+      await j.settle();
+      await expect(list).toHaveText('Claude’s change was accepted');
       await expect(list.getByRole('button')).toHaveCount(0);
       await j.shot(`ask-edits-accepted-${look}`);
 
       // Undo takes the decision back, and the change is there to decide again.
       await undoInDocument(j);
-      await expect(list.locator('.rl-qa-changes-title')).toHaveText('1 suggested change');
+      await expect(list).toHaveText('Claude changed the text · Show');
     });
 
     test(`asks before it changes what is past the selection, marks it, and writes it when allowed (${look})`, async ({
@@ -122,13 +129,15 @@ for (const textSize of [1, 2]) {
       await card.getByRole('button', { name: 'Allow' }).click();
       await expect(card).toBeHidden();
       await expect(j.page.locator('.cm-line.rl-qa-held')).toHaveCount(0);
-      await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('3 suggested changes');
+      await expect(bubble.locator('.rl-qa-changes')).toHaveText('Claude made 3 changes · Show');
       await expect(j.page.locator('.cm-content')).toContainText('sign-off for that');
       await j.shot(`ask-edits-allowed-${look}`);
 
       // One Undo takes back all the question's changes.
       await undoInDocument(j);
-      await expect(bubble.locator('.rl-qa-changes')).toBeHidden();
+      await expect(bubble.locator('.rl-qa-changes')).toHaveText(
+        'Claude’s 3 changes are no longer in the text',
+      );
       await expect(j.page.locator('.cm-content')).not.toContainText('sign-off for that');
       await expect(j.page.locator('.cm-content')).not.toContainText('begins once');
     });
@@ -144,11 +153,11 @@ test('leaves what is past the selection alone for Only the Selection (light)', a
   await bubble.getByRole('button', { name: 'Only the Selection' }).click();
   await expect(bubble.locator('.rl-qa-reach')).toBeHidden();
   await expect(j.page.locator('.cm-line.rl-qa-held')).toHaveCount(0);
-  await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('1 suggested change');
+  await expect(bubble.locator('.rl-qa-changes')).toHaveText('Claude changed the text · Show');
   await expect(j.page.locator('.cm-content')).not.toContainText('sign-off for that');
 });
 
-test('Reject puts the words back, and Show goes to the change (light)', async ({ start }) => {
+test('Show goes to the change, and a rejection on its card is said (light)', async ({ start }) => {
   const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme: 'light' });
   await asked(j, IN_SELECTION);
   const bubble = j.page.locator('.rl-qa');
@@ -161,14 +170,18 @@ test('Reject puts the words back, and Show goes to the change (light)', async ({
     return at;
   });
   expect(caret).toContain('The rollout to all customers');
-  await bubble.getByRole('button', { name: 'Reject' }).click();
-  await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('Rejected');
+  await j.page.evaluate(() => {
+    const { editor } = window.__redlines!;
+    editor.reject(editor.getParsed().marks.map((mark) => mark.id));
+  });
+  await j.settle();
+  await expect(bubble.locator('.rl-qa-changes')).toHaveText('Claude’s change was rejected');
   await expect(j.page.locator('.cm-content')).toContainText(
     'begins after the security review has been completed',
   );
 });
 
-test('an answer that suggests nothing has no list, and the text is as it was (light)', async ({
+test('an answer that suggests nothing has no line, and the text is as it was (light)', async ({
   start,
 }) => {
   const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme: 'light' });
@@ -194,66 +207,57 @@ for (const textSize of [1, 2]) {
   for (const scheme of ['light', 'dark'] as const) {
     const look = `${scheme}${textSize === 2 ? '-200' : ''}`;
 
-    test(`the chat shows each change the Ask suggested, and what became of it (${look})`, async ({
+    test(`the chat says the Ask's changes in one line, and what became of them (${look})`, async ({
       start,
     }) => {
       const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme, textSize });
       await asked(j, EVERYWHERE);
       const bubble = j.page.locator('.rl-qa');
       await bubble.getByRole('button', { name: 'Allow' }).click();
-      await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('3 suggested changes');
+      await expect(bubble.locator('.rl-qa-changes')).toHaveText('Claude made 3 changes · Show');
       await decideTwo(j);
+      await expect(bubble.locator('.rl-qa-changes')).toHaveText(
+        '1 of Claude’s 3 changes are undecided · Show',
+      );
+      await j.shot(`ask-edits-some-decided-${look}`);
       await bubble.getByRole('button', { name: 'Open in Chat' }).click();
       await expect(bubble).toBeHidden();
 
       const chat = j.page.locator('.rl-chat');
       await expect(chat).toBeVisible();
-      const cards = chat.locator('.rl-chat-change');
-      // The three changes, in the answer's message, with what became of each.
-      await expect(cards).toHaveCount(3);
+      const line = chat.locator('.rl-chat-change-line');
+      // One line, in the answer's message, and no card of each change.
+      await expect(line).toHaveCount(1);
       await expect(chat.locator('.rl-chat-theirs')).toHaveCount(1);
-      await expect(cards.locator('.rl-chat-change-kind')).toHaveText([
-        'Replaced',
-        'Replaced',
-        'Replaced',
-      ]);
-      await expect(cards.locator('.rl-chat-change-state')).toHaveText([
-        'Accepted',
-        'Rejected',
-        'Pending',
-      ]);
-      await expect(cards.nth(2).locator('.rl-chat-change-new')).toHaveText('once');
+      await expect(line).toHaveText('1 of Claude’s 3 changes are undecided · Show');
+      await expect(chat.locator('.rl-chat-change')).toHaveCount(0);
       // Nothing is cut off at the side of the column, and the words are the text's, not markup.
       const log = chat.locator('.rl-chat-log');
       expect(await log.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       expect(await log.innerText()).not.toMatch(/<!--|\\n|\*\*/);
       await j.shot(`ask-edits-chat-${look}`);
 
-      // Undo takes the rejection back, and the card says Pending again.
+      // Undo takes the rejection back, and the line counts it undecided again.
       await j.page.locator('.cm-content').getByText('We start with the 40 pilot teams').click();
       await j.press('Meta+z');
       await j.settle();
-      await expect(cards.locator('.rl-chat-change-state')).toHaveText([
-        'Accepted',
-        'Pending',
-        'Pending',
-      ]);
+      await expect(line).toHaveText('2 of Claude’s 3 changes are undecided · Show');
     });
   }
 }
 
-test('a pending card shows its change in the text, and a decided one does nothing (light)', async ({
-  start,
-}) => {
+test('Show in the chat goes to the next undecided change (light)', async ({ start }) => {
   const j = await start({ doc: DOC, tracking: false, view: 'redlines', scheme: 'light' });
   await asked(j, EVERYWHERE);
   const bubble = j.page.locator('.rl-qa');
   await bubble.getByRole('button', { name: 'Allow' }).click();
-  await expect(bubble.locator('.rl-qa-changes-title')).toHaveText('3 suggested changes');
+  await expect(bubble.locator('.rl-qa-changes')).toHaveText('Claude made 3 changes · Show');
   await decideTwo(j);
   await bubble.getByRole('button', { name: 'Open in Chat' }).click();
-  const cards = j.page.locator('.rl-chat .rl-chat-change');
-  await expect(cards).toHaveCount(3);
+  const show = j.page.locator('.rl-chat .rl-chat-change-line').getByRole('button', {
+    name: 'Show the change in the text',
+  });
+  await expect(show).toBeVisible();
   // The line the caret is on, from the editor's own state: the caret may be at a hidden marker.
   const lineAtCaret = () =>
     j.page.evaluate(() => {
@@ -261,11 +265,8 @@ test('a pending card shows its change in the text, and a decided one does nothin
       return state.doc.lineAt(state.selection.main.head).text;
     });
   await j.page.locator('.cm-content').getByText('We start with the 40 pilot teams').click();
-  // A decided card does nothing (it is marked disabled, which a click is not to wait for).
-  await cards.nth(0).click({ force: true });
-  expect(await lineAtCaret()).toContain('We start with the 40 pilot teams');
-  // The pending one, the third, goes to its paragraph.
-  await cards.nth(2).click();
+  // The one left undecided, the third, is in the last paragraph.
+  await show.click();
   await j.settle();
   expect(await lineAtCaret()).toContain('Customers hear about the new date');
 });

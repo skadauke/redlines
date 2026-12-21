@@ -1960,6 +1960,8 @@ function openFilesAndFoldersSettings(): void {
 const ask = createAsk(editor, {
   agents,
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,
