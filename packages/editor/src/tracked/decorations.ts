@@ -29,6 +29,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import type { SyntaxNode } from '@lezer/common';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import {
   type DeletedBlockKind,
@@ -43,6 +44,7 @@ import {
   type Segment,
   plainPayload,
   pictureOf,
+  quoteLevelChange,
 } from '@redlines/format';
 import {
   blankLines,
@@ -251,11 +253,30 @@ const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
  * or into the text beside it, as a whole paragraph deleted would into the next.
  */
-const deletedText = (payload: string, marks: boolean) => {
-  const text = plainPayload(payload);
+const deletedText = (payload: string, marks: boolean, inCell = false) => {
+  const text = inCell ? cellBreaks(plainPayload(payload)) : plainPayload(payload);
   if (marks) return text.replace(LINE_BREAK, '¶');
   return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
 };
+
+/**
+ * The breaks a table's cell writes as tags, in deleted text: a `<br>`, and the tags between two items
+ * of a list written as HTML (#1900), each a line break, drawn as one is (above), never as tags.
+ */
+const CELL_BREAK = /[ \t]*(?:<br\s*\/?>|(?:<\/?(?:li|ul|ol)\b[^<>]*>[ \t]*)+)[ \t]*/gi;
+const cellBreaks = (text: string) => text.replace(CELL_BREAK, '\n');
+
+/** Whether `pos` is in a table, whose cells write their line breaks as tags. */
+function inTable(state: EditorState, pos: number): boolean {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    if (node.name === 'Table') return true;
+  }
+  return false;
+}
 
 /** A line of whitespace and block quote markers only: blank, also inside a quote. */
 const BLANK = /^[ \t>]*$/;
@@ -581,6 +602,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
     const color = colors.get(mark.entry.by) ?? 0;
     const author = colorClass(color);
     const change = isDrawnChange(mark);
+    // Blocks put in a quote, or taken out of one, as a replacement of them (format §2.6, "Quote
+    // levels", #1882): the words are the same, so it is drawn as the format change it is, with no
+    // text struck and none underlined as new. The bar and the card mark it.
+    const quoteLevel = mark.kind === 'sub' && quoteLevelChange(parsed, mark) !== null;
     // A resolved comment is settled, and its text is no longer tinted.
     const tinted = mark.kind === 'hl' || (mark.kind === 'cmt' && !threads.get(mark.id)?.resolved);
     for (const segment of mark.segments) {
@@ -605,7 +630,10 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
-          const text = redlines && !picture ? deletedText(segment.payload, marks) : '';
+          const text =
+            redlines && !picture && !quoteLevel
+              ? deletedText(segment.payload, marks, inTable(state, from))
+              : '';
           const whole =
             redlines &&
             text !== '' &&
@@ -721,7 +749,13 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
           const moved = mark.kind === 'ins' && mark.entry.move !== undefined ? ' rl-moved' : '';
-          const className = redlines ? `rl-ins${moved} ${author}` : `rl-ins-plain ${author}`;
+          const className = quoteLevel
+            ? redlines
+              ? `rl-fmt ${author}`
+              : ''
+            : redlines
+              ? `rl-ins${moved} ${author}`
+              : `rl-ins-plain ${author}`;
           // A substitution's text starts after the carrier of an opener alone on its line, which
           // its old text is drawn after: struck text is no inserted text.
           const start =

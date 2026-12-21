@@ -182,7 +182,8 @@ describe('a picture in the empty paragraph Return opened', () => {
       doc: '> - one‸⏎> - two⏎⏎after⏎',
       keys: ['Mod-Enter', 'Mod-Enter'],
       off: '> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two⏎⏎after⏎',
-      on: '> - one<ins><split>⏎>⏎>![](picture.png)</ins>‸⏎> - two⏎⏎after',
+      // The list replaced, with the text Track Changes off gives (#2004).
+      on: '> <sub - one⏎> - two>⏎>⏎> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two</sub>⏎⏎after',
     },
     {
       name: "at the file's end",

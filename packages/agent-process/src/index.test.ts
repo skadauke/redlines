@@ -83,7 +83,7 @@ describe('runAgent', () => {
     await reading;
     expect(seen).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Stopped.' },
+      { type: 'error', message: 'Stopped.', cause: 'stopped' },
     ]);
     expect(program.stops()).toBeGreaterThan(0);
   });
@@ -133,7 +133,7 @@ describe('runAgent', () => {
     }
     expect(calls).toEqual(['start folder /repo gemini']);
     expect(order.slice(0, 2)).toEqual(['cancel', 'stop']);
-    expect(seen.at(-1)).toEqual({ type: 'error', message: 'Stopped.' });
+    expect(seen.at(-1)).toEqual({ type: 'error', message: 'Stopped.', cause: 'stopped' });
   });
 });
 
@@ -165,7 +165,7 @@ describe('runAgent, and a failure Preferences can put right', () => {
     };
   }
 
-  const signedOut = "Claude isn't signed in. Run `claude auth login`.";
+  const signedOut = "Claude isn't signed in.";
   const marking: RunSpec<{ last?: string }> = {
     id: 'claude',
     name: 'Claude',
@@ -177,7 +177,7 @@ describe('runAgent, and a failure Preferences can put right', () => {
       return line.startsWith('error:') ? { type: 'error', message: line.slice(6) } : null;
     },
     failure: (state) => (state.last === 'quiet' ? signedOut : undefined),
-    setup: (message) => message === signedOut,
+    cause: (message) => (message === signedOut ? 'signed-out' : undefined),
   };
 
   const run = async (processes: HostProcesses, spec: RunSpec<{ last?: string }> = marking) => {
@@ -195,9 +195,21 @@ describe('runAgent, and a failure Preferences can put right', () => {
     return seen;
   };
 
-  it('marks the error a line named, when the spec says Preferences can fix it', async () => {
+  it('gives the error a line named its cause, when the spec knows it', async () => {
     const seen = await run(printing([`error:${signedOut}`]));
-    expect(seen.at(-1)).toEqual({ type: 'error', message: signedOut, setup: true });
+    expect(seen.at(-1)).toEqual({ type: 'error', message: signedOut, cause: 'signed-out' });
+  });
+
+  it('keeps the cause an event already has', async () => {
+    const own: RunSpec<{ last?: string }> = {
+      ...marking,
+      parse: () => ({ type: 'error', message: signedOut, cause: 'limit' }),
+    };
+    expect((await run(printing(['x']), own)).at(-1)).toEqual({
+      type: 'error',
+      message: signedOut,
+      cause: 'limit',
+    });
   });
 
   it('passes on every event of a line, in order, and ends on a final one', async () => {
@@ -227,16 +239,16 @@ describe('runAgent, and a failure Preferences can put right', () => {
     ]);
   });
 
-  it('marks the failure a stream ended on, and no other', async () => {
+  it('gives the failure a stream ended on its cause, and no other', async () => {
     expect((await run(printing(['quiet']))).at(-1)).toEqual({
       type: 'error',
       message: signedOut,
-      setup: true,
+      cause: 'signed-out',
     });
     const other = await run(printing(['error:Claude has hit its usage limit.']));
     expect(other.at(-1)).toEqual({ type: 'error', message: 'Claude has hit its usage limit.' });
     // Without the spec's say-so, nothing is marked.
-    const plain: RunSpec<{ last?: string }> = { ...marking, setup: undefined };
+    const plain: RunSpec<{ last?: string }> = { ...marking, cause: undefined };
     expect((await run(printing([`error:${signedOut}`]), plain)).at(-1)).toEqual({
       type: 'error',
       message: signedOut,

@@ -136,6 +136,9 @@ export interface Script {
   tc: boolean;
   /** Whether line break marks (¶) are shown (Preferences › Editor, #161). Default: hidden. */
   lineBreakMarks?: boolean;
+  /** The file's Markdown: `pandoc` for a Quarto document (its callouts, attribute blocks). Default
+   * `gfm`. */
+  dialect?: 'gfm' | 'pandoc';
   /** The ids, in order, of the document's shortened markers and then of the marks the keys make. */
   ids?: string[];
   /** Whose the document's shortened markers are: a handle. Default: the editing author's, Ada's. */
@@ -388,6 +391,7 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
     author: ada,
     tracking: script.tc,
     showLineBreakMarks: script.lineBreakMarks ?? false,
+    ...(script.dialect ? { dialect: script.dialect } : {}),
     // The notice of a widened edit says what was written; a refusal is what a row is held to.
     onNotice: (message) => {
       if (!isWidenedNotice(message)) refusals.push(message);

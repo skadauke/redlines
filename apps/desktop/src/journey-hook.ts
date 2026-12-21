@@ -11,7 +11,7 @@ interface JourneyHook {
   editor: Editor;
   controller: DocumentController;
   /** A row of the menu bar by its text, or null: whether it is enabled, and a way to choose it. */
-  menuRow(text: string): { enabled: boolean; run(): boolean } | null;
+  menuRow(text: string): { enabled: boolean; checked: boolean; run(): boolean } | null;
   /** Docks the toolbar at the bottom of the window, or takes it down (the preference's effect). */
   dockToolbar(docked: boolean): void;
   /** The offer Report a Problem makes, for `kept` refusals kept and room for `fit`: the answer. */

@@ -15,6 +15,7 @@
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
+import { dialectFacet } from '../dialect.ts';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   newestView,
@@ -594,7 +595,11 @@ export function clipboard(): Extension {
                 embedImage: (shown) => embedded(view, shown),
                 // A formula is the MathML that Word makes an equation of, once the engine is loaded
                 // (#1588); before that, its source.
-                formulas: pageFormulas(loadedMathEngine(view.state), true),
+                formulas: pageFormulas(
+                  loadedMathEngine(view.state),
+                  true,
+                  view.state.facet(dialectFacet),
+                ),
               }),
         );
       };
