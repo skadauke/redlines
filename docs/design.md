@@ -1472,7 +1472,11 @@ mode has no counterpart in the desktop app.
     first line, which the note shows folded, stays as the agent typed it, and a person's comment
     stays as they typed it; in what More opens, a file it names is a link as in the first line,
     in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
-    a reply, which follow the text size.
+    a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
+    each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
+    a line of 200,000 characters made for each rule, in all three places), and More is drawn when it
+    is first opened and not again while its text is the same, though the note is drawn again for
+    every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 

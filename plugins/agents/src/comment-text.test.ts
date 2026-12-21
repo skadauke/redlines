@@ -179,7 +179,72 @@ describe('renderCommentText', () => {
     );
     await settle();
     [...el.querySelectorAll('button')].find((b) => b.textContent === 'More')!.click();
+    await settle();
+    await settle();
     expect(links(el).map((a) => a.textContent)).toEqual(['docs/format.md:9']);
+  });
+
+  it('draws an agent’s More only when it opens, and not again while its text is the same (review of #2032)', async () => {
+    const asked: string[] = [];
+    const d = deps();
+    const counting: CommentTextDeps = {
+      ...d,
+      realPath: (path) => {
+        asked.push(path);
+        return d.realPath(path);
+      },
+    };
+    const resized = vi.fn();
+    const entry = {
+      id: 'c1',
+      by: 'claude-bo',
+      text: 'Short.\n\n## Notes\n\nSee docs/format.md:9.',
+      resized,
+    };
+    // Folded, nothing of it is drawn, and no file is looked for.
+    const folded = renderCommentText(entry, agent, counting);
+    await settle();
+    expect(folded.querySelector('.rl-comment-more')).toBeNull();
+    expect(asked).toEqual([]);
+
+    folded.querySelector<HTMLButtonElement>('.rl-more')!.click();
+    const more = folded.querySelector('.rl-comment-more')!;
+    expect(more.querySelector('[role="heading"]')?.textContent).toBe('Notes');
+    await settle();
+    await settle();
+    const looked = asked.length;
+    const measured = resized.mock.calls.length;
+    expect(looked).toBeGreaterThan(0);
+    expect(links(more).map((a) => a.textContent)).toEqual(['docs/format.md:9']);
+
+    // Drawn again, as for an edit: the same More, its links and all, with no file looked for again.
+    const again = renderCommentText(entry, agent, counting);
+    expect(again.querySelector('.rl-comment-more')).toBe(more);
+    await settle();
+    expect(asked.length).toBe(looked);
+    expect(links(again).map((a) => a.textContent)).toEqual(['docs/format.md:9']);
+    // A note drawn again whose size didn't change isn't measured again.
+    expect(resized).toHaveBeenCalledTimes(measured);
+
+    // Its text changed: drawn anew.
+    const changed = renderCommentText(
+      { ...entry, text: 'Short.\n\n## Other notes' },
+      agent,
+      counting,
+    );
+    expect(changed.querySelector('[role="heading"]')?.textContent).toBe('Other notes');
+  });
+
+  it('a link to a file has no address, and Return follows it (review of #2032)', async () => {
+    const d = deps();
+    const el = renderCommentText({ by: 'bo', text: 'See format.md:42.' }, bo, d);
+    await settle();
+    const [link] = links(el);
+    expect(link!.hasAttribute('href')).toBe(false);
+    expect(link!.getAttribute('role')).toBe('link');
+    expect(link!.tabIndex).toBe(0);
+    link!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(d.opened).toEqual(['/proj/docs/format.md:42']);
   });
 
   it('draws what More opens of an agent’s reply as the chat draws an answer, its first line as typed (#1956)', async () => {

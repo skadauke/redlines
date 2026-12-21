@@ -180,6 +180,18 @@ describe('linkNode', () => {
     expect(linkNode('the docs', 'https://evil.example', { openLink }).textContent).toBe('the docs');
   });
 
+  it('says the host beside words that a control turns around to read as another (review of #2032)', () => {
+    const openLink = vi.fn();
+    // Drawn, `https://\u202Eelpmaxe.doog` reads "https://good.example".
+    const turned = linkNode('https://\u202Eelpmaxe.doog', 'https://evil.example/p', { openLink });
+    expect(turned.textContent).toBe('https://elpmaxe.doog (evil.example)');
+    expect(turned.textContent).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+    const isolated = linkNode('\u2067https://good.example\u2069', 'https://evil.example', {
+      openLink,
+    });
+    expect(isolated.textContent).toBe('https://good.example (evil.example)');
+  });
+
   it('draws the words alone with no host to open a web address', () => {
     const node = linkNode('the format', 'https://example.org', {});
     expect(node.nodeType).toBe(Node.TEXT_NODE);

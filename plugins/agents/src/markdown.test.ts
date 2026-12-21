@@ -82,3 +82,44 @@ describe('one renderer for every answer (#1956)', () => {
     expect(document.getElementById('rl-md-style')?.textContent).toBe(MARKDOWN_STYLE);
   });
 });
+
+describe('the rules read without backtracking, and draw as before (review of #2032)', () => {
+  const headings = (text: string) =>
+    [...renderMarkdown(text).querySelectorAll('[role="heading"]')].map((h) => [
+      h.getAttribute('aria-level'),
+      h.textContent,
+    ]);
+
+  it('takes a heading’s closing #s off, and keeps a # that is part of a word', () => {
+    expect(headings('# Plan #')).toEqual([['1', 'Plan']]);
+    expect(headings('## Plan ##   ')).toEqual([['2', 'Plan']]);
+    expect(headings('### Plan\t#')).toEqual([['3', 'Plan']]);
+    expect(headings('# In C#')).toEqual([['1', 'In C#']]);
+    expect(headings('#  Spaced   ')).toEqual([['1', 'Spaced']]);
+    expect(headings('   # Indented')).toEqual([['1', 'Indented']]);
+    // An empty heading is drawn empty; #s with no space are a paragraph.
+    expect(headings('#')).toEqual([['1', '']]);
+    expect(headings('#hashtag')).toEqual([]);
+    expect(headings('    # four spaces')).toEqual([]);
+  });
+
+  it('draws a rule of three or more of one mark, spaced or not', () => {
+    for (const rule of ['---', '***', '___', '- - -', ' * * * * ', '-----']) {
+      expect(renderMarkdown(rule).querySelector('hr'), rule).not.toBeNull();
+    }
+    for (const text of ['--', '-*-', '- - x', '    ---']) {
+      expect(renderMarkdown(text).querySelector('hr'), text).toBeNull();
+    }
+  });
+
+  it('opens a fence with white space after it', () => {
+    const root = renderMarkdown('```ts   \nconst a = 1;\n```  ');
+    expect(root.querySelector('pre code')?.textContent).toBe('const a = 1;');
+  });
+
+  it('starts a table only on a rule of dashes in every column', () => {
+    expect(renderMarkdown('a | b\n:-- | --:').querySelector('table')).not.toBeNull();
+    expect(renderMarkdown('a | b\n| - | x |').querySelector('table')).toBeNull();
+    expect(renderMarkdown('a | b\n| -- | |').querySelector('table')).toBeNull();
+  });
+});

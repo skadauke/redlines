@@ -30,8 +30,11 @@ export interface LinkDeps {
 // pairs, as in `https://en.wikipedia.org/wiki/Markdown_(disambiguation)`.
 const TARGET = String.raw`[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*`;
 
-/** A Markdown link, `[words](address)` or `[words](<address>)`: two groups, the words and the address. */
-export const MARKDOWN_LINK = String.raw`\[([^\]\n]+)\]\(<?(${TARGET})>?\)`;
+/**
+ * A Markdown link, `[words](address)` or `[words](<address>)`: two groups, the words and the address.
+ * The words hold no bracket, so that a long line of `[a` is read once (review of #2032).
+ */
+export const MARKDOWN_LINK = String.raw`\[([^\[\]\n]+)\]\(<?(${TARGET})>?\)`;
 
 /**
  * A web address written out: one group. Not in the middle of a word or of another address; what
@@ -142,7 +145,8 @@ function anchor(words: string, address: string, follow: () => void, host?: strin
   // The words may say one address and the link go to another: the real one shows on hover, as
   // the browser would open it (review of #1957).
   link.title = shownAddress(address);
-  link.textContent = words;
+  // Nor do the words turn around, to read as an address they aren't (review of #2032).
+  link.textContent = words.replace(BIDI_CONTROLS, '');
   // Words that look like an address of another host say where the link goes, in sight.
   if (host !== undefined) {
     const shown = document.createElement('span');
@@ -173,7 +177,8 @@ function anchor(words: string, address: string, follow: () => void, host?: strin
  * (`[https://good.example](https://evil.example/p)`): else undefined.
  */
 function otherHost(words: string, url: string): string | undefined {
-  const said = words.trim();
+  // As they are drawn: a control that turns them around is taken out (review of #2032).
+  const said = words.replace(BIDI_CONTROLS, '').trim();
   if (!/^(?:[a-z][\w+.-]*:\/\/|www\.)\S+$/i.test(said)) return undefined;
   try {
     const wordsHost = new URL(/^www\./i.test(said) ? `https://${said}` : said).host;

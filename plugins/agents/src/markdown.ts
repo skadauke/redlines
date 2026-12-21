@@ -68,14 +68,42 @@ function inline(into: HTMLElement, text: string, deps: MarkdownDeps): void {
   if (at < text.length) into.append(text.slice(at));
 }
 
-const FENCE = /^\s{0,3}(```+|~~~+)\s*([\w+-]*)\s*$/;
-const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+// Every pattern here runs on text from a file (a reply's More), so none may backtrack on a long line
+// (review of #2032): each either matches a run that a fixed character ends, or is tried once, at the
+// start of a line whose white space at the end is already taken off. What a pattern can't do in one
+// pass (the closing #s of a heading, a rule, a table's rule) is done with string operations.
+
+/** A fence: its marker and the language after it, on a line with no white space at its end. */
+const FENCE = /^ {0,3}(```+|~~~+)[ \t]*([\w+-]*)$/;
+/** A heading: its #s, and its words, white space and closing #s still on them. */
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
 const BULLET = /^(\s*)[-*•+]\s+(.*)$/;
 const NUMBERED = /^(\s*)(\d{1,6})[.)]\s+(.*)$/;
-const QUOTE = /^\s{0,3}>\s?(.*)$/;
-const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
-/** A table's second line: a run of dashes for each column, a colon at an end for its alignment. */
-const TABLE_RULE = /^\s{0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const QUOTE = /^ {0,3}>[ \t]?(.*)$/;
+/** One cell of a table's rule: dashes, with a colon at an end for the column's alignment. */
+const RULE_CELL = /^:?-+:?$/;
+
+/** A heading's words, without the run of #s that may close it (after a space) or white space. */
+function headingWords(words: string): string {
+  const text = words.trimEnd();
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '#') end--;
+  // `# a #` closes with a #; `# C#` doesn't: the #s are part of the last word.
+  if (end === text.length || (end > 0 && text[end - 1] !== ' ' && text[end - 1] !== '\t')) {
+    return text;
+  }
+  return text.slice(0, end).trimEnd();
+}
+
+/** Whether `line` is a rule: three or more of one of -, * or _, with spaces between them. */
+function isRule(line: string): boolean {
+  if (/^ {4}/.test(line)) return false;
+  const marks = line.replace(/[ \t]/g, '');
+  const mark = marks[0];
+  if (marks.length < 3 || (mark !== '-' && mark !== '*' && mark !== '_')) return false;
+  for (const each of marks) if (each !== mark) return false;
+  return true;
+}
 
 /** A table row's cells: split at each `|` that isn't escaped, the outer ones dropped. */
 function cells(line: string): string[] {
@@ -88,8 +116,9 @@ function cells(line: string): string[] {
 /** Whether `line` and `next` start a table: a row of cells, then its rule, column for column. */
 function startsTable(line: string, next: string | undefined): boolean {
   if (next === undefined || !line.includes('|') || !next.includes('-')) return false;
-  if (!TABLE_RULE.test(next) || !(next.includes('|') || line.trim().startsWith('|'))) return false;
-  return cells(line).length === cells(next).length;
+  if (!(next.includes('|') || line.trim().startsWith('|'))) return false;
+  const rule = cells(next);
+  return rule.every((cell) => RULE_CELL.test(cell)) && cells(line).length === rule.length;
 }
 
 /** Draws a table: its head, its rows (each as wide as the head), each column aligned as asked. */
@@ -150,7 +179,7 @@ export function renderMarkdown(
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? '';
-    const fence = FENCE.exec(line);
+    const fence = FENCE.exec(line.trimEnd());
     if (fence) {
       flush();
       const marker = fence[1] ?? '```';
@@ -174,7 +203,7 @@ export function renderMarkdown(
       const h = el('div', `rl-md-h rl-chat-h rl-md-h${Math.min(level, 3)}`);
       h.setAttribute('role', 'heading');
       h.setAttribute('aria-level', String(level));
-      inline(h, heading[2] ?? '', deps);
+      inline(h, headingWords(heading[2] ?? ''), deps);
       root.append(h);
       continue;
     }
@@ -188,7 +217,7 @@ export function renderMarkdown(
       root.append(table(rows, deps));
       continue;
     }
-    if (RULE.test(line)) {
+    if (isRule(line)) {
       flush();
       root.append(el('hr'));
       continue;
