@@ -1131,13 +1131,12 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
   // text inserted (`⏎⏎  `, `⏎>⏎> `): put at that end instead, it writes the same text, as line
   // breaks typed at the end of a block, which the tracked layer writes as they are (format §3.4),
   // a quote's blank lines included, and the open paragraph's line is then out of the file whole.
-  // Put after the syntax, it reads as a paragraph break typed in the block's line, a split of it
-  // with Track Changes on, which typing next to it took into the file (#2003).
+  // Elsewhere it goes after the syntax, as it is (below).
   const text = line.number > 2 ? doc.line(line.number - 2) : null;
   const end = text && !BLANK.test(text.text) ? text.to : -1;
   // Only where the lines are blank lines the format writes plain: an item's indentation, or the
   // markers of the quote the block is right in. In a list in a quote (`>   `) they are blank lines
-  // of the list as well, which the format replaces the item to hold, and the Return stays as it is.
+  // of the list as well, which the format replaces the item to hold: there they go after the syntax.
   const plainLines = /^[ \t]*$/.test(cont) || /^[ \t]*(?:> ?)+$/.test(cont);
   const atEnd =
     plainLines &&
@@ -1154,6 +1153,12 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
       ? { at: end, assoc: 1, pressedIn: { from: start, to: block.lines.to } }
       : { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
+    // In a container, the lines go in as they are: the file never gets them, and a letter typed
+    // then at the block's start is written without them (#2003). As a split of the block's line, the
+    // letter's insertion took them into the file.
+    ...(!atEnd && !outside && block.containers.length && changes.length === 1
+      ? { plain: true }
+      : {}),
   };
 }
 

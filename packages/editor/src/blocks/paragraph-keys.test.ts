@@ -356,8 +356,8 @@ describe('Return in a quote', () => {
       {
         name: "at the start of the quote's first paragraph",
         doc: '> ‸One two.',
-        off: { file: '> One two.', caret: '> ⏎>⏎> ‸One two.' },
-        on: { file: '> One two.', caret: '> <split>⏎>⏎> ‸One two.' },
+        // The lines that open the paragraph go in as they are with Track Changes on (#2003).
+        ...plain('> One two.', '> ⏎>⏎> ‸One two.'),
       },
       {
         name: 'in the empty paragraph at the end of the quote: out of it',
@@ -632,6 +632,53 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
         keys: ['Enter', { type: 'x' }],
         off: { file: '- > a⏎  >⏎  > xb' },
         on: { file: '- > a⏎  >⏎  > <ins>⏎  >⏎  > x</ins>b', newest: '- > a⏎  >⏎  > xb' },
+      },
+      // Where no block of the container stands above, the lines go in after the syntax, as they
+      // are, and the letter is written in the file's text, without them, and they are put back
+      // above it: the take-back then leaves the letter's insertion, accepted the file Track Changes
+      // off gives (#2003).
+      {
+        name: 'in a quote of one line',
+        doc: '> ‸apples pears',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> xapples pears', caret: '> ⏎>⏎> x‸apples pears' },
+        on: {
+          file: '> <ins>⏎>⏎> x</ins>apples pears',
+          caret: '> ⏎>⏎> <ins>⏎>⏎> x‸</ins>apples pears',
+          newest: '> xapples pears',
+          original: '> apples pears',
+        },
+      },
+      {
+        name: "in a quote's first line in an item",
+        doc: '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- outer⏎  First.⏎  >⏎  > xapples pears⏎- after' },
+        on: {
+          file: '- outer⏎  First.⏎  >⏎  > <ins>⏎  >⏎  > x</ins>apples pears⏎- after',
+          newest: '- outer⏎  First.⏎  >⏎  > xapples pears⏎- after',
+          // The take-back leaves the quote's blank line and takes the one above it, off as on: it
+          // reads alike.
+          original: '- outer⏎  First.⏎  >⏎  > apples pears⏎- after',
+        },
+      },
+      {
+        name: 'in a paragraph in a list in a quote',
+        doc: '> - outer⏎>   First.⏎>⏎>   ‸apples pears',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> - outer⏎>   First.⏎>⏎>   xapples pears' },
+        on: {
+          file: '> - outer⏎>   First.⏎>⏎>   <ins>⏎>⏎>   x</ins>apples pears',
+          newest: '> - outer⏎>   First.⏎>⏎>   xapples pears',
+          original: '> - outer⏎>   First.⏎>⏎>   apples pears',
+        },
+      },
+      {
+        name: 'in a quote of one line, ⇧↩, then two letters',
+        doc: '> ‸apples pears',
+        keys: ['Shift-Enter', { type: 'x' }, { type: 'y' }],
+        off: { file: '> xyapples pears' },
+        on: { file: '> <ins>⏎>⏎> xy</ins>apples pears', newest: '> xyapples pears' },
       },
       {
         name: 'in a quote: the empty paragraph is open, out of the file, before the letter',

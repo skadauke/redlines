@@ -92,13 +92,9 @@ describe('Shift-Return', () => {
         name: 'the same under a code fence, and with Return (#621)',
         doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
         keys: ['Enter'],
-        off: { caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b' },
-        // Track Changes on: the tracked layer takes the edit out, so nothing happens (no new item);
-        // the widening of lane R is the way to write it.
-        on: {
-          caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
-          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
-        },
+        // Track Changes on too: the lines that open the empty paragraph go in as they are, since the
+        // file never gets them (#2003).
+        ...same('- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b'),
       },
       {
         name: 'in a list item, at its end: an empty line at the text column',
