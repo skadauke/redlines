@@ -237,6 +237,11 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
           ) {
             end++;
           }
+          // A line of dashes and nothing else right under the paragraph is its underline, a setext
+          // heading, as `===` is, and no rule (`a⏎---`; `- - -` stays a rule): one unit, which a
+          // replacement takes whole (#1952). (One dash is the open empty item the editor writes and
+          // reads as one, #139.)
+          if (lines[end + 1] && /^ {0,3}-{2,}[ \t]*$/.test(lines[end + 1]!.text)) end++;
         }
         while (lines[end + 1] && glueClose(lines[end + 1]!)) end++;
         units.push(make('block', lines[end]!));

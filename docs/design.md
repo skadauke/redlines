@@ -2442,7 +2442,9 @@ syntax Markdown needs, and never shows them.
   as it did: a rule right under the item, at its column or up to three spaces in, gets a blank
   line above it, which keeps it a rule; a line of the item's text that would underline the
   paragraph (`- one⏎--`, which reads `one --`) is written with a backslash, `one⏎\--`, which keeps
-  it text, tracked as a replacement of the list (#1838). A list, a quote
+  it text, tracked as a replacement of the list (#1838). An item whose underline is its own
+  (`- one⏎  ---`, a heading in the item) leaves the heading it was, and a sublist or a quote's
+  list keeps its lazy line as text, tracked as a replacement of the list too (#1952). A list, a quote
   or a paragraph under the item moves out with the text, a level up, by as many columns as the
   item's marker and the spaces after it take, so that the depth among them is kept (Word and Google
   Docs promote the items under it the same way): `* note⏎    - a` becomes `note⏎  - a`, where it

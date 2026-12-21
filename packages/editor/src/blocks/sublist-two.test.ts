@@ -18,8 +18,6 @@ import { scriptRows, type Script } from './script.ts';
 
 const NO_FIRST_INDENT = 'The first item has no item above it to go under.';
 
-const LEAVES_LIST = "Taking this item out of its list can't be tracked.";
-
 /** A row: the document, the key, and the newest view that Track Changes on and off both give. */
 type Row = [name: string, doc: string, key: Script['keys'], newest: string, refusal?: string];
 
@@ -176,8 +174,9 @@ for (const [shape, base] of SHAPES) {
         doc,
         keys: steps,
         tc,
-        // The existing refusal (lane R widens it): a line below that would read as text.
-        expect: key === 'Backspace' && tc ? { refusal: LEAVES_LIST } : {},
+        // A line below that would read as text: Backspace with Track Changes on writes the list's
+        // replacement (#1952), held to every invariant as the other keys are.
+        expect: {},
       });
     }
   }

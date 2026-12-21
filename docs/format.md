@@ -2160,7 +2160,9 @@ that line so that it reads as it did (#1838):
 
 - A line of the item's own text that would underline it once the marker goes (`--`, `===`, `=`: a
   lazy line, at the list's column or indented less than the item's text) is written with a backslash
-  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. With Track
+  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. The item's
+  text is read as CommonMark reads it, with every lazy line under it: a task item's
+  (`- [ ] one⏎lazy⏎--` leaves `one⏎lazy⏎\--`) and one whose text starts with a mark too. With Track
   Changes on, the marker's removal and the backslash are one change, which the editor writes as a
   replacement of the list at once (§3.12), since its finer form would keep the marker as the prefix
   of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
@@ -2169,11 +2171,26 @@ that line so that it reads as it did (#1838):
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.
+- With Track Changes on, any other line under the item that would read as more of its text once the
+  marker goes, as the finer form writes it, is taken in by a replacement of the list written at once
+  (#1952): an item whose underline is its own, which makes it a heading and leaves a heading
+  (`- one⏎  ---` gives `<!--sub k3x9 - one\n  -\-\x2d-->`⏎`one`⏎`  ---`⏎`<!--/k3x9-->`, an h2 in
+  every order), a sublist with a lazy line under it (`- one⏎  - a⏎--`), a quote's list with a lazy
+  line under it (`> - one⏎--`), and the item right under front matter, whose backslashed line is
+  written as above. A sublist keeps its indentation as the item's text had it and stays a list
+  (`- one⏎    - a` gives `one⏎  - a`); so does a heading item's own underline four columns in or
+  more, which out of the list would be text (`- one⏎    --` gives `one⏎  --`, and `- one⏎\t===`
+  gives `one⏎  ===`). Beside another person's mark in the list, such an underline keeps the item.
+  With a paragraph after the sublist's or the quote's lazy line,
+  or right under the heading item's underline, the replacement has no form yet that keeps the blank
+  line before it as it was, and the item is kept (#2051). The replacement's new text ends with a
+  line break, since its closer stands alone on the line after it (`  ---<!--/k3x9-->` would be no
+  underline): in a file that has none at its end, accepting it leaves one there, which the same edit
+  with Track Changes off doesn't. It reads the same; only the file's last byte differs.
 
 Where the format would still write the replacement otherwise than the edit reads (it keeps the
-marker as the prefix of the new text: under front matter, for an item whose underline is its own,
-which makes it a heading, and beside some of another person's marks in the list's lines), the editor
-keeps the item in its list, in its words, as before.
+marker as the prefix of the new text beside some of another person's marks in the list's lines),
+the editor keeps the item in its list, in its words, as before.
 
 Backspace at the start of a quote's first block, which takes its `>` away, follows the same rule,
 by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
@@ -4412,6 +4429,14 @@ included), and after every marker of a line of items (`- - x` is two items, the 
 content after both), but for a thematic break (`- * * *` is one item that holds a rule). The opener's scaffold, a blank
 line or none, follows the tightness that the new text gives what is left of the container, which
 the outdent may change: the gate reads it both ways and keeps the one that reads as intended.
+Such a list is a rung of its own after the blocks of its first item whose lines are the same as its
+own, not the same rung tried again, for an edit that takes the item's marker out: no block in the
+item holds it, and the list does (a heading item, or an item with a sublist under its text, #1952).
+An edit inside the item keeps the rungs it had.
+A line of two dashes or more and nothing else right under a paragraph's line (`one`⏎`  ---`, three
+spaces in at most) is the paragraph's underline, as micromark reads it: the heading is one unit with
+its underline, as with `===`, and no rule stands apart from it (`- - -` stays a rule). A single dash
+there stays the open empty item (#139), which micromark also reads as an underline.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
