@@ -4,10 +4,22 @@
 // time that grows with its length, not with its square or cube. Each line is drawn at 20,000 and
 // at 200,000 characters, and the second may take about ten times as long as the first, never a
 // hundred: a comparison of two sizes, which a busy machine slows alike, not a stopwatch.
+//
+// Still a timing test: drawing every line at 200,000 characters takes seconds, and a loaded CI
+// runner took more than vitest's five to draw one (run 50918478206). So the comparison runs with
+// REDLINES_COST set, as the other timing tests do (see packages/editor/src/blocks/cost.test.ts),
+// in CI's `timing` job; an ordinary run draws each line at the short size only, in every place,
+// and checks that it is drawn (and a reply's More with it), which no machine's speed can break.
 import { describe, expect, it } from 'vitest';
 import { renderAnswer } from './ask/render.ts';
 import { renderCommentText, type CommentTextDeps } from './comment-text.ts';
 import { renderMarkdown } from './markdown.ts';
+
+/** Whether the timing tests run: REDLINES_COST, read through `globalThis` since the plugin's
+ * types have no Node. */
+const COST = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env[
+  'REDLINES_COST'
+];
 
 const N = 200_000;
 const SMALL = N / 10;
@@ -139,15 +151,30 @@ const PLACES: [place: string, draw: (text: string, size: string) => void][] = [
   ],
 ];
 
-describe('an answer is drawn in a time that grows with its length (review of #2032)', () => {
-  const small = adversarial(SMALL);
-  const big = adversarial(N);
-  big.forEach(([rule, text], i) => {
+describe('an answer is drawn from each line built to backtrack (review of #2032)', () => {
+  for (const [rule, text] of adversarial(SMALL)) {
     for (const [place, draw] of PLACES) {
       it(`${place}: ${rule}`, () => {
-        const { linear, said } = growth(draw, small[i]?.[1] ?? '', text);
-        expect(linear, said).toBe(true);
+        expect(() => draw(text, 'small')).not.toThrow();
       });
     }
-  });
+  }
 });
+
+describe.skipIf(!COST)(
+  'an answer is drawn in a time that grows with its length (review of #2032)',
+  () => {
+    const small = adversarial(SMALL);
+    const big = adversarial(N);
+    big.forEach(([rule, text], i) => {
+      for (const [place, draw] of PLACES) {
+        // Slow, not only timed: three draws at 20,000 characters and one or two at 200,000, which
+        // took 1.9 s here for a reply's More and more than 5 s on a loaded runner.
+        it(`${place}: ${rule}`, () => {
+          const { linear, said } = growth(draw, small[i]?.[1] ?? '', text);
+          expect(linear, said).toBe(true);
+        }, 60_000);
+      }
+    });
+  },
+);

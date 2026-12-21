@@ -6202,7 +6202,7 @@ function closersOffLoneTags(text: string, written: TrackedEdits): TrackedEdits {
         }
       : change,
   );
-  if (!readsOtherMicromark(text, changes) || readsOtherMicromark(text, out)) return written;
+  if (!readsOtherOnce(text, changes) || readsOtherMicromark(text, out)) return written;
   const after = applyChanges(text, out);
   if (parse(after).warnings.length > parse(applyChanges(text, changes)).warnings.length) {
     return written;
@@ -6336,7 +6336,77 @@ function editsWidening(
   ctx: EditContext,
   widening: boolean,
 ): TrackedEdits {
-  return closersOffLoneTags(text, editsWideningAll(text, edits, ctx, widening));
+  if (!widening) return closersOffLoneTags(text, editsWideningAll(text, edits, ctx, widening));
+  // The ids the fine write drew, for the replacement of the unit to draw again.
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const first: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  const written = closersOffLoneTags(text, editsWideningAll(text, edits, first, widening));
+  if (!closesLoneTagAtOwnSplit(text, written) || !readsOtherOnce(text, written.changes)) {
+    return written;
+  }
+  // A lone tag closed on its line, where the author's own new split parts it from the text after
+  // it, and the closer can't start that text's line (a marker there makes the line raw HTML):
+  // the unit is replaced, with the parting and the text in its new text (format §3.5, #2105).
+  let next = 0;
+  const again: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  let whole: TrackedEdits | undefined;
+  try {
+    whole = widenedAtOnce(text, edits, again, false, true);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+  }
+  return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
+}
+
+/** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
+ * of already (`closersOffLoneTags`, then `editsWidening`) is not read again: on a large file each
+ * read is seconds. */
+const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
+
+/** `readsOtherMicromark` of `changes`, read once for each list and text. */
+function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+  const known = readOther.get(changes);
+  if (known?.text === text) return known.other;
+  const other = readsOtherMicromark(text, changes);
+  readOther.set(changes, { text, other });
+  return other;
+}
+
+/**
+ * Whether a write closes one of its replacements right after a tag alone on its line, with a new
+ * split of its own after the closer: the tag is then a paragraph in the file, where the newest view
+ * reads CommonMark's seventh kind of HTML block (format §3.5).
+ */
+function closesLoneTagAtOwnSplit(text: string, written: TrackedEdits): boolean {
+  const lone = /(^|\n)[ \t>]*(<[^<>\n]+>)<!--\/[a-z0-9]{4}--><!--split ([a-z0-9]{4})-->/g;
+  return written.changes.some((change) =>
+    [...change.insert.matchAll(lone)].some(
+      (at) =>
+        HTML_START_7.test(at[2] ?? '') &&
+        written.markIds.includes(at[3] ?? '') &&
+        (at[1] !== '' ||
+          at.index > 0 ||
+          /^[ \t>]*$/.test(text.slice(lineStart(text, change.from), change.from))),
+    ),
+  );
 }
 
 /** `editsWidening`, before the closers of its new marks are moved off a lone tag's line. */

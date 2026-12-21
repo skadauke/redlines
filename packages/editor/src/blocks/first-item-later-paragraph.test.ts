@@ -4,13 +4,76 @@
 // with it, and out of it either line would underline that paragraph as a heading the person didn't
 // make. The #1838 rule holds at the item's last paragraph too: a backslash keeps a lazy line text,
 // and a blank line keeps a rule a rule. Track Changes off writes that file; Track Changes on reads
-// alike in every order of decisions (the suite's invariants), LF and CRLF.
-import { newestView } from '@redlines/format';
+// alike in every order of decisions (the suite's invariants), LF and CRLF, and no order of up to
+// three decisions makes a heading that neither the file before the key nor Track Changes off has
+// (the second look at #2146: the marker's deletion accepted and the backslash rejected).
+import {
+  acceptMarks,
+  applyChanges,
+  EditError,
+  newestView,
+  originalView,
+  parse,
+  rejectMarks,
+} from '@redlines/format';
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { runScript, scriptRows } from './script.ts';
 
 const MATTER = '---⏎title: T⏎---⏎';
+
+/** The headings micromark reads in a file's text, front matter left out. */
+const headings = (markdown: string): string[] =>
+  [
+    ...micromark(markdown.replace(/^---\r?\ntitle: T\r?\n---\r?\n/, '')).matchAll(
+      /<h\d>([^]*?)<\/h\d>/g,
+    ),
+  ].map((m) => m[1]!.replace(/\s+/g, ' '));
+
+/**
+ * The headings that some order of up to three decisions (a group decided as one, as people decide
+ * it) makes in the newest or the original view, and that neither `before` (the file before the key,
+ * either view) nor `off` (the file Track Changes off writes) has.
+ */
+export function headingsMadeByDecisions(before: string, off: string, file: string): string[] {
+  const known = new Set([
+    ...headings(newestView(before).text),
+    ...headings(originalView(before).text),
+    ...headings(off),
+  ]);
+  const found = new Set<string>();
+  const look = (text: string) => {
+    for (const view of [newestView(text).text, originalView(text).text]) {
+      for (const h of headings(view)) if (!known.has(h)) found.add(h);
+    }
+  };
+  const units = (text: string): string[][] => {
+    const byGroup = new Map<string, string[]>();
+    for (const mark of parse(text).marks) {
+      const key = mark.entry.group ?? `#${mark.id}`;
+      byGroup.set(key, [...(byGroup.get(key) ?? []), mark.id]);
+    }
+    return [...byGroup.values()];
+  };
+  const walk = (text: string, depth: number) => {
+    look(text);
+    if (depth === 0) return;
+    for (const ids of units(text)) {
+      for (const decide of [acceptMarks, rejectMarks]) {
+        let next: string;
+        try {
+          next = applyChanges(text, decide(text, ids));
+        } catch (error) {
+          if (error instanceof EditError) continue;
+          throw error;
+        }
+        walk(next, depth - 1);
+      }
+    }
+  };
+  walk(file, 3);
+  return [...found];
+}
 
 // [document, the file Track Changes off writes, which the newest view reads with it on].
 const ROWS: [string, string][] = [
@@ -83,6 +146,7 @@ describe('#2062: Backspace at a file’s first item, a lazy underline or a rule 
         expect(newest).toBe(text(at(off)));
         expect(on.caret).toContain('‸one');
         expect(tags(micromark(body(newest)))).toEqual(tags(micromark(body(text(doc)))));
+        expect(headingsMadeByDecisions(on.start, text(at(off)), on.file)).toEqual([]);
       });
     }
   }
@@ -146,6 +210,7 @@ describe('#2062: Bo’s pending change in the item’s lines', () => {
       expect(on.refusals).toEqual([]);
       expect(newestView(on.file).text.replace(/\n$/, '')).toBe(text(newest));
       expect(on.file).toMatch(/<!--(?:del zbb9 x|\/zbb9)-->/);
+      expect(headingsMadeByDecisions(on.start, text(newest), on.file)).toEqual([]);
     });
   }
   for (const doc of HELD) {
