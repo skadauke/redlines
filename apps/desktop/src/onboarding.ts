@@ -252,12 +252,22 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       // The handle follows the name until the person writes one of their own.
       let own = deps.identity.handle !== '' && deps.identity.handle !== deriveHandle(name.value);
       // Where the two came from, under them, until either is edited (#1869). Nothing when they
-      // start empty: then nothing was filled in.
+      // start empty: then nothing was filled in. Each field is described by it, so VoiceOver reads
+      // it with the field. Edited, it would no longer be true: it goes, and with it the fields'
+      // tie to it, but keeps its line, so that Skip and Continue don't move under the typing.
       const from =
         deps.identityFrom && (name.value || handle.value)
           ? el('div', 'rl-onb-note rl-onb-from', deps.identityFrom)
           : null;
-      const edited = () => from?.remove();
+      if (from) {
+        from.id = 'rl-onb-from';
+        for (const input of [name, handle]) input.setAttribute('aria-describedby', from.id);
+      }
+      const edited = () => {
+        if (!from || from.classList.contains('is-gone')) return;
+        from.classList.add('is-gone');
+        for (const input of [name, handle]) input.removeAttribute('aria-describedby');
+      };
       name.addEventListener('input', () => {
         if (!own) handle.value = deriveHandle(name.value);
         edited();

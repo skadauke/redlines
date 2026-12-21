@@ -2053,16 +2053,18 @@ Then comes the **tour**, which the document window runs when Preferences says th
    General), and else from the Mac's account: its full name, and a handle from its short name
    (#1323). One caption under the two fields says where they came from, in plain words (#1869):
    "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
-   Mac's account." when the account did, and "The name is from this Mac's account, the handle from
+   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
    your git settings." when the handle is git's email and the name the account's. The app's
-   `identity` command says where the name came from (`source`); the page doesn't guess it. There
-   is no caption when the app found neither (the name is `Me`), when the fields are what
-   Preferences already hold, or when they start empty, and it goes as soon as either field is
-   edited, since it would no longer be true. Preferences › General › You shows the same guess as
-   placeholders, with no caption. And **your color** (#1316): the theme's eight author colors as a row of swatches, red
-   chosen, with a line under them that shows a change in it ("Your changes will look like this and
-   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
-   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
+   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
+   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
+   There is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
+   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
+   › General › You shows the same guess as placeholders, with no caption. And **your color**
+   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
+   that shows a change in it ("Your changes will look like this and this."). The swatches are one
+   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
+   Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
    line under the menu says only where to change it. With none found it says so and points to Preferences ›

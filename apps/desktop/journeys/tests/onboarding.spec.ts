@@ -115,10 +115,17 @@ for (const [source, said] of [
       timeout: 10_000,
     });
     if (said === null) return;
-    // Edited, the line goes: it would no longer be true.
+    // VoiceOver reads it with each field.
+    await expect(sheet.getByLabel('Name')).toHaveAccessibleDescription(said);
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription(said);
+    // Edited, the line goes: it would no longer be true. Its line stays, so Continue doesn't move.
+    const continueButton = sheet.getByRole('button', { name: 'Continue' });
+    const before = await continueButton.boundingBox();
     await sheet.getByLabel('Handle').press('End');
     await page.keyboard.type('x');
-    await expect(from).toHaveCount(0);
+    await expect(from).toBeHidden();
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription('');
+    expect(await continueButton.boundingBox()).toEqual(before);
   });
 }
 

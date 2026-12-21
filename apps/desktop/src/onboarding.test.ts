@@ -145,11 +145,20 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
       // Under the two fields, before the color.
       const fields = container.querySelector('.rl-onb-fields')!;
       expect(fields.children[2]).toBe(from());
+      // Each field is described by it, so VoiceOver reads it with the field.
+      const inputs = ['Name', 'Handle'].map((label) =>
+        container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!,
+      );
+      expect(from()?.id).toBeTruthy();
+      for (const each of inputs) expect(each.getAttribute('aria-describedby')).toBe(from()?.id);
       const input = container.querySelector<HTMLInputElement>(`input[aria-label="${field}"]`)!;
       input.value += 'x';
       input.dispatchEvent(new Event('input'));
-      // Edited, the line would no longer be true.
-      expect(from()).toBeNull();
+      // Edited, the line would no longer be true: hidden in its place, so the buttons stay put,
+      // and no field is described by it any more.
+      expect(from()?.classList.contains('is-gone')).toBe(true);
+      expect(fields.children[2]).toBe(from());
+      for (const each of inputs) expect(each.hasAttribute('aria-describedby')).toBe(false);
       container.replaceChildren();
     }
   });
