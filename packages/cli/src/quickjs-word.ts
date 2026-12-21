@@ -20,9 +20,13 @@ const word: Word = {
         media: result.media,
       });
     }),
-  async exportDocx(text, images) {
+  async exportDocx(text, images, dialect) {
     const report: ReportEntry[] = [];
-    const bytes = await exportDocx(text, { report, ...(images ? { images } : {}) });
+    const bytes = await exportDocx(text, {
+      report,
+      ...(images ? { images } : {}),
+      ...(dialect ? { dialect } : {}),
+    });
     return { bytes, notes: report.map((entry) => entry.message) };
   },
 };

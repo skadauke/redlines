@@ -82,6 +82,7 @@ import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
 import { EditError } from './errors.ts';
+import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -115,7 +116,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
-import { itemStartSpacesAll } from './item-spaces.ts';
+import { headingStartSpacesAll, itemStartSpacesAll } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -149,6 +150,7 @@ import {
   atDelimiter,
   breakAfterIndent,
   delimiterBesideBreak,
+  heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
   ordersReadOtherwiseNear,
@@ -2667,6 +2669,94 @@ function ownBackslashEnd(plan: Plan, from: number, to: number, typed: string): b
   return true;
 }
 
+/**
+ * An edit in the text of your own insertion or substitution after which its markers would change
+ * how an emphasis delimiter next to them flanks (format §3.1, rule 5): `_f_` typed key by key after
+ * a letter leaves the opener between the letter and the first `_`, which a renderer then reads as
+ * the start of emphasis where the newest view has none (#1306). The mark takes the character on one
+ * side, or on both, as a new change there does: the insertion becomes a substitution of the same
+ * id, and a substitution takes more. Returns whether it wrote that.
+ *
+ * Only a mark of one piece on one line, with no marker in its text or against its own (`ownPlain`),
+ * outside a table: any other is written as before. Where no character can be taken, the edit has no
+ * fine form (`ReadsOtherwise`), and the unit that holds it is replaced; unless the markers changed
+ * the reading before the edit too, which is the file's doing and stays as it is.
+ */
+function ownEmphasisTakes(plan: Plan, from: number, to: number, typed: string): boolean {
+  const { text, markers } = plan;
+  const c = ownPlain(plan, 'ins', from, to) ?? ownPlain(plan, 'sub', from, to);
+  const segment = c?.mark.segments[0];
+  if (!c || !segment) return false;
+  const was = text.slice(c.content.from, c.content.to);
+  const now = text.slice(c.content.from, from) + typed + text.slice(to, c.content.to);
+  if (now === '' || /[\r\n]/.test(now) || /[\r\n]/.test(was)) return false;
+  // Cheap first: a delimiter next to one of the two markers, before the edit or after it.
+  const next = [text[c.open.from - 1], was[0], was.at(-1), now[0], now.at(-1), text[c.close.to]];
+  if (!next.some((char) => char !== undefined && DELIMITERS.test(char))) return false;
+  if (isTableRowAt(text, from)) return false;
+  // The opener of a mark that starts its block has a line of its own (§3.3): only its closer is
+  // next to text.
+  const carried = segment.carrier !== undefined;
+  const start = carried ? c.content.from : c.open.from;
+  if (emphasisKept(plan, start, c.close.to, now, '', !carried)) return false;
+  const free = (a: number, b: number) =>
+    a < b &&
+    !/[\r\n]/.test(text.slice(a, b)) &&
+    !markers.some((m) => m.from < b && m.to > a) &&
+    !plan.containers.some((k) => k !== c && k.content.to > a && k.content.from < b);
+  // No marker stands against the mark's own on the side that grows: the character is the next one.
+  const l =
+    carried || markers.some((m) => m.to === c.open.from)
+      ? c.open.from
+      : stepLeft(text, markers, c.open.from);
+  const r = markers.some((m) => m.from === c.close.to)
+    ? c.close.to
+    : stepRight(text, markers, c.close.to);
+  const grown = (a: number, b: number) =>
+    text.slice(a, c.open.from) + now + text.slice(c.close.to, b);
+  const fits = (a: number, b: number) =>
+    (a === c.open.from || free(a, c.open.from)) &&
+    (b === c.close.to || free(c.close.to, b)) &&
+    emphasisKept(plan, a === c.open.from ? start : a, b, grown(a, b), '', !carried) &&
+    (a === c.open.from ||
+      inspectPlace(text, markers, a, { after: grown(a, b) + visibleAfter(plan, b) }).kind ===
+        'ok') &&
+    (b === c.close.to || closerFits(plan, from, to, typed, b));
+  const ways: [number, number][] = [
+    [c.open.from, r],
+    [l, c.close.to],
+    [l, r],
+  ];
+  const way = ways.find(([a, b]) => (a < c.open.from || b > c.close.to) && fits(a, b));
+  if (!way) {
+    if (!emphasisKept(plan, start, c.close.to, was, '', !carried)) return false;
+    throw new ReadsOtherwise();
+  }
+  const [a, b] = way;
+  const { id } = c.mark;
+  const old =
+    payloadText(text.slice(a, c.open.from), plan.eol) +
+    (c.mark.kind === 'sub' ? (c.mark.payload ?? '') : '') +
+    payloadText(text.slice(c.close.to, b), plan.eol);
+  const opener = `<!--sub ${id} ${encodePayloadText(old)}-->`;
+  if (a < c.open.from) {
+    plan.changes.push(
+      { from: a, to: a, insert: opener },
+      { from: segment.open.from, to: segment.open.to, insert: '' },
+    );
+  } else plan.changes.push({ from: segment.open.from, to: segment.open.to, insert: opener });
+  plan.changes.push({ from, to, insert: typed });
+  if (b > c.close.to) {
+    plan.changes.push(
+      { from: c.close.from, to: c.close.to, insert: '' },
+      { from: b, to: b, insert: `<!--/${id}-->` },
+    );
+  }
+  plan.spans.push({ from: a, to: b });
+  plan.touched.push(id);
+  return true;
+}
+
 /** What Enter and Shift-Enter type: a hard break's backslash, line breaks, and the next line's
  * prefix, a list item's bullet or number and box among it. */
 const TYPED_BREAK =
@@ -2930,6 +3020,9 @@ function emphasisKept(
   to: number,
   content: string,
   trail: string,
+  /** Whether an opener stands at `from`: not one that has a line of its own above the block it
+   * starts (format §3.3), which no delimiter is next to. */
+  opener = true,
 ): boolean {
   // The whole line: an emphasis opened far back on it pairs with a closer here (#81).
   const before = visibleText(plan.text, plan.markers, lineStart(plan.text, from), from);
@@ -2939,7 +3032,7 @@ function emphasisKept(
       : (visibleText(plan.text, plan.markers, to, lineEnd(plan.text, to)).split(/\r?\n/)[0] ?? '');
   // The splits are markers too: each stands where its `SPLIT` was.
   let text = before;
-  const joints = new Set<number>([before.length]);
+  const joints = new Set<number>(opener ? [before.length] : []);
   for (let i = 0; i < content.length; i++) {
     if (content[i] === SPLIT) {
       i++;
@@ -3296,6 +3389,27 @@ function legalize(plan: Plan, range: Range, typing: Typing, at?: number): Placed
       const way = ways.find(([a, b]) => emphasisKept(plan, a, b, '', ''));
       if (way) {
         [from, to] = way;
+        continue;
+      }
+      // No space to take (`a*b_*  c` without its spaces, where the marker lets the `*` close in
+      // front of the letter): the character on one side, or on both, written again, as for typed
+      // text (#1306).
+      const again = (a: number, b: number) =>
+        visibleText(text, markers, a, from) + visibleText(text, markers, to, b);
+      const wider = (
+        [
+          [from, r],
+          [l, to],
+          [l, r],
+        ] as const
+      ).find(
+        ([a, b]) =>
+          (a === from || room(a, from)) &&
+          (b === to || room(to, b)) &&
+          emphasisKept(plan, a, b, again(a, b), ''),
+      );
+      if (wider) {
+        grow(...wider);
         continue;
       }
     }
@@ -4697,7 +4811,8 @@ function planEdit(plan: Plan, edit: TextChange): void {
     ownBringLeft(plan, from, to, typed) ||
     ownBreakAfterBackslash(plan, from, to, typed) ||
     ownBackslashEnd(plan, from, to, typed) ||
-    ownBackslashLeft(plan, from, to, typed)
+    ownBackslashLeft(plan, from, to, typed) ||
+    ownEmphasisTakes(plan, from, to, typed)
   ) {
     return;
   }
@@ -5983,8 +6098,11 @@ export function widenedFirstEdits(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
+    // In or beside a grid table, the edit is fitted first (format §9.7).
+    if (gridEdits(text, edits)) return editsWidening(text, edits, ctx, true);
     // Spaces typed at the start of an item's text are left out (format §3.2).
-    const spaced = itemStartSpacesAll(text, cellEdits(text, edits));
+    // Nor is white space at the start of a heading's text, after the marker (#1608).
+    const spaced = headingStartSpacesAll(text, itemStartSpacesAll(text, cellEdits(text, edits)));
     if (spaced.length === 0) return { ...NO_EDITS };
     return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
   });
@@ -6061,6 +6179,61 @@ function editsWidening(
   ctx: EditContext,
   widening: boolean,
 ): TrackedEdits {
+  // A grid table of a pandoc file holds no markers, and its lines stay as long as each other
+  // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
+  // and one beside it keeps the blank line between them, and its markers off the table's lines.
+  const grid = gridEdits(text, edits);
+  if (!grid) return editsWideningIn(text, edits, ctx, widening);
+  if (changesNothing(text, grid.edits)) {
+    return { changes: grid.edits, markIds: [], extendedIds: [] };
+  }
+  const stands = (done: TrackedEdits) =>
+    gridsStand(text, applyChanges(text, done.changes), grid.tables);
+  const whole = (): TrackedEdits => {
+    // Heard as a table only where the edit is in one: beside it, the unit is the text's own.
+    const write = () => widenedAtOnce(text, grid.edits, ctx);
+    const made = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
+    const done = made && closedUnder(made);
+    if (done && stands(done)) return done;
+    throw new EditError(GRID_TRACK, 'no-legal-placement');
+  };
+  if (grid.inside) {
+    // In the new text of the author's own pending change, the table is theirs to edit as it is.
+    const own = ownAround(text, grid.edits, ctx);
+    return own ? { changes: grid.edits, markIds: [], extendedIds: [own] } : whole();
+  }
+  const fine = editsWideningIn(text, grid.edits, ctx, widening);
+  return stands(fine) ? fine : whole();
+}
+
+/** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
+ * when no other person's holds them inside it. */
+function ownAround(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): string | undefined {
+  const from = Math.min(...edits.map((edit) => edit.from));
+  const to = Math.max(...edits.map((edit) => edit.to));
+  let inner: { id: string; by: string; at: number } | undefined;
+  for (const mark of parse(text).marks) {
+    if (mark.kind !== 'ins' && mark.kind !== 'sub') continue;
+    for (const segment of mark.segments) {
+      if (!segment.close || segment.open.to > from || to > segment.close.from) continue;
+      if (!inner || segment.open.to > inner.at) {
+        inner = { id: mark.id, by: mark.entry.by, at: segment.open.to };
+      }
+    }
+  }
+  return inner && inner.by === ctx.author.handle ? inner.id : undefined;
+}
+
+function editsWideningIn(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
   edits = edits.map((edit) => wholeCharacters(text, edit));
   // Text typed into a cell is written as a cell holds it, a pipe `\|` and a line break `<br>`
   // (§3.7), before any form is chosen: the edit is then the one the editor's cell filter sends.
@@ -6072,6 +6245,9 @@ function editsWidening(
   // Spaces typed at the start of an item's text are left out (format §3.2): no view shows them,
   // and each moves the column the item's text starts at, to code at the fifth (#1565).
   edits = itemStartSpacesAll(text, edits);
+  // White space at the start of a heading's text is in no view, and a marker in front of it would
+  // show it (format §3.2, #1608): it is left out, and a deletion there takes it.
+  edits = headingStartSpacesAll(text, edits);
   // Text typed at an inserted row's or column's marker goes past the marker's space (#1787).
   edits = pastTableMarks(text, edits);
   if (edits.length === 0) return { ...NO_EDITS };

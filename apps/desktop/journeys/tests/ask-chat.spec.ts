@@ -16,7 +16,7 @@ test.describe('Ask and the chat', () => {
     const bubble = j.page.locator('.rl-qa');
 
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     await j.page.locator('.rl-qa textarea').fill('When does it ship?');
     await j.press('Enter');
@@ -26,8 +26,15 @@ test.describe('Ask and the chat', () => {
 
     // The bubble stays for a click in the text, and goes by its close button, which says once,
     // the first time, where the ask is kept. The line is as wide as the column, and the bubble,
-    // 400 wide (#1590), is over its middle: the click is at its right.
-    await j.page.getByText('The tests run in CI.').click({ position: { x: 600, y: 10 } });
+    // 400 wide (#1590) and 800 at 200% text size, is over it: the click is beside the bubble, at
+    // its right, or at its left where the bubble reaches the line's end (#1857).
+    const line = (await j.page.getByText('The tests run in CI.').boundingBox())!;
+    const over = (await bubble.boundingBox())!;
+    const beside = [line.x + line.width - 20, line.x + 20].find(
+      (x) => x < over.x - 4 || x > over.x + over.width + 4,
+    );
+    expect(beside, 'the line shows beside the bubble').toBeDefined();
+    await j.page.mouse.click(beside!, line.y + line.height / 2);
     await j.page.waitForTimeout(500);
     await expect(bubble).toBeVisible();
     await bubble.getByRole('button', { name: 'Close' }).click();
@@ -53,7 +60,7 @@ test.describe('Ask and the chat', () => {
       .locator('.cm-content')
       .getByText('The importer ships in April.')
       .click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     await j.press('Escape');
@@ -65,7 +72,7 @@ test.describe('Ask and the chat', () => {
 
     // The chat was not open: Open in Chat is the way to it, from a second Ask.
     await j.page.locator('.cm-content').getByText('The tests run in CI.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     await bubble.getByRole('button', { name: 'Open in Chat' }).click();

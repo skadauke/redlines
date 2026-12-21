@@ -249,7 +249,7 @@ describe('the command', () => {
     const command = editor.commands.list().find(({ id }) => id === 'ask.start');
     expect(command).toMatchObject({
       title: 'Ask…',
-      shortcut: 'Mod-Alt-a',
+      shortcut: 'Mod-Alt-k',
       menu: 'review',
       group: 'comment',
     });
@@ -2323,7 +2323,7 @@ describe('an Ask that suggests changes (#1593)', () => {
   ];
 
   const list = () => document.querySelector<HTMLElement>('.rl-qa-changes');
-  const listTitle = () => document.querySelector('.rl-qa-changes-title')?.textContent;
+  const listTitle = () => document.querySelector('.rl-qa-change-line')?.textContent;
   const reachCard = () => document.querySelector<HTMLElement>('.rl-qa-reach');
   const held = (editor: Editor) =>
     [...editor.view.dom.querySelectorAll('.rl-qa-held')].map((el) => el.textContent);
@@ -2350,10 +2350,10 @@ describe('an Ask that suggests changes (#1593)', () => {
     expect(marks[0]).toMatchObject({ kind: 'sub' });
     expect(marks[0]?.entry.by).toBe('claude-ada');
     expect(marks[0]?.payload).toBe('first');
-    // The bubble stays, the text it is about is tinted still, and the change is listed.
+    // The bubble stays, the text it is about is tinted still, and one quiet line says it (#1880).
     expect(asking.isOpen()).toBe(true);
     expect(editor.view.dom.querySelector('.rl-qa-target')).not.toBeNull();
-    expect(listTitle()).toBe('1 suggested change');
+    expect(listTitle()).toBe('Claude changed the text · Show');
     expect(reachCard()?.hidden).toBe(true);
   });
 
@@ -2369,13 +2369,13 @@ describe('an Ask that suggests changes (#1593)', () => {
     );
   });
 
-  it('draws the list’s dot in the color the document gives the agent', async () => {
-    const { editor } = await asked('first lien', changes(SENIOR));
-    const color = colorsOf(editor.view.state).get('claude-ada');
-    expect(color).toBeGreaterThan(0);
-    expect(document.querySelector('.rl-qa-changes-title')?.classList).toContain(
-      `rl-author-${color}`,
-    );
+  it('offers no decision in the bubble: the change’s card in the margin has Accept and Reject', async () => {
+    await asked('first lien', changes(SENIOR));
+    expect([...list()!.querySelectorAll('button')].map((found) => found.textContent)).toEqual([
+      'Show',
+    ]);
+    expect(button('Accept')).toBeUndefined();
+    expect(list()?.querySelector('.rl-dot')).toBeNull();
   });
 
   it('writes nothing for a question that suggests nothing, and offers nothing to decide', async () => {
@@ -2394,36 +2394,29 @@ describe('an Ask that suggests changes (#1593)', () => {
     expect(list()?.hidden).toBe(true);
   });
 
-  it('accepts the change from the bubble, in one step that Undo takes back, and says so', async () => {
+  it('says the change was accepted on its card, and undecided again when Undo takes that back', async () => {
     const { editor } = await asked('first lien', changes(SENIOR));
-    button('Accept')?.click();
-    expect(parse(editor.getDoc()).marks).toEqual([]);
+    // As the card in the margin does.
+    editor.accept(parse(editor.getDoc()).marks.map(({ id }) => id));
     expect(editor.getDoc()).toContain('senior lien');
-    expect(listTitle()).toBe('Accepted');
-    // Undo takes the decision back, and the change is there to decide again.
+    expect(listTitle()).toBe('Claude’s change was accepted');
     expect(undo(editor.view)).toBe(true);
     expect(parse(editor.getDoc()).marks).toHaveLength(1);
-    expect(listTitle()).toBe('1 suggested change');
+    expect(listTitle()).toBe('Claude changed the text · Show');
   });
 
-  it('rejects the change from the bubble: the words are as they were', async () => {
+  it('says the change was rejected on its card: the words are as they were', async () => {
     const { editor } = await asked('first lien', changes(SENIOR));
-    button('Reject')?.click();
+    editor.reject(parse(editor.getDoc()).marks.map(({ id }) => id));
     expect(editor.getDoc()).toBe(DOC);
-    expect(listTitle()).toBe('Rejected');
+    expect(listTitle()).toBe('Claude’s change was rejected');
   });
 
-  it('has Undo take the change back whole, and the list goes with it', async () => {
+  it('says the change is no longer in the text when Undo takes the agent’s edit back whole', async () => {
     const { editor } = await asked('first lien', changes(SENIOR));
     expect(undo(editor.view)).toBe(true);
     expect(editor.getDoc()).toBe(DOC);
-    expect(list()?.hidden).toBe(true);
-  });
-
-  it('leaves the list when the change is decided elsewhere, and says nothing of it', async () => {
-    const { editor } = await asked('first lien', changes(SENIOR));
-    editor.accept(parse(editor.getDoc()).marks.map(({ id }) => id));
-    expect(list()?.hidden).toBe(true);
+    expect(listTitle()).toBe('Claude’s change is no longer in the text');
   });
 
   it('shows the change: the caret goes to it', async () => {
@@ -2438,18 +2431,22 @@ describe('an Ask that suggests changes (#1593)', () => {
     expect(head).toBeLessThanOrEqual(last.close?.to ?? last.content.to);
   });
 
-  it('lists the changes of a follow-up with the first, and accepts them together', async () => {
+  it('counts the changes of a follow-up with the first, as each is decided', async () => {
     let turn = 0;
     const { editor } = await asked('The Lender shall hold a first lien', async function* (run) {
       yield* (turn++ === 0 ? changes(SENIOR) : changes(['Lender', 'Mortgagee']))(run);
     });
-    expect(listTitle()).toBe('1 suggested change');
+    expect(listTitle()).toBe('Claude changed the text · Show');
     ask('And the Lender?');
-    await vi.waitFor(() => expect(listTitle()).toBe('2 suggested changes'), { timeout: 2000 });
-    button('Accept')?.click();
-    expect(parse(editor.getDoc()).marks).toEqual([]);
+    await vi.waitFor(() => expect(listTitle()).toBe('Claude made 2 changes · Show'), {
+      timeout: 2000,
+    });
+    const [first, second] = parse(editor.getDoc()).marks;
+    editor.accept([first!.id]);
+    expect(listTitle()).toBe('1 of Claude’s 2 changes are undecided · Show');
+    editor.accept([second!.id]);
     expect(editor.getDoc()).toContain('Mortgagee shall hold a senior lien');
-    expect(listTitle()).toBe('Accepted');
+    expect(listTitle()).toBe('Claude’s 2 changes were accepted');
   });
 
   it('judges a change by the words that are selected now: a second edit of the words it just wrote is inside', async () => {
@@ -2468,7 +2465,7 @@ describe('an Ask that suggests changes (#1593)', () => {
       changes(['first lien', 'senior secured lien']),
     );
     expect(asking.isOpen()).toBe(true);
-    expect(listTitle()).toBe('1 suggested change');
+    expect(listTitle()).toBe('Claude changed the text · Show');
   });
 
   it('keeps each turn’s changes for the chat, by their marks', async () => {
@@ -2505,7 +2502,7 @@ describe('an Ask that suggests changes (#1593)', () => {
       expect(document.querySelector('.rl-qa-reach-title')?.classList).toContain(
         `rl-author-${color}`,
       );
-      expect(listTitle()).toBe('1 suggested change');
+      expect(listTitle()).toBe('Claude changed the text · Show');
     });
 
     it('writes it when the person allows, joined to the question’s step, and the marking goes', async () => {
@@ -2515,7 +2512,7 @@ describe('an Ask that suggests changes (#1593)', () => {
       expect(editor.getDoc()).toContain(', in full');
       for (const mark of parse(editor.getDoc()).marks) expect(mark.entry.by).toBe('claude-ada');
       expect(held(editor)).toEqual([]);
-      expect(listTitle()).toBe('2 suggested changes');
+      expect(listTitle()).toBe('Claude made 2 changes · Show');
       // One Undo takes back all the question’s changes.
       expect(undo(editor.view)).toBe(true);
       expect(editor.getDoc()).toBe(DOC);
@@ -2528,7 +2525,7 @@ describe('an Ask that suggests changes (#1593)', () => {
       expect(held(editor)).toEqual([]);
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(editor.getDoc()).not.toContain(', in full');
-      expect(listTitle()).toBe('1 suggested change');
+      expect(listTitle()).toBe('Claude changed the text · Show');
     });
 
     it('takes the marking away when the bubble goes, and with it what was held', async () => {

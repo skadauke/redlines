@@ -3,9 +3,10 @@
 // row above the closers, as aimed at that row, and takes the caret back to it; when the page really
 // lands on the item's own row, with the goal in the item's indent, that is a row too far up. The
 // same document with no closers (the inserted text plain) gives the rows the page lands on, and
-// from every row above, a ⇟ must land on the same row in both. The case was not found in WebKit (a
-// nested, top-level, numbered and task item, two goal columns inside the indent, ⇟ from each of 40
-// rows above, which puts the page's end at every height of the item's row): this holds it.
+// from every row above, a ⇟ must land on the same row in both. This comparison never showed the
+// case (a nested, top-level, numbered and task item, two goal columns inside the indent, ⇟ from each
+// of 40 rows above), since a paragraph break is a hidden range too: the plain document is taken
+// back as well. The journeys after it show it, against a long row that no move is taken back to.
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -71,6 +72,66 @@ for (const [name, shape] of Object.entries(SHAPES)) {
       });
       const rows = await landings(tracked, column);
       expect(rows, 'the rows ⇟ lands on, from each line above').toEqual(reference);
+    });
+  }
+}
+
+// #650, found in WebKit: the band of goal columns where a point in an item's indent resolves to the
+// start of the item's line, the far edge of the hidden range before it, lies right of a short row's
+// end only for an item whose text starts far enough in: a task item, goal columns 3 to 5 of a filler
+// line (40 to 52 px). ⇟ from a row whose page ends on the item's row was taken back to the short row
+// above, with closers or with none (a paragraph break is a hidden range too), so the comparison
+// above never saw it. The reference here is the same document with a long row in place of the short
+// one, which no move is taken back to (every goal is left of its end): the rows CodeMirror's own move
+// lands on. With the short row, ⇟ must land on the same rows.
+const TASK = (row: string) =>
+  `${FILLER(40)}\n\n${row}\n\n- [ ] item after the short row\n\nAfter.\n`;
+
+/** The row each ⇟ from filler lines 15 to 30, at `column`, lands on. */
+async function taskLandings(j: Journey, column: number): Promise<string[]> {
+  const out: string[] = [];
+  for (let i = 15; i <= 30; i++) {
+    const text = await j.cmText();
+    await j.place(text.indexOf(`Filler line ${i} `) + column);
+    await j.press('PageDown');
+    const caret = await j.caret();
+    out.push(
+      caret.lineText.startsWith('- [ ]')
+        ? 'the item'
+        : /^(?:b|Long)/.test(caret.lineText)
+          ? 'the row above'
+          : caret.lineText.slice(0, 16),
+    );
+  }
+  return out;
+}
+
+for (const column of [3, 4, 5]) {
+  for (const [name, row] of [
+    ['closers', 'b<!--ins k3x9-->x<!--/k3x9-->'],
+    ['no closers', 'bx'],
+  ] as const) {
+    test(`⇟ that ends on a task item's row lands there, after a short row with ${name}, goal column ${column} (#650)`, async ({
+      start,
+    }) => {
+      const long = await start({
+        doc: TASK(`Long row ${'wide words '.repeat(5).trim()}`),
+        tracking: false,
+        view: 'clean',
+      });
+      const reference = await taskLandings(long, column);
+      expect(reference, 'some page ends on the item row').toContain('the item');
+      const short = await start({ doc: TASK(row), tracking: false, view: 'clean' });
+      const rows = await taskLandings(short, column);
+      expect(rows, 'the rows ⇟ lands on, from filler lines 15 to 30').toEqual(reference);
+      if (column === 4 && name === 'closers') {
+        const text = await short.cmText();
+        await short.place(
+          text.indexOf(`Filler line ${15 + reference.indexOf('the item')} `) + column,
+        );
+        await short.press('PageDown');
+        await short.shotWithCaret('page-down-task-item');
+      }
     });
   }
 }

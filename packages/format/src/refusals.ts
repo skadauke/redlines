@@ -247,6 +247,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/table/ops.ts',
+    'HEADER_NEEDS_CELLS',
+    'disable',
+    "Delete Row is disabled, with this reason, where the header would go and the row below has not its cells: the format's own refusal of that (`unreadRefusal`), said by the menu before the click and no new refusal (#1877)",
+  ],
+  [
+    'packages/editor/src/table/ops.ts',
     'string',
     'widen',
     'a key plan that refuses today: widened by the lane of its unit (R3, R4, R5)',
@@ -482,8 +488,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'inventory #44: tracked only: with Track Changes off the word alone changes, with no closer to place (#1601)',
   ],
   ['packages/format/src/format-blocks.ts', 'ALERT_LOST', 'disable', 'inventory #45'],
-  ['packages/format/src/format-blocks.ts', 'AT_START', 'widen', 'inventory #37'],
-  ['packages/format/src/format-blocks.ts', 'AT_START_OWN', 'widen', 'inventory #38'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'AT_START',
+    'widen',
+    "inventory #37: tracked: with Track Changes off the type is written around the mark (#1601); still refused for a block a pending insertion holds whole (an inserted heading) and another person's pending change of the type",
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
+    'AT_START_OWN',
+    'widen',
+    'inventory #38: tracked only: with Track Changes off the type is written around your new text (#1601)',
+  ],
   ['packages/format/src/format-blocks.ts', 'BREAK_PENDING', 'widen', 'inventory #26'],
   [
     'packages/format/src/format-blocks.ts',
@@ -528,7 +544,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     "inventory #25: the lines are joined with Track Changes off, and tracked the block is replaced (#1601); the fine form, and a line that ends in a hard break's backslash, keep it",
   ],
-  ['packages/format/src/format-blocks.ts', 'OWN_FIRST', 'widen', 'inventory #39'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'OWN_FIRST',
+    'widen',
+    'inventory #39: with Track Changes off your own change of the type is changed in place, as tracked (#1601); still refused where the selection holds other blocks too',
+  ],
   ['packages/format/src/format-blocks.ts', 'PLACE', 'widen', 'inventory #33'],
   ['packages/format/src/format-blocks.ts', 'PULLS_IN', 'widen', 'inventory #28'],
   [
@@ -1374,5 +1395,60 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'NO_TWIN',
     'disable',
     'the general reason a structure command is disabled on HTML that has no exact Markdown twin (disabledReason)',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_RULE',
+    'disable',
+    'text typed in a rule of a grid table (a `+---+` or `+===+` line): no cell is on that line to take it, and any character there leaves lines that pandoc misreads, the cells of a row run together with their bars as text (format §9.7, #1901). Everything else in a table is written: text at a line’s edge goes into the cell there, Backspace on a bar or a line end moves the caret, a selection across cells or out of the table empties the cells it covers',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_MARK',
+    'widen',
+    'a comment or a highlight with an end in a grid table is anchored on the whole table, its markers on lines of their own beside the empty lines around it (format §9.7); refused only where the table is at the very start or end of the text, with no empty line there for its marker',
+  ],
+  [
+    'packages/format/src/comments.ts',
+    'GRID_MARK',
+    'widen',
+    'the read-back of a comment widened to a whole grid table (GRID_MARK in grid-table.ts): where its markers would leave the table misread, it is not written. No range is known to reach it',
+  ],
+  [
+    'packages/format/src/highlights.ts',
+    'GRID_MARK',
+    'widen',
+    'the read-back of a highlight widened to a whole grid table (GRID_MARK in grid-table.ts): where its markers would leave the table misread, it is not written. No range is known to reach it',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'GRID_TRACK',
+    'widen',
+    'a tracked format change in a grid table is written as a replacement of the table (format §9.7); where that replacement can’t be written, or would leave a marker against the table, the editor asks to make the change without tracking',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_BREAK',
+    'keep',
+    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit is known to reach it but edits made at once that take each other’s text',
+  ],
+  [
+    'packages/format/src/untracked.ts',
+    'GRID_BREAK',
+    'keep',
+    'the same check with Track Changes off: an edit beside a grid table that would move another change’s marker onto a line of the table',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_TRACK',
+    'widen',
+    'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',
+  ],
+  ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
+  [
+    'packages/format/src/untracked.ts',
+    "Text in this grid table can't be edited with Tra",
+    'alert',
+    'Track Changes off, in a grid table that is the new text of a pending insertion or replacement: the typed text would be that change’s, and the change can’t be split inside the table. The editor asks to accept the change first, as beside any pending change (design §3.4)',
   ],
 ];
