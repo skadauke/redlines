@@ -356,8 +356,8 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   let breakFollows = false;
   // An HTML list in a table cell, GitHub's only way to put one there (#2025), or in a paragraph:
   // each item is a line, after a bullet or its number, as Word has no list in a line of text.
-  // `gap` is set between the list's tags, where the spaces are no text; `after`, once the outermost
-  // list closes, until the text after it starts its own line.
+  // `gap` is set between the list's tags, where the spaces are no text; `after`, once an item or a
+  // list closes, until the text after it starts its own line or another tag opens.
   let htmlLists: { ordered: boolean; next: number }[] = [];
   let htmlListGap = false;
   let afterHtmlList = false;
@@ -632,13 +632,15 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
             const tag = list[2]?.toLowerCase();
             const at = token.start.offset;
             htmlListGap = true;
+            // A tag that opens starts its own line; text after one that closes (an item's, or a
+            // list's at any depth) starts a line of its own.
+            afterHtmlList = closing;
             if (tag !== 'li' && !closing) {
               newLine(at);
               const start = /\bstart\s*=\s*["']?(-?\d+)/i.exec(list[3] ?? '');
               htmlLists.push({ ordered: tag === 'ol', next: start ? Number(start[1]) : 1 });
             } else if (tag !== 'li') {
               htmlLists.pop();
-              if (htmlLists.length === 0) afterHtmlList = true;
             } else if (!closing) {
               newLine(at);
               const current = htmlLists[htmlLists.length - 1];

@@ -90,4 +90,38 @@ marks:
       />Colors:<\/w:t>.*<w:br\/>.*>• <\/w:t>.*>red<\/w:t>.*<w:br\/>.*>green<\/w:t>.*<w:br\/>.*>end\.<\/w:t>/s,
     );
   });
+
+  describe('two lists one after the other', () => {
+    const cases: [string, string[]][] = [
+      ['<ul><li>a</li></ul><ol><li>b</li></ol>', ['• a', '1. b']],
+      ['<ol><li>a</li></ol><ul><li>b</li></ul>', ['1. a', '• b']],
+      ['<ul><li>a</li></ul> <ol><li>b</li></ol>', ['• a', '1. b']],
+      ['<ol><li>a</li></ol>between<ul><li>b</li></ul>', ['1. a', 'between', '• b']],
+      ['<ul><li>a</li></ul> between <ol><li>b</li></ol>', ['• a', 'between', '1. b']],
+    ];
+    for (const [html, lines] of cases) {
+      it(`keeps each item with its marker, in a cell: ${html}`, async () => {
+        const { cells: found } = await cells(`${HEAD}| x | ${html} |\n`);
+        expect(found[3]).toEqual(lines);
+      });
+      it(`keeps each item with its marker, in a paragraph: ${html}`, async () => {
+        const parts = readParts(await exportDocx(`P: ${html} end.\n`, { carriers: false }));
+        const document = partText(parts, 'word/document.xml') ?? '';
+        const text = [...document.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:br\/>/g)]
+          .map((piece) => (piece[0] === '<w:br/>' ? '\n' : (piece[1] ?? '')))
+          .join('')
+          .split('\n');
+        expect(text).toEqual(['P:', ...lines, 'end.']);
+      });
+    }
+  });
+
+  it('starts a line for text after a list in an item, or after an item', async () => {
+    const { cells: found } = await cells(
+      `${HEAD}| x | <ul><li>a<ul><li>b</li></ul>more</li><li>c</li></ul> |\n| y | <ul><li>first</li>text</ul> |\n| z | <ul><li>a</li> tail |\n`,
+    );
+    expect(found[3]).toEqual(['• a', '\u00a0\u00a0\u00a0\u00a0• b', 'more', '• c']);
+    expect(found[5]).toEqual(['• first', 'text']);
+    expect(found[7]).toEqual(['• a', 'tail']);
+  });
 });
