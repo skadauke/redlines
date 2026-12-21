@@ -4,6 +4,7 @@
 // the break that a `split` stands for, and where front matter ends. This is not a Markdown
 // parser: it knows prefixes, bullets, quotes, ATX headings, fences, rules and table rows.
 
+import { definitionAt } from './definitions.ts';
 import type { DocView, MarkRange, Range, Segment } from './types.ts';
 
 /** What may come before a marker on its line without the marker starting the line's content:
@@ -1089,6 +1090,75 @@ const INTERRUPTS = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*_=][ \t]*){3,}
 
 /** A list item's start: its indentation, the marker, the spaces after it, and a box. */
 const ITEM_START = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(?:\[[ xX]\][ \t]+)?|$)/;
+
+/**
+ * Whether `position`, at the start of a line's text, is right after the link reference definitions
+ * that its paragraph starts with, where CommonMark starts the paragraph's own text. The reading of
+ * the lines (`lineStartKind`) has it as a line of the paragraph; but a marker that starts it can't
+ * go to the end of the line above as on a wrapped line, since no marker stands on a definition's
+ * line (format §3.2): an opener there stands alone on a line of its own, as at a block's start
+ * (#1849).
+ */
+export function afterDefinitions(
+  text: string,
+  position: number,
+  hidden: readonly Range[] = [],
+): boolean {
+  const start = lineStart(text, position);
+  const before = text.slice(start, position);
+  if (!CONTAINER_PREFIX.test(before) || isBodyStart(text, start)) return false;
+  return endsDefinitions(text, start, before, hidden);
+}
+
+/** The most lines of a paragraph that `endsDefinitions` reads back over. */
+const DEFINITION_LINES = 400;
+
+/**
+ * Whether the line above the one at `start` ends the link reference definitions that its paragraph
+ * starts with (the lines above it are all definitions, back to a blank line, the start of the body,
+ * a heading or a thematic break), and the line at `start`, whose prefix is `before`, is in the same
+ * container: CommonMark reads it as the start of the paragraph's text. Not after a footnote
+ * definition, which takes the line after it as its own text, nor for a lazy line.
+ */
+function endsDefinitions(
+  text: string,
+  start: number,
+  before: string,
+  hidden: readonly Range[],
+): boolean {
+  const shown = (at: number) => masked(text, at, lineEnd(text, at), hidden).replaceAll('\0', '');
+  const above = lineStart(text, start - 1);
+  const previous = shown(above);
+  // Cheap first: a definition starts on the line above, or on the one above that (its address or
+  // its title on the next line).
+  const opens = (line: string) => line.slice(prefixLength(line)).trimStart().startsWith('[');
+  const higher = isBodyStart(text, above) ? null : lineStart(text, above - 1);
+  if (!opens(previous) && (higher === null || !opens(shown(higher)))) return false;
+  const lines: string[] = [];
+  // The prefix of the paragraph's first line: the line at `start` is in its container when it has
+  // as long a one (a lazy line has none).
+  let prefix = 0;
+  for (let at = above, n = 0; n < DEFINITION_LINES; n++) {
+    const line = shown(at);
+    const content = line.slice(prefixLength(line));
+    if (content.trim() === '' || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(content) || RULE.test(content)) {
+      break;
+    }
+    lines.unshift(content);
+    prefix = prefixLength(line);
+    if (isBodyStart(text, at)) break;
+    at = lineStart(text, at - 1);
+    if (n === DEFINITION_LINES - 1) return false;
+  }
+  const joined = `${lines.join('\n')}\n`;
+  let consumed = 0;
+  let footnote = false;
+  for (let next = definitionAt(joined, 0); next !== undefined; next = definitionAt(joined, next)) {
+    footnote = joined.startsWith('[^', consumed);
+    consumed = next;
+  }
+  return consumed === joined.length && !footnote && prefix === before.length;
+}
 
 /** A thematic break, after the indentation of the block it is in. */
 const RULE = /^ {0,3}(?:[-*_][ \t]*){3,}$/;

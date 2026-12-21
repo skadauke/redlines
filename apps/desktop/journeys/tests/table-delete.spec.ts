@@ -12,13 +12,16 @@ const DOC = `Supplies.\n\n${TABLE}\nThe sea keeps no ledger.\n`;
 const tableOf = (text: string) =>
   text.slice(text.indexOf('| '), text.indexOf('The sea')).trimEnd().split('\n');
 
-/** The first cells of the rows drawn, the ghost rows of deleted ones among them as `~text~`. */
+/** The first cells of the rows drawn, from the top, the ghost rows of deleted ones among them as
+ * `~text~` (a deleted header's is in the table's head, drawn first). */
 const firstCells = (j: Journey) =>
   j.page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.rl-tbl > .rl-trow')].map((row) => {
-      const text = row.querySelector('.rl-tc')?.textContent?.trim() ?? '';
-      return row.classList.contains('rl-ghost') ? `~${text}~` : text;
-    }),
+    [...document.querySelectorAll<HTMLElement>('.rl-tbl .rl-trow')]
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((row) => {
+        const text = row.querySelector('.rl-tc')?.textContent?.trim() ?? '';
+        return row.classList.contains('rl-ghost') ? `~${text}~` : text;
+      }),
   );
 
 /** The rows of the table that carry a change bar (a row's bar is the row's own), by their first cell. */
@@ -113,7 +116,29 @@ test.describe('Delete on whole rows and columns @tables', () => {
     ]);
     expect(lines.at(-1)).toMatch(/^<!--del \w+ row=0 \\\| Item /);
     expect(await firstCells(j)).toEqual(['~Item~', 'Oil', 'Wicks', 'Glass']);
-    await j.shot('header-deleted');
+    // In the one table (#1946): its cells stand over the header's, with no gap between the rows.
+    const layout = await j.page.evaluate(() => {
+      const ghost = document.querySelector<HTMLElement>('.rl-tbl .rl-trow.rl-ghost');
+      const header = document.querySelector<HTMLElement>('.rl-tbl > .cm-line.rl-th');
+      const lefts = (row: HTMLElement | null) =>
+        [...(row?.querySelectorAll<HTMLElement>('.rl-tc') ?? [])].map((cell) =>
+          Math.round(cell.getBoundingClientRect().left),
+        );
+      return {
+        tables: document.querySelectorAll('.rl-tbl').length,
+        ghost: lefts(ghost),
+        header: lefts(header),
+        gap: Math.round(
+          (header?.getBoundingClientRect().top ?? 0) - (ghost?.getBoundingClientRect().bottom ?? 0),
+        ),
+      };
+    });
+    expect(layout.tables, 'one table, not a table for the ghost').toBe(1);
+    expect(layout.ghost, 'the ghost’s cells over the header’s').toEqual(layout.header);
+    expect(layout.gap, 'no gap between the ghost and the header').toBe(0);
+    await j.baseline('header-deleted');
+    // The grips find the table, as they do any other's: a row is selected from its handle.
+    await selectRow(j, 'Wicks');
   });
 
   test('a column selected from its handle goes with the key, as a tracked deletion', async ({

@@ -570,18 +570,29 @@ The window, on the desktop:
   left out, and so is a menu with no items. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
   Where an inserted block goes (#555), the same
-  for Insert's Table, Code Block, Quote and Callout and for Horizontal Rule: in an empty paragraph
+  for Insert's Table, Code Block and Callout and for Horizontal Rule: in an empty paragraph
   it takes the paragraph's place; with the caret at the very start of a block (in front of a
   heading's text or an item's, too) it goes above that block; anywhere else it goes below the block,
-  so that no sentence is split. With text selected, Quote, Callout and Code Block wrap the selected
+  so that no sentence is split. With text selected, Callout and Code Block wrap the selected
   blocks (a code block takes their text) instead, as one step to undo; with Track Changes on the
   wrapped blocks are replaced by the wrapped text, so a reader sees the blocks as they were and as
   they are. A selection that holds a table, an image or the markers of changes is not wrapped: the
   block goes below, and nothing is refused. With Track Changes on, above a block that is no paragraph
   goes at the end of the block before it (the format can't write an insertion that ends in line
   breaks in front of a heading, a list or a quote), and below the first block of the document
-  where there is none before. Quote here is `insert.quote`, named Insert Quote or Make Selection a
-  Quote; the Paragraph menu's Quote (⌥⌘Q) is another command, which changes the block it is in.
+  where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
+  menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
+  block the caret is in) in a quote, and is checked where one quote holds all of the selection,
+  which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
+  (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
+  grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
+  paragraph it writes the quote's `> ` (`> Text`, its text selected, with Track Changes on). With
+  Track Changes on, plain paragraphs are a change of kind each, as Paragraph › Quote wrote them
+  (each a quote of its own, and what is on their text stays where it is); anything else is one
+  change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
+  Quote" or "Formatted: Removed quote" on its card; where
+  no tracked change can hold it (more than eight blocks at once), it asks to make it without
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -868,6 +879,15 @@ Redlines covers everything in the Markdown Guide's
   its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
   is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
   does Redlines.
+- **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
+  quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
+  the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
+  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  space between two of its blocks, and starts and stops at the space around the quote. An HTML
+  block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
+  after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
+  drawn in the quote, struck, beside its bars, with none of the quote's `>`, and an HTML block's
+  source, open, is a box inside the bars. A table in a quote stays source (§5.8).
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -932,9 +952,10 @@ README-style snippets) holds the editor to it.
   Delete never join a paragraph into a tag line, nor the summary's line break away. Insert ›
   Collapsible Section writes the structure (open, with the summary's text selected), and wraps a
   selection of blocks with two insertions.
-- **HTML blocks drawn rendered** (#689). A top-level HTML block that opens with a tag GitHub keeps
+- **HTML blocks drawn rendered** (#689). An HTML block that opens with a tag GitHub keeps
   and has no Markdown twin (a `<p align>`, a table with spans or a caption or no header row, a
-  figure, a `<dl>`, an `<h1 align>`) is drawn as GitHub draws it, with no frame at rest; on hover
+  figure, a `<dl>`, an `<h1 align>`), at the top level or in a quote or a list item (#1904, from
+  its text without their marks), is drawn as GitHub draws it, with no frame at rest; on hover
   it has an outline and an "HTML" label. A click selects it, the arrows step onto it and over it,
   and Return, a double-click or the label open its source in place, in a code box headed "HTML
   source" with a Done button; the caret leaving it, Escape or Done draws it again. A source over
@@ -1730,7 +1751,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   row; Clean shows the plain row. A **deleted row** is kept below the table in the file and drawn in
   Redlines as a ghost row at its place, a row of cells in the table's columns: its text struck in the
   author's color on the author's tint, with a bar, not editable; the caret and ↑ ↓ skip it, a press
-  on it opens its card and puts no caret there. A **moved row** has a double underline and the tint at
+  on it opens its card and puts no caret there. A deleted header row's ghost is drawn above the new
+  header, in the one table and its columns (#1946): in the page it stands after the header line, one
+  group of the table's head (`display: table-header-group`, the deleted headers in the order of their
+  lines), which the table draws first. So the order a screen reader and a selection read is the new
+  header, then the deleted one; the order drawn is the deleted one first. A **moved row** has a double underline and the tint at
   its new place, and a ghost with a double strikethrough at the old; its card is the moved row's, and
   accepting or rejecting either half decides both (rejecting moves the row itself back, with what
   was typed in it since and its comments). The cards say "Inserted row", "Deleted row" and "Moved row" (and

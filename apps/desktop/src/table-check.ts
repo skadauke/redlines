@@ -324,7 +324,9 @@ const lineElements = (editor: Editor): HTMLElement[] => [
   ...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl > .cm-line.rl-trow'),
 ];
 const ghostElements = (editor: Editor): HTMLElement[] => [
-  ...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl > .rl-ghost'),
+  ...editor.view.contentDOM.querySelectorAll<HTMLElement>(
+    '.rl-tbl > .rl-ghost, .rl-tbl > .rl-ghost-head > .rl-ghost',
+  ),
 ];
 
 /** The pointer moves over the editor, as it does over a row. */
