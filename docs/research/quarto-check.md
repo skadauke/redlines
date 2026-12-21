@@ -50,7 +50,9 @@ The checks, for every format and engine:
    an edit in one must leave lines it still reads as a table. A second probe has two grid tables,
    one with cells over several rows and columns, and six files of it are rendered: the tables as
    written; with edits made with Track Changes off (text typed past a cell's padding, Return in a
-   cell, a deletion across a rule, a letter in a cell over two columns); with tracked edits pending;
+   cell, a deletion across a rule, a letter in a cell over two columns, and two emoji, 🚀 and ✅,
+   which pandoc counts as two columns each); with tracked edits pending, and a comment on a word of
+   a cell, which is anchored on the whole table;
    with those accepted; and two guards, which are what an edit used to write: a line a character
    too long, and a marker in a cell. A render is judged by the text between the paragraphs around
    the tables: every word of the cells must be there, and no bar and no rule (`+---`, which pandoc

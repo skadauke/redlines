@@ -5510,10 +5510,12 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
 - **What is read as one.** Lines at the first column, between two blank lines or the ends of the
   text, each starting and ending with `+` or `|`, with no tab: the first a rule of dashes, the last a
   rule, all equally wide, whose rules and bars close every cell and leave no part of the grid in no
-  cell and no row without a line. Width is counted as a terminal counts it: an East Asian wide
-  character is two columns, a combining mark none. A table that is indented, in a list item or a
-  quote, right under a line of text, or that has a marker on one of its lines already, is not read:
-  an edit in it is written as an edit of any text.
+  cell and no row without a line. Width is counted as pandoc counts it, a character at a time: an
+  East Asian wide character and an emoji drawn as one (Unicode's emoji presentation: 🚀, ✅, ⭐) are
+  two columns, a combining mark, a joiner and the emoji selector none, any other character one. Lines
+  right under a line of text are that paragraph's, for pandoc as here. A table that is indented, in a
+  list item or a quote, or that has a marker on one of its lines already, is not read: an edit in it
+  is written as an edit of any text.
 - **Text typed in a cell is fitted to the grid.** It goes in at the caret, and the spaces after the
   cell's text take it up, one space staying in front of the bar. Where there is no room, the column
   is made wider on every line of the table, by more of the rule (in front of its colon, if it has
@@ -5525,11 +5527,21 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   lines if it has them, and otherwise the row gets a line more above the cell's bottom rule, with the
   bars that pass there. Whether pandoc then reads two paragraphs or one in the cell is the cell's
   Markdown, as anywhere.
+- **Text typed at the edge of a line** goes into the cell there: in front of a line's first bar, at
+  the start of its first cell's text; after its last bar, at the end of its last cell's text (Return
+  there starts the cell's next line). Backspace or Delete on a bar, a plus or a line break of the
+  table, and a selection of rules, bars and line ends alone, take nothing: the caret moves, as it does
+  over the blank line beside a table.
 - **A deletion or a replacement across cells, lines or rules** takes the text of the cells it covers
   and leaves the grid: the text becomes spaces, what is left of the last line's text moves to where
   that text began (left indented, it could read as code), and what was typed over the selection goes
-  where the first of its text was. Whole lines deleted that leave a grid table (a row with its rule) are deleted as
-  selected.
+  where the first of its text was. Whole lines deleted that leave a grid table (a row with its rule)
+  are deleted as selected.
+- **A selection from the text beside a table into it, or out of it,** is two edits: the text outside
+  is deleted as any text is, the blank line between it and the table kept, and the cells it covers
+  in the table are emptied as above. What was typed over it goes where the selection began: in the
+  text, or in the first cell it took. A whole table, alone or with text around it, is deleted or
+  replaced as any block. With Track Changes on, it is one replacement of the text and the table.
 - **With Track Changes on, the edit is a replacement of the whole table** (§3.12), the table as it
   was as the old text and the fitted table as the new, in the block form of §3.3: the opener alone on
   a line above the table and the closer alone on a line below it, with a blank line between each and
@@ -5550,28 +5562,33 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   from the table. After every write, each table in or
   beside the edit is looked for in the file as written; where a marker would stand on a line of a
   table or right against it, the edit is written as the replacement above instead.
+- **A comment or a highlight with an end in a table is anchored on the whole table:** its opener
+  alone on a line in front of the empty line above the table, its closer alone on a line after the
+  empty line below it, as §3.3 places a mark around a block, so that no marker stands in a cell. A
+  comment quotes the words that were selected, not the table. A range that only starts or ends at
+  the edge of a table, the rest outside it, is placed outside it.
+- **A format change of text in a table** (bold, italic, code, a link) is made on each line of each
+  cell it covers as on a paragraph of that line's text, and the delimiters are fitted to the grid as
+  typed text is. With Track Changes on it is a replacement of the table.
 - **What is refused,** each with its row in the ledger of refusals (`refusals.ts`):
-  - an edit of the grid itself, a character typed in a rule, on a bar or at a line's end, or a
-    selection of rules and bars alone deleted: "The rules and bars of a grid table can't be typed in
-    or deleted: the table would be misread. Edit the text in its cells." No write of it is the grid
-    table, tracked or not.
-  - a selection from outside a table into it, deleted or typed over: "A selection that starts or
-    ends inside a grid table can't be deleted or replaced with the text around it: the table would
-    be misread. Select the whole table, or text inside it." A whole table, alone or
-    with text around it, is deleted or replaced as any block.
+  - text typed in a rule (a `+---+` or `+===+` line), where no cell is: "The rules of a grid table
+    can't be typed in: the table would be misread. Type in a cell." Any character there leaves a
+    line that pandoc misreads, and no cell is on the line to take it.
   - a tracked change in or right beside a table that is not written as the replacement, or whose
     replacement would leave a marker against the table: "A change in a grid table can't be tracked
     here.", after which the editor asks whether to make the edit without tracking. The writer that
     is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
     editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
     several carets is not written as a replacement anywhere (§3.12), and is asked about.
+  - a comment or a highlight on a table at the very start or end of the text, where there is no
+    empty line for its marker: "A comment or a highlight can't be anchored in this grid table: its
+    mark needs an empty line above the table and one below it."
   - an edit whose fitted table does not read back as one (none is known), and edits made at once
     that take each other's text: "This edit would leave a grid table that is misread, so it isn't
     made."
 
-Comments, highlights and format changes on text in a cell are not covered: they are written as on
-any text, with their markers in the cell (#1901). Nothing here draws a grid table: it is shown as
-its lines.
+A change of blocks (a heading, a list) on a line of a table is written as before (#1901). Nothing
+here draws a grid table: it is shown as its lines.
 
 ## 10. Word
 

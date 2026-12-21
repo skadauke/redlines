@@ -676,14 +676,20 @@ function edited(
     // changes are the edit of both views; a table that is the new text of a pending change can't
     // take them, since the text typed would be that change's.
     const grid = gridEdits(text, [edit]);
+    let inTable: TextChange[] = [];
     if (grid && (grid.inside || changesNothing(text, grid.edits))) {
       const read = parse(text);
+      // What is changed in the table: the edit, or the part of it that the table's lines take.
+      const span = {
+        from: Math.min(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
+        to: Math.max(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
+      };
       const holder = read.marks.find(
         (mark) =>
           (mark.kind === 'ins' || mark.kind === 'sub') &&
           mark.segments.some(
             (segment) =>
-              segment.close && segment.open.to <= edit.from && edit.to <= segment.close.from,
+              segment.close && segment.open.to <= span.from && span.to <= segment.close.from,
           ),
       );
       if (holder && grid.inside) {
@@ -692,12 +698,17 @@ function edited(
           'no-legal-placement',
         );
       }
-      return grid.edits;
-    }
-    if (grid) edit = grid.edits[0] ?? edit;
+      // An edit that also takes text beside the table: that part is written as any text is.
+      const beside = grid.outside[0];
+      if (!beside) return grid.edits;
+      inTable = grid.fitted;
+      edit = beside;
+    } else if (grid) edit = grid.edits[0] ?? edit;
     // A new item between a range's opener and items nested deeper: the opener goes to them, as
     // Track Changes on writes it (#1570).
-    const changes = openerPastNewItem(text, editedIn(text, edit, ctx, half));
+    const changes = [...openerPastNewItem(text, editedIn(text, edit, ctx, half)), ...inTable].sort(
+      (a, b) => a.from - b.from || a.to - b.to,
+    );
     // Beside a grid table, a mark that the edit moved onto the table's lines would end it.
     if (grid && !gridsStand(text, applyChanges(text, changes), grid.tables)) {
       throw new EditError(GRID_BREAK, 'not-supported');

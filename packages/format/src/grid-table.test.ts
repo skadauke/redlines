@@ -9,7 +9,11 @@ import { suggestReplace } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
-import { GRID_PART, GRID_RULE, GRID_TRACK, gridCaret, gridTableAt } from './grid-table.ts';
+import { addComment } from './comments.ts';
+import { GRID_MARK, GRID_RULE, GRID_TRACK, gridCaret, gridTableAt } from './grid-table.ts';
+import { addHighlight } from './highlights.ts';
+import { trackedFormat, untrackedFormat } from './formatting.ts';
+import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { ada, bo, bodyOf, context, expectEveryOrderAlike, file } from './test-helpers.ts';
@@ -389,21 +393,65 @@ describe('an edit in a grid table of a pandoc file', () => {
     expect(bodyOf(plain)).toContain('<!--sub b2b2 Apples-->Oranges<!--/b2b2-->');
   });
 
-  it('refuses an edit of the grid itself, and one that takes a part of the table with text outside it', () => {
+  it('refuses only text typed in a rule, where no cell is', () => {
     for (const make of [tracked, untracked]) {
       expect(() => make(text, typed(text, '+====', 3, 'x'))).toThrow(GRID_RULE);
-      expect(() => make(text, typed(text, '| Fruit', 0, 'x'))).toThrow(GRID_RULE);
+      expect(() => make(text, typed(text, '=+\n', 2, 'x'))).toThrow(GRID_RULE);
       expect(() =>
-        make(text, { from: at(text, '| Notes', 0), to: at(text, '| Notes', 1), insert: '' }),
+        make(text, { from: at(text, '+===='), to: at(text, '=+\n', 2), insert: 'x' }),
       ).toThrow(GRID_RULE);
-      expect(() =>
-        make(text, { from: at(text, 'fore.'), to: at(text, 'Fruit', 2), insert: '' }),
-      ).toThrow(GRID_PART);
-      expect(() =>
-        make(text, { from: at(text, 'Pears'), to: at(text, 'After', 2), insert: 'x' }),
-      ).toThrow(GRID_PART);
     }
     expect(() => fineEdits(text, [typed(text, 'Apples', 6, 'x')], pandoc())).toThrow(GRID_TRACK);
+  });
+
+  it('text typed at the edge of a line goes into the cell there; Backspace there moves the caret', () => {
+    const header = (line: string) => FRUIT.replace('| Fruit   | Notes   |', line).split('\n');
+    // After the line's last bar: the end of its last cell.
+    expectTable(text, typed(text, '| Notes   |', 11, 'x'), header('| Fruit   | Notesx  |'));
+    // In front of its first bar: the start of its first cell.
+    expectTable(text, typed(text, '| Fruit', 0, 'x'), header('| xFruit  | Notes   |'));
+    // Return after the last bar: the cell's next line.
+    const lines = FRUIT.split('\n');
+    lines.splice(2, 0, '|         |         |');
+    expectTable(text, typed(text, '| Notes   |', 11, '\n'), lines);
+    // Backspace right after a bar, at a line's start, and over a rule alone: nothing goes.
+    for (const edit of [
+      { from: at(text, '| Notes'), to: at(text, '| Notes', 1), insert: '' },
+      { from: at(text, '| Fruit') - 1, to: at(text, '| Fruit'), insert: '' },
+      { from: at(text, '+===='), to: at(text, '=+\n', 2), insert: '' },
+    ]) {
+      expect(untracked(text, edit)).toBe(text);
+      expect(tracked(text, edit)).toBe(text);
+    }
+  });
+
+  it('a selection from the text into the table deletes the text and empties the cells it covers', () => {
+    const into = { from: at(text, 'fore.'), to: at(text, 'Fruit', 2), insert: '' };
+    const emptied = FRUIT.replace('| Fruit   |', '| uit     |');
+    expect(untracked(text, into)).toBe(`Be\n\n${emptied}\n\nAfter.\n`);
+    const typedOver = untracked(text, { ...into, insert: 'X' });
+    expect(typedOver).toBe(`BeX\n\n${emptied}\n\nAfter.\n`);
+    // Out of the table into the text under it: typed over, the text goes in the first cell it took.
+    const out = { from: at(text, 'Pears'), to: at(text, 'After', 2), insert: 'x' };
+    const rest = FRUIT.replace('| Pears   | soft    |', '| x       |         |');
+    expect(untracked(text, out)).toBe(`Before.\n\n${rest}\n\nter.\n`);
+    for (const [edit, want] of [
+      [into, `Be\n\n${emptied}\n\nAfter.`],
+      [{ ...into, insert: 'X' }, `BeX\n\n${emptied}\n\nAfter.`],
+      [out, `Before.\n\n${rest}\n\nter.`],
+    ] as const) {
+      // With Track Changes on, one replacement of the text and the table.
+      const marked = tracked(text, edit);
+      expect(
+        newestView(marked)
+          .text.replace(/\n{3,}/g, '\n\n')
+          .trimEnd(),
+      ).toBe(want);
+      expect(originalView(marked).text.trimEnd()).toBe(text.trimEnd());
+      expect(tablesOf(bodyOf(marked))).toEqual([want.match(/\+-[^]*\+\n(?=\n)/)![0].trimEnd()]);
+      expect(parse(marked).marks.map((mark) => mark.kind)).toEqual(['sub']);
+      expectEveryOrderAlike('tracked', marked);
+    }
   });
 
   it('a table selected whole is deleted as any block is', () => {
@@ -419,6 +467,112 @@ describe('an edit in a grid table of a pandoc file', () => {
     const marked = applyChanges(text, trackedEdits(text, [edit], context(ada, [...IDS])).changes);
     expect(marked).toContain('| Apples<!--ins kmr5-->x<!--/kmr5-->  | - red   |');
     expect(applyChanges(text, untrackedEdit(text, edit))).toContain('| Applesx  | - red   |');
+  });
+});
+
+describe('emoji in a grid table', () => {
+  it('counts an emoji as two columns, as pandoc does, and a symbol drawn as text as one', () => {
+    const pears = (cell: string) => FRUIT.replace('| Pears   |', cell);
+    // Typed after Pears: each is two columns, so one space is left before the bar.
+    for (const emoji of ['🚀', '✅', '⭐', '🫠']) {
+      expectTable(
+        doc(FRUIT),
+        typed(doc(FRUIT), 'Pears', 5, emoji),
+        pears(`| Pears${emoji} |`).split('\n'),
+      );
+    }
+    // A table padded for them is read as one.
+    for (const cell of ['| Pears🚀 |', '| 🚀✅⭐  |', '| ✔ ok    |']) {
+      expect(tablesOf(doc(pears(cell)))).toEqual([pears(cell)]);
+    }
+  });
+});
+
+describe('a comment or a highlight on a grid table', () => {
+  const text = doc(FRUIT);
+  const pears = { from: at(text, 'Pears'), to: at(text, 'Pears', 5) };
+
+  it('is anchored on the whole table, its markers on lines of their own, and quotes the words', () => {
+    const comment = addComment(text, pears, 'Which pears?', pandoc());
+    const highlight = addHighlight(text, pears, pandoc());
+    for (const [done, kind] of [
+      [comment, 'cmt'],
+      [highlight, 'hl'],
+    ] as const) {
+      const marked = applyChanges(text, done.changes);
+      expect(bodyOf(marked)).toBe(
+        `Before.\n<!--${kind} ${done.id}-->\n\n${FRUIT}\n\n<!--/${done.id}-->\nAfter.`,
+      );
+      expect(tablesOf(bodyOf(marked))).toEqual([FRUIT]);
+    }
+    const marked = applyChanges(text, comment.changes);
+    expect(parse(marked).ledger?.comments[0]?.quote).toBe('Pears');
+    // A point in a cell, and a range from the text into the table, take the table too.
+    for (const range of [
+      { from: at(text, 'Pears', 2), to: at(text, 'Pears', 2) },
+      { from: at(text, 'fore.'), to: at(text, 'Pears', 5) },
+      { from: at(text, 'soft'), to: at(text, 'After', 5) },
+    ]) {
+      const done = addComment(text, range, 'note', pandoc());
+      expect(tablesOf(bodyOf(applyChanges(text, done.changes)))).toEqual([FRUIT]);
+    }
+  });
+
+  it('is refused where the table starts or ends the text, with no empty line for its marker', () => {
+    for (const edge of [`${FRUIT}\n\nAfter.\n`, `Before.\n\n${FRUIT}`]) {
+      const range = { from: at(edge, 'Pears'), to: at(edge, 'Pears', 5) };
+      expect(() => addComment(edge, range, 'note', pandoc())).toThrow(GRID_MARK);
+      expect(() => addHighlight(edge, range, pandoc())).toThrow(GRID_MARK);
+    }
+  });
+
+  it('in a .md file, where the lines are a paragraph, is anchored as before', () => {
+    const done = addComment(text, pears, 'note', context(ada, [...IDS]));
+    expect(applyChanges(text, done.changes)).toContain(
+      `| <!--cmt ${done.id}-->Pears<!--/${done.id}-->`,
+    );
+  });
+});
+
+describe('a format change in a grid table', () => {
+  const text = doc(FRUIT);
+  const pears = { from: at(text, 'Pears'), to: at(text, 'Pears', 5) };
+  const bold: FormatOp = { kind: 'inline', format: 'bold', on: true };
+
+  it('fits the delimiters to the grid, and with Track Changes on replaces the table', () => {
+    const want = [
+      '+-----------+---------+',
+      '| Fruit     | Notes   |',
+      '+===========+=========+',
+      '| Apples    | - red   |',
+      '|           | - green |',
+      '+-----------+---------+',
+      '| **Pears** | soft    |',
+      '+-----------+---------+',
+    ].join('\n');
+    const plain = applyChanges(text, untrackedFormat(text, pears, bold, { dialect: 'pandoc' }));
+    expect(tablesOf(plain)).toEqual([want]);
+    const marked = applyChanges(text, trackedFormat(text, pears, bold, pandoc()).changes);
+    expect(tablesOf(newestView(marked).text)).toEqual([want]);
+    expect(tablesOf(bodyOf(marked))).toEqual([want]);
+    expect(originalView(marked).text.trimEnd()).toBe(text.trimEnd());
+    expect(parse(marked).marks.map((mark) => mark.kind)).toEqual(['sub']);
+  });
+
+  it('takes each line of each cell it covers, and leaves the rest of the line', () => {
+    const both = { from: at(text, 'Apples'), to: at(text, 'green', 5) };
+    const italic: FormatOp = { kind: 'inline', format: 'italic', on: true };
+    const plain = applyChanges(text, untrackedFormat(text, both, italic, { dialect: 'pandoc' }));
+    expect(tablesOf(plain)[0]).toContain('| *Apples* | - *red*   |');
+    expect(tablesOf(plain)[0]).toContain('|          | - *green* |');
+  });
+
+  it('in a .md file is written as before', () => {
+    const marked = applyChanges(
+      text,
+      trackedFormat(text, pears, bold, context(ada, [...IDS])).changes,
+    );
+    expect(marked).toContain('| <!--fmt kmr5 +bold-->**Pears**<!--/kmr5-->   |');
   });
 });
 

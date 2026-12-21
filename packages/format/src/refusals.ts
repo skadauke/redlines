@@ -1399,14 +1399,32 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'packages/format/src/grid-table.ts',
     'GRID_RULE',
-    'keep',
-    'a rule, a bar or a line end of a grid table holds no text: any character typed or deleted there leaves lines that pandoc misreads, the cells of a row run together with their bars as text, tracked or not (format §9.7, #1901). Text in a cell is fitted instead, and is never refused',
+    'disable',
+    'text typed in a rule of a grid table (a `+---+` or `+===+` line): no cell is on that line to take it, and any character there leaves lines that pandoc misreads, the cells of a row run together with their bars as text (format §9.7, #1901). Everything else in a table is written: text at a line’s edge goes into the cell there, Backspace on a bar or a line end moves the caret, a selection across cells or out of the table empties the cells it covers',
   ],
   [
     'packages/format/src/grid-table.ts',
-    'GRID_PART',
-    'keep',
-    'a selection from outside a grid table into it, deleted or typed over, leaves a part of the grid, which pandoc misreads (format §9.7, #1901); no unit holds text and a part of a table, so nothing is widened to. The whole table, or text inside it, is deleted as selected',
+    'GRID_MARK',
+    'widen',
+    'a comment or a highlight with an end in a grid table is anchored on the whole table, its markers on lines of their own beside the empty lines around it (format §9.7); refused only where the table is at the very start or end of the text, with no empty line there for its marker',
+  ],
+  [
+    'packages/format/src/comments.ts',
+    'GRID_MARK',
+    'widen',
+    'the read-back of a comment widened to a whole grid table (GRID_MARK in grid-table.ts): where its markers would leave the table misread, it is not written. No range is known to reach it',
+  ],
+  [
+    'packages/format/src/highlights.ts',
+    'GRID_MARK',
+    'widen',
+    'the read-back of a highlight widened to a whole grid table (GRID_MARK in grid-table.ts): where its markers would leave the table misread, it is not written. No range is known to reach it',
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'GRID_TRACK',
+    'widen',
+    'a tracked format change in a grid table is written as a replacement of the table (format §9.7); where that replacement can’t be written, or would leave a marker against the table, the editor asks to make the change without tracking',
   ],
   [
     'packages/format/src/grid-table.ts',

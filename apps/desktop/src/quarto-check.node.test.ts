@@ -39,30 +39,33 @@ describe('the Quarto check’s grid table probe', () => {
       .filter((block) => /^[+|]/.test(block))
       .map((block) => block.split('\n'));
   const files = gridProbe();
+  /** A line's width on the screen, as pandoc counts it: an emoji is two columns. */
+  const columns = (line: string) =>
+    [...line].reduce((n, char) => n + (/\p{Emoji_Presentation}/u.test(char) ? 2 : 1), 0);
 
   it('holds two tables whose lines are equally long, with no marker on one, in every file', () => {
     for (const name of ['plain', 'edited', 'marked', 'accepted'] as const) {
       const found = grids(files[name]);
       expect(found, name).toHaveLength(2);
       for (const lines of found) {
-        expect(new Set(lines.map((line) => line.length)).size, `${name}: ${lines.join('\n')}`).toBe(
-          1,
-        );
+        expect(new Set(lines.map(columns)).size, `${name}: ${lines.join('\n')}`).toBe(1);
         expect(lines.join('\n'), name).not.toContain('<!--');
         expect(lines[0], name).toMatch(/^\+[-+]+\+$/);
       }
     }
   });
 
-  it('has the edits it says: text typed past the padding, a line more, a cell emptied', () => {
-    expect(files.edited).toContain('| Apples and plums | - red   |');
-    expect(files.edited).toContain('| Pe               | soft    |');
+  it('has the edits it says: text typed past the padding, a line more, a cell emptied, emoji', () => {
+    expect(files.edited).toContain('| Apples and plums | - red ✅ |');
+    expect(files.edited).toContain('| Pe               | soft🚀   |');
     expect(files.edited).toContain('| Propertyx ');
     expect(files.edited).not.toContain('min');
     expect(files.marked).toMatch(/<!--sub /);
     expect(files.accepted).not.toMatch(/<!--(?:ins|del|sub|fmt|split)/);
     expect(files.accepted).toContain('| Apples and plums | - red   |');
     expect(files.accepted).toContain('| Mars ');
+    expect(files.accepted).toContain('| soft🚀  |');
+    expect(files.marked).toMatch(/\n<!--cmt [a-z0-9]+-->\n\n\+-/);
     expect(newestView(files.marked).text.trim()).toBe(newestView(files.accepted).text.trim());
   });
 

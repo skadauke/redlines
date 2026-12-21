@@ -172,9 +172,19 @@ export function gridProbe(): Record<
   edited = off(edited, 'Pears', '\n', 2);
   edited = off(edited, 'min', '', 0, edited.indexOf('mean') + 2 - edited.indexOf('min'));
   edited = off(edited, 'Property', 'x');
+  // Emoji, which pandoc counts as two columns each.
+  edited = off(edited, 'soft', '🚀');
+  edited = off(edited, '- red', ' ✅');
   let marked = edit(plain, 'Apples', ' and plums', 6, 0);
   marked = edit(marked, 'Pears', '\n', 2, 0);
   marked = edit(marked, 'Earth', 'Mars');
+  marked = edit(marked, 'soft', '🚀', 4, 0);
+  // A comment on a word of a cell, which is anchored on the whole table.
+  const view = newestView(marked);
+  const word = view.text.indexOf('green');
+  const range = { from: view.map.toSource(word, 1), to: view.map.toSource(word + 5, -1) };
+  const comment = addComment(marked, range, 'Which green?', CTX);
+  marked = applyChanges(marked, comment.changes);
   return {
     plain,
     long: plain.replace('| Apples  |', '| Applesx  |'),
@@ -192,11 +202,11 @@ export const GRID_WORDS = {
     ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
   ],
   edited: [
-    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft'],
+    ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Propertyx', 'Earth', '14', 'max', '56.7'],
   ],
   marked: [
-    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft'],
+    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
     ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
   ],
 };

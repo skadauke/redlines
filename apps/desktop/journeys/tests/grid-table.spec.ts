@@ -1,7 +1,8 @@
 // A grid table of pandoc in a Quarto file is drawn as the lines it is, and stays a grid table as
 // it is edited (#1901, format §9.7): typed text takes up the cell's padding or makes the column
-// wider, Return gives the cell a line, and with Track Changes on the table is replaced whole. The
-// caret stays in the cell, after what was typed.
+// wider, Return gives the cell a line, a selection from the text into a cell takes the text and
+// empties the cell, and with Track Changes on the table is replaced whole. The caret stays in the
+// cell, after what was typed.
 
 import { expect, test } from '../src/journey.ts';
 
@@ -65,6 +66,22 @@ test.describe('grid tables @blocks', () => {
         /\| so$/,
       );
       await j.shot(`grid-table-return-${mode}`);
+    });
+
+    test(`a selection from the text into a cell, deleted, ${mode}`, async ({ start }) => {
+      const j = await start({ doc: DOC, file: 'fruit.qmd', tracking, view: 'redlines' });
+      // From the middle of the paragraph above into the first cell: the text goes, the cell's
+      // letters it took are emptied, and the grid stays. Nothing is refused or asked.
+      const from = await j.offsetAfter('Be');
+      await j.place(from, await j.offsetAfter('| Fr'));
+      await j.press('Delete');
+      await expect(j.page.getByText("can't", { exact: false }), 'no refusal').toHaveCount(0);
+      const text = await j.cmText();
+      expect(tableOf(text)).toEqual(
+        TABLE.map((line) => line.replace('| Fruit   |', '| uit     |')),
+      );
+      expect(text.replace(/<!--[^]*?-->/g, '')).toContain(`Be\n\n${TABLE[0]}`);
+      await j.shot(`grid-table-across-${mode}`);
     });
 
     test(`Backspace under the table, and Return at its end, ${mode}`, async ({ start }) => {

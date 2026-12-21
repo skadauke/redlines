@@ -508,15 +508,14 @@ than the file did.
 **Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column with blank
 lines around it, and for typing, deleting, pasting and replacing text. Not held:
 
-- A comment, a highlight or a format change on text in a cell is written as on any text, with its
-  markers in the cell, and pandoc then runs the row's cells together, with their bars as text. The same goes for a
-  grid table that is indented, in a list item or a quote, or right under a line of text, which is
-  not read as one, and for a table that has a marker on a line already: an edit in it is written as
-  before.
+- A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
+  lines that pandoc misreads. The same goes for a grid table that is indented, in a list item or a
+  quote, which pandoc reads and the library doesn't, and for a table that has a marker on a line
+  already: an edit in it is written as before.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
-  the Quarto check's probe. Where the two differ, a table could be fitted that pandoc reads
-  otherwise; the known place is the width of some emoji, which pandoc's versions count differently
-  (a table with one is read only if its lines are equally wide by the library's count).
+  the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
+  as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
+  counted that way too, and no probe has shown that pandoc agrees.
 - A deletion over two lines of one cell takes the text and leaves both lines, the second empty: the
   lines are not joined, and a row never loses a line.
 
