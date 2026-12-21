@@ -9,6 +9,7 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
+  type Line,
   Prec,
   Text,
   type Transaction,
@@ -79,7 +80,8 @@ import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.t
 import { blockDrag } from './drag.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
-import { readTag } from '../image-size.ts';
+import { picturesOn } from '../picture-line.ts';
+import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
 import { bareMarkerAt, pastedItems, planListPaste } from './paste.ts';
 import {
@@ -918,6 +920,21 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
 const returnAtEndKey = blockKey((view) => {
+  // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
+  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
+  const open = openBlock(view.state);
+  const { main } = view.state.selection;
+  if (
+    open &&
+    !open.item &&
+    !open.line &&
+    main.empty &&
+    main.head >= open.empty.from &&
+    main.head <= open.empty.to &&
+    /^[ \t]*>/.test(view.state.sliceDoc(open.empty.from, open.empty.to))
+  ) {
+    return returnKey(view);
+  }
   const atEnd = atBlockEnd(view.state);
   const edit = atEnd && planReturn(atEnd);
   return edit ? applyKeyEdit(view, edit) : false;
@@ -935,27 +952,32 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   const { state } = view;
   const { main } = state.selection;
   if (!main.empty || state.selection.ranges.length > 1) return null;
+  const callout = planDownOutOfCallout(view);
+  if (callout) return callout;
   const block = blockAt(state, main.head);
   if (!block || block.kind === 'table') return null;
   const quoted = block.containers.some((c) => c.kind === 'quote');
-  const written = block.kind === 'paragraph' ? state.sliceDoc(block.text.from, block.text.to) : '';
-  // An image alone: `![…](…)`, or a tag (an image with a size, format §3.5.1) that is a paragraph
-  // where a closer follows it on its line (#633).
-  const picture = /^!\[[^\]]*\]\([^)]*\)\s*$/.test(written) || readTag(written) !== null;
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  // The block's last line holds pictures and nothing to type in: drawn on their own, they leave the
+  // caret no line of text there, in any container (#633, #1848).
+  const picture = picturesOn(state, last) !== null;
   if (!quoted && !picture && !['code', 'rule', 'html'].includes(block.kind)) return null;
   // Code with no closing fence runs to the end of the file: a line after it is code (Return writes
   // a plain line break there). ↓ there writes the closing fence first (`closeFenceAtEnd`).
   const unclosed = block.kind === 'code' && !shapeOf(state, block).closes;
   if (unclosed && !shapeOf(state, block).opens) return null;
-  // A block in an item stays with its list's keys (Return leaves it).
-  if (block.containers.some((c) => c.kind === 'item')) return null;
+  // A block in an item stays with its list's keys (Return leaves it), but for a picture: a line
+  // under it, at the end of the file, goes on the picture's paragraph in the file while the view
+  // draws it below the list, and CodeMirror's ↓ from a picture drawn alone can land at the
+  // document's start. ↓ there opens the paragraph below the list (#1848).
+  if (!picture && block.containers.some((c) => c.kind === 'item')) return null;
   if (neighbours(state, block).next) return null;
-  const { doc } = state;
-  const last = doc.lineAt(block.lines.to);
   // On the block's last line; the lines above it are CodeMirror's.
   if (main.head < last.from) return null;
+  // A row of the block below the caret's: ↓ moves to it. A move back is no row below (#1848).
   const moved = view.moveVertically(main, true).head;
-  if (moved !== main.head && moved <= last.to) return null;
+  if (moved > main.head && moved <= last.to) return null;
   // Lines already there to go to: the file's last line break, and the lines of a gap, each a line
   // the caret can rest in once there are two (a blank one and the one to type in). The ledger's
   // gap is one line shorter, since the ledger's own line is no place for the caret.
@@ -984,7 +1006,124 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   );
 }
 
+/** A Quarto div's closing fence (`:::`), alone on its line. */
+const CLOSING_FENCE = /^[ \t]*:{3,}[ \t]*$/;
+
+/**
+ * The closing fence of the Quarto callout whose last line of text holds the caret, when the fence ends
+ * the document: it is hidden there, and CodeMirror's ↓ lands on it, where a letter typed would no
+ * longer close the callout (#1848). `gap` is whether the lines of a gap are already under it, for
+ * the caret to go to. Null in every other place, and from a row of the line above its last.
+ */
+function calloutEndingDocument(view: EditorView): { fence: Line; gap: boolean } | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const { doc } = state;
+  const line = doc.lineAt(main.head);
+  // The callout's last line of text, its closing fence hidden (not folded, nor revealed).
+  const box = quartoCalloutBoxes(state).find(
+    (b) => b.open < line.number && line.number < b.close && b.last === b.close - 1,
+  );
+  if (!box) return null;
+  for (let n = line.number + 1; n < box.close; n++) if (doc.line(n).text.trim() !== '') return null;
+  const fence = doc.line(box.close);
+  if (!CLOSING_FENCE.test(fence.text)) return null;
+  // Nothing after the fence but blank lines and the ledger.
+  const parsed = state.field(parsedField, false);
+  const end = parsed?.ledgerRange?.from ?? doc.length;
+  if (doc.sliceString(fence.to, end).trim() !== '') return null;
+  const moved = view.moveVertically(main, true).head;
+  if (moved > main.head && moved <= line.to) return null;
+  // The lines of a gap, as for any block at the end (`planDownAtEnd`).
+  const breaks = (doc.sliceString(fence.to, end).match(/\n/g) ?? []).length;
+  return { fence, gap: breaks - (end < doc.length ? 1 : 0) >= 2 };
+}
+
+/** ↓ out of a callout that ends the document, with no gap under it: the empty paragraph below its
+ * closing fence, as ↓ at the end of an alert opens (`calloutEndingDocument`). */
+function planDownOutOfCallout(view: EditorView): KeyEdit | null {
+  const found = calloutEndingDocument(view);
+  if (!found || found.gap) return null;
+  const { fence } = found;
+  const block = blockAt(view.state, fence.from);
+  if (!block) return null;
+  const at = view.state.update({ selection: EditorSelection.cursor(fence.to) }).state;
+  return returnAtEnd(at, block, true);
+}
+
+/**
+ * ↑ from the first row of a block whose block above ends in a line of pictures alone: the caret
+ * goes to the end of the pictures, where ↓ left it (#1848). CodeMirror's move into a line drawn as
+ * pictures alone has no row of text to land on, and lands at the start of the line, before its
+ * bullet, or at the document's start. Null anywhere else, for CodeMirror's ↑.
+ */
+function planUpOntoPictures(view: EditorView): EditorSelection | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const block = blockAt(state, main.head);
+  if (!block) return null;
+  const line = state.doc.lineAt(main.head);
+  if (line.from > block.lines.from) return null;
+  // A row above in the same line (a line that wraps): CodeMirror's.
+  const moved = view.moveVertically(main, false).head;
+  if (moved < main.head && moved >= line.from) return null;
+  const above = neighbours(state, block).prev;
+  if (!above) return null;
+  const spans = picturesOn(state, state.doc.lineAt(above.lines.to));
+  const end = spans?.at(-1)?.to;
+  return end === undefined ? null : EditorSelection.single(end);
+}
+
+/**
+ * ↑ from the first row of the line under a Quarto callout whose closing fence is hidden: the caret
+ * goes to the callout's last line of text (to the end of its pictures, where ↓ left it), never onto
+ * the fence, where a letter typed would no longer close the callout (#1848). Null anywhere else, for
+ * CodeMirror's ↑.
+ */
+function planUpIntoCallout(view: EditorView): EditorSelection | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const { doc } = state;
+  const line = doc.lineAt(main.head);
+  // A row above in the same line (a line that wraps): CodeMirror's.
+  const moved = view.moveVertically(main, false).head;
+  if (moved < main.head && moved >= line.from) return null;
+  // The lines between, blank but for the markers of changes (an insertion's opener on its own line).
+  const blank = (n: number) =>
+    doc
+      .line(n)
+      .text.replace(/<!--.*?-->/g, '')
+      .trim() === '';
+  let fence = line.number - 1;
+  while (fence >= 1 && blank(fence)) fence--;
+  const box = quartoCalloutBoxes(state).find((b) => b.close === fence && b.last === b.close - 1);
+  if (!box || !CLOSING_FENCE.test(doc.line(fence).text)) return null;
+  let last = fence - 1;
+  while (last > box.open && blank(last)) last--;
+  if (last <= box.open) return null;
+  const target = doc.line(last);
+  const end = picturesOn(state, target)?.at(-1)?.to;
+  return EditorSelection.single(end ?? Math.min(target.from + (main.head - line.from), target.to));
+}
+
+const upKey = blockKey((view) => {
+  const selection = planUpIntoCallout(view) ?? planUpOntoPictures(view);
+  if (!selection) return false;
+  view.dispatch({ selection, userEvent: 'select', scrollIntoView: true });
+  return true;
+});
+
 const downKey = blockKey((view) => {
+  // A gap already under a callout's hidden closing fence: the caret goes past the fence to it.
+  const past = calloutEndingDocument(view);
+  if (past?.gap) {
+    const to = view.state.doc.line(past.fence.number + 2).from;
+    view.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: 'select' });
+    return true;
+  }
   const edit = planDownAtEnd(view);
   // Code that is never closed: the closing fence, then the empty paragraph below it, one step to
   // undo (#570).
@@ -1079,6 +1218,7 @@ export function blockKeys(): Extension {
         { key: 'Shift-Tab', run: tabKey(true) },
         { key: 'Mod-Enter', run: returnAtEndKey },
         { key: 'ArrowDown', run: downKey },
+        { key: 'ArrowUp', run: upKey },
         { key: 'Shift-Mod-k', run: deleteLineKey },
         // End, as ⌘→ goes: in front of the closers that end a block's text (#434).
         { key: 'End', run: lineBoundaryKey(true) },

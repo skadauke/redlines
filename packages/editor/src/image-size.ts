@@ -318,6 +318,18 @@ export function imageInSelection(state: EditorState): ImageElement | null {
   return found;
 }
 
+/**
+ * The picture that is selected, as a click selects it: the selection is all of one image and nothing
+ * else. Its keys (⌘L, ⌘E, ⌘R, ⇧⌘. and ⇧⌘,, ⌘K, #1884) are the picture's only then, so that a
+ * selection of words that holds a picture keeps them for the words.
+ */
+export function selectedImage(state: EditorState): ImageElement | null {
+  const { main } = state.selection;
+  if (main.empty || state.selection.ranges.length !== 1) return null;
+  const image = imageInSelection(state);
+  return image && image.from === main.from && image.to === main.to ? image : null;
+}
+
 /** The host's way to tell the person something (`EditorOptions.onNotice`), for a drag's refusal. */
 export const noticeFacet = Facet.define<
   ((message: string) => void) | undefined,
@@ -559,7 +571,28 @@ export function setImageLook(
     notice(IMAGE_PARTS_PARAGRAPH);
     return false;
   }
-  view.dispatch(spec);
+  const selected = selectedImage(view.state);
+  const tr = view.state.update(spec);
+  view.dispatch(tr);
+  // The picture that was selected stays the selection, so that the next key is for it (#1884). With
+  // Track Changes on, the new picture is written apart from the old one, where the selection
+  // doesn't follow it: it is found where the change is, the last image written there.
+  if (selected?.from === image.from && !selectedImage(view.state)) {
+    const insert = changes[0]!.insert;
+    let from = view.state.doc.length;
+    let to = 0;
+    tr.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+      from = Math.min(from, fromB);
+      to = Math.max(to, toB);
+    });
+    from = Math.max(0, from - insert.length);
+    to = Math.min(view.state.doc.length, to + insert.length);
+    const found = view.state.sliceDoc(from, to).lastIndexOf(insert);
+    const now = found < 0 ? null : imageAt(view.state, from + found);
+    if (now && now.from === from + found && now.to === now.from + insert.length) {
+      view.dispatch({ selection: { anchor: now.from, head: now.to }, userEvent: 'select' });
+    }
+  }
   return view.state.doc !== before;
 }
 
