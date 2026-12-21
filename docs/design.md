@@ -1187,7 +1187,10 @@ mode has no counterpart in the desktop app.
   has no markup.
 - **Each kind of change** looks as in Word, with Word's wording on its card:
   - a substitution is the struck old text followed by the underlined new text, with one card
-    ("Replaced 'March' with 'April'");
+    ("Replaced 'March' with 'April'"); old text that holds other changes (a widened replacement,
+    format §3.12) is struck as it read when it was replaced, a held deletion's text left out and
+    no marker shown, a comment's and a highlight's included, in text and in code, and the card, the
+    note and a copy quote it the same (#1740);
   - a format change has a dotted underline ("Formatted: Bold");
   - a block-type change has a bar along the block's left edge ("Formatted: Heading 2");
   - a split or join shows no mark by default: the change bar marks its line, its card at the
@@ -1572,8 +1575,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   text is fitted to the grid, the column made wider where there is no room, and a tracked change is
   a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
   table ([format §9.7](format.md)). An **HTML table** with blank lines around
-  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
-  pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
+  block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
+  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
+  drawn as any drawn HTML table is (#689), as a browser draws one with no style: rules only with
+  `border`. The printed page draws it as one table too, and a copy gives its text whole, as a copy
+  gives any HTML block; the Word export still writes its tags (#2084). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
   Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
@@ -3339,8 +3346,8 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
-signs it in (below).
+("Claude isn't signed in."), with Sign In…, which opens the agent's sheet in Preferences › Agents
+and starts the agent's own sign-in there (below).
 
 **When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
 one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
@@ -3351,7 +3358,13 @@ away. Out of view, the notification has the same button. The provider says which
 `plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
 is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
 its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
-of agents to choose another. Try Again runs
+of agents to choose another. Sign In… also starts the agent's own sign-in in its sheet
+(`claude auth login`, `codex login`), once the sheet has found it signed out; the sheet follows it
+to the end, as its own Sign In does ("Signing in…", "Finish in your browser."). Preferences says
+it started it (`announceSignInStarted`, `apps/desktop/src/agent-changes.ts`), and only then is the
+line's button Try Again, for when it is done: the same button, so that the focus stays on it. An
+agent found signed in, or one that can't be signed in from the sheet (an ACP agent), gets the sheet
+alone, and the line keeps Sign In…. Try Again runs
 the same comment's run, or asks the same question, again, of the agent as it is now. A change the
 person allowed that couldn't be made is no run to try again, and has no button.
 

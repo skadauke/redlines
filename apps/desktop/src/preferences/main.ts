@@ -14,7 +14,7 @@ import {
 import type { AgentProvider, AgentState } from '@redlines/plugin-api';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { announceAgentsChanged } from '../agent-changes.ts';
+import { announceAgentsChanged, announceSignInStarted } from '../agent-changes.ts';
 import { askAgainInAllDocuments } from '../untracked-answers.ts';
 import {
   agentSetup,
@@ -436,7 +436,11 @@ const deps: PaneDeps = {
         ...(isTauri
           ? {
               update: () => setups.track(provider.id, 'update', agentSetup.update(provider.id)),
-              signIn: () => setups.track(provider.id, 'sign-in', agentSetup.signIn(provider.id)),
+              signIn: () => {
+                // A failed run's Sign In… that asked for it then offers Try Again (#1878).
+                announceSignInStarted(provider.id);
+                return setups.track(provider.id, 'sign-in', agentSetup.signIn(provider.id));
+              },
               signInInTerminal: () => agentSetup.signInInTerminal(provider.id),
               stop: () => agentSetup.stop(provider.id),
               // The newest version, so that Update shows only when there is one (#527).
