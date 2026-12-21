@@ -476,21 +476,25 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is still written as the fine form, which reads otherwise.
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting the whole text of an item's first paragraph beside another person's insertion at the
-  end of the text is refused, in words that say whose change to decide first: no fine write and no
-  unit holds it (#1519). So is the same beside their deletion of the block after it, with a sibling
-  after that, in a file written before that deletion's opener left the left edge; written now, it
-  reads alike beside it. Next to a rule, a task box or a heading, and a key at a time, it is written
+- Deleting the text of an item's first paragraph beside another person's insertion at the end of
+  the text is a replacement of the list that holds the item, their insertion in its old text: no
+  fine write reads alike (#1519, #1943), and a list at the top of the document may become a list
+  and the blocks that leave it (`sameFrame` in `widen.ts`), as Track Changes off leaves it. The same
+  beside their deletion of the block after it, with a sibling after that, in a file written before
+  that deletion's opener left the left edge, is refused in words that say whose change to decide
+  first; such a file is still accepted and rejected byte for byte; written now, it reads alike
+  beside it. Next to a rule, a task box or a heading, and a key at a time, it is written
   and reads alike; files that already hold another person's widened replacement with an empty item
   under the text, which new edits no longer write, are not checked.
 - Blocks deleted inside a quote or a list are written so that their opener's line ends neither
   (#1519, format §3.4: three forms, the first that micromark reads as the newest view;
-  `deleted-blocks-container.test.ts`). Left, each the same before: a paragraph after a list, with
-  indented code after it, in a quote or a list item (`> - a`⏎`>`⏎`> Target`⏎`>`⏎`>     code`:
-  without the paragraph the code is the item's text, and the file reads it as code); the last
-  paragraph of the file's last item, beside another person's deletion of that item's first
-  paragraph, which reads as a tight list where its newest view is loose once theirs is rejected;
-  and files that already hold an opener at the left edge between two items.
+  `deleted-blocks-container.test.ts`). A paragraph between a list and indented code, in a quote or
+  a list item, takes the break in front of it (#1943: without it the code is the last item's text,
+  as the newest view reads it). A deletion at the end of the text written around another person's
+  mark (the last paragraph of the file's last item, beside their deletion of its first) is read in
+  every order of decisions, and where one reads otherwise, the unit is replaced over what the
+  deletion covers (`endDeletionReadsOtherwise` in `track.ts`, #1943). Left: files that already hold
+  an opener at the left edge between two items.
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
