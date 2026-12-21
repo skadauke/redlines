@@ -1252,18 +1252,15 @@ describe('a line break next to a pending one reads the same in every decision or
         ).toThrow(message(other));
       }
       // A deletion between the two: Ada's paragraph break, which Bo deletes (a join), and then
-      // Ada's Enter after the space. Once Bo's deletion was accepted, Ada's first split took the
-      // space and the second split's line break for its own break, and the Enter was refused.
-      // Accepting the deletion of a split's whole break now cancels the split (#1811), so the
-      // Enter is a split of its own behind the join.
+      // Ada's Enter after the space. Once Bo's deletion was accepted, Ada's first split would take
+      // the space and the second split's line break for its own break.
       const broken = typeAt('one two three\n', 3, '\n\n', { author: ada, ids: ['s3vb'], side });
       const joined = typeAt(broken, 3, '', { author: bo, ids: ['d3x9'], side, to: 4 });
       expect(bodyText(joined)).toBe('one<!--split s3vb--><!--del d3x9 \\n\\n--> two three');
-      const entered = typeAt(joined, 4, '\n', { author: ada, ids: ['w8nn'], side });
-      expect(bodyText(entered), `join, side ${side}`).toBe(
-        'one<!--split s3vb--><!--del d3x9 \\n\\n--> <!--split w8nn-->\ntwo three',
-      );
-      expectOrderFree(`join, side ${side}`, entered);
+      expect(
+        () => typeAt(joined, 4, '\n', { author: ada, ids: ['w8nn'], side }),
+        `join, side ${side}`,
+      ).toThrow(/Bo Chen's deletion, so it can't be tracked\./);
     }
   });
 
@@ -1631,59 +1628,33 @@ describe('text typed in the break of a pending split stays where it was typed (#
         );
         expect(newestView(after).text, label).toBe('one new \nx\nwords two\n');
         expectOrderFree(label, after);
-        // Ada's text there: Bo's break is joined, and typed again with the text (#1811).
-        const adas = typeAt(before, 9, 'x', { ids: ['w8nn', 'p3qz', 'q4gt'], side });
-        expect(bodyText(adas), label).toBe(
-          'one <!--ins k3x9-->new <!--split s3vb--><!--del w8nn \\n\\n--><!--split p3qz-->\nx' +
-            '<!--split q4gt-->\nwords <!--/k3x9-->two',
+        // Ada can't type there: the line break is Bo's.
+        expect(() => typeAt(before, 9, 'x', { ids: ['w8nn'], side }), label).toThrow(
+          "Text typed inside Bo Chen's line break can't be tracked.",
         );
-        expectOrderFree(label, adas);
       }
     }
   });
 
-  it('joins another person’s break and types it again with the text (#1811)', () => {
+  it('refuses text typed in another person’s break, which only they can part', () => {
     // On the blank line, the text would part Bo's break in two, and rejecting his change would then
-    // take away one line break and leave the other. So the break is deleted, which is a join, and
-    // typed again with the text behind it: accepting the join cancels Bo's split
-    // (`their-break-typed.test.ts` has the containers and the decisions).
+    // take away one line break and leave the other. The refusal names the change to decide first.
+    const message = "Text typed inside Bo Chen's line break can't be tracked.";
     for (const side of sides) {
-      for (const [what, base, at, first, blank, written] of [
-        [
-          'a paragraph break',
-          'one two\n',
-          4,
-          '\n\n',
-          5,
-          'one <!--split s3vb--><!--del k3x9 \\n\\n--><!--ins w8nn--><!--split p3qz-->\nnew' +
-            '<!--/w8nn--><!--split q4gt-->\ntwo',
-        ],
-        [
-          'a quote',
-          '> one two\n',
-          6,
-          '\n>\n> ',
-          8,
-          '> one <!--split s3vb--><!--del k3x9 \\n>\\n> --><!--ins w8nn--><!--split p3qz-->\n> new' +
-            '<!--/w8nn--><!--split q4gt-->\n> two',
-        ],
+      for (const [what, base, at, first, blank] of [
+        ['a paragraph break', 'one two\n', 4, '\n\n', 5],
+        ['a quote', '> one two\n', 6, '\n>\n> ', 8],
       ] as const) {
-        const label = `${what}, side ${side}`;
         const before = typeAt(base, at, first, { author: bo, ids: ['s3vb'], side });
-        const after = typeAt(before, blank, 'new', { ids: ['k3x9', 'w8nn', 'p3qz', 'q4gt'], side });
-        expect(bodyText(after), label).toBe(written);
-        expectOrderFree(label, after);
-        for (const insert of [' ', 'new\nwords']) {
-          const ids = ['k3x9', 'w8nn', 'p3qz', 'q4gt', 'r5ht'];
-          const typed = typeAt(before, blank, insert, { ids, side });
-          expect(bodyText(typed), `${label}, ${JSON.stringify(insert)}`).toContain(
-            '<!--split s3vb--><!--del k3x9 ',
-          );
-          expectOrderFree(`${label}, ${JSON.stringify(insert)}`, typed);
+        for (const insert of ['new', ' ', 'new\nwords']) {
+          expect(
+            () => typeAt(before, blank, insert, { ids: ['k3x9', 'w8nn', 'p3qz'], side }),
+            `${what}, ${JSON.stringify(insert)}, side ${side}`,
+          ).toThrow(message);
         }
       }
     }
-  }, 60_000);
+  });
 });
 
 describe('Backspace after Enter twice takes one line break (#118)', () => {

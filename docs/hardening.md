@@ -22,7 +22,7 @@ isn't held*, and a gap is a bug.
 1. **Every edit Redlines writes is meant to read the same in every order its pending changes can be
    decided in.** Each pending change can be accepted or rejected, some only once a neighbour is
    decided (a decision that would hide another change is refused, and says which to decide first:
-   §2.1, §3.4); the words the file reads as must not depend on the order, and are judged by micromark
+   §2.1, §3.4; one decision takes a second mark with it, below); the words the file reads as must not depend on the order, and are judged by micromark
    4.0.2 with GFM tables and strikethrough, the oracle of the suites ([format.md](format.md) §12), and
    not by eye.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
@@ -98,19 +98,12 @@ payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd
 §3.7's agreement with micromark on what a table is.
 
 **A decision that takes a second mark with it.** Accepting the deletion of a pending split's whole
-break, recorded right after the split's marker (a join), cancels the split (§3.4, #1811). It is a
-change to what a decision does, made for one reason: a split with no break read the next line break
-written after its marker as its own, so no form at the grain of the edit held text typed on the
-blank line of another person's paragraph break (it was a replacement of the two paragraphs). The
-check that reads a split's break in every way its neighbours can be decided (`breakDependsOn` in
-`break-reach.ts`) goes by the same rule: behind the deletion of its whole break a split reads
-nothing once that deletion is accepted, and its break as it was once it is rejected, with what
-follows. `their-break-typed.test.ts` holds the decision (the join accepted, rejected, and the split
-rejected with it; a deletion that is not the whole break cancels nothing) and the writer's form in
-a paragraph, a quote, a list item, a numbered item and under a heading, for words, white space,
-lines and blocks typed, in LF and CRLF, each read in every order by micromark. The review's
-differential, over documents drawn with splits, joins and text typed in breaks, is in the pull
-request.
+break, recorded right after the split's marker (a join), cancels the split (§3.4, #1811). The split
+had nothing left to decide: with its break deleted, accepting or rejecting it reads the same, so the
+property is not loosened. Left pending, a split with no break read the next line break written after
+its marker as its own, which a later edit could put there. `their-break-typed.test.ts` holds it: the
+join accepted, rejected, and the split rejected with it, in a paragraph, a hard break, a quote and a
+list item, and a deletion that is not the whole break, which cancels nothing.
 
 ### The random suites: `packages/format/src`
 

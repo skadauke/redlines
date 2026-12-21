@@ -3,7 +3,7 @@ import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { parse } from './parse.ts';
 import { ada, file } from './test-helpers.ts';
 
-const marks = { s3vb: 'bo', w8nn: 'ada', d3x9: 'ada', k3x9: 'ada', p3qz: 'ada' };
+const marks = { s3vb: 'bo', w8nn: 'ada', d3x9: 'ada', k3x9: 'ada' };
 
 /** The split and the change in the way, when the body `after` has a split whose break could read
  * otherwise once other changes are decided, which `before` does not. */
@@ -24,36 +24,14 @@ describe('a split whose break depends on other changes (format §3.4, #101)', ()
   });
 
   it('is one with other changes and then a line break after it', () => {
-    // The deletion of its one line break, and another split: rejected, the deletion gives the
-    // split a break that takes the other's line break for its blank line.
-    expect(depends('one<!--split s3vb--><!--del d3x9 \\n--><!--split w8nn-->\ntwo')?.split).toBe(
-      's3vb',
-    );
+    // The deletion of its break, a space, and another split.
+    expect(
+      depends('one<!--split s3vb--><!--del d3x9 \\n\\n--> <!--split w8nn-->\ntwo')?.split,
+    ).toBe('s3vb');
     // The deletion of its break, and an insertion whose text rejecting it takes away.
     expect(
       depends('one<!--split s3vb--><!--del d3x9 \\n--><!--ins k3x9-->**<!--/k3x9-->\ntwo')?.split,
     ).toBe('s3vb');
-  });
-
-  it('is none behind the deletion of its whole break, which cancels it when accepted (#1811)', () => {
-    // The deletion of its break, a space, and another split. Accepting the deletion left the split
-    // to take the space and the other's line break; now it cancels the split.
-    expect(
-      depends('one<!--split s3vb--><!--del d3x9 \\n\\n--> <!--split w8nn-->\ntwo'),
-    ).toBeUndefined();
-    // Text and a break typed again behind the join, in a quote and in a list item.
-    expect(
-      depends(
-        '> one <!--split s3vb--><!--del d3x9 \\n>\\n> --><!--ins k3x9--><!--split w8nn-->\n> x' +
-          '<!--/k3x9--><!--split p3qz-->\n> two',
-      ),
-    ).toBeUndefined();
-    expect(
-      depends(
-        '- one <!--split s3vb--><!--del d3x9 \\n\\n  --><!--ins k3x9--><!--split w8nn-->\n  x' +
-          '<!--/k3x9--><!--split p3qz-->\n  two\n\nAfter',
-      ),
-    ).toBeUndefined();
   });
 
   it('is one with white space or syntax in a change in front of it, on its line', () => {

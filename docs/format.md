@@ -1245,11 +1245,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    inserts half of one is refused, in words that say so, since no edit could hold it (the editor
    never makes either; a program that counts in code units can). A shortcode is `:name:` of gemoji's kind: lowercase
    letters, digits, `_` and `-` with a letter among them, `+1`, `-1`, `100` and `1234`, and the
-   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions are rejected, too: a comment's or a
-   highlight's marker never stands between the pieces of an entity, a tag or a link's syntax that
-   rejecting deletions would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It goes to
-   the construct's nearest edge, the left one when both are as near, and the mark covers the
-   whole construct or none of it (#467);
+   six names of one letter (`:x:`), whichever of them GitHub knows. The construct is read as it is when pending deletions and replacements are rejected, too: a
+   comment's or a highlight's marker never stands between the pieces of an entity, a tag or a link's
+   syntax that rejecting them would put together (`&a` deleted, `m`, `p`, `;` deleted is `&amp;`). It
+   goes to the construct's nearest edge, the left one when both are as near, and the mark covers the
+   whole construct or none of it (#467). Nor does it stand inside a code span that rejecting them
+   would put together, where it would be code (`` `x `` replaced by `q`, then `y`, then a comment on
+   the closing `` ` ``, is the span `` `xy` `` once the replacement is rejected): the mark takes the
+   whole span in, starting in front of the old text that opens it, and a point goes in front of it,
+   as for a span of the file's own (#1757). A change inside a replacement's new text is decided on
+   its own, so the text is read both with every change rejected and with the changes in a
+   replacement's new text rejected and that new text kept (a backtick typed, written as a
+   replacement of the block, then deleted inside it, makes a span once the deletion alone is
+   rejected); the mark takes in whatever span either reading makes;
 2. inside a link destination, title or reference label, between `]` and `(`, or inside the text of
    a collapsed or shortcut reference link (`[text]`, `[text][]`). The text of an inline link is
    fine;
@@ -2205,22 +2213,9 @@ and the break stays, plain: a blank line there changes nothing that is rendered,
 its white space and its line break out plain too, leaving the blocks as far apart as the original
 has them. Where the next block follows with no blank line and the blocks would read otherwise, the
 split is cancelled as before.
-Taking the last line break out of the break cancels the split. Text in another person's break,
-white space too, would part the break, and rejecting the split would then take one of its line
-breaks away and leave the other. So their break is deleted, which is a join (above), and typed again
-with the text behind the join, as your own: `new` on the blank line of Bo's paragraph break is
-`One <!--split s3vb--><!--del k3x9 \n\n--><!--ins w8nn--><!--split p3qz-->\nnew<!--/w8nn--><!--split q4gt-->\ntwo`,
-in a quote and a list item with the prefix of their lines
-(`> One <!--split s3vb--><!--del k3x9 \n>\n> --><!--ins w8nn--><!--split p3qz-->\n> new<!--/w8nn--><!--split q4gt-->\n> two`),
-and white space alone is the join and one split whose break has the blank line
-(`One <!--split s3vb--><!--del k3x9 \n\n--><!--split w8nn-->\n \ntwo`). Accepting the join cancels
-their split, so the split never reads a typed line break as its own; rejecting it gives their break
-back in front of what was typed; and rejecting their split takes the join with it (#1811; it was a
-replacement of the two paragraphs, §3.12). The replacement stays where the fine form would read
-otherwise: in the syntax of a hard break, where the break given back would take the next line break
-for a blank line; where the break does not take all the indentation of the line after it (an item
-in a quote), which would leave the typed text's markers outside the item; and for more than one
-line typed in a list item. Deleting the text again gives
+Taking the last line break out of the break cancels the split. In another person's break, the text
+is refused until that change is decided, white space too: it would part the break, and rejecting the
+split would then take one of its line breaks away and leave the other. Deleting the text again gives
 the blank line back: where a deletion brings two of your splits together, the second right behind
 the first's break, the first's break takes the second's in, as far as it reads, and the second's
 marker goes, or moves behind it with the rest of its break, as Enter makes them. Deleting such a
@@ -3810,8 +3805,12 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   view (`foo*<!--hl k3x9-->bar<!--/k3x9-->` typed `*` at the end gives
   `foo<!--hl k3x9-->*bar*<!--/k3x9-->`); the range of the comment or highlight takes the run in or
   leaves it out (#1140). Only a marker on the line of the edit is moved, and only across a run that
-  holds a character the edit typed: a delimiter typed in the next list item, or in a table's
-  separator row, leaves the marker as it was.
+  holds a character the edit typed, or a run that the edit stands right against on its outer side:
+  a letter typed in front of `**` whose inner side holds a comment's opener, which the `|` before it
+  let open, would leave the run between a letter and the marker, where it can't open, so the opener
+  goes in front of the run (`|**<!--cmt k3x9-->b**<!--/k3x9-->|` typed `é` after the `|` gives
+  `|é<!--cmt k3x9-->**b**<!--/k3x9-->|`, #1757). A delimiter typed in the next list item, or in a
+  table's separator row, leaves the marker as it was.
 - Text typed next to a pending deletion goes where it is typed, before or after the deleted text,
   which the editor shows. Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
