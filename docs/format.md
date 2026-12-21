@@ -585,7 +585,9 @@ its view in every order. What is written after it keeps that form: where an edit
 leaves more than one opener at the start of a task's text, each is given its carrier only where
 that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
 box's line one after the other and the last carries the line break, as the change of type writes
-them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+them. So does a second mark made later at the start of the text, under the first one's carrier
+(Bo's deletion of `Text `, then Ada's `New ` typed in front of `here`): its opener goes up to the
+box's line, after the first, and has the carrier from then on (#1969). A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
 deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
 would take the line break from the opener before it, and the change is refused: "This formatting
 can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
