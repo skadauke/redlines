@@ -123,8 +123,12 @@ const NO_CODE_IN_CONTAINER =
  * (a tracked insertion can't end with an empty quote line, which would take the block after it). */
 const ALERT = '> [!NOTE]\n> Text';
 const ALERT_BODY = 'Text';
-/** The commands that wrap a selection, or insert below one that holds a table (#555). */
-const WRAPS = new Set(['block.code', 'block.alert']);
+/** An empty quote with Track Changes on: its text is selected, to type over. */
+const QUOTE = '> Text';
+const QUOTE_BODY = 'Text';
+/** The commands that wrap a selection, or insert below one that holds a table (#555); Quote puts
+ * the table in the quote with the other blocks (#1882). */
+const WRAPS = new Set(['block.code', 'block.alert', 'block.quote']);
 /** Whether a selection of text reaches out of the one table it is in (or starts outside any). */
 const reachesOut = (state: EditorState): boolean => {
   const { from, to, empty } = state.selection.main;
@@ -133,9 +137,6 @@ const reachesOut = (state: EditorState): boolean => {
 /** Said where a selection can't be wrapped and the block goes below it instead (not a refusal). */
 const NOT_WRAPPED =
   'The selection holds a table, an image or changes that are pending, so the block was put below it.';
-/** What Quote writes where it inserts one: a body whose text is selected, as Alert's is. */
-const QUOTE = '> Text';
-const QUOTE_BODY = 'Text';
 /**
  * The text before a caret that is at the very start of a block's first line: nothing, or only the
  * markers of a heading, a quote, a list item and its box, which the caret is in front of the text of.
@@ -221,13 +222,41 @@ function activeBlocks(state: EditorState): Set<string> {
 const activeBlocksCache = new WeakMap<EditorState, Set<string>>();
 
 function computeActiveBlocks(state: EditorState): Set<string> {
-  const nodes = atSelection(state);
+  // (One reading of the tree for them all: the menus ask at every change.)
+  const tree = syntaxTree(state);
+  const { empty, head, from, to } = state.selection.main;
+  const chain = (pos: number, side: -1 | 0 | 1) => {
+    const found: SyntaxNode[] = [];
+    for (let node: SyntaxNode | null = tree.resolveInner(pos, side); node; node = node.parent) {
+      found.push(node);
+    }
+    return found;
+  };
+  const nodes = empty ? chain(head, 0) : chain(from, 1);
   const on = new Set<string>();
+  // Quote is on where one quote holds all of the selection, its first and last place too: what it
+  // then takes off its blocks (format §2.6, "Quote levels", #1882). A selection that reaches out
+  // of a quote is in none: Quote puts its blocks in one.
+  const inQuote = (node: SyntaxNode) =>
+    node.name === 'Blockquote' && node.from <= from && to <= node.to;
+  if (chain(from, 1).some(inQuote) || chain(from, -1).some(inQuote)) on.add('block.quote');
+  // Or where every block of the top level that the selection touches is a quote: two paragraphs
+  // that Quote with Track Changes on made a quote each, which it then takes off again (#1958).
+  if (!empty && !on.has('block.quote')) {
+    const touched: SyntaxNode[] = [];
+    for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+      if (node.to > from && node.from < to && !/^(?:Comment|CommentBlock)$/.test(node.name)) {
+        touched.push(node);
+      }
+    }
+    if (touched.length > 1 && touched.every((node) => node.name === 'Blockquote')) {
+      on.add('block.quote');
+    }
+  }
   let list = false;
   for (const { name } of nodes) {
     const heading = HEADING.exec(name)?.[1];
     if (heading) on.add(`block.h${heading}`);
-    else if (name === 'Blockquote') on.add('block.quote');
     else if (CODE_BLOCK.has(name)) on.add('block.code');
     else if (name === 'Task') {
       on.add('block.task');
@@ -1214,12 +1243,22 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ]);
   };
 
-  const quoteBlock = (): boolean => {
-    if (!editable()) return false;
-    if (view.state.selection.main.empty || wrapRange() === null) {
-      return insertBlock(QUOTE, '> ', 2, QUOTE_BODY.length, true, insertAt(true));
+  /**
+   * Quote (#1882): puts the blocks of the selection in a quote, or, where one quote holds the
+   * selection, takes that quote off them (format §2.6, "Quote levels"). The blocks stay what they
+   * are: a heading a heading, a list a list. On an empty paragraph it writes the quote's `> `
+   * there, as typing it does (#170); with Track Changes on, `> Text` with its text selected, as
+   * Insert Quote did, since a tracked insertion can't end in a bare `> ` (review of #1958).
+   */
+  const quoteLevel = (): boolean => {
+    const { from, to, empty } = view.state.selection.main;
+    if (empty && onEmptyLine()) {
+      return view.state.field(trackingField)
+        ? putOnEmptyLine(QUOTE, '> ', 2, QUOTE_BODY.length)
+        : putOnEmptyLine('> ', '> ', 2);
     }
-    return wrapped('');
+    const on = !activeBlocks(view.state).has('block.quote');
+    return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
 
   const calloutBlock = (): boolean => {
@@ -1404,12 +1443,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     group,
     ...fields,
     // Run past its gray (a caller that doesn't ask the registry), a block command in a cell still
-    // writes nothing: Code Block and Alert would put their block below the table (#1601).
+    // writes nothing: Code Block and Alert would put their block below the table (#1601). Quote
+    // puts the table in a quote, or takes the quote off it: a table is one of the blocks it takes.
     run: (...args) => {
       if (
         menu !== 'format' &&
         selectionInTable(view.state) &&
-        !(WRAPS.has(fields.id) && reachesOut(view.state))
+        !(WRAPS.has(fields.id) && reachesOut(view.state)) &&
+        fields.id !== 'block.quote'
       ) {
         notice(NOT_IN_CELL_HINT);
         return false;
@@ -1423,7 +1464,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       if (
         menu !== 'format' &&
         selectionInTable(state) &&
-        !(WRAPS.has(fields.id) && reachesOut(state))
+        !(WRAPS.has(fields.id) && reachesOut(state)) &&
+        fields.id !== 'block.quote'
       ) {
         return NOT_IN_CELL_HINT;
       }
@@ -1738,7 +1780,16 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ...([1, 2, 3, 4, 5, 6] as const).map((level) =>
       blockCommand(`block.h${level}`, `Heading ${level}`, `Mod-${level}`, `h${level}`, 'type'),
     ),
-    blockCommand('block.quote', 'Quote', 'Mod-Alt-q', 'quote', 'list'),
+    // One command for a quote (#1882), in the Paragraph menu, the toolbar and its search: checked
+    // where a quote holds the selection, which it then takes off its blocks.
+    command('paragraph', 'list', {
+      id: 'block.quote',
+      title: 'Quote',
+      shortcut: 'Mod-Alt-q',
+      structure: ['heading', 'quote', 'list'],
+      run: quoteLevel,
+      isActive: (state) => activeBlocks(state).has('block.quote'),
+    }),
     blockCommand('block.ul', 'Bulleted List', 'Mod-Alt-u', 'ul', 'list'),
     blockCommand('block.ol', 'Numbered List', 'Mod-Alt-o', 'ol', 'list'),
     blockCommand('block.task', 'Task List', 'Mod-Alt-x', 'task', 'list'),
@@ -1784,27 +1835,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // changed from the menu in its title; selected blocks are wrapped in one instead.
       run: calloutBlock,
     }),
-    // Quote as Insert has it (#555): an empty quote by the placement rule, or the selected blocks
-    // in one. The Paragraph menu's Quote (⌥⌘Q) is another command, which changes the block.
-    {
-      id: 'insert.quote',
-      title: (state) => (state.selection.main.empty ? 'Insert Quote' : 'Make Selection a Quote'),
-      disabledReason: (state) =>
-        rawTracked(state)
-          ? RAW_FORMAT
-          : selectionInTable(state) && !reachesOut(state)
-            ? NOT_IN_CELL_HINT
-            : undefined,
-      isActive: (state) => activeBlocks(state).has('block.quote'),
-      // Run past its gray in a cell, it writes nothing, as the commands made by `command` do.
-      run: () => {
-        if (selectionInTable(view.state) && !reachesOut(view.state)) {
-          notice(NOT_IN_CELL_HINT);
-          return false;
-        }
-        return quoteBlock();
-      },
-    },
     command('insert', 'insert', {
       id: 'block.rule',
       title: 'Horizontal Rule',
@@ -1885,7 +1915,6 @@ export const plugin: Plugin = {
         { id: 'block.table', title: 'Table', shortcut: 'Mod-Alt-t' },
         { id: 'block.details', title: 'Collapsible Section' },
         { id: 'block.alert', title: 'Alert' },
-        { id: 'insert.quote', title: 'Insert Quote' },
         { id: 'block.rule', title: 'Horizontal Rule' },
         { id: 'block.indent', title: 'Indent', shortcut: 'Mod-]' },
         { id: 'block.outdent', title: 'Outdent', shortcut: 'Mod-[' },

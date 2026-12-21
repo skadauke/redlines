@@ -33,6 +33,9 @@ const WEIGHTS: Record<Kind, number> = {
   deleteThread: 1,
   // A session makes no detached threads: only a hand edit does. Scripted in `real.test.ts`.
   attach: 0,
+  // A quote around blocks, or taken off them (#1882): scripted in `real.test.ts`, so that the
+  // sessions drawn before it are the ones drawn now.
+  quote: 0,
 };
 
 const OWNER_REVIEW: Record<Kind, number> = {
@@ -48,6 +51,7 @@ const OWNER_REVIEW: Record<Kind, number> = {
   deleteReply: 1,
   deleteThread: 1,
   attach: 0,
+  quote: 0,
 };
 
 /** What a client needs to know to decide what to do. */
@@ -233,6 +237,7 @@ export function makeIntent(scene: Scene): Intent | null {
       return make({ kind: 'editReply', reply: reply.text, body });
     }
     case 'attach':
+    case 'quote':
       return typing();
     case 'decide': {
       const parsed = parse(scene.confirmed);

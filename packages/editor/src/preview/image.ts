@@ -20,6 +20,7 @@ import {
   readMarkdown,
   setImageLook,
 } from '../image-size.ts';
+import { referenceDefinition, referenceLabel } from '../reference-definitions.ts';
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
@@ -233,6 +234,8 @@ class ImageWidget extends WidgetType {
   readonly selected: boolean;
   /** The image is all of a link's text, which opens with the key that opens (design §5.2). */
   readonly linked: boolean;
+  /** Its address is in a link definition: it has no size of its own, and no handles (#1849). */
+  readonly fixed: boolean;
 
   constructor(
     alt: string,
@@ -243,8 +246,10 @@ class ImageWidget extends WidgetType {
     path: string | null = null,
     selected = false,
     linked = false,
+    fixed = false,
   ) {
     super();
+    this.fixed = fixed;
     this.path = path;
     this.selected = selected;
     this.linked = linked;
@@ -264,7 +269,8 @@ class ImageWidget extends WidgetType {
       other.align === this.align &&
       other.path === this.path &&
       other.selected === this.selected &&
-      other.linked === this.linked
+      other.linked === this.linked &&
+      other.fixed === this.fixed
     );
   }
 
@@ -372,6 +378,8 @@ class ImageWidget extends WidgetType {
       // The edge on the side an aligned image is anchored to stays where it is, so a handle there
       // would widen the image without the edge following the pointer (#633): there is none.
       if (this.own && this.align === side) continue;
+      // A size has no place in its text, which holds no address (#1849).
+      if (this.fixed) continue;
       const handle = document.createElement('span');
       handle.className = `rl-image-handle rl-image-handle-${side}`;
       handle.title = 'Drag to resize';
@@ -425,6 +433,7 @@ class ImageWidget extends WidgetType {
       this.path,
       other.selected,
       this.linked,
+      this.fixed,
     ).eq(other);
   }
 
@@ -829,7 +838,13 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
   let url: string | null = null;
   let path: string | null = null;
   if (source.kind === 'remote') {
-    url = misread(state) || pending(state, image.from, image.to) ? null : source.url;
+    // A reference-style image's address is in its definition, which a pending change may hold.
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const defined = label === null ? null : referenceDefinition(state, label, false);
+    const held =
+      pending(state, image.from, image.to) ||
+      (defined !== null && pending(state, defined.from, defined.to));
+    url = misread(state) || held ? null : source.url;
   } else if (source.kind === 'data') {
     url = source.url;
   } else if (source.kind === 'local') {
@@ -853,6 +868,7 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       path,
       selected,
       isLinked(node),
+      image.definition !== undefined,
     ),
     imageAtom: true,
   });
