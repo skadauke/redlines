@@ -213,7 +213,7 @@ describe('the items', () => {
     const asked = vi.fn(() => true);
     const commented = vi.fn(() => true);
     const { editor } = mount('Hello', {}, [
-      command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-a', run: asked }),
+      command('ask.start', { title: 'Ask…', shortcut: 'Mod-Alt-k', run: asked }),
       command('comment.add', { title: 'Add Comment', shortcut: 'Mod-Alt-m', run: commented }),
       command('highlight.toggle', { title: 'Highlight' }),
       command('format.bold', { title: 'Bold' }),
@@ -240,7 +240,7 @@ describe('the items', () => {
     // Ask's hint has its shortcut as well.
     pointer(tops()[0]!, 'pointerenter');
     vi.advanceTimersByTime(400);
-    expect(tipOf()?.textContent).toBe('Ask⌥⌘A');
+    expect(tipOf()?.textContent).toBe('Ask⌥⌘K');
     // The arrow keys go Ask, Comment, Review; Comment opens no menu, and a click runs it.
     key(tops()[0]!, 'ArrowRight');
     expect(document.activeElement).toBe(comment);
@@ -983,6 +983,26 @@ describe('Cut, Copy and Paste', () => {
       expect(command.menu).toBeUndefined();
       expect(command.shortcut).toBeUndefined();
     }
+  });
+
+  it('Alt Text… shows both its note and its key (#1884)', () => {
+    const alt: EditorCommand = {
+      id: 'image.altText',
+      title: 'Alt Text…',
+      shortcut: 'Ctrl-Meta-a',
+      run: () => true,
+    };
+    const { editor } = mount('![A red square](red.png)\n', {}, [...COMMANDS, alt], {
+      openImage: () => {},
+    });
+    editor.view.dispatch({ selection: { anchor: 4 } });
+    mounted.at(-1)?.toolbar.show();
+    tops()
+      .find((top) => top.textContent === 'Image')
+      ?.click();
+    expect(itemFor('image.altText')?.querySelector('.rl-toolbar-keys')?.textContent).toBe(
+      'Added · ⌃⌘A',
+    );
   });
 
   it('show the system’s keys', () => {

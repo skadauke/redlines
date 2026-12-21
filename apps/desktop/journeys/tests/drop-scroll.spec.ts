@@ -52,6 +52,21 @@ const topOf = (j: Journey, text: string) =>
   }, text);
 
 /**
+ * The number of the paragraph nearest the middle of the window, which has a paragraph above it on
+ * the screen too. Which one that is depends on the text size: fewer paragraphs fit at 200%.
+ */
+const middleParagraph = (j: Journey) =>
+  j.page.evaluate(() => {
+    const middle = window.innerHeight / 2;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).flatMap((el) => {
+      const number = /^Paragraph (\d+),/.exec(el.textContent ?? '')?.[1];
+      return number ? [{ number: Number(number), top: el.getBoundingClientRect().top }] : [];
+    });
+    shown.sort((a, b) => Math.abs(a.top - middle) - Math.abs(b.top - middle));
+    return shown[0]?.number ?? null;
+  });
+
+/**
  * Drags the picture from the sidebar to just above the paragraph that starts with `below`, lets go,
  * and reads the paragraph above it in each of the next frames: its top, and the page's scroll.
  */
@@ -120,10 +135,15 @@ test.describe('a picture dropped into the document @selection', () => {
       await j.settle();
       // The editor has the focus, as it has while the person works in it.
       await j.page.evaluate(() => window.__redlines!.editor.view.focus());
-      const above = place === 'in the middle' ? 'Paragraph 27' : 'Paragraph 38';
-      const below = place === 'in the middle' ? 'Paragraph 28' : 'Paragraph 39';
-      const before = (await topOf(j, above))!;
+      // In the middle: between the two paragraphs at the middle of the window, which are the 27th
+      // and 28th at 100% text size and earlier ones at 200%, where fewer fit above (#1857).
+      const lower = place === 'in the middle' ? await middleParagraph(j) : 39;
+      expect(lower, 'a paragraph is at the middle of the window').not.toBeNull();
+      const above = `Paragraph ${lower! - 1},`;
+      const below = `Paragraph ${lower!},`;
+      const before = await topOf(j, above);
       expect(before, 'the paragraph above the drop is on the screen').not.toBeNull();
+      expect(before!, 'the paragraph above the drop is on the screen').toBeGreaterThan(0);
       await j.shot(
         `before-the-drop-${place === 'in the middle' ? 'middle' : 'end'}${tracking ? '-tracked' : ''}`,
       );
@@ -132,7 +152,7 @@ test.describe('a picture dropped into the document @selection', () => {
         `after-the-drop-${place === 'in the middle' ? 'middle' : 'end'}${tracking ? '-tracked' : ''}`,
       );
       expect(await j.text()).toContain('![](sketch.png)');
-      const moved = tops.filter((top) => !(Math.abs(top - before) <= 1));
+      const moved = tops.filter((top) => !(Math.abs(top - before!) <= 1));
       expect(
         moved,
         `the paragraph above the drop stays within a pixel of ${before} (the page scrolled ${Math.max(...scrolls) - Math.min(...scrolls)} px)`,

@@ -8,6 +8,7 @@ import { forceParsing, syntaxTree } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { previewDecorations } from './decorations.ts';
+import { keptAttributes } from './html-inline.ts';
 import { baseThemeSpec } from './theme.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -103,10 +104,41 @@ describe('inline HTML tags', () => {
     expect(marks.find((m) => m.tag === 'bdo')?.attributes['dir']).toBe('rtl');
   });
 
-  it('draws a link as a link, never with its address', () => {
-    const doc = '<a href="javascript:x" onclick="y()">go</a> b';
+  // The safety rules of inline HTML, each with a case that fails when its rule is taken away
+  // (#2012): what reaches the element is `PASSED` in html-draw.ts (dir and lang) and the title as
+  // an app hint, never an address, a handler or a style; what is kept of a tag is GitHub's list
+  // (`isAllowedAttribute`); and an escaped tag is text, never an element.
+  const HOSTILE_STYLE = 'background:url(https://example.invalid/t.png)';
+
+  it('draws a link as a link, never with its address, a handler or a style', () => {
+    const doc = `<a href="javascript:x" onclick="y()" style="${HOSTILE_STYLE}">go</a> b`;
     const editor = editorAt(doc, doc.length);
-    expect(drawn(editor).marks[0]).toMatchObject({ tag: 'a', text: 'go', attributes: {} });
+    expect(drawn(editor).marks).toEqual([{ tag: 'a', text: 'go', attributes: {} }]);
+  });
+
+  it('passes an element its direction, language and title hint, and nothing else', () => {
+    const doc = `<span onmouseover="x()" style="${HOSTILE_STYLE}" dir="rtl" lang="he" title="t">s</span> b`;
+    const editor = editorAt(doc, doc.length);
+    expect(drawn(editor).marks).toEqual([
+      { tag: 'span', text: 's', attributes: { dir: 'rtl', lang: 'he', 'data-rl-title': 't' } },
+    ]);
+  });
+
+  it("keeps of a tag only the attributes GitHub's list keeps", () => {
+    expect(
+      keptAttributes('span', `onmouseover="x()" style="${HOSTILE_STYLE}" title="t" dir="rtl"`),
+    ).toEqual({ title: 't', dir: 'rtl' });
+    // GitHub keeps a link's address (its protocol decides), and the element never gets it.
+    expect(keptAttributes('a', 'href="javascript:x" onclick="y()" style="x"')).toEqual({
+      href: 'javascript:x',
+    });
+  });
+
+  it('shows <script> as text, never as an element', () => {
+    const doc = 'a <script>alert(1)</script> end';
+    const editor = editorAt(doc, doc.length);
+    expect(drawn(editor).marks).toEqual([]);
+    expect(drawn(editor).hidden).toEqual([]);
   });
 
   it('steps over <br> and <wbr> as one unit, and hides <u> and unknown tags', () => {

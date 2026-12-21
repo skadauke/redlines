@@ -32,6 +32,7 @@ import {
   newestView,
   rejectAll,
   trackedEdits,
+  untrackedEdit,
 } from '@redlines/format';
 import type { EditContext, TextChange } from '@redlines/format';
 
@@ -109,6 +110,124 @@ export function withMarks(engine: Engine): string {
   const range = { from: view.map.toSource(at, -1), to: view.map.toSource(at + 5, -1) };
   const { changes } = addComment(text, range, 'Is this the right title?', CTX);
   return applyChanges(text, changes);
+}
+
+const FRUIT = [
+  '+---------+---------+',
+  '| Fruit   | Notes   |',
+  '+=========+=========+',
+  '| Apples  | - red   |',
+  '|         | - green |',
+  '+---------+---------+',
+  '| Pears   | soft    |',
+  '+---------+---------+',
+].join('\n');
+const SPANS = [
+  '+---------------------+----------+',
+  '| Property            | Earth    |',
+  '+=============+=======+==========+',
+  '|             | min   | -89.2 °C |',
+  '| Temperature +-------+----------+',
+  '| 1961-1990   | mean  | 14 °C    |',
+  '|             +-------+----------+',
+  '|             | max   | 56.7 °C  |',
+  '+-------------+-------+----------+',
+].join('\n');
+
+/**
+ * The grid table probe (format §9.7, #1901): pandoc reads a grid table by its lines, so an edit in
+ * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
+ * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
+ * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
+ * is `marked` with them accepted. `long` and `marker` are what an edit used to write, a line one
+ * character longer and a marker in a cell: the check's guards, which must not read as the tables.
+ */
+export function gridProbe(): Record<
+  'plain' | 'long' | 'marker' | 'edited' | 'marked' | 'accepted',
+  string
+> {
+  const plain = [
+    '---',
+    'title: "Grid probe"',
+    '---',
+    '',
+    'Before the tables.',
+    '',
+    FRUIT,
+    '',
+    'Between the tables.',
+    '',
+    SPANS,
+    '',
+    'After the tables.',
+    '',
+  ].join('\n');
+  const off = (text: string, find: string, to: string, at = find.length, length = 0): string => {
+    const from = text.indexOf(find);
+    if (from < 0) throw new Error(`The grid probe has no "${find}"`);
+    const change = { from: from + at, to: from + at + length, insert: to };
+    return applyChanges(text, untrackedEdit(text, change, { ...CTX }));
+  };
+  let edited = off(plain, 'Apples', ' and plums');
+  edited = off(edited, 'Pears', '\n', 2);
+  edited = off(edited, 'min', '', 0, edited.indexOf('mean') + 2 - edited.indexOf('min'));
+  edited = off(edited, 'Property', 'x');
+  // Emoji, which pandoc counts as two columns each.
+  edited = off(edited, 'soft', '🚀');
+  edited = off(edited, '- red', ' ✅');
+  let marked = edit(plain, 'Apples', ' and plums', 6, 0);
+  marked = edit(marked, 'Pears', '\n', 2, 0);
+  marked = edit(marked, 'Earth', 'Mars');
+  marked = edit(marked, 'soft', '🚀', 4, 0);
+  // A comment on a word of a cell, which is anchored on the whole table.
+  const view = newestView(marked);
+  const word = view.text.indexOf('green');
+  const range = { from: view.map.toSource(word, 1), to: view.map.toSource(word + 5, -1) };
+  const comment = addComment(marked, range, 'Which green?', CTX);
+  marked = applyChanges(marked, comment.changes);
+  return {
+    plain,
+    long: plain.replace('| Apples  |', '| Applesx  |'),
+    marker: plain.replace('| Apples  |', '| Apples<!--ins kmr5-->x<!--/kmr5-->  |'),
+    edited,
+    marked,
+    accepted: applyChanges(marked, acceptAll(marked)),
+  };
+}
+
+/** The words of the probe's cells: as written, after the untracked edits, after the tracked ones. */
+export const GRID_WORDS = {
+  plain: [
+    ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
+    ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+  ],
+  edited: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
+    ...['Propertyx', 'Earth', '14', 'max', '56.7'],
+  ],
+  marked: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
+    ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+  ],
+};
+
+/**
+ * What is wrong with a render of the grid probe, or null where its tables came out as tables: every
+ * word of the cells is there, between the paragraphs around the tables, and no bar or rule shows.
+ * pandoc gives a grid it can't follow as text with its bars, or leaves rows out: both are seen.
+ */
+export function gridProblem(text: string, words: readonly string[]): string | null {
+  const from = text.indexOf('Before the tables.');
+  const to = text.lastIndexOf('After the tables.');
+  if (from < 0 || to < from) return 'the paragraphs around the tables are not in the output';
+  // Some writers put a backslash in front of a character; pandoc writes three hyphens as a dash.
+  const part = text.slice(from, to).replace(/\\/g, '');
+  const said = `: "${part.slice(0, 240)}"`;
+  const missing = words.find((word) => !part.includes(word));
+  if (missing !== undefined) return `"${missing}" is missing${said}`;
+  if (/\+[-—–=:]{3,}|[-—–=:]{3,}\+/.test(part)) return `a rule shows${said}`;
+  if (part.includes('|')) return `a bar shows${said}`;
+  return null;
 }
 
 /** The text of a rendered file, as one line, to compare two renders of the same words. */
@@ -269,6 +388,63 @@ function checkInclude(dir: string, format: Format): Result[] {
   }
 }
 
+/** An edited grid table is still a table to pandoc, with Track Changes off and on. */
+function checkGrid(dir: string, format: Format): Result[] {
+  const files = gridProbe();
+  const results: Result[] = [];
+  const say = (probeName: string, status: Result['status'], detail: string): void => {
+    results.push({ probe: probeName, format, engine: 'markdown', status, detail });
+  };
+  try {
+    const text = {} as Record<keyof typeof files, string>;
+    for (const name of Object.keys(files) as (keyof typeof files)[]) {
+      writeFileSync(join(dir, `grid-${name}.qmd`), files[name]);
+      text[name] = textOf(format, render(dir, `grid-${name}.qmd`, format, `g-${name}`));
+    }
+    const plain = gridProblem(text.plain, GRID_WORDS.plain);
+    say(
+      'grid tables as written are tables',
+      plain ? 'fail' : 'pass',
+      plain ?? 'every word, no bar',
+    );
+    // The guards: what an edit wrote before. Where pandoc reads one whole, the check learned
+    // nothing from it, which is no failure of the edits.
+    for (const [name, what] of [
+      ['long', 'a line one character too long'],
+      ['marker', 'a marker in a cell'],
+    ] as const) {
+      const broken = gridProblem(text[name], GRID_WORDS.plain);
+      say(
+        `a grid table with ${what} is no table (the guard)`,
+        broken ? 'pass' : 'skip',
+        broken ?? 'pandoc reads it whole here',
+      );
+    }
+    const edited = gridProblem(text.edited, GRID_WORDS.edited);
+    say(
+      'a grid table edited with Track Changes off is a table',
+      edited ? 'fail' : 'pass',
+      edited ?? 'every word, no bar',
+    );
+    const marked = gridProblem(text.marked, GRID_WORDS.marked);
+    const same = text.marked === text.accepted;
+    say(
+      'a tracked edit in a grid table renders as accepted, as a table',
+      same && !marked ? 'pass' : 'fail',
+      !same
+        ? `differs: ${firstDifference(text.marked, text.accepted)}`
+        : (marked ?? 'same text, every word, no bar'),
+    );
+  } catch (error) {
+    say(
+      'a grid table',
+      'fail',
+      error instanceof Error ? error.message.split('\n')[0]! : String(error),
+    );
+  }
+  return results;
+}
+
 /** Callouts commented at the start of their bodies, where the markers take lines of their own or
  * stand in a heading (#1704, format §9.4): in a list item, and under a heading, which Quarto takes
  * for the callout's title. */
@@ -393,6 +569,7 @@ function run(argv: string[]): number {
     }
   }
   for (const format of formats) results.push(...checkInclude(dir, format));
+  for (const format of formats) results.push(...checkGrid(dir, format));
   for (const format of formats) results.push(...checkCallouts(dir, format));
   if (argv.includes('--markdown')) {
     process.stdout.write(

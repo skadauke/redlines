@@ -34,12 +34,14 @@ import { tableGrips } from './grips.ts';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
+const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
 /** The alignments a column has, as commands. */
 const ALIGNS = [
-  { id: 'table.alignLeft', title: 'Align Left', align: 'left' },
-  { id: 'table.alignCenter', title: 'Align Center', align: 'center' },
-  { id: 'table.alignRight', title: 'Align Right', align: 'right' },
-  { id: 'table.alignDefault', title: 'Default Alignment', align: '' },
+  { id: 'table.alignLeft', title: 'Align Left', align: 'left', shortcut: 'Mod-l' },
+  { id: 'table.alignCenter', title: 'Align Center', align: 'center', shortcut: 'Mod-e' },
+  { id: 'table.alignRight', title: 'Align Right', align: 'right', shortcut: 'Mod-r' },
+  { id: 'table.alignDefault', title: 'Default Alignment', align: '', shortcut: undefined },
 ] as const;
 
 /** Why a command of the Table menu is disabled with the caret outside a table. */
@@ -175,11 +177,14 @@ export function createTables(editor: Editor, options: { tooltipMs?: number } = {
       disabledReason: (state) => moveColsReason(state, false),
       run: (target) => moveCols(target.view, false),
     },
-    // The selected columns' alignment, checked for the caret's column. No default key: Word's keys
-    // align the paragraph, and a table's alignment is its column's.
-    ...ALIGNS.map(({ id, title, align }): EditorCommand => ({
+    // The selected columns' alignment, checked for the caret's column. ⌘L, ⌘E and ⌘R, the keys
+    // that align a paragraph in Word and a selected picture here, align the columns (#1884): a
+    // table's alignment is its columns'. Outside a table the keys are another's (⌘E is Use Selection
+    // for Find).
+    ...ALIGNS.map(({ id, title, align, shortcut }): EditorCommand => ({
       id,
       title,
+      ...(shortcut ? { shortcut, keyWhere: headInTable } : {}),
       structure: ['table'],
       menu: 'table',
       group: 'align',
@@ -188,8 +193,9 @@ export function createTables(editor: Editor, options: { tooltipMs?: number } = {
       run: (target) => alignCols(target.view, align),
     })),
     select('table.selectCell', 'Select Cell', 'cell'),
-    // ⌃L is CodeMirror's select line elsewhere; in a table it selects the row.
-    select('table.selectRow', 'Select Row', 'row', 'Ctrl-l'),
+    // Select line's key (⌃L on a Mac, Alt+L elsewhere, CodeMirror's) selects the row in a table.
+    // Not Ctrl+L away from a Mac: that is ⌘L there, Align Left (#1884).
+    select('table.selectRow', 'Select Row', 'row', MAC ? 'Ctrl-l' : 'Alt-l'),
     select('table.selectColumn', 'Select Column', 'column'),
     select('table.selectTable', 'Select Table', 'table'),
   ];
@@ -227,12 +233,12 @@ export const plugin: Plugin = {
         { id: 'table.deleteTable', title: 'Delete Table' },
         { id: 'table.moveColumnLeft', title: 'Move Column Left' },
         { id: 'table.moveColumnRight', title: 'Move Column Right' },
-        { id: 'table.alignLeft', title: 'Align Left' },
-        { id: 'table.alignCenter', title: 'Align Center' },
-        { id: 'table.alignRight', title: 'Align Right' },
+        { id: 'table.alignLeft', title: 'Align Left', shortcut: 'Mod-l' },
+        { id: 'table.alignCenter', title: 'Align Center', shortcut: 'Mod-e' },
+        { id: 'table.alignRight', title: 'Align Right', shortcut: 'Mod-r' },
         { id: 'table.alignDefault', title: 'Default Alignment' },
         { id: 'table.selectCell', title: 'Select Cell' },
-        { id: 'table.selectRow', title: 'Select Row', shortcut: 'Ctrl-l' },
+        { id: 'table.selectRow', title: 'Select Row', shortcut: MAC ? 'Ctrl-l' : 'Alt-l' },
         { id: 'table.selectColumn', title: 'Select Column' },
         { id: 'table.selectTable', title: 'Select Table' },
       ],
