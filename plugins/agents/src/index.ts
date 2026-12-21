@@ -8,6 +8,8 @@ export { createRuns } from './runs.ts';
 export type { RunController } from './runs.ts';
 export { blockedMessage } from './blocked-message.ts';
 export { createLiveLines } from './live-line.ts';
+export { FAILURE_CAUSES, failureOffer, placeOf } from './failure.ts';
+export type { FailureOffer, FailureStep, PreferencesPlace } from './failure.ts';
 export type { LiveLines } from './live-line.ts';
 export {
   renderAgentsPane,

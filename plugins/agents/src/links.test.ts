@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { BARE_LINK, bareLink, linkNode, linkTarget, type FileTarget } from './links.ts';
+import {
+  BARE_LINK,
+  bareLink,
+  linkNode,
+  linkTarget,
+  shownAddress,
+  type FileTarget,
+} from './links.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -103,6 +110,26 @@ describe('linkNode', () => {
     node.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
     expect(openLink).toHaveBeenCalledWith('https://evil.example/x');
+  });
+
+  it('shows on hover the address as the browser opens it: a look-alike host in punycode (review of #1957)', () => {
+    // "аpple.com" with a Cyrillic а, which reads as Latin.
+    const node = linkNode('apple', 'https://\u0430pple.com/login', {
+      openLink: vi.fn(),
+    }) as HTMLElement;
+    expect(node.title).toBe('https://xn--pple-43d.com/login');
+    expect(shownAddress('https://\u0430pple.com/')).toBe('https://xn--pple-43d.com/');
+  });
+
+  it('shows on hover no control that turns the address around (review of #1957)', () => {
+    // A right-to-left override makes "moc.elpmaxe" read as "example.com".
+    const web = linkNode('the file', 'https://example.org/\u202Egpj.exe', {
+      openLink: vi.fn(),
+    }) as HTMLElement;
+    expect(web.title).not.toMatch(/[\u202A-\u202E\u2066-\u2069]/);
+    expect(web.title).toBe('https://example.org/%E2%80%AEgpj.exe');
+    // Where the address is no URL to parse, the controls are taken out all the same.
+    expect(shownAddress('docs/\u202Ednm.a\u2066x\u2069.md')).toBe('docs/dnm.ax.md');
   });
 
   it('has no address the window could go to, by any gesture (review of #1957)', () => {

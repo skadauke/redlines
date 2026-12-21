@@ -240,9 +240,10 @@ repo root.
   `npm run test:e2e` (the browser smoke test of `out/`, in Chromium and WebKit) and `npm run perf`
   (after a build: the hero editor's load at 4× CPU throttling, limit 250 ms)
 - The website's embed, from the root: `pnpm --filter @redlines/website-embed build` writes the bundle
-  (one hashed JS file, a stylesheet, four woff2 fonts and Vite's `manifest.json`) to
+  (one hashed JS file for the first load, one more that the demo with an agent fetches when it
+  mounts, a stylesheet, four woff2 fonts and Vite's `manifest.json`) to
   `website/public/embed/`, which git ignores; `size` builds it and holds it to
-  `apps/website-embed/size-budget.json` (JS and CSS gzipped, fonts as served; CI runs it as the
+  `apps/website-embed/size-budget.json` (the two JS files, the CSS gzipped, fonts as served; CI runs it as the
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
@@ -275,10 +276,12 @@ repo root.
   - `check` is the one result of the workspace's checks, which a merge reads: it passes when the
     three jobs beside it passed or were skipped (#1120). `static` always runs typecheck, lint,
     format:check and the two size budgets (with the Epic's allowance on an Epic's branch, the
-    pull requests into it, and a dispatch of a branch with an open pull request into it, as above). `tests` **on a pull request** is one job,
-    `vitest run --changed <base sha>`: the tests that import, through any
+    pull requests into it, and a dispatch of a branch with an open pull request into it, as above). `tests` **on a pull request** is
+    `vitest run --changed <base sha>` split across three runners (`tests (changed 1/3)` to
+    `tests (changed 3/3)`, `--shard=<n>/3`, since a change to `packages/format` reaches nearly every
+    test and one runner passed its 25 minutes): the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
-    config or `package.json` changes, plus the tests that read the source files to hold every change
+    config, `package.json` or a workflow changes (`forceRerunTriggers` in `vitest.config.ts`), plus, in the first shard, the tests that read the source files to hold every change
     to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill, the agent's name). **On main** (and the Epic's pull request to main) it runs every test but the timing tests, split across three runners (`vitest run --shard=<n>/3`). `timing`, only in the scheduled and dispatched full runs, runs every test file that reads `REDLINES_COST` with `REDLINES_COST=check`, on a runner of its own.
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job

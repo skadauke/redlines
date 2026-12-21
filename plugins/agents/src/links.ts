@@ -107,6 +107,26 @@ function addStyle(): void {
   document.head.append(style);
 }
 
+/** The characters that turn text's direction around, which could make an address read backwards. */
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/**
+ * An address as a person is shown it, on hover: a web address in the form the browser opens (the
+ * host in punycode, so that a look-alike of another alphabet doesn't read as Latin, and other
+ * letters escaped), and never a control that turns the text around.
+ */
+export function shownAddress(address: string): string {
+  let shown = address;
+  if (WEB.test(address)) {
+    try {
+      shown = new URL(address).href;
+    } catch {
+      // As written, without its controls.
+    }
+  }
+  return shown.replace(BIDI_CONTROLS, '');
+}
+
 /**
  * A link that only `follow` follows. It has no `href`: an answer is an agent's text, and an address
  * on the link would let a middle click, a ⌘-click, Open Link or a drag take the window there
@@ -119,8 +139,9 @@ function anchor(words: string, address: string, follow: () => void, host?: strin
   link.setAttribute('role', 'link');
   link.tabIndex = 0;
   link.dataset['address'] = address;
-  // The words may say one address and the link go to another: the real one shows on hover.
-  link.title = address;
+  // The words may say one address and the link go to another: the real one shows on hover, as
+  // the browser would open it (review of #1957).
+  link.title = shownAddress(address);
   link.textContent = words;
   // Words that look like an address of another host say where the link goes, in sight.
   if (host !== undefined) {

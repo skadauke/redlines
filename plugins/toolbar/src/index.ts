@@ -23,8 +23,10 @@ import {
   type Editor,
   type EditorCommand,
   onSelectedCells,
+  pictureAt,
 } from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
+import { OBJECT_MENU_EVENT, type ObjectMenuRequest } from '@redlines/plugin-api/context-menu';
 import {
   type Dismissal,
   dismiss,
@@ -744,10 +746,21 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       // the place their drawing reads there.)
       at = cellPosAt(view, x, y) ?? columnsPosAt(view, x, y) ?? view.posAtCoords({ x, y }, false);
     }
+    // A picture, or one of its handles, is the picture's (#1883): it is selected, as a click selects
+    // it, and its menu is the Image menu, open at the pointer.
+    const picture = fromKeyboard || !target ? null : pictureAt(view, target);
     // What the spell checker flagged there, with its suggestions, which came with the underline: the
     // bar never waits for them. (Read before the selection moves: it is the text's, not the caret's.)
-    const flag = editor.spellingAt(at);
-    if (!fromKeyboard) {
+    const flag = picture ? null : editor.spellingAt(at);
+    if (picture) {
+      const { main } = view.state.selection;
+      if (main.from !== picture.from || main.to !== picture.to) {
+        view.dispatch({
+          selection: EditorSelection.range(picture.from, picture.to),
+          userEvent: 'select.pointer',
+        });
+      }
+    } else if (!fromKeyboard) {
       // Where the right-click is: kept inside a selection, else the whole of the comment, change,
       // highlight, misspelled word or grammar mistake that marks the place (the narrowest), else the
       // word under it, else the caret.
@@ -784,6 +797,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       rows,
       card,
     );
+    if (picture) drawn?.openMenu('image');
     // From the keyboard, the keyboard goes into the toolbar.
     if (fromKeyboard) drawn?.entry()?.focus();
     // Guesses still on their way (a right-click right after the word was drawn): taken in when
@@ -834,6 +848,20 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     );
   };
   view.contentDOM.addEventListener('contextmenu', onContextMenu);
+
+  // An object's menu, which a right-click on a table's handle asks for (#1883): the toolbar at the
+  // pointer, with the Table menu down for what the handle selected.
+  const onObjectMenu = (event: Event) => {
+    if (options.contextMenu === false || event.defaultPrevented) return;
+    const { detail } = event as CustomEvent<ObjectMenuRequest>;
+    event.preventDefault();
+    const wasDocked = how === 'docked';
+    close();
+    redock = wasDocked;
+    open('context', () => placeAt(detail.x, detail.y));
+    drawn?.openMenu(detail.menu);
+  };
+  view.dom.addEventListener(OBJECT_MENU_EVENT, onObjectMenu);
 
   // The selection keeps its highlight while the toolbar is open: with the keyboard in the toolbar the
   // page draws it as the inactive one (or none), so it is drawn here, under the text's own.
@@ -975,6 +1003,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       container.style.removeProperty('--rl-toolbar-room');
       view.contentDOM.removeEventListener('keydown', onWriting);
       view.contentDOM.removeEventListener('contextmenu', onContextMenu);
+      view.dom.removeEventListener(OBJECT_MENU_EVENT, onObjectMenu);
       view.contentDOM.removeEventListener('mousedown', notePress, true);
       panel.remove();
       tip.remove();

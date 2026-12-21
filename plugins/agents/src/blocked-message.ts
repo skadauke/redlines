@@ -76,6 +76,27 @@ function reasonOf(words: string | undefined, path: string): string | undefined {
   }
 }
 
+/** The providers whose folders `~/Library/CloudStorage` holds, by the names people know them by. */
+const CLOUD_NAMES: Record<string, string> = {
+  Dropbox: 'Dropbox',
+  GoogleDrive: 'Google Drive',
+  OneDrive: 'OneDrive',
+  Box: 'Box',
+};
+
+/**
+ * A cloud folder by the name people know it by, and any other as "a cloud folder": `~/Library/CloudStorage` names its folders by the
+ * provider and the account (`GoogleDrive-ada@example.com`, `OneDrive-Personal`, `Box-Box`), and
+ * the account is no part of it.
+ */
+export function cloudName(place: string | undefined): string {
+  if (place === 'iCloud Drive') return place;
+  const provider = place?.split('-')[0];
+  return provider !== undefined && provider in CLOUD_NAMES
+    ? (CLOUD_NAMES[provider] ?? 'a cloud folder')
+    : 'a cloud folder';
+}
+
 export function blockedMessage(notice: BlockedNotice): BlockedMessage {
   const { agentName, path, place, words, logPath } = notice;
   switch (notice.cause) {
@@ -86,6 +107,12 @@ export function blockedMessage(notice: BlockedNotice): BlockedMessage {
     case 'settings':
       return {
         text: `${agentName}’s settings don’t allow reading ${shown(path)}. An organization’s settings can do this.`,
+      };
+    case 'cloud':
+      // Most likely online only and not downloaded in time (#383): what to do is to download it.
+      return {
+        text: `${agentName} couldn’t read ${shown(path)}: it’s in ${cloudName(place)}, and may not be downloaded to this Mac. Download it in Finder, then ask again.`,
+        ...(logPath === undefined ? {} : { action: { label: 'Show log', do: 'log' as const } }),
       };
     case 'other': {
       const why = reasonOf(words, path);

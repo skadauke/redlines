@@ -42,11 +42,14 @@ import { startsFilter } from './filter-key.ts';
 import {
   takePaneRequest,
   takeRequestedAction,
+  takeRequestedSetting,
   watchPaneRequests,
   type RequestedAction,
 } from './pane-request.ts';
+import { markSetting } from './mark-setting.ts';
 import { runWelcome, type InstallResult } from '../onboarding.ts';
 import { noteFinished } from '../onboarding-state.ts';
+import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from '../quick-look-state.ts';
 import { reportWelcome, takeWelcomeRequest, watchWelcomeRequests } from '../welcome-request.ts';
 import { devGuided } from './dev-openclaw.ts';
 import { createSetupRegistry } from './setup-registry.ts';
@@ -227,6 +230,43 @@ function devOpenClaw(): { openclaw?: OpenClawDeps } {
 }
 
 /**
+ * In a plain browser, `?quick-look=<state>` draws the Quick Look rows of the onboarding and of
+ * Preferences › General as on a Mac where the two extensions are `on`, `off` (turned off in System
+ * Settings), `unset` (never chosen) or `unknown` (pluginkit couldn't be asked), where turning them
+ * on `fails`, or in a copy that isn't the installed one (`elsewhere`), which the app refuses with
+ * the words of quick_look.rs (#1872). Turn On turns them on but in the last two, and the dev page's
+ * System Settings opens nowhere.
+ */
+function devQuickLook(): {
+  state: () => Promise<QuickLookState>;
+  turnOn: () => Promise<QuickLookState>;
+} | null {
+  if (!import.meta.env.DEV || isTauri) return null;
+  const asked = new URLSearchParams(location.search).get('quick-look');
+  if (asked === null) return null;
+  const election = (['on', 'off', 'unset', 'unknown'] as const).find((e) => e === asked) ?? 'unset';
+  let state: QuickLookState = { preview: election, thumbnails: election };
+  return {
+    state: () => Promise.resolve(state),
+    turnOn: () => {
+      if (asked === 'elsewhere') {
+        // NOT_INSTALLED in quick_look.rs, the words of the app's refusal.
+        return Promise.reject(
+          new Error(
+            'Only the Redlines in Applications turns these on, and this copy runs from somewhere ' +
+              'else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines ' +
+              'Thumbnails in System Settings.',
+          ),
+        );
+      }
+      if (asked !== 'fails' && asked !== 'unknown') state = { preview: 'on', thumbnails: 'on' };
+      return Promise.resolve(state);
+    },
+  };
+}
+const devQuickLookState = devQuickLook();
+
+/**
  * In a plain browser, `?quarto-claimed` draws the Quick Look row as on a Mac where another app's file
  * type claims `.qmd` files (#1359), with made-up names, for a look at its line.
  */
@@ -348,6 +388,15 @@ const deps: PaneDeps = {
     ? {
         openQuickLookSettings: () => invoke<void>('open_quick_look_settings'),
         quartoQuickLook: () => invoke<QuartoQuickLook>('quarto_quick_look'),
+        quickLookState: () => invoke<QuickLookState>('quick_look_state'),
+        turnOnQuickLook: () => invoke<QuickLookState>('turn_on_quick_look'),
+      }
+    : {}),
+  ...(devQuickLookState
+    ? {
+        openQuickLookSettings: () => Promise.resolve(),
+        quickLookState: devQuickLookState.state,
+        turnOnQuickLook: devQuickLookState.turnOn,
       }
     : {}),
   ...devQuartoClaimed(),
@@ -631,11 +680,22 @@ window.addEventListener('keydown', (event) => {
 // In development, `?oc=card` is a look at the OpenClaw agent's card (dev-openclaw.ts), in the Agents pane.
 const requested = takePaneRequest();
 agentsAction = takeRequestedAction();
-show(requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'));
+/** Takes the mark of the setting asked for last away, for a pane that changes first. */
+let unmark = () => {};
+/** Shows `id`, and the setting a sentence's link asked for in it, marked (#1879). */
+const showRequested = (id: PaneId, setting: string | null) => {
+  unmark();
+  show(id);
+  if (setting) unmark = markSetting(pane, setting);
+};
+showRequested(
+  requested ?? (import.meta.env.DEV && location.search.includes('oc=') ? 'agents' : 'general'),
+  takeRequestedSetting(),
+);
 watchPaneRequests((id) => {
   clearFilter();
   agentsAction = takeRequestedAction();
-  show(id);
+  showRequested(id, takeRequestedSetting());
 });
 
 if (isTauri) {
@@ -676,7 +736,20 @@ async function startWelcome(): Promise<void> {
       ? (await import('../onboarding-tauri.ts')).tauriInstalls
       : {
           skills: () => pretend('Installed for Claude and Codex.'),
-          quickLook: () => pretend('System Settings is open: turn on Redlines under Quick Look.'),
+          quickLook: async () => {
+            let state: QuickLookState | null;
+            try {
+              state = await (devQuickLookState?.turnOn() ?? Promise.resolve(null));
+            } catch (refusal) {
+              return {
+                ok: false,
+                line: refusal instanceof Error ? refusal.message : String(refusal),
+              };
+            }
+            return state === null || quickLookOn(state)
+              ? pretend('On: press Space on a document in Finder.')
+              : pretend(QUICK_LOOK_IN_SETTINGS);
+          },
           commandLine: () => pretend('Installed: type redlines in Terminal.'),
         };
     const found = async () => {
@@ -714,6 +787,9 @@ async function startWelcome(): Promise<void> {
         settings = updateSettings({ defaultAgent: id });
       },
       quickLook: hasQuickLook || !isTauri,
+      quickLookOn: isTauri
+        ? (await import('../onboarding-tauri.ts')).quickLookAlreadyOn
+        : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
       install: installs,
       restoreFocus: () => {},
     });

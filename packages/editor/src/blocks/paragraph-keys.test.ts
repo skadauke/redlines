@@ -596,3 +596,49 @@ describe('Text typed in the empty paragraph, Track Changes on, deleted (#1826)',
     },
   ]);
 });
+
+// Return at the start of a block that a block of its container stands above (#2003): the empty
+// paragraph's lines go in at the end of that block, as blank lines of the container, which the file
+// never gets, and a letter typed then is written as one typed there with nothing open, its newest
+// view the file Track Changes off gives. They went in after the line's syntax, a split of the
+// block's line, which the letter's insertion took into the file (`  <ins><split>⏎⏎  x</ins>b`).
+describe('Return at the start of a block in a container, then a letter (#2003)', () => {
+  scriptRows(
+    both([
+      {
+        name: "in an item's second paragraph",
+        doc: '- a⏎⏎  ‸b',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- a⏎⏎  xb' },
+        on: { file: '- a⏎⏎  <ins>⏎⏎  x</ins>b', newest: '- a⏎⏎  xb' },
+      },
+      {
+        name: "in a quote's second paragraph",
+        doc: '> a⏎>⏎> ‸b',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '> a⏎>⏎> xb' },
+        on: { file: '> a⏎>⏎> <ins>⏎>⏎> x</ins>b', newest: '> a⏎>⏎> xb' },
+      },
+      {
+        name: 'in a heading under an item’s paragraph',
+        doc: '- a⏎⏎  ## ‸H',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- a⏎⏎  ## xH' },
+        on: { file: '- a⏎⏎  ## <ins>x</ins>H', newest: '- a⏎⏎  ## xH' },
+      },
+      {
+        name: 'in a quote in an item',
+        doc: '- > a⏎  >⏎  > ‸b',
+        keys: ['Enter', { type: 'x' }],
+        off: { file: '- > a⏎  >⏎  > xb' },
+        on: { file: '- > a⏎  >⏎  > <ins>⏎  >⏎  > x</ins>b', newest: '- > a⏎  >⏎  > xb' },
+      },
+      {
+        name: 'in a quote: the empty paragraph is open, out of the file, before the letter',
+        doc: '> a⏎>⏎> ‸b',
+        off: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
+        on: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
+      },
+    ]),
+  );
+});
