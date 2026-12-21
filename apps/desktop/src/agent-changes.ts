@@ -28,3 +28,45 @@ export function watchAgentsChanged(onChange: () => void): () => void {
   window.addEventListener('storage', listener);
   return () => window.removeEventListener('storage', listener);
 }
+
+export const SIGNING_IN_KEY = 'redlines.agent-signing-in';
+
+/** How long a document window waits to hear that Preferences started a sign-in (#1878). */
+export const SIGN_IN_WAIT_MS = 30_000;
+
+/**
+ * Says that Preferences started the sign-in of `agent` (its id): a failed run's Sign In… that asked
+ * for it then offers Try Again (#1878).
+ */
+export function announceSignInStarted(agent: string, now: number = Date.now()): void {
+  try {
+    localStorage.setItem(SIGNING_IN_KEY, JSON.stringify({ agent, at: now }));
+  } catch {
+    // Storage can be switched off: the line then keeps its Sign In….
+  }
+}
+
+/**
+ * Whether another window says it started the sign-in of `agent` within `ms`: true once it has, false
+ * when it didn't in time (Preferences found the agent signed in, or couldn't sign it in).
+ */
+export function waitForSignIn(agent: string, ms: number = SIGN_IN_WAIT_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (begun: boolean) => {
+      window.removeEventListener('storage', listener);
+      clearTimeout(timer);
+      resolve(begun);
+    };
+    const listener = (event: StorageEvent) => {
+      if (event.key !== SIGNING_IN_KEY || event.newValue === null) return;
+      try {
+        const said = JSON.parse(event.newValue) as { agent?: unknown };
+        if (said.agent === agent) done(true);
+      } catch {
+        // Not an announcement: keep waiting.
+      }
+    };
+    const timer = setTimeout(() => done(false), ms);
+    window.addEventListener('storage', listener);
+  });
+}

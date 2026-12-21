@@ -1104,7 +1104,7 @@ mode has no counterpart in the desktop app.
   refuse it ([format §3.12](format.md#312-widened-replacements)), and says so once, in a passing
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
-  paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
+  paragraph; #1188; a run of several blocks side by side is "these blocks", #2052). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
   or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
   tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
   with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
@@ -1492,6 +1492,22 @@ mode has no counterpart in the desktop app.
     it, and nothing else does, and the window goes to none of the web, whatever a page asks
     (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
     they typed them.
+  - **An answer's Markdown is drawn alike** (#1956) in Ask's bubble, the chat and what a reply's
+    More opens, by one renderer (`renderMarkdown`, `plugins/agents/src/markdown.ts`): paragraphs,
+    headings, bulleted and numbered lists, quotes, fenced code, rules and tables (a head, its rule
+    with a column's alignment, and rows; a table wider than the bubble or the sidebar scrolls
+    sideways in place), and inline code, bold, italic and links. Nothing of the Markdown shows, and
+    none of the agent's text is ever made into markup. Ask's citations, `[1]`, are links to their
+    passages wherever they are, in a table's cell too, and its Sources follow the answer. A reply's
+    first line, which the note shows folded, stays as the agent typed it, and a person's comment
+    stays as they typed it; in what More opens, a file it names is a link as in the first line,
+    in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
+    a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
+    each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
+    a line made for each rule at 20,000 and at 200,000 characters, in all three places, and holds
+    the second to well under a hundred times the first), and More is drawn when it
+    is first opened and not again while its text is the same, though the note is drawn again for
+    every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -1545,8 +1561,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   text is fitted to the grid, the column made wider where there is no room, and a tracked change is
   a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
   table ([format §9.7](format.md)). An **HTML table** with blank lines around
-  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
-  pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
+  block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
+  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
+  drawn as any drawn HTML table is (#689), as a browser draws one with no style: rules only with
+  `border`. The printed page draws it as one table too, and a copy gives its text whole, as a copy
+  gives any HTML block; the Word export still writes its tags (#2084). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
   Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
@@ -1946,17 +1966,40 @@ Export as PDF are built.
   cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
-  is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  is the next number (the same number in a list numbered alike), a task keeps its checkbox, an
+  item pasted without one into a list of tasks is a task not done (as the item Return makes
+  there), and nested items keep their own markers. A loose list stays as loose as it was, and the items of a
   loose list pasted into a tight one are tight there, as any pasted item takes the target's
   spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
   markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, one with items that hold more than text
-  and nested items (a second paragraph, code), a selection over a marker, and
-  places where Return itself works another way (inside a code span's marks, at a line break inside
-  an item's text) go in as text, as they did.
+  A paste that went in as text left its first marker in the item, two bullets on one line
+  (`- - Example`, #1876), so every shape a list comes in is read as items: a marker with nothing
+  after it at either end of the paste (what a selection that stops at the start of the next item's
+  text copies, and a page's empty last item) is left out; indentation that all the lines share
+  goes, in tabs as in spaces; an item that holds more than text and nested items (a second
+  paragraph, a quote, code) keeps its lines, at the depth of its new place; an empty item is empty
+  with white space after the caret, and with the closer of its own insertion behind it (a marker
+  typed with Track Changes on, then a paste); at a line break inside an item's text the break
+  becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
+  an item the items follow it. What follows the list in the paste (the sentence after the
+  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
+  of their own (in its quote, where the list is in one), so that no marker of the paste is
+  written into an item's text and the list stays as tight as it was: under the last pasted item it
+  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
+  tight. One Undo takes back the items and what followed them. With Track Changes on, where the
+  items can't be written as one insertion (an item that holds code, anywhere but at the end of an
+  item, another person's mark beside the caret), the unit around them is replaced, with the items
+  written as items (format §3.12), and the notice says so: the paste never goes in as text there.
+  In a list of tasks it does, as before, since a widened change of a task can start between its
+  bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
+  Pasting list items into a paragraph outside any list, a paste that starts with anything but a
+  list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
+  in an item), a selection over a marker, and places where Return itself works another way
+  (inside a code span's marks, inside a heading in an item) go in as text, as they did. Right
+  behind a code span's closing mark the caret is in text again, and the items are items.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for
@@ -2318,9 +2361,11 @@ syntax Markdown needs, and never shows them.
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
   at its end (a fence, a setext heading's underline, a heading with a paragraph right under it), or
-  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, and a
-  tag alone on its line, format §3.4), the text is written on its own line, as before, and so it is
-  below them at the end of the document, where ↓ opens the paragraph (#514).
+  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, a
+  tag alone on its line that is no block tag, and a rule, format §3.4), the text is written on its
+  own line, as before (#514). Below such a block at the end of the document, where ↓ opens the
+  paragraph, its opener stands alone on the line right under the block, and its closer on the line
+  after the text, so that rejecting it gives the file back as it was (#1847).
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`
@@ -3287,8 +3332,8 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
-signs it in (below).
+("Claude isn't signed in."), with Sign In…, which opens the agent's sheet in Preferences › Agents
+and starts the agent's own sign-in there (below).
 
 **When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
 one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
@@ -3299,7 +3344,13 @@ away. Out of view, the notification has the same button. The provider says which
 `plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
 is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
 its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
-of agents to choose another. Try Again runs
+of agents to choose another. Sign In… also starts the agent's own sign-in in its sheet
+(`claude auth login`, `codex login`), once the sheet has found it signed out; the sheet follows it
+to the end, as its own Sign In does ("Signing in…", "Finish in your browser."). Preferences says
+it started it (`announceSignInStarted`, `apps/desktop/src/agent-changes.ts`), and only then is the
+line's button Try Again, for when it is done: the same button, so that the focus stays on it. An
+agent found signed in, or one that can't be signed in from the sheet (an ACP agent), gets the sheet
+alone, and the line keeps Sign In…. Try Again runs
 the same comment's run, or asks the same question, again, of the agent as it is now. A change the
 person allowed that couldn't be made is no run to try again, and has no button.
 
@@ -3783,13 +3834,14 @@ first time, and the pane says plainly what the choice means:
   not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
   Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
   Show Log, the provider by the name people know it by and never the account in its folder's
-  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
-  refusals, which say what is really wrong, and never from a word in the file's name; from
-  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
-  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
-  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
-  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
-  doesn't repeat, and the log holds. A
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed
+  some other way, a reason in Redlines' own words where the system gave one of a few (it took too
+  long, the disk reported an error, the system cancelled the read) and none otherwise, with Show
+  Log (#382): what the agent wrote of it is its own text, which the card doesn't repeat, and the
+  log holds. A cloud read is told after the refusals, which say what is really wrong, and never
+  from a word in the file's name. A comment's run, a question in Ask's bubble and a message in the
+  chat tell a failed read alike, once for each cause and place in a run or a question, and the
+  question is answered all the same; an ACP agent (OpenClaw and the others) tells none yet. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and

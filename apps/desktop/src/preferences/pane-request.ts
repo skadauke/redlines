@@ -13,9 +13,10 @@ export type RequestedPane = 'general' | 'appearance' | 'editor' | 'agents' | 'sh
  */
 /**
  * What the pane does besides showing itself: Add Agent…'s menu, another look at every agent, or
- * the sheet of one agent, by its id (a failure's button, #1878).
+ * the sheet of one agent, by its id (a failure's button, #1878), and for a failure's Sign In…, its
+ * own sign-in started there (`signIn`).
  */
-export type RequestedAction = 'add' | 'check' | { agent: string };
+export type RequestedAction = 'add' | 'check' | { agent: string; signIn?: true };
 
 export const PANE_REQUEST_KEY = 'redlines.preferences-pane';
 
@@ -86,8 +87,10 @@ function paneOf(stored: string | null, now: number): RequestedPane | null {
   if (typeof at !== 'number' || now - at > REQUEST_MS || at - now > REQUEST_MS) return null;
   if (action === 'add' || action === 'check') waitingAction = action;
   else if (typeof action === 'object' && action !== null) {
-    const { agent } = action as Record<string, unknown>;
-    if (typeof agent === 'string' && agent !== '') waitingAction = { agent };
+    const { agent, signIn } = action as Record<string, unknown>;
+    if (typeof agent === 'string' && agent !== '') {
+      waitingAction = signIn === true ? { agent, signIn } : { agent };
+    }
   }
   // A row's label: short words, never markup, which only finds a row by its label.
   if (typeof setting === 'string' && setting.length > 0 && setting.length <= 80) {

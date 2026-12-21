@@ -10,6 +10,7 @@ import { createCodexProvider } from '@redlines/agent-codex';
 import {
   attachPicker,
   blockedMessage,
+  type BlockedNotice,
   createAltDescriber,
   createAltText,
   createAsk,
@@ -57,7 +58,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { trackAgentRuns } from './agent-activity.ts';
-import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { announceAgentsChanged, waitForSignIn, watchAgentsChanged } from './agent-changes.ts';
 import { createAgentUpdates, offersOf } from './agent-updates.ts';
 import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
@@ -1616,6 +1617,32 @@ function reportWindow(): void {
 const changeTracker = trackChanges(editor);
 const memoryChats = isTauri ? null : browserChatStore();
 const chatStore = memoryChats ?? tauriChatStore();
+/**
+ * An agent that couldn't read a file inside what it may read, from a comment's run, Ask or the chat
+ * alike (#383): which file, why and what to do.
+ */
+function tellBlockedRead(notice: BlockedNotice): void {
+  const { text, action } = blockedMessage(notice);
+  notifications.show({
+    key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+    // The agent couldn't do what it was asked to: a warning, with what to do about it.
+    kind: 'warning',
+    text,
+    ...(action
+      ? {
+          action: {
+            label: action.label,
+            run: (card) => {
+              if (action.do === 'log') showAgentLogs();
+              else openFilesAndFoldersSettings();
+              card.close();
+            },
+          },
+        }
+      : {}),
+  });
+}
+
 const chat = createChat({
   agents,
   author,
@@ -1632,6 +1659,8 @@ const chat = createChat({
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   store: chatStore,
   changes: changeTracker,
   // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
@@ -1882,27 +1911,7 @@ const runs = createRuns({
   ...(isTauri ? { homeReach, homeAccess } : {}),
   settings: agentSettings,
   // An agent that couldn't read a file inside what it may read: which file, why and what to do.
-  onBlocked: (notice) => {
-    const { text, action } = blockedMessage(notice);
-    notifications.show({
-      key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
-      // The agent couldn't do what it was asked to: a warning, with what to do about it.
-      kind: 'warning',
-      text,
-      ...(action
-        ? {
-            action: {
-              label: action.label,
-              run: (card) => {
-                if (action.do === 'log') showAgentLogs();
-                else openFilesAndFoldersSettings();
-                card.close();
-              },
-            },
-          }
-        : {}),
-    });
-  },
+  onBlocked: tellBlockedRead,
   // The agent may have changed files the sidebar lists.
   onEnded: () => void sidebar.refresh(),
 });
@@ -1991,6 +2000,8 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
@@ -2129,17 +2140,26 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  */
 /**
  * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
- * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879).
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879). For Sign
+ * In…, whether Preferences then started the agent's sign-in.
  */
-function openAgentPreferences(place?: PreferencesPlace): void {
+function openAgentPreferences(place?: PreferencesPlace): void | Promise<boolean> {
   if (typeof place === 'object' && 'setting' in place) {
     openPreferencesPane('agents', undefined, place.setting);
     return;
   }
+  // Listening before asking, so that an answer can't come first.
+  const begun =
+    typeof place === 'object' && place.signIn === true ? waitForSignIn(place.agent) : undefined;
   openPreferencesPane(
     'agents',
-    place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
+    place === 'add'
+      ? 'add'
+      : place
+        ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
+        : undefined,
   );
+  return begun;
 }
 
 /**
