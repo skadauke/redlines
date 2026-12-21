@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createEditor,
@@ -9,6 +8,7 @@ import {
   menuViewOf,
   setViewModeEffect,
 } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -21,8 +21,7 @@ afterEach(() => {
 function load(doc: string, options: Partial<EditorOptions> = {}): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, ...options });
-  forceParsing(editor.view, editor.view.state.doc.length, 5000);
+  const editor = parsed(createEditor(parent, { doc, author: ada, ...options }));
   open.push(editor);
   return editor;
 }

@@ -1557,7 +1557,10 @@ code `no-legal-placement`.
 
 No line of a paragraph, heading, list item, block quote, footnote, table row or HTML-block
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
-checkbox) and up to three spaces. This includes continuation and lazy lines. In CommonMark, a line
+checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
+a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
+lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
@@ -1750,6 +1753,19 @@ the space after it, are written `## <!--del k3x9 gamma--> ##` and `## gamma <!--
 Tested: `heading-spaces.test.ts` of `packages/format` (every level, in a quote and an item, with
 and without a closing run, one word and several, the first, the last and the only one deleted, by
 a person's edit and an agent's) and of `packages/editor`.
+
+A word typed right after that deletion, in front of the closing run, has no fine form: nothing goes
+after a heading's text, and its start is the line's syntax. It is the replacement of the heading
+(§3.12). In a quote, or in an item, the heading's closer would stand on a line of its own after the
+run, inside the container, where no marker may: the unit is the quote or the list that holds it,
+with its `>` or its marker, even where that quote or list is the heading's line alone
+(`> ## alpha <!--del k3x9 gamma--> ##` and `x` typed: `<!--sub m2bd > ## alpha gamma ##-->⏎⏎> ##
+alpha x ##⏎<!--/m2bd-->`). Where a unit's closer would need a line of its own inside its
+container after a heading's closing run, a unit of the same lines with another prefix is the next
+one tried (#2010); for every other reason a closer needs that line, the ladder goes on as before.
+Tested: the same files, every level, in a quote, two quotes, a quote in an item and an item in a
+quote, with and without a closing run, after the only word and after more, by Ada's deletion and
+Bo's.
 
 Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
 author's own replacement of the first word whose new text they then delete,
