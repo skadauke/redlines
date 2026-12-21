@@ -124,6 +124,15 @@ describe('copy and cut', () => {
     expect(await copy(editor, start!, end!)).toBe('merges.');
   });
 
+  it('copy struck text that holds marks as it reads, never its markers (#1740)', async () => {
+    const held = `Intro. <!--del k3x9 One <!-\\-ins m2bd-\\->new<!-\\-/m2bd-\\-> <!-\\-del p5q6 gone -\\->word.--> End.\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-10-31T09:30Z}\n  m2bd: {by: bo, at: 2026-10-31T09:30Z}\n  p5q6: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
+    const editor = load(held);
+    const from = held.indexOf('<!--del k3x9');
+    const to = held.indexOf('--> End.') + 3;
+    const text = (await copyData(editor, from, to)).getData('text/plain');
+    expect(text.trim()).toBe('One new word.');
+  });
+
   it('copy the source as written in Plain', async () => {
     const editor = load(doc, { view: 'raw' });
     const [from, to] = between(doc, 'The changes', 'comments<!--/k3x9-->');

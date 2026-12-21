@@ -533,6 +533,7 @@ pub fn run() {
             recovery::recovery_delete,
             crash::crash_log_page,
             crash::crash_slow,
+            crash::crash_watching,
             crash::crash_heartbeat,
             crash::crash_pending,
             crash::crash_log_reveal,

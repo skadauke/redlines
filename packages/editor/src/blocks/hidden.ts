@@ -4,13 +4,15 @@
 // whole lines, together with the lines of markers alone and the ledger it hides already, in one
 // pass (`tracked/decorations.ts`), and the caret steps over each run with the line breaks around it.
 //
-// Blank lines that are content stay: in code, front matter, HTML blocks that hold them, and math.
+// Blank lines that are content stay: in code, front matter, HTML blocks that hold them (and an HTML
+// table with Markdown in its cells, between its pieces), and math.
 // So does the blank line the caret is on, and a line of quote markers alone that the caret is on,
 // as a `>` just typed (#167): until a key makes it a block, it is the line being typed on.
 
 import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
 import type { Tree } from '@lezer/common';
+import { splitTableFrom } from '../preview/split-table.ts';
 import type { Span } from './structure.ts';
 
 /** A line of white space and quote markers only: blank, also inside a quote. */
@@ -81,7 +83,10 @@ function scanOf(state: EditorState): Scan {
         return false;
       }
       if (HOLDERS.has(node.name)) {
-        if (node.from >= from) scan.holders.push({ from: node.from, to: node.to });
+        if (node.from >= from) {
+          // An HTML table with Markdown in its cells holds the blank lines between its pieces (#1902).
+          scan.holders.push(splitTableFrom(state, node.node) ?? { from: node.from, to: node.to });
+        }
         return false;
       }
       return true;
