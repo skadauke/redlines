@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MARK_MS, markSetting } from './mark-setting.ts';
+import { FADE_MS, MARK_MS, markSetting } from './mark-setting.ts';
 
 /** A row as the panes draw one: its label, and its control. */
 function row(label: string): HTMLElement {
@@ -36,6 +36,10 @@ describe('the setting a sentence’s link asked for (#1879)', () => {
     expect(document.activeElement).toBe(asked.querySelector('select'));
     vi.advanceTimersByTime(MARK_MS);
     expect(asked.classList.contains('rl-pref-row-marked')).toBe(false);
+    expect(asked.classList.contains('rl-pref-row-unmarking')).toBe(true);
+    // Once faded, nothing of the mark is left on the row.
+    vi.advanceTimersByTime(FADE_MS);
+    expect(asked.className).toBe('rl-pref-row');
   });
 
   it('is waited for when the pane draws it a little later', async () => {

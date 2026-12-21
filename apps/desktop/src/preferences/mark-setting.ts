@@ -5,6 +5,8 @@
 
 /** How long the mark stays before it fades. */
 export const MARK_MS = 1600;
+/** How long it fades for (`.rl-pref-row-unmarking` in preferences.css). */
+export const FADE_MS = 600;
 /** How long a row that isn't drawn yet is waited for. */
 const WAIT_MS = 2000;
 
@@ -32,14 +34,18 @@ export function markSetting(pane: HTMLElement, label: string): () => void {
     );
     control?.focus({ preventScroll: true });
     row.classList.add('rl-pref-row-marked');
-    timer = setTimeout(() => row.classList.remove('rl-pref-row-marked'), MARK_MS);
+    timer = setTimeout(() => {
+      // It fades, and then nothing of it is left on the row.
+      row.classList.replace('rl-pref-row-marked', 'rl-pref-row-unmarking');
+      timer = setTimeout(() => row.classList.remove('rl-pref-row-unmarking'), FADE_MS);
+    }, MARK_MS);
   };
   const found = rowOf(pane, label);
   if (found) {
     mark(found);
     return () => {
       clearTimeout(timer);
-      marked?.classList.remove('rl-pref-row-marked');
+      marked?.classList.remove('rl-pref-row-marked', 'rl-pref-row-unmarking');
     };
   }
   const watcher = new MutationObserver(() => {
@@ -54,6 +60,6 @@ export function markSetting(pane: HTMLElement, label: string): () => void {
   return () => {
     watcher.disconnect();
     clearTimeout(timer);
-    marked?.classList.remove('rl-pref-row-marked');
+    marked?.classList.remove('rl-pref-row-marked', 'rl-pref-row-unmarking');
   };
 }

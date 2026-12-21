@@ -3593,7 +3593,9 @@ to stop being asked, in a sentence whose "Preferences › Agents" is a link (#18
 Preferences at the Agents pane, scrolled to Agents may read, which has the keyboard and is marked
 for a moment. The link is a button that asks the app for its own window (`preferencesLinked` in
 `@redlines/plugin-api`, the one helper for a sentence that names a setting, and the pane request's
-`setting`, which `mark-setting.ts` finds by the row's label); it never navigates. An agent that can't be held to a folder (an OpenClaw agent, one the person
+`setting`, which `mark-setting.ts` finds by the row's label); it never navigates. Only the app's own
+words are a link: the helper is given the words around it and the pane, and looks for nothing in
+the text, so an agent whose name is "Preferences › General" makes no link. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
 is asked is whether it may be sent the document, which no level of reading answers; its answer for
 the folder stands once given, and so does one for the home folder that an earlier version kept, as the

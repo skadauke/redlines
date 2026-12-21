@@ -119,7 +119,7 @@ test.describe('what agents may read', () => {
     const j = await start({ doc: DOC, file: 'plan.md', tracking: false, view: 'clean' });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await bubble.locator('textarea').fill('Who decides when it ships?');
     await j.press('Enter');
     const note = bubble.locator('.rl-ask .rl-ask-note');
@@ -145,9 +145,22 @@ test.describe('what agents may read', () => {
     await expect(row.getByRole('combobox')).toBeFocused();
     await expect(row).toBeInViewport();
     await writeShot(prefs, j.info, shotName('preferences-agents-may-read-marked', j.options));
-    // The mark fades; the keyboard stays.
-    await expect(row).not.toHaveClass(/rl-pref-row-marked/, { timeout: 4000 });
+    // The mark fades, and nothing of it is left; the keyboard stays.
+    await expect(row).toHaveClass('rl-pref-row', { timeout: 4000 });
     await expect(row.getByRole('combobox')).toBeFocused();
+
+    // With Preferences open on another pane, the link brings it to Agents may read again: the
+    // window hears the request as it comes.
+    await prefs.getByRole('tab', { name: 'General' }).click();
+    await expect(row).toHaveCount(0);
+    await link.click();
+    await expect(prefs.getByRole('tab', { name: 'Agents' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(row).toHaveClass(/rl-pref-row-marked/);
+    await expect(row.getByRole('combobox')).toBeFocused();
+    await expect(row).toBeInViewport();
   });
 
   test('at Its project, Ask reads without asking', async ({ start }) => {

@@ -163,6 +163,20 @@ describe('renderLiveLine', () => {
     expect(plain.textContent).toBe(note.textContent);
   });
 
+  it('links only its own words to Preferences, whatever the agent is called (#1879)', () => {
+    const opened: (string | undefined)[] = [];
+    const el = renderLiveLine(
+      { ...ASK, agentName: 'Preferences › General' },
+      { ...actions(), openPreferences: (setting) => opened.push(setting) },
+    );
+    const note = el.querySelector<HTMLElement>('.rl-ask-note')!;
+    expect(note.textContent).toContain('Preferences › General reads files here');
+    const links = [...note.querySelectorAll<HTMLButtonElement>('.rl-prefs-link')];
+    expect(links.map((link) => link.textContent)).toEqual(['Preferences › Agents']);
+    links[0]?.click();
+    expect(opened).toEqual(['Agents may read']);
+  });
+
   it('says a question changes nothing, where a run says it changes this document', () => {
     const el = renderLiveLine({ ...ASK, readOnly: true }, actions());
     expect(el.querySelector('.rl-ask-note')?.textContent).toBe(
