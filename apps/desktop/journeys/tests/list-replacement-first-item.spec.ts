@@ -1,0 +1,50 @@
+// #2106: a list written as one replacement (Numbered List on an empty item, #1601; Body on an item
+// of a tight list, #2082) drew its first new item indented, as if in a sublist, under the struck old
+// text. The old list is drawn struck above the new one, and the first new item stands at its list's
+// column, as the items under it do.
+
+import { expect, type Journey, test } from '../src/journey.ts';
+
+const NUMBERED = '# Notes\n\n- Write\n- \n- Read\n\nAfter.\n';
+const TIGHT =
+  '# Notes\n\n<!--sub k3x9 - Gulls nest on the roof\\n- Tide tables for March\\n- Rope in the shed-->\n- Gulls nest on the roof\n\nTide tables for March\n\n- Rope in the shed<!--/k3x9-->\n\nAfter.\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-12-21T09:30Z}\n-->\n';
+
+/** The left edge of the bullet on the line whose new text (underlined as inserted) is `text`. */
+async function bulletLeft(j: Journey, text: string): Promise<number | null> {
+  return j.page.evaluate((word) => {
+    const line = [...document.querySelectorAll('.cm-content > .cm-line')].find((el) =>
+      [...el.querySelectorAll('.rl-ins')].some((ins) => ins.textContent?.startsWith(word)),
+    );
+    return line?.querySelector('.rl-list-mark')?.getBoundingClientRect().left ?? null;
+  }, text);
+}
+
+test.describe('a list replaced whole, drawn @lists', () => {
+  test('Numbered List on an empty item: the first new item at its list’s column (#2106)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: NUMBERED, tracking: true, view: 'redlines' });
+    await j.caretAfter('Write\n- ');
+    await j.press('Meta+Alt+O');
+    await j.settle();
+    expect(await j.text()).toMatch(/<!--sub [a-z0-9]{4} - Write\\n- \\n- Read-->\n- Write\n1\. \n/);
+    const write = await bulletLeft(j, 'Write');
+    const read = await bulletLeft(j, 'Read');
+    expect(write).not.toBeNull();
+    expect(write, 'the first new item stands at its list’s column').toBe(read);
+    await j.shotWithCaret('list-replacement-numbered');
+  });
+
+  test('Body on a tight item, tracked: the old list struck above the new blocks (#2106)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: TIGHT, tracking: true, view: 'redlines' });
+    await j.settle();
+    const gulls = await bulletLeft(j, 'Gulls');
+    expect(gulls).not.toBeNull();
+    expect(gulls, 'the first new item stands at its list’s column').toBe(
+      await bulletLeft(j, 'Rope'),
+    );
+    await j.shot('list-replacement-body');
+  });
+});
