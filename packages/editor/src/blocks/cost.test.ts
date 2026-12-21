@@ -1169,3 +1169,80 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌫ over a 300-row c
     expect(result.ours).toBeLessThan(result.limit);
   }, 600_000);
 });
+
+/**
+ * A document that is one long quote (#1904): 300 groups of a paragraph, a list and a quote in the
+ * quote, about 2400 lines; or, `quoted` false, the same blocks with no quote around them.
+ */
+function quoteDocument(quoted: boolean): string {
+  const groups = Array.from({ length: 300 }, (_, n) =>
+    [
+      `${WORDS} ${n}, with *emphasis* and more.`,
+      '',
+      `- an item ${n}`,
+      `- another item ${n}`,
+      '',
+      `> ${WORDS} in the quote ${n},`,
+      `> its second line.`,
+    ].join('\n'),
+  );
+  const text = `${groups.join('\n\n')}\n\nThe end.`;
+  return quoted
+    ? text
+        .split('\n')
+        .map((line) => (line === '' ? '>' : `> ${line}`))
+        .join('\n')
+    : text;
+}
+
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a long quote', () => {
+  /** Milliseconds per typed letter and Backspace at the end of the document's last paragraph. */
+  function lastTime(editor: Editor): number {
+    const { view } = editor;
+    let total = 0;
+    for (let i = 0; i < ROUNDS; i++) {
+      const at = view.state.doc.toString().lastIndexOf('The end') + 'The end'.length;
+      view.dispatch({ selection: EditorSelection.cursor(at) });
+      const start = performance.now();
+      view.dispatch({
+        changes: { from: at, insert: 'x' },
+        selection: EditorSelection.cursor(at + 1),
+        userEvent: 'input.type',
+      });
+      press(view, 'Backspace');
+      total += performance.now() - start;
+    }
+    return total / ROUNDS;
+  }
+
+  function quoteEditor(quoted: boolean): Editor {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const doc = quoteDocument(quoted);
+    const editor = createEditor(parent, { doc, author: ada, tracking: false });
+    open.push(editor);
+    forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+    return editor;
+  }
+
+  // At three parses it was over now and then under load, before #1904's quotes in quotes and
+  // after alike (2.3 to 3.3 parses on the dev Mac at a load of 20 to 50): four holds a key in a
+  // quote to the cost it had, and catches work that grows with the quote's lines again.
+  it('is at most four times the document’s parse plus 2 ms, Track Changes off', () => {
+    const inside = quoteEditor(true);
+    const doc = quoteDocument(true);
+    lastTime(inside);
+    parseTime(doc);
+    const attempt = (): Held =>
+      againstParse(
+        () => lastTime(inside),
+        () => doc,
+        4,
+      );
+    const result = held(attempt(), attempt);
+    console.log(
+      `cost: a key in a long quote: bound ${result.limit.toFixed(2)} ms (four parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+    );
+    expect(result.ours, 'in a long quote').toBeLessThan(result.limit);
+  }, 120_000);
+});

@@ -597,8 +597,42 @@ function quotesAround(state: EditorState, node: SyntaxNode): SyntaxNode[] {
   return quotes;
 }
 
+/** The nodes a quote's blocks may hold quotes in, which `nestedQuoteDepths` looks into. */
+const QUOTE_HOLDERS = new Set(['Blockquote', 'BulletList', 'OrderedList', 'ListItem']);
+
+/**
+ * The quotes that hold each line of the outermost quote `quote` (#1904), by line number: where
+ * each starts, the outermost first, as `quotesAt` finds them around the line's end, into `chains`.
+ * One walk down the quote's containers, not a look-up in the tree per line.
+ */
+function quoteChains(state: EditorState, quote: SyntaxNode, chains: Map<number, number[]>): void {
+  const { doc } = state;
+  const mark = (node: SyntaxNode, chain: number[]) => {
+    const last = doc.lineAt(node.to).number;
+    for (let n = doc.lineAt(node.from).number; n <= last; n++) chains.set(n, chain);
+  };
+  const walk = (node: SyntaxNode, chain: number[]) => {
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      if (!QUOTE_HOLDERS.has(child.name)) continue;
+      let inner = chain;
+      if (child.name === 'Blockquote' && !calloutOf(state, child)) {
+        inner = [...chain, child.from];
+        mark(child, inner);
+      }
+      walk(child, inner);
+    }
+  };
+  const outer = [quote.from];
+  mark(quote, outer);
+  walk(quote, outer);
+}
+
+/** How many times the quotes of a line were looked up in the tree, for tests (#1904). */
+export const quoteStats = { lookups: 0 };
+
 /** The quotes drawn as quotes that hold `line`, the outermost first: what its end is in. */
 function quotesAt(state: EditorState, line: Line): SyntaxNode[] {
+  quoteStats.lookups++;
   const inner = syntaxTree(state).resolveInner(line.to, -1);
   return inner.name === 'Blockquote' && !calloutOf(state, inner)
     ? [...quotesAround(state, inner), inner]
@@ -610,15 +644,28 @@ function quotesAt(state: EditorState, line: Line): SyntaxNode[] {
  * quote marks alone are the quote's own blank lines), from the outermost: those whose bars go on
  * through the space between the two.
  */
-function sharedQuotes(state: EditorState, line: Line, dir: 1 | -1): number {
+function sharedQuotes(
+  state: EditorState,
+  line: Line,
+  dir: 1 | -1,
+  chains: ReadonlyMap<number, readonly number[]>,
+): number {
   const { doc } = state;
   let n = line.number + dir;
   while (n >= 1 && n <= doc.lines && /^[\s>]*$/.test(doc.line(n).text)) n += dir;
   if (n < 1 || n > doc.lines) return 0;
-  const here = quotesAt(state, line);
-  const there = quotesAt(state, doc.line(n));
+  // Of two lines in one quote with space between, the second starts a block of it, after its `>`:
+  // where neither has one, they share none, and the tree isn't asked.
+  const next = doc.line(n);
+  if (!line.text.includes('>') && !next.text.includes('>')) return 0;
+  // Where the quotes start, from the walk of each outermost quote, or, for a line it didn't reach (out
+  // of the window drawn), from the tree.
+  const starts = (at: Line) =>
+    chains.get(at.number) ?? quotesAt(state, at).map((quote) => quote.from);
+  const here = starts(line);
+  const there = starts(next);
   let shared = 0;
-  while (shared < here.length && here[shared]?.from === there[shared]?.from) shared++;
+  while (shared < here.length && here[shared] === there[shared]) shared++;
   return shared;
 }
 
@@ -780,6 +827,8 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
   /** The leaf blocks, in document order, for the space between them. */
   const leaves: SyntaxNode[] = [];
   const numbers = new Map<number, string>();
+  /** The quotes that hold each line of a quote, by line number (`quoteChains`). */
+  const chains = new Map<number, number[]>();
   // The blocks for the space between them and the numbers, as the person sees them: with an empty
   // paragraph open, as if it held a character.
   const read = readTree(state);
@@ -828,10 +877,11 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           const box = b.itemTextColumn(node);
           // A quote in a quote has a bar of its own (#1904), drawn by the outermost quote's lines.
           const outermost = !quotesAround(state, node).length;
+          if (outermost) quoteChains(state, node, chains);
           b.eachLine(node.from, node.to, (line) => {
             b.lineClass(line, 'rl-quote');
             if (box) b.boxLine(line, box);
-            const depth = outermost ? quotesAt(state, line).length : 0;
+            const depth = outermost ? (chains.get(line.number)?.length ?? 0) : 0;
             if (depth > 1) b.lineClass(line, `rl-quote-${Math.min(depth, QUOTE_DEPTHS)}`);
           });
         }
@@ -921,7 +971,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
     b.lineClass(at, `rl-space-${spacing}${kind}`);
     // The quotes that hold the blocks on both sides of the space: their bars go through it (#1904).
     const down = below || !!clip;
-    const shared = sharedQuotes(state, at, down ? 1 : -1);
+    const shared = sharedQuotes(state, at, down ? 1 : -1, chains);
     const side = down ? 'down' : 'on';
     if (shared) {
       b.lineClass(at, `rl-quote-${side}`);

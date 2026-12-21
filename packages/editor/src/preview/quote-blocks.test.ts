@@ -6,6 +6,7 @@ import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
+import { quoteStats } from './decorations.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -250,5 +251,23 @@ describe('an HTML block in a quote or a list item (#1904)', () => {
     // GitHub reads a quote in a quote that starts with `[!NOTE]`: its text, in a second bar.
     expect(classesOf(editor, '[!NOTE]')).toContain('rl-quote-2');
     expect(drawn(editor, 'rl-quote-2')).toEqual(['[!NOTE]', 'noted']);
+  });
+});
+
+describe('a long quote (#1904)', () => {
+  it('finds the quotes of its lines in one walk, not one look-up in the tree per line', () => {
+    const group = (n: number) =>
+      [`> Text ${n}.`, '>', `> - item ${n}`, '>', `> > Quoted ${n},`, '> > its second line.'].join(
+        '\n',
+      );
+    const doc = `${Array.from({ length: 300 }, (_, n) => group(n)).join('\n>\n')}\n`;
+    const editor = editorAt(doc);
+    const { view } = editor;
+    const before = quoteStats.lookups;
+    const at = doc.lastIndexOf('line.');
+    view.dispatch({ changes: { from: at, insert: 'x' }, userEvent: 'input.type' });
+    // A line out of the window drawn may be looked up; the 1800 lines of the quote are not.
+    expect(quoteStats.lookups - before).toBeLessThan(20);
+    expect(drawn(editor, 'rl-quote-2').length).toBeGreaterThan(0);
   });
 });
