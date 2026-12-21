@@ -4,9 +4,10 @@
 // comment's go (anchors.ts), and accepting or rejecting it, which dismisses it and leaves the text
 // (decide.ts), is how it is taken away.
 
-import { eolOf } from './changes.ts';
+import { applyChanges, eolOf } from './changes.ts';
 import { withDialect } from './dialect.ts';
 import { aroundFences } from './div-ends.ts';
+import { aroundGrids, GRID_MARK, gridsStand } from './grid-table.ts';
 import { awayFromIncludes, type AroundInclude } from './include.ts';
 import { anchorRange, assertRange, checkAnchor, withinBody } from './anchors.ts';
 import type { AnchorWords } from './anchors.ts';
@@ -138,8 +139,10 @@ export function addHighlight(
   settled = false,
 ): { changes: TextChange[]; id: string } {
   return withDialect(ctx.dialect, () => {
+    // Every try at a place takes the ids the first drew, a try within a widening to whole rows too
+    // (#1836): what this call draws is recorded, whether its context replays a caller's or not.
     const recorded = recordIds(ctx);
-    if (!rowsWidened) ctx = recorded.ctx;
+    ctx = recorded.ctx;
     assertRange(text, range);
     const parsed = parse(text);
     // A range that reaches into the ledger ends where the body does, and one that is only in it is none.
@@ -148,9 +151,12 @@ export function addHighlight(
     const markers = markerRanges(parsed);
     // An end on a `:::` fence goes to the whole div, or into its body (div-ends.ts); an end on the
     // line of a Quarto include goes around it (include.ts).
-    const fenced = aroundFences(text, wanted);
+    // An end in a grid table goes out to the whole table (grid-table.ts, format §9.7).
+    const grids = aroundGrids(text, wanted);
+    const fenced = aroundFences(text, grids?.inner ?? wanted);
     let around: AroundInclude;
-    if (fenced.whole) around = fenced.whole;
+    if (grids?.whole) around = grids.whole;
+    else if (fenced.whole) around = fenced.whole;
     else {
       let placed: Range;
       try {
@@ -166,6 +172,7 @@ export function addHighlight(
       }
       around = fenced.apply(awayFromIncludes(text, placed));
     }
+    if (grids) around = grids.apply(around);
     const placed: Range = { from: around.from, to: around.to };
     const { from, to } = around;
     // The ends moved together, or what is between them is not text of the newest view: the range was
@@ -182,11 +189,15 @@ export function addHighlight(
 
     const eol = eolOf(text, parsed.ledgerRange);
     const anchors: TextChange[] = [
-      { from, to: from, insert: `<!--hl ${id}-->${around.openerLine ? eol : ''}` },
+      {
+        from,
+        to: from,
+        insert: `<!--hl ${id}-->${around.openerLine ? eol + (around.openerBlank ? eol : '') + (around.openerLead ?? '') : ''}`,
+      },
       {
         from: to,
         to,
-        insert: `${around.closerLine ? eol : ''}<!--/${id}-->`,
+        insert: `${around.closerLine ? eol + (around.closerLead ?? '') : ''}<!--/${id}-->`,
       },
     ];
     const changes = commitEdit(text, anchors, ledger, {
@@ -195,6 +206,9 @@ export function addHighlight(
       verify: (after) => checkAnchor(after, id, true, HIGHLIGHT_WORDS.inCode),
       inCode: HIGHLIGHT_WORDS.inCode,
     });
+    if (grids && !gridsStand(text, applyChanges(text, changes), grids.tables)) {
+      throw new EditError(GRID_MARK, 'no-legal-placement');
+    }
     const across = refuseAcrossPendingRows(text, parsed, wanted, placed, rowsWidened);
     if (!across) {
       // In a table with a change pending, the ends stand where no decision of it becomes impossible (#396).

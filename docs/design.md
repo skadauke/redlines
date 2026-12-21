@@ -261,9 +261,21 @@ The window, on the desktop:
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
   person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
-  Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
-  of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
-  that doesn't take the link there opens the page nearest to it. The line is drawn only where
+  Preferences › General › Quick Look previews of Markdown files says whether the app's two
+  extensions (§10), the preview and Finder's thumbnails, are on (#1872): the app reads what this
+  user chose for each from `pluginkit -m`, which System Settings' switches write. While they aren't
+  both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
+  first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
+  System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
+  turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
+  opens the page nearest to it. An extension nobody chose for counts as not on: the first install
+  #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where
   there is a preview to turn off: in the installed app (not run from the sources, nor from a disk
   image), on macOS 13.3 or later.
 - **Crashes and recovery.** While a document has unsaved edits, its window keeps a copy of the text
@@ -491,7 +503,7 @@ The window, on the desktop:
   open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
   small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
   Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
   Quote and Callout (and a place for Collapsible Section, which appears when its command is
@@ -1428,6 +1440,19 @@ mode has no counterpart in the desktop app.
     `plan.md:42`, opens in a new window at that line, an image or a PDF opens in its default app,
     and any other file, such as `importer.ts:42`, opens nothing and says in one line that Redlines
     opens Markdown and text files.
+  - **Links in an answer are links** (#1881), in a reply, Ask's bubble and the chat alike. A
+    Markdown link, `[words](address)`, shows its words, and a web address written out shows
+    itself, without the full stop or bracket that ends the sentence after it. An `https:`, `http:`
+    or `mailto:` address opens in the browser or the mail app; a file inside the document's project,
+    with a line as `notes.md:12` or `notes.md#L12`, opens as a file named in a reply does. Any other
+    address (`javascript:`, `file:`, `data:`, a file outside the project) is no link, and the link
+    is shown as the agent wrote it. A link shows the address it really goes to on hover, whatever
+    its words say, and words that are an address of another host say the host beside them
+    ("https://good.example (evil.example)"). An answer is the agent's text, so its link carries no
+    address the window could go to: a click, a middle click, ⌘-click or Return asks the app to open
+    it, and nothing else does, and the window goes to none of the web, whatever a page asks
+    (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
+    they typed them.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -1477,7 +1502,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
   **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
   paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
-  etc.)", and is drawn as its pluses and pipes (#1901). An **HTML table** with blank lines around
+  etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
+  text is fitted to the grid, the column made wider where there is no room, and a tracked change is
+  a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
+  table ([format §9.7](format.md)). An **HTML table** with blank lines around
   the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn in
   pieces, with its closing tags as text (#1902). Insert › Table writes a pipe table in every file
   type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
@@ -1767,7 +1795,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Code block, table              | ⌘⌥C and ⌘⌥T                                                                                   | Ctrl+Alt+C and Ctrl+Alt+T |
 | Show the toolbar               | ⇧⌘P (at the caret; Preferences can dock it)                                           | Ctrl+Shift+P              |
 | Show the outline               | ⌃⌘O (View › Show Outline: opens the list and puts the focus on the heading you are reading)  | —                         |
-| Ask about the selection        | ⌥⌘A (the box opens at the selection; Return asks, Esc closes)                                 | Ctrl+Alt+A                |
+| Ask about the selection        | ⌥⌘K (the box opens at the selection; Return asks, Esc closes)                                 | Ctrl+Alt+K                |
 | In a table: next, previous cell | Tab and ⇧Tab (Tab in the last cell adds a row)                                              | Tab and Shift+Tab         |
 | In a table: line break in a cell | Return or ⇧Return                                                                           | Enter or Shift+Enter      |
 | In a table: insert row above, below | ⌥⌘↑ and ⌥⌘↓ (⌘↩ also below)                                                              | Ctrl+Alt+Up and Down (Ctrl+Enter below) |
@@ -2066,18 +2094,30 @@ Then comes the **tour**, which the document window runs when Preferences says th
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
-   chosen, with a line under them that shows a change in it ("Your changes will look like this and
-   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
-   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
+   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
+   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
+   your git settings." when the handle is git's email and the name the account's. The app's
+   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
+   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
+   There is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
+   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
+   › General › You shows the same guess as placeholders, with no caption. And **your color**
+   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
+   that shows a change in it ("Your changes will look like this and this."). The swatches are one
+   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
+   Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
    line under the menu says only where to change it. With none found it says so and points to Preferences ›
    Agents.
 3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
-   Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
-   on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
+   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
+   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
+   Settings and names the two switches; where both are on already the row says "Already on.", its
+   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
@@ -2504,8 +2544,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
+offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
@@ -3017,7 +3067,7 @@ Agent edits are animated, like a streaming chat answer.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
-  - **Starting it.** Select text and choose Ask: ⌥⌘A, Review › Ask…, or the Ask item of the
+  - **Starting it.** Select text and choose Ask: ⌥⌘K, Review › Ask…, or the Ask item of the
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
@@ -3305,6 +3355,17 @@ second copy earlier on the PATH shows), and the version beside the name in the s
   installed, which its path says: `brew upgrade --cask` for a Homebrew install, `npm install -g
   <package>@latest` for a global npm install, and the agent's own `update` for any other
   (`claude update`, `codex update`). Redlines looks again when it ends.
+- **While an update runs** (#1889) its button says so, with the theme's quiet spinner (a gray ring
+  that turns, and stands still for less motion) and "Updating…", and waits; so do the other
+  buttons, but Cancel. The chip says Updating… too, and the Account line keeps its state. It ends
+  with "Updated to version 0.41.0.", or, when the newest is out still (a package manager's list can
+  lag), "The update ran, but version 0.40.0 is still installed." with what it said; one that failed
+  says why in plain words with what to do (not allowed to write where the program is: run it in
+  Terminal, with its command; no network; the package manager missing; the disk full; its time up;
+  else Show Log), with the updater's own last line small under it for a bug report
+  (`updateResult` in `agent-setup-result.ts`, which the update notices use too). The look after
+  keeps that line, and the sheet offers **Show Log**, which opens the agent logs: the app writes each update's output there (`<time>-update-<agent>.jsonl`), filtered as its
+  last line is, with anything like a secret left out.
 - **A newer version** (#527): a program that is fine but older than the newest shows Update too, and
   says "Version 2.2.0 is available." Update shows only then, or when the program is too old. The newest
   is the version npm's registry lists for the agent's package (the one its own updater installs), which
@@ -3733,7 +3794,7 @@ the page, as the file list does.
 
 - **The column of messages.** The person's own message is a subtle bubble, aligned to the right and
   tinted in the theme's gray. The agent's is plain text on the sidebar's ground with no bubble,
-  rendered as Markdown (paragraphs, lists, code, links), never as raw marks. A message has a hover
+  rendered as Markdown (paragraphs, lists, code, links, which open as §5.7 says), never as raw marks. A message has a hover
   row with Copy and, for the agent's, **Make Comment** (it posts the answer as a thread on the
   quoted passage, §8.5) and Retry; its time is a hover hint. Answers cite the text with links that
   select the passage (§8.5). While it works, the agent's place shows its live line (what it is
@@ -3979,8 +4040,9 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     Applications and removing the app removes it. It needs macOS 13.3, the first whose
     JavaScriptCore has the regular-expression lookbehind that the format library's patterns use
     (its array methods came with 13.0). System Settings lists it with the other Quick Look
-    extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
-    files has a button that opens that list (§5.1).
+    extensions, where it is turned on and off; Preferences › General › Quick Look previews of
+    Markdown files says whether it and the thumbnails are on, turns them on, and opens that list
+    (§5.1, #1872).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
     have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
     to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them

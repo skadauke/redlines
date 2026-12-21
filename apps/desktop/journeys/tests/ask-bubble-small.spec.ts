@@ -161,7 +161,7 @@ async function makeSmallest(j: Journey): Promise<void> {
 /** Opens Ask on the first paragraph's sentence. */
 async function openAsk(j: Journey): Promise<void> {
   await j.page.getByText('The importer ships in April').click({ clickCount: 3 });
-  await j.press('Alt+Meta+a');
+  await j.press('Alt+Meta+k');
   await expect(j.page.locator('.rl-qa')).toBeVisible();
 }
 
