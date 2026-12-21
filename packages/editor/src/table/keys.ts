@@ -488,13 +488,16 @@ const emptyItem = (state: EditorState, item: Span) =>
 
 /**
  * ↩ in an item of a list written as HTML in a cell (#1900): the next item, or, in an empty last
- * item, the end of the list, the caret after it.
+ * item, the end of the list, the caret after it. Over a selection that ends in another item of the
+ * list, the selection goes and the break between the two items stays: one item ends where the
+ * selection starts, the next starts where it ended.
  */
 function listBreak(view: EditorView, cell: Cell): boolean {
   const { state } = view;
   const { from, to } = state.selection.main;
   const here = listItemAt(state, cell, from);
-  if (!here || to > here.item.to) return false;
+  if (!here) return false;
+  if (to > here.item.to && listItemAt(state, cell, to)?.list.from !== here.list.from) return false;
   const { items, index, item, list } = here;
   if (from === to && index === items.length - 1 && emptyItem(state, item)) {
     // The empty item goes, and with it the list if it was the only one.

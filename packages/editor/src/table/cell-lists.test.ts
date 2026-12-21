@@ -23,7 +23,10 @@ const TABLE = [
   '',
 ].join('\n');
 
-function mount(doc = TABLE, options: { tracking?: boolean; file?: 'gfm' | 'pandoc' } = {}) {
+function mount(
+  doc = TABLE,
+  options: { tracking?: boolean; file?: 'gfm' | 'pandoc'; marks?: boolean } = {},
+) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, {
@@ -31,6 +34,7 @@ function mount(doc = TABLE, options: { tracking?: boolean; file?: 'gfm' | 'pando
     author: { handle: 'ada', name: 'Ada Lovelace' },
     tracking: options.tracking ?? false,
     dialect: options.file ?? 'gfm',
+    ...(options.marks ? { showLineBreakMarks: true } : {}),
   });
   open.push(editor);
   forceParsing(editor.view, editor.view.state.doc.length, 10_000);
@@ -159,5 +163,56 @@ describe('editing a list in a cell', () => {
     expect(marks).toHaveLength(1);
     editor.reject(marks[0]!.id);
     expect(editor.getDoc()).toBe(TABLE);
+  });
+
+  it('breaks a selection across two items into the two, by Return', () => {
+    const editor = mount();
+    editor.view.dispatch({
+      selection: { anchor: TABLE.indexOf('red') + 1, head: TABLE.indexOf('green') + 2 },
+    });
+    press(editor, 'Enter');
+    expect(editor.getDoc()).toContain('<ul><li>r</li><li>een</li></ul>');
+    expect(cells(editor)[3]!.querySelectorAll('.rl-tli-marker')).toHaveLength(2);
+  });
+
+  it('draws two items joined with Track Changes on as joined, never their tags', () => {
+    for (const key of ['Backspace', 'Delete']) {
+      for (const marks of [false, true]) {
+        const editor = mount(TABLE, { tracking: true, marks });
+        caretAt(
+          editor,
+          TABLE.indexOf(key === 'Backspace' ? 'green' : 'red') + (key === 'Delete' ? 3 : 0),
+        );
+        press(editor, key);
+        expect(editor.getDoc()).toMatch(/red<!--del \w+ <\/li><li>-->green/);
+        const cell = cells(editor)[3]!;
+        // One item now, and the deleted break drawn as a deleted line break is: nothing with line
+        // break marks hidden (the row's change bar marks it), a struck ¶ with them shown.
+        expect(cell.querySelectorAll('.rl-tli-marker')).toHaveLength(1);
+        expect(cell.textContent).not.toContain('<');
+        expect(cell.querySelector('.rl-del')?.textContent ?? '').toBe(marks ? '¶' : '');
+        expect(cell.textContent).toContain(marks ? 'red¶green' : 'redgreen');
+        expect(cell.closest('.cm-line')?.classList.contains('rl-bar')).toBe(true);
+        const mark = parse(editor.getDoc()).marks.find((m) => m.kind === 'del')!;
+        editor.reject(mark.id);
+        expect(editor.getDoc()).toBe(TABLE);
+        editor.destroy();
+      }
+    }
+  }, 60_000);
+
+  it('draws deleted text across two items with a space for their break, and a deleted <br> as none', () => {
+    const editor = mount(TABLE, { tracking: true });
+    const from = TABLE.indexOf('red') + 2;
+    editor.view.dispatch({ selection: { anchor: from, head: TABLE.indexOf('green') + 2 } });
+    press(editor, 'Backspace');
+    const cell = cells(editor)[3]!;
+    expect(cell.querySelector('.rl-del')?.textContent).toBe('d gr');
+    expect(cell.textContent).not.toContain('<');
+    const br = mount('| A | B |\n| --- | --- |\n| x | red<br>green |\n', { tracking: true });
+    caretAt(br, br.getDoc().indexOf('green'));
+    press(br, 'Backspace');
+    expect(br.getDoc()).toContain('red<!--del');
+    expect(cells(br)[3]!.textContent).toContain('redgreen');
   });
 });
