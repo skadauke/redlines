@@ -462,8 +462,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
   beside any other person's change.
 - Rejecting an edit gives the file back byte for byte, but where the edit's placement gave another
   person's opener in the older form (`- <!--ins k3x9-->bob`, which reads otherwise than its newest
-  view) its own line (format §3.3, #1974): rejecting gives the same reading with the opener on its
-  line, and does not bring the form that read otherwise back.
+  view, or would after the edit, as where the edit makes the list loose) its own line (format §3.3,
+  #1974): rejecting gives back the newest view's reading with the opener on its line, and does not
+  bring the form that read otherwise back. A list with such an opener that no edit touches keeps
+  reading otherwise.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement

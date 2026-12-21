@@ -352,6 +352,7 @@ function scaffolds(
   before: Parsed,
   eol: string,
   removing: boolean,
+  touched: readonly Range[],
 ): TextChange[] {
   const warned = new Set(
     before.warnings.flatMap((warning) =>
@@ -364,21 +365,26 @@ function scaffolds(
   // A marker that started a line of text before the edit is left where it stands, but for an opener
   // that starts an item's text: a line that starts with a marker opens an HTML block, in a tight
   // list (`**bob**` stays as it is written, and plain text keeps a line break, `<li>bob\n</li>`) and
-  // a loose one (`<li>bob</li>` where the newest view has `<li><p>bob</p></li>`), #1974. An edit
-  // gives it its line (§3.3) where the file reads otherwise and then reads as its newest view, with
-  // its line breaks read (a lazy line under a paragraph, `2. <!--ins x-->bob`, is left). Only a file
-  // that holds such an opener pays for it: `holdsItemOpener` sends its edits here.
-  let otherwise: boolean | undefined;
+  // a loose one (`<li>bob</li>` where the newest view has `<li><p>bob</p></li>`), #1974. An edit in
+  // its list gives it its line (§3.3) where the list reads otherwise and then reads as its newest
+  // view, with its line breaks read (a lazy line under a paragraph, `2. <!--ins x-->bob`, is left).
+  // Only the list is read, and only for an edit in it: an edit elsewhere leaves the opener.
+  const lists = new Map<number, OldList | undefined>();
+  const oldList = (at: number): OldList | undefined => {
+    const list = listAround(current, at, parsed);
+    if (!list || !touched.some((r) => r.from <= list.to && list.from <= r.to)) return undefined;
+    if (!lists.has(list.from)) {
+      lists.set(list.from, listReadsOtherwise(current, list, []) ? list : undefined);
+    }
+    return lists.get(list.from);
+  };
   for (const warning of parsed.warnings) {
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
     if (current.startsWith('<!--split', range.from)) continue;
     const old = warned.has(warning.id);
-    if (
-      old &&
-      !(startsItemText(current, range.from) && (otherwise ??= readsOtherwiseExactly(current, [])))
-    )
-      continue;
+    const list = old && movableItemOpener(current, range.from) ? oldList(range.from) : undefined;
+    if (old && !list) continue;
     const read = lineStartKind(current, range.from, hidden);
     // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
     // An old opener after a bullet is at its item's start, where the reader of line starts may take
@@ -424,10 +430,8 @@ function scaffolds(
       : [];
     // (An old marker is put right only where that reads as the newest view, and not where white
     // space follows it, which its own line would leave at the text's start.)
-    if (old) {
-      if (above || /[ \t]/.test(current[last.to] ?? '') || readsOtherwiseExactly(current, each)) {
-        continue;
-      }
+    if (list) {
+      if (above || listReadsOtherwise(current, list, each)) continue;
       repairs.push(...each);
       continue;
     }
@@ -487,12 +491,102 @@ function readsOtherwise(current: string, repairs: readonly TextChange[]): boolea
   return readHtml(body) !== readHtml(newestView(file).text);
 }
 
-/** `readsOtherwise`, with the line breaks read, as the oracle of the suites reads them (format §12). */
-function readsOtherwiseExactly(current: string, repairs: readonly TextChange[]): boolean {
-  const file = applyChanges(current, repairs);
-  const ledger = parse(file).ledgerRange;
-  const body = ledger ? file.slice(0, ledger.from) : file;
-  return readHtmlExactly(body) !== readHtmlExactly(newestView(file).text);
+/** The lines of a list that holds an old opener, in the offsets of the file. */
+interface OldList {
+  from: number;
+  to: number;
+}
+
+/** A line's text after its quote markers and indentation. */
+const lineRest = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, '');
+const ITEM_LINE = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/**
+ * The list around `at`: its lines between blank lines, with the runs of lines above and below that
+ * a blank line parts from it where they hold an item or an indented line, so that whether the list
+ * is loose is in it. Undefined where reading it alone would not read it as the file does: a fence
+ * or raw HTML open above it or in it, or a mark across its edges.
+ */
+function listAround(text: string, at: number, parsed: Parsed): OldList | undefined {
+  const end = parsed.ledgerRange ? parsed.ledgerRange.from : text.length;
+  const lines: { from: number; to: number; blank: boolean; item: boolean; indented: boolean }[] =
+    [];
+  for (let from = 0; from < end;) {
+    const next = text.indexOf('\n', from);
+    const to = next < 0 || next >= end ? end : next;
+    const line = text.slice(from, to).replace(/\r$/, '');
+    const rest = lineRest(line);
+    const plain = line.replace(/^(?:[ \t]*>)*/, '');
+    lines.push({
+      from,
+      to,
+      blank: rest.trim() === '',
+      item: ITEM_LINE.test(rest),
+      indented: /^[ \t]/.test(plain) && rest !== '',
+    });
+    if (to >= end) break;
+    from = to + 1;
+  }
+  const i = lines.findIndex((line) => line.from <= at && at <= line.to);
+  if (i < 0) return undefined;
+  // The run of lines (between blank lines) that holds `at`, then the runs above and below it.
+  const runStart = (k: number) => {
+    while (k > 0 && !lines[k - 1]!.blank) k--;
+    return k;
+  };
+  const runEnd = (k: number) => {
+    while (k < lines.length - 1 && !lines[k + 1]!.blank) k++;
+    return k;
+  };
+  const listy = (k: number, j: number) =>
+    lines.slice(k, j + 1).some((line) => line.item || line.indented);
+  let first = runStart(i);
+  let last = runEnd(i);
+  for (;;) {
+    let k = first - 1;
+    while (k >= 0 && lines[k]!.blank) k--;
+    if (k < 0 || !listy(runStart(k), k) || !(lines[first]!.item || lines[first]!.indented)) break;
+    first = runStart(k);
+  }
+  for (;;) {
+    let k = last + 1;
+    while (k < lines.length && lines[k]!.blank) k++;
+    if (k >= lines.length || !(lines[k]!.item || lines[k]!.indented)) break;
+    last = runEnd(k);
+  }
+  const from = lines[first]!.from;
+  const to = lines[last]!.to;
+  const above = text.slice(0, from);
+  const here = text.slice(from, to);
+  const fences = (source: string) => (source.match(/^[ \t>]*(?:`{3,}|~{3,})/gm) ?? []).length;
+  if (fences(above) % 2 === 1 || fences(here) % 2 === 1) return undefined;
+  if (above.split('<!--').length !== above.split('-->').length) return undefined;
+  const across = (edge: number) =>
+    parsed.marks.some((mark) =>
+      mark.segments.some(
+        (segment) => segment.open.from < edge && (segment.close?.to ?? segment.open.to) > edge,
+      ),
+    );
+  return across(from) || across(to) ? undefined : { from, to };
+}
+
+/**
+ * Whether the list, with `repairs` (in the offsets of the file, inside the list), reads otherwise
+ * than its newest view, with the line breaks read, as the oracle of the suites reads them (format
+ * §12). Only the list is read, with the file's ledger.
+ */
+function listReadsOtherwise(
+  current: string,
+  list: OldList,
+  repairs: readonly TextChange[],
+): boolean {
+  const here = applyChanges(
+    current.slice(list.from, list.to),
+    repairs.map((r) => ({ ...r, from: r.from - list.from, to: r.to - list.from })),
+  );
+  const ledger = parse(current).ledgerRange;
+  const file = ledger ? `${here}\n\n${current.slice(ledger.from)}` : here;
+  return readHtmlExactly(here) !== readHtmlExactly(newestView(file).text);
 }
 
 /**
@@ -515,7 +609,16 @@ export function placementRepairs(
   // of a block are only known when none is left.
   const stale = staleCarriers(text, changes, current, before, bodyEnd);
   if (stale.length > 0) return stale.sort((a, b) => a.from - b.from);
-  return scaffolds(current, parsed, before, eol, removing).sort((a, b) => a.from - b.from);
+  // The changes' ranges in `current`.
+  let shift = 0;
+  const touched = [...changes]
+    .sort((a, b) => a.from - b.from)
+    .map((change) => {
+      const from = change.from + shift;
+      shift += change.insert.length - (change.to - change.from);
+      return { from, to: from + change.insert.length };
+    });
+  return scaffolds(current, parsed, before, eol, removing, touched).sort((a, b) => a.from - b.from);
 }
 
 /** Whether the marker at `at` follows a bullet or a number on its line, at an item's text's start. */
@@ -525,16 +628,29 @@ function startsItemText(text: string, at: number): boolean {
   );
 }
 
+/** Whether the old opener at `at` could get its line: it starts an item's text, and no white
+ * space follows it and the markers after it, which its own line would leave at the text's start. */
+function movableItemOpener(text: string, at: number): boolean {
+  if (!startsItemText(text, at)) return false;
+  let end = at;
+  while (text.startsWith('<!--', end)) {
+    const close = text.indexOf('-->', end);
+    if (close < 0) return false;
+    end = close + 3;
+  }
+  return !/[ \t]/.test(text[end] ?? '');
+}
+
 /**
- * Whether a file holds an opener that starts an item's text with text after it on its line (an
- * older form, which line-start-marker warns of): an edit there goes the whole way, where the
- * placement can give it its line (#1974).
+ * Whether an edit is in a list that holds an opener in the older form, with the item's text after
+ * it on its line (which line-start-marker warns of), that the placement could give its line: such
+ * an edit goes the whole way, where the placement reads the list (#1974). An edit elsewhere does not.
  */
-export function holdsItemOpener(text: string, parsed: Parsed): boolean {
-  return parsed.warnings.some(
-    (warning) =>
-      warning.code === 'line-start-marker' &&
-      warning.range !== undefined &&
-      startsItemText(text, warning.range.from),
-  );
+export function editsItemOpenerList(text: string, parsed: Parsed, edit: TextChange): boolean {
+  return parsed.warnings.some((warning) => {
+    if (warning.code !== 'line-start-marker' || warning.range === undefined) return false;
+    if (!movableItemOpener(text, warning.range.from)) return false;
+    const list = listAround(text, warning.range.from, parsed);
+    return list !== undefined && edit.from <= list.to && list.from <= edit.to;
+  });
 }
