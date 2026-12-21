@@ -2400,7 +2400,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
 | `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
 | `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
-| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), a cloud file that may not be downloaded ("…: it’s in Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
 | `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
 | `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
 | `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
@@ -3660,7 +3660,12 @@ first time, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  do; a file in a cloud folder (Dropbox, Google Drive, OneDrive, Box, iCloud Drive) that timed out
+  or that the system gave up on (`ETIMEDOUT`, `EDEADLK`, `ECANCELED`) is most likely online only and
+  not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
+  Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
+  Show Log, the provider by the name people know it by and never the account in its folder's
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed some other way, a reason in Redlines' own words where the system
   gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
   none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
   doesn't repeat, and the log holds. A
@@ -3672,9 +3677,8 @@ first time, and the pane says plainly what the choice means:
   refused. The limit holds either way; only the message is missed.
 
 Not done: search that skips files not downloaded from a cloud folder (macOS marks them dataless),
-which the agents' own search tools decide; the agents are not stopped from downloading a file they
-read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
-own words where the agent says it timed out. Search skips links in both agents, and the prompt says
+which the agents' own search tools decide; and the agents are not stopped from downloading a file
+they read. Search skips links in both agents, and the prompt says
 so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
 home folder, and says when that list is cut and not closed (the others are readable too, if the
 person names one); and it, and the pane's note, say which names are left out whatever the folder

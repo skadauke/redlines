@@ -52,22 +52,50 @@ export function protectedFolder(
   path: string,
   links: readonly { from: string; to: string }[] = [],
 ): string | undefined {
+  const parts = realPath(path, links).split('/');
+  // /Users/<name>/<folder>/…
+  if (parts[1] === 'Users' && parts[2] && parts[3] !== undefined) {
+    if (PROTECTED_AT_HOME.includes(parts[3])) return parts[3];
+  }
+  const cloud = cloudFolder(path, links);
+  if (cloud !== undefined) return cloud;
+  if (parts[1] === 'Volumes' && parts[2]) return parts[2];
+  return undefined;
+}
+
+/** The path a link in `links` really leads to, through the longest link it goes through. */
+function realPath(path: string, links: readonly { from: string; to: string }[]): string {
   // The longest link the path goes through, so that a link inside a link is followed as far as it
   // is known.
   const through = links
     .filter((link) => under(path, link.from))
     .sort((one, other) => other.from.length - one.from.length)[0];
-  const real = through === undefined ? path : through.to + path.slice(through.from.length);
-  const parts = real.split('/');
-  // /Users/<name>/<folder>/…
-  if (parts[1] === 'Users' && parts[2] && parts[3] !== undefined) {
-    if (PROTECTED_AT_HOME.includes(parts[3])) return parts[3];
-    if (parts[3] === 'Library' && parts[4] === 'Mobile Documents') return 'iCloud Drive';
-    if (parts[3] === 'Library' && parts[4] === 'CloudStorage' && parts[5]) return parts[5];
-  }
-  if (parts[1] === 'Volumes' && parts[2]) return parts[2];
+  return through === undefined ? path : through.to + path.slice(through.from.length);
+}
+
+/**
+ * The cloud folder `path` is in, or undefined: `iCloud Drive`, or the folder's name in
+ * `~/Library/CloudStorage` (`Dropbox`, `GoogleDrive-…`, `OneDrive-…`, `Box-Box`), where a file can
+ * be online only, with its contents downloaded when it is first read.
+ */
+export function cloudFolder(
+  path: string,
+  links: readonly { from: string; to: string }[] = [],
+): string | undefined {
+  const parts = realPath(path, links).split('/');
+  if (parts[1] !== 'Users' || !parts[2] || parts[3] !== 'Library') return undefined;
+  if (parts[4] === 'Mobile Documents') return 'iCloud Drive';
+  if (parts[4] === 'CloudStorage' && parts[5]) return parts[5];
   return undefined;
 }
+
+/**
+ * How a read of a file that is online only fails when it can't be downloaded in time (#383): it
+ * times out, the system gives up on it (`ECANCELED`), or the provider's file system says
+ * `EDEADLK`, "Resource deadlock avoided", as Dropbox's and iCloud's do for a dataless file.
+ */
+const NOT_DOWNLOADED =
+  /\bETIMEDOUT\b|\bEDEADLK\b|resource deadlock|\bECANCELED\b|operation cancell?ed|timed out|timeout|not downloaded|dataless/i;
 
 /** Whether any part of a path is hidden: its name starts with a dot. */
 function hidden(path: string): boolean {
@@ -123,6 +151,11 @@ export function blockedRead(path: string, words: string, run: RunReach): Blocked
   if (/\b(?:EPERM|operation not permitted)\b/i.test(words) && place !== undefined) {
     return { path, cause: 'privacy', place };
   }
+  // A file in a cloud folder that timed out, or that the system gave up on, is most likely one that
+  // isn't downloaded to the Mac: what to do is to download it, not to read the agent's words.
+  const cloud = cloudFolder(path, run.homeLinks);
+  if (cloud !== undefined && NOT_DOWNLOADED.test(words))
+    return { path, cause: 'cloud', place: cloud };
   if (/\b(?:EACCES|permission denied)\b/i.test(words)) return { path, cause: 'permission' };
   // The agent's own rules: Claude says "Permission to use Read has been denied", "Permission to
   // read <path> has been denied" and "denied by your permission settings", and when a mode, rules

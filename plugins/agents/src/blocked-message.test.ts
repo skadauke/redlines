@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockedMessage, privacyMessage } from './blocked-message.ts';
+import { blockedMessage, cloudName, privacyMessage } from './blocked-message.ts';
 import type { BlockedNotice } from './runs.ts';
 
 const base: BlockedNotice = {
@@ -31,6 +31,38 @@ describe('blockedMessage', () => {
     expect(blockedMessage({ ...base, place: undefined }).text).toBe(
       'macOS isn’t letting Redlines read ~/Documents/plan.md.',
     );
+  });
+
+  it('says a cloud file may not be downloaded, and to download it, with the log (#383)', () => {
+    const cloud: BlockedNotice = {
+      ...base,
+      path: '/Users/ada/Dropbox/plan.md',
+      cause: 'cloud',
+      place: 'Dropbox',
+      logPath: '/tmp/run.log',
+    };
+    expect(blockedMessage(cloud)).toEqual({
+      text: 'Claude couldn’t read ~/Dropbox/plan.md: it’s in Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.',
+      action: { label: 'Show log', do: 'log' },
+    });
+    // Without a log, no button.
+    expect(blockedMessage({ ...cloud, logPath: undefined }).action).toBeUndefined();
+    // The provider by the name people know it by, never the account in its folder's name.
+    expect(blockedMessage({ ...cloud, place: 'GoogleDrive-ada@example.com' }).text).toContain(
+      'it’s in Google Drive, and',
+    );
+    expect(blockedMessage({ ...cloud, place: 'GoogleDrive-ada@example.com' }).text).not.toContain(
+      'example.com',
+    );
+  });
+
+  it('names cloud folders as people know them', () => {
+    expect(cloudName('Dropbox')).toBe('Dropbox');
+    expect(cloudName('GoogleDrive-ada@example.com')).toBe('Google Drive');
+    expect(cloudName('OneDrive-Personal')).toBe('OneDrive');
+    expect(cloudName('Box-Box')).toBe('Box');
+    expect(cloudName('iCloud Drive')).toBe('iCloud Drive');
+    expect(cloudName(undefined)).toBe('a cloud folder');
   });
 
   it('says which file the permissions refuse, with no button', () => {

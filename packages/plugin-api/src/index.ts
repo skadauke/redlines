@@ -296,11 +296,16 @@ export interface BlockedRead {
   /**
    * `privacy`: macOS isn't letting Redlines read the folder (Documents, Desktop, Downloads, iCloud
    * Drive, cloud folders, removable and network volumes). `permission`: the file's own permissions
-   * refuse it. `settings`: the agent's own settings, or an organization's, refuse it. `other`:
-   * none of those, and `words` is the agent's own.
+   * refuse it. `settings`: the agent's own settings, or an organization's, refuse it. `cloud`: a
+   * file in a cloud folder that failed as a file that isn't downloaded to the Mac does (it timed
+   * out, or the system gave up on it, #383). `other`: none of those, and `words` is the agent's own.
    */
-  cause: 'privacy' | 'permission' | 'settings' | 'other';
-  /** For `privacy`: the folder macOS protects, such as `Documents` or `iCloud Drive`. */
+  cause: 'privacy' | 'permission' | 'settings' | 'cloud' | 'other';
+  /**
+   * For `privacy`: the folder macOS protects, such as `Documents` or `iCloud Drive`. For `cloud`:
+   * the cloud folder, as `~/Library/CloudStorage` names it (`Dropbox`, `GoogleDrive-…`) or
+   * `iCloud Drive`.
+   */
   place?: string;
   /** For `other`: what the agent said, on one line. */
   words?: string;

@@ -127,6 +127,61 @@ describe('blockedRead', () => {
     ).toBe('permission');
   });
 
+  it('says a cloud file that timed out or was given up on may not be downloaded (#383)', () => {
+    const dropbox = '/Users/ada/Library/CloudStorage/Dropbox/plan.md';
+    for (const said of [
+      "ETIMEDOUT: connection timed out, read '/Users/ada/Library/CloudStorage/Dropbox/plan.md'",
+      'Error: EDEADLK: resource deadlock would occur, open',
+      'cat: plan.md: Resource deadlock avoided',
+      'ECANCELED: operation canceled, read',
+      'The read timed out.',
+    ]) {
+      expect(blockedRead(dropbox, said, home)).toEqual({
+        path: dropbox,
+        cause: 'cloud',
+        place: 'Dropbox',
+      });
+    }
+    // iCloud Drive, and Google Drive by its folder's name.
+    const icloud: AgentRequest = { ...home, homeRoots: ['/Users/ada/Library/Mobile Documents'] };
+    expect(
+      blockedRead(
+        '/Users/ada/Library/Mobile Documents/com~apple~CloudDocs/plan.md',
+        'EDEADLK',
+        icloud,
+      ),
+    ).toMatchObject({ cause: 'cloud', place: 'iCloud Drive' });
+    expect(
+      blockedRead(
+        '/Users/ada/Library/CloudStorage/GoogleDrive-ada@example.com/My Drive/plan.md',
+        'timed out',
+        home,
+      ),
+    ).toMatchObject({ cause: 'cloud', place: 'GoogleDrive-ada@example.com' });
+  });
+
+  it('follows a link into a cloud folder, and leaves the other causes as they were (#383)', () => {
+    const linked: AgentRequest = {
+      ...home,
+      homeLinks: [
+        { from: '/Users/ada/Documents', to: '/Users/ada/Library/CloudStorage/Dropbox/Documents' },
+      ],
+    };
+    expect(blockedRead('/Users/ada/Documents/plan.md', 'ETIMEDOUT', linked)).toMatchObject({
+      cause: 'cloud',
+      place: 'Dropbox',
+    });
+    const dropbox = '/Users/ada/Library/CloudStorage/Dropbox/plan.md';
+    // macOS's privacy, the file's permissions, a file that isn't there: as before.
+    expect(blockedRead(dropbox, 'EPERM: operation not permitted', home)?.cause).toBe('privacy');
+    expect(blockedRead(dropbox, 'EACCES: permission denied', home)?.cause).toBe('permission');
+    expect(blockedRead(dropbox, 'ENOENT: no such file or directory', home)).toBeUndefined();
+    // A timeout outside a cloud folder is no download: the agent's words, as before.
+    expect(blockedRead('/Users/ada/Documents/plan.md', 'ETIMEDOUT', home)?.cause).toBe('other');
+    // A disk error in a cloud folder is the disk's.
+    expect(blockedRead(dropbox, 'EIO: i/o error', home)?.cause).toBe('other');
+  });
+
   it('says the file’s permissions for a permission denied', () => {
     expect(
       blockedRead(
