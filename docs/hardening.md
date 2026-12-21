@@ -22,7 +22,7 @@ isn't held*, and a gap is a bug.
 1. **Every edit Redlines writes is meant to read the same in every order its pending changes can be
    decided in.** Each pending change can be accepted or rejected, some only once a neighbour is
    decided (a decision that would hide another change is refused, and says which to decide first:
-   §2.1, §3.4); the words the file reads as must not depend on the order, and are judged by micromark
+   §2.1, §3.4; one decision takes a second mark with it, below); the words the file reads as must not depend on the order, and are judged by micromark
    4.0.2 with GFM tables and strikethrough, the oracle of the suites ([format.md](format.md) §12), and
    not by eye.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
@@ -96,6 +96,14 @@ is *tested*: §3.2 (line starts), §3.4 (block breaks, splits and joins), §3.5'
 can't hold a marker, such as code, is changed whole, as a substitution with the old block as its
 payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd` files, #370), and
 §3.7's agreement with micromark on what a table is.
+
+**A decision that takes a second mark with it.** Accepting the deletion of a pending split's whole
+break, recorded right after the split's marker (a join), cancels the split (§3.4, #1811). The split
+had nothing left to decide: with its break deleted, accepting or rejecting it reads the same, so the
+property is not loosened. Left pending, a split with no break read the next line break written after
+its marker as its own, which a later edit could put there. `their-break-typed.test.ts` holds it: the
+join accepted, rejected, and the split rejected with it, in a paragraph, a hard break, a quote and a
+list item, and a deletion that is not the whole break, which cancels nothing.
 
 **A paragraph under the last block, with its opener right under it.** A paragraph typed below a
 table, an image alone, a tag alone that is no block tag or a rule, as the last block of the file,
