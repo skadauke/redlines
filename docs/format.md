@@ -1315,6 +1315,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    nothing written in its place: deleting the first or last word inside `**`, `*` or `~~` leaves a
    space next to the delimiter in the newest view, where it doesn't flank, but a marker there would
    make it flank, so the deletion takes that space too (`**a b<!--del k3x9  c-->**`, #814).
+   Where no space is there to take (the spaces of `a*b_*  c` deleted, which leaves the marker
+   between the `*` and the letter, where the run then closes), the deletion takes the character on
+   one side, or on both, written again, as typed text does (#1306).
+   Text typed or deleted in your own pending insertion or substitution is read the same way, at the
+   markers the change has: `_f_` typed key by key after a letter would leave the opener between the
+   letter and the first `_`, which then opens an emphasis that the newest view doesn't have. The
+   change takes the character on one side, or on both, as a new change there does: the insertion
+   becomes a substitution of the same id, and a substitution takes more
+   (`x c<!--sub k3x9 aé-->a_f_é<!--/k3x9-->z`, #1306). This is done for a change of one piece on one
+   line, outside a table, with no marker in its text and none against the marker that moves, whose
+   opener may have a line of its own above the block (§3.3; only its closer moves then). Any other,
+   and one with no character to take, is replaced with the unit that holds it (§3.12). A change of
+   yours whose markers read otherwise before the edit is written so too, by the next key in it.
    Where another mark stands against the change, with nothing between, its markers and its text
    come and go with its decisions: the change is written as it is typed only where the paragraph
    reads alike in the file and after every order of accepting and rejecting the marks that touch
@@ -3985,7 +3998,11 @@ paragraph's break written as block syntax, `ordersDifferNear`, #1136); or their 
 the paragraph and the fine write reads otherwise than the view, which spells that italic with `*`
 and pairs it with the typed run where the file keeps `_`: the new text of the replacement is the
 view's, `x ca*f*` with the run typed, and the old text keeps their mark (#1136). A unit that ends the
-body takes the view's last delimiter into its new text. Where no unit holds it and the fine write is
+body takes the view's last delimiter into its new text. An edit at the end of the file's last line
+is in that line's unit, whatever markers the line ends in: its point is the one in front of them,
+before the ledger (#1306; it was read as past the ledger, so that such an edit had no replacement,
+and was written as its fine form whatever that read as, or refused). A table's last row at the end
+of the file keeps what it did (#1983). Where no unit holds it and the fine write is
 refused (a run typed inside their italic, or after it, which would change how it reads), the
 refusal stays, in words that say what to do. The three tests are read only where a delimiter stands
 in a paragraph that holds a mark.
