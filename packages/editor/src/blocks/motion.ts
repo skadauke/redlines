@@ -444,12 +444,18 @@ function tailBefore(state: EditorState, pos: number): number | null {
  * (#491). The move meant the end of the row: in front of the closers. A caret that starts on that
  * row, or lands at the start of the next block by its column (not past the end of the row above),
  * is the move's own. Moves up, which CodeMirror takes to the near edge, are as they are.
+ *
+ * A move that aimed at the next block's own row is the move's own too, wherever its column is (#650):
+ * a page that ends on a list item's row with the goal in the item's indent, where a point in the
+ * indent and the far edge of the closers can be one position. `distance` is the move's, as
+ * CodeMirror's `moveVertically` takes it (half a line of text where none is given).
  */
-function settleVertical(
+export function settleVertical(
   view: EditorView,
   start: SelectionRange,
   moved: SelectionRange,
   forward: boolean,
+  distance?: number,
 ): SelectionRange {
   if (!forward || moved.head <= start.head) return moved;
   const row = tailBefore(view.state, moved.head);
@@ -464,6 +470,16 @@ function settleVertical(
   const rect = view.contentDOM.getBoundingClientRect();
   const goal = start.goalColumn ?? from.left - rect.left;
   if (rect.left + goal < end.left - 1) return moved;
+  // The height the move aimed at (CodeMirror's first try): at or below the top of the row it landed
+  // on, below the closers' row, it meant that row. One aimed at the closers' row, or at the space
+  // between the blocks, meant the end of the row (#491). Two ways this differs from CodeMirror's own
+  // reading, both on purpose: `from` is read on the side the caret is drawn (CodeMirror reads -1
+  // when the range has no side), which is the same row for a caret at a line's end; and only the
+  // first try counts, so a first try that fell between the blocks and a retry 10 px lower that
+  // reached the item's row is still taken back, as #491 wants.
+  const aimed = from.bottom + (distance ?? view.defaultLineHeight / 2);
+  const landing = view.coordsAtPos(moved.head, 1);
+  if (landing && landing.top >= end.bottom - 1 && aimed >= landing.top) return moved;
   return EditorSelection.cursor(row, -1, undefined, goal);
 }
 
@@ -558,6 +574,7 @@ function settling(view: EditorView, after: () => void = () => {}): EditorView {
             start,
             target.moveVertically(start, forward, distance),
             forward,
+            distance,
           );
           after();
           return moved;
