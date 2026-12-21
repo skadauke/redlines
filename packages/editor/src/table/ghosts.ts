@@ -21,6 +21,7 @@ import {
   tinted,
   trimmedPieces,
 } from './ghost-pieces.ts';
+import { ghostColumnsOf } from './colghosts.ts';
 import { ghostPress, ghostTableLook } from './ghost-table.ts';
 import { type Table, tablesField } from './model.ts';
 
@@ -38,6 +39,9 @@ interface Ghost {
   /** The cells' text in pieces, where a comment or a highlight that the deletion keeps tints part
    * of one (format §3.7, rule 4): none for a row that keeps nothing. */
   pieces?: GhostPiece[][];
+  /** The column each cell is drawn in, which a deleted column's ghost cells before it move on
+   * (`data-vcol`, by which the cells take their column's width, as a real row's do). */
+  vcols: number[];
   /** The author's color, an index into the theme's. */
   color: number;
   moved: boolean;
@@ -65,6 +69,11 @@ function ghostsOf(state: EditorState): Ghost[] {
   for (const table of tables) {
     const last = doc.lineAt(table.to);
     if (last.number + 2 > doc.lines || doc.line(last.number + 1).text.trim() !== '') continue;
+    const columns = ghostColumnsOf(state, table.id);
+    const vcols = Array.from(
+      { length: table.columns },
+      (_, col) => col + columns.filter((column) => column.position <= col).length,
+    );
     for (let n = last.number + 2; n <= doc.lines; n++) {
       const line = doc.line(n);
       const mark = byLine.get(line.from);
@@ -89,6 +98,7 @@ function ghostsOf(state: EditorState): Ghost[] {
         position: Number(found?.[1] ?? 0),
         cells: pieces.map(piecesText),
         ...(pieces.some(tinted) ? { pieces } : {}),
+        vcols,
         color: colors.get(mark.entry.by) ?? 0,
         moved: mark.entry.move !== undefined,
         line: line.from,
@@ -96,6 +106,43 @@ function ghostsOf(state: EditorState): Ghost[] {
     }
   }
   return ghosts;
+}
+
+/** Whether two ghosts are drawn alike. */
+function sameGhost(a: Ghost, b: Ghost): boolean {
+  return (
+    a.id === b.id &&
+    a.change === b.change &&
+    a.color === b.color &&
+    a.moved === b.moved &&
+    a.table.id === b.table.id &&
+    a.cells.join('\u0001') === b.cells.join('\u0001') &&
+    a.vcols.join() === b.vcols.join() &&
+    JSON.stringify(a.pieces) === JSON.stringify(b.pieces) &&
+    a.table.aligns.join() === b.table.aligns.join()
+  );
+}
+
+/** A ghost's row: its cells, struck, on the author's tint. */
+function ghostRow(ghost: Ghost): HTMLElement {
+  const row = document.createElement('div');
+  row.className = `rl-trow rl-ghost${ghost.moved ? ' rl-ghost-moved' : ''} rl-bar ${colorClass(ghost.color)}`;
+  row.setAttribute('role', 'row');
+  row.setAttribute('aria-label', ghost.moved ? 'Moved row' : 'Deleted row');
+  row.dataset['mark'] = ghost.change;
+  row.dataset['ghost'] = ghost.id;
+  ghost.cells.forEach((text, col) => {
+    const cell = document.createElement('span');
+    cell.className = 'rl-tc';
+    cell.setAttribute('role', 'cell');
+    cell.dataset['col'] = String(col);
+    cell.dataset['vcol'] = String(ghost.vcols[col] ?? col);
+    cell.dataset['align'] = ghost.table.aligns[col] || 'default';
+    // The text is struck as a deleted block's is (`rl-del`), on the author's tint.
+    cell.append(...struckPieces(text, ghost.pieces?.[col], colorClass(ghost.color)));
+    row.append(cell);
+  });
+  return row;
 }
 
 class GhostWidget extends WidgetType {
@@ -107,19 +154,7 @@ class GhostWidget extends WidgetType {
   }
 
   override eq(other: WidgetType): boolean {
-    const a = this.ghost;
-    const b = other instanceof GhostWidget ? other.ghost : null;
-    return (
-      b !== null &&
-      a.id === b.id &&
-      a.change === b.change &&
-      a.color === b.color &&
-      a.moved === b.moved &&
-      a.table.id === b.table.id &&
-      a.cells.join('\u0001') === b.cells.join('\u0001') &&
-      JSON.stringify(a.pieces) === JSON.stringify(b.pieces) &&
-      a.table.aligns.join() === b.table.aligns.join()
-    );
+    return other instanceof GhostWidget && sameGhost(this.ghost, other.ghost);
   }
 
   /** One row, as a table's rows are drawn (`ghostTableHeight` counts the same), so the room is held. */
@@ -128,27 +163,55 @@ class GhostWidget extends WidgetType {
   }
 
   override toDOM(): HTMLElement {
-    const { ghost } = this;
-    const row = document.createElement('div');
-    row.className = `rl-trow rl-ghost${ghost.moved ? ' rl-ghost-moved' : ''} rl-bar ${colorClass(ghost.color)}`;
-    row.setAttribute('role', 'row');
-    row.setAttribute('aria-label', ghost.moved ? 'Moved row' : 'Deleted row');
-    row.dataset['mark'] = ghost.change;
-    row.dataset['ghost'] = ghost.id;
-    ghost.cells.forEach((text, col) => {
-      const cell = document.createElement('span');
-      cell.className = 'rl-tc';
-      cell.setAttribute('role', 'cell');
-      cell.dataset['col'] = String(col);
-      cell.dataset['align'] = ghost.table.aligns[col] || 'default';
-      // The text is struck as a deleted block's is (`rl-del`), on the author's tint.
-      cell.append(...struckPieces(text, ghost.pieces?.[col], colorClass(ghost.color)));
-      row.append(cell);
-    });
-    return row;
+    return ghostRow(this.ghost);
   }
 
   /** The editor sees a press (the card is opened by it), and `ghostPress` puts no caret there. */
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The deleted headers of a table (`row=0`), in the table's head (#1946). A block at the table's first
+ * position would be in a wrapper of its own: CodeMirror opens a wrapper again for each block at the
+ * wrapper's first position, so the ghost was a table of one row, out of line with the columns and
+ * scrolled apart from them. So the head stands after the header, where a ghost of position 1 does, and
+ * is the table's header group, which a table draws before its rows wherever it stands. Several
+ * deleted headers are one group, in the order of their lines (a table draws only its first group as
+ * its head).
+ */
+class GhostHeadWidget extends WidgetType {
+  readonly ghosts: readonly Ghost[];
+
+  constructor(ghosts: readonly Ghost[]) {
+    super();
+    this.ghosts = ghosts;
+  }
+
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof GhostHeadWidget &&
+      other.ghosts.length === this.ghosts.length &&
+      other.ghosts.every((ghost, i) => {
+        const mine = this.ghosts[i];
+        return mine !== undefined && sameGhost(mine, ghost);
+      })
+    );
+  }
+
+  override get estimatedHeight(): number {
+    return 36 * this.ghosts.length;
+  }
+
+  override toDOM(): HTMLElement {
+    const head = document.createElement('div');
+    head.className = 'rl-ghost-head';
+    head.setAttribute('role', 'rowgroup');
+    head.append(...this.ghosts.map(ghostRow));
+    return head;
+  }
+
   override ignoreEvent(): boolean {
     return false;
   }
@@ -171,24 +234,45 @@ function ghostWidgets(state: EditorState): Ghosts {
   const out: Range<Decoration>[] = [];
   const count = new Map<string, number>();
   const spans = new Map<number, { from: number; to: number }>();
+  const heads = new Map<number, Ghost[]>();
   for (const ghost of ghosts) {
     const { table } = ghost;
+    const span = spans.get(table.id) ?? { from: table.from, to: table.to };
+    span.to = Math.max(span.to, state.doc.lineAt(ghost.line).to);
+    spans.set(table.id, span);
+    if (ghost.position === 0) {
+      const head = heads.get(table.id) ?? [];
+      head.push(ghost);
+      heads.set(table.id, head);
+      continue;
+    }
     const row = table.rows[ghost.position];
     // Above the row it comes back in front of, or below the last row.
     const at = row ? row.from : table.to;
     const key = `${at} ${row ? 'before' : 'after'}`;
     const k = count.get(key) ?? 0;
     count.set(key, k + 1);
-    const span = spans.get(table.id) ?? { from: table.from, to: table.to };
-    span.to = Math.max(span.to, state.doc.lineAt(ghost.line).to);
-    spans.set(table.id, span);
     out.push(
       Decoration.widget({
         widget: new GhostWidget(ghost),
         block: true,
         // Several at one place stand in the order of their lines.
-        side: row ? -1000 + k : 1 + k,
+        side: row ? -1000 + k : 2 + k,
       }).range(at),
+    );
+  }
+  for (const head of heads.values()) {
+    const table = head[0]?.table;
+    if (!table) continue;
+    const row = table.rows[1];
+    // In the wrapper, after the header (and the delimiter row hidden with it), before every other
+    // ghost there.
+    out.push(
+      Decoration.widget({
+        widget: new GhostHeadWidget(head),
+        block: true,
+        side: row ? -2000 : 1,
+      }).range(row ? row.from : table.to),
     );
   }
   return { set: Decoration.set(out, true), spans: [...spans.values()] };

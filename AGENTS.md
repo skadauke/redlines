@@ -63,7 +63,7 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours; a push to main, the Epic-to-main pull request, other pull requests and pushes to an Epic branch skip them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
+- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
@@ -260,7 +260,7 @@ repo root.
   it and get the **thin** CI below; one PR from it to main, after the final sweep, gets the full
   CI and merges as a merge commit. **Thin** is `ci.yml` on a pull request (but the one from `epic/*` to main, which is full) and on
   a push to `epic/**`: typecheck, lint, format, `vitest run --changed <base>` plus the rule tests,
-  and the Rust, Quick Look and journeys jobs only when their paths change (the journeys on a pull
+  the timing tests the change reaches (a pull request only), and the Rust, Quick Look and journeys jobs only when their paths change (the journeys on a pull
   request by the label, as below; a push runs none). A push that makes a branch has no base, so
   it runs every test. **Full** is a push to main, and the scheduled run.
   **Which branch the scheduled run tests:** a schedule always runs main's copy of `ci.yml`, and its
@@ -282,7 +282,7 @@ repo root.
     test and one runner passed its 25 minutes): the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
     config, `package.json` or a workflow changes (`forceRerunTriggers` in `vitest.config.ts`), plus, in the first shard, the tests that read the source files to hold every change
-    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill, the agent's name). **On main** (and the Epic's pull request to main) it runs every test but the timing tests, split across three runners (`vitest run --shard=<n>/3`). `timing`, only in the scheduled and dispatched full runs, runs every test file that reads `REDLINES_COST` with `REDLINES_COST=check`, on a runner of its own.
+    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill, the agent's name). **On main** (and the Epic's pull request to main) it runs every test but the timing tests, split across three runners (`vitest run --shard=<n>/3`). `timing` runs the test files that read `REDLINES_COST` with `REDLINES_COST=check`, on a runner of its own: on a pull request into an Epic, those the change reaches (`--changed`, as `tests` picks them); on the Epic's pull request to main and in the scheduled and dispatched full runs, all of them; on a push, none (#432: 17 full runs read every one at most 0.84 of its bound).
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job
     is skipped, which counts as passing. `quicklook` (macOS) runs only in a dispatch with

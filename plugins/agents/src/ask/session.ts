@@ -36,6 +36,7 @@ import type {
   AgentModel,
   AgentRequest,
   AgentScope,
+  BlockedRead,
   HostAgents,
   ProjectRoot,
   ToolLines,
@@ -43,7 +44,14 @@ import type {
 import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
 import { decideReach, folderOf } from '../reach.ts';
-import { agentHandle, cannotRun, thrownFailure, type LiveLine, type RunDeps } from '../runs.ts';
+import {
+  agentHandle,
+  cannotRun,
+  thrownFailure,
+  type BlockedNotice,
+  type LiveLine,
+  type RunDeps,
+} from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
 
@@ -111,6 +119,11 @@ export interface AskDeps {
   chosenModel?: (agent: string) => string | undefined;
   /** Called with each answered turn, once, as it is added (the chat keeps its history by it). */
   onTurn?: (turn: AskTurn) => void;
+  /**
+   * A read the agent couldn't make inside what it may read, as a comment's run tells it (#383):
+   * once for each cause and place in a question, with the run's log once the program has started.
+   */
+  onBlocked?: (notice: BlockedNotice) => void;
   /**
    * What lets a question suggest changes (#1593). Without it a question changes nothing, as before:
    * the agent is given the tools that read, and the document it reads refuses a write.
@@ -451,6 +464,31 @@ export function createAskSession(
     return other ? { id: other.id, name: other.name } : undefined;
   };
 
+  /** Tells the window of a read the agent couldn't make, as a comment's run does (#383). */
+  const tellBlocked = (
+    agent: AgentInfo,
+    thread: string,
+    read: BlockedRead,
+    told: Set<string>,
+    logPath: string | undefined,
+  ): void => {
+    if (!deps.onBlocked) return;
+    const key = `${read.cause}|${read.place ?? read.path.split('/').slice(0, -1).join('/')}`;
+    if (told.has(key)) return;
+    told.add(key);
+    try {
+      deps.onBlocked({
+        agent: agent.id,
+        agentName: agent.name,
+        thread,
+        ...(logPath === undefined ? {} : { logPath }),
+        ...read,
+      });
+    } catch (error) {
+      console.error('Could not tell of a read that was refused', error);
+    }
+  };
+
   /** `cause` says which of the failures Redlines knows it is: the line's button follows from it. */
   const fail = (
     mine: number,
@@ -777,6 +815,8 @@ export function createAskSession(
     onStart();
     const events = deps.agents.run(agent.id, request, tools, abort.signal)[Symbol.asyncIterator]();
     let logPath: string | undefined;
+    // The reads this question was told of, by cause and place: each once.
+    const told = new Set<string>();
     try {
       for (;;) {
         const next = await events.next();
@@ -788,6 +828,9 @@ export function createAskSession(
         if (event.type === 'started') logPath = event.logPath;
         else if (event.type === 'status' || event.type === 'web') {
           set({ line: running(agent, event.text) });
+          if (event.type === 'status' && event.blocked) {
+            tellBlocked(agent, request.thread, event.blocked, told, logPath);
+          }
         } else if (event.type === 'error') {
           return fail(mine, agent, event.message, logPath, event.cause);
         } else {

@@ -1,7 +1,14 @@
 // Parsing a file (format §2, §4, §5): the marks in the body, tied to the ledger. Markup that breaks
 // the rules is reported as a warning and left as text, so a file always opens (format §12).
 
-import { CONTAINER_PREFIX, carrierEnd, LineIndex, lineStart, markerEnd } from './blocks.ts';
+import {
+  CONTAINER_PREFIX,
+  carrierEnd,
+  frontMatterEnd,
+  LineIndex,
+  lineStart,
+  markerEnd,
+} from './blocks.ts';
 import { isAlignPayload } from './format-ops.ts';
 import { emptyLedger, findLedgers, readSpan } from './ledger-read.ts';
 import { idPositions, ledgerAfter, mergeLedgers } from './ledger-join.ts';
@@ -72,9 +79,17 @@ function segmentOf(
   closer: Marker | undefined,
   lines: LineIndex,
 ): Segment {
-  const end = startsBlocks(opener, closer)
+  let end = startsBlocks(opener, closer)
     ? carrierEnd(body, opener.from, opener.to, lines)
     : opener.to;
+  // An insertion's opener alone on a line of the top level right under a line of text, with blank
+  // lines after it: the blank lines are the insertion's, which opens a paragraph under that line's
+  // block (a table, a picture, a tag alone, a rule, #1847). Its carrier is its own line break, so
+  // that accepting it keeps them and rejecting it takes them, and the block's lines are as they
+  // were.
+  if (opener.kind === 'ins' && end > opener.to && underText(body, opener.from)) {
+    end = body.indexOf('\n', opener.to) + 1;
+  }
   const segment: Segment = {
     open: rangeOf(opener),
     content: { from: opener.to, to: closer ? closer.from : opener.to },
@@ -83,6 +98,90 @@ function segmentOf(
   if (closer) segment.close = rangeOf(closer);
   if (opener.payload !== undefined) segment.payload = opener.payload;
   return segment;
+}
+
+/**
+ * Whether `from` starts a line right under the last line of a block that a paragraph typed below
+ * it can't stand on without changing it (#1847): a table's row, an image alone, a tag alone, or a
+ * rule (not front matter's closing fence). Markers on that line, and lines of markers alone between
+ * them, are left out.
+ */
+function underText(body: string, from: number): boolean {
+  if (from === 0 || body[from - 1] !== '\n') return false;
+  const fence = frontMatterEnd(body);
+  // Lines of markers alone above it are passed over, and so is the blank line above a deleted row's
+  // or column's, which the views take with it under its table: deciding them keeps it so.
+  let tableDeletion = false;
+  for (let end = from - 1; end > 0;) {
+    const above = lineStart(body, end);
+    if (above < fence) return false;
+    const line = body.slice(above, end).replace(/\r$/, '');
+    const words = line.replace(/<!--.*?-->/g, '').trim();
+    if (words === '') {
+      const blank = line.trim() === '';
+      if (above === 0 || (blank && !tableDeletion)) return false;
+      tableDeletion = !blank && /^<!--del [a-z0-9]+ (?:row|col)=/.test(line.trim());
+      end = above - 1;
+      continue;
+    }
+    return endsUnderParagraph(words);
+  }
+  return false;
+}
+
+/**
+ * Whether a line, its markers left out, is the last line of a block that a paragraph typed under it
+ * must not stand on, so that it opens with its opener on the line under it (#1847): a table's row,
+ * an image alone, a tag alone that is no block tag (`<img>`, `<br>`, `loneInlineTag`), or a rule. A split at its end would make the row's
+ * text a cell past the header's, keep the image from being a figure, or make the tag's HTML block a
+ * paragraph, while the change is pending.
+ */
+export function endsUnderParagraph(words: string): boolean {
+  return (
+    /^\|.*\|$/.test(words) ||
+    /^!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?$/.test(words) ||
+    loneInlineTag(words) ||
+    /^([-*_])(?:[ \t]*\1){2,}$/.test(words)
+  );
+}
+
+/**
+ * Whether a paragraph `typed` (one line of text) under the line `line` opens with its opener on the
+ * line right under it (#1847): the line, with no marker on it, ends a block a split would change
+ * (`endsUnderParagraph`), and the text is a paragraph's, with no block's syntax at its start. The
+ * writer writes that form where it is also the last block of the file, and the editor sends it such
+ * a paragraph only then.
+ */
+export function opensUnderBlock(line: string, typed: string): boolean {
+  return (
+    !line.includes('<!--') &&
+    endsUnderParagraph(line) &&
+    typed.trim() !== '' &&
+    !typed.includes('<!--') &&
+    !/^(?:[ \t]|#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|[>|<]|`{3}|~{3}|[-*_=]{3}|\[\^)/.test(
+      typed,
+    )
+  );
+}
+
+/** The tags whose name starts an HTML block whatever follows it on its line (CommonMark's sixth
+ * kind): a marker after one alone on its line leaves the block as it is. */
+const BLOCK_TAGS = new Set(
+  (
+    'address article aside base basefont blockquote body caption center col colgroup dd details ' +
+    'dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 ' +
+    'head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p ' +
+    'param search section summary table tbody td tfoot th thead title tr track ul'
+  ).split(' '),
+);
+
+/**
+ * Whether a line is one tag alone that is no block tag (`<img …>`, `<br>`): it starts an HTML block
+ * only while nothing follows it on its line, so a marker after it makes the line a paragraph (#1847).
+ */
+export function loneInlineTag(line: string): boolean {
+  const tag = /^[ \t]*<\/?([A-Za-z][A-Za-z0-9-]*)(?:\s[^<>]*)?\/?>[ \t]*$/.exec(line);
+  return tag !== null && !BLOCK_TAGS.has(tag[1]!.toLowerCase());
 }
 
 /** Whether a marker starts its line and has other text after it. A marker alone on its line is

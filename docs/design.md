@@ -570,18 +570,29 @@ The window, on the desktop:
   left out, and so is a menu with no items. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
   Where an inserted block goes (#555), the same
-  for Insert's Table, Code Block, Quote and Callout and for Horizontal Rule: in an empty paragraph
+  for Insert's Table, Code Block and Callout and for Horizontal Rule: in an empty paragraph
   it takes the paragraph's place; with the caret at the very start of a block (in front of a
   heading's text or an item's, too) it goes above that block; anywhere else it goes below the block,
-  so that no sentence is split. With text selected, Quote, Callout and Code Block wrap the selected
+  so that no sentence is split. With text selected, Callout and Code Block wrap the selected
   blocks (a code block takes their text) instead, as one step to undo; with Track Changes on the
   wrapped blocks are replaced by the wrapped text, so a reader sees the blocks as they were and as
   they are. A selection that holds a table, an image or the markers of changes is not wrapped: the
   block goes below, and nothing is refused. With Track Changes on, above a block that is no paragraph
   goes at the end of the block before it (the format can't write an insertion that ends in line
   breaks in front of a heading, a list or a quote), and below the first block of the document
-  where there is none before. Quote here is `insert.quote`, named Insert Quote or Make Selection a
-  Quote; the Paragraph menu's Quote (⌥⌘Q) is another command, which changes the block it is in.
+  where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
+  menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
+  block the caret is in) in a quote, and is checked where one quote holds all of the selection,
+  which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
+  (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
+  grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
+  paragraph it writes the quote's `> ` (`> Text`, its text selected, with Track Changes on). With
+  Track Changes on, plain paragraphs are a change of kind each, as Paragraph › Quote wrote them
+  (each a quote of its own, and what is on their text stays where it is); anything else is one
+  change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
+  Quote" or "Formatted: Removed quote" on its card; where
+  no tracked change can hold it (more than eight blocks at once), it asks to make it without
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -868,6 +879,15 @@ Redlines covers everything in the Markdown Guide's
   its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
   is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
   does Redlines.
+- **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
+  quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
+  the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
+  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  space between two of its blocks, and starts and stops at the space around the quote. An HTML
+  block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
+  after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
+  drawn in the quote, struck, beside its bars, with none of the quote's `>`, and an HTML block's
+  source, open, is a box inside the bars. A table in a quote stays source (§5.8).
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -932,9 +952,10 @@ README-style snippets) holds the editor to it.
   Delete never join a paragraph into a tag line, nor the summary's line break away. Insert ›
   Collapsible Section writes the structure (open, with the summary's text selected), and wraps a
   selection of blocks with two insertions.
-- **HTML blocks drawn rendered** (#689). A top-level HTML block that opens with a tag GitHub keeps
+- **HTML blocks drawn rendered** (#689). An HTML block that opens with a tag GitHub keeps
   and has no Markdown twin (a `<p align>`, a table with spans or a caption or no header row, a
-  figure, a `<dl>`, an `<h1 align>`) is drawn as GitHub draws it, with no frame at rest; on hover
+  figure, a `<dl>`, an `<h1 align>`), at the top level or in a quote or a list item (#1904, from
+  its text without their marks), is drawn as GitHub draws it, with no frame at rest; on hover
   it has an outline and an "HTML" label. A click selects it, the arrows step onto it and over it,
   and Return, a double-click or the label open its source in place, in a code box headed "HTML
   source" with a Done button; the caret leaving it, Escape or Done draws it again. A source over
@@ -1471,6 +1492,22 @@ mode has no counterpart in the desktop app.
     it, and nothing else does, and the window goes to none of the web, whatever a page asks
     (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
     they typed them.
+  - **An answer's Markdown is drawn alike** (#1956) in Ask's bubble, the chat and what a reply's
+    More opens, by one renderer (`renderMarkdown`, `plugins/agents/src/markdown.ts`): paragraphs,
+    headings, bulleted and numbered lists, quotes, fenced code, rules and tables (a head, its rule
+    with a column's alignment, and rows; a table wider than the bubble or the sidebar scrolls
+    sideways in place), and inline code, bold, italic and links. Nothing of the Markdown shows, and
+    none of the agent's text is ever made into markup. Ask's citations, `[1]`, are links to their
+    passages wherever they are, in a table's cell too, and its Sources follow the answer. A reply's
+    first line, which the note shows folded, stays as the agent typed it, and a person's comment
+    stays as they typed it; in what More opens, a file it names is a link as in the first line,
+    in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
+    a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
+    each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
+    a line made for each rule at 20,000 and at 200,000 characters, in all three places, and holds
+    the second to well under a hundred times the first), and More is drawn when it
+    is first opened and not again while its text is the same, though the note is drawn again for
+    every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -1730,7 +1767,11 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   row; Clean shows the plain row. A **deleted row** is kept below the table in the file and drawn in
   Redlines as a ghost row at its place, a row of cells in the table's columns: its text struck in the
   author's color on the author's tint, with a bar, not editable; the caret and ↑ ↓ skip it, a press
-  on it opens its card and puts no caret there. A **moved row** has a double underline and the tint at
+  on it opens its card and puts no caret there. A deleted header row's ghost is drawn above the new
+  header, in the one table and its columns (#1946): in the page it stands after the header line, one
+  group of the table's head (`display: table-header-group`, the deleted headers in the order of their
+  lines), which the table draws first. So the order a screen reader and a selection read is the new
+  header, then the deleted one; the order drawn is the deleted one first. A **moved row** has a double underline and the tint at
   its new place, and a ghost with a double strikethrough at the old; its card is the moved row's, and
   accepting or rejecting either half decides both (rejecting moves the row itself back, with what
   was typed in it since and its comments). The cards say "Inserted row", "Deleted row" and "Moved row" (and
@@ -1930,17 +1971,40 @@ Export as PDF are built.
   cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
-  is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  is the next number (the same number in a list numbered alike), a task keeps its checkbox, an
+  item pasted without one into a list of tasks is a task not done (as the item Return makes
+  there), and nested items keep their own markers. A loose list stays as loose as it was, and the items of a
   loose list pasted into a tight one are tight there, as any pasted item takes the target's
   spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
   markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, one with items that hold more than text
-  and nested items (a second paragraph, code), a selection over a marker, and
-  places where Return itself works another way (inside a code span's marks, at a line break inside
-  an item's text) go in as text, as they did.
+  A paste that went in as text left its first marker in the item, two bullets on one line
+  (`- - Example`, #1876), so every shape a list comes in is read as items: a marker with nothing
+  after it at either end of the paste (what a selection that stops at the start of the next item's
+  text copies, and a page's empty last item) is left out; indentation that all the lines share
+  goes, in tabs as in spaces; an item that holds more than text and nested items (a second
+  paragraph, a quote, code) keeps its lines, at the depth of its new place; an empty item is empty
+  with white space after the caret, and with the closer of its own insertion behind it (a marker
+  typed with Track Changes on, then a paste); at a line break inside an item's text the break
+  becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
+  an item the items follow it. What follows the list in the paste (the sentence after the
+  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
+  of their own (in its quote, where the list is in one), so that no marker of the paste is
+  written into an item's text and the list stays as tight as it was: under the last pasted item it
+  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
+  tight. One Undo takes back the items and what followed them. With Track Changes on, where the
+  items can't be written as one insertion (an item that holds code, anywhere but at the end of an
+  item, another person's mark beside the caret), the unit around them is replaced, with the items
+  written as items (format §3.12), and the notice says so: the paste never goes in as text there.
+  In a list of tasks it does, as before, since a widened change of a task can start between its
+  bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
+  Pasting list items into a paragraph outside any list, a paste that starts with anything but a
+  list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
+  in an item), a selection over a marker, and places where Return itself works another way
+  (inside a code span's marks, inside a heading in an item) go in as text, as they did. Right
+  behind a code span's closing mark the caret is in text again, and the items are items.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for
@@ -2302,9 +2366,11 @@ syntax Markdown needs, and never shows them.
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
   at its end (a fence, a setext heading's underline, a heading with a paragraph right under it), or
-  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, and a
-  tag alone on its line, format §3.4), the text is written on its own line, as before, and so it is
-  below them at the end of the document, where ↓ opens the paragraph (#514).
+  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, a
+  tag alone on its line that is no block tag, and a rule, format §3.4), the text is written on its
+  own line, as before (#514). Below such a block at the end of the document, where ↓ opens the
+  paragraph, its opener stands alone on the line right under the block, and its closer on the line
+  after the text, so that rejecting it gives the file back as it was (#1847).
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`
@@ -3767,13 +3833,14 @@ first time, and the pane says plainly what the choice means:
   not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
   Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
   Show Log, the provider by the name people know it by and never the account in its folder's
-  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
-  refusals, which say what is really wrong, and never from a word in the file's name; from
-  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
-  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
-  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
-  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
-  doesn't repeat, and the log holds. A
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed
+  some other way, a reason in Redlines' own words where the system gave one of a few (it took too
+  long, the disk reported an error, the system cancelled the read) and none otherwise, with Show
+  Log (#382): what the agent wrote of it is its own text, which the card doesn't repeat, and the
+  log holds. A cloud read is told after the refusals, which say what is really wrong, and never
+  from a word in the file's name. A comment's run, a question in Ask's bubble and a message in the
+  chat tell a failed read alike, once for each cause and place in a run or a question, and the
+  question is answered all the same; an ACP agent (OpenClaw and the others) tells none yet. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
