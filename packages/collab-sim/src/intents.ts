@@ -35,6 +35,8 @@ export type IntentBody =
   | { kind: 'delete'; tokens: string[] }
   | { kind: 'sub'; tokens: string[]; words: string[] }
   | { kind: 'bold'; tokens: string[]; on: boolean }
+  /** The blocks of the tokens put in a quote, or the quote that holds them taken off (#1882). */
+  | { kind: 'quote'; tokens: string[]; on: boolean }
   /** `note` is the unique text of the thread; the thread's id is only known once it is written. */
   | { kind: 'comment'; tokens: string[]; anchors: Anchor[]; note: string }
   | { kind: 'reply'; note: string; body: string }
@@ -305,6 +307,19 @@ function deriveUnsafe(text: string, intent: Intent, guard: boolean): Derived {
       if (runs.length === 0) return skip('nothing-left');
       const op: FormatOp = { kind: 'inline', format: 'bold', on: body.on };
       const changes = writers.format(text, runs, op, ctx);
+      if (changes.length === 0) return skip('no-change');
+      return { ok: true, changes, summary: summaryOf(intent, {}) };
+    }
+    case 'quote': {
+      const seen = see(text);
+      const runs = runsOf(seen, body.tokens);
+      const first = runs[0];
+      const last = runs.at(-1);
+      if (!first || !last) return skip('nothing-left');
+      // One word is a caret in its block; more are a selection from the first to the last.
+      const range = { from: first.from, to: body.tokens.length > 1 ? last.to : first.from };
+      const op: FormatOp = { kind: 'quote', on: body.on };
+      const changes = writers.format(text, [range], op, ctx);
       if (changes.length === 0) return skip('no-change');
       return { ok: true, changes, summary: summaryOf(intent, {}) };
     }

@@ -13,12 +13,17 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
+import { startCrop } from './image-crop.ts';
 import {
+  canPointImage,
+  IMAGE_IN_DEFINITION,
   IMAGE_IN_HEADING,
   IMAGE_PARTS_PARAGRAPH,
   imageInSelection,
   imageText,
   lookEdit,
+  setImageAlt,
+  setImageLook,
 } from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 import { isWidenedNotice } from './tracked/intent.ts';
@@ -497,5 +502,156 @@ describe('with Track Changes on', () => {
     expect(newestView(applyChanges(written, acceptAll(written))).text).toBe(
       newestView(written).text,
     );
+  });
+});
+
+describe('a reference-style picture (#1849)', () => {
+  const pictureOf = (doc: string) => imageInSelection(load(doc).view.state);
+
+  it('takes its address from its definition, in every form micromark reads', () => {
+    for (const doc of [
+      '![a picture][pic]\n\n[pic]: picture.png\n',
+      '![a picture][PIC]\n\n[pic]: <picture.png> "A title"\n',
+      '![pic][]\n\n[pic]: picture.png\n',
+      '![pic]\n\n[pic]: picture.png\n',
+    ]) {
+      expect(pictureOf(doc), doc).toMatchObject({
+        from: 0,
+        form: 'markdown',
+        src: 'picture.png',
+        base: null,
+        block: null,
+      });
+    }
+    expect(pictureOf('![a picture][pic]\n\n[pic]: picture.png\n')?.alt).toBe('a picture');
+    // The first definition of a label is the one that counts.
+    expect(pictureOf('![a][pic]\n\n[pic]: one.png\n[pic]: two.png\n')?.src).toBe('one.png');
+  });
+
+  it('matches its label as micromark does: case folded down, then up', () => {
+    // `ẞ` is `ß` in lower case and `SS` in upper case, as `ss` is.
+    expect(pictureOf('![a][ẞ]\n\n[ss]: picture.png\n')?.src).toBe('picture.png');
+    expect(pictureOf('![a][a\tb]\n\n[A  B]: picture.png\n')?.src).toBe('picture.png');
+  });
+
+  it('is the text it reads as where nothing defines its label', () => {
+    expect(pictureOf('![a picture][pic]\n')).toBeNull();
+    expect(pictureOf('![a picture][pic]\n\n[other]: picture.png\n')).toBeNull();
+  });
+
+  it('keeps its label when its alt text changes, where the label was its text', () => {
+    const altered = (doc: string) => {
+      const { view } = load(doc);
+      setImageAlt(view, 'A new alt');
+      return view.state.doc.toString().split('\n')[0];
+    };
+    expect(altered('![a picture][pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic][]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+  });
+});
+
+// Every command on a reference-style picture (the review of #2011): its address is in a definition
+// that other pictures may share, and its text has none for a size, an alignment or a crop to go
+// with. Each such command is disabled with its reason, and none writes anything; the alt text, Edit
+// in Preview and deletion (`blocks/reference-picture.test.ts`) act on the picture alone.
+describe('the commands on a reference-style picture (#1849)', () => {
+  const REFERENCE = '![a picture][pic]\n\n[pic]: picture.png\n';
+  const INLINE = '![a picture](picture.png)\n';
+  const COMMANDS = [
+    'image.size.small',
+    'image.size.medium',
+    'image.size.large',
+    'image.size.original',
+    'image.align.left',
+    'image.align.center',
+    'image.align.right',
+    'image.crop',
+  ];
+
+  /** An editor with an Image menu and Crop, the picture drawn, the caret in it. */
+  function menu(doc: string, tracking: boolean, notices: string[] = []) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const cropped: string[] = [];
+    const editor = createEditor(parent, {
+      doc,
+      tracking,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      onNotice: (message) => {
+        if (!isWidenedNotice(message)) notices.push(message);
+      },
+      resolveImage: (src) => `app://${src}`,
+      openImage: () => {},
+      cropImage: (src) => {
+        cropped.push(src);
+        return Promise.resolve('picture-crop.png');
+      },
+    });
+    open.push(editor);
+    forceParsing(editor.view, doc.length, 5000);
+    editor.view.dispatch({ selection: { anchor: 1 } });
+    return { editor, cropped };
+  }
+
+  for (const tracking of [true, false]) {
+    it(`disables size, alignment and crop with the reason, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor } = menu(REFERENCE, tracking);
+      const reasons = editor.getUiState().disabledReasons;
+      for (const id of COMMANDS) expect(reasons[id], id).toBe(IMAGE_IN_DEFINITION);
+      // Its alt text and the file itself are the picture's to change.
+      expect(reasons['image.edit']).toBeUndefined();
+      // The same picture written with its address has them.
+      const inline = menu(INLINE, tracking).editor.getUiState().disabledReasons;
+      for (const id of COMMANDS.filter((id) => id !== 'image.size.original')) {
+        expect(inline[id], id).toBeUndefined();
+      }
+    });
+
+    it(`writes no size or alignment, and says why, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const notices: string[] = [];
+      const { editor } = menu(REFERENCE, tracking, notices);
+      // As the menu and a drag on a handle write it (`setImageLook`).
+      for (const look of [{ width: 120 }, { align: 'center' as const }, { width: null }]) {
+        expect(setImageLook(editor.view, look, undefined, (m) => notices.push(m))).toBe(false);
+      }
+      expect(editor.view.state.doc.toString()).toBe(REFERENCE);
+      expect(notices).toEqual([IMAGE_IN_DEFINITION, IMAGE_IN_DEFINITION, IMAGE_IN_DEFINITION]);
+    });
+
+    it(`writes no cropped copy, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor, cropped } = menu(REFERENCE, tracking);
+      expect(editor.commands.run('image.crop')).toBe(false);
+      expect(
+        startCrop(
+          editor.view,
+          () => Promise.resolve('x.png'),
+          () => {},
+        ),
+      ).toBeNull();
+      expect(cropped).toEqual([]);
+      expect(document.querySelector('.rl-crop')).toBeNull();
+      // Asked before a copy is written: a copy that nothing could point to is never made.
+      expect(canPointImage(editor.view.state, 0)).toBe(false);
+      expect(canPointImage(menu(INLINE, tracking).editor.view.state, 0)).toBe(true);
+      expect(editor.view.state.doc.toString()).toBe(REFERENCE);
+    });
+  }
+
+  it('is drawn with no handles to resize it', () => {
+    const drawn = (doc: string) => {
+      // The caret in the words below, so that the picture is drawn, not its source.
+      const { editor } = menu(`${doc}\nWords.\n`, false);
+      editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length - 2 } });
+      const content = editor.view.contentDOM;
+      return {
+        pictures: content.querySelectorAll('.rl-image img').length,
+        handles: content.querySelectorAll('.rl-image-handle').length,
+      };
+    };
+    expect(drawn(REFERENCE)).toEqual({ pictures: 1, handles: 0 });
+    // The same picture with its address has its handles (one, on the side it isn't anchored to).
+    expect(drawn(INLINE).pictures).toBe(1);
+    expect(drawn(INLINE).handles).toBeGreaterThan(0);
   });
 });

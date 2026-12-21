@@ -97,6 +97,20 @@ can't hold a marker, such as code, is changed whole, as a substitution with the 
 payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd` files, #370), and
 §3.7's agreement with micromark on what a table is.
 
+**A paragraph under the last block, with its opener right under it.** A paragraph typed below a
+table, an image alone, a tag alone that is no block tag or a rule, as the last block of the file,
+has its opener alone on the line right under the block and its closer alone on the line after the
+text (format §3.4, #1847). The rule that makes it hold is in the parse, not the writer: such an
+opener's carrier is its own line break, so the blank line after it is the insertion's, and accepting
+and rejecting both take what the edit wrote and nothing more. The parse passes over lines of markers
+alone, and the blank line above a deleted row's or column's, as the views do, so that deciding them
+leaves the carrier as it was. The writer (`paragraphUnderBlock` in `track.ts`) and the editor
+(`opensAtEnd` in `typing.ts`) ask the same question (`opensUnderBlock` in `parse.ts`), so the editor
+sends the writer only a paragraph it writes this way. `under-block.test.ts` holds the writer, the
+carrier and the deleted row, with LF and CRLF; `picture-down.test.ts` holds each block typed in the
+editor, the file and every order of decisions, and the rows of `<div>` and `<details>`, whose split
+is sound.
+
 ### The random suites: `packages/format/src`
 
 `random-docs.ts` has the seeded generators: `randomDocument` (blocks with other people's insertions,
@@ -421,10 +435,11 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
-- Rejecting a paragraph typed below a table, an image alone, a tag alone or a rule at the end of a
-  file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
-  the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
-  line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
+- An edit on a link reference definition's own line (Backspace at the end of its address, Return
+  at the end of a definition whose address is on a line of its own) writes its marker on that line,
+  which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
+  loses its address (#1997). Text typed on the line under the definitions opens on a line of its
+  own since #1849 (format §3.2).
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
@@ -494,7 +509,8 @@ asked about before it is made untracked (#714, #730, format §3.13). A replaceme
 another person's pending marks: they stay in the payload, and every order of accepting and rejecting
 them and the replacement reads alike (the random suites hold it: `widen-random.test.ts`,
 `block-widen.test.ts`, `typing-order.test.ts`, the walks, and `agent-probe.test.ts`, which counts the
-edits that stay refused). The first guard of #808 refused every such replacement; the failures it
+edits that stay refused; `quote-level.test.ts` for a quote put around blocks or taken off them,
+#1882, a replacement by rule whose new text may be blocks of another kind than the old). The first guard of #808 refused every such replacement; the failures it
 was made for (typing-order seeds 12 and 27, the block move of `walk.test.ts`) were in the harness,
 which decided only the marks that were in the file at the start, not the marks that a decision frees
 (`sampleDecisions` of `blocks/script.ts`); with that fixed, no order of decisions fails.
@@ -545,13 +561,25 @@ The gate's runs were checked by a review's probe of about 10,000 random edits an
 beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
 than the file did.
 
-**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column with blank
-lines around it, and for typing, deleting, pasting and replacing text. Not held:
+**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column, in a list
+item or in a quote, with blank lines around it, and for typing, deleting, pasting and replacing text. Not held:
 
 - A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
-  lines that pandoc misreads. The same goes for a grid table that is indented, in a list item or a
-  quote, which pandoc reads and the library doesn't, and for a table that has a marker on a line
-  already: an edit in it is written as before.
+  lines that pandoc misreads. The same goes for a table that has a marker on a line already: an
+  edit in it is written as before. A table in a list item or a quote is read (#1999), but one in an
+  item whose indent the library can't tie to the item's line above it is not.
+- In a list item whose blank line under a table is empty, a mark that ends under the table leaves
+  the item's indent on that line when it goes: a blank line of spaces, which reads the same, and
+  is not the file byte for byte (§9.7). Under a table that ends its quote or its item, a mark's
+  closer stands on a line of the container of its own, above the empty line that ends it, and
+  leaves a blank line of the container there when it goes; accepting a tracked edit in such a
+  quote's table leaves one too, once (§9.7).
+- Five shapes pandoc reads as a table in a list item or a quote are not read, and an edit in them
+  writes its markers in the cells: a table that is an item's first child, one with the next item
+  right under it, a quote's table with a lazy line, a tab at the item's content column, and a table
+  in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
+  table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
+  the quote has an empty line above the table or is in a quote.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is

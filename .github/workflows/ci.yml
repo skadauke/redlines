@@ -348,17 +348,22 @@ jobs:
   # The timing tests (#1120): every test file that reads REDLINES_COST, with REDLINES_COST=check, on
   # a runner of their own so that they don't share its processors with the other tests. They run
   # in the full runs that test the open Epic's branch every two hours, the schedule's and a
-  # dispatch's (#1346); a push to main and the Epic's pull request to main skip them, as thin runs
-  # do (#432). blocks/cost.test.ts alone takes about 11 minutes.
+  # dispatch's (#1346), and in every pull request (#432): a thin one runs those its change reaches,
+  # as `tests` does, and the Epic's pull request to main runs them all. 17 full runs from
+  # 2026-11-30 to 2026-12-21 read every one at most 0.84 of its bound, so a pull request that
+  # doesn't slow what they time passes them. All of them take 6 to 9 minutes, less than a shard of
+  # `tests`. A push (to main, to an Epic's branch) skips them, its pull request having run them.
   timing:
     needs: changes
-    if: ${{ needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.changes.outputs.ref }}
+          # Thin runs: the history, so that vitest can ask what changed since the base.
+          fetch-depth: ${{ needs.changes.outputs.thin == 'true' && '0' || '1' }}
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6
@@ -375,14 +380,21 @@ jobs:
         run: |
           files=$(git grep -l REDLINES_COST -- '*.test.ts')
           echo "$files"
-          # shellcheck disable=SC2086 # one argument a file; no path has a space
-          pnpm exec vitest run $files
+          if [ "$THIN" = true ]; then
+            # shellcheck disable=SC2086 # one argument a file; no path has a space
+            pnpm exec vitest run --changed "$BASE" --passWithNoTests $files
+          else
+            # shellcheck disable=SC2086
+            pnpm exec vitest run $files
+          fi
         env:
           REDLINES_COST: check
+          THIN: ${{ needs.changes.outputs.thin }}
+          BASE: ${{ github.event.pull_request.base.sha }}
 
   # The one result of the workspace's checks, which a pull request's merge reads (#1120). It passes
   # only when `changes`, `static` and every shard of `tests` succeeded, and `timing` succeeded too,
-  # or was skipped where it doesn't run (anything but a schedule or a dispatch). Anything else, a
+  # or was skipped where it doesn't run (a push). Anything else, a
   # part skipped where it should have run included, fails it, so that an edit to a part's `if:`
   # can't leave it green with nothing tested.
   check:
@@ -398,7 +410,7 @@ jobs:
           [ "$STATIC" = success ] || exit 1
           [ "$TESTS" = success ] || exit 1
           case "$EVENT" in
-            schedule | workflow_dispatch) [ "$TIMING" = success ] || exit 1 ;;
+            schedule | workflow_dispatch | pull_request) [ "$TIMING" = success ] || exit 1 ;;
             *) [ "$TIMING" = skipped ] || exit 1 ;;
           esac
         env:

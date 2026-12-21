@@ -9,6 +9,7 @@
 import {
   HARD_BREAK,
   afterBullet,
+  afterDefinitions,
   bodyStart,
   breakEnd,
   openerRange,
@@ -364,7 +365,10 @@ function scaffolds(
     const { range } = warning;
     if (warning.code !== 'line-start-marker' || !range || warning.id === undefined) continue;
     if (warned.has(warning.id) || current.startsWith('<!--split', range.from)) continue;
-    const kind = lineStartKind(current, range.from, hidden);
+    const read = lineStartKind(current, range.from, hidden);
+    // Under the definitions a paragraph starts with, an opener stands as at a block's start (#1849).
+    const kind =
+      read === 'continuation' && afterDefinitions(current, range.from, hidden) ? 'block' : read;
     if (kind !== 'block' && !(removing && kind === 'continuation')) continue;
     const chain = markersFrom(spots, range.from);
     const stop = chain.findIndex((spot) => !spot.closes && !spot.carries);
