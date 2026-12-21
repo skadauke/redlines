@@ -1328,6 +1328,16 @@ at the outer edge of a whole inline construct. A marker never goes:
    opener may have a line of its own above the block (§3.3; only its closer moves then). Any other,
    and one with no character to take, is replaced with the unit that holds it (§3.12). A change of
    yours whose markers read otherwise before the edit is written so too, by the next key in it.
+   A key at a delimiter that leaves two changes or more in its paragraph (yours among them) is
+   written as typed only where the paragraph reads as its newest view after every order of
+   deciding them: deciding one can bring a letter, or the other's marker, against a run that the
+   other's text ends in (a letter deleted, `._.___` typed in its place, the deletion rejected:
+   the `y` comes back after the run, which the insertion's closer made punctuation to). Else the
+   unit that holds the key is replaced, which takes the neighbor change into the one change
+   (`<!--sub k3x9 x caéz y-->⏎⏎x caéz ._.___⏎<!--/k3x9-->`, #1926). A file that read otherwise in
+   some order before the key stays as it was; and where the replacement reads otherwise in the same
+   way (its unit holds the key and not the change it reads against), the key is written as typed
+   (known, #2036).
    Where another mark stands against the change, with nothing between, its markers and its text
    come and go with its decisions: the change is written as it is typed only where the paragraph
    reads alike in the file and after every order of accepting and rejecting the marks that touch

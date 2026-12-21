@@ -6335,7 +6335,19 @@ function editsWideningIn(
           } catch {
             // no unit holds it: the fine write stays
           }
-          if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // A replacement that reads otherwise in some order of decisions where the fine write
+          // does too (#1926: the unit holds the edit and not the change it reads against) mends
+          // nothing: the fine write stays.
+          if (
+            whole &&
+            !readsOtherMicromark(text, whole.changes) &&
+            !(
+              changesReadOtherwiseInOrders(text, list, whole.changes) &&
+              changesReadOtherwiseInOrders(text, list, written.changes)
+            )
+          ) {
+            return whole;
+          }
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block
@@ -6729,9 +6741,45 @@ function delimiterOrdersDiffer(
   // A pasted run that holds an HTML tag beside a delimiter reads in more ways than the file shows
   // it, in the orders of deciding the marks around it (#1135): each is read, not only compared.
   const tagged = edits.some((edit) => /<\/?[a-z]/i.test(edit.insert) && /[*_~]/.test(edit.insert));
+  if (tagged && ordersReadOtherwiseNear(after, first, last)) return true;
+  return ordersDifferNear(after, first, last) || changesReadOtherwiseInOrders(text, edits, changes);
+}
+
+/**
+ * Whether `changes`, the write of `edits` at a delimiter, leave two changes or more in the
+ * paragraph (the author's own among them, #1926) that read otherwise than the newest view in some
+ * order of deciding them: deciding one can bring a letter, or the other's marker, to stand against
+ * a run that the write left reading as its view. The unit is replaced, the neighbor taken into the
+ * one change; not where the file before the edit read otherwise in some order too, which is the
+ * file's doing and stays as it is.
+ */
+function changesReadOtherwiseInOrders(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || edits.length === 0) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
   return (
-    (tagged && ordersReadOtherwiseNear(after, first, last)) || ordersDifferNear(after, first, last)
+    changesNear(after, first, last) >= 2 &&
+    ordersReadOtherwiseNear(after, first, last) &&
+    !ordersReadOtherwiseNear(
+      text,
+      Math.min(...edits.map((edit) => edit.from)),
+      Math.max(...edits.map((edit) => edit.to)),
+    )
   );
+}
+
+/** How many markers of changes (insertions, deletions, substitutions, splits) open in the
+ * paragraphs from `first` to `last` of `file`, counted from the text: the cheap test first. */
+function changesNear(file: string, first: number, last: number): number {
+  const from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)));
+  const next = file.indexOf('\n\n', last);
+  const stretch = file.slice(from, next < 0 ? file.length : next);
+  return stretch.match(/<!--(?:ins|del|sub|split) [a-z0-9]{4}/g)?.length ?? 0;
 }
 
 /** Another person's mark that starts after an edit taking the whole text of an item's first line
