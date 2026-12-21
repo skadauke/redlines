@@ -30,6 +30,8 @@
     "allow-openclaw-node-status",
     "allow-openclaw-node-stop",
     "allow-install-command-line-at-home",
+    "allow-command-line-status",
+    "allow-remove-command-line",
     "allow-make-default-app",
     "allow-open-files-and-folders-settings",
     "allow-open-openclaw-setup",

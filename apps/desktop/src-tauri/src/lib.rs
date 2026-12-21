@@ -68,6 +68,10 @@ mod file_scope;
 mod crash;
 mod chats;
 mod dev_log;
+// Start as a New Install and Restore My Setup (dev builds): the account's folders, links and
+// preferences are a Mac's (see docs/platforms.md).
+#[cfg(unix)]
+mod new_install;
 mod recovery;
 mod session;
 mod updates;
@@ -133,6 +137,10 @@ struct Identity {
     /// The account's short name (`ada`), when the name is not git's: the handle is made from it,
     /// and the name is the account's full name (#1323).
     login: Option<String>,
+    /// Where the name came from, for the line under the setup's fields (#1869): `git` (git's
+    /// `user.name`), `account` (this Mac's account: its full name, else its short name), or
+    /// `none` when neither gave one and the name is `Me`.
+    source: &'static str,
 }
 
 /// Reads the user's name and email from git's global config. Without a git name, the account's
@@ -160,14 +168,17 @@ fn identity_from(
             name,
             email,
             login: None,
+            source: "git",
         },
-        None => Identity {
-            name: full_name
-                .or_else(|| login.clone())
-                .unwrap_or_else(|| "Me".to_owned()),
-            email,
-            login,
-        },
+        None => {
+            let account = full_name.or_else(|| login.clone());
+            Identity {
+                source: if account.is_some() { "account" } else { "none" },
+                name: account.unwrap_or_else(|| "Me".to_owned()),
+                email,
+                login,
+            }
+        }
     }
 }
 
@@ -411,6 +422,10 @@ fn open_openclaw_setup(app: AppHandle) -> tauri::Result<()> {
 /// Starts the app. The desktop binary calls this from `main`; mobile builds start here directly.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Start as a New Install and Restore My Setup (dev builds) move the web view's storage, so
+    // they happen before anything of WebKit or Tauri starts.
+    #[cfg(unix)]
+    new_install::on_launch();
     // Spelling is checked while typing: WebKit reads its switch once, before the first window.
     spelling::register_defaults();
     let builder = tauri::Builder::default();
@@ -546,6 +561,8 @@ pub fn run() {
             zoom::zoom_level,
             command_line::install_command_line,
             command_line::install_command_line_at_home,
+            command_line::command_line_status,
+            command_line::remove_command_line,
             default_app::default_app,
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
@@ -579,6 +596,12 @@ pub fn run() {
             updates::update_install,
             updates::update_dismiss,
             updates::relaunch,
+            #[cfg(unix)]
+            new_install::setup_state,
+            #[cfg(unix)]
+            new_install::start_as_new_install,
+            #[cfg(unix)]
+            new_install::restore_setup,
             windows::opened_files,
             windows::open_window,
             windows::open_acknowledgements,
@@ -779,11 +802,15 @@ mod tests {
                 name: "Ada Lovelace".to_owned(),
                 email: None,
                 login: some("ada"),
+                source: "account",
             }
         );
-        // No full name either: the short name is the name.
-        assert_eq!(identity_from(None, None, None, some("ada")).name, "ada");
-        assert_eq!(identity_from(None, None, None, None).name, "Me");
+        // No full name either: the short name is the name, from the account still.
+        let short = identity_from(None, None, None, some("ada"));
+        assert_eq!((short.name.as_str(), short.source), ("ada", "account"));
+        // Nothing found: Me, from nowhere, so the setup says nothing of where it came from (#1869).
+        let nothing = identity_from(None, None, None, None);
+        assert_eq!((nothing.name.as_str(), nothing.source), ("Me", "none"));
         // Git's name wins, and the handle is made from the email or that name, as before.
         assert_eq!(
             identity_from(
@@ -796,6 +823,7 @@ mod tests {
                 name: "Ada L.".to_owned(),
                 email: some("ada@example.org"),
                 login: None,
+                source: "git",
             }
         );
     }

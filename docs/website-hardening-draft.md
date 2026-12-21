@@ -211,8 +211,7 @@ in one of them that was wrong. Everything else here is *tested*.
 - **A replacement has a size.** A unit of more than eight blocks is not written as one replacement.
   The person is asked, and the edit is made without tracking.
 - **The refusals that stay.** A few edits are refused where every way of writing would leave the file
-  wrong. One is an edit beside another person's change that ends exactly at the unit's edge. Another
-  is a comment or highlight at the start of a callout's body (a boxed note) in a list item (#1704).
+  wrong. One is an edit beside another person's change that ends exactly at the unit's edge.
 - **The reading of lists and quotes is where the bugs are.** A study of
   84 bugs in Redlines' engine over the last three rounds of work sorted them by cause. In 36 of them
   (43%) the engine had misjudged how Markdown would read a line, or what a key at a block's edge should
