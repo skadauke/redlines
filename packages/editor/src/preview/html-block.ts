@@ -45,6 +45,7 @@ import { parsedField, setViewModeEffect, viewModeField } from '../tracked/field.
 import { imageOfNode } from '../image-size.ts';
 import { imageResolver, sourceOf } from './image.ts';
 import { readTag } from './html-inline.ts';
+import { QUOTE_DEPTHS } from './theme.ts';
 
 /** A source longer than this many lines opens in Plain, at the spot, rather than in the page. */
 const LONG_SOURCE_LINES = 60;
@@ -518,12 +519,36 @@ class HtmlBlockWidget extends WidgetType {
   }
 }
 
+/** How many quotes hold `node`: an open source's head is drawn in them (#1904). */
+function quotesAround(node: SyntaxNode): number {
+  let quotes = 0;
+  for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') quotes++;
+  return quotes;
+}
+
 /** The line above the source that is open: says what it is, and closes it. */
 class SourceHeadWidget extends WidgetType {
-  override eq(): boolean {
-    return true;
+  /** The quotes the block is in, whose bars go on beside the head. */
+  readonly quotes: number;
+
+  constructor(quotes: number) {
+    super();
+    this.quotes = quotes;
+  }
+  override eq(other: SourceHeadWidget): boolean {
+    return other.quotes === this.quotes;
   }
   override toDOM(): HTMLElement {
+    const head = this.head();
+    if (!this.quotes) return head;
+    // In a shell that is the quote's lines (theme.ts), as a struck block in a quote is.
+    const shell = document.createElement('div');
+    const depth = Math.min(this.quotes, QUOTE_DEPTHS);
+    shell.className = `rl-quote rl-quote-shell rl-quote-${depth}`;
+    shell.append(head);
+    return shell;
+  }
+  private head(): HTMLElement {
     const head = document.createElement('div');
     head.className = 'rl-html-source-head';
     const name = document.createElement('span');
@@ -551,7 +576,8 @@ export function htmlBlock(b: BlockSink, node: SyntaxNode): 'drawn' | 'source' | 
   const block = linesOf(state, node);
   const inside = contained(state, node);
   if (isSourceOpen(state, block)) {
-    const head = Decoration.widget({ widget: new SourceHeadWidget(), block: true, side: -1 });
+    const widget = new SourceHeadWidget(quotesAround(node));
+    const head = Decoration.widget({ widget, block: true, side: -1 });
     // Above the block's first line, which in a quote starts with the quote's marks.
     b.push(head.range(state.doc.lineAt(block.from).from));
     for (let n = state.doc.lineAt(block.from).number; n <= state.doc.lineAt(block.to).number; n++) {

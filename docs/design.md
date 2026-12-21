@@ -843,7 +843,9 @@ Redlines covers everything in the Markdown Guide's
   outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
   space between two of its blocks, and starts and stops at the space around the quote. An HTML
   block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
-  after it is drawn as itself. A table in a quote stays source (§5.8).
+  after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
+  drawn in the quote, struck, beside its bars, with none of the quote's `>`, and an HTML block's
+  source, open, is a box inside the bars. A table in a quote stays source (§5.8).
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor

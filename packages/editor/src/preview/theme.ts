@@ -27,10 +27,12 @@ type ThemeSpec = Parameters<typeof EditorView.baseTheme>[0];
 
 /**
  * The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. Where
- * the quote goes on through the space, above the line or below it (#1904), its own inset is 0.
+ * the quote goes on through the space, above the line or below it (#1904), or there is no space on
+ * a side, that side isn't clipped: a pixel past the line, since a clip at its edge cuts the border
+ * a pixel short where the line's height is fractional, and the bar shows a seam.
  */
 const QUOTE_CLIP =
-  'inset(var(--rl-quote-clip-top, var(--rl-clip-top, 0px)) -100vw var(--rl-quote-clip-bottom, var(--rl-clip-bottom, 0px)) -100vw)';
+  'inset(var(--rl-quote-clip-top, var(--rl-clip-top, -1px)) -100vw var(--rl-quote-clip-bottom, var(--rl-clip-bottom, -1px)) -100vw)';
 
 /** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
  * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
@@ -65,7 +67,9 @@ function quoteDepthRules(): ThemeSpec {
     const bars = Array.from({ length: depth - 1 }, (_, i) => i + 2);
     const top = (bar: number) => `var(--rl-bar-${bar}-top, 0px)`;
     const bottom = (bar: number) => `var(--rl-bar-${bar}-bottom, 0px)`;
-    rules[`.cm-line.rl-quote-${depth}`] = {
+    // A block widget in a quote is drawn in a shell that is the quote's lines (`rl-quote-shell`):
+    // a struck block (tracked/decorations.ts), the head of an HTML block's source (html-block.ts).
+    rules[`.cm-line.rl-quote-${depth}, .rl-quote-shell.rl-quote-${depth}`] = {
       '--rl-quote-in': quoteIn(depth),
       backgroundImage: bars.map(() => 'linear-gradient(var(--rl-rule), var(--rl-rule))').join(', '),
       backgroundRepeat: 'no-repeat',
@@ -73,8 +77,8 @@ function quoteDepthRules(): ThemeSpec {
       backgroundPosition: bars.map((bar) => `${quoteIn(bar - 1)} ${top(bar)}`).join(', '),
     };
   }
-  rules['.cm-line.rl-quote-on'] = { '--rl-quote-clip-top': '0px' };
-  rules['.cm-line.rl-quote-down'] = { '--rl-quote-clip-bottom': '0px' };
+  rules['.cm-line.rl-quote-on'] = { '--rl-quote-clip-top': '-1px' };
+  rules['.cm-line.rl-quote-down'] = { '--rl-quote-clip-bottom': '-1px' };
   // Where neither side is clipped, no clip at all: a clip of nothing still cuts the border at the
   // line's edge, a pixel short where the line's height is fractional, and the bar shows a seam.
   // After the space rules, whose clips these replace.
@@ -105,7 +109,7 @@ function spaceRules(): ThemeSpec {
     // A struck block (tracked/decorations.ts) takes the space of the kind it was.
     const above = { paddingTop: `calc(${space(kind)} + var(--rl-above, 0px))` };
     rules[`.cm-line.rl-space-${kind}`] = above;
-    rules[`.rl-struck.rl-space-${kind}`] = above;
+    rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
     // An alert under an alert (#389): the box's first line takes the space as padding, which the
     // tint would paint, so the tint is clipped to the box (a transparent border would square the
@@ -728,6 +732,31 @@ export const baseThemeSpec: ThemeSpec = {
     borderTopRightRadius: '6px',
   },
   '.cm-line.rl-quote.rl-codeblock-last::before': {
+    borderBottomLeftRadius: '6px',
+    borderBottomRightRadius: '6px',
+  },
+  // The source of an HTML block in a quote (#1904), open: a box as code in a quote is, its head in
+  // a shell of the quote's lines, so that the bars go on beside both.
+  '.rl-quote-shell': { display: 'flow-root' },
+  '.cm-line.rl-quote.rl-html-source': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
+  },
+  '.cm-line.rl-quote.rl-html-source::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: '0',
+    left: 'var(--rl-quote-in)',
+    right: '0',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-html-source-last': { marginBottom: '0', paddingBottom: '0.4em' },
+  '.cm-line.rl-quote.rl-html-source-last::before': {
+    bottom: '0.4em',
     borderBottomLeftRadius: '6px',
     borderBottomRightRadius: '6px',
   },

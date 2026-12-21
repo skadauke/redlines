@@ -3,7 +3,7 @@
 // quote beside the same kind at the top level.
 
 import type { Page } from '@playwright/test';
-import { expect, test } from '../src/journey.ts';
+import { expect, test, type Journey } from '../src/journey.ts';
 
 /** Saves a flat-colored picture `width` × `height` at `path`, for the page's stand-in for files. */
 async function save(page: Page, path: string, width: number, height: number): Promise<void> {
@@ -122,6 +122,71 @@ const NESTED = [
   '',
 ].join('\n');
 
+/** A quote with blocks of each kind to change, and a quote in it. */
+const CHANGED = [
+  '# Changes in quotes',
+  '',
+  '> Text under it.',
+  '>',
+  '> - an item',
+  '> - another',
+  '>',
+  '> > A quote in the quote,',
+  '> > its second line.',
+  '> >',
+  '> > A paragraph to go.',
+  '> >',
+  '> > ```',
+  '> > code in it',
+  '> > ```',
+  '> >',
+  '> > Under the code.',
+  '> >',
+  '> > ```',
+  '> > code to go',
+  '> > ```',
+  '> >',
+  '> > > Three deep, to go.',
+  '>',
+  '> The outer quote again.',
+  '',
+  'After.',
+  '',
+].join('\n');
+
+/**
+ * Tracked changes in a quote, made as a person makes them: text typed and deleted in its blocks,
+ * a paragraph, a code block and a quote in the quote deleted whole, and the whole of code and of a
+ * paragraph replaced.
+ */
+async function changeInQuotes(j: Journey): Promise<void> {
+  await j.caretAfter('Text under it');
+  await j.type(' typed', 'fast');
+  await j.caretAfter('another');
+  await j.type(' more', 'fast');
+  await j.selectText('second ');
+  await j.press('Backspace');
+  // From the start of a paragraph to the start of the block under it.
+  let text = await j.cmText();
+  let at = text.indexOf('A paragraph to go.');
+  await j.place(at, text.indexOf('```', at));
+  await j.press('Backspace');
+  await j.selectText('code in it');
+  await j.type('Z', 'fast');
+  await j.selectText('The outer quote again.');
+  await j.type('Replaced.', 'fast');
+  // From the end of a paragraph to the end of the code under it, and then of the quote under that.
+  text = await j.cmText();
+  at = text.indexOf('Under the code.') + 'Under the code.'.length;
+  await j.place(at, text.indexOf('```', text.indexOf('code to go')) + 3);
+  await j.press('Backspace');
+  text = await j.cmText();
+  at = text.indexOf('\n', text.indexOf('Under the code.'));
+  await j.place(at, text.indexOf('to go.', text.indexOf('Three')) + 'to go.'.length);
+  await j.press('Backspace');
+  await j.caretAfter('After.');
+}
+
 test.describe('blocks in a quote @blocks', () => {
   test('a quote in a quote has a bar of its own, and the outer bar goes on', async ({ start }) => {
     const j = await start({ tracking: false, view: 'redlines' });
@@ -165,6 +230,69 @@ test.describe('blocks in a quote @blocks', () => {
     await j.shot('quote-blocks-top-level');
   });
 
+  test('changes in a quote are drawn in it, a block deleted whole too', async ({ start }) => {
+    const j = await start({
+      doc: CHANGED,
+      file: 'quote-changes.md',
+      tracking: true,
+      view: 'redlines',
+    });
+    await changeInQuotes(j);
+    await j.shot('quote-changes');
+    const written = await j.cmText();
+    expect(written, 'the deletions are tracked').toMatch(/<!--del \w+ A paragraph to go\./);
+    expect(written).toMatch(/<!--sub \w+ \\x60\\x60\\x60\\n> > code in it/);
+    expect(written).toMatch(/<!--del \w+ \\n> >\\n> > \\x60\\x60\\x60\\n> > code to go/);
+    // Each struck block is in the quote: no `>` drawn, the quote's bars beside it, and code in a
+    // box that starts where the quote's code does.
+    const struck = await j.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.cm-content .rl-struck')].map((block) => ({
+        text: block.textContent ?? '',
+        classes: [...block.classList],
+        code: (() => {
+          const box = block.querySelector('.rl-codeblock');
+          return box ? box.getBoundingClientRect().left : null;
+        })(),
+      })),
+    );
+    expect(struck.map((block) => block.text)).toEqual([
+      'A paragraph to go.',
+      'code in it',
+      'code to go',
+      'Three deep, to go.',
+    ]);
+    for (const block of struck) {
+      expect(block.classes, block.text).toEqual(expect.arrayContaining(['rl-quote', 'rl-quote-2']));
+    }
+    const live = await j.page.evaluate(() => {
+      const line = [...document.querySelectorAll<HTMLElement>('.cm-line.rl-codeblock')].find(
+        (each) => each.textContent === 'Z',
+      )!;
+      const rect = line.getBoundingClientRect();
+      // The box is the line's `::before`, placed inside the line's border, the quote's bar.
+      const border = parseFloat(getComputedStyle(line).borderLeftWidth);
+      return rect.left + border + parseFloat(getComputedStyle(line, '::before').left);
+    });
+    for (const block of struck.filter((each) => each.code !== null)) {
+      expect(block.code, `${block.text}: the quote's code box`).toBeCloseTo(live, 0);
+    }
+  });
+
+  test('changes in a quote, in the simple look', async ({ start }) => {
+    const j = await start({
+      doc: CHANGED,
+      file: 'quote-changes.md',
+      tracking: true,
+      view: 'simple',
+    });
+    await changeInQuotes(j);
+    await j.shot('quote-changes-simple');
+    await expect(j.content.locator('.rl-struck')).toHaveCount(0);
+    expect(await lineAt(j.page, 'Replaced.')).toMatchObject({
+      classes: expect.arrayContaining(['rl-quote']),
+    });
+  });
+
   test('an HTML block in a quote is selected by a click, and opens its source', async ({
     start,
   }) => {
@@ -205,6 +333,14 @@ test.describe('blocks in a quote @blocks', () => {
       '</p>',
     ]);
     await j.shot('quote-html-source');
+    // The head and the box are inside the quote's bar, which goes on beside them.
+    const quoted = (await lineAt(j.page, 'Quoted:'))!;
+    const head = await j.page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.rl-html-source-head')!;
+      return { left: el.getBoundingClientRect().left, shell: el.parentElement!.className };
+    });
+    expect(head.shell).toContain('rl-quote-shell');
+    expect(head.left, 'the head starts at the quote’s text').toBeCloseTo(quoted.first, 0);
     expect(await j.page.evaluate(() => window.__redlines!.editor.getDoc())).toBe(doc);
   });
 
