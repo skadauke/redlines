@@ -3,6 +3,7 @@
 // offsets. With the place unchanged it is what the filter wrote; with text added, moved or
 // deleted around it, it lands where its words are, keeps text whose paragraph is gone, and does
 // nothing for a deletion whose text is gone. Never a new refusal, never a change to the original.
+import { forceParsing } from '@codemirror/language';
 import type { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { newestView, originalView, parse } from '@redlines/format';
@@ -50,6 +51,7 @@ function editor(doc: string, tracking = true, seed = 7) {
       }),
     ],
   });
+  forceParsing(made.view, made.view.state.doc.length, 5000);
   open.push(made);
   return { editor: made, intents };
 }

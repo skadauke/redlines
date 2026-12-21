@@ -774,7 +774,12 @@ Redlines covers everything in the Markdown Guide's
   measure the same whether the table is drawn whole or in part (the room under a table is counted as
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
-  (#1875). A
+  (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
+  padding. A list item's lines and a quote's are counted in the narrower width past their marker or
+  rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
+  its cells' words will wrap to in the columns' widths, with its code in the code's font. Each row
+  counts for itself, so a row drawn changes the page only by what it alone was counted short. A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
@@ -1797,7 +1802,16 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   tint, underline or struck text: a deleted row has no row of its own there, so its bar is on the
   row that stands where it was (the row below it, or the last row), as the bar of a block deleted
   whole is on the block below (#1877: it had none, and the deletion left no sign), and a moved row's
-  bar is at its new place alone. Simple shows what
+  bar is at its new place alone. A comment or a highlight that was wholly in a row deleted with
+  Track Changes on stays with the deletion until it is decided (format §3.7, rule 4; #1475): the
+  ghost row draws the cells without its markers and the commented text in the tint of the comment's
+  author, around the struck text, as deleted text in a comment's range is drawn (#1376), and the
+  comment's note is in the rail beside the ghost (level with the row it comes back in front of).
+  Rejecting the deletion gives the row back with the comment on its words; accepting it makes the
+  comment a point comment. A deleted column's ghost cells do the same for a comment in one of
+  them, the note level with that cell's row. In a table with a pending move, a comment is not kept
+  (it is a point at once, as before), since where its point goes would depend on which is decided
+  first. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").
@@ -2352,7 +2366,9 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
+  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).

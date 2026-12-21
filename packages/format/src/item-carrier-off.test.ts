@@ -15,6 +15,7 @@ import { untrackedFormat } from './formatting.ts';
 import { trackedEdit } from './track.ts';
 import type { Person, TextChange } from './types.ts';
 import { untrackedEdit } from './untracked.ts';
+import { parse } from './parse.ts';
 import { newestView } from './views.ts';
 
 const typed = (doc: string, at: number, insert: string, by: Person, id: string) =>
@@ -224,16 +225,10 @@ describe('a list item that a mark starts, edited at its marker with Track Change
     for (const [where, base] of LISTS) {
       for (const [mark, make] of MARKS) {
         const doc = make(base, base.indexOf('Text'));
-        // A task of a loose list under two openers reads as two paragraphs as tracked typing
-        // writes it, before any edit here (#1969).
-        if (where === 'a task of a loose list' && mark === 'a deletion and an insertion') continue;
         // The opener is alone after the item's marker, with its carrier after it.
         expect(bodyOf(doc), `${where}, ${mark}`).toMatch(/-->\r?\n/);
         for (const [what, edit] of EDITS) {
           const label = `${where}, ${mark}, ${what}`;
-          // A bullet typed after a task's box is text of the task, which the format reads as a
-          // container (#1980).
-          if (/task/.test(where) && what === '`- ` in front of the opener') continue;
           let after: string;
           try {
             after = off(doc, edit(doc));
@@ -343,5 +338,34 @@ describe("the openers on a loose task's box line, after later edits (#1993)", ()
       [],
     );
     expect(untrackedEdit(chained, { from: at, to: at, insert: ' ' }, { author: ada })).toEqual([]);
+  });
+});
+
+describe("a bullet typed after a task's box (#1980)", () => {
+  it('is text of the task: the opener after it stands in the line, with no carrier', () => {
+    const base = '- [ ] one\n- [ ] Text here.\n- [ ] three\n';
+    const at = base.indexOf('Text');
+    const inserted = applyChanges(
+      base,
+      trackedEdit(base, { from: at, to: at, insert: 'New ' }, context(bo, ['k3x9'])),
+    );
+    const noted = applyChanges(
+      base,
+      addComment(base, { from: at, to: at + 4 }, 'Hm', context(bo, ['k3x9'])).changes,
+    );
+    for (const bullet of ['- ', '* ', '1. ']) {
+      for (const [mark, doc, line] of [
+        ['an insertion', inserted, `- [ ] ${bullet}<!--ins k3x9-->New <!--/k3x9-->Text here.`],
+        ['a comment', noted, `- [ ] ${bullet}<!--cmt k3x9-->Text<!--/k3x9--> here.`],
+      ] as const) {
+        const label = `${bullet.trim()} in front of ${mark}`;
+        const opener = doc.indexOf('<!--');
+        const after = off(doc, { from: opener, to: opener, insert: bullet });
+        expect(bodyOf(after).split('\n')[1], label).toBe(line);
+        expectSound(label, after);
+        // The scanner reads the same prefix: the opener has text in front of it, and no warning.
+        expect(parse(after).warnings, label).toEqual([]);
+      }
+    }
   });
 });

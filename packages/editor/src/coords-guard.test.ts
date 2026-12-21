@@ -65,4 +65,39 @@ describe('the place under a point whose line is counted and not drawn', () => {
     };
     expect(() => view.posAtCoords(point, false)).toThrow(RangeError);
   });
+
+  it('places a click there, through CodeMirror’s own mouse handling', () => {
+    // Build 24's report of a click (`scanTile` ← … ← `runHandlers` ← `handleEvent`): the press's
+    // selection asks `view.posAndSideAtCoords` (`basicMouseSelection`), whose call of the lookup is
+    // a tail call, which WebKit's stack leaves out. The guard wraps that method.
+    /** A press over the second line, which is counted and not drawn: the view after it. */
+    const press = (guard: boolean) => {
+      const clicked = new EditorView({
+        parent: document.body,
+        state: EditorState.create({ doc: 'One line.\nA second line.\nA third.\n' }),
+      });
+      const block = clicked.lineBlockAt(clicked.state.doc.line(2).from);
+      (clicked as unknown as Internals).docView.lineAt = () => null;
+      // happy-dom says a focused view's selection changed while the press's update runs, which a
+      // browser says after it: the view isn't focused here.
+      clicked.contentDOM.focus = () => {};
+      if (guard) guardCoords(clicked);
+      try {
+        clicked.contentDOM.dispatchEvent(
+          new MouseEvent('mousedown', {
+            bubbles: true,
+            button: 0,
+            detail: 1,
+            clientX: 5,
+            clientY: clicked.documentTop + block.top + block.height / 2,
+          }),
+        );
+        return clicked.state.selection.main.head;
+      } finally {
+        clicked.destroy();
+      }
+    };
+    expect(() => press(false), 'without the guard the press threw').toThrow(TypeError);
+    expect(press(true), 'with it, the press is placed at the line').toBe(second);
+  });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { createEditor, undo } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import type { ProjectRoot } from '@redlines/plugin-api';
@@ -68,6 +69,7 @@ describe('the document keeper', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const editor = createEditor(parent, { doc, author: ada });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     const shown: string[] = [];
     const keeper = documentKeeper({
       editor: () => editor,

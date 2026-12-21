@@ -3,7 +3,8 @@
 // same, all accepted is the newest view and all rejected the original's bytes. Each table ends by
 // being deleted whole, by one of the three or plain, alone in the file and among paragraphs: refused
 // exactly when another person's change is in it, and otherwise the same in every order. A comment
-// inside a row that moves, in every pipe layout, travels with the row both ways (#371). Alignment
+// inside a row that moves, in every pipe layout, travels with the row both ways (#371), and one in a
+// row or a column deleted with Track Changes on stays in the deletion until it is decided (#1475). Alignment
 // changes (tracked and plain, one column) meet the layouts without outer pipes, where the mark stands at
 // the line's end: a row operation on the header drawn while one is pending is refused with the alignment
 // words, tracked or plain, and every other row operation is written (format §3.7, rule 5).
@@ -14,6 +15,7 @@ import { applyChanges } from './changes.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { isAlignPoint } from './table-align.ts';
 import { expectCommentsTravel } from './table-move-oracle.ts';
@@ -184,6 +186,133 @@ function notedMove(
 }
 
 /**
+ * Comments in a row or a column, by two people at most (in one cell, across two cells of a row, or a
+ * point), and that row or column deleted with Track Changes on by a third, and sometimes the one
+ * next to it too, by another (format §3.7, rule 4; #1475): a comment wholly in what is deleted stays
+ * in the deletion until it is decided. Every order of the decisions writes the same bytes, the point
+ * of an accepted deletion's comment included, no decision is refused, and where every comment stayed
+ * in a deletion, rejecting all gives the file back byte for byte. Returns whether it was drawn, and
+ * whether a comment stayed in a deletion.
+ */
+function notedDelete(
+  initial: string,
+  columns: number,
+  random: () => number,
+  label: string,
+): { drawn: boolean; kept: boolean } {
+  const none = { drawn: false, kept: false };
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+  const ids = () => [...POOL].sort(() => random() - 0.5);
+  const first = readTables(initial, parse(initial))[0];
+  if (!first) return none;
+  const axis = columns > 1 && random() < 0.4 ? 'col' : 'row';
+  const count = axis === 'row' ? first.rows.length : columns;
+  // (the header is a row that can't be deleted while body rows stay; a body row is drawn)
+  const index =
+    axis === 'row' ? 1 + Math.floor(random() * (count - 1)) : Math.floor(random() * count);
+  if (axis === 'row' && count < 2) return none;
+  const notes = Array.from({ length: 1 + Math.floor(random() * 2) }, () => ({
+    who: pick([bo, claudeAda]),
+    kind: pick<NoteKind>(['cell', 'across', 'point']),
+    row: axis === 'row' ? index : Math.floor(random() * first.rows.length),
+    cell: axis === 'row' ? Math.floor(random() * columns) : index,
+    roll: random(),
+  }));
+  let commented = initial;
+  for (const { who, kind, row, cell, roll } of notes) {
+    const cells =
+      readTables(commented, parse(commented))[0]?.rows[row]?.cells.slice(0, columns) ?? [];
+    const here = cells[cell];
+    const next = cells[cell + 1];
+    if (!here || (kind === 'across' && !next)) return none;
+    const size = here.textTo - here.textFrom;
+    const start = here.textFrom + Math.floor(roll * (size + (kind === 'point' ? 1 : 0)));
+    const range =
+      kind === 'point'
+        ? { from: start, to: start }
+        : kind === 'across'
+          ? {
+              from: Math.max(here.textFrom, here.textTo - 1),
+              to: Math.min(next?.textTo ?? 0, (next?.textFrom ?? 0) + 1),
+            }
+          : { from: start, to: Math.min(here.textTo, start + 1 + Math.floor(roll * 3)) };
+    if (kind !== 'point' && range.from === range.to) return none;
+    try {
+      commented = applyChanges(
+        commented,
+        addComment(commented, range, 'A note.', context(who, ids())).changes,
+      );
+    } catch (error) {
+      if (error instanceof EditError) return none;
+      throw error;
+    }
+  }
+  const tableAt = (text: string) => readTables(text, parse(text))[0]?.from ?? 0;
+  const remove = (text: string, at: number, who: typeof ada): string => {
+    const op: TableOp =
+      axis === 'row'
+        ? { kind: 'deleteRows', table: tableAt(text), rows: [at] }
+        : { kind: 'deleteCols', table: tableAt(text), cols: [at] };
+    return applyChanges(text, tableEdit(text, op, context(who, ids())).changes);
+  };
+  try {
+    let text = remove(commented, index, ada);
+    const afterFirst = text;
+    // The one next to it deleted too, by another person: the one that took its place, or the one
+    // before it.
+    if (random() < 0.5) {
+      const now = readTables(text, parse(text))[0];
+      const left = axis === 'row' ? (now?.rows.length ?? 0) : (now?.aligns.length ?? 0);
+      const at = random() < 0.5 ? index : index - 1;
+      if (at >= (axis === 'row' ? 1 : 0) && at < left && left > (axis === 'row' ? 2 : 1)) {
+        text = remove(text, at, bo);
+      }
+    }
+    const threads = parse(text).ledger.comments.map((thread) => thread.id);
+    expectInOrder(label, threads, text);
+    expectEveryOrderAlike(label, text, bodyOf);
+    expectNoDecisionRefused(label, text);
+    // Every comment that stayed in a deletion: rejecting all is the file before the deletions, byte
+    // for byte for rows; a column comes back with a pipe at the end of every row, and the first
+    // column with one at the start, which a table without them had not, so there the words and the
+    // comments' ranges are the same.
+    // (after each deletion: one that made a point at once and a second that kept what it left
+    // gives back the point, not the comment as it was)
+    const outside = (file: string) => scanIds(bodyOf(file)).some((id) => threads.includes(id));
+    const kept = threads.length > 0 && !outside(afterFirst) && !outside(text);
+    if (kept) {
+      const back = applyChanges(text, rejectAll(text));
+      const piped = first.rows.every((row) =>
+        /^[ \t]*\|.*\|[ \t]*$/.test(initial.slice(row.from, row.to)),
+      );
+      if (axis === 'row' || piped) {
+        expect(back, label).toBe(commented);
+      } else {
+        expect(blockLeaves(newestView(back).text), label).toEqual(
+          blockLeaves(newestView(commented).text),
+        );
+        const ranged = (file: string) =>
+          parse(file)
+            .marks.filter((mark) => mark.kind === 'cmt')
+            .map((mark) => `${mark.id} ${mark.segments.every((segment) => !segment.close)}`);
+        expect(ranged(back), label).toEqual(ranged(commented));
+      }
+    }
+    return { drawn: true, kept };
+  } catch (error) {
+    if (error instanceof EditError) return none;
+    throw error;
+  }
+}
+
+/** The ids of the markers of the body as they stand, outside every payload. */
+function scanIds(body: string): string[] {
+  return [...body.matchAll(/<!--\/?(?:cmt )?([a-z0-9]{4})(?:-->| )/g)].map(
+    (found) => found[1] ?? '',
+  );
+}
+
+/**
  * A run of blank lines between two blocks of text is one blank line to Markdown, and a widened write
  * may leave the blanks around a deleted table as they were. A run is read as one only between lines
  * of plain text or headings: never beside a fenced or an indented code block, an HTML block or a
@@ -248,7 +377,10 @@ function expectWholeTableDeleted(
     const other = parsed.marks.find(
       (mark) => mark.kind !== 'cmt' && mark.kind !== 'hl' && mark.entry.by !== who?.handle,
     );
-    const comments = parsed.marks.some((mark) => mark.kind === 'cmt');
+    // (a comment kept in a deleted row's payload is in the table too, format §3.7 rule 4)
+    const comments =
+      parsed.marks.some((mark) => mark.kind === 'cmt') ||
+      payloadMarksOf(parsed).some((found) => found.mark.kind === 'cmt');
     let after: string;
     try {
       const done = who ? tableEdit(body, op, context(who, ids())) : untrackedTableEdit(body, op);
@@ -360,6 +492,8 @@ describe('rows, random', () => {
     let beside = 0;
     // The pipe layouts that a comment in a moved row has been tried in, and how often.
     const noted = new Map<string, number>();
+    // The pipe layouts that a comment kept in a deleted row or column has been drawn in.
+    const keptInDeletions = new Map<string, number>();
     for (let n = 0; n < fuzzCount(120); n++) {
       const columns = 1 + Math.floor(random() * 3);
       // Half the tables have no outer pipes, or one of them (#289); a table of one column needs
@@ -531,6 +665,14 @@ describe('rows, random', () => {
       if (notedMove(initial, columns, lead, phase, `${JSON.stringify(lines)} noted move`)) {
         noted.set(layout, (noted.get(layout) ?? 0) + 1);
       }
+      // Comments in a row or a column deleted with Track Changes on, kept in the deletion (#1475).
+      const deleted = notedDelete(
+        initial,
+        columns,
+        seeded(seed * 100019 + n),
+        `${JSON.stringify(lines)} noted delete`,
+      );
+      if (deleted.kept) keptInDeletions.set(layout, (keptInDeletions.get(layout) ?? 0) + 1);
       const label = `${JSON.stringify(lines)} ${steps.join(' / ')}`;
       // The table deleted whole, which ends every table's story: by each of the people in turn, with the
       // ids shuffled by a stream of its own. Nothing here draws from the stream that makes the tables, so
@@ -619,6 +761,8 @@ describe('rows, random', () => {
         'no leading pipe, trailing pipe',
       ]);
       expect(Math.min(...noted.values())).toBeGreaterThanOrEqual(3);
+      // And comments kept in deleted rows and columns, in every layout.
+      expect(keptInDeletions.size).toBe(4);
     }
   }, 3_600_000);
 });

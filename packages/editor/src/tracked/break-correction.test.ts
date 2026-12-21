@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { redo, undo } from '../history/index.ts';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
@@ -70,6 +71,7 @@ function load(doc: string, options: Partial<EditorOptions> = {}) {
     ...options,
     extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3', 'd4d4') })],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return { editor, questions, correctWord };
 }

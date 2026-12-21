@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A move that reaches more blocks than a widened edit holds is never refused: the person is asked,
 // and the move is made without tracking on Make Edit (design: widen, alert or disable, §3.1).
+import { forceParsing } from '@codemirror/language';
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // No fine or widened write is made for a move this far (a document that only a mock can reach).
@@ -77,6 +78,7 @@ function load(answers: UntrackedAnswer[], asking = true, skip: () => boolean = (
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: 1 } });
   return { editor, asked, titles };

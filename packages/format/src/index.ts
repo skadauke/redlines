@@ -133,6 +133,7 @@ export { rangeEdge, untrackedEdit } from './untracked.ts';
 export type { UntrackedContext } from './untracked.ts';
 export { newestView, originalView, reviewView, threadEntries } from './views.ts';
 export { findInPayload, newestOldText, newestOldTextOf, payloadMarksOf } from './payload-marks.ts';
+export { keptInDeletion, keptThreadPlace } from './table-kept.ts';
 export type { PayloadFound } from './payload-marks.ts';
 export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './block-move.ts';
 export type { BlockGap, BlockRun } from './block-move.ts';

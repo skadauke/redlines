@@ -1918,7 +1918,7 @@ function firstLineBefore(
 /** What a block's first line has in front of its text: a container prefix, then the `#`s of a
  * heading. */
 const BLOCK_LEAD =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*(?:#{1,6}[ \t]+)?$/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*(?:#{1,6}[ \t]+)?$/;
 
 /** Whether the last line of `text` is a line break and nothing but the prefix of a block after it
  * (`> `, `6. `, `## `): a marker that follows it starts the line of the block. */
@@ -7860,6 +7860,18 @@ function withPipes(
   };
   const changes: TextChange[] = [];
   const used = new Set<PipeWrite>();
+  // A bare marker's space that a change takes in (the replacement of the unit that holds the
+  // marker, written after the space): the replacement is written from the text as it is, whose old
+  // text is the marker without it, so that rejecting gives the file back (#2021).
+  let offset = 0;
+  for (const write of sorted) {
+    const place = write.at + offset;
+    const end = place + write.insert.length;
+    if (/^[ \t]+$/.test(write.insert) && done.changes.some((c) => c.from < place && end <= c.to)) {
+      throw new EditError(NO_FINE_FORM, 'no-legal-placement');
+    }
+    offset += write.insert.length;
+  }
   for (const change of done.changes) {
     const from = back(change.from);
     for (const write of sorted) {
