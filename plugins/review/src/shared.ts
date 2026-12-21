@@ -31,7 +31,7 @@ import {
   type Segment,
   suggestions,
   type Time,
-  plainPayload,
+  newestOldTextOf,
   quoteLevelChange,
 } from '@redlines/format';
 
@@ -257,8 +257,7 @@ export function changeTexts(parsed: Parsed, change: MarkRange): ChangeTexts {
     const label = formatLabel(lifted ? [{ kind: 'quote', on: false }] : ops);
     return { old: '', added: '', label };
   }
-  const old =
-    change.kind === 'del' || change.kind === 'sub' ? plainPayload(change.payload ?? '') : '';
+  const old = change.kind === 'del' || change.kind === 'sub' ? newestOldTextOf(parsed, change) : '';
   const added =
     change.kind === 'split' ? '\n' : change.kind === 'del' ? '' : insertedText(parsed, change);
   // Blocks put in a quote, or taken out of one, as a replacement of their unit (format §2.6,
