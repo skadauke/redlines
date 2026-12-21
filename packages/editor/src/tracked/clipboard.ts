@@ -295,8 +295,10 @@ function inCode(state: EditorState, pos: number): boolean {
     let node = syntaxTree(state).resolveInner(pos, -1) as { name: string; parent: unknown } | null;
     node;
   ) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'InlineCode')
-      return true;
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+    // A code span, but not the place right behind its closing mark, which is text again (list
+    // items pasted there left their first marker in the item, #1876).
+    if (node.name === 'InlineCode' && pos < (node as unknown as { to: number }).to) return true;
     node = node.parent as typeof node;
   }
   return false;
