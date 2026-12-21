@@ -136,6 +136,53 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
   });
 
+  it('says the preview and thumbnails are on already, and installs nothing for them (#1872)', async () => {
+    const { container, deps, click } = setup({ quickLookOn: () => Promise.resolve(true) });
+    void runWelcome(deps);
+    click('Continue');
+    await tick();
+    click('Continue');
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Quick Look preview"]',
+    )!;
+    await tick();
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(true);
+    const row = box.closest('.rl-onb-install')!;
+    expect(row.textContent).toContain('Already on.');
+    // It says what the preview is, and sends nobody to System Settings.
+    expect(row.textContent).not.toContain('System Settings');
+    click('Install and Continue');
+    await tick();
+    await tick();
+    expect(deps.install.quickLook).not.toHaveBeenCalled();
+    expect(deps.install.commandLine).toHaveBeenCalledOnce();
+    expect(row.textContent).toContain('Already on.');
+  });
+
+  it('turns them on with the others where they aren’t on, or the app can’t tell (#1872)', async () => {
+    for (const quickLookOn of [
+      () => Promise.resolve(false),
+      () => Promise.reject(new Error('no')),
+    ]) {
+      const { container, deps, click } = setup({ quickLookOn });
+      void runWelcome(deps);
+      click('Continue');
+      await tick();
+      click('Continue');
+      await tick();
+      const box = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Quick Look preview"]',
+      )!;
+      expect(box.disabled).toBe(false);
+      click('Install and Continue');
+      await tick();
+      await tick();
+      expect(deps.install.quickLook).toHaveBeenCalledOnce();
+      container.replaceChildren();
+    }
+  });
+
   it('says under the fields where they came from, until either is edited (#1869)', () => {
     for (const field of ['Name', 'Handle']) {
       const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });

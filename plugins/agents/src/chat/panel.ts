@@ -12,6 +12,7 @@ import { renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import type { AskChange } from '../ask/changes.ts';
 import type { ChangeState, ChangeTracker } from '../ask/decisions.ts';
+import { changeLine, countChanges } from '../change-line.ts';
 import type { AskChoice, AskTurn } from '../ask/session.ts';
 import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
@@ -175,27 +176,6 @@ function glyph(paths: string, size = 14): SVGSVGElement {
   return svg;
 }
 
-/** What a change of an Ask did, for its card (#1593). */
-const KIND_LABEL = {
-  insert: 'Inserted',
-  delete: 'Deleted',
-  replace: 'Replaced',
-  other: 'Changed',
-} as const;
-/** What became of it, for its card: the state, as a word and a mark. */
-const STATE_LABEL: Record<ChangeState, string> = {
-  pending: 'Pending',
-  accepted: 'Accepted',
-  rejected: 'Rejected',
-  gone: 'Not in the text',
-};
-const STATE_MARK: Record<ChangeState, string> = {
-  pending: 'M8 3.4a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2z',
-  accepted: 'M3.2 8.6l3.1 3.1 6.5-7.4',
-  rejected: 'M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6',
-  gone: 'M4.4 8h7.2',
-};
-
 const BACK = 'M9.75 4.25L6 8l3.75 3.75';
 const PLUS = 'M8 3.5v9M3.5 8h9';
 const SEARCH = 'M7 11.2a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4zM10.2 10.2l3 3';
@@ -335,67 +315,50 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
 
   const busy = () => view.pending !== null;
 
-  /** The cards drawn now, each with what draws it again. */
+  /** The lines of changes drawn now, each with what draws it again. */
   let cards: { paint(): void }[] = [];
 
   /**
-   * One change of an Ask (#1593): what it did, its words, and what became of it (Pending, Accepted,
-   * Rejected, or Not in the text), which a click on a pending one shows in the document. Built with
-   * `textContent`, as all of the panel is.
+   * What an answer's changes came to, in one quiet line (#1880): "Claude changed the text · Show",
+   * and later what became of them. Show goes to the next undecided change in the text, where its
+   * card in the margin is decided; the chat never asks for the decision.
    */
-  function changeCard(change: AskChange): HTMLElement {
-    const card = el('button', 'rl-chat-change');
-    card.type = 'button';
-    const kind = el('span', 'rl-chat-change-kind', KIND_LABEL[change.kind]);
-    const head = el('span', 'rl-chat-change-head');
-    const state = el('span', 'rl-chat-change-state');
-    head.append(kind);
-    const words = el('span', 'rl-chat-change-words');
-    if (change.old !== '') words.append(el('del', 'rl-chat-change-old', change.old));
-    if (change.old !== '' && change.new !== '') {
-      const arrow = el('span', 'rl-chat-change-arrow', '→');
-      arrow.setAttribute('aria-hidden', 'true');
-      words.append(arrow);
-    }
-    if (change.new !== '') words.append(el('ins', 'rl-chat-change-new', change.new));
-    card.append(head, ...(words.childElementCount > 0 ? [words] : []));
-    const said = [KIND_LABEL[change.kind], [change.old, change.new].filter(Boolean).join(' → ')]
-      .filter((part) => part !== '')
-      .join(': ');
-    let shown: ChangeState | null = null;
+  function changesLine(agentName: string, changes: readonly AskChange[]): HTMLElement {
+    const box = el('div', 'rl-chat-changes');
+    box.setAttribute('aria-live', 'polite');
+    /** The change Show went to last, so that the next press goes on to the one after it. */
+    let shown = 0;
+    /** What became of each change, as the line last said it. */
+    let states: ChangeState[] = [];
+    /**
+     * What the line says now. It is a live region: drawn again only when its words change, since
+     * the tracker tells of every edit and a screen reader would read it again each time.
+     */
+    let said = '';
+    const show = () => {
+      const tracker = handlers.changes;
+      const pending = changes.filter((_, at) => states[at] === 'pending');
+      if (!tracker || pending.length === 0) return;
+      tracker.show(pending[shown++ % pending.length]!);
+    };
     const paint = () => {
       const tracker = handlers.changes;
-      if (!tracker) {
-        shown = null;
-        state.remove();
-        card.removeAttribute('data-state');
-        card.style.removeProperty('--rl-change-color');
-        card.setAttribute('aria-label', said);
-        card.setAttribute('aria-disabled', 'true');
-        return;
-      }
-      const found = tracker.stateOf(change);
-      // A change that is gone from the text keeps what the record kept of it.
-      shown = found.state === 'gone' ? (change.state ?? 'gone') : found.state;
-      card.dataset['state'] = shown;
-      if (found.color > 0)
-        card.style.setProperty('--rl-change-color', `var(--rl-author-${found.color})`);
-      else card.style.removeProperty('--rl-change-color');
-      state.replaceChildren(
-        glyph(STATE_MARK[shown], 12),
-        document.createTextNode(STATE_LABEL[shown]),
-      );
-      if (!state.isConnected) head.append(state);
-      card.setAttribute('aria-label', `${said}. ${STATE_LABEL[shown]}`);
-      if (shown === 'pending') card.removeAttribute('aria-disabled');
-      else card.setAttribute('aria-disabled', 'true');
+      // A change gone from the text keeps what the record kept of it. With no tracker, nothing is
+      // known of it but the record: the line says what the agent did, with no Show.
+      states = changes.map((change): ChangeState => {
+        if (!tracker) return change.state ?? 'pending';
+        const found = tracker.stateOf(change).state;
+        return found === 'gone' ? (change.state ?? 'gone') : found;
+      });
+      const count = countChanges(agentName, states);
+      const wanted = JSON.stringify([count, tracker !== undefined]);
+      if (wanted === said) return;
+      said = wanted;
+      box.replaceChildren(changeLine(count, tracker ? show : undefined, 'rl-chat-change-line'));
     };
-    card.addEventListener('click', () => {
-      if (shown === 'pending') handlers.changes?.show(change);
-    });
     paint();
     cards.push({ paint });
-    return card;
+    return box;
   }
 
   const submit = () => {
@@ -783,11 +746,9 @@ export function createChatPanel(handlers: ChatHandlers): ChatPanel {
     theirs.append(body);
     const list = linkSources(body, parsed.sources, handlers.passages);
     if (list) theirs.append(list);
-    // The changes the agent suggested, with what became of each (#1593).
+    // What the agent's changes came to, in one line (#1880).
     if (turn.changes !== undefined && turn.changes.length > 0) {
-      const made = el('div', 'rl-chat-changes');
-      made.append(...turn.changes.map(changeCard));
-      theirs.append(made);
+      theirs.append(changesLine(turn.agent.name, turn.changes));
     }
     const row = el('div', 'rl-chat-hover');
     const copy = el('button', 'rl-chat-act');
