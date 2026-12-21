@@ -98,18 +98,23 @@ export const tinted = (pieces: readonly GhostPiece[] | undefined): boolean =>
 /**
  * The struck text of a ghost cell: one `rl-del` span, or one for each piece where a comment tints
  * part of it, the tinted ones in a span of the tint's classes. An empty cell holds a zero-width
- * space, so that it has a line's height.
+ * space, so that it has a line's height. A tinted piece's struck text keeps the color of who
+ * deleted it, `author` (the class of their color), as the rest of the cell has it from the cell.
  */
-export function struckPieces(text: string, pieces: readonly GhostPiece[] | undefined): Node[] {
-  const span = (shown: string) => {
+export function struckPieces(
+  text: string,
+  pieces: readonly GhostPiece[] | undefined,
+  author: string,
+): Node[] {
+  const span = (shown: string, own = false) => {
     const struck = document.createElement('span');
-    struck.className = 'rl-del';
+    struck.className = own ? `rl-del ${author}` : 'rl-del';
     struck.textContent = shown;
     return struck;
   };
   if (!pieces || !tinted(pieces)) return [span(text === '' ? '\u200b' : text)];
   return pieces.map((piece) => {
-    const struck = span(piece.text);
+    const struck = span(piece.text, piece.tint !== undefined);
     if (!piece.tint) return struck;
     const tint = document.createElement('span');
     tint.className = piece.tint;

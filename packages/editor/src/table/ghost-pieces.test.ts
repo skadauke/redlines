@@ -66,6 +66,9 @@ describe('the ghost of a deleted row or column that keeps a comment', () => {
     expect(cells.map((cell) => cell.textContent)).toEqual(['Pears', '5']);
     const tint = cells[0]?.querySelector(':scope > .rl-cmt');
     expect(tint?.querySelector('.rl-del')?.textContent).toBe('Pears');
+    // (struck in the color of who deleted it, as the rest of the row is)
+    const deleter = [...(ghost?.classList ?? [])].find((name) => name.startsWith('rl-author-'));
+    expect(tint?.querySelector('.rl-del')?.classList.contains(deleter ?? '-')).toBe(true);
     expect(cells[1]?.querySelector('.rl-cmt')).toBeNull();
   });
 

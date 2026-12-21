@@ -40,6 +40,11 @@ const DOC = `Supplies.\n\n${TABLE}\n\nThe sea keeps no ledger.\n\n${LEDGER}\n`;
 const deletionLine = async (j: Journey) =>
   (await j.text()).split('\n').find((line) => line.startsWith('<!--del ')) ?? '';
 
+/** Whether the rail shows notes: at a large text size the window leaves it no room, and they are
+ * compact, shown from their marks. */
+const railShown = (j: Journey) =>
+  j.page.evaluate(() => !document.querySelector('.rl-note.rl-note-compact'));
+
 /** How far apart the tops of the note and of `selector`'s first element are, in pixels. */
 const noteBeside = (j: Journey, id: string, selector: string) =>
   j.page.evaluate(
@@ -77,10 +82,12 @@ test.describe('A comment kept in a deleted row or column @tables', () => {
       'Wicks',
       '40',
     ]);
-    await expect(j.page.locator('.rl-note[data-note="c3fm"]')).toBeVisible();
-    const apart = await noteBeside(j, 'c3fm', '.rl-trow.rl-ghost');
-    expect(apart, 'the note is beside the ghost row').not.toBeNull();
-    expect(apart ?? Infinity).toBeLessThan(60);
+    if (await railShown(j)) {
+      await expect(j.page.locator('.rl-note[data-note="c3fm"]')).toBeVisible();
+      const apart = await noteBeside(j, 'c3fm', '.rl-trow.rl-ghost');
+      expect(apart, 'the note is beside the ghost row').not.toBeNull();
+      expect(apart ?? Infinity).toBeLessThan(60);
+    }
     await j.baseline('row-keeps-comment');
     // Undo, as rejecting does, gives the file back as it was.
     await j.press('Meta+z');
@@ -101,7 +108,9 @@ test.describe('A comment kept in a deleted row or column @tables', () => {
     await j.settle();
     expect(await deletionLine(j)).toMatch(/^<!--del \w+ col=2 .*<!-\\-cmt d4gn-\\->40<!-\\-\/d4gn/);
     await expect(j.page.locator('.rl-ghost-col .rl-cmt .rl-del')).toHaveText(['40']);
-    await expect(j.page.locator('.rl-note[data-note="d4gn"]')).toBeVisible();
+    if (await railShown(j)) {
+      await expect(j.page.locator('.rl-note[data-note="d4gn"]')).toBeVisible();
+    }
     await j.shot('column-keeps-comment');
   });
 });

@@ -232,7 +232,9 @@ function ghostCell(ghost: ColGhost, row: number): HTMLElement {
   cell.setAttribute('aria-label', ghost.moved ? 'Moved column' : 'Deleted column');
   cell.dataset['mark'] = ghost.change;
   cell.dataset['ghost'] = ghost.id;
-  cell.append(...struckPieces(ghost.cells[row] ?? '', ghost.pieces?.[row]));
+  cell.append(
+    ...struckPieces(ghost.cells[row] ?? '', ghost.pieces?.[row], colorClass(ghost.color)),
+  );
   return cell;
 }
 

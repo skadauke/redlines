@@ -142,7 +142,7 @@ class GhostWidget extends WidgetType {
       cell.dataset['col'] = String(col);
       cell.dataset['align'] = ghost.table.aligns[col] || 'default';
       // The text is struck as a deleted block's is (`rl-del`), on the author's tint.
-      cell.append(...struckPieces(text, ghost.pieces?.[col]));
+      cell.append(...struckPieces(text, ghost.pieces?.[col], colorClass(ghost.color)));
       row.append(cell);
     });
     return row;
