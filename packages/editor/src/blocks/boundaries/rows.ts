@@ -5,21 +5,35 @@
 // of a family has its row. Not part of the package.
 
 import type { Step } from '../script.ts';
-import type { Container, Kind, Place } from './places.ts';
+import { nameOf } from './places.ts';
+import type { At, Odd, Place } from './places.ts';
 
-export interface Row {
-  kind: Kind;
-  container: Container;
-  place: Place;
-  /** The file after the keys, in the script notation, with no caret: with Track Changes off the
-   * file, with it on the newest view. A letter typed last shows where the caret went. */
+/** A bug a row holds today: its issue, and what the keys give there now, which the test holds, so
+ * that the row goes red when that changes, fixed or broken another way. */
+export interface Known {
+  issue: number;
+  /** The file (Track Changes off) or the newest view (on) that the keys give today. */
+  file: string;
+  /** The refusal they meet today, if any. */
+  refusal?: string;
+}
+
+/** Where a row's caret is: a kind of block in a container, or one of the odd places. */
+export type Where = At | { odd: Odd };
+
+export type Row = Where & {
+  /** The file after the keys, in the script notation, with no caret and shortened markers (as
+   * `shorten` writes them): with Track Changes off the file, with it on the newest view of it. A
+   * letter typed last shows where the caret went. */
   file: string;
   /** The words of the refusal the keys meet, where one is meant. */
   refusal?: string;
-  /** A row that fails today: the issue of the bug, by whether Track Changes is on or off. The test
-   * expects it to fail, and fails when it passes, so that the mark is taken off with the fix. */
-  known?: { on?: number; off?: number };
-}
+  /** Where the row is a bug today, with Track Changes on or off: the bug and what it gives. */
+  known?: { on?: Known; off?: Known };
+};
+
+/** A row's place, as a test names it. */
+export const whereOf = (row: Where): string => ('odd' in row ? row.odd : nameOf(row));
 
 /** A family of rows: the keys, and the places its table covers. */
 export interface Family {
@@ -29,6 +43,8 @@ export interface Family {
   keys: Step[];
   /** The places of each block that the family has rows for. */
   places: readonly Place[];
+  /** The odd places it has rows for (`ODD_PLACES`). */
+  odd: readonly Odd[];
   /** Where the caret starts: at the place, or one character after it (for a key that moves to it). */
   from: 'place' | 'one-in';
   rows: Row[];

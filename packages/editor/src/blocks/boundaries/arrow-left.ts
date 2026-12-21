@@ -81,4 +81,20 @@ export const ARROW_LEFT: Row[] = [
     place: 'start',
     file: '> - [ ] first⏎> - [ ] xapples pears⏎> - [ ] last⏎',
   },
+  { odd: 'the start of the document', file: 'xapples pears⏎⏎Last.⏎' },
+  { odd: 'a document of one line', file: 'xapples pears' },
+  { odd: 'the end of the document', file: 'First.⏎⏎xapples pears' },
+  { odd: 'the first line of a callout', file: '> [!NOTE]⏎> xapples pears⏎' },
+  {
+    odd: 'the first line of a code block',
+    file: '```⏎xapples pears⏎```⏎',
+    known: { on: { issue: 2019, file: '```⏎xapples pears⏎```⏎⏎' } },
+  },
+  { odd: 'a table cell', file: '| a | b |⏎| - | - |⏎| xapples pears | c |⏎' },
+  { odd: 'an item after a picture', file: '- ![a](p.png)⏎- xapples pears⏎' },
+  { odd: 'the text after a hidden closer of your own', file: 'Some <ins>new </ins>xapples pears⏎' },
+  {
+    odd: 'the text after a hidden closer of another person',
+    file: 'Some <ins>new </ins>xapples pears⏎',
+  },
 ];

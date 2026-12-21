@@ -317,14 +317,22 @@ typed last to show where the caret went, and the refusal they meet, if one is me
 where the newest view is the row's file and the original view the file before, so a key that does
 otherwise with Track Changes on is a red row. Both are held to every invariant of the script suite.
 A family must have exactly one row for each of its places: a place with no rule is a red test, and
-that is how the table says every case has one answer. A row that is a bug today names its issue
-(`known`) and is expected to fail; it fails when it passes, so that the mark goes with the fix.
+that is how the table says every case has one answer. Beside the kinds in their containers, each
+family has a row for each odd place of `ODD_PLACES`: the document's start and end, a document of one
+line, a callout's first line, a code block's first line, a table cell, an item after a picture, and
+the text after a hidden closer, the author's own or another person's. A row that is a bug today
+holds, under `known`, its issue and what the keys give now, byte for byte, with its refusal, and
+the test holds that: so it goes red when the behavior changes either way, fixed or broken another
+way. When a fix turns it red, take the `known` mark off the row in the same pull request, which
+then fixes the issue; when something else does, the row says what changed.
 
 The families so far are ⇧↩ (#1568) and ← to a block's start (#1579). To add a family, write its rows
 file and add it to `FAMILIES`; to add a dimension (a kind, a container, a place), add it to
-`places.ts`, and every family's test then asks for the rows it now lacks. Write a row from what the
-design says; where it says nothing and the answer is a matter of taste, write today's and list it
-for a decision; where today's is wrong, write the right row, file the bug and mark the row.
+`places.ts`, and every family's test then asks for the rows it now lacks; an odd place is one line
+of `ODD_PLACES`. Write a row from what the design says; where it says nothing and the answer is a
+matter of taste, write today's and file the question for a decision (#2021 is the first); where
+today's is wrong, write the right row, file the bug and mark the row with it and with what it
+gives today.
 
 ### The cost gates
 

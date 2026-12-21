@@ -70,4 +70,26 @@ export interface At {
 export const nameOf = ({ kind, container, place }: At) =>
   `${place === 'empty' ? 'an empty' : `the ${place} of a`} ${kind}${container === 'top' ? '' : ` in ${container === 'item' ? 'a list item' : 'a quote'}`}`;
 
+/**
+ * The places that are not a kind in a container: the edges of the document, a callout's first line,
+ * a code block's first line, a table's cell, an item after a picture, and text after a pending
+ * insertion, the author's own or another person's (`others`), whose closer is hidden. Each document has the caret at the start of
+ * the text `apples pears`.
+ */
+export const ODD_PLACES = {
+  'the start of the document': { doc: '‸apples pears⏎⏎Last.⏎' },
+  'a document of one line': { doc: '‸apples pears' },
+  'the end of the document': { doc: 'First.⏎⏎‸apples pears' },
+  'the first line of a callout': { doc: '> [!NOTE]⏎> ‸apples pears⏎' },
+  'the first line of a code block': { doc: '```⏎‸apples pears⏎```⏎' },
+  'a table cell': { doc: '| a | b |⏎| - | - |⏎| ‸apples pears | c |⏎' },
+  'an item after a picture': { doc: '- ![a](p.png)⏎- ‸apples pears⏎' },
+  'the text after a hidden closer of your own': { doc: 'Some <ins>new </ins>‸apples pears⏎' },
+  'the text after a hidden closer of another person': {
+    doc: 'Some <ins>new </ins>‸apples pears⏎',
+    others: 'bo',
+  },
+} satisfies Record<string, { doc: string; others?: string }>;
+export type Odd = keyof typeof ODD_PLACES;
+
 export { TEXT };
