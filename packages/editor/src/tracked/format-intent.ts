@@ -9,7 +9,9 @@
 
 import {
   applyChanges,
+  EditError,
   fineFormat,
+  parse,
   trackedFormat,
   trackedFormatRanges,
   untrackedFormat,
@@ -151,13 +153,71 @@ function one(
   dialect: MarkdownDialect | undefined,
 ): TextChange[] {
   if (!tracking) {
-    return untrackedFormat(text, range, op, {
-      ...(drawing.random ? { random: drawing.random } : {}),
-      ...(author ? { author } : {}),
-      ...(dialect === undefined ? {} : { dialect }),
-    });
+    try {
+      return untrackedFormat(text, range, op, {
+        ...(drawing.random ? { random: drawing.random } : {}),
+        ...(author ? { author } : {}),
+        ...(dialect === undefined ? {} : { dialect }),
+      });
+    } catch (error) {
+      const own =
+        author && error instanceof EditError ? inOwnInsertion(text, range, op, ctx) : null;
+      if (own) return own;
+      throw error;
+    }
   }
   return (writer === 'fine' ? fineFormat : trackedFormat)(text, range, op, ctx()).changes;
+}
+
+/** A line's container prefix, then nothing but markers. */
+const AFTER_LINE_MARKERS =
+  /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?(?:<!--[\s\S]*?-->[ \t]*)+$/;
+
+/** The text of `text`'s line before `at`. */
+const lineBefore = (text: string, at: number) => text.slice(text.lastIndexOf('\n', at - 1) + 1, at);
+
+/**
+ * A format of text that the author's own pending insertion holds, with Track Changes off (#2080):
+ * the syntax goes in as typed text of the insertion, as the tracked write puts it there, so that
+ * accepting keeps it with the rest and rejecting takes it with the rest. Only where that write
+ * makes no mark, so that nothing is tracked that the author didn't type with Track Changes on; null
+ * where it makes one, or refuses.
+ */
+function inOwnInsertion(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: () => EditContext,
+): TextChange[] | null {
+  if (op.kind !== 'inline' && op.kind !== 'clear' && op.kind !== 'link') return null;
+  let changes: TextChange[];
+  try {
+    changes = trackedFormat(text, range, op, ctx()).changes;
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  // The ledger is left as it is: no entry is added, and nothing else in it changes.
+  const limit = parse(text).ledgerRange?.from ?? text.length;
+  const inText = changes.filter((change) => change.to <= limit);
+  if (inText.length === 0 || changes.some((change) => change.from < limit && change.to > limit)) {
+    return null;
+  }
+  // Syntax right after the markers that start a line would be read as part of an HTML block.
+  if (
+    inText.some(
+      (change) => change.insert !== '' && AFTER_LINE_MARKERS.test(lineBefore(text, change.from)),
+    )
+  ) {
+    return null;
+  }
+  const marks = (doc: string) =>
+    parse(doc)
+      .marks.map((mark) => mark.id)
+      .sort()
+      .join(' ');
+  if (marks(applyChanges(text, changes)) !== marks(text)) return null;
+  return inText;
 }
 
 /**

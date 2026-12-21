@@ -152,3 +152,85 @@ describe("a format on another person's pending insertion, with Track Changes off
     }
   });
 });
+
+describe("your own insertion, and a whole block of another person's, with Track Changes off (#2080)", () => {
+  const OWN = (body: string) =>
+    `${body}\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  p9q8: {by: ada, at: 2026-11-30T09:00Z}\n  k3x9: {by: bo, at: 2026-11-30T09:00Z}\n-->\n`;
+  const MINE = OWN('Ada.<!--ins p9q8--> My own words.<!--/p9q8-->');
+
+  it('writes the format inside your own insertion, with no question: a part, all of it, backwards', async () => {
+    for (const [what, select, command, made] of [
+      ['a part', around(MINE, 'My own'), 'format.bold', '**My own** words.'],
+      ['all of it', around(MINE, 'My own words.'), 'format.italic', '*My own words.*'],
+      ['with its space', around(MINE, ' My own words.'), 'format.code', '`My own words.`'],
+      ['backwards', around(MINE, 'own words', true), 'format.strike', 'My ~~own words~~.'],
+    ] as const) {
+      const { editor, asked, refused } = mount(MINE, select, ['make']);
+      expect(editor.commands.run(command), what).toBe(true);
+      await settle();
+      expect(asked, what).toEqual([]);
+      expect(refused, what).toEqual([]);
+      // The syntax is text of the insertion: it is still pending, and holds it.
+      expect(body(editor), what).toBe(`Ada.<!--ins p9q8--> ${made}<!--/p9q8-->`);
+      expect(undo(editor.view), what).toBe(true);
+      expect(editor.getDoc(), what).toBe(MINE);
+    }
+  });
+
+  it("asks for a whole paragraph or item of your own, where the syntax can't go inside", async () => {
+    for (const [what, doc, word] of [
+      ['a paragraph', OWN('First.\n\n<!--ins p9q8-->My paragraph.<!--/p9q8-->'), 'My paragraph.'],
+      ['an item', OWN('- one\n- <!--ins p9q8-->My item<!--/p9q8-->'), 'My item'],
+    ] as const) {
+      const { editor, asked, refused } = mount(doc, around(doc, word), ['make']);
+      expect(editor.commands.run('format.italic'), what).toBe(true);
+      await settle();
+      expect(
+        asked.map((one) => one.title),
+        what,
+      ).toEqual([
+        `Making this edit accepts your 1 pending change in this ${what === 'an item' ? 'list item' : 'paragraph'}. Make the text italic?`,
+      ]);
+      expect(refused, what).toEqual([]);
+      expect(body(editor), what).toContain(`*${word}*`);
+    }
+  });
+
+  it('asks for a whole paragraph or item that Bo inserted, forwards and backwards: it is text, not a marker', async () => {
+    for (const [what, doc, word, where] of [
+      [
+        'a paragraph',
+        OWN("First.\n\n<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->"),
+        "Bo's paragraph.",
+        'paragraph',
+      ],
+      ['an item', OWN("- one\n- <!--ins k3x9-->Bo's item<!--/k3x9-->"), "Bo's item", 'list item'],
+    ] as const) {
+      for (const backward of [false, true]) {
+        const label = `${what}${backward ? ', backwards' : ''}`;
+        const { editor, asked, refused } = mount(doc, around(doc, word, backward), ['make']);
+        expect(editor.commands.run('format.italic'), label).toBe(true);
+        await settle();
+        expect(refused, label).toEqual([]);
+        expect(
+          asked.map((one) => one.title),
+          label,
+        ).toEqual([
+          `Making this edit accepts Bo Chen's 1 pending change in this ${where}. Make the text italic?`,
+        ]);
+        expect(body(editor), label).toContain(`*${word}*`);
+        expect(editor.getDoc(), label).not.toContain('k3x9');
+      }
+    }
+  });
+
+  it('bolds a whole paragraph that Bo inserted around his change, with no question', async () => {
+    const doc = OWN("First.\n\n<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->");
+    const { editor, asked, refused } = mount(doc, around(doc, "Bo's paragraph."), []);
+    expect(editor.commands.run('format.bold')).toBe(true);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([]);
+    expect(body(editor)).toBe("First.\n\n**<!--ins k3x9-->Bo's paragraph.<!--/k3x9-->**");
+  });
+});

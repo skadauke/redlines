@@ -691,12 +691,25 @@ function changeTextOf(state: EditorState, range: Range): Range | undefined {
   return undefined;
 }
 
-/** Whether `range` lies inside one marker comment of a change. */
+/**
+ * Whether `range` lies inside one marker comment of a change. A line that a marker starts is an HTML
+ * block to the editor's parse, the text after the marker with it: there, only the markers the format
+ * reads count, so that the text of a paragraph or an item that another person inserted is text
+ * (#2080).
+ */
 function inMarker(state: EditorState, range: Range): boolean {
-  return around(state, range.from, 1).some(
-    ({ name, from, to }) =>
-      (name === 'Comment' || name === 'CommentBlock') && from <= range.from && to >= range.to,
-  );
+  return around(state, range.from, 1).some(({ name, from, to }) => {
+    if (from > range.from || to < range.to) return false;
+    if (name === 'Comment') return true;
+    if (name !== 'CommentBlock') return false;
+    const markers = state
+      .field(parsedField)
+      .marks.flatMap((mark) => mark.segments.flatMap((segment) => [segment.open, segment.close]))
+      .filter((marker) => marker !== undefined);
+    // A comment of the author's own, with no marker in it, is one comment, as before.
+    if (!markers.some((marker) => from <= marker.from && marker.to <= to)) return true;
+    return markers.some((marker) => marker.from <= range.from && range.to <= marker.to);
+  });
 }
 
 /** The task item that starts at `pos`, or null where no task box is. */
