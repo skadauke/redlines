@@ -2138,7 +2138,11 @@ function openAgentPreferences(place?: PreferencesPlace): void {
   }
   openPreferencesPane(
     'agents',
-    place === 'add' ? 'add' : place ? { agent: place.agent } : undefined,
+    place === 'add'
+      ? 'add'
+      : place
+        ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
+        : undefined,
   );
 }
 

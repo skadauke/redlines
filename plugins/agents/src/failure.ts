@@ -24,15 +24,19 @@ export type FailureStep =
 
 /**
  * Where in Preferences › Agents a button or a link opens: the sheet of the agent that failed
- * (`agent`, its id), the menu of Add Agent… (`add`), a setting's row (`setting`, its label, for a
- * sentence's link to it, #1879), or the pane as it opens (none).
+ * (`agent`, its id, and `signIn` for Sign In…, which starts the agent's own sign-in there), the
+ * menu of Add Agent… (`add`), a setting's row (`setting`, its label, for a sentence's link to it,
+ * #1879), or the pane as it opens (none).
  */
-export type PreferencesPlace = { agent: string } | { setting: string } | 'add' | undefined;
+export type PreferencesPlace =
+  { agent: string; signIn?: true } | { setting: string } | 'add' | undefined;
 
 /** Where `step`, for the agent `agent`, is put right. */
 export function placeOf(step: FailureStep, agent: string): PreferencesPlace {
   if (step === 'set-up-agent') return 'add';
   if (step === 'choose-agent' || step === 'try-again') return undefined;
+  // Sign In… starts the agent's own sign-in in its sheet, which follows it to the end.
+  if (step === 'sign-in') return { agent, signIn: true };
   return { agent };
 }
 

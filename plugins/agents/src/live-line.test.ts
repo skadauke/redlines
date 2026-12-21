@@ -513,7 +513,8 @@ describe('renderLiveLine', () => {
     const ROWS: [AgentFailure | undefined, string, string][] = [
       ['not-installed', 'Install…', SHEET],
       ['too-old', 'Update…', SHEET],
-      ['signed-out', 'Sign In…', SHEET],
+      // Sign In… starts the agent's own sign-in in its sheet.
+      ['signed-out', 'Sign In…', 'preferences {"agent":"claude","signIn":true}'],
       // A refused token or pairing: trying again sends the same, so the connection's sheet.
       ['refused', 'Check Connection…', SHEET],
       ['no-agent', 'Set Up an Agent…', 'preferences "add"'],
@@ -591,11 +592,34 @@ describe('renderLiveLine', () => {
           new RegExp(`^${message.replace(/[.?]/g, '\\$&')} ${label}`),
         );
         press(el, label);
+        const place = cause === 'signed-out' ? { agent: sheet, signIn: true } : { agent: sheet };
         expect(act.calls).toEqual([
-          sheet === '' ? 'again' : `preferences ${JSON.stringify({ agent: sheet })}`,
+          sheet === '' ? 'again' : `preferences ${JSON.stringify(place)}`,
         ]);
       },
     );
+
+    it('is Try Again once Sign In… has started the sign-in, drawn again or not', () => {
+      const act = actions();
+      const line = { ...failure('signed-out'), logPath: '/logs/run.jsonl' };
+      const el = renderLiveLine(line, act);
+      press(el, 'Sign In…');
+      expect(buttons(el).map(named)).toEqual(['Try Again', 'Show log', 'Dismiss']);
+      press(el, 'Try Again');
+      expect(act.calls).toEqual(['preferences {"agent":"claude","signIn":true}', 'again']);
+      // The same failure, drawn again, stays so; another is asked to sign in afresh.
+      expect(buttons(renderLiveLine(line, act)).map(named)[0]).toBe('Try Again');
+      expect(buttons(renderLiveLine({ ...line }, act)).map(named)[0]).toBe('Sign In…');
+    });
+
+    it('stays Sign In… where the place can’t try again', () => {
+      const act = actions();
+      delete act.tryAgain;
+      const el = renderLiveLine(failure('signed-out'), act);
+      press(el, 'Sign In…');
+      expect(buttons(el).map(named)).toEqual(['Sign In…', 'Dismiss']);
+      expect(act.calls).toEqual(['preferences {"agent":"claude","signIn":true}']);
+    });
 
     it('names no agent when there is none: the agent asked for is gone', () => {
       const el = renderLiveLine(
@@ -972,13 +996,14 @@ describe('createLiveLines', () => {
       cause: 'signed-out',
     };
     s.set('c2dk', setupFailure);
-    press(s.lines.footer('c2dk')!, 'Sign In…');
-    expect(s.logs).toEqual(['preferences']);
     await frame();
     // What the person can do about it is sign in, so that is the notification's button too.
     expect(s.notices.map(({ notice }) => notice.action?.label)).toEqual(['Sign In…']);
     s.notices[0]?.notice.action?.run();
-    expect(s.logs).toEqual(['preferences', 'preferences']);
+    expect(s.logs).toEqual(['preferences']);
+    // Then the line's button is Try Again, which runs the thread again.
+    press(s.lines.footer('c2dk')!, 'Try Again');
+    expect(s.calls).toEqual(['retry c2dk']);
   });
 
   it('tries the thread’s run again from the line', () => {

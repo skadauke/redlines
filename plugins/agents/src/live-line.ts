@@ -366,9 +366,16 @@ function startsWithName(message: string, name: string): boolean {
 }
 
 /**
+ * The failures whose Sign In… was clicked: the agent's own sign-in goes on in Preferences, which
+ * follows it to the end, and what is left to do here is to try again (#1878).
+ */
+const signingIn = new WeakSet<LiveLine>();
+
+/**
  * What a failure's one button is and does, for the actions this place has (#1878): to try again, or
  * to open Preferences › Agents, where the rest is put right. None for a failure that was no run
- * (`final`), or where this place can't do it.
+ * (`final`), or where this place can't do it. Once Sign In… has started the sign-in, it is Try
+ * Again.
  */
 function offerOf(
   line: LiveLine & { kind: 'failed' },
@@ -376,13 +383,19 @@ function offerOf(
 ): (FailureOffer & { run(): void }) | null {
   if (line.final === true) return null;
   const offer = failureOffer(line.cause);
-  if (offer.step === 'try-again') {
-    const { tryAgain } = actions;
-    return tryAgain ? { ...offer, run: () => tryAgain() } : null;
+  const { tryAgain, openPreferences } = actions;
+  if (offer.step === 'try-again' || (offer.step === 'sign-in' && signingIn.has(line))) {
+    return tryAgain ? { ...failureOffer(undefined), run: () => tryAgain() } : null;
   }
-  const { openPreferences } = actions;
   const place = placeOf(offer.step, line.agent);
-  return openPreferences ? { ...offer, run: () => openPreferences(place) } : null;
+  if (!openPreferences) return null;
+  return {
+    ...offer,
+    run: () => {
+      if (offer.step === 'sign-in' && tryAgain) signingIn.add(line);
+      openPreferences(place);
+    },
+  };
 }
 
 /** A failure's words, with a `command` in backticks as code. */
@@ -439,7 +452,17 @@ function parts(line: LiveLine, actions: LiveLineActions, el: HTMLElement): (Node
       const next = span('rl-live-line-next');
       // The one button that does the next thing: what the failure's cause says it is.
       const offered = offerOf(line, actions);
-      if (offered) next.append(button('rl-live-line-do', offered.label, () => offered.run()));
+      if (offered) {
+        const doIt = button('rl-live-line-do', offered.label, () => {
+          offered.run();
+          // Sign In… is Try Again once the sign-in has started.
+          const after = offerOf(line, actions);
+          if (after && after.step !== offered.step) {
+            doIt.replaceWith(button('rl-live-line-do', after.label, () => after.run()));
+          }
+        });
+        next.append(doIt);
+      }
       // The agent that failed is never answered for: the line says so, and the person asks the
       // built-in agent if they want its answer (#1595).
       if (line.instead !== undefined && askInstead) {

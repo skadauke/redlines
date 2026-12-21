@@ -17,7 +17,8 @@ const ROWS: [string, string, string, unknown][] = [
     'Update…',
     { agent: 'claude' },
   ],
-  ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude' }],
+  // Sign In… starts the agent's own sign-in in its sheet (#1878).
+  ['signed-out', "Claude isn't signed in.", 'Sign In…', { agent: 'claude', signIn: true }],
   ['no-agent', 'There is no agent named claude here.', 'Set Up an Agent…', 'add'],
   ['model', "Claude can't use the model that was chosen.", 'Choose a Model…', { agent: 'claude' }],
   [
@@ -83,6 +84,11 @@ test.describe('a failure says what to do, with one button', () => {
         );
         expect(asked?.['pane'], label).toBe('agents');
         expect(asked?.['action'] ?? null, label).toEqual(place);
+        // Once the sign-in has started, what is left to do here is to try again.
+        if (cause === 'signed-out') {
+          await expect(failed.getByRole('button', { name: 'Try Again' })).toBeVisible();
+          await expect(failed.getByRole('button', { name: 'Sign In…' })).toHaveCount(0);
+        }
         // The page says Preferences are in the app: gone before the next row's picture.
         await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({
           timeout: 20_000,
@@ -182,6 +188,18 @@ test.describe('a failure says what to do, with one button', () => {
     await expect(line.getByRole('button', { name: 'Sign In…' })).toBeVisible({ timeout: 6000 });
     await expect(line).toContainText("Claude isn't signed in.");
     await j.shot('failure-comment-signed-out');
+    // Sign In… starts the sign-in in Claude's sheet in Preferences, and the line then offers Try
+    // Again (#1878).
+    await j.page.evaluate((key) => localStorage.removeItem(key), PANE_REQUEST);
+    await line.getByRole('button', { name: 'Sign In…' }).click();
+    const asked = await j.page.evaluate(
+      (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null,
+      PANE_REQUEST,
+    );
+    expect(asked?.['action']).toEqual({ agent: 'claude', signIn: true });
+    await expect(line.getByRole('button', { name: 'Try Again' })).toBeVisible();
+    await expect(j.page.getByText('Preferences are in the app.')).toBeHidden({ timeout: 20_000 });
+    await j.shot('failure-comment-signing-in');
 
     // The script fails this one once: Try Again runs the same post, and Claude replies.
     const network = await comment('tests', '@claude fail once network');
