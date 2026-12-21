@@ -41,7 +41,9 @@ import { holdOpenAt } from '../blocks/containers.ts';
 import { parsedField, setViewModeEffect, viewModeField } from '../tracked/field.ts';
 import { imageOfNode } from '../image-size.ts';
 import { imageResolver, sourceOf } from './image.ts';
+import { markdownToHtml } from '../clipboard/copy-html.ts';
 import { readTag } from './html-inline.ts';
+import { splitTableFrom } from './split-table.ts';
 
 /** A source longer than this many lines opens in Plain, at the spot, rather than in the page. */
 const LONG_SOURCE_LINES = 60;
@@ -62,9 +64,40 @@ const OPENER =
   /^<(details|div)((?:\s[^<>\n]*)?)>[ \t]*(?:\r?\n[ \t]*<summary>([^\n]*?)<\/summary>[ \t]*)?$/i;
 const CLOSER = /^<\/(details|div)>[ \t]*$/i;
 
-/** The top-level HTML block that holds `pos`, as whole lines, or null. */
+/** The table of Markdown in cells that holds `pos` (its ends too), the outermost, or null. */
+function splitTableAt(state: EditorState, pos: number): HtmlBlock | null {
+  const top = syntaxTree(state).topNode;
+  // From the block at or after `pos`, back.
+  let node: SyntaxNode | null = top.childAfter(pos) ?? top.lastChild;
+  let found: HtmlBlock | null = null;
+  for (; node && pos - node.to <= MAX_SOURCE; node = node.prevSibling) {
+    if (node.name !== 'HTMLBlock') continue;
+    const span = splitTableFrom(state, node);
+    if (span && span.from <= pos && pos <= span.to) found = span;
+  }
+  return found;
+}
+
+/**
+ * The HTML of a table of Markdown in cells: its HTML as written, and each block of Markdown between
+ * as the HTML it reads as (the clipboard's renderer), so that the page reads one table.
+ */
+function splitTableHtml(state: EditorState, span: HtmlBlock): string {
+  let html = '';
+  const top = syntaxTree(state).topNode;
+  for (let node = top.childAfter(span.from); node && node.from < span.to; node = node.nextSibling) {
+    const text = state.sliceDoc(node.from, node.to);
+    html += node.name === 'HTMLBlock' ? `${text}\n` : markdownToHtml(text);
+  }
+  return html;
+}
+
+/** The top-level HTML block that holds `pos`, as whole lines, or null. A table of Markdown in
+ * cells is one block, from its `<table>` to its `</table>`. */
 export function htmlBlockAt(state: EditorState, pos: number): HtmlBlock | null {
   if (pos < 0 || pos > state.doc.length) return null;
+  const split = splitTableAt(state, pos);
+  if (split) return split;
   const tree = syntaxTree(state);
   for (const side of [-1, 1] as const) {
     for (let node: SyntaxNode | null = tree.resolveInner(pos, side); node; node = node.parent) {
@@ -83,6 +116,8 @@ function linesOf(state: EditorState, node: SyntaxNode): HtmlBlock {
 function isRenderedBlock(state: EditorState, node: SyntaxNode): boolean {
   if (node.name !== 'HTMLBlock' || node.parent?.name !== 'Document') return false;
   if (state.field(viewModeField, false) === 'raw') return false;
+  const split = splitTableFrom(state, node);
+  if (split) return !touchedByMarks(state, split);
   const { from, to } = linesOf(state, node);
   const source = state.sliceDoc(from, to);
   const tag = readTag(source.trimStart());
@@ -98,12 +133,15 @@ function isRenderedBlock(state: EditorState, node: SyntaxNode): boolean {
   // A source this long is left as source: drawing it would cost more than it shows.
   if (to - from > MAX_SOURCE) return false;
   if ('twin' in htmlTwin(source, { afterText: above.trim() !== '' })) return false;
-  // A pending change in the block is seen and decided in its text.
+  return !touchedByMarks(state, { from, to });
+}
+
+/** Whether a pending change or a comment is in the block: it is seen and decided in its text. */
+function touchedByMarks(state: EditorState, { from, to }: HtmlBlock): boolean {
   const parsed = state.field(parsedField, false);
-  const touched = parsed?.marks.some((mark) =>
+  return !!parsed?.marks.some((mark) =>
     mark.segments.some((s) => s.open.from < to && (s.close ?? s.content).to > from),
   );
-  return !touched;
 }
 
 // ---------------------------------------------------------------- sanitizing
@@ -423,13 +461,17 @@ class HtmlBlockWidget extends WidgetType {
   readonly selected: boolean;
   readonly image: ((written: string) => string | null) | null;
   readonly dark: boolean;
+  /** The length of the block in the document (the HTML drawn is longer for a table of Markdown). */
+  readonly length: number;
   constructor(
     source: string,
     selected: boolean,
     image: ((written: string) => string | null) | null,
     dark: boolean,
+    length = source.length,
   ) {
     super();
+    this.length = length;
     this.source = source;
     this.selected = selected;
     this.image = image;
@@ -438,6 +480,7 @@ class HtmlBlockWidget extends WidgetType {
   override eq(other: HtmlBlockWidget): boolean {
     return (
       other.source === this.source &&
+      other.length === this.length &&
       other.selected === this.selected &&
       other.image === this.image &&
       other.dark === this.dark
@@ -446,7 +489,7 @@ class HtmlBlockWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = this.selected ? 'rl-html-block rl-html-block-selected' : 'rl-html-block';
-    wrap.dataset['rlHtmlLength'] = String(this.source.length);
+    wrap.dataset['rlHtmlLength'] = String(this.length);
     const label = document.createElement('button');
     label.type = 'button';
     label.className = 'rl-html-label';
@@ -489,13 +532,15 @@ class SourceHeadWidget extends WidgetType {
 
 /**
  * Draws an HTML block of the document, if it is one that is drawn rendered: its lines replaced by
- * the drawing, or, while its source is open, a code box with a head. True when it is drawn as a
- * widget (nothing in it is drawn by anything else).
+ * the drawing, or, while its source is open, a code box with a head. Where it is drawn so, the end
+ * of what it draws (nothing up to there is drawn by anything else: a table of Markdown in cells
+ * takes the blocks of Markdown in it), else null.
  */
-export function htmlBlock(b: BlockSink, node: SyntaxNode): boolean {
+export function htmlBlock(b: BlockSink, node: SyntaxNode): number | null {
   const { state } = b;
-  if (!isRenderedBlock(state, node)) return false;
-  const block = linesOf(state, node);
+  if (!isRenderedBlock(state, node)) return null;
+  const split = splitTableFrom(state, node);
+  const block = split ?? linesOf(state, node);
   if (isSourceOpen(state, block)) {
     const head = Decoration.widget({ widget: new SourceHeadWidget(), block: true, side: -1 });
     b.push(head.range(block.from));
@@ -506,21 +551,56 @@ export function htmlBlock(b: BlockSink, node: SyntaxNode): boolean {
       if (line.to === block.to) classes.push('rl-html-source-last');
       b.push(Decoration.line({ class: classes.join(' ') }).range(line.from));
     }
-    return true;
+    return block.to;
   }
   const selected = state.selection.ranges.some((range) => isWhole(range, block));
   const resolve = state.facet(imageResolver);
   // Only a local image is drawn, through the host's resolver; a remote or data address stays a box.
   const image = resolve ? localImages(resolve) : null;
   const widget = new HtmlBlockWidget(
-    state.sliceDoc(block.from, block.to),
+    split ? splitTableHtml(state, split) : state.sliceDoc(block.from, block.to),
     selected,
     image,
     isDark(),
+    block.to - block.from,
   );
   // `imageAtom`: the caret steps over the block as one object.
-  b.push(Decoration.replace({ widget, block: true, imageAtom: true }).range(block.from, block.to));
-  return true;
+  b.push(
+    Decoration.replace({ widget, block: true, imageAtom: true, splitTable: !!split }).range(
+      block.from,
+      block.to,
+    ),
+  );
+  return block.to;
+}
+
+/**
+ * Whether a stretch of the text is in, or holds part of, a table of Markdown in cells, as the text
+ * reads now or as `drawn` drew it: the preview draws such a table only whole (#1902).
+ */
+export function nearSplitTable(
+  state: EditorState,
+  drawn: {
+    between(
+      from: number,
+      to: number,
+      f: (from: number, to: number, value: Decoration) => void,
+    ): void;
+  },
+  from: number,
+  to: number,
+): boolean {
+  let found = false;
+  drawn.between(from, to, (_from, _to, value) => {
+    if ((value.spec as { splitTable?: boolean }).splitTable) found = true;
+  });
+  if (found || !/<table\b/i.test(state.sliceDoc(Math.max(0, from - MAX_SOURCE), to))) return found;
+  if (splitTableAt(state, from) || splitTableAt(state, to)) return true;
+  const top = syntaxTree(state).topNode;
+  for (let node = top.childAfter(from); node && node.from <= to; node = node.nextSibling) {
+    if (splitTableFrom(state, node)) return true;
+  }
+  return false;
 }
 
 /** The block at `pos` when it is drawn rendered (its source is not open). */

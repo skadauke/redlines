@@ -27,7 +27,7 @@ import { differing, MAX_PAST, mapPast, overlaid, type Past, trimmed } from '../t
 import { type Callout, CalloutTitleWidget, calloutOf, pendingCallout } from './callout.ts';
 import { dialectFacet, imageOfNode } from '../image-size.ts';
 import { htmlBreak, htmlChip, htmlElement, htmlHeading, htmlWbr } from './html-draw.ts';
-import { htmlBlock, htmlBlocks, openedField } from './html-block.ts';
+import { htmlBlock, htmlBlocks, nearSplitTable, openedField } from './html-block.ts';
 import { imageDecoration, refreshImagesEffect, selectionInside } from './image.ts';
 import { revealsSource, showsSource } from './reveal.ts';
 import { cellMarks } from './table-cell.ts';
@@ -724,9 +724,13 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       },
     });
   }
+  // The end of what a drawn HTML block took: a table of Markdown in cells takes the blocks between its
+  // tags (#1902), which nothing else draws.
+  let taken = -1;
   syntaxTree(state).iterate({
     ...bounds,
     enter: (ref) => {
+      if (ref.from < taken) return false;
       const node = ref.node;
       const name = ref.name;
       if (live && leafKind(name)) leaves.push(node);
@@ -776,7 +780,8 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         b.syntax(node.from, node.to, revealsSource(state, node.from, node.to));
       else if (name === 'HtmlChip') htmlChip(b, node);
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
-      else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
+      else if (name === 'HTMLBlock' && (taken = htmlBlock(b, node.node) ?? taken) >= node.to)
+        return false;
       else if (name === 'Image' || name === 'HTMLTag' || name === 'HTMLBlock') {
         // An image inside a figure's words is text of the caption, as it is written.
         if (name === 'Image' && node.parent?.name === 'Image') return false;
@@ -946,6 +951,9 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
   const windows = windowsOf(tr, extra, !past);
   if (!windows) return wholePreview(state);
   let decorations = tr.docChanged ? value.decorations.map(tr.changes) : value.decorations;
+  // A table of Markdown in cells is drawn only whole, from its first block (#1902).
+  if (windows.some((window) => nearSplitTable(state, decorations, window.context, window.reach)))
+    return wholePreview(state);
   let breaks = tr.docChanged ? value.breaks.map(tr.changes) : value.breaks;
   let after = past;
   for (const drawn of windows) {
