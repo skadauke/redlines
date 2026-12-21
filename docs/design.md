@@ -2107,7 +2107,19 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time.
+same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
+settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
+and the command line's link it installed, its caches, the web view's storage and its preferences),
+in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
+Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
+starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
+installs`, and each step can be run again after any interruption and finishes the job. The app
+never empties `Test installs`, which grows by a folder with each test install: it holds nothing
+of the person's own setup, and is safe to delete by hand. While a
+setup is set aside, every start says that this is a new install. The logs stay, and so do which
+app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
+runs. `src-tauri/src/new_install.rs` lists every place.
 
 ### 5.12 Feature list
 
@@ -2369,6 +2381,10 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
 | `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
 | `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `new-install.ts` | Dev builds: "Start as a new install? Redlines sets aside its settings and saved windows, …" (Start as New Install) | ask | lower right |
+| `new-install.ts` | Dev builds: "Restore your setup? Redlines moves what this new install made into Redlines Set Aside › Test installs, …" (Restore My Setup) | ask | lower right |
+| `new-install.ts` | Dev builds: what a start couldn't set aside or put back: "Restore My Setup couldn’t do all of it: *what*." | warning | top center |
+| `new-install.ts` | Dev builds, on every start while a setup is set aside: "This is a new install, for testing. Help › Restore My Setup brings your own setup back." | news | lower right |
 | `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
