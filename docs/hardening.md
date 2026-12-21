@@ -321,6 +321,36 @@ plays 200 walks of each kind; they run in Node's default heap since #286 was fix
 of memory at that count), and take a few minutes. A walk that finds something becomes the smallest
 script that shows it, in `walk-seeds.test.ts`, with the fix.
 
+### The tables of boundaries: `packages/editor/src/blocks/boundaries`
+
+What a key does at a block's edge is written as data, a row for each place, and the tests are made
+from the rows (#1898, option B of the [engine study](research/engine-study.md)). A place is a kind
+of block (a paragraph, a heading, a bullet, a numbered item, a task), the container it stands in (the
+top level, a list item, a quote) and where the caret is (the start, the middle or the end of its
+text, or an empty block); `places.ts` writes the document of each. A family is a key and the places
+it covers, and its table is a list of rows: at this place, the keys give this file, with a letter
+typed last to show where the caret went, and the refusal they meet, if one is meant.
+`boundaries.test.ts` plays every row with Track Changes off, where the file is the row's, and on,
+where the newest view is the row's file and the original view the file before, so a key that does
+otherwise with Track Changes on is a red row. Both are held to every invariant of the script suite.
+A family must have exactly one row for each of its places: a place with no rule is a red test, and
+that is how the table says every case has one answer. Beside the kinds in their containers, each
+family has a row for each odd place of `ODD_PLACES`: the document's start and end, a document of one
+line, a callout's first line, a code block's first line, a table cell, an item after a picture, and
+the text after a hidden closer, the author's own or another person's. A row that is a bug today
+holds, under `known`, its issue and what the keys give now, byte for byte, with its refusal, and
+the test holds that: so it goes red when the behavior changes either way, fixed or broken another
+way. When a fix turns it red, take the `known` mark off the row in the same pull request, which
+then fixes the issue; when something else does, the row says what changed.
+
+The families so far are ⇧↩ (#1568) and ← to a block's start (#1579). To add a family, write its rows
+file and add it to `FAMILIES`; to add a dimension (a kind, a container, a place), add it to
+`places.ts`, and every family's test then asks for the rows it now lacks; an odd place is one line
+of `ODD_PLACES`. Write a row from what the design says; where it says nothing and the answer is a
+matter of taste, write today's and file the question for a decision (#2021 is the first); where
+today's is wrong, write the right row, file the bug and mark the row with it and with what it
+gives today.
+
 ### The cost gates
 
 `cost.test.ts` measures what the keys cost on a 16 KB and a 150 KB document with 200 marks, against
