@@ -3034,11 +3034,14 @@ function ownBlockEdit(
   const { map } = newest;
   const view = newest.text;
   const shown: Range = { from: map.fromSource(range.from), to: map.fromSource(range.to) };
-  /** The lines of the view that a range is on. */
-  const linesOf = ({ from, to }: Range): Range => ({
-    from: view.lastIndexOf('\n', from - 1) + 1,
-    to: (view.indexOf('\n', to) + 1 || view.length + 1) - 1,
-  });
+  /** The lines of the view that a range is on, without their line breaks (a CRLF's `\r` too). */
+  const linesOf = ({ from, to }: Range): Range => {
+    const end = (view.indexOf('\n', to) + 1 || view.length + 1) - 1;
+    return {
+      from: view.lastIndexOf('\n', from - 1) + 1,
+      to: view[end - 1] === '\r' && end > to ? end - 1 : end,
+    };
+  };
   const isOwn = (at: number) => {
     const source = map.toSource(at, 1);
     return owned.some((content) => content.from <= source && source < content.to);
@@ -3542,7 +3545,83 @@ function formatUntracked(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
-  return withDialect(ctx.dialect, () => formatUntrackedIn(text, range, op, ctx, checking));
+  return withDialect(ctx.dialect, () => {
+    if (op.kind !== 'block' && op.kind !== 'quote') {
+      return formatUntrackedIn(text, range, op, ctx, checking);
+    }
+    // A block that is all the author's own new text takes the syntax as typed text of it, as with
+    // Track Changes on (format §2.6), where the change is refused or would leave its syntax behind
+    // when the insertion is rejected (#2101).
+    const { author } = ctx;
+    const typedIn = (): TextChange[] | undefined => {
+      if (!author) return undefined;
+      const own = ownBlockEdit(text, range, op, { author, time: '' });
+      return own && own.markIds.length === 0 && own.changes.length > 0 ? own.changes : undefined;
+    };
+    let changes: TextChange[];
+    try {
+      changes = formatUntrackedIn(text, range, op, ctx, checking);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      let own: TextChange[] | undefined;
+      try {
+        own = typedIn();
+      } catch (ownError) {
+        if (!(ownError instanceof EditError)) throw ownError;
+      }
+      if (own && emptiedBy(text, own).length === 0) return own;
+      throw error;
+    }
+    if (changes.length === 0) return changes;
+    const emptied = emptiedBy(text, changes);
+    if (emptied.length === 0) return changes;
+    if (emptied.every((mark) => mark.entry.by === author?.handle)) {
+      const own = typedIn();
+      if (own && emptiedBy(text, own).length === 0) return own;
+    }
+    throw refused(NEAR_PENDING);
+  });
+}
+
+/** The blocks with no text in `html`: an empty item, heading or quote, or a task's box alone. */
+const emptyBlocks = (html: string): string[] =>
+  html
+    .replace(/\n/g, '')
+    .match(/<(h[1-6]|blockquote|li)>(?:<p>)?(?:\[[ xX]\])?(?:<\/p>)?<\/\1>/g) ?? [];
+
+/**
+ * The pending insertions that a change of blocks with Track Changes off writes syntax in front of,
+ * where rejecting one then leaves a block with no text that rejecting it before the change did not
+ * (#2101): the syntax of a heading, a list item, a task or a quote set on a paragraph whose whole
+ * text the insertion holds stays when it goes, as a block nobody wrote. A block that rejecting leaves
+ * with no text already, an item or a heading whose marker is not the insertion's, is the block whose
+ * type changed, and may be left of its new type.
+ */
+function emptiedBy(text: string, changes: readonly TextChange[]): MarkRange[] {
+  const parsed = parse(text);
+  const near = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'ins' &&
+      mark.segments.some(({ open }) =>
+        changes.some((change) => change.from <= open.from && open.from <= change.to),
+      ),
+  );
+  if (near.length === 0) return [];
+  const after = applyChanges(text, changes);
+  const rejected = (doc: string, id: string): string | undefined => {
+    try {
+      return readHtml(applyChanges(doc, reject(doc, id)));
+    } catch (error) {
+      if (error instanceof EditError) return undefined;
+      throw error;
+    }
+  };
+  return near.filter((mark) => {
+    const was = rejected(text, mark.id);
+    const now = rejected(after, mark.id);
+    if (was === undefined || now === undefined) return false;
+    return emptyBlocks(now).length > emptyBlocks(was).length;
+  });
 }
 
 /**

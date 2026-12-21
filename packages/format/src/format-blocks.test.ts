@@ -10,6 +10,7 @@ import {
   trackedFormat as trackedFormatOne,
   untrackedFormat,
 } from './formatting.ts';
+import { readHtml } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -2471,5 +2472,126 @@ describe('an indent change of an item your own new text starts (#1444)', () => {
         body,
       ).toBe(AT_START_OWN);
     }
+  });
+});
+
+describe('a block type on a block whose whole text one pending insertion holds, with Track Changes off (#2101)', () => {
+  const html = (text: string) => readHtml(text).replace(/\n/g, '');
+  const NEAR =
+    "This formatting can't be written next to these pending changes: deciding them could leave stray syntax. Accept or reject them first.";
+  /** The blocks of the whole insertion: its body, where it stands, and the word of its text. */
+  const SHAPES: [string, string, string][] = [
+    ['a paragraph', 'One.\n\n<!--ins k3x9-->\n\nNew para.<!--/k3x9-->\n\nTwo.', 'New para.'],
+    ['the first paragraph', '<!--ins k3x9-->\n\nNew para.<!--/k3x9-->\n\nTwo.', 'New para.'],
+    ['an item', '- one\n- <!--ins k3x9-->\n  New item<!--/k3x9-->', 'New item'],
+    ['a task', '- [ ] one\n- [ ] <!--ins k3x9-->\n  New item<!--/k3x9-->', 'New item'],
+  ];
+  const TO: BlockType[] = ['h1', 'h2', 'ul', 'ol', 'task', 'quote', 'p'];
+
+  /** The blocks with no text that rejecting the insertion leaves. */
+  const emptyBlocks = (text: string) =>
+    (
+      html(rejected(text, 'k3x9')).match(
+        /<(h[1-6]|blockquote|li)>(?:<p>)?(?:\[[ xX]\])?(?:<\/p>)?<\/\1>/g,
+      ) ?? []
+    ).sort();
+
+  for (const [name, written, word] of SHAPES) {
+    for (const to of TO) {
+      for (const eol of ['\n', '\r\n']) {
+        it(`${to} on ${name} that is Bo's, ${eol === '\n' ? 'LF' : 'CRLF'}: no empty block nobody wrote`, () => {
+          const text = file(written, { k3x9: 'bo' }).replaceAll('\n', eol);
+          let after: string;
+          try {
+            after = applyChanges(
+              text,
+              untrackedFormat(text, rangeOf(text, word), block(to), { author: ada }),
+            );
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            // Refused where it would leave one: the editor asks to accept the insertion first.
+            return;
+          }
+          const was = emptyBlocks(text);
+          const now = emptyBlocks(after);
+          // A block that rejecting left with no text before (an item whose marker is not the
+          // insertion's) is the block whose type changed, and may be left of its new type.
+          expect(now.length, `${JSON.stringify(after)}`).toBeLessThanOrEqual(was.length);
+        });
+      }
+    }
+  }
+
+  it("refuses Bo's whole paragraph as a heading, list or quote, which accepting first lets be", () => {
+    const text = file(SHAPES[0]![1], { k3x9: 'bo' });
+    for (const to of ['h1', 'ul', 'ol', 'task', 'quote'] as const) {
+      expect(
+        message(() =>
+          untrackedFormat(text, rangeOf(text, 'New para.'), block(to), { author: ada }),
+        ),
+      ).toBe(NEAR);
+      const taken = accepted(text, 'k3x9');
+      expect(
+        untrackedFormat(taken, rangeOf(taken, 'New para.'), block(to), { author: ada }).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('writes the syntax into your own whole paragraph, as typed text of it', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [to, syntax, tag] of [
+        ['h1', '# ', '<h1>New para.</h1>'],
+        ['h2', '## ', '<h2>New para.</h2>'],
+        ['ul', '- ', '<ul><li>New para.</li></ul>'],
+        ['ol', '1. ', '<ol><li>New para.</li></ol>'],
+        ['task', '- [ ] ', '<ul><li><input type="checkbox" disabled="" />New para.</li></ul>'],
+        ['quote', '> ', '<blockquote><p>New para.</p></blockquote>'],
+      ] as const) {
+        const text = file(SHAPES[0]![1], { k3x9: 'ada' }).replaceAll('\n', eol);
+        const after = applyChanges(
+          text,
+          untrackedFormat(text, rangeOf(text, 'New para.'), block(to), { author: ada }),
+        );
+        expect(body(after).replaceAll('\r\n', '\n')).toBe(
+          `One.\n\n<!--ins k3x9-->\n\n${syntax}New para.<!--/k3x9-->\n\nTwo.\n`,
+        );
+        expect(parse(after).marks.map((mark) => mark.id)).toEqual(['k3x9']);
+        expect(html(after)).toBe(`<p>One.</p>${tag}<p>Two.</p>`);
+        expect(html(accepted(after, 'k3x9'))).toBe(`<p>One.</p>${tag}<p>Two.</p>`);
+        expect(html(rejected(after, 'k3x9'))).toBe('<p>One.</p><p>Two.</p>');
+        // With Track Changes on it is written alike, in a file of CRLF line breaks too.
+        const on = trackedFormat(text, rangeOf(text, 'New para.'), block(to), ctx());
+        expect(on.markIds).toEqual([]);
+        expect(applyChanges(text, on.changes)).toBe(after);
+        // The Quote command's own change, which puts blocks in a quote, writes it alike.
+        if (to === 'quote') {
+          const quoted = untrackedFormat(
+            text,
+            rangeOf(text, 'New para.'),
+            { kind: 'quote', on: true },
+            { author: ada },
+          );
+          expect(applyChanges(text, quoted)).toBe(after);
+        }
+      }
+    }
+  });
+
+  it('keeps a type change of a paragraph that Bo inserted only a part of', () => {
+    const text = file('One.\n\n<!--ins k3x9-->\n\nNew <!--/k3x9-->para.\n\nTwo.', { k3x9: 'bo' });
+    const after = applyChanges(
+      text,
+      untrackedFormat(text, rangeOf(text, 'para.'), block('h1'), { author: ada }),
+    );
+    expect(html(rejected(after, 'k3x9'))).toBe('<p>One.</p><h1>para.</h1><p>Two.</p>');
+  });
+
+  it('changes the list type of an item whose text Bo inserted whole, which rejecting leaves empty', () => {
+    const text = file(SHAPES[2]![1], { k3x9: 'bo' });
+    const after = applyChanges(
+      text,
+      untrackedFormat(text, rangeOf(text, 'New item'), block('ol'), { author: ada }),
+    );
+    expect(html(rejected(after, 'k3x9'))).toBe('<ul><li>one</li></ul><ol><li></li></ol>');
   });
 });
