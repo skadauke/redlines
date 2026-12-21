@@ -2197,7 +2197,9 @@ that line so that it reads as it did (#1838):
   or a rule right under it, would underline it. `- one⏎⏎  more⏎--` leaves `one⏎⏎  more⏎\--`, and
   `- one⏎⏎  more⏎---` leaves `one⏎⏎  more⏎⏎---`. With Track Changes on, the backslashes are one
   replacement of that paragraph's text (`<!--sub k3x9 more\n-\x2d-->`), beside the marker's
-  deletion, and the blank line an insertion of a line break; where the format can't write those
+  deletion, and the blank line an insertion of a line break, all the key's marks in one `group`
+  (§5.4), one decision: no order takes the marker out and leaves the line that would underline the
+  paragraph (the second look at #2146). Where the format can't write those
   finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
   the list at once. Where neither is written as planned (a backslash in both paragraphs, a
   backslash and a blank line in the last, lines that move by the item's offset), the item is kept.

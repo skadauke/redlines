@@ -12,6 +12,7 @@
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import {
+  type ChangeSet,
   type ChangeSpec,
   EditorSelection,
   type EditorState,
@@ -25,12 +26,15 @@ import {
   plainPayload,
   type FormatOp,
   OUTDENT_NUMBERED_CHILD,
+  type TextChange,
 } from '@redlines/format';
 import { onlyHidden } from '../tracked/decorations.ts';
 import { authorFacet, parsedField } from '../tracked/field.ts';
 import { wasHeld } from '../tracked/ask.ts';
 import {
   blockFormat,
+  caretKeptInLine,
+  editGroupAnnotation,
   refusedEditEffect,
   trackingField,
   widenFirstAnnotation,
@@ -1406,13 +1410,15 @@ function outOfList(
 ): KeyEdit {
   const plan = outOfListPlan(state, taken, item, above);
   // With Track Changes on, where the item's later paragraph needs a backslash or a blank line
-  // (#2062), the plan's finer form is written as planned at the top level with no mark in the item's
-  // lines, which the lines themselves tell. In a quote the format writes it otherwise: the marker's
-  // removal and those lines are one replacement of the list, written at once, as for the item's
-  // first paragraph (#1838). Beside a mark in the item's lines (another person's or the author's
-  // own), a replacement that took their markers in would write them as the author's text: where the
-  // finer form isn't written as planned, the key keeps the item, in its words, as it does elsewhere
-  // for this Backspace (the review of #2146).
+  // (#2062), the marker's removal and those lines are one decision: the marks the plan's finer form
+  // writes share a group, so that no order of decisions takes the marker out and leaves the line
+  // that would underline the paragraph (the second look at #2146). The edit is final as the tracked
+  // layer writes it with the group, where that reads as planned. In a quote the format writes the
+  // finer form otherwise: the marker's removal and those lines are one replacement of the list,
+  // written at once, as for the item's first paragraph (#1838). Beside a mark in the item's lines
+  // (another person's or the author's own), a replacement that took their markers in would write
+  // them as the author's text: the key keeps the item, in its words, as it does elsewhere for this
+  // Backspace (the review of #2146).
   if (
     plan.refusal !== undefined ||
     plan.final ||
@@ -1427,12 +1433,14 @@ function outOfList(
   const last = state.doc.lineAt(item.to).number;
   const lines = state.sliceDoc(line.from, state.doc.line(Math.min(last + 1, state.doc.lines)).to);
   const marked = lines.replace(MARKER, '') !== lines;
-  if (!marked && !outer.includes('>')) return plan;
   const userEvent = 'delete.backward.block';
   const tr = state.update({
     changes: plan.changes,
     userEvent,
-    ...(plan.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+    annotations: [
+      editGroupAnnotation.of(true),
+      ...(plan.widenFirst ? [widenFirstAnnotation.of(true)] : []),
+    ],
   });
   const planned = state.changes(plan.changes).apply(state.doc).toString();
   const read = (text: string) => newestView(text).text.replace(/\n+$/, '');
@@ -1441,7 +1449,18 @@ function outOfList(
     !tr.effects.some((effect) => effect.is(refusedEditEffect)) &&
     read(tr.newDoc.toString()) === read(planned)
   ) {
-    return plan;
+    const written: TextChange[] = [];
+    tr.changes.iterChanges((from, to, _a, _b, insert) => {
+      written.push({ from, to, insert: insert.toString() });
+    });
+    const caret = caretInFront(state, tr.newDoc.toString(), tr.changes, taken, written);
+    return {
+      changes: written,
+      selection: EditorSelection.single(caret),
+      userEvent,
+      final: true,
+      caretExact: caret,
+    };
   }
   if (marked) return { ...nothing(state), refusal: FIRST_NUMBERED };
   const ranges = plan.changes.map((c) => c as { from: number; to?: number });
@@ -1464,6 +1483,33 @@ function outOfList(
     widenFirst: true,
     caretAfterText: { from, text: from >= line.from ? `\n${outer}${after}` : after },
   };
+}
+
+/**
+ * Where the caret goes in front of the item's text in the file a final write makes: on its line of
+ * the newest text, or, where that can't be told (under front matter), at the first place after the
+ * item's line where its first line's text stands outside every marker.
+ */
+function caretInFront(
+  state: EditorState,
+  after: string,
+  changes: ChangeSet,
+  taken: Block,
+  written: TextChange[],
+): number {
+  const line = state.doc.lineAt(taken.lines.from);
+  const want = state.sliceDoc(taken.text.from, line.to);
+  const kept = caretKeptInLine(state, written, taken.text.from);
+  if (after.startsWith(want, kept)) return kept;
+  const markers = [...after.matchAll(MARKER)].map((m) => [m.index, m.index + m[0].length]);
+  let at = changes.mapPos(line.from, -1);
+  for (;;) {
+    const found = after.indexOf(want, at);
+    if (found === -1) return kept;
+    const inside = markers.find(([from, to]) => found >= from! && found < to!);
+    if (!inside) return found;
+    at = inside[1]!;
+  }
 }
 
 function outOfListPlan(
