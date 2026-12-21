@@ -472,7 +472,11 @@ export function settleVertical(
   if (rect.left + goal < end.left - 1) return moved;
   // The height the move aimed at (CodeMirror's first try): at or below the top of the row it landed
   // on, below the closers' row, it meant that row. One aimed at the closers' row, or at the space
-  // between the blocks, meant the end of the row (#491).
+  // between the blocks, meant the end of the row (#491). Two ways this differs from CodeMirror's own
+  // reading, both on purpose: `from` is read on the side the caret is drawn (CodeMirror reads -1
+  // when the range has no side), which is the same row for a caret at a line's end; and only the
+  // first try counts, so a first try that fell between the blocks and a retry 10 px lower that
+  // reached the item's row is still taken back, as #491 wants.
   const aimed = from.bottom + (distance ?? view.defaultLineHeight / 2);
   const landing = view.coordsAtPos(moved.head, 1);
   if (landing && landing.top >= end.bottom - 1 && aimed >= landing.top) return moved;

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // ⇟ and ↓ at the end of a row that hidden closers end (#491, #650), on the state of a real editor
-// with the layout given: happy-dom lays nothing out, and WebKit's layout hasn't shown #650's case
-// (the journey `page-down-closers.spec.ts` holds that). A move whose caret lands on the far edge of
+// with the layout given, since happy-dom lays nothing out (the journey `page-down-closers.spec.ts`
+// shows the case in WebKit, before a task item). A move whose caret lands on the far edge of
 // the closers and the break after them, the start of the next block's line, is taken back to the
 // end of the row above when it aimed at that row, or at the space between the blocks (#491), and is
 // left where it landed when it aimed at the next block's own row, its goal in the block's indent
