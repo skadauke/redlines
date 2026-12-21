@@ -371,8 +371,11 @@ function scaffolds(
   // Only the list is read, and only for an edit in it: an edit elsewhere leaves the opener.
   const lists = new Map<number, OldList | undefined>();
   const oldList = (at: number): OldList | undefined => {
+    const end = parsed.ledgerRange ? parsed.ledgerRange.from : current.length;
+    const lines = listLines(current, at, end);
+    if (!touched.some((r) => r.from <= lines.to && lines.from <= r.to)) return undefined;
     const list = listAround(current, at, parsed);
-    if (!list || !touched.some((r) => r.from <= list.to && list.from <= r.to)) return undefined;
+    if (!list) return undefined;
     if (!lists.has(list.from)) {
       lists.set(list.from, listReadsOtherwise(current, list, []) ? list : undefined);
     }
@@ -501,61 +504,74 @@ interface OldList {
 const lineRest = (line: string) => line.replace(/^(?:[ \t]*>)*[ \t]*/, '');
 const ITEM_LINE = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 
+/** The line of `text` that holds `at`, before `end`, read as a list reads it. */
+function lineAt(text: string, at: number, end: number) {
+  const from = lineStart(text, at);
+  const next = text.indexOf('\n', at);
+  const to = next < 0 || next >= end ? end : next;
+  const line = text.slice(from, to).replace(/\r$/, '');
+  const rest = lineRest(line);
+  return {
+    from,
+    to,
+    blank: rest.trim() === '',
+    listy:
+      ITEM_LINE.test(rest) || (/^[ \t]/.test(line.replace(/^(?:[ \t]*>)*/, '')) && rest !== ''),
+  };
+}
+
 /**
- * The list around `at`: its lines between blank lines, with the runs of lines above and below that
- * a blank line parts from it where they hold an item or an indented line, so that whether the list
- * is loose is in it. Undefined where reading it alone would not read it as the file does: a fence
- * or raw HTML open above it or in it, or a mark across its edges.
+ * The lines of the list around `at`: its lines between blank lines, with the runs of lines above
+ * and below that a blank line parts from it where they hold an item or an indented line, so that
+ * whether the list is loose is in it. Read from `at` outwards, never the whole file.
+ */
+function listLines(text: string, at: number, end: number): OldList {
+  type Line = ReturnType<typeof lineAt>;
+  const up = (line: Line) => (line.from > 0 ? lineAt(text, line.from - 1, end) : undefined);
+  const down = (line: Line) => (line.to < end ? lineAt(text, line.to + 1, end) : undefined);
+  /** The first and last lines of the run of lines (between blank lines) that holds `line`. */
+  const run = (line: Line) => {
+    let first = line;
+    let last = line;
+    let any = line.listy;
+    for (let l = up(first); l && !l.blank; l = up(first)) {
+      first = l;
+      any ||= l.listy;
+    }
+    for (let l = down(last); l && !l.blank; l = down(last)) {
+      last = l;
+      any ||= l.listy;
+    }
+    return { first, last, any };
+  };
+  let { first, last } = run(lineAt(text, at, end));
+  for (;;) {
+    let l = up(first);
+    while (l?.blank) l = up(l);
+    if (!l || !first.listy) break;
+    const above = run(l);
+    if (!above.any) break;
+    first = above.first;
+  }
+  for (;;) {
+    let l = down(last);
+    while (l?.blank) l = down(l);
+    if (!l || !l.listy) break;
+    last = run(l).last;
+  }
+  return { from: first.from, to: last.to };
+}
+
+/**
+ * The list around `at` (`listLines`), where reading it alone reads it as the file does: undefined
+ * where a fence or raw HTML is open above it or in it, or a mark runs across its edges.
  */
 function listAround(text: string, at: number, parsed: Parsed): OldList | undefined {
-  const end = parsed.ledgerRange ? parsed.ledgerRange.from : text.length;
-  const lines: { from: number; to: number; blank: boolean; item: boolean; indented: boolean }[] =
-    [];
-  for (let from = 0; from < end;) {
-    const next = text.indexOf('\n', from);
-    const to = next < 0 || next >= end ? end : next;
-    const line = text.slice(from, to).replace(/\r$/, '');
-    const rest = lineRest(line);
-    const plain = line.replace(/^(?:[ \t]*>)*/, '');
-    lines.push({
-      from,
-      to,
-      blank: rest.trim() === '',
-      item: ITEM_LINE.test(rest),
-      indented: /^[ \t]/.test(plain) && rest !== '',
-    });
-    if (to >= end) break;
-    from = to + 1;
-  }
-  const i = lines.findIndex((line) => line.from <= at && at <= line.to);
-  if (i < 0) return undefined;
-  // The run of lines (between blank lines) that holds `at`, then the runs above and below it.
-  const runStart = (k: number) => {
-    while (k > 0 && !lines[k - 1]!.blank) k--;
-    return k;
-  };
-  const runEnd = (k: number) => {
-    while (k < lines.length - 1 && !lines[k + 1]!.blank) k++;
-    return k;
-  };
-  const listy = (k: number, j: number) =>
-    lines.slice(k, j + 1).some((line) => line.item || line.indented);
-  let first = runStart(i);
-  let last = runEnd(i);
-  for (;;) {
-    let k = first - 1;
-    while (k >= 0 && lines[k]!.blank) k--;
-    if (k < 0 || !listy(runStart(k), k) || !(lines[first]!.item || lines[first]!.indented)) break;
-    first = runStart(k);
-  }
-  for (;;) {
-    let k = last + 1;
-    while (k < lines.length && lines[k]!.blank) k++;
-    if (k >= lines.length || !(lines[k]!.item || lines[k]!.indented)) break;
-    last = runEnd(k);
-  }
-  const from = lines[first]!.from;
-  const to = lines[last]!.to;
+  const { from, to } = listLines(
+    text,
+    at,
+    parsed.ledgerRange ? parsed.ledgerRange.from : text.length,
+  );
   const above = text.slice(0, from);
   const here = text.slice(from, to);
   const fences = (source: string) => (source.match(/^[ \t>]*(?:`{3,}|~{3,})/gm) ?? []).length;
@@ -650,7 +666,9 @@ export function editsItemOpenerList(text: string, parsed: Parsed, edit: TextChan
   return parsed.warnings.some((warning) => {
     if (warning.code !== 'line-start-marker' || warning.range === undefined) return false;
     if (!movableItemOpener(text, warning.range.from)) return false;
-    const list = listAround(text, warning.range.from, parsed);
-    return list !== undefined && edit.from <= list.to && list.from <= edit.to;
+    const end = parsed.ledgerRange ? parsed.ledgerRange.from : text.length;
+    const lines = listLines(text, warning.range.from, end);
+    if (edit.from > lines.to || lines.from > edit.to) return false;
+    return listAround(text, warning.range.from, parsed) !== undefined;
   });
 }
