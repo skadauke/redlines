@@ -26,12 +26,14 @@ function setup(pending: Problem[] = [], refusals?: RefusalOffer) {
   let now = 1_000_000;
   let tick: () => void = () => {};
   let wake: () => void = () => {};
+  let focused = true;
   const link = {
     logPage: vi.fn((e: { message: string; trace: string }) =>
       Promise.resolve(stored({ message: e.message, trace: e.trace })),
     ),
     heartbeat: vi.fn<CrashLink['heartbeat']>(() => Promise.resolve()),
     slow: vi.fn<CrashLink['slow']>(() => Promise.resolve()),
+    watching: vi.fn<CrashLink['watching']>(() => Promise.resolve()),
     pending: vi.fn(() => Promise.resolve(pending.splice(0))),
     environment: vi.fn(() => Promise.resolve({ build: '0.2.0 (abc)', macos: 'macOS 15' })),
     revealLog: vi.fn(() => Promise.resolve()),
@@ -51,6 +53,7 @@ function setup(pending: Problem[] = [], refusals?: RefusalOffer) {
     where: () => '40% down',
     ...(refusals ? { refusals } : {}),
     now: () => now,
+    focused: () => focused,
     timers: {
       setInterval: (handler) => {
         tick = handler;
@@ -72,6 +75,11 @@ function setup(pending: Problem[] = [], refusals?: RefusalOffer) {
     tick: () => tick(),
     wake: () => wake(),
     setText: (next: string) => (text = next),
+    /** The window gains or loses the focus, as the browser tells it. */
+    focus: (has: boolean) => {
+      focused = has;
+      window.dispatchEvent(new Event(has ? 'focus' : 'blur'));
+    },
   };
 }
 
@@ -438,6 +446,164 @@ describe('timers that run late in a window that is hidden or covered (#1600)', (
     t.advance(2000);
     t.tick();
     expect(t.link.slow).not.toHaveBeenCalled();
+  });
+});
+
+describe('timers that run late in a window nobody is using (#2081)', () => {
+  /** WebKit's schedule for a throttled timer of a second: run every two, late by a second. */
+  const throttled = (t: ReturnType<typeof setup>, times: number) => {
+    for (let i = 0; i < times; i++) {
+      t.advance(2000);
+      t.tick();
+    }
+  };
+  /** The page's own schedule: on time. */
+  const onTime = (t: ReturnType<typeof setup>, times: number) => {
+    for (let i = 0; i < times; i++) {
+      t.advance(1000);
+      t.tick();
+    }
+  };
+  const lines = (t: ReturnType<typeof setup>) =>
+    t.link.watching.mock.calls.map(([counting, why]) => `${counting ? 'again' : 'stops'}: ${why}`);
+
+  it('are no slow work in a window that is shown but not focused, all night', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    t.focus(false);
+    // Covered, on another desktop, or behind a locked screen: still `visible`, and throttled.
+    throttled(t, (5 * 3600) / 2);
+    expect(t.link.slow).not.toHaveBeenCalled();
+    // One line when it stopped counting, and no other.
+    expect(lines(t)).toEqual(['stops: not focused']);
+    // The beat goes on, and the app counts the window's silence from it.
+    expect(t.link.heartbeat.mock.calls.length).toBeGreaterThan(100);
+  });
+
+  it('are no slow work in a focused window with no input for a minute, as when the screen locks', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    // Just under a minute, it still counts; at the minute it stops.
+    onTime(t, 59);
+    expect(lines(t)).toEqual([]);
+    onTime(t, 1);
+    throttled(t, 1000);
+    expect(t.link.slow).not.toHaveBeenCalled();
+    expect(lines(t)).toEqual(['stops: no input for 60 s']);
+  });
+
+  it('are slow work again once the window is used, from the second timer on', () => {
+    const t = setup();
+    current = t.watch;
+    t.focus(false);
+    throttled(t, 100);
+    t.focus(true);
+    window.dispatchEvent(new Event('pointerdown'));
+    // The first timer after it was used was still on its slow schedule.
+    throttled(t, 1);
+    expect(t.link.slow).not.toHaveBeenCalled();
+    expect(lines(t)).toEqual(['stops: not focused', 'again: in use']);
+    // Now a stall is a stall, and says what was running.
+    t.advance(1900);
+    t.tick();
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    const [millis, doing] = t.link.slow.mock.calls[0] as unknown as [number, string];
+    expect(millis).toBe(900);
+    expect(doing).toContain('clicking');
+  });
+
+  it('are no slow work when the window lost the focus between two timers', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    t.focus(false);
+    t.focus(true);
+    throttled(t, 1);
+    expect(t.link.slow).not.toHaveBeenCalled();
+  });
+
+  it('say at most once in ten minutes that a window flapping between used and not stopped, and started', () => {
+    const t = setup();
+    current = t.watch;
+    // The person switches between this window and another, every two seconds, for 25 minutes.
+    for (let i = 0; i < 25 * 30; i++) {
+      t.focus(false);
+      onTime(t, 1);
+      t.focus(true);
+      onTime(t, 1);
+    }
+    expect(t.link.slow).not.toHaveBeenCalled();
+    // A stop and a start at once, then one of each when ten minutes have passed, twice: six lines,
+    // not the 1,500 changes, each later one with how many it stands for.
+    expect(lines(t)).toHaveLength(6);
+    expect(lines(t).slice(0, 2)).toEqual(['stops: not focused', 'again: in use']);
+    expect(lines(t)[2]).toMatch(/^stops: not focused; changed \d+ times since the last line$/);
+    // The start right after it stands for that one change alone.
+    expect(lines(t)[3]).toBe('again: in use');
+  });
+
+  it('never write a stall after a line that says the window stopped counting', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    t.focus(false);
+    onTime(t, 99);
+    t.focus(true);
+    onTime(t, 1);
+    // Ten minutes after the first stop it stops again, which is written; the start that follows
+    // within ten minutes of the first start is not yet.
+    onTime(t, 450);
+    window.dispatchEvent(new Event('keydown'));
+    onTime(t, 50);
+    t.focus(false);
+    onTime(t, 2);
+    t.focus(true);
+    onTime(t, 1);
+    // It went idle and was typed in between, so the stop says it changed three times.
+    expect(lines(t)).toEqual([
+      'stops: not focused',
+      'again: in use',
+      'stops: not focused; changed 3 times since the last line',
+    ]);
+    // A stall: the line that says it counts again comes first.
+    t.advance(1900);
+    t.tick();
+    expect(lines(t).at(-1)).toMatch(/^again: in use/);
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    expect(t.link.watching.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      t.link.slow.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('are slow work when a hang began within the minute after the last input and ended past it', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    onTime(t, 55);
+    // The page hangs for ten seconds: the person who typed is waiting on it.
+    t.advance(11_000);
+    t.tick();
+    expect(t.link.slow).toHaveBeenCalledOnce();
+    expect((t.link.slow.mock.calls[0] as unknown as [number])[0]).toBe(10_000);
+    // Then the window has had no input for a minute, and says so after the stall.
+    expect(lines(t)).toEqual(['stops: no input for 60 s']);
+    expect(t.link.watching.mock.invocationCallOrder[0]).toBeGreaterThan(
+      t.link.slow.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('say once that a hidden window stopped counting, and once that it started again', () => {
+    const t = setup();
+    current = t.watch;
+    window.dispatchEvent(new Event('keydown'));
+    show(false);
+    throttled(t, 50);
+    show(true);
+    window.dispatchEvent(new Event('keydown'));
+    onTime(t, 2);
+    expect(lines(t)).toEqual(['stops: hidden', 'again: in use']);
   });
 });
 

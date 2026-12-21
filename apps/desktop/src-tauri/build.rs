@@ -56,6 +56,7 @@ const COMMANDS: &[&str] = &[
     "dev_log_snapshot",
     "dev_log_write",
     "crash_slow",
+    "crash_watching",
     "default_app",
     "document_windows",
     "export_pdf",
