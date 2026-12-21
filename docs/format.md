@@ -3308,8 +3308,11 @@ it, one per line:
   a cell is written `\|`, a line break `<br>`. Text typed into one cell (an edit whose old text lies
   between the pipes of one cell of the header or a body row, and takes none of them) is written so,
   with Track Changes on and off, as the editor writes what goes into a cell: `a|b` typed in `Apples`
-  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. A pipe that a backslash in
-  front of it escapes already is left. Any other edit that changes a table's lines or the unescaped
+  gives `App<!--ins k3x9-->a\|b<!--/k3x9-->les`, and a line break `<br>`. In an item of a list
+  written as HTML in a cell (`<ul><li>…</li></ul>`, design §5.8), the editor writes a new item as
+  `</li><li>`, and joins two by deleting it: cell text with no pipe and no line break, inserted and
+  deleted as any text is, as `<br>` is. A pipe that a backslash in front of it escapes already is
+  left. Any other edit that changes a table's lines or the unescaped
   pipes in them, so that it would add a cell, take one away or split a row (a pipe or a line break
   deleted, a line break after a row's closing pipe), is refused: "In a table, write a pipe as \| and
   a line break as <br>." An agent's `str_replace` is held to the rule as it asks: a pipe or a line
