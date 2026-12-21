@@ -1,7 +1,8 @@
 // #1848: ↓ at the end of the document, from a picture that is the last line of a list item, then a
 // letter. The letter is a paragraph of its own below the list, in the file as the view draws it:
 // never at the document's start, nor on the line under the picture, where the file reads it as
-// going on the picture's paragraph while the view drew it below the list.
+// going on the picture's paragraph while the view drew it below the list. The same in an alert and
+// in a Quarto callout, whose hidden closing fence the letter goes below.
 
 import type { Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
@@ -29,23 +30,34 @@ test.describe('↓ below a picture in a list item @blocks', () => {
     ['first-line', '- ![a picture](picture.png)\n'],
     ['task', '- [ ] ![a picture](picture.png)\n'],
     ['linked', '- [![a picture](picture.png)](https://example.com)\n'],
+    ['alert', '> [!NOTE]\n> ![a picture](picture.png)\n'],
+    // A Quarto callout, whose closing fence is hidden: the letter goes below the fence.
+    ['quarto', '::: {.callout-note}\n\n![a picture](picture.png)\n\n:::\n'],
   ] as const) {
+    // A Quarto callout is drawn in a Quarto document, opened once its picture is saved.
+    const quarto = name === 'quarto';
     for (const tracking of [true, false]) {
       test(`${name}: types below the picture, not at the document's start, Track Changes ${tracking ? 'on' : 'off'} (#1848)`, async ({
         start,
       }) => {
         const j = await start({ tracking: false, view: 'redlines' });
         await save(j.page, 'picture.png');
-        await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), doc);
+        await j.page.evaluate(
+          ([doc, quarto]) =>
+            quarto
+              ? window.__redlines!.openFile('picture.qmd', doc)
+              : window.__redlines!.editor.setDoc(doc),
+          [doc, quarto] as const,
+        );
         if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
         await expect(j.page.locator('.rl-image img')).toBeVisible();
         await j.caretAfter('picture.png)');
-        const file = () => j.page.evaluate(() => window.__redlines!.editor.getDoc());
-        const fileBefore = await file();
+        const fileText = () => j.page.evaluate(() => window.__redlines!.editor.getDoc());
+        const fileBefore = await fileText();
         await j.press('ArrowDown');
         await j.settle();
         // The paragraph ↓ opened is the editor's own until typed in: the file is as it was.
-        expect(await file(), '↓ alone writes nothing').toBe(fileBefore);
+        expect(await fileText(), '↓ alone writes nothing').toBe(fileBefore);
         const opened = await j.cmText();
         await j.type('x');
         await j.settle();
@@ -72,14 +84,20 @@ test.describe('↓ below a picture in a list item @blocks', () => {
         await j.press('Backspace');
         await j.settle();
         expect(await j.cmText(), 'Backspace takes the letter back').toBe(opened);
-        expect(await file(), 'the file as it was').toBe(fileBefore);
+        expect(await fileText(), 'the file as it was').toBe(fileBefore);
       });
       test(`${name}: ↑ from the letter goes back to the picture's line, Track Changes ${tracking ? 'on' : 'off'} (#1848)`, async ({
         start,
       }) => {
         const j = await start({ tracking: false, view: 'redlines' });
         await save(j.page, 'picture.png');
-        await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), doc);
+        await j.page.evaluate(
+          ([doc, quarto]) =>
+            quarto
+              ? window.__redlines!.openFile('picture.qmd', doc)
+              : window.__redlines!.editor.setDoc(doc),
+          [doc, quarto] as const,
+        );
         if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
         await expect(j.page.locator('.rl-image img')).toBeVisible();
         await j.caretAfter('picture.png)');

@@ -114,6 +114,7 @@ import {
   viewModeField,
 } from './field.ts';
 import { picturesOn } from '../picture-line.ts';
+import { calloutOf } from '../preview/callout.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -1319,23 +1320,41 @@ const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
  * paragraph (`picturesOn`, as the view draws it), which a marker on its line keeps from being a
  * figure (format §3.3), nor after a tag
  * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
- * pending. There the text is written on its own line below the block, as ↓ at the end of the
+ * pending, nor after a Quarto div's closing fence. There the text is written on its own line below the block, as ↓ at the end of the
  * document wrote it (#514), and the block's lines are left as they are. False where the parse
  * hasn't reached `pos`.
  */
 function splitsFromText(state: EditorState, pos: number): boolean {
   const tree = syntaxTree(state);
   if (tree.length < pos) return false;
+  // A Quarto div's closing fence, which a marker after it would keep from closing (#1848).
+  if (
+    state.facet(dialectFacet) === 'pandoc' &&
+    /^[ \t]*:{3,}[ \t]*$/.test(state.doc.lineAt(pos).text)
+  ) {
+    return false;
+  }
   for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name === 'Table') return false;
     // A paragraph, or a task's text, of one line of pictures alone, in any container (#1848).
     if (node.name === 'Paragraph' || node.name === 'Task') {
       const line = state.doc.lineAt(pos);
-      return !(state.doc.lineAt(node.from).number === line.number && picturesOn(state, line));
+      return !(firstDrawnLine(state, node) === line.number && picturesOn(state, line));
     }
     if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
   }
   return true;
+}
+
+/**
+ * The number of a paragraph's first line as the view draws it: its own first line, or, in an alert,
+ * the line after the alert's type (and title), which the view draws as the alert's head (#1848).
+ */
+function firstDrawnLine(state: EditorState, paragraph: SyntaxNode): number {
+  const first = state.doc.lineAt(paragraph.from).number;
+  const quote = paragraph.parent;
+  const alert = quote && calloutOf(state, quote);
+  return alert && state.doc.lineAt(alert.from).number === first ? first + 1 : first;
 }
 
 /**

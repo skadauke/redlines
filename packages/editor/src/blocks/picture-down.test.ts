@@ -251,26 +251,42 @@ describe('↓ from a line of pictures alone, last in the document, in any contai
     ['a linked picture in an item', '- [![p](p.png)](https://example.com)'],
     ['two pictures in an item', '- ![a](a.png) ![b](b.png)'],
     ['an item under a paragraph', 'Intro⏎⏎- [ ] ![p](p.png)'],
+    // An alert's paragraph starts on the line of its type, which the view draws as its head.
+    ['an alert', '> [!NOTE]⏎> ![p](p.png)'],
+    ['an alert with a title', '> [!NOTE] A title⏎> ![p](p.png)'],
+    ['an item in an alert', '> [!TIP]⏎> - ![p](p.png)'],
+    // A Quarto callout's closing fence is hidden, and a letter typed after it would no longer
+    // close the callout: the picture is the callout's last line, the caret after it.
+    ['a Quarto callout', '::: {.callout-note}⏎![p](p.png)‸⏎:::'],
+    ['a Quarto callout, blank lines in it', '::: {.callout-note}⏎⏎![p](p.png)‸⏎⏎:::'],
+    ['a Quarto callout with a title', '::: {.callout-tip}⏎## A title⏎⏎![p](p.png)‸⏎:::'],
   ];
-  // With and without the file's last line break.
-  const DOCS = PICTURES.flatMap(([name, lines]) => [
-    { name, lines, doc: `${lines}‸⏎` },
-    { name: `${name}, no last line break`, lines, doc: `${lines}‸` },
-  ]);
+  // With and without the file's last line break; the caret after the pictures.
+  const DOCS = PICTURES.flatMap(([name, marked]) => {
+    const at = marked.includes('‸') ? marked : `${marked}‸`;
+    const lines = at.replace('‸', '');
+    const dialect = lines.startsWith(':::') ? ('pandoc' as const) : ('gfm' as const);
+    return [
+      { name, lines, dialect, doc: `${at}⏎` },
+      { name: `${name}, no last line break`, lines, dialect, doc: at },
+    ];
+  });
 
   scriptRows(
-    DOCS.map(({ name, lines, doc }) => ({
+    DOCS.map(({ name, lines, doc, dialect }) => ({
       name: `${name}: ↓ then a letter, Track Changes on`,
       doc,
+      dialect,
       keys: ['ArrowDown', { type: 'x' }],
       tc: true,
       expect: { file: `${lines}⏎⏎<ins>⏎⏎x</ins>` },
     })),
   );
   scriptRows(
-    DOCS.map(({ name, lines, doc }) => ({
+    DOCS.map(({ name, lines, doc, dialect }) => ({
       name: `${name}: ↓ then a letter, Track Changes off`,
       doc,
+      dialect,
       keys: ['ArrowDown', { type: 'x' }],
       tc: false,
       expect: { file: `${lines}⏎⏎x${doc.endsWith('⏎') ? '⏎' : ''}` },
@@ -278,18 +294,22 @@ describe('↓ from a line of pictures alone, last in the document, in any contai
   );
 
   /** The file a script leaves, with the ledger, byte for byte. */
-  const fileAfter = (doc: string, keys: Parameters<typeof runScript>[0]['keys'], tc: boolean) =>
-    runScript({ name: doc, doc, keys, tc, expect: {} }).file;
+  const fileAfter = (
+    doc: string,
+    keys: Parameters<typeof runScript>[0]['keys'],
+    tc: boolean,
+    dialect: 'gfm' | 'pandoc',
+  ) => runScript({ name: doc, doc, keys, tc, dialect, expect: {} }).file;
 
-  for (const { name, doc } of DOCS) {
+  for (const { name, doc, dialect } of DOCS) {
     for (const tc of [true, false]) {
       it(`${name}: Backspace takes back exactly the letter, Track Changes ${tc ? 'on' : 'off'}`, () => {
         // ↓ alone writes nothing to the file: the paragraph it opens is the editor's until typed in.
-        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc)).toBe(
-          fileAfter(doc, ['ArrowDown'], tc),
+        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc, dialect)).toBe(
+          fileAfter(doc, ['ArrowDown'], tc, dialect),
         );
-        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc)).toBe(
-          fileAfter(doc, [], tc),
+        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc, dialect)).toBe(
+          fileAfter(doc, [], tc, dialect),
         );
       });
     }
@@ -299,11 +319,11 @@ describe('↓ from a line of pictures alone, last in the document, in any contai
         doc,
         keys: ['ArrowDown', { type: 'x' }, 'ArrowUp'],
         tc: false,
+        dialect,
         expect: {},
       });
-      const lines = doc.replace('‸', '');
-      const end = lines.endsWith('⏎') ? '⏎' : '';
-      expect(caret).toBe(`${lines.replace(/⏎$/, '')}‸⏎⏎x${end}`);
+      const end = doc.endsWith('⏎') ? '⏎' : '';
+      expect(caret).toBe(`${doc.replace(/⏎$/, '')}⏎⏎x${end}`);
     });
   }
 });
