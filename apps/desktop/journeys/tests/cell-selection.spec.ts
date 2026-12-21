@@ -153,6 +153,35 @@ test.describe('a selection of cells @tables', () => {
     });
   }
 
+  test('a Control-click in the selected cells, a right-click on a Mac, keeps them selected', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    await j.settle();
+    await selectCells(j);
+    const before = await selection(j);
+    const forty = await cellBox(j, '40');
+    const oil = await cellBox(j, 'Oil');
+    for (const point of [
+      { name: 'right of 40', x: forty.x + forty.width - 12, y: forty.y + forty.height / 2 },
+      { name: 'on Oil', x: oil.x + 8, y: oil.y + oil.height / 2 },
+    ]) {
+      await j.page.keyboard.down('Control');
+      await j.page.mouse.click(point.x, point.y);
+      await j.page.keyboard.up('Control');
+      await j.settle();
+      await expect(j.page.locator('.rl-toolbar'), `${point.name}: the toolbar opens`).toBeVisible();
+      const now = await selection(j);
+      expect(now.cells, `${point.name}: the six cells stay selected`).toEqual(SIX);
+      expect(now.editor, `${point.name}: the selection is as it was`).toEqual(before.editor);
+      await expectInStep(j, point.name);
+      if (point.name === 'right of 40') await j.shot('cells-control-click-inside');
+      await j.press('Escape');
+      await expect(j.page.locator('.rl-toolbar')).toBeHidden();
+    }
+    expect(await j.text(), 'nothing was written').toBe(DOC);
+  });
+
   test('a right-click on a cell that is not selected selects where it is', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
     await j.settle();

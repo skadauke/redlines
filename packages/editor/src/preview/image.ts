@@ -593,6 +593,10 @@ function handOver(dom: HTMLElement): void {
   // The old image's listeners are the old picture's, over its wrap and frame.
   unbind.get(old)?.();
   unbind.delete(old);
+  // An image is complete before its load event is told, and that event now goes to no one: the
+  // width its load gives it is given here (a picture with a written width has it from the start).
+  // Without it the picture stayed at its natural size, half its width at 200% (#1884, #1850).
+  if (!old.style.width) old.style.setProperty('width', textPx(old.naturalWidth));
   next.frame.replaceChild(old, next.img);
   next.img = old;
   next.given = true;

@@ -150,6 +150,12 @@ export const baseThemeSpec: ThemeSpec = {
     fontWeight: 'var(--rl-weight-heading)',
     lineHeight: '1.25',
   },
+  // CodeMirror's zero-width buffers beside hidden syntax (a heading's `#` while the caret is away,
+  // bold's asterisks) are 1em tall on the baseline, which in a heading's tight lines reaches above
+  // the line and makes it taller than with the `#` showing: the text below moved each time the
+  // caret went in and out of the mark (#1987). Hung from the line's top, they fit in it.
+  '.rl-h1 .cm-widgetBuffer, .rl-h2 .cm-widgetBuffer, .rl-h3 .cm-widgetBuffer, .rl-h4 .cm-widgetBuffer, .rl-h5 .cm-widgetBuffer, .rl-h6 .cm-widgetBuffer':
+    { verticalAlign: 'top' },
   // `--rl-above` is the space a heading keeps above itself, added to the space between blocks.
   '.rl-h1': {
     fontSize: 'calc(var(--rl-size-h1) * var(--rl-text-scale, 1))',
