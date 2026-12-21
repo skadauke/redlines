@@ -567,6 +567,8 @@ pub fn run() {
             default_app::make_default_app,
             quick_look::open_quick_look_settings,
             quick_look::quick_look_available,
+            quick_look::quick_look_state,
+            quick_look::turn_on_quick_look,
             quick_look::quarto_quick_look,
             install::answer_install,
             project::project_root,
