@@ -769,14 +769,14 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // Tab on an item of a list under review, in a list numbered 1, 2, 3 and in a bulleted one, with 20
 // pending changes in the items below it (format §2.6, rule 6): a numbered item with a number other
 // than 1 reads the lines above it, and the marks of the items below must not be tried for it, nor
-// read again once for each of them. At most three and a half times the bulleted list's time (plus a
-// millisecond): CI's runners measured it at up to 2.17 times, at a median of 1.85, over the 16 full
-// runs from 2026-11-18 to 2026-11-30, so that twice sat on the worst reading (#432), and three times
-// read up to 2.73 (0.88 of that bound), at a median of 1.88, over the 13 full runs from 2026-11-30
-// to 2026-12-03; the bound sits a quarter over the worst (#1150). A numbered Tab that read the marks
-// below again for each of them would cost many times the bound.
+// read again once for each of them. At most 3.2 times the bulleted list's time (plus a
+// millisecond): over the 13 full runs from 2026-11-30 to 2026-12-03 CI's runners read it at a median
+// of 1.88 times and at most 2.73 (12 of them at most 2.30), so the bound is the worst reading and a
+// sixth (#432); a numbered Tab 1.7 times slower than the median fails it. (Before, three times: 0.91
+// of it at worst. The 16 runs to 2026-11-30 read a median of 1.85, at most 2.17.) A numbered Tab
+// that read the marks below again for each of them would cost many times the bound.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered list', () => {
-  it('is at most three and a half times what it is in a bulleted list, with 20 pending changes below', () => {
+  it('is at most 3.2 times what it is in a bulleted list, with 20 pending changes below', () => {
     const ids = Array.from(
       { length: 20 },
       (_, i) => `k${'bcdfghjkmnpqrstvwxz'[i % 19]}${'ab'[Math.floor(i / 19)]}x9`,
@@ -825,11 +825,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
         ours.push(measure(numbered));
         yardstick.push(measure(bulleted));
       }
-      return { ours: median(ours), limit: 3.5 * median(yardstick) + 1 };
+      return { ours: median(ours), limit: 3.2 * median(yardstick) + 1 };
     };
     const result = held(attempt(), attempt);
     console.log(
-      `cost: Tab with 20 changes below: bulleted ${((result.limit - 1) / 3.5).toFixed(2)} ms, numbered ${result.ours.toFixed(2)} ms`,
+      `cost: Tab with 20 changes below: bulleted ${((result.limit - 1) / 3.2).toFixed(2)} ms, numbered ${result.ours.toFixed(2)} ms`,
     );
     expect(result.ours).toBeLessThan(result.limit);
   }, 120_000);
@@ -848,12 +848,15 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
 // key in a paragraph. So with Track Changes on the pair is held to a pair of keys in a paragraph of
 // the same document, plus a millisecond, the two timed in turns so that a runner slowed for a few
 // seconds slows both: the code key costs 0.58 of a paragraph key (0.54 to 0.73 in 20 attempts in
-// CI's own load, 0.60 alone on a runner, 0.53 on a development Mac). From 2026-11-16 CI's runners read
-// it at about 0.8, with no change to the editor between the last run at 0.6 and the first at 0.8, and
-// over the 13 full runs from 2026-11-30 to 2026-12-03 at a median of 0.83 and up to 1.04 (0.93 of
-// the bound then, a paragraph key plus 1 ms): so it is held to 1.3 paragraph keys plus a
-// millisecond, a quarter over the worst (#432, #1150). Timing tests: they run with REDLINES_COST
-// set, and a run over the bound is timed twice more, each time with its yardstick, before it fails.
+// CI's own load, 0.60 alone on a runner, 0.53 on a development Mac). It costs more now: from
+// 2026-11-16 to 2026-12-01 the code key's own work grew by a third (in CPU time on a development
+// Mac, 3.0 to 4.1 ms, at 0.54 to 0.66 of a paragraph key), spread over the features of those weeks
+// (more of CodeMirror's work for each transaction, the change bars, the wrap caret, the indented
+// code check), with no one change to blame (#1991). Over the 13 full runs from 2026-11-30 to
+// 2026-12-03 CI's runners read it at a median of 0.83 paragraph keys and at most 1.04, so it is held
+// to 1.2 paragraph keys plus a millisecond, the worst reading and a sixth (#432): a code key 1.45
+// times slower than the median fails it. Timing tests: they run with REDLINES_COST set, and a run
+// over the bound is timed twice more, each time with its yardstick, before it fails.
 
 function codeDocument(lines = 200): string {
   const paragraph = (n: number) => `${WORDS} ${n}, with *emphasis* and more.`;
@@ -925,7 +928,7 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in code'
     return editor;
   }
 
-  it('is at most 1.3 keys in a paragraph of the same document, plus 1 ms: Track Changes on, with the substitution made', () => {
+  it('is at most 1.2 keys in a paragraph of the same document, plus 1 ms: Track Changes on, with the substitution made', () => {
     const editor = codeEditor(true);
     // The case with the substitution made starts with the first key made.
     codeTime(editor, true);
@@ -940,11 +943,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in code'
         code.push(codeTime(editor, false));
         paragraph.push(paragraphTime(editor));
       }
-      return { ours: median(code), limit: 1.3 * median(paragraph) + 1 };
+      return { ours: median(code), limit: 1.2 * median(paragraph) + 1 };
     };
     const result = held(attempt(), attempt);
     console.log(
-      `cost: code, Track Changes on, with the substitution made: bound ${result.limit.toFixed(2)} ms (1.3 paragraph keys plus 1), now ${result.ours.toFixed(2)} ms`,
+      `cost: code, Track Changes on, with the substitution made: bound ${result.limit.toFixed(2)} ms (1.2 paragraph keys plus 1), now ${result.ours.toFixed(2)} ms`,
     );
     const marks = (editor.view.state.doc.toString().match(/<!--sub /g) ?? []).length;
     expect(marks, 'one substitution for the block').toBe(1);
@@ -1035,13 +1038,14 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
 
 // ⌘B over the 300 cells of a column of the 300-row table, Track Changes on (format §3.7, "Cells
 // apart"; issue #267): each cell is checked against its own marks, and the table is read once. The
-// whole column may cost at most 48 times one cell's bold, plus 5 ms, timed beside it (a check of
-// the whole table for each cell would cost 300 times). CI's runners read it at a median of 29 times
-// and up to 38 (0.95 of a bound of 40 times) over the 13 full runs from 2026-11-30 to 2026-12-03,
-// and the bound sits a quarter over the worst (#432, #1150). A timing test: it runs with REDLINES_COST
+// whole column may cost at most 44 times one cell's bold, plus 5 ms, timed beside it (a check of
+// the whole table for each cell would cost 300 times). Over the 13 full runs from 2026-11-30 to
+// 2026-12-03 CI's runners read it at a median of 29.5 times and at most 38 (0.95 of the bound before,
+// 40 times), so the bound is the worst reading and a sixth (#432): a column 1.5 times slower than the
+// median fails it. A timing test: it runs with REDLINES_COST
 // set, and a run over the bound is timed twice more, each time with its yardstick, before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column of cells', () => {
-  it('costs at most 48 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
+  it('costs at most 44 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
     const { doc } = longDocument({ table: true });
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -1073,11 +1077,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column o
     };
     const attempt = (): Held => {
       const cell = measure(one, one + 'item 150'.length, 9);
-      return { ours: measure(first, last, 3), limit: 48 * cell + 5 };
+      return { ours: measure(first, last, 3), limit: 44 * cell + 5 };
     };
     const result = held(attempt(), attempt);
     console.log(
-      `cost: ⌘B over 300 cells: bound ${result.limit.toFixed(2)} ms (48 times one cell's ${((result.limit - 5) / 48).toFixed(2)} ms plus 5), now ${result.ours.toFixed(2)} ms`,
+      `cost: ⌘B over 300 cells: bound ${result.limit.toFixed(2)} ms (44 times one cell's ${((result.limit - 5) / 44).toFixed(2)} ms plus 5), now ${result.ours.toFixed(2)} ms`,
     );
     expect(result.ours).toBeLessThan(result.limit);
   }, 600_000);
