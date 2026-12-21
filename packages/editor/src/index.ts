@@ -118,7 +118,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
-import { imageInSelection } from './image-size.ts';
+import { imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { noticeFacet } from './image-size.ts';
@@ -197,6 +197,7 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  selectedImage,
   imageSources,
   setImageAlt,
   setImageSrc,
@@ -229,6 +230,8 @@ export { QUARTO_CALLOUTS } from './preview/divs.ts';
 export { includedHeadings, type IncludedHeading } from './preview/quarto-include.ts';
 export { includeTextsField } from './preview/include-texts.ts';
 export { columnsPosAt } from './preview/quarto-columns.ts';
+export { pictureAt } from './preview/image.ts';
+export { handleDots, objectHandleDescription, objectHandleLabel } from './preview/handles.ts';
 export { checkBoxEffect, type CheckBoxRequest } from './preview/task.ts';
 export { emojiLookup, type EmojiLookup } from './preview/emoji.ts';
 export {
@@ -1233,6 +1236,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
+        shortcut: 'Mod-k',
+        keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
           if (state.field(viewModeField) === 'raw') return CROP_RAW;
           if (imageInSelection(state) === null) return CROP_NO_IMAGE;

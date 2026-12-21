@@ -223,6 +223,12 @@ export const baseThemeSpec: ThemeSpec = {
     fontWeight: 'var(--rl-weight-heading)',
     lineHeight: '1.25',
   },
+  // CodeMirror's zero-width buffers beside hidden syntax (a heading's `#` while the caret is away,
+  // bold's asterisks) are 1em tall on the baseline, which in a heading's tight lines reaches above
+  // the line and makes it taller than with the `#` showing: the text below moved each time the
+  // caret went in and out of the mark (#1987). Hung from the line's top, they fit in it.
+  '.rl-h1 .cm-widgetBuffer, .rl-h2 .cm-widgetBuffer, .rl-h3 .cm-widgetBuffer, .rl-h4 .cm-widgetBuffer, .rl-h5 .cm-widgetBuffer, .rl-h6 .cm-widgetBuffer':
+    { verticalAlign: 'top' },
   // `--rl-above` is the space a heading keeps above itself, added to the space between blocks.
   '.rl-h1': {
     fontSize: 'calc(var(--rl-size-h1) * var(--rl-text-scale, 1))',
@@ -643,17 +649,78 @@ export const baseThemeSpec: ThemeSpec = {
   // Where that is outside the text column (a column-wide image): inside the edge, off the margin's notes.
   '.rl-handle-in-left .rl-image-handle-left': { right: 'auto', left: '0' },
   '.rl-handle-in-right .rl-image-handle-right': { left: 'auto', right: '0' },
+  // The pill is a hairline (#1893): the paper's fill and one 1 px line in the theme's gray, darker
+  // with the pressed ground under the pointer, and filled with that gray when pressed. No shadow.
   '.rl-image-handle::before': {
     content: '""',
+    boxSizing: 'border-box',
     width: '6px',
-    height: '40px',
+    height: '32px',
     maxHeight: '60%',
+    border: '1px solid var(--rl-ink-3)',
     borderRadius: '3px',
-    backgroundColor: '#fff',
-    boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35)',
+    backgroundColor: 'var(--rl-card)',
+  },
+  '.rl-image-handle:hover::before': {
+    backgroundColor: 'var(--rl-pressed)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-handle:active::before, .rl-image-resizing .rl-image-handle::before': {
+    backgroundColor: 'var(--rl-ink-2)',
+    borderColor: 'var(--rl-ink-2)',
   },
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
+  // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
+  // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
+  // dots. Hidden, it takes no press: shown with the resize handles, and with the keyboard's focus.
+  '.rl-image-move': {
+    position: 'absolute',
+    right: '100%',
+    bottom: '100%',
+    boxSizing: 'border-box',
+    width: '24px',
+    height: '24px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: 'var(--rl-ink-2)',
+    cursor: 'grab',
+    opacity: '0',
+    pointerEvents: 'none',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+  },
+  '.rl-image-move::before': {
+    content: '""',
+    position: 'absolute',
+    inset: '2px',
+    boxSizing: 'border-box',
+    border: '1px solid var(--rl-ink-3)',
+    borderRadius: '6px',
+    backgroundColor: 'var(--rl-card)',
+  },
+  '.rl-image-move svg': { position: 'relative', pointerEvents: 'none' },
+  '.rl-image-move:hover': { color: 'var(--rl-ink)' },
+  '.rl-image-move:hover::before': {
+    backgroundColor: 'var(--rl-pressed)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-move:active': { cursor: 'grabbing', color: 'var(--rl-card)' },
+  '.rl-image-move:active::before': {
+    backgroundColor: 'var(--rl-ink-2)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-move:focus-visible': { outline: 'none' },
+  '.rl-image-move:focus-visible::before': {
+    outline: '2px solid var(--rl-ink)',
+    outlineOffset: '1px',
+  },
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
+    { opacity: '1', pointerEvents: 'auto' },
+  '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
+  // During a crop the picture's own handles go: the crop's are the only ones (#1893).
+  '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
   '.rl-drop-line': {
     position: 'absolute',
@@ -948,6 +1015,21 @@ export const baseThemeSpec: ThemeSpec = {
   // with `overflow: hidden` rests its bottom edge on the baseline, so a box as high as a line made the
   // line, and the row, 6.85 px taller than a line of text (measured in Chromium); aligned to the top
   // of the line it is no taller than the line.
+  // A list written as HTML in a cell (#1900): each item's marker, set off from its text, and in a
+  // Quarto file the note that Quarto drops the list.
+  '.rl-tli-marker': {
+    display: 'inline-block',
+    minWidth: '1.2em',
+    paddingRight: '0.3em',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
+  '.rl-tli-note': {
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    fontWeight: '400',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
   '.rl-tc-fill': {
     display: 'inline-block',
     width: '0',

@@ -2,6 +2,9 @@
 // Math (#1173): `$…$` and `$$…$$` are read as pandoc reads them, and drawn once the host's engine
 // is there; dollar signs that aren't math, code and front matter are left alone.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { forceParsing } from '@codemirror/language';
 import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,8 +19,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const found = (text: string) =>
-  mathOf(Text.of(text.split('\n'))).map((formula) => ({
+const found = (text: string, dialect: 'gfm' | 'pandoc' = 'gfm') =>
+  mathOf(Text.of(text.split('\n')), dialect).map((formula) => ({
     tex: formula.tex,
     display: formula.display,
     block: formula.block,
@@ -71,6 +74,67 @@ describe('reading math', () => {
   });
 });
 
+/** The lines both readers hold (packages/format/src/fixtures/math-lines.json), the same for both. */
+const LINES = (
+  JSON.parse(
+    readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../../format/src/fixtures/math-lines.json'),
+      'utf8',
+    ),
+  ) as { cases: { text: string; tex: string[] }[] }
+).cases;
+
+describe('the lines the editor and Quick Look read alike (#1965)', () => {
+  it.each(LINES.map((line) => [line.text, line.tex] as const))('%j holds %j', (text, tex) => {
+    expect(found(text).map((formula) => formula.tex)).toEqual(tex);
+  });
+
+  it('keeps the formulas it read before: an inequality, and a paragraph that starts with a tag', () => {
+    // (These read the same at the base of #1990; its first rule lost them.)
+    expect(found('Inequalities $x<y$ and $z>w$ here.').map((f) => f.tex)).toEqual(['x<y', 'z>w']);
+    expect(found('text <!--ins k3x9-->$a<b$<!--/k3x9--> and $c>d$').map((f) => f.tex)).toEqual([
+      'a<b',
+      'c>d',
+    ]);
+    expect(found('<b>Note:</b> see $x^2$ and more $y$.').map((f) => f.tex)).toEqual(['x^2', 'y']);
+    expect(found('<span>hi</span> $x$\ncontinued $y$\n\nafter $z$').map((f) => f.tex)).toEqual([
+      'x',
+      'y',
+      'z',
+    ]);
+    expect(found('Line $x [i](j) y$ end.').map((f) => f.tex)).toEqual(['x [i](j) y']);
+  });
+});
+
+describe('reading math only in prose (#1965)', () => {
+  it('reads none in an address, a link’s destination, an autolink or a tag', () => {
+    expect(found('[prices](https://x.com/find?q=$item&max=$limit) and $a$.')).toEqual([
+      { tex: 'a', display: false, block: false },
+    ]);
+    expect(found('See https://example.com/a$b/c$d and www.example.com/e$f/g$h, then $a$.')).toEqual(
+      [{ tex: 'a', display: false, block: false }],
+    );
+    expect(found('An autolink <https://x.com/x$y$z>, a tag <span title="$t$">x</span>.')).toEqual(
+      [],
+    );
+    expect(found('[ref]: https://x.com/a$b/c$d')).toEqual([]);
+  });
+
+  it('reads none in an indented code block, but reads an item’s indented paragraph', () => {
+    const code = 'Set the path:\n\n    export PATH=$HOME/bin:$PATH\n    echo $x^2$\n\nThen $a$.';
+    expect(found(code).map((formula) => formula.tex)).toEqual(['a']);
+    expect(found('- An item:\n\n    with $x$ in it').map((formula) => formula.tex)).toEqual(['x']);
+    // Four spaces that go on a paragraph are no code.
+    expect(found('A line\n    and $y$ more').map((formula) => formula.tex)).toEqual(['y']);
+  });
+
+  it('reads none in an HTML block of a .md file, where pandoc reads its Markdown', () => {
+    const html = '<div>A note: $x^2$ here.</div>\n\n<p>\n$y$\n</p>\n\nThen $a$.';
+    expect(found(html).map((formula) => formula.tex)).toEqual(['a']);
+    expect(found(html, 'pandoc').map((formula) => formula.tex)).toEqual(['x^2', 'y', 'a']);
+  });
+});
+
 describe('drawing math', () => {
   const engine = {
     renderToString: (tex: string, options?: { displayMode?: boolean }) =>
@@ -116,6 +180,29 @@ describe('drawing math', () => {
     expect(boxes[1]?.textContent).toContain('(1)');
     expect(boxes[2]?.textContent).toContain('\\sum_i a_i');
     expect(editor.view.dom.textContent).not.toContain('$$');
+  });
+
+  it('shows a formula the engine can’t read as it is written, not as an error (#1965)', async () => {
+    const strict = {
+      renderToString: (tex: string, options?: { throwOnError?: boolean }) => {
+        if (tex.includes('frac{a') && options?.throwOnError) throw new Error('ParseError');
+        return tex.includes('frac{a')
+          ? '<span class="error">ParseError</span>'
+          : `<math>${tex}</math>`;
+      },
+    };
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc: 'End.\n\nA $\\frac{a$ here.\n',
+      author,
+      dialect: 'pandoc',
+      math: () => Promise.resolve(strict),
+    });
+    open.push(editor);
+    const boxes = await drawn(editor, 1);
+    expect(boxes[0]?.textContent).toBe('$\\frac{a$');
+    expect(editor.view.dom.textContent).not.toContain('ParseError');
   });
 
   it('shows the source while the caret is in a formula', async () => {

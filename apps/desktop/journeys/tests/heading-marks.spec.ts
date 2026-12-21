@@ -191,3 +191,60 @@ test.describe('a heading’s # marks @blocks', () => {
     await shows(j, true, 'before the first letter, by a click', line);
   });
 });
+
+// #1987: a heading's line is as tall with its `#` hidden as with the caret in it, so the text below
+// stays where it is as the caret goes in and out of the marks. CodeMirror's zero-width buffers
+// beside the hidden marks made it taller: 2.8 px at 100% for a first-level heading, 5.6 at 200%.
+test.describe('a heading’s height @blocks', () => {
+  const LEVELS = [
+    '# First level',
+    '## Second level',
+    '### Third level',
+    '#### Fourth level',
+    '# A **bold** word',
+  ];
+  for (const textSize of [1, 2]) {
+    test(`stays the same with the caret in its marks or away, at ${textSize * 100}% (#1987)`, async ({
+      start,
+    }) => {
+      const doc = `${LEVELS.map((line) => `${line}\n\nText below the heading.\n`).join('\n')}`;
+      const j = await start({ doc, tracking: false, view: 'redlines', textSize });
+      /** Each heading's height, and how far below its top the next line starts (as the window may scroll to the caret). */
+      const measure = () =>
+        j.page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLElement>('.cm-line[class*="rl-h"]')).map(
+            (line) => ({
+              height: line.getBoundingClientRect().height,
+              below:
+                (line.nextElementSibling as HTMLElement).getBoundingClientRect().top -
+                line.getBoundingClientRect().top,
+            }),
+          ),
+        );
+      await j.caretAtEnd();
+      await j.settle();
+      const away = await measure();
+      expect(away).toHaveLength(LEVELS.length);
+      await j.shot(`heading-height-away-${textSize * 100}`);
+      for (const [n, line] of LEVELS.entries()) {
+        // Into the `#`s, and for the bold word into its asterisks too.
+        const marks = [
+          line.indexOf('#') + 1,
+          ...(line.includes('**') ? [line.indexOf('**') + 1] : []),
+        ];
+        const from = (await j.offsetAfter(line)) - line.length;
+        for (const mark of marks) {
+          await j.place(from + mark);
+          await j.settle();
+          const here = await measure();
+          expect(
+            Math.abs(here[n]!.height - away[n]!.height),
+            `"${line}" with the caret at ${mark}: ${here[n]!.height} px, ${away[n]!.height} away`,
+          ).toBeLessThan(0.5);
+          expect(Math.abs(here[n]!.below - away[n]!.below)).toBeLessThan(0.5);
+          if (n === 0) await j.shot(`heading-height-in-mark-${textSize * 100}`);
+        }
+      }
+    });
+  }
+});
