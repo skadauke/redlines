@@ -9,6 +9,7 @@
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
+import { ON_ITS_OWN } from './format-blocks.ts';
 import { untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
@@ -134,6 +135,23 @@ const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-mar
  *
  * @throws `first` when a range is not in a cell, or no unit holds the change.
  */
+/** Whether a change replaces text that holds a pending change of the person's own. */
+function foldsOwn(
+  parsed: ReturnType<typeof parse>,
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by === ctx.author.handle &&
+      mark.segments.some((s) =>
+        changes.some(
+          (change) => s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
+        ),
+      ),
+  );
+}
+
 export function widenedCellFormat(
   text: string,
   ranges: readonly Range[],
@@ -181,6 +199,18 @@ export function widenedCellFormat(
     const done = widen(text, edits, ctx, outsideCells);
     // Outside a table's cells, another person's mark at the unit's edge keeps the refusal (#107).
     if (done.touchingOthers.length > 0 && outsideCells) throw first;
+    // Body takes a list's item out as a paragraph by replacing the list (#2082), where the fine form
+    // is refused as standing on no line of its own. The person's own pending change in the list
+    // would fold into the replacement, and rejecting Body alone would lose it (the review of
+    // #2135): the refusal stands there, as it did before.
+    if (
+      op.kind === 'block' &&
+      op.to === 'p' &&
+      first.message === ON_ITS_OWN &&
+      foldsOwn(parsed, done.changes, ctx)
+    ) {
+      throw first;
+    }
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
     // No unit holds it, or the format has no meaning there: the first refusal stands.

@@ -7,7 +7,7 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type EditorState, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
@@ -827,8 +827,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (changes.length === 0) return false;
     const before = view.state.doc;
     const tracked = view.state.field(trackingField);
+    const caret = caretInReplacement(changes);
     view.dispatch({
       changes: changes.map(({ from, to, insert }) => ({ from, to, insert })),
+      ...(caret === null ? {} : { selection: { anchor: caret } }),
       annotations: [
         isolateHistory.of('full'),
         ...(final ? [trackedEditAnnotation.of(true)] : []),
@@ -842,6 +844,39 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       view.dispatch({ effects: setViewModeEffect.of(view.state.facet(markupViewFacet)) });
     }
     return view.state.doc !== before;
+  };
+
+  /**
+   * Where the caret goes when a change replaces its whole line, as a format change written as the
+   * replacement of its unit does (a list, a paragraph, format §3.12): in the same text in the new
+   * text, past the line's syntax (a list item's bullet, a quote's `>`), where that text is there
+   * once. Null elsewhere, where the caret maps as the change moves it. (Mapped, it would go to the
+   * replacement's start, out of the block it was in: Body in a list put it at the heading above,
+   * #2082.)
+   */
+  const caretInReplacement = (changes: readonly TextChange[]): number | null => {
+    const { selection, doc } = view.state;
+    const { head, empty } = selection.main;
+    if (!empty) return null;
+    const line = doc.lineAt(head);
+    // (Another change may stand beside it: the ledger's entry, at the end of the file.)
+    const change = changes.find(({ from, to }) => from <= line.from && to >= line.to);
+    if (!change) return null;
+    const syntax = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?/.exec(
+      line.text,
+    )![0].length;
+    const start = line.from + syntax;
+    const text = doc.sliceString(start, line.to);
+    if (head < start || text.trim() === '' || text.includes('<!--')) return null;
+    // The new text follows the replacement's opener.
+    const opener = /^<!--(?:sub|ins) [^]*?-->/.exec(change.insert)?.[0].length ?? 0;
+    const at = change.insert.indexOf(text, opener);
+    if (at < 0 || change.insert.indexOf(text, at + 1) >= 0) return null;
+    const moved = ChangeSet.of(
+      changes.map(({ from, to, insert }) => ({ from, to, insert })),
+      doc.length,
+    );
+    return moved.mapPos(change.from, -1) + at + (head - start);
   };
 
   /** Where ids come from: the editor's source when it has one (a session, a test), else the system's. */
