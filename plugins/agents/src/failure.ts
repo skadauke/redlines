@@ -31,6 +31,12 @@ export type FailureStep =
 export type PreferencesPlace =
   { agent: string; signIn?: true } | { setting: string } | 'add' | undefined;
 
+/**
+ * Opens Preferences › Agents at `place`. For Sign In… it says, when it can, whether Preferences
+ * started the agent's own sign-in (#1878): true once it has, false when it didn't in time.
+ */
+export type OpenPreferences = (place?: PreferencesPlace) => void | Promise<boolean>;
+
 /** Where `step`, for the agent `agent`, is put right. */
 export function placeOf(step: FailureStep, agent: string): PreferencesPlace {
   if (step === 'set-up-agent') return 'add';

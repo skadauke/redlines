@@ -58,7 +58,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { trackAgentRuns } from './agent-activity.ts';
-import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { announceAgentsChanged, waitForSignIn, watchAgentsChanged } from './agent-changes.ts';
 import { createAgentUpdates, offersOf } from './agent-updates.ts';
 import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
@@ -2140,13 +2140,17 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  */
 /**
  * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
- * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879).
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879). For Sign
+ * In…, whether Preferences then started the agent's sign-in.
  */
-function openAgentPreferences(place?: PreferencesPlace): void {
+function openAgentPreferences(place?: PreferencesPlace): void | Promise<boolean> {
   if (typeof place === 'object' && 'setting' in place) {
     openPreferencesPane('agents', undefined, place.setting);
     return;
   }
+  // Listening before asking, so that an answer can't come first.
+  const begun =
+    typeof place === 'object' && place.signIn === true ? waitForSignIn(place.agent) : undefined;
   openPreferencesPane(
     'agents',
     place === 'add'
@@ -2155,6 +2159,7 @@ function openAgentPreferences(place?: PreferencesPlace): void {
         ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
         : undefined,
   );
+  return begun;
 }
 
 /**
