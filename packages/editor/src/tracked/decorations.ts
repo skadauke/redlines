@@ -2477,7 +2477,9 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     width: '2px',
     backgroundColor: 'var(--rl-color)',
   },
-  '.rl-trow.rl-bar-mixed > .rl-tc:nth-child(1 of .rl-tc)::before': { backgroundColor: 'var(--rl-mixed)' },
+  '.rl-trow.rl-bar-mixed > .rl-tc:nth-child(1 of .rl-tc)::before': {
+    backgroundColor: 'var(--rl-mixed)',
+  },
   // The hovered bar of a row is the row's class; the first cell draws the bar.
   '.rl-trow.rl-bar.rl-bar-hot > .rl-tc:nth-child(1 of .rl-tc)::before': { width: '3px' },
   // An inserted table row: the author's tint behind its cells, and the text underlined and in the

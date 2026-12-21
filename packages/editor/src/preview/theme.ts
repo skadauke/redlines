@@ -1164,9 +1164,10 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
     color: 'inherit',
   },
-  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before': {
-    backgroundColor: INACTIVE_SELECTION,
-  },
+  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before':
+    {
+      backgroundColor: INACTIVE_SELECTION,
+    },
   '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
     color: 'inherit',
   },
