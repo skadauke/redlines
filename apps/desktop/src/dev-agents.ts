@@ -40,6 +40,27 @@ const SCRIPTED_LINKS = [
   '- This one is no link: [run me](javascript:alert(1))',
 ].join('\n');
 
+/** The answer to a question that asks for Markdown (#1956): every kind of block an answer may have. */
+const SCRIPTED_MARKDOWN = [
+  'The release, in *Markdown*, for development.',
+  '',
+  '## Two steps',
+  '',
+  '1. Draft the **notes**',
+  '2. Sign them in `release.md`',
+  '',
+  '> Nothing ships on a Friday.',
+  '',
+  '| Step | When | Who |',
+  '| :--- | :---: | ---: |',
+  '| Draft | June 3 | Ada |',
+  '| Sign | June 10 | Bo |',
+  '',
+  '```',
+  'pnpm release --dry-run',
+  '```',
+].join('\n');
+
 /** The first sentence of the document as a reader sees it, which the canned answer cites. */
 function firstSentence(text: string): string {
   const plain = newestView(text).text.replace(/^#+\s.*\n+/, '');
@@ -166,6 +187,17 @@ export function createDevAgents(
       }
       // A reply is one short paragraph, and the rest is its details.
       const [text = '', ...details] = SCRIPTED_LINKS.split('\n\n');
+      await tools.call('reply', { text, details: details.join('\n\n') });
+      yield { type: 'done' };
+      return;
+    }
+    // One that asks for Markdown is answered with each kind of block (#1956).
+    if (/\bshow markdown\b/i.test(request.prompt)) {
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: SCRIPTED_MARKDOWN };
+        return;
+      }
+      const [text = '', ...details] = SCRIPTED_MARKDOWN.split('\n\n');
       await tools.call('reply', { text, details: details.join('\n\n') });
       yield { type: 'done' };
       return;

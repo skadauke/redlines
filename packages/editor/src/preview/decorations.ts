@@ -35,6 +35,7 @@ import { quartoCalloutBoxes, quartoCallouts } from './quarto-callout.ts';
 import { attrsOpen, drawnFrom, pictureOf } from './quarto-figure.ts';
 import { ChipWidget } from './quarto-heading-attrs.ts';
 import { readTree, spacings } from './spacing.ts';
+import { QUOTE_DEPTHS } from './theme.ts';
 import {
   inWindow,
   replaceIn,
@@ -209,6 +210,13 @@ class Builder {
 
   lineClass(line: Line | { from: number }, className: string): void {
     this.style(line).classes.add(className);
+  }
+
+  /** A line of a quote `depth` deep (#1904): the class of that depth, for the shallower one's. */
+  depthClass(line: Line | { from: number }, depth: number): void {
+    const { classes } = this.style(line);
+    classes.delete(`rl-quote-${depth - 1}`);
+    classes.add(`rl-quote-${depth}`);
   }
 
   /** Code keeps its own indentation, so its lines don't hang like a list item's text. */
@@ -561,6 +569,120 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   });
 }
 
+/** The quotes drawn as quotes, not as alerts, that hold `node`, the outermost first. */
+function quotesAround(state: EditorState, node: SyntaxNode): SyntaxNode[] {
+  const quotes: SyntaxNode[] = [];
+  for (let up = node.parent; up; up = up.parent) {
+    if (up.name === 'Blockquote' && !calloutOf(state, up)) quotes.unshift(up);
+  }
+  return quotes;
+}
+
+/**
+ * A quote drawn as a quote that the pass met (#1904): its range, where the quotes start that hold
+ * it and it, the outermost first, and the quote that holds it (its index in `QuoteMap`, or -1).
+ */
+interface MetQuote {
+  from: number;
+  to: number;
+  chain: number[];
+  parent: number;
+}
+
+/** The quotes the pass met, in the order it met them, which is their order in the document. */
+type QuoteMap = MetQuote[];
+
+/** Where the quotes start that hold `pos`, the outermost first, of those the pass met. */
+function quoteStarts(map: QuoteMap, pos: number): readonly number[] {
+  // The last quote that starts at or before `pos`, and then the quotes that hold it, to the one
+  // that holds `pos` too.
+  let low = 0;
+  let high = map.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (map[middle]!.from <= pos) low = middle + 1;
+    else high = middle;
+  }
+  for (let at = low - 1; at >= 0; at = map[at]!.parent) {
+    if (map[at]!.to >= pos) return map[at]!.chain;
+  }
+  return [];
+}
+
+/** How many times the quotes of a line were looked up in the tree, for tests (#1904). */
+export const quoteStats = { lookups: 0 };
+
+/** The quotes drawn as quotes that hold `line`, the outermost first: what its end is in. */
+function quotesAt(state: EditorState, line: Line): SyntaxNode[] {
+  quoteStats.lookups++;
+  const inner = syntaxTree(state).resolveInner(line.to, -1);
+  return inner.name === 'Blockquote' && !calloutOf(state, inner)
+    ? [...quotesAround(state, inner), inner]
+    : quotesAround(state, inner);
+}
+
+/**
+ * The next block with text in the direction `dir` from `line`, of `leaves` (in document order),
+ * as a place in it: past the line's end for the block below it, before the line's start for the
+ * block above. Null where there is none.
+ */
+function leafBeside(leaves: readonly SyntaxNode[], line: Line, dir: 1 | -1): number | null {
+  let low = 0;
+  let high = leaves.length;
+  // The first block that starts past the line's end, or past its start.
+  const edge = dir > 0 ? line.to : line.from - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (leaves[middle]!.from <= edge) low = middle + 1;
+    else high = middle;
+  }
+  const leaf = dir > 0 ? leaves[low] : leaves[low - 1];
+  return leaf ? leaf.from : null;
+}
+
+/**
+ * How many quotes hold both `line` and the block with text next to it in the direction `dir`
+ * (lines of quote marks alone are the quote's own blank lines), from the outermost: those whose
+ * bars go on through the space between the two; and how many hold `line`.
+ */
+function sharedQuotes(
+  state: EditorState,
+  line: Line,
+  dir: 1 | -1,
+  map: QuoteMap,
+  leaves: readonly SyntaxNode[],
+): { shared: number; depth: number } {
+  const none = { shared: 0, depth: 0 };
+  const here = quoteStarts(map, line.to);
+  if (!here.length) return none;
+  // The block next to it, of those the pass met; past them (the window drawn ends there), the
+  // next line with text, and its quotes from the tree.
+  const beside = leafBeside(leaves, line, dir);
+  let there: readonly number[];
+  if (beside !== null) there = quoteStarts(map, beside);
+  else {
+    const { doc } = state;
+    let n = line.number + dir;
+    while (n >= 1 && n <= doc.lines && /^[\s>]*$/.test(doc.line(n).text)) n += dir;
+    if (n < 1 || n > doc.lines) return none;
+    there = quotesAt(state, doc.line(n)).map((quote) => quote.from);
+  }
+  let shared = 0;
+  while (shared < here.length && here[shared] === there[shared]) shared++;
+  return { shared, depth: here.length };
+}
+
+/**
+ * An HTML block, drawn (`htmlBlock`): true when it is. While its source is open in a quote, the
+ * quote's marks on its lines are hidden as on the quote's other lines, as in code (#1904); drawn,
+ * the drawing stands for them.
+ */
+function quotedHtmlBlock(b: Builder, node: SyntaxNode): boolean {
+  const drawn = htmlBlock(b, node);
+  if (drawn === 'source') for (const mark of node.getChildren('QuoteMark')) quoteMark(b, mark);
+  return !!drawn;
+}
+
 function codeBlock(b: Builder, node: SyntaxNode): void {
   // Runs after any list item around the block, so it can take back that item's hang, and start the
   // box where the item's text does, as a callout's does (#1551).
@@ -577,6 +699,9 @@ function codeBlock(b: Builder, node: SyntaxNode): void {
   for (const mark of node.getChildren('CodeMark')) {
     b.syntax(mark.from, b.state.doc.lineAt(mark.from).to, shown);
   }
+  // In a quote, the `>` that starts each of the code's lines is the quote's, not the code's: it is
+  // hidden as it is on the quote's other lines (#1904).
+  for (const mark of node.getChildren('QuoteMark')) quoteMark(b, mark);
 }
 
 function horizontalRule(b: Builder, node: SyntaxNode): void {
@@ -705,6 +830,9 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
   /** The leaf blocks, in document order, for the space between them. */
   const leaves: SyntaxNode[] = [];
   const numbers = new Map<number, string>();
+  /** The quotes the pass met, and where each starts among them. */
+  const quotes: QuoteMap = [];
+  const quoteAt = new Map<number, number>();
   // The blocks for the space between them and the numbers, as the person sees them: with an empty
   // paragraph open, as if it held a character.
   const read = readTree(state);
@@ -751,9 +879,18 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
           // A quote in a list item stands under the item's text, its bar there (#1551): so does the
           // alert that GitHub reads only at the left edge, which is a plain quote anywhere else.
           const box = b.itemTextColumn(node);
+          // A quote in a quote has a bar of its own (#1904): its lines take its depth for the
+          // depth of the quote around it (the pass meets a quote before what it holds).
+          const around = quotesAround(state, node);
+          const holder = around.length ? quoteAt.get(around[around.length - 1]!.from) : undefined;
+          const chain = [...around.map((quote) => quote.from), node.from];
+          quoteAt.set(node.from, quotes.length);
+          quotes.push({ from: node.from, to: node.to, chain, parent: holder ?? -1 });
+          const depth = Math.min(chain.length, QUOTE_DEPTHS);
           b.eachLine(node.from, node.to, (line) => {
             b.lineClass(line, 'rl-quote');
             if (box) b.boxLine(line, box);
+            if (depth > 1) b.depthClass(line, depth);
           });
         }
       } else if (name === 'QuoteMark') quoteMark(b, node);
@@ -776,7 +913,7 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
         b.syntax(node.from, node.to, revealsSource(state, node.from, node.to));
       else if (name === 'HtmlChip') htmlChip(b, node);
       else if (name === 'HTMLBlock' && htmlHeading(b, node.node)) return false;
-      else if (name === 'HTMLBlock' && htmlBlock(b, node.node)) return false;
+      else if (name === 'HTMLBlock' && quotedHtmlBlock(b, node.node)) return false;
       else if (name === 'Image' || name === 'HTMLTag' || name === 'HTMLBlock') {
         // An image inside a figure's words is text of the caption, as it is written.
         if (name === 'Image' && node.parent?.name === 'Image') return false;
@@ -839,7 +976,19 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
       continue;
     }
     const kind = below ? '-below' : apart ? '-apart' : clip ? '-clip' : '';
-    b.lineClass(state.doc.line(line), `rl-space-${spacing}${kind}`);
+    const at = state.doc.line(line);
+    b.lineClass(at, `rl-space-${spacing}${kind}`);
+    // The quotes that hold the blocks on both sides of the space: their bars go through it (#1904).
+    const down = below || !!clip;
+    const { shared, depth } = sharedQuotes(state, at, down ? 1 : -1, quotes, leaves);
+    const side = down ? 'down' : 'on';
+    if (shared) {
+      b.lineClass(at, `rl-quote-${side}`);
+      // Which of the line's inner bars stop at the space: none when every quote of it goes on.
+      if (shared < Math.min(depth, QUOTE_DEPTHS)) {
+        b.lineClass(at, `rl-quote-${side}-${Math.min(shared, QUOTE_DEPTHS - 1)}`);
+      }
+    }
   }
   return b.finish();
 }

@@ -175,6 +175,34 @@ describe('keys in a row, the picture staying selected (#1884)', () => {
   }
 });
 
+describe('a picture alone in a list item’s second paragraph (#1884)', () => {
+  const ITEM = '- First paragraph.\n\n  ![](cat.png)\n';
+  const from = ITEM.indexOf('![');
+  const to = from + PICTURE.length;
+  for (const tracking of [false, true]) {
+    it(`stays selected after a key, so the next key is for it, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const notices: string[] = [];
+      const editor = load(ITEM, from, to, notices);
+      if (tracking) editor.setTracking(true, { inFile: false });
+      for (const [key, char] of [
+        ['Mod-Shift-.', '>'],
+        ['Mod-Shift-.', '>'],
+        ['Mod-e', 'e'],
+      ] as const) {
+        expect(press(editor, key, char).defaultPrevented, key).toBe(true);
+        const { main } = editor.view.state.selection;
+        expect(editor.view.state.sliceDoc(main.from, main.to), key).toMatch(/^<img src="cat\.png"/);
+      }
+      expect(notices).toEqual([]);
+      const shown = text(editor)
+        .match(/<img [^>]*>/g)!
+        .at(-1)!;
+      expect(shown).toMatch(/width="360"/);
+      expect(shown).toMatch(/align="center"/);
+    });
+  }
+});
+
 describe('a key for the alignment a picture has (#1884)', () => {
   it('says so, as a table’s column does, and writes nothing', () => {
     const notices: string[] = [];

@@ -3407,6 +3407,7 @@ if (isTauri) {
         const enabled = !row.disabled && (row.enabled?.(menuState) ?? true);
         return {
           enabled,
+          checked: row.checked?.(menuState) ?? false,
           run: () => {
             if (enabled) row.action();
             return enabled;
