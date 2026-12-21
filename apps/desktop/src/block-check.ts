@@ -196,9 +196,17 @@ const CHECKS: Check[] = [
   { name: 'delete-join', doc: 'One.‸⏎⏎Two.', steps: ['Delete'], caret: 'One.‸Two.' },
   { name: 'shift-return', doc: 'One ‸two.', steps: ['Shift-Enter'], caret: 'One \\⏎‸two.' },
   {
+    // ← from a heading's first letter steps into its `#` marks, one at a time, and one more ← leaves
+    // for the line above (#1861, the owner's decision; #1912).
     name: 'arrow-left-over-heading',
     doc: 'One.⏎⏎## ‸Two',
     steps: ['ArrowLeft'],
+    caret: 'One.⏎⏎##‸ Two',
+  },
+  {
+    name: 'arrow-left-through-a-headings-marks-to-the-line-above',
+    doc: 'One.⏎⏎## ‸Two',
+    steps: ['ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowLeft'],
     caret: 'One.‸⏎⏎## Two',
   },
   {
@@ -1363,6 +1371,10 @@ async function run(editor: Editor, check: Check): Promise<unknown> {
   // keeps it open (an echo of the file is no change), and this check starts from nothing.
   editor.reloadDoc('');
   editor.reloadDoc(text.replace('‸', ''));
+  // The notice line stays as long as its words take to read (#1863, #1905), longer than a check
+  // takes: an earlier check's refusal would still be showing, and read as this check's.
+  const shown = document.querySelector<HTMLElement>('.rl-notice');
+  if (shown) shown.hidden = true;
   view.focus();
   view.dispatch({ selection: EditorSelection.cursor(text.indexOf('‸')), scrollIntoView: true });
   await frames();
