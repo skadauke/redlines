@@ -117,7 +117,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
-import { IMAGE_IN_DEFINITION, imageInSelection } from './image-size.ts';
+import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { noticeFacet } from './image-size.ts';
@@ -196,6 +196,7 @@ export { type CropRect, type ImageCropper } from './image-crop.ts';
 export {
   imageAt,
   imageInSelection,
+  selectedImage,
   imageSources,
   setImageAlt,
   setImageSrc,
@@ -1223,6 +1224,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
+        shortcut: 'Mod-k',
+        keyWhere: (state) => selectedImage(state) !== null,
         disabledReason: (state) => {
           if (state.field(viewModeField) === 'raw') return CROP_RAW;
           const image = imageInSelection(state);
