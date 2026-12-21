@@ -91,7 +91,7 @@ test.describe('what agents may read', () => {
     const j = await start({ doc: DOC, file: 'plan.md', tracking: false, view: 'clean' });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await bubble.locator('textarea').fill('Who decides when it ships?');
     await j.press('Enter');
     const question = bubble.locator('.rl-ask');
@@ -160,7 +160,7 @@ test.describe('what agents may read', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await bubble.locator('textarea').fill('Who decides when it ships?');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible({ timeout: 8000 });

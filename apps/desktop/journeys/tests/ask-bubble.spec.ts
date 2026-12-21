@@ -25,7 +25,7 @@ for (const textSize of [1, 2]) {
       const exchange = bubble.locator('.rl-qa-exchange');
 
       await j.page.getByText('The importer ships in April').click({ clickCount: 3 });
-      await j.press('Alt+Meta+a');
+      await j.press('Alt+Meta+k');
       await expect(bubble).toBeVisible();
       await expect(bubble.getByRole('button', { name: 'Close' })).toBeVisible();
       await j.shot(`ask-bubble-open-${look}`);
@@ -76,7 +76,7 @@ for (const textSize of [1, 2]) {
       await bubble.getByRole('button', { name: 'Close' }).click();
       await expect(bubble).toBeHidden();
       await j.page.getByText('The tests run in CI').click({ clickCount: 3 });
-      await j.press('Alt+Meta+a');
+      await j.press('Alt+Meta+k');
       await expect(bubble).toBeVisible();
       expect(Math.abs((await bubble.boundingBox())!.width - wider!.width)).toBeLessThanOrEqual(1);
       await j.press('Escape');

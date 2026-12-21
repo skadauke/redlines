@@ -14,6 +14,7 @@ import { colorsOf, type Editor, pastHidden, viewModeField } from '@redlines/edit
 import { EditError, newestView } from '@redlines/format';
 import type { AgentInfo } from '@redlines/plugin-api';
 import { type PinnedElement, visibleSpace } from '@redlines/review';
+import type { LinkDeps } from '../links.ts';
 import { copyText, exchangeAsMarkdown, keepAsComment } from './actions.ts';
 import { quoteFinder, selectionText } from './answer.ts';
 import { type AskChangesView, type Bubble, type BubbleSize, createBubble } from './bubble.ts';
@@ -34,7 +35,7 @@ import { askTarget, setTarget, targetOf } from './target.ts';
 export { findQuote } from './answer.ts';
 export type { BubbleSize } from './bubble.ts';
 
-export interface AskOptions extends AskDeps {
+export interface AskOptions extends AskDeps, LinkDeps {
   /** Shows a one-line message that doesn't interrupt, for what can't be done. */
   notice(message: string): void;
   /**
@@ -198,7 +199,7 @@ interface Open {
 }
 
 /**
- * Adds Ask to an editor: the command Ask… (⌥⌘A, in the Format menu beside Add Comment) and the
+ * Adds Ask to an editor: the command Ask… (⌥⌘K, in the Format menu beside Add Comment) and the
  * bubble it opens. Register it where the Format menu lists it, after the review interface, and
  * before the menus are drawn.
  */
@@ -627,6 +628,9 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
       showChange,
       ...(options.showLog ? { showLog: options.showLog } : {}),
       ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
+      // An answer's links (#1881): a web address opens in the browser, a file in the project here.
+      openLink: options.openLink,
+      findFile: options.findFile,
       makeComment,
       openChat: () => {
         const turns = session.state.turns;
@@ -743,7 +747,7 @@ export function createAsk(editor: Editor, options: AskOptions): Ask {
     {
       id: 'ask.start',
       title: 'Ask…',
-      shortcut: 'Mod-Alt-a',
+      shortcut: 'Mod-Alt-k',
       menu: 'review',
       group: 'comment',
       // The question's own box is a field: choosing Ask again, from the menu, asks about the new

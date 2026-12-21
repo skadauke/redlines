@@ -62,7 +62,7 @@ test.describe('Ask, with the selection starting above the window', () => {
       return view.coordsAtPos(from)?.bottom ?? -1;
     }, text.indexOf('Paragraph 3 of'));
     expect(startAbove, 'the selection starts above the window').toBeLessThan(0);
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     const bubble = j.page.locator('.rl-qa');
     await expect(bubble).toBeVisible();
     await j.settle();
