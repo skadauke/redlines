@@ -81,6 +81,11 @@ describe('a web address written out', () => {
       'https://example.org/b',
     ]);
     expect(bareLink('https://example.org/a.')).toEqual({ url: 'https://example.org/a', rest: '.' });
+    // Taken off from the end, a long run of them and all (review of #2032).
+    const marks = '*_'.repeat(50_000);
+    expect(bareLink(`https://a/${marks}`)).toEqual({ url: 'https://a/', rest: marks });
+    expect(bareLink('https://a/b_c.')).toEqual({ url: 'https://a/b_c', rest: '.' });
+    expect(bareLink('.,')).toEqual({ url: '', rest: '.,' });
     expect(bareLink('https://example.org/a?!')).toEqual({
       url: 'https://example.org/a',
       rest: '?!',

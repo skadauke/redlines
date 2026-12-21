@@ -43,12 +43,17 @@ export const MARKDOWN_LINK = String.raw`\[([^\[\]\n]+)\]\(<?(${TARGET})>?\)`;
 export const BARE_LINK = String.raw`(?<![\w/@.:-])((?:https?:\/\/|mailto:)[^\s<>()\[\]\`"]+(?:\([^\s<>()\`"]*\)[^\s<>()\[\]\`"]*)*)`;
 
 /** What ends a sentence, or a bold or italic span, after an address, and isn't part of it. */
-const TRAILING = /[.,;:!?'*_]+$/;
+const TRAILING = ".,;:!?'*_";
 
-/** A written-out address as `BARE_LINK` matched it: the address, and what follows it that isn't. */
+/**
+ * A written-out address as `BARE_LINK` matched it: the address, and what follows it that isn't.
+ * Taken off from the end, not by a pattern: one anchored at the end tries again from every mark
+ * in a long run of them (review of #2032).
+ */
 export function bareLink(matched: string): { url: string; rest: string } {
-  const trailing = TRAILING.exec(matched)?.[0] ?? '';
-  return { url: matched.slice(0, matched.length - trailing.length), rest: trailing };
+  let end = matched.length;
+  while (end > 0 && TRAILING.includes(matched[end - 1] ?? '')) end--;
+  return { url: matched.slice(0, end), rest: matched.slice(end) };
 }
 
 const WEB = /^(?:https?:\/\/[^/?#\s]|mailto:[^\s])/i;

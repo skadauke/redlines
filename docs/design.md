@@ -1483,7 +1483,8 @@ mode has no counterpart in the desktop app.
     in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
     a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
     each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
-    a line of 200,000 characters made for each rule, in all three places), and More is drawn when it
+    a line made for each rule at 20,000 and at 200,000 characters, in all three places, and holds
+    the second to well under a hundred times the first), and More is drawn when it
     is first opened and not again while its text is the same, though the note is drawn again for
     every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person

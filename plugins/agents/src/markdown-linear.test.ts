@@ -1,58 +1,64 @@
 // @vitest-environment happy-dom
 // Every pattern that draws an answer runs on text from a file (a reply's More, review of #2032),
 // so none may backtrack on a long line: a line built to make one try every split is drawn in a
-// time that grows with its length, not with its square or cube. Each line here is 200,000
-// characters; one pattern that backtracked took seconds at 2,000 and minutes at 200,000.
+// time that grows with its length, not with its square or cube. Each line is drawn at 20,000 and
+// at 200,000 characters, and the second may take about ten times as long as the first, never a
+// hundred: a comparison of two sizes, which a busy machine slows alike, not a stopwatch.
 import { describe, expect, it } from 'vitest';
 import { renderAnswer } from './ask/render.ts';
 import { renderCommentText, type CommentTextDeps } from './comment-text.ts';
 import { renderMarkdown } from './markdown.ts';
 
 const N = 200_000;
+const SMALL = N / 10;
 
-/** `unit` repeated to N characters, then `end`. */
-function line(unit: string, end = 'x', start = ''): string {
-  return start + unit.repeat(Math.ceil(N / unit.length)).slice(0, N) + end;
+/** One line for each way a rule could be made to try every split, `n` characters long. */
+function adversarial(n: number): [rule: string, text: string][] {
+  /** `unit` repeated to n characters, between `start` and `end`. */
+  const line = (unit: string, end = 'x', start = ''): string =>
+    start + unit.repeat(Math.ceil(n / unit.length)).slice(0, n) + end;
+  return [
+    ['heading, spaces before its end', line(' ', 'b', '# a')],
+    ['heading, closing #s and spaces', line(' #', 'x', '# a')],
+    ['heading, #s alone', line('#', ' x', '###### ')],
+    ['fence, spaces after it', line(' ', 'x', '```')],
+    ['fence, a long language', line('a', ' x', '```')],
+    ['rule, dashes', line('-', 'x')],
+    ['rule, spaced dashes', line('- ', 'x')],
+    ['rule, spaced stars', line('* ', 'x')],
+    ['table, a near-miss rule', `a | b\n${line(' ', 'x', '| -')}`],
+    ['table, a rule of many cells', `a | b\n${line('| - ', 'x')}`],
+    ['table, pipes alone', `a | b\n${line('|', '-')}`],
+    ['table, escaped pipes', line('\\|', '')],
+    ['bullet, spaces', line(' ', 'x', '- ')],
+    ['bullet, indent alone', line(' ', '')],
+    ['numbered, spaces', line(' ', 'x', '1.')],
+    ['quote, quote marks', line('>', 'x')],
+    ['quote, spaced', line('> ', 'x')],
+    ['code span, unclosed', line('`a', '')],
+    ['link, unclosed words', line('[a', '')],
+    ['link, words with no address', line('[a]', '')],
+    ['link, unclosed address', line('[a](', '')],
+    ['link, address in parentheses', line('(a', '', '[a](')],
+    ['link, angle brackets', line('a', '', '[a](<')],
+    ['address, parentheses', line('(a', '', 'https://a/')],
+    ['address, many starts', line(' https://a', '')],
+    ['bold, unclosed', line('**a', '')],
+    ['bold, underscores', line('__a', '')],
+    ['italic, unclosed', line('*a ', '')],
+    ['italic, closed in a word', line('*a*a ', '')],
+    ['italic, underscores', line('_a ', '')],
+    ['citation marker, unclosed', line('[1', '')],
+    ['path, slashes', line('a/', '')],
+    ['path, dots', line('a.', '')],
+    ['path, parents', line('../', '')],
+    ['path, line numbers', line('a.ts:1', '')],
+    // An address, then a long run of what ends a sentence and a character that doesn't.
+    ['address, then marks', line('*', '#', 'https://a/')],
+    ['address, then mixed marks', line('*_', '#', 'https://a/')],
+    ['address, then full stops', line('.', 'a b', 'see https://a/b')],
+  ];
 }
-
-/** One line for each way a rule could be made to try every split. */
-const ADVERSARIAL: [rule: string, text: string][] = [
-  ['heading, spaces before its end', line(' ', 'b', '# a')],
-  ['heading, closing #s and spaces', line(' #', 'x', '# a')],
-  ['heading, #s alone', line('#', ' x', '###### ')],
-  ['fence, spaces after it', line(' ', 'x', '```')],
-  ['fence, a long language', line('a', ' x', '```')],
-  ['rule, dashes', line('-', 'x')],
-  ['rule, spaced dashes', line('- ', 'x')],
-  ['rule, spaced stars', line('* ', 'x')],
-  ['table, a near-miss rule', `a | b\n${line(' ', 'x', '| -')}`],
-  ['table, a rule of many cells', `a | b\n${line('| - ', 'x')}`],
-  ['table, pipes alone', `a | b\n${line('|', '-')}`],
-  ['table, escaped pipes', line('\\|', '')],
-  ['bullet, spaces', line(' ', 'x', '- ')],
-  ['bullet, indent alone', line(' ', '')],
-  ['numbered, spaces', line(' ', 'x', '1.')],
-  ['quote, quote marks', line('>', 'x')],
-  ['quote, spaced', line('> ', 'x')],
-  ['code span, unclosed', line('`a', '')],
-  ['link, unclosed words', line('[a', '')],
-  ['link, words with no address', line('[a]', '')],
-  ['link, unclosed address', line('[a](', '')],
-  ['link, address in parentheses', line('(a', '', '[a](')],
-  ['link, angle brackets', line('a', '', '[a](<')],
-  ['address, parentheses', line('(a', '', 'https://a/')],
-  ['address, many starts', line(' https://a', '')],
-  ['bold, unclosed', line('**a', '')],
-  ['bold, underscores', line('__a', '')],
-  ['italic, unclosed', line('*a ', '')],
-  ['italic, closed in a word', line('*a*a ', '')],
-  ['italic, underscores', line('_a ', '')],
-  ['citation marker, unclosed', line('[1', '')],
-  ['path, slashes', line('a/', '')],
-  ['path, dots', line('a.', '')],
-  ['path, parents', line('../', '')],
-  ['path, line numbers', line('a.ts:1', '')],
-];
 
 /** The milliseconds `draw` takes. */
 function timed(draw: () => void): number {
@@ -62,11 +68,36 @@ function timed(draw: () => void): number {
 }
 
 /**
- * A bound far over what a line takes read once (at most about a second, most of it making the
- * elements that a line of matches draws), and far under what one that backtracked takes: 14 s at
- * 3,000 characters for the heading, 72 s at 200,000 for the table's rule.
+ * How much longer a line ten times as long may take. Read once, it takes from two to twenty-four
+ * times as long, measured: a line of many elements costs more for each as the page grows. A
+ * pattern that backtracks took a hundred times as long or more (×94 for an address's closing
+ * marks, and far more for the heading). Times under `FLOOR_MS` are taken as that, so that a line
+ * drawn in no time at the small size isn't held to a fraction of it.
  */
-const BOUND_MS = 5_000;
+const MOST_GROWTH = 50;
+const FLOOR_MS = 2;
+
+/**
+ * How many times as long `draw` takes on the line at N as at N/10: the least of three draws of
+ * the short one, and of two of the long one when the first looks slow (a pause of the collector).
+ */
+function growth(draw: (text: string, size: string) => void, small: string, big: string): string {
+  const smallMs = Math.min(...[0, 1, 2].map(() => timed(() => draw(small, 'small'))));
+  let bigMs = timed(() => draw(big, 'big'));
+  if (bigMs / Math.max(smallMs, FLOOR_MS) >= MOST_GROWTH) {
+    bigMs = Math.min(
+      bigMs,
+      timed(() => draw(big, 'big')),
+    );
+  }
+  const times = Math.round(bigMs / Math.max(smallMs, FLOOR_MS));
+  return `×${times} (${smallMs.toFixed(1)} ms, then ${bigMs.toFixed(1)} ms)`;
+}
+
+/** Whether `growth` said a line ten times as long took at most `MOST_GROWTH` times as long. */
+function linear(said: string): boolean {
+  return Number(/^×(\d+)/.exec(said)?.[1]) < MOST_GROWTH;
+}
 
 const agent = { handle: 'claude-bo', name: 'Claude', agent: true } as const;
 const noFiles: CommentTextDeps = {
@@ -79,29 +110,35 @@ const noFiles: CommentTextDeps = {
   cannotOpen: () => {},
 };
 
-describe('an answer is drawn in a time that grows with its length (review of #2032)', () => {
-  for (const [rule, text] of ADVERSARIAL) {
-    it(`in the chat: ${rule}`, () => {
-      expect(timed(() => renderMarkdown(text))).toBeLessThan(BOUND_MS);
-    });
-    it(`in Ask: ${rule}`, () => {
-      expect(timed(() => renderAnswer(text, { has: () => true, show: () => {} }))).toBeLessThan(
-        BOUND_MS,
+const PLACES: [place: string, draw: (text: string, size: string) => void][] = [
+  ['in the chat', (text) => renderMarkdown(text)],
+  ['in Ask', (text) => renderAnswer(text, { has: () => true, show: () => {} })],
+  [
+    // Opened, so that More is drawn; the first line is the same text, as typed. Each draw is a
+    // comment of its own, so that none is the More kept from the one before.
+    "in a reply's More, and its first line",
+    (text, size) => {
+      const el = renderCommentText(
+        { id: `c-${size}-${Math.random()}`, by: 'claude-bo', text: `${text}\n\n${text}\n\nEnd.` },
+        agent,
+        noFiles,
       );
-    });
-    it(`in a reply's More, and its first line: ${rule}`, () => {
-      // Opened, so that More is drawn; the first line is the same text, as typed.
-      const ms = timed(() => {
-        const el = renderCommentText(
-          { id: `c-${rule}`, by: 'claude-bo', text: `${text}\n\n${text}\n\nEnd.` },
-          agent,
-          noFiles,
-        );
-        el.querySelector<HTMLButtonElement>('.rl-more')?.click();
-        // White space alone is no paragraph, and folds nothing away.
-        if (text.trim() !== '') expect(el.querySelector('.rl-comment-more')).not.toBeNull();
+      el.querySelector<HTMLButtonElement>('.rl-more')?.click();
+      // White space alone is no paragraph, and folds nothing away.
+      if (text.trim() !== '') expect(el.querySelector('.rl-comment-more')).not.toBeNull();
+    },
+  ],
+];
+
+describe('an answer is drawn in a time that grows with its length (review of #2032)', () => {
+  const small = adversarial(SMALL);
+  const big = adversarial(N);
+  big.forEach(([rule, text], i) => {
+    for (const [place, draw] of PLACES) {
+      it(`${place}: ${rule}`, () => {
+        const said = growth(draw, small[i]?.[1] ?? '', text);
+        expect(linear(said), said).toBe(true);
       });
-      expect(ms).toBeLessThan(BOUND_MS);
-    });
-  }
+    }
+  });
 });

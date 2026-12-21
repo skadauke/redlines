@@ -308,21 +308,17 @@ async function linkCitations(
       }
       if (at > 0) {
         parts.push(text.slice(at));
-        node.replaceWith(fragment(parts));
+        const parent = node.parentNode;
+        for (const part of parts)
+          parent?.insertBefore(
+            typeof part === 'string' ? document.createTextNode(part) : part,
+            node,
+          );
+        node.remove();
       }
     }
   });
   return true;
-}
-
-/**
- * `parts` in one fragment. Not spread into one call: a text of many links has more parts than a
- * call takes arguments (review of #2032).
- */
-function fragment(parts: (string | Node)[]): DocumentFragment {
-  const made = document.createDocumentFragment();
-  for (const part of parts) made.append(part);
-  return made;
 }
 
 /** What More opens of an agent's reply, once drawn, and the note it is in now. */
@@ -399,7 +395,8 @@ function fill(
     at = link.to;
   }
   parts.push(text.slice(at));
-  into.replaceChildren(fragment(parts));
+  into.replaceChildren();
+  for (const part of parts) into.append(part);
 }
 
 /** A piece of a comment's text: its first paragraph, or what More opens. */
