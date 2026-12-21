@@ -101,6 +101,8 @@ describe('a delimiter key in a paragraph that holds marks', () => {
       }
     }
     expect(checked).toBeGreaterThan(50);
+    // Slow, not timed: some 2,000 reads of a whole file, 9 s here and 18 s on CI with the rest of
+    // the file; the limit is for a loaded runner, and a wrong read fails it whatever the time.
   }, 120_000);
 
   timed(
