@@ -352,18 +352,6 @@ export function outermostList(
   return list;
 }
 
-/**
- * Whether the list at `pos` holds a task. There, where the tracked layer has no fine form for
- * pasted items, the paste goes in as text, as it did before #1876: a widened change of a task can
- * start between its marker and its box, which #1993 settles in the format (#2043).
- */
-export function inTaskList(state: EditorState, pos: number): boolean {
-  const list = outermostList(state, pos);
-  if (!list) return false;
-  const text = state.sliceDoc(state.doc.lineAt(list.from).from, list.to);
-  return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t]|$)/m.test(text);
-}
-
 function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;

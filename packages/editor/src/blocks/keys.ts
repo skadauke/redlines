@@ -83,7 +83,7 @@ import { planTab } from './tab.ts';
 import { picturesOn } from '../picture-line.ts';
 import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
-import { bareMarkerAt, inTaskList, pastedItems, planListPaste, planRest } from './paste.ts';
+import { bareMarkerAt, pastedItems, planListPaste, planRest } from './paste.ts';
 import {
   closeOpen,
   locateOf,
@@ -534,8 +534,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
-  // tasks the paste goes in as text there, as before (`inTaskList`).
-  const tasks = inTaskList(state, main.head);
+  // tasks too: the unit replaced there keeps each box in front of its opener (#2043).
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -562,7 +561,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
       return true;
     }
     const planned = planListPaste(state, pasted);
-    if (!planned || (tasks && refused(state, planned)) || !applyKeyEdit(view, planned)) {
+    if (!planned || !applyKeyEdit(view, planned)) {
       return false;
     }
     rest(state.doc);
@@ -590,7 +589,7 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   if (refused(state, deletion)) return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted);
-  if (!planned || (tasks && refused(without, planned))) return false;
+  if (!planned) return false;
   const before = state.doc;
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.

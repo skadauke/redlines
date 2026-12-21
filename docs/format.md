@@ -4257,10 +4257,17 @@ replaced; where none holds the edit (most often another person's change in it, o
 typed in a quote in a quote), the edit is asked about (#1765).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
-bullet outside), a list, a code block or a table. The edit is written as the replacement of the
-smallest of them that holds it and for which the file reads as its newest view with the replacement
-pending, the original view is what it was, no marker stands at the start of a line that it didn't,
-the lists are as tight as they were, and both decisions of the replacement can be made. A file that
+bullet outside, and a task's box with it: the item's content and its first block start after the
+box and the white space after it), a list, a code block or a table. The edit is written as the
+replacement of the smallest of them that holds it and for which the file reads as its newest view
+with the replacement pending, the original view is what it was, no marker stands at the start of a
+line that it didn't, no opener stands between an item's bullet and a box that it didn't (a reader
+with GFM's task lists reads that box as text, §3.3), the lists are as tight as they were, and both
+decisions of the replacement can be made. So an item that holds code, written after a task, replaces
+the task's text after its box (`- [x] <!--sub k3x9 two-->`⏎`  two`⏎`- [ ] a`⏎`  ```…`), and tasks
+pasted into an item with no box replace the list, where the boxes are new (#2043). A fine write
+that puts an inserted box behind its insertion's opener at an item's start (`- <!--ins k3x9-->`⏎`  [ ] a`)
+is no write either: the unit is replaced. A file that
 already reads otherwise than its newest view somewhere (another person's pending deletion that
 empties an item, which a reader takes as no item; another person's pending deletion of a table's
 row or column, whose line below the table is a block of the file and none of the view) is held to

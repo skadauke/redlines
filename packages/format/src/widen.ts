@@ -1453,6 +1453,9 @@ function failure(
     'orphan-thread',
   ].find(grew);
   if (bad) return `warning ${bad}`;
+  // A replacement whose opener stands between an item's bullet and a box, which GFM then reads as
+  // text (§3.3, #2043): a wider unit has the box inside it, or in front of its opener.
+  if (boxesAfterOpeners(after) > boxesAfterOpeners(text)) return 'box after opener';
   if (paragraphBreaks(newestView(after).text) !== paragraphBreaks(intended)) return 'newest';
   const afterUnits = unitsOf(after, read);
   const meantUnits = unitsOf(intended, parse(intended));
@@ -1492,6 +1495,18 @@ function failure(
     throw error;
   }
   return undefined;
+}
+
+/** A mark's openers right after an item's bullet, then a task's box, on the line or under the
+ * openers: a reader with GFM's task lists reads that box as text. */
+const BOX_AFTER_OPENER =
+  /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:<!--(?:ins|sub|del|fmt|cmt|split) [^]*?-->[ \t]*)+(?:\r?\n[ \t>]*)?\[[ xX]\](?=[ \t]|$)/gm;
+
+/** How many task boxes of `source` stand behind an opener at their item's start (§3.3: a box is
+ * the item's, and stands in front of every opener, #2043). */
+export function boxesAfterOpeners(source: string): number {
+  if (!source.includes('[')) return 0;
+  return source.match(BOX_AFTER_OPENER)?.length ?? 0;
 }
 
 /** The top-level units of a text, each as its shape (`shapeOf`) and a hash of the words it reads

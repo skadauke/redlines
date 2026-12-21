@@ -622,11 +622,34 @@ describe('an item that holds code where it has no fine form: the list is replace
   ]);
 });
 
-// Where the items have no fine form in a list of tasks (an item that holds code), the paste goes in
-// as text as before: a widened change of a task can start between its marker and its box, which
-// #1993 settles in the format (#2043).
-describe('a list of tasks: the items are items where they have a fine form', () => {
+// In a list of tasks the items are items too. Where they have no fine form (an item that holds
+// code), the unit replaced starts after the task's box, which stays in front of the opener (#2043).
+describe('a list of tasks: the items are items', () => {
   shapes([
+    {
+      name: 'an item with code at the end of a task',
+      doc: '- [ ] one⏎- [x] two‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '- [ ] one⏎- [x] <sub two>⏎  two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
+      // The closer's line after the fence is white space in the newest view.
+      newest: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+    },
+    {
+      name: 'an item with code into an empty task',
+      doc: '- [ ] one⏎- [ ] ‸⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎',
+      on: '- [ ] one⏎- [ ] <sub >⏎  pqa⏎  ```⏎  pqb⏎  ```‸⏎  </sub>',
+      newest: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```⏎  ⏎',
+    },
+    {
+      name: 'an item with code into an empty task between two others',
+      doc: '- [ ] one⏎- [ ] ‸⏎- [ ] three⏎',
+      paste: '- pqa⏎⏎  ```⏎  pqb⏎  ```',
+      off: '- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- [ ] three⏎',
+      on: '<sub - [ ] one⏎- [ ] ⏎- [ ] three>⏎- [ ] one⏎- [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- [ ] three</sub>',
+    },
     {
       name: 'a list and then code at the end of a task',
       doc: '- [ ] one⏎- [x] two‸⏎',
@@ -642,6 +665,41 @@ describe('a list of tasks: the items are items where they have a fine form', () 
       off: '- [ ] one⏎- [x] two⏎- [ ] pqa⏎  - pqb‸⏎⏎pqc⏎',
       on: '- [ ] one⏎- [x] two<ins><split>⏎- [ ] pqa<split>⏎  - pqb‸<split>⏎⏎pqc</ins>',
       tight: true,
+    },
+  ]);
+});
+
+// Tasks pasted into an item that has no box: the box is new, and a box inside an insertion, behind
+// its opener, is read as text (format §3.3). The list is replaced, with the boxes in it (#2043).
+describe('tasks pasted into a bullet: the boxes are checkboxes in the file too', () => {
+  shapes([
+    {
+      name: 'into an empty item between two others',
+      doc: '- one⏎- ‸⏎- three⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- three⏎',
+      on: '<sub - one⏎- ⏎- three>⏎- one⏎- [ ] pqa⏎- [x] pqb‸⏎- three</sub>',
+    },
+    {
+      name: 'at the start of an item',
+      doc: '- one⏎- ‸two⏎- three⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- three⏎',
+      on: '<sub - one⏎- two⏎- three>⏎- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- three</sub>',
+    },
+    {
+      name: 'into the empty last item',
+      doc: '- one⏎- ‸⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎',
+      on: '<sub - one⏎- >⏎- one⏎- [ ] pqa⏎- [x] pqb‸</sub>',
+    },
+    {
+      name: 'into an empty item in a quote',
+      doc: '> - one⏎> - ‸⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '> - one⏎> - [ ] pqa⏎> - [x] pqb‸⏎',
+      on: '> <sub - one⏎> - >⏎>⏎> - one⏎> - [ ] pqa⏎> - [x] pqb‸</sub>',
     },
   ]);
 });

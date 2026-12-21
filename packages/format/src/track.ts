@@ -148,6 +148,7 @@ import {
   afterBareDeletion,
   atBlockBoundary,
   atDelimiter,
+  boxesAfterOpeners,
   breakAfterIndent,
   delimiterBesideBreak,
   heardAsTables,
@@ -6928,6 +6929,15 @@ export function readsOtherAtBoundary(
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
+  // A box typed or pasted with the text into an item that had none (`- ` and `[ ] a`): the
+  // insertion's opener stands after the bullet, in front of the box, which GFM's task lists then
+  // read as text (#2043). The unit is replaced, with the box inside it.
+  if (
+    edits.some((edit) => /\[[ xX]\]/.test(edit.insert)) &&
+    boxesAfterOpeners(applyChanges(text, changes)) > boxesAfterOpeners(text)
+  ) {
+    return true;
+  }
   // A deletion from the block before a moved block's copy into it (#1517): the unit that holds the
   // whole move is replaced, as for one across the copy's end.
   if (joinsIntoCopy(text, edits)) return true;
