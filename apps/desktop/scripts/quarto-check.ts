@@ -269,6 +269,94 @@ function checkInclude(dir: string, format: Format): Result[] {
   }
 }
 
+/** Callouts commented at the start of their bodies, where the markers take lines of their own or
+ * stand in a heading (#1704, format §9.4): in a list item, and under a heading, which Quarto takes
+ * for the callout's title. */
+export function calloutProbe(): string {
+  return [
+    '---',
+    'title: "Callout probe"',
+    '---',
+    '',
+    '- An item',
+    '',
+    '  ::: {.callout-note}',
+    '  The start of the body in an item.',
+    '  :::',
+    '',
+    '::: {.callout-tip}',
+    '## A title',
+    '',
+    'The body under the title.',
+    ':::',
+    '',
+    '- Another item',
+    '',
+    '  ::: {.callout-warning}',
+    '  ## An item title',
+    '',
+    '  The body under the item title.',
+    '  :::',
+    '',
+  ].join('\n');
+}
+
+/** The callout probe with a comment from the first column of each body's first line. */
+export function calloutsCommented(): string {
+  let text = calloutProbe();
+  for (const words of ['The start', 'A title', 'An item title']) {
+    const view = newestView(text);
+    const at = view.text.indexOf(words);
+    const line = view.text.lastIndexOf('\n', at) + 1;
+    const range = {
+      from: view.map.toSource(line, 1),
+      to: view.map.toSource(at + words.length, -1),
+    };
+    text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
+  }
+  return text;
+}
+
+/** The rendered HTML's body with its comments taken out, as one line: the callouts' kinds, titles
+ * and bodies, to compare a commented file with the same file uncommented. */
+function htmlOf(folder: string): string {
+  const name = readdirSync(folder).find((file) => file.endsWith('.html'));
+  if (!name) throw new Error(`No .html file in ${folder}`);
+  const html = readFileSync(join(folder, name), 'utf8');
+  return (/<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? html)
+    .replace(/<script\b[\s\S]*?<\/script>/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Comments at the start of a callout's body: the output is the uncommented file's, titles and all. */
+function checkCallouts(dir: string, format: Format): Result[] {
+  writeFileSync(join(dir, 'callouts-plain.qmd'), calloutProbe());
+  writeFileSync(join(dir, 'callouts-marked.qmd'), calloutsCommented());
+  const result = (status: Result['status'], detail: string): Result[] => [
+    { probe: 'comments at the start of callouts', format, engine: 'markdown', status, detail },
+  ];
+  try {
+    const plain = render(dir, 'callouts-plain.qmd', format, 'co-p');
+    const marked = render(dir, 'callouts-marked.qmd', format, 'co-m');
+    const [a, b] =
+      format === 'html'
+        ? [htmlOf(marked), htmlOf(plain)]
+        : [textOf(format, marked), textOf(format, plain)];
+    if (a !== b) return result('fail', `differs: ${firstDifference(a, b)}`);
+    if (
+      format === 'html' &&
+      !/callout-title[^]*A title[^]*callout-title[^]*An item title/.test(a)
+    ) {
+      return result('fail', 'a heading at the start of a body is not its callout’s title');
+    }
+    return result('pass', 'same output, the headings as titles');
+  } catch (error) {
+    return result('fail', error instanceof Error ? error.message.split('\n')[0]! : String(error));
+  }
+}
+
 function probePart(): string {
   return '# Part\n\nThis is the part that is included.\n';
 }
@@ -305,6 +393,7 @@ function run(argv: string[]): number {
     }
   }
   for (const format of formats) results.push(...checkInclude(dir, format));
+  for (const format of formats) results.push(...checkCallouts(dir, format));
   if (argv.includes('--markdown')) {
     process.stdout.write(
       `Quarto ${version.stdout.trim()}\n\n| Probe | Format | Engine | Result |\n| --- | --- | --- | --- |\n`,

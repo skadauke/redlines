@@ -28,7 +28,7 @@ import {
 import { openClawConnections, openClawNode } from '../openclaw-commands.ts';
 import { copyText } from '../copy-text.ts';
 import { reportIconRotation } from '../dock-icon.ts';
-import { currentIdentity } from '../identity.ts';
+import { guessedFrom, guessedIdentity, type AppIdentity, type Guessed } from '../identity.ts';
 import { loadSettings, updateSettings, watchSettings, type Settings } from '../settings.ts';
 import { ignorePinch } from '../text-size.ts';
 import { installContextMenus } from '../ui/context-menu.ts';
@@ -107,9 +107,28 @@ const plugins = {
   },
 };
 
-const git = await currentIdentity()
-  .then(({ name, handle }) => ({ name, handle }))
-  .catch(() => undefined);
+/**
+ * In a plain browser, `?identity-from=<source>` answers as the app does on a Mac where the name and
+ * handle come from `git` (its name and email), the `account` (its full and short names), the
+ * account's name with git's email (`mixed`), or `none` (#1869), with Ada's made-up names, for a
+ * look at the line under the setup's fields. The page's own code makes the line from it.
+ */
+function devIdentity(): Guessed | null {
+  if (!import.meta.env.DEV || isTauri) return null;
+  const asked = new URLSearchParams(location.search).get('identity-from');
+  const answers: Record<string, AppIdentity> = {
+    git: { name: 'Ada Lovelace', email: 'ada@example.org', source: 'git' },
+    account: { name: 'Ada Lovelace', email: null, login: 'ada', source: 'account' },
+    mixed: { name: 'Ada Lovelace', email: 'ada@example.org', login: 'ada', source: 'account' },
+    none: { name: 'Me', email: null, source: 'none' },
+  };
+  const answer = asked === null ? undefined : answers[asked];
+  return answer ? guessedFrom(answer) : null;
+}
+
+/** Who the app guesses the person is, before Preferences hold a name, and where that came from. */
+const guessed = devIdentity() ?? (await guessedIdentity().catch(() => undefined));
+const git = guessed && { name: guessed.author.name, handle: guessed.author.handle };
 
 // The agents are asked about when the Agents pane opens, never at launch (agentsPane below). An
 // answer is kept while the pane stays open, so that redrawing it for a changed setting asks nothing
@@ -394,8 +413,9 @@ const deps: PaneDeps = {
         // A plain page in development says a newer Codex is out, so that Update can be seen.
         ...(!isTauri && import.meta.env.DEV
           ? {
-              // Nothing to update here: an update ends well, and changes nothing.
-              update: () => Promise.resolve({ ok: true, message: '' }),
+              // The page's update takes a moment and brings the agent to the newest (#1889).
+              update: () =>
+                import('./dev-detect.ts').then(({ devUpdate }) => devUpdate(provider.id)),
               latest: () =>
                 import('./dev-detect.ts').then(({ devLatest }) => devLatest(provider.id)),
             }
@@ -678,6 +698,8 @@ async function startWelcome(): Promise<void> {
     const ended = await runWelcome({
       container: document.body,
       identity: settings.identity ?? git ?? { name: '', handle: '' },
+      // Where the guess came from, only while it is what the fields show (#1869).
+      ...(!settings.identity && guessed?.from ? { identityFrom: guessed.from } : {}),
       saveIdentity: (name, handle) => {
         settings = updateSettings({ identity: { name, handle } });
       },
