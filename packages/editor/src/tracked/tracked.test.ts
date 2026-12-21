@@ -637,6 +637,24 @@ describe('Deleted blocks', () => {
     expect(blocksOf(join)).toEqual([]);
   });
 
+  // #1943: a heading deleted inside a quote is drawn as a heading, at its level, in the quote's
+  // shell, in each form of a deleted block (format §3.4): its `## ` is no text of it.
+  it('draws a heading deleted inside a quote as a heading, in every form', () => {
+    for (const body of [
+      '> One\n>\n> <!--del b2b2 ## Three\\n>\\n> -->\n>\n> Four',
+      '> One<!--del b2b2 \\n>\\n> ## Three-->\n>\n> Four',
+      '> One\n>\n> Two<!--del b2b2 \\n>\\n> ## Three-->',
+    ]) {
+      const editor = load(withLedger(body, { b2b2: 'bo' }));
+      const struck = editor.view.contentDOM.querySelector<HTMLElement>(
+        '.rl-struck[data-mark="b2b2"]',
+      );
+      expect(struck?.classList.contains('rl-quote-shell'), body).toBe(true);
+      expect(struck?.querySelector('.rl-h2')?.textContent, body).toBe('Three');
+      expect(struck?.textContent, body).not.toContain('#');
+    }
+  });
+
   it('draws a block of its own kind: a heading at its level, an item with its bullet, a quote', () => {
     const heading = load(withLedger('<!--del b2b2 ## Head\\n\\n-->\n\nPara.', { b2b2: 'bo' }));
     expect(blocksOf(heading)).toEqual([
