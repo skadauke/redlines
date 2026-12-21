@@ -56,7 +56,8 @@ describe('the column keeps no minimum width', () => {
       minWidths(readFileSync(new URL(file, repo), 'utf8')).map((value) => `${file}: ${value}`),
     );
     expect(all.filter((line) => !/: 0(px|em|rem|%)?( !important)?$/.test(line))).toEqual([]);
-  });
+    // It reads every style source of the app, which takes more than five seconds on a busy Mac.
+  }, 60_000);
 
   it('finds the rule it looks for (the reader reads the editor theme)', () => {
     const theme = readFileSync(new URL('packages/editor/src/preview/theme.ts', repo), 'utf8');
