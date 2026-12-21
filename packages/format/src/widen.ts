@@ -444,7 +444,8 @@ function widenIn(
   }
   // A unit that closure brought back to one already tried would go up and down for ever.
   const tried = new Set<string>();
-  // The lines whose rung gave up for its closer's line in a container (`tryRung`'s 'delimiter').
+  // The lines whose rung gave up for its closer's line in a container, after a heading's closing
+  // run (`tryRung`'s 'heading-run').
   const ownLine = new Set<string>();
   // The first write that another person's mark touches at the edge, kept if no wider unit holds it.
   let touching: Widened | undefined;
@@ -473,8 +474,8 @@ function widenIn(
     const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
     // Where a rung of these lines gave up because its closer would stand on a line of its own inside
-    // its container, a rung of another prefix is another write of them: a heading with a closing run
-    // alone in a quote is written as the quote, with its `>` (#2010).
+    // its container after a heading's closing run, a rung of another prefix is another write of
+    // them: such a heading alone in a quote is written as the quote, with its `>` (#2010).
     const span = `${closed.lineFrom}:${closed.to}`;
     const key = `${span}${ownLine.has(span) ? `:${JSON.stringify(closed.prefix)}` : ''}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
@@ -506,7 +507,7 @@ function widenIn(
       region,
       whole !== undefined,
     );
-    if (!done && gaveUp === 'delimiter') ownLine.add(span);
+    if (!done && gaveUp === 'heading-run') ownLine.add(span);
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
     // A fence in the unit is read too where an edit starts in a line's indentation: one that leaves
@@ -1005,7 +1006,13 @@ function tryRung(
       (riskyEnd(now, rung.prefix, next) && codeColumn === null) ||
       /\n[ \t>]*$/.test(now))
   ) {
-    return giveUp('delimiter');
+    giveUp('delimiter');
+    // A heading that ends in its closing run, whose closer would stand on a line of its own inside
+    // the container (#2010): the ladder may try the same lines with another prefix.
+    if (/^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(lastLineOf(now, rung.prefix))) {
+      gaveUp = 'heading-run';
+    }
+    return undefined;
   }
   // An HTML block goes on over the line after it, a closer included: the closer stands after a blank
   // line, where it is an HTML block of its own (#597).

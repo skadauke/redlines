@@ -1750,9 +1750,11 @@ run, inside the container, where no marker may: the unit is the quote or the lis
 with its `>` or its marker, even where that quote or list is the heading's line alone
 (`> ## alpha <!--del k3x9 gamma--> ##` and `x` typed: `<!--sub m2bd > ## alpha gamma ##-->⏎⏎> ##
 alpha x ##⏎<!--/m2bd-->`). Where a unit's closer would need a line of its own inside its
-container, a unit of the same lines with another prefix is the next one tried (#2010). Tested: the
-same files, every level, in a quote, two quotes, a quote in an item and an item in a quote, with
-and without a closing run, after the only word and after more, by Ada's deletion and Bo's.
+container after a heading's closing run, a unit of the same lines with another prefix is the next
+one tried (#2010); for every other reason a closer needs that line, the ladder goes on as before.
+Tested: the same files, every level, in a quote, two quotes, a quote in an item and an item in a
+quote, with and without a closing run, after the only word and after more, by Ada's deletion and
+Bo's.
 
 Two shapes still read with the space while the change is pending (`docs/hardening.md`): the
 author's own replacement of the first word whose new text they then delete,
