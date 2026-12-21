@@ -14,10 +14,47 @@ function wholeLine(text: string, from: number): number {
 
 // What may stand before a marker on its line: white space of every kind, quote markers, list
 // markers, task boxes, a callout's fence, a CR, text, and other markers.
-const PIECES = [' ', '  ', '\t', '>', '> ', ' > ', '- ', '* ', '+ ', '1. ', '12) ', '[ ] ', '[x] ',
-  '::: ', ':::', '\r', '\u00a0', '\u2003', '\u3000', '\u200b', 'word ', '#', '## ', '<!--ins k3x9-->',
-  '<!--/k3x9-->', '<!--del w8nn gone-->', '\\', '`', '|'];
-const LINES = ['', 'text', '- item', '> quote', '::: {.callout-note}', ':::', '   ', 'x'.repeat(300)];
+const PIECES = [
+  ' ',
+  '  ',
+  '\t',
+  '>',
+  '> ',
+  ' > ',
+  '- ',
+  '* ',
+  '+ ',
+  '1. ',
+  '12) ',
+  '[ ] ',
+  '[x] ',
+  '::: ',
+  ':::',
+  '\r',
+  '\u00a0',
+  '\u2003',
+  '\u3000',
+  '\u200b',
+  'word ',
+  '#',
+  '## ',
+  '<!--ins k3x9-->',
+  '<!--/k3x9-->',
+  '<!--del w8nn gone-->',
+  '\\',
+  '`',
+  '|',
+];
+const LINES = [
+  '',
+  'text',
+  '- item',
+  '> quote',
+  '::: {.callout-note}',
+  ':::',
+  '   ',
+  'x'.repeat(300),
+];
 
 function generated(random: () => number): { text: string; marker: number; length: number } {
   const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
