@@ -1,7 +1,7 @@
 // What the bundle's JavaScript is made of: its bytes per module (a workspace package, an npm
 // package), largest first. check-size.ts says whether the bundle fits its budget; this says where
 // the bytes are, so that a pull request that grows it shows what grew. It fails nothing: what goes
-// wrong in a run (a file that can't be read or written, a build that isn't one bundle) is said in
+// wrong in a run (a file that can't be read or written, a build with no entry) is said in
 // one line and the run ends well, since the budget check after it is what decides. Only a wrong
 // option ends it badly, which the size step never passes.
 //
@@ -84,12 +84,11 @@ async function report(): Promise<void> {
     'output' in one ? one.output : [],
   );
   const chunks = outputs.filter((file) => file.type === 'chunk');
-  const chunk = chunks[0];
-  if (!chunk || chunks.length !== 1) {
-    throw new Error(
-      `the bundle was split: ${chunks.map((file) => file.fileName).join(', ') || 'no chunk'}`,
-    );
-  }
+  // The first load is the entry; the files it fetches when a demo needs them (the agent panel's)
+  // are told by name and size under the table, and are no part of its modules.
+  const chunk = chunks.find((file) => file.isEntry);
+  if (!chunk) throw new Error('the build has no entry');
+  const later = chunks.filter((file) => file !== chunk);
   const sourceMap = chunk.map;
   if (!sourceMap) throw new Error('the build gave no source map');
   const code = chunk.code;
@@ -185,9 +184,14 @@ async function report(): Promise<void> {
   }
   const title = only
     ? `${only} in the website embed: ${kb(total)} minified`
-    : `The website embed's JavaScript by module: ${kb(numbers.bytes)} minified, ${kb(whole)} gzipped` +
+    : `The website embed's first load by module: ${kb(numbers.bytes)} minified, ${kb(whole)} gzipped` +
       (before ? ` (${change(whole, before.gzipBytes) || 'no change in'} bytes gzipped)` : '');
+  const onDemand = later.map(
+    (file) =>
+      `${file.fileName}, loaded when a demo with an agent mounts: ${kb(gzip(file.code))} gzipped.`,
+  );
   const note =
+    onDemand.map((each) => `${each}\n\n`).join('') +
     'gzipped: what the gzipped bundle loses without the lines of that row, which is what taking ' +
     'it out would save. Those add up to a little less than the bundle, within 0.2%.';
 

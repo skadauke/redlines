@@ -295,6 +295,12 @@ pub fn relaunch(app: AppHandle, files: Vec<String>) {
         .map(PathBuf::from)
         .filter(|file| crate::file_scope::allowed(&given, file))
         .collect::<Vec<_>>();
+    relaunch_with(&app, files);
+}
+
+/// Quits, and starts the app again with `files` once it has: for an update, and for Start as a New
+/// Install and Restore My Setup (`new_install.rs`), which start with none.
+pub fn relaunch_with(app: &AppHandle, files: Vec<PathBuf>) {
     *app.state::<Relaunch>().slot() = Some(relaunch_args(&app.env().args_os, files));
     app.exit(0);
 }

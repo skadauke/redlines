@@ -1,11 +1,13 @@
 // An answer as the bubble shows it: the prose, light Markdown (code, bold, bulleted and numbered
-// lists), and its citations as links to the passages of the document. The text is the agent's, so the
-// DOM is built with `textContent` only. A citation whose words are no longer in the document, or
-// never were, is plain text and no link, and says so to a screen reader as well as to the eye.
+// lists, links), and its citations as links to the passages of the document. The text is the agent's,
+// so the DOM is built with `textContent` only. A citation whose words are no longer in the document, or
+// never were, is plain text and no link, and says so to a screen reader as well as to the eye. A link
+// is drawn only for a web address or a file in the project (links.ts, #1881).
 
+import { BARE_LINK, MARKDOWN_LINK, bareLink, linkNode, type LinkDeps } from '../links.ts';
 import { parseAnswer } from './answer.ts';
 
-interface AnswerDeps {
+interface AnswerDeps extends LinkDeps {
   /** Whether the passage `quote` is in the document now: a citation to it is a link. */
   has(quote: string): boolean;
   /** Shows the passage `quote` in the document. */
@@ -15,8 +17,17 @@ interface AnswerDeps {
 /** The most characters of a source's words the list shows. */
 const SOURCE_SHOWN = 90;
 
-/** Code, bold and a citation marker. */
-const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[(\d{1,2})\]/g;
+/** Code, a link, an address written out, bold and a citation marker. */
+const INLINE = new RegExp(
+  [
+    '`([^`\\n]+)`',
+    MARKDOWN_LINK,
+    BARE_LINK,
+    String.raw`\*\*([^*\n]+)\*\*`,
+    String.raw`\[(\d{1,2})\]`,
+  ].join('|'),
+  'g',
+);
 /** A line of a bulleted list: `-`, `*` or `•`, white space, then the item. Indented ones are the same list. */
 const BULLET = /^\s*[-*•]\s+(.*)$/;
 /** A line of a numbered list: `1.` or `1)`, white space, then the item. */
@@ -42,7 +53,7 @@ function shown(quote: string): string {
   return flat.length > SOURCE_SHOWN ? `${flat.slice(0, SOURCE_SHOWN - 1).trimEnd()}…` : flat;
 }
 
-/** Draws `text` into `into`: its code, its bold words and its citations as links. */
+/** Draws `text` into `into`: its code, its links, its bold words and its citations as links. */
 function inline(
   into: HTMLElement,
   text: string,
@@ -52,10 +63,19 @@ function inline(
   let at = 0;
   for (const match of text.matchAll(INLINE)) {
     if (match.index > at) into.append(text.slice(at, match.index));
-    const [whole, code, bold, number] = match;
+    const [whole, code, label, address, bare, bold, number] = match;
     if (code !== undefined) into.append(el('code', undefined, code));
-    else if (bold !== undefined) into.append(el('strong', undefined, bold));
-    else {
+    else if (label !== undefined && address !== undefined) {
+      into.append(linkNode(label, address, deps, whole));
+    } else if (bare !== undefined) {
+      const { url, rest } = bareLink(bare);
+      into.append(linkNode(url, url, deps), rest);
+    } else if (bold !== undefined) {
+      // Bold words may hold a link, code or a citation.
+      const strong = el('strong');
+      inline(strong, bold, sources, deps);
+      into.append(strong);
+    } else {
       const quote = sources.get(Number(number));
       if (quote !== undefined && deps.has(quote)) {
         const cite = el('button', 'rl-qa-cite', whole);
