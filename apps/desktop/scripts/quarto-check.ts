@@ -283,6 +283,8 @@ function textOf(format: Format, folder: string): string {
   if (format === 'html') {
     text = readFileSync(pick('.html'), 'utf8')
       .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/g, ' ')
+      // Comments first: a marker's payload holds `>` (a quote's), which would end a tag there.
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<[^>]*>/g, ' ');
   } else if (format === 'docx') {
     const run = spawnSync('unzip', ['-p', pick('.docx'), 'word/document.xml'], {

@@ -5625,7 +5625,11 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   a blank line of the container under it (`>` in a quote); its closer stands on the blank line under
   the table after the part of the prefix that line has, with what it lacks: a quote's `>`, whose
   one space may be left out, and a list item's indent, which may not, since a closer at the first
-  column would end the list. So where the blank line under a table in a list item is empty, the
+  column would end the list. Where the line under the table is empty and the container ends there
+  (a quote always does, its lines needing their `>`; a list item does when what comes next is
+  neither its text nor an item), the closer stands at the first column, where it ends nothing that
+  had not ended: a `>` there would join the quote to the next one, and an indent would take the
+  text after it into the item. Removed, it leaves the empty line, byte for byte. So where the blank line under a table in a list item is empty, the
   closer's line has the item's indent, and when the mark is decided or the thread deleted that
   line stays as a blank line of spaces: it reads as the blank line it was, and is not the byte it
   was. A tracked replacement there takes that blank line into its old text, so that rejecting it

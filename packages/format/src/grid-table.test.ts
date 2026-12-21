@@ -872,8 +872,8 @@ describe('a grid table in a list item or a quote (#1999)', () => {
 
   it('with Track Changes on is the table’s replacement: accepted, the edit made with it off, edit after edit', () => {
     for (const [where, prefix, text] of PLACES) {
-      let plain = text;
-      let marked = text;
+      let plain: string = text;
+      let marked: string = text;
       for (const letter of 'abc') {
         plain = untracked(plain, typed(plain, 'Apples', 6, letter));
         const done = tracked(marked, typed(marked, 'Apples', 6, letter));
@@ -948,6 +948,61 @@ describe('a grid table in a list item or a quote (#1999)', () => {
       );
     }
   });
+
+  it('where the container ends under it, a mark added then removed gives the file back byte for byte', () => {
+    // The review of #2039: under a table that ends its quote, or the last item of a list with text
+    // after it, the empty line is the end of the container. The closer stands at the first column
+    // there, so it adds no `>` that would join two quotes, and no indent that would take the text
+    // into the item; removed, it leaves the empty line it was.
+    const table = [
+      '+------+-----+',
+      '| Kiwi | a   |',
+      '+======+=====+',
+      '| Kiwi | b c |',
+      '+------+-----+',
+    ];
+    for (const [where, prefix, around] of [
+      ['two quotes', '> ', (t: string) => `> Top.\n\n${t}\n\n> After.\n`],
+      ['a quote, then text', '> ', (t: string) => `> Top.\n>\n${t}\n\nAfter.\n`],
+      ['a list, then text', '  ', (t: string) => `- Top.\n\n${t}\n\nAfter.\n`],
+      ['a numbered list, then text', '   ', (t: string) => `1. Top.\n\n${t}\n\nAfter.\n`],
+    ] as const) {
+      const small = around(indented(table.join('\n'), prefix));
+      expect(tableIn(small, prefix), where).toBe(table.join('\n'));
+      const wrong: string[] = [];
+      for (let from = 0; from <= small.length; from++) {
+        for (let to = from; to <= small.length; to += to === from ? 1 : 3) {
+          for (const kind of ['cmt', 'hl'] as const) {
+            // A highlight needs some text: a quote's `>`, a list's marker and white space are none.
+            if (kind === 'hl' && /^[\s>]*[-+*\d.)]*\s*$/.test(small.slice(from, to))) {
+              continue;
+            }
+            const name = `${where} ${kind} ${from}-${to}`;
+            try {
+              const done =
+                kind === 'cmt'
+                  ? addComment(small, { from, to }, 'n', pandoc())
+                  : addHighlight(small, { from, to }, pandoc());
+              const marked = applyChanges(small, done.changes);
+              const gone =
+                kind === 'cmt'
+                  ? applyChanges(marked, deleteThread(marked, done.id))
+                  : applyChanges(marked, accept(marked, done.id, 'pandoc'));
+              if (tableIn(bodyOf(marked), prefix) !== table.join('\n'))
+                wrong.push(`${name}: no table`);
+              else if (newestView(marked).text !== small) wrong.push(`${name}: newest`);
+              else if (reading(marked).join() !== reading(small).join())
+                wrong.push(`${name}: micromark`);
+              else if (bodyOf(gone) !== bodyOf(small)) wrong.push(`${name}: removed`);
+            } catch (error) {
+              wrong.push(`${name}: ${String(error)}`);
+            }
+          }
+        }
+      }
+      expect(wrong.slice(0, 30), `${where}: ${wrong.length} wrong`).toEqual([]);
+    }
+  }, 120_000);
 
   it('over every range of a small one and around it, a comment added then removed leaves the file as it read', () => {
     // The enumeration of #1978 in each container.

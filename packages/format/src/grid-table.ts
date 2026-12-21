@@ -241,7 +241,8 @@ function gridAt(text: string, at: number): Grid | undefined {
     const line = lineAt(start);
     const body = own(line);
     const rest = line.startsWith(prefix.trimEnd()) ? line.slice(prefix.trimEnd().length) : '';
-    if (start > from && (blank(line) || CLOSERS.test(body ?? rest) || CLOSERS.test(rest))) break;
+    const closers = CLOSERS.test(body ?? '') || CLOSERS.test(rest) || CLOSERS.test(line);
+    if (start > from && (blank(line) || closers)) break;
     if (body === undefined || !LINE.test(body)) return undefined;
     lines.push({ from: start + prefix.length, text: body });
     to = start + line.length;
@@ -974,14 +975,17 @@ export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: 
     return false;
   };
   for (const change of changes) {
-    const ids = [...change.insert.matchAll(UNDER_IN)].map((match) => [match[2]!, match[1]!]);
+    const ids = [...change.insert.matchAll(UNDER_IN)].map(
+      (match) => [match[2]!, match[1]!] as const,
+    );
     for (const [id, eol] of ids) {
       const closer = `<!--/${id}-->`;
       const after = () => change.insert.indexOf(closer) + closer.length;
       const inside = after() < change.insert.length;
       const rest = inside ? change.insert.slice(after()) : text.slice(change.to);
       const blank = BLANK_AFTER.exec(rest);
-      if (!blank || !lengthen(id, encodePayload(eol + blank[1]!, eol as '\r\n' | '\n'))) continue;
+      if (!blank || !lengthen(id, encodePayload(eol + blank[1]!, eol === '\r\n' ? '\r\n' : '\n')))
+        continue;
       if (!inside) change.to += blank[0].length;
       else change.insert = change.insert.slice(0, after()) + rest.slice(blank[0].length);
     }
@@ -1104,6 +1108,20 @@ function opened(grid: Grid): { at: number; lead?: string } {
   return { at: grid.from, lead: `${grid.prefix.trimEnd()}${eol}${grid.prefix}` };
 }
 
+/** Whether the container of a table with `prefix` has ended at the empty line at `at`: a quote
+ * always has, and a list item unless the next line with text is indented as the item's text, or is
+ * an item of a list. */
+function containerEnds(text: string, at: number, prefix: string): boolean {
+  if (prefix.includes('>')) return true;
+  for (let line = lineEnd(text, at) + 1; line < text.length; line = lineEnd(text, line) + 1) {
+    const content = text.slice(line, lineEnd(text, line)).replace(/\r$/, '');
+    if (content.trim() === '') continue;
+    if (/^ */.exec(content)![0].length >= prefix.length) return false;
+    return !/^ *(?:[-+*]|\d{1,9}[.)])(?: |$)/.test(content);
+  }
+  return true;
+}
+
 /**
  * Where a mark's closer stands under a table: alone on the blank line under it, in place of that
  * line, as after a closing fence (§9.7). In a list item or a quote it stands after the part of the
@@ -1118,6 +1136,10 @@ function closed(text: string, grid: Grid): { at: number; indent?: string } {
   const at = below + 1;
   if (!grid.prefix) return { at };
   const blank = text.slice(at, lineEnd(text, at)).replace(/\r$/, '');
+  // An empty line under the table that ends its container (a quote, whose lines need its `>`, or
+  // a list item followed by text that isn't the item's): the closer stands at the first column,
+  // where it ends nothing that has not ended, and its line is the empty line it was once it goes.
+  if (blank === '' && containerEnds(text, at, grid.prefix)) return { at };
   const needed = grid.prefix.endsWith('> ') ? grid.prefix.slice(0, -1) : grid.prefix;
   let kept = 0;
   while (kept < blank.length && blank[kept] === grid.prefix[kept]) kept++;
