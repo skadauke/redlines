@@ -540,10 +540,24 @@ export function calloutProbe(): string {
     '  The body under the item title.',
     '  :::',
     '',
+    '> ::: {.callout-important}',
+    '> The first line in a quote,',
+    '> and its second line.',
+    '> :::',
+    '',
+    '- A third item',
+    '',
+    '  ::: {.callout-caution}',
+    '  The first line in an item,',
+    '  and its second line.',
+    '  :::',
+    '',
   ].join('\n');
 }
 
-/** The callout probe with a comment from the first column of each body's first line. */
+/** The callout probe with a comment from the first column of each body's first line, and, in a
+ * quote and in an item, on the whole first line of a body of two as a triple-click selects it: from
+ * the line's start to the start of the next (the review of #1973). */
 export function calloutsCommented(): string {
   let text = calloutProbe();
   for (const words of ['The start', 'A title', 'An item title']) {
@@ -554,6 +568,11 @@ export function calloutsCommented(): string {
       from: view.map.toSource(line, 1),
       to: view.map.toSource(at + words.length, -1),
     };
+    text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
+  }
+  for (const words of ['The first line in a quote', 'The first line in an item']) {
+    const at = text.indexOf(words);
+    const range = { from: text.lastIndexOf('\n', at) + 1, to: text.indexOf('\n', at) + 1 };
     text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
   }
   return text;
@@ -589,7 +608,9 @@ function checkCallouts(dir: string, format: Format): Result[] {
     if (a !== b) return result('fail', `differs: ${firstDifference(a, b)}`);
     if (
       format === 'html' &&
-      !/callout-title[^]*A title[^]*callout-title[^]*An item title/.test(a)
+      !/callout-title[^]*A title[^]*callout-title[^]*An item title[^]*callout-important[^]*first line in a quote[^]*callout-caution[^]*first line in an item/.test(
+        a,
+      )
     ) {
       return result('fail', 'a heading at the start of a body is not its callout’s title');
     }

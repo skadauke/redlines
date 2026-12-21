@@ -43,6 +43,7 @@
     "allow-crash-pending",
     "allow-crash-simulate",
     "allow-crash-slow",
+    "allow-crash-watching",
     "allow-dev-log-dropped",
     "allow-dev-log-enabled",
     "allow-dev-log-entry",
