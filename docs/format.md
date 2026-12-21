@@ -2741,17 +2741,24 @@ follows; the pandoc block's is under it.
   on to the next blank line and reads the lines under it as raw HTML. So an image that stands alone
   on the first line of a paragraph with more lines under it is not turned into a tag as it is: the
   paragraph is parted after the image, with a blank line (the container's, in a quote), and that
-  is the edit; a marker that follows the image on its line stays where it is. It is asked of the
-  parse of the changed text, so a tight list's next item, which ends the block, is not parted. An
-  image that is the whole text of a setext heading can't be a tag on its line (the line would end
-  the heading), and the person is told so. With Track Changes on the part is a typed break that the writer does not take there
-  yet (it says so in its words), and the person is told so, in words about the image, and the file
-  is left as it is, until the widening of an edit that can't be tracked finely is built.
+  is the edit; a marker that follows the image on its line stays where it is, but for splits. It
+  is asked of the parse of the changed text, read without the splits that stand after the image
+  at the end of its line, so a tight list's next item, which ends the block, is not parted. Splits
+  there (another person's or the author's own) go under the blank line, on a line of their own:
+  `![a](b.png)<!--split k3x9-->⏎more` becomes `<img …>⏎⏎<!--split k3x9-->⏎more`. After the tag on
+  its line they would make the line a paragraph, which the newest view, where the tag is alone,
+  doesn't read; on a line of their own each is an HTML block that ends there, as a closer after a
+  tag alone is (§3.3), and their breaks stay after them (#1332). An image that is the whole text of
+  a setext heading can't be a tag on its line (the line would end the heading), and the person is
+  told so. With Track Changes on, the image and the paragraph under it are written as a
+  replacement of the paragraph (§3.12), which reads the same in every order of decisions.
 - **Known: a lone tag in the file.** Where the tag stands alone in its paragraph (an HTML block)
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet.
+  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
+  and its replacement stops before the split: the closer and the author's split for the parting
+  stand after the tag (#2005).
 
 ### 3.6 Nesting
 

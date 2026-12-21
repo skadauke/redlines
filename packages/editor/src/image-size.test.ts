@@ -285,10 +285,42 @@ describe('where the tag would be an HTML block', () => {
       keys: [{ command: 'image.size.medium' }],
       tc: false,
       others: 'bo',
-      expect: { file: '<img src="b.png" alt="a" width="360"><split>⏎more' },
+      // The paragraph is parted, as without the split: the tag alone would take `more` in as raw
+      // HTML in the newest view. The split goes under the blank line, on a line of its own, an HTML
+      // block that ends there; after the tag on its line it would make the line a paragraph, which
+      // the newest view doesn't read (#1332).
+      expect: {
+        file: '<img src="b.png" alt="a" width="360">⏎⏎<split>⏎more',
+        newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more',
+      },
+    },
+    {
+      name: 'in a quote, the split goes under the quote’s blank line',
+      doc: '> ‸![a](b.png)<split>⏎> more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: { file: '> <img src="b.png" alt="a" width="360">⏎>⏎> <split>⏎> more' },
+    },
+    {
+      name: 'the author’s own split too',
+      doc: '‸![a](b.png)<split>⏎more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      expect: { file: '<img src="b.png" alt="a" width="360">⏎⏎<split>⏎more' },
+    },
+    {
+      // The image and the parting are a replacement (format §3.12), as without the split; the
+      // split stays the other person's, under it.
+      name: 'with Track Changes on, a replacement that reads alike in every order',
+      doc: '‸![a](b.png)<split>⏎more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: true,
+      others: 'bo',
+      expect: { newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more' },
       skip: {
         render:
-          'a lone <img> is an HTML block until the split goes (#628, the shape left is #1332)',
+          'the closer and the author’s split stand after the tag on its line, which makes the file’s tag a paragraph (format §3.5, "Known: a lone tag in the file", #2005)',
       },
     },
   ]);

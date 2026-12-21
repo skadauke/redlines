@@ -448,13 +448,20 @@ export function imageText(image: ImageElement, look: ImageLook): string {
  * (a tag alone on its line, at the start of a block, is CommonMark's seventh kind, which runs to the
  * next blank line and reads what is in it as raw HTML), asked of the parse of the changed text.
  */
-function swallows(state: EditorState, change: { from: number; insert: string }): boolean {
-  const trial = state.update({ changes: change }).state;
+function swallows(
+  state: EditorState,
+  change: { from: number; to?: number; insert: string },
+  more: readonly TextEdit[] = [],
+): boolean {
+  const trial = state.update({ changes: [change, ...more] }).state;
   const tree = ensureSyntaxTree(trial, trial.doc.length, 500) ?? syntaxTree(trial);
   let block: SyntaxNode | null = tree.resolveInner(change.from + 1, 1);
   while (block && block.name !== 'HTMLBlock') block = block.parent;
   return block !== null && block.to > change.from + change.insert.length;
 }
+
+/** Split markers, and nothing else, up to the end of a line. */
+const SPLITS_TO_END = /^(?:<!--split [a-z0-9]{4}-->)+[ \t]*$/;
 
 /** Whether the image is in the text of a setext heading, which a tag on its line would end. */
 function inSetextHeading(state: EditorState, image: ImageElement): boolean {
@@ -501,16 +508,26 @@ export function lookEdit(
   // A Markdown image alone at the start of a block, with lines under it that a tag there would
   // take as raw HTML, parts the paragraph after it instead: the line break is the one it had, and
   // the blank line after it the new one. Any marker on the image's line stays in front of it.
-  if (image.form === 'markdown' && insert.startsWith('<img') && swallows(state, change)) {
+  // Splits that stand after the image, at the end of its line, are no text of the line: in the
+  // newest view the tag is alone on it as without them (#1332).
+  const line = state.doc.lineAt(image.to);
+  const splits = SPLITS_TO_END.exec(state.sliceDoc(image.to, line.to))?.[0].length ?? 0;
+  const behind: TextEdit[] = splits > 0 ? [{ from: image.to, to: line.to, insert: '' }] : [];
+  if (image.form === 'markdown' && insert.startsWith('<img') && swallows(state, change, behind)) {
     if (inSetextHeading(state, image)) return { changes: [], blocked: IMAGE_IN_HEADING };
-    const line = state.doc.lineAt(image.to);
     const next = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
     if (next) {
       // The blank line has the quote markers of the line below it, and none of its indent.
       const prefix = /^[\s>]*/.exec(next.text)![0];
       const blank = prefix.includes('>') ? prefix.trimEnd() : '';
+      // Splits after the image go to a line of their own under the blank line, each line of a
+      // marker alone an HTML block that ends there, as a closer after a tag alone (format §3.3):
+      // after the tag on its line, they would make it a paragraph, which the newest view doesn't
+      // read (#1332). Their breaks stay after them.
+      const at = splits > 0 ? image.to : line.to;
+      const tail = splits > 0 ? `\n${prefix.includes('>') ? prefix : ''}` : '';
       return {
-        changes: [change, { from: line.to, to: line.to, insert: `\n${blank}` }],
+        changes: [change, { from: at, to: at, insert: `\n${blank}${tail}` }],
         parts: true,
       };
     }
