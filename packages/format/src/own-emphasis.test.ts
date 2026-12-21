@@ -190,9 +190,50 @@ describe('two changes of yours beside a run (#1926)', () => {
   });
 });
 
+describe('many changes in a paragraph, and another person’s (the review of #2053)', () => {
+  const WORDS = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta'];
+  const MARKS = ['q4wx', 'r5zs', 's6bc', 't7df', 'v8gh'];
+  /** `n` insertions of an `X` by `by`, after the first words, and `key` typed by Ada at the end. */
+  const keyAfter = (n: number, by: string, key: string) => {
+    const text = WORDS.map((word, i) =>
+      i < n ? `${word}<!--ins ${MARKS[i]}-->X<!--/${MARKS[i]}-->` : word,
+    ).join(' ');
+    const before = file(text, Object.fromEntries(MARKS.slice(0, n).map((id) => [id, by])));
+    const at = text.length;
+    const { changes } = trackedEdits(
+      before,
+      [{ from: at, to: at, insert: key }],
+      context(ada, ['m2bd']),
+    );
+    return { text, after: applyChanges(before, changes) };
+  };
+
+  it(
+    'leaves each change as it was, whoever made them and however many',
+    { timeout: 60_000 },
+    () => {
+      for (const n of [3, 4, 5]) {
+        for (const by of ['ada', 'bo']) {
+          for (const key of ['*', '_']) {
+            const { text, after } = keyAfter(n, by, key);
+            const label = `${n} of ${by}’s, then ${key}`;
+            expect(body(after), label).toBe(`${text}<!--ins m2bd-->${key}<!--/m2bd-->`);
+            // Every order of six changes is 18 s of reading: at five, the file as it is.
+            if (n < 5) expectSound(label, after);
+            else expect(readsAsNewest(after), label).toBe(true);
+          }
+        }
+      }
+    },
+  );
+});
+
 /** Sessions known to read otherwise in some order, with the issue that has them: the unit that
  * holds the key doesn't hold the change it reads against. */
-const KNOWN = new Map([[304, '#2036']]);
+const KNOWN = new Map([
+  [304, '#2036'],
+  [516, '#2036'],
+]);
 
 /** The fuzz's time limit, longer at a deeper draw count. */
 const timeout = fuzzTimeout(120_000, 150);

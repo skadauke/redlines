@@ -153,6 +153,7 @@ import {
   heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
+  ordersReadNear,
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
@@ -6342,6 +6343,7 @@ function editsWideningIn(
             whole &&
             !readsOtherMicromark(text, whole.changes) &&
             !(
+              !readsOtherMicromark(text, written.changes) &&
               changesReadOtherwiseInOrders(text, list, whole.changes) &&
               changesReadOtherwiseInOrders(text, list, written.changes)
             )
@@ -6747,11 +6749,13 @@ function delimiterOrdersDiffer(
 
 /**
  * Whether `changes`, the write of `edits` at a delimiter, leave two changes or more in the
- * paragraph (the author's own among them, #1926) that read otherwise than the newest view in some
- * order of deciding them: deciding one can bring a letter, or the other's marker, to stand against
- * a run that the write left reading as its view. The unit is replaced, the neighbor taken into the
- * one change; not where the file before the edit read otherwise in some order too, which is the
- * file's doing and stays as it is.
+ * paragraph, all of one person's, the writer's (#1926), that read otherwise than the newest view in
+ * some order of deciding them: deciding one can bring a letter, or the other's marker, against a
+ * run that the write left reading as its view. The unit is replaced, the neighbor taken into the
+ * one change. Not where another person's change is in the paragraph (their changes stay theirs),
+ * nor where there are more changes or states than are read (`ordersReadNear`'s `unread`, a limit of
+ * the reading, not a finding), nor where the file before the edit didn't read alike in every
+ * order, which is the file's doing and stays as it is.
  */
 function changesReadOtherwiseInOrders(
   text: string,
@@ -6763,23 +6767,45 @@ function changesReadOtherwiseInOrders(
   const first = Math.min(...changes.map((change) => change.from));
   const last = Math.max(...changes.map((change) => change.from + change.insert.length));
   return (
-    changesNear(after, first, last) >= 2 &&
-    ordersReadOtherwiseNear(after, first, last) &&
-    !ordersReadOtherwiseNear(
+    ownChangesNear(after, first, last) &&
+    ordersReadNear(after, first, last) === 'otherwise' &&
+    ordersReadNear(
       text,
       Math.min(...edits.map((edit) => edit.from)),
       Math.max(...edits.map((edit) => edit.to)),
-    )
+    ) === 'alike'
   );
 }
 
-/** How many markers of changes (insertions, deletions, substitutions, splits) open in the
- * paragraphs from `first` to `last` of `file`, counted from the text: the cheap test first. */
-function changesNear(file: string, first: number, last: number): number {
-  const from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)));
+/** Whether the paragraphs from `first` to `last` of `file` hold two changes or more (insertions,
+ * deletions, substitutions, splits), all of one person's. The markers are counted from the text
+ * first, the cheap test. */
+function ownChangesNear(file: string, first: number, last: number): boolean {
+  let from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)));
   const next = file.indexOf('\n\n', last);
-  const stretch = file.slice(from, next < 0 ? file.length : next);
-  return stretch.match(/<!--(?:ins|del|sub|split) [a-z0-9]{4}/g)?.length ?? 0;
+  const to = next < 0 ? file.length : next;
+  if ((file.slice(from, to).match(/<!--(?:ins|del|sub|split) [a-z0-9]{4}/g)?.length ?? 0) < 2) {
+    return false;
+  }
+  // A closer whose opener has a line of its own above the paragraph (format §3.3): from there.
+  const here = file.slice(from, to);
+  for (const [, id] of here.matchAll(/<!--\/([a-z0-9]{4})-->/g)) {
+    if (new RegExp(`<!--(?:ins|del|sub) ${id}[ -]`).test(here)) continue;
+    const opener = Math.max(
+      ...['ins', 'del', 'sub'].map((k) => file.lastIndexOf(`<!--${k} ${id}`, from)),
+    );
+    if (opener < 0) continue;
+    from = Math.min(from, Math.max(0, file.lastIndexOf('\n\n', Math.max(0, opener - 1))));
+  }
+  // The stretch with the ledger after it, so that the cost does not grow with the file.
+  const ledger = file.lastIndexOf('<!-- redlines');
+  const stretch = file.slice(from, to);
+  const read = parse(ledger > to ? `${stretch}\n\n${file.slice(ledger)}` : stretch);
+  const near = read.marks.filter(
+    (mark) => mark.kind !== 'cmt' && mark.kind !== 'hl' && mark.kind !== 'fmt',
+  );
+  const people = new Set(near.map((mark) => mark.entry?.by ?? ''));
+  return near.length >= 2 && people.size === 1 && !people.has('');
 }
 
 /** Another person's mark that starts after an edit taking the whole text of an item's first line

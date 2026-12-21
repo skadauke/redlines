@@ -1851,6 +1851,20 @@ export function ordersDifferNear(file: string, first: number, last: number): boo
  * so that the cost does not grow with the file. A decision that is refused ends its order.
  */
 export function ordersReadOtherwiseNear(file: string, first: number, last: number): boolean {
+  return ordersReadNear(file, first, last) !== 'alike';
+}
+
+/**
+ * How `file` reads in every order of deciding the marks of the paragraphs from `first` to `last`
+ * (`ordersReadOtherwiseNear`): `alike` as its newest view in each, `otherwise` in one at least, and
+ * `unread` where there are more of them, or of the states, than are read, or a mark runs out of
+ * them: a limit of the reading, not a finding.
+ */
+export function ordersReadNear(
+  file: string,
+  first: number,
+  last: number,
+): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
   const startOf = (at: number) => {
@@ -1883,16 +1897,20 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
       }
     }
     if (!grown) break;
-    if (round >= 3) return true;
+    if (round >= 3) return 'unread';
   }
-  if (ids.size > MOST_NEAR_MARKS) return true;
+  if (ids.size > MOST_NEAR_MARKS) return 'unread';
+  let over = false;
   // The ledger only: the body after the stretch holds no mark that a decision here could reach.
   const tail = file.slice(end);
   const seen = new Set<string>();
   const walk = (stretch: string): boolean => {
     if (seen.has(stretch)) return true;
     seen.add(stretch);
-    if (seen.size > MOST_STATES) return false;
+    if (seen.size > MOST_STATES) {
+      over = true;
+      return false;
+    }
     if (readHtml(stretch) !== readHtml(newestView(stretch).text)) return false;
     const current = stretch + tail;
     for (const mark of parse(current).marks) {
@@ -1911,7 +1929,8 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
     }
     return true;
   };
-  return !walk(file.slice(from, to));
+  if (walk(file.slice(from, to))) return 'alike';
+  return over ? 'unread' : 'otherwise';
 }
 
 /**
