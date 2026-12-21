@@ -422,9 +422,12 @@ function scaffolds(
           { from: range.from, to: last.to, insert: '' },
         ]
       : [];
-    // (An old marker is put right only where that reads as the newest view.)
+    // (An old marker is put right only where that reads as the newest view, and not where white
+    // space follows it, which its own line would leave at the text's start.)
     if (old) {
-      if (above || readsOtherwiseExactly(current, each)) continue;
+      if (above || /[ \t]/.test(current[last.to] ?? '') || readsOtherwiseExactly(current, each)) {
+        continue;
+      }
       repairs.push(...each);
       continue;
     }
