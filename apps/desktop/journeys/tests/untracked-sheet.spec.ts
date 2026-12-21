@@ -118,6 +118,31 @@ test.describe('the alert for an edit that can’t be tracked @views', () => {
     expect(await j.text()).toBe('- one\n- two\n');
   });
 
+  test('with Track Changes on, Backspace at a file’s first item asks to accept Bo’s split (#1862)', async ({
+    start,
+  }) => {
+    // The key's plan isn't refused, but Track Changes can't write it with the split there: it asked
+    // to make the edit without tracking, where the numbered list asked to accept the split.
+    const doc = `- one<!--split k3x9-->\n- two\n${BO}`;
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.caretBefore('one');
+    await j.press('Backspace');
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toContainText(
+      "Making this edit accepts Bo Chen's 1 pending change in this list item. Make the edit?",
+    );
+    expect(await j.text()).toBe(doc);
+    await j.shot('sheet-accept-first-item');
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Make Edit' }).click();
+    await expect(sheet).toBeHidden();
+    // Bo's split accepted, and the bullet's removal tracked as Ada's.
+    const text = await j.text();
+    expect(text).not.toContain('split k3x9');
+    expect(text).toMatch(/^<!--del [a-z2-9]{4} - -->\n\none\n- two\n/);
+    await j.shotWithCaret('first-item-out-tracked');
+  });
+
   test('with Track Changes on, a key that takes in Bo’s line break asks to accept it', async ({
     start,
   }) => {
