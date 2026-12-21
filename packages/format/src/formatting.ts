@@ -3501,6 +3501,15 @@ function ownTypeChanged(
   }
 }
 
+/** Whether a change of a block step puts spaces at the start of a line, and nothing else. */
+function movesLine(text: string, change: TextChange): boolean {
+  return (
+    change.from === change.to &&
+    /^ +$/.test(change.insert) &&
+    (change.from === 0 || text[change.from - 1] === '\n')
+  );
+}
+
 function formatUntrackedIn(
   text: string,
   range: Range,
@@ -3535,7 +3544,14 @@ function formatUntrackedIn(
       } else if (step.kind === 'relink') {
         edits.push({ ...step.url, insert: step.insert });
       } else if (step.kind === 'block') {
-        edits.push(...step.write('', ''));
+        // Spaces put at the start of a line move the line (under an item whose marker gets wider):
+        // they are written there as they are, since typed at the start of a mark's carrier they
+        // would go where the caret stands, after the opener (#1601).
+        edits.push(
+          ...step
+            .write('', '')
+            .map((change) => (movesLine(text, change) ? { ...change, was: '' } : change)),
+        );
         // The first line of a block whose text a mark starts, and the mark's carrier, are written as
         // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
         if (step.direct) {

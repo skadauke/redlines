@@ -585,7 +585,9 @@ its view in every order. What is written after it keeps that form: where an edit
 leaves more than one opener at the start of a task's text, each is given its carrier only where
 that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
 box's line one after the other and the last carries the line break, as the change of type writes
-them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+them. So does a second mark made later at the start of the text, under the first one's carrier
+(Bo's deletion of `Text `, then Ada's `New ` typed in front of `here`): its opener goes up to the
+box's line, after the first, and has the carrier from then on (#1969). A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
 deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
 would take the line break from the opener before it, and the change is refused: "This formatting
 can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
@@ -597,6 +599,36 @@ it would without the mark, and each view is that view with the type changed: wit
 syntax (an inserted heading: its `#`s are the insertion's), and a block whose type another person's
 pending change changed, which is decided first ("A pending change or a comment starts this block,
 and would have to move. Decide it first.").
+
+The block is the same where the selection starts on the line of the opener, before the carrier
+(the start of the item's line, a selection from there into the text, or the whole list): it changes
+as it does with the caret in its text, or is refused as it is there (#1601). Its text ends where an
+item nested in it starts, under one opener or several one after another (`- a⏎  - <!--del…-->⏎
+<!--ins…-->⏎    New …here.⏎    - c` keeps `- c` an item of its own). A block step's spaces at the
+start of a line are written as they are, never typed: the lines under an item whose marker gets
+wider (`was=column=N`) move by them, and the carrier line of a nested item that a mark starts moves
+with the item (`1. one⏎   - <!--ins k3x9-->⏎     New <!--/k3x9-->Text here.`), where typed spaces
+would go after the opener and leave the text short of its item. A task's box is not written in front of a mark that
+starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
+its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
+reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
+the change is written).
+
+An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
+list (#1601): its marker is all there is to change, and it is written as the list's other items are
+(`- a⏎- ⏎- c` to `1. a⏎1. ⏎1. c`; a bare `-` gets its space). Only where Markdown reads it as an item
+both before and after: the first line of the body, after a blank line, or under an item with the
+same container in front of it, past that item's own lines (its text on more lines, a lazy line,
+the carriers of the marks that start it, the items nested in it); under an item with another kind
+of marker it starts a list of its own, and is an item still. Under a paragraph's line an empty item
+can't interrupt the paragraph, and is its setext underline or its text. It changes to no other
+type: `- [ ]` with nothing after it is no task to a Markdown reader, and a paragraph, a heading or a
+quote would have no text; nor does a task's empty box, `- [ ] `, change to a bulleted or numbered
+list, since the box is the item's text. Those stay refused ("This block can't change type…").
+Tracked, the marker holds no text for a mark to stand against: the list is replaced as a unit
+(§3.12), the empty item alone, a part of the list or the whole list selected. An item already of the
+type asked for changes in nothing, also where the marks that start its text keep its block from
+being read.
 
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
@@ -1431,6 +1463,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    opener may have a line of its own above the block (§3.3; only its closer moves then). Any other,
    and one with no character to take, is replaced with the unit that holds it (§3.12). A change of
    yours whose markers read otherwise before the edit is written so too, by the next key in it.
+   A key at a delimiter that leaves two changes or more in its paragraph, all of them yours, is
+   written as typed only where the paragraph reads as its newest view after every order of
+   deciding them: deciding one can bring a letter, or the other's marker, against a run that the
+   other's text ends in (a letter deleted, `._.___` typed in its place, the deletion rejected:
+   the `y` comes back after the run, which the insertion's closer made punctuation to). Else the
+   unit that holds the key is replaced, which takes the neighbor change into the one change
+   (`<!--sub k3x9 x caéz y-->⏎⏎x caéz ._.___⏎<!--/k3x9-->`, #1926). Where another person's change
+   is in the paragraph, the key is written as typed (their changes stay theirs, never taken into
+   yours), and so where the paragraph holds more than four changes, or more orders than are read:
+   those are a limit of the reading, not a finding. A file that read otherwise in some order
+   before the key stays as it was; and where the replacement reads otherwise in the same
+   way (its unit holds the key and not the change it reads against), the key is written as typed
+   (known, #2036).
    Where another mark stands against the change, with nothing between, its markers and its text
    come and go with its decisions: the change is written as it is typed only where the paragraph
    reads alike in the file and after every order of accepting and rejecting the marks that touch
