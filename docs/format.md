@@ -4603,8 +4603,13 @@ payload, whoever's they are.
   stands as it stood, at the start of a line's text or in it, at its end or before more of it. Its
   markers are written there as they were, an opener alone on its line before a block's text with
   the line break after it (§3.3). Otherwise (the edit changed its words, or the line a marker stands
-  on, or the comment is in an old text inside the old text), and where the decision would read
-  otherwise with the markers there, it becomes a point comment at the start of the new text, as for
+  on, or the comment is in an old text inside the old text), where a marker may not stand there by
+  §3.1 to §3.3 and not one character further out in the new text either (the text next to it is
+  other than it was: a letter typed after the `*` its closer stood before, where the closer would
+  keep the `*` from closing, `*b<!--/c-->*q`, #1995; a `*` typed after the `*` it stood after goes
+  after the run, `*two**<!--/c-->`, and the comment keeps its words), and
+  where the decision would read otherwise with the markers there, it becomes a point comment at the
+  start of the new text, as for
   a deleted block (§3.4, §3.7). Where the new text starts with lines that hold nothing but splits
   (and containers' prefixes), and then plain text at the opener's column, the point comment stands
   before that first line of text instead, alone on a line of its own, as an opener of a block's first

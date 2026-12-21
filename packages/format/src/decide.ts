@@ -27,6 +27,7 @@ import {
   workingLedger,
 } from './edit-support.ts';
 import { changesBetween } from './edit-support.ts';
+import { inspectPlace, stepLeft, stepRight } from './inline.ts';
 import type { Eol } from './edit-support.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
@@ -421,9 +422,29 @@ function commentInNewText(
   ) {
     return undefined;
   }
+  // And each may stand there by the rules of a marker's place (format §3.1 to §3.3): the text next
+  // to it may be other than it was. Where a marker would change how a delimiter next to it flanks,
+  // it goes one character outward, as a new comment's does (`*two*<!--/c-->*` is `*two**<!--/c-->`),
+  // if it may stand there, in the new text; else the comment is a point: a letter typed after the
+  // `*` a closer stood before, `*b<!--/c-->*q`, leaves no place (#1995).
+  const hidden = markerRanges(parsed);
+  const last = segment.content.to;
+  const placed = (at: number, outward: typeof stepLeft): number | undefined => {
+    const fits = (p: number) => {
+      const kind = inspectPlace(text, hidden, p).kind;
+      return kind === 'ok' || kind === 'block';
+    };
+    if (fits(at)) return at;
+    if (inspectPlace(text, hidden, at).kind !== 'flank') return undefined;
+    const next = outward(text, hidden, at);
+    return next >= from && next <= last && fits(next) ? next : undefined;
+  };
+  const opens = placed(from + startAt, stepLeft);
+  const closes = placed(from + endAt, stepRight);
+  if (opens === undefined || closes === undefined) return undefined;
   return {
-    from: from + startAt,
-    to: from + endAt,
+    from: opens,
+    to: closes,
     opener: crlf(old.slice(open.from, open.to)),
     closer: crlf(old.slice(close.from, close.to)),
   };
