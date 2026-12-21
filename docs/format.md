@@ -2155,7 +2155,9 @@ Backspace at the start of a quote's first block, which takes its `>` away, follo
 by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
 spaces in), is written with a backslash in front (`> two⏎--` leaves `two⏎\--`), and dashes alone
 right under the quote, a rule or one dash (an empty item), get a blank line above them (`> two⏎---`
-leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). In a list item or another quote the lines are read
+leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
+as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
+parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
 after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
