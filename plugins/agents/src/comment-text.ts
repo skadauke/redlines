@@ -15,6 +15,7 @@ import {
   type FileTarget,
   type LinkDeps,
 } from './links.ts';
+import { renderMarkdown } from './markdown.ts';
 
 interface Citation {
   /** Where the citation starts and ends in the text, the line number included. */
@@ -242,6 +243,65 @@ function writtenLinks(text: string, deps: LinkDeps): Written[] {
   return found;
 }
 
+/** The link of a citation whose file is known, which opens it. */
+function citationLink(
+  words: string,
+  target: Target,
+  citation: Citation,
+  deps: CommentTextDeps,
+): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.href = '#';
+  link.className = 'rl-citation';
+  link.title = target.file;
+  link.textContent = words;
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    follow(deps, target, citation.line);
+  });
+  return link;
+}
+
+/**
+ * The citations in the text of `root`, drawn Markdown, made links once their files are found: in
+ * each run of text that isn't already a link or a button. Resolves to whether any was.
+ */
+async function linkCitations(root: HTMLElement, deps: CommentTextDeps): Promise<boolean> {
+  const runs: { node: Text; citations: Citation[] }[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.parentElement?.closest('a, button')) continue;
+    const citations = findCitations(node.textContent ?? '');
+    if (citations.length > 0) runs.push({ node: node as Text, citations });
+  }
+  if (runs.length === 0) return false;
+  const files = await findFiles(
+    deps,
+    runs.flatMap(({ citations }) => citations),
+  );
+  let index = 0;
+  let linked = false;
+  for (const { node, citations } of runs) {
+    const text = node.textContent ?? '';
+    const parts: (string | Node)[] = [];
+    let at = 0;
+    for (const citation of citations) {
+      const target = files[index++];
+      if (!target) continue;
+      parts.push(text.slice(at, citation.from));
+      parts.push(citationLink(text.slice(citation.from, citation.to), target, citation, deps));
+      at = citation.to;
+      linked = true;
+    }
+    if (at > 0) {
+      parts.push(text.slice(at));
+      node.replaceWith(...parts);
+    }
+  }
+  return linked;
+}
+
 /** `text` in `into`, with its written links, and a link for each citation whose file is known. */
 function fill(
   into: HTMLElement,
@@ -255,19 +315,7 @@ function fill(
   citations.forEach((citation, i) => {
     const target = files[i];
     if (target === null || target === undefined) return;
-    const node = () => {
-      const link = document.createElement('a');
-      link.href = '#';
-      link.className = 'rl-citation';
-      link.title = target.file;
-      link.textContent = text.slice(citation.from, citation.to);
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        follow(deps, target, citation.line);
-      });
-      return link;
-    };
+    const node = () => citationLink(text.slice(citation.from, citation.to), target, citation, deps);
     links.push({ from: citation.from, to: citation.to, node });
   });
   links.sort((a, b) => a.from - b.from);
@@ -324,10 +372,23 @@ export function renderCommentText(
   root.append(first);
   const pieces = [piece(first, shown, agent, deps)];
 
+  // What More opens of an agent's reply is drawn as the chat draws an answer (#1956), its paths
+  // made links once their files are found. Its first line stays as typed, as a person's comment does.
+  let drawn: HTMLElement | null = null;
   if (more !== null) {
-    const rest = document.createElement('span');
-    rest.className = 'rl-comment-more';
-    pieces.push(piece(rest, more, agent, deps));
+    let rest: HTMLElement;
+    if (agent) {
+      rest = renderMarkdown(
+        more,
+        { ...(deps.openLink ? { openLink: deps.openLink } : {}), ...fileLinks(deps) },
+        'rl-comment-more',
+      );
+      drawn = rest;
+    } else {
+      rest = document.createElement('span');
+      rest.className = 'rl-comment-more';
+      pieces.push(piece(rest, more, agent, deps));
+    }
 
     const open = opened;
     // By the comment, not by the call: a note is drawn again for every edit.
@@ -351,6 +412,13 @@ export function renderCommentText(
     draw();
   }
 
+  if (drawn) {
+    const before = () => root.offsetHeight;
+    const height = before();
+    void linkCitations(drawn, deps).then((linked) => {
+      if (linked && root.offsetHeight !== height) entry.resized?.();
+    });
+  }
   const all = pieces.flatMap(({ citations }) => citations);
   if (all.length > 0) {
     void findFiles(deps, all).then((files) => {

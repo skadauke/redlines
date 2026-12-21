@@ -182,6 +182,51 @@ describe('renderCommentText', () => {
     expect(links(el).map((a) => a.textContent)).toEqual(['docs/format.md:9']);
   });
 
+  it('draws what More opens of an agent’s reply as the chat draws an answer, its first line as typed (#1956)', async () => {
+    const text =
+      'Fixed **two** things.\n\n## What changed\n\n- the parser, in `importer.ts:42`\n- the **tests**\n\n| File | Lines |\n|---|---|\n| docs/format.md | 9 |';
+    const el = renderCommentText({ by: 'claude-bo', text }, agent, deps());
+    // The first line is as typed.
+    expect(el.firstElementChild?.textContent).toBe('Fixed **two** things.');
+    expect(el.querySelector('strong')).toBeNull();
+    [...el.querySelectorAll('button')].find((b) => b.textContent === 'More')!.click();
+    const more = el.querySelector('.rl-comment-more')!;
+    expect(more.classList.contains('rl-md')).toBe(true);
+    expect(more.querySelector('[role="heading"]')?.textContent).toBe('What changed');
+    expect([...more.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'the parser, in importer.ts:42',
+      'the tests',
+    ]);
+    expect(more.querySelector('li strong')?.textContent).toBe('tests');
+    expect([...more.querySelectorAll('td')].map((td) => td.textContent)).toEqual([
+      'docs/format.md',
+      '9',
+    ]);
+    // Its paths are links once their files are found, in code and in a cell too.
+    await settle();
+    await settle();
+    expect(links(more).map((a) => a.textContent)).toEqual(['importer.ts:42', 'docs/format.md']);
+    expect(more.querySelector('code a')?.textContent).toBe('importer.ts:42');
+  });
+
+  it('draws a person’s comment as typed, its Markdown and all', () => {
+    const text = 'Short.\n\n- **one**\n- two';
+    const el = renderCommentText({ by: 'bo', text }, bo, deps());
+    expect(el.textContent).toBe(text);
+    expect(el.querySelector('li, strong, .rl-md')).toBeNull();
+  });
+
+  it('makes no HTML of what More opens', () => {
+    const el = renderCommentText(
+      { by: 'claude-bo', text: 'Hi.\n\n<img src=x onerror=alert(1)> **<b>x</b>**' },
+      agent,
+      deps(),
+    );
+    [...el.querySelectorAll('button')].find((b) => b.textContent === 'More')!.click();
+    expect(el.querySelector('img, b')).toBeNull();
+    expect(el.textContent).toContain('<img src=x onerror=alert(1)>');
+  });
+
   it('asks the rail to measure again only when a size changed', async () => {
     const attach = (el: Node) => document.body.append(el);
     const spy = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (

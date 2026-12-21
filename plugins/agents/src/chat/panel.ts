@@ -17,7 +17,7 @@ import { parseAnswer } from '../ask/answer.ts';
 import { EXPLAIN } from '../ask/session.ts';
 import type { KeepScope } from './keep.ts';
 import type { LinkDeps } from '../links.ts';
-import { renderMarkdown } from './markdown.ts';
+import { renderMarkdown } from '../markdown.ts';
 import { type ChatPassages, linkSources } from './sources.ts';
 import { addChatStyle } from './styles.ts';
 

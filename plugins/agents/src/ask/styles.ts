@@ -132,12 +132,7 @@ export const ASK_STYLE = `
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small-scaled);
 }
-.rl-qa-answer p { margin: 0 0 ${px(6)}; overflow-wrap: anywhere; }
-.rl-qa-answer ul, .rl-qa-answer ol { margin: 0 0 ${px(6)}; overflow-wrap: anywhere; }
-.rl-qa-answer ul { padding-left: ${px(16)}; }
-.rl-qa-answer ol { padding-left: ${px(20)}; }
-.rl-qa-answer p:last-child, .rl-qa-answer ul:last-child, .rl-qa-answer ol:last-child { margin-bottom: 0; }
-.rl-qa-answer code { font-family: var(--rl-font-mono); }
+/* The answer's Markdown is drawn as every answer is: MARKDOWN_STYLE (markdown.ts, #1956). */
 .rl-qa-cite {
   padding: 0;
   border: 0;
