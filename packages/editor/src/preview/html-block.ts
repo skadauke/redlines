@@ -9,11 +9,14 @@
 // to the page only when GitHub keeps them. Nothing is live: no script, no handler, no style, no
 // frame, no request (an image shows as a small box with its alt text, and a link goes nowhere).
 //
+// A block in a quote or a list item is drawn as one outside them (#1904), from its text without
+// the quote's marks and the item's indentation, in the line of its quote or item: its range is the
+// block's own (from its first tag to its end), not whole lines, which hold the quote's marks.
+//
 // What is not drawn rendered stays source, as written: a block with a mark of Redlines in it
-// (a pending change is seen and decided in its text), a block that is in a quote or an item, the
-// tags of `<details>` and `<div>` containers (containers.ts), a heading (html-draw.ts), an image
-// (image.ts), one that has a Markdown twin (blocks/twin.ts), and one that opens with a tag GFM
-// escapes.
+// (a pending change is seen and decided in its text), the tags of `<details>` and `<div>`
+// containers (containers.ts), a heading (html-draw.ts), an image (image.ts), one that has a
+// Markdown twin (blocks/twin.ts), and one that opens with a tag GFM escapes.
 
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -44,6 +47,7 @@ import { imageResolver, sourceOf } from './image.ts';
 import { markdownToHtml } from '../clipboard/copy-html.ts';
 import { readTag } from './html-inline.ts';
 import { splitTableFrom } from './split-table.ts';
+import { QUOTE_DEPTHS } from './theme.ts';
 
 /** A source longer than this many lines opens in Plain, at the spot, rather than in the page. */
 const LONG_SOURCE_LINES = 60;
@@ -54,7 +58,8 @@ const MAX_SOURCE = 20_000;
 const MAX_DEPTH = 100;
 const MAX_TEXT = 500;
 
-/** A block of HTML that is drawn rendered, or would be: whole lines. */
+/** A block of HTML that is drawn rendered, or would be: whole lines, or in a quote or an item,
+ * the block's own range. */
 interface HtmlBlock {
   from: number;
   to: number;
@@ -92,8 +97,22 @@ function splitTableHtml(state: EditorState, span: HtmlBlock): string {
   return html;
 }
 
-/** The top-level HTML block that holds `pos`, as whole lines, or null. A table of Markdown in
- * cells is one block, from its `<table>` to its `</table>`. */
+/** The containers an HTML block is drawn in (#1904): quotes and list items, at any depth. */
+const CONTAINERS = new Set(['Blockquote', 'ListItem', 'BulletList', 'OrderedList']);
+
+/** Whether an HTML block is at the top level (false), in quotes and items (true), or in neither:
+ * in a block of another kind, or an alert, whose box draws what is in it (null). */
+function contained(state: EditorState, node: SyntaxNode): boolean | null {
+  if (node.parent?.name === 'Document') return false;
+  for (let up = node.parent; up; up = up.parent) {
+    if (up.name === 'Document') return true;
+    if (!CONTAINERS.has(up.name)) return null;
+  }
+  return null;
+}
+
+/** The HTML block that holds `pos`, as whole lines (or its own range in a quote or an item), or
+ * null. A table of Markdown in cells is one block, from its `<table>` to its `</table>`. */
 export function htmlBlockAt(state: EditorState, pos: number): HtmlBlock | null {
   if (pos < 0 || pos > state.doc.length) return null;
   const split = splitTableAt(state, pos);
@@ -101,25 +120,45 @@ export function htmlBlockAt(state: EditorState, pos: number): HtmlBlock | null {
   const tree = syntaxTree(state);
   for (const side of [-1, 1] as const) {
     for (let node: SyntaxNode | null = tree.resolveInner(pos, side); node; node = node.parent) {
-      if (node.name === 'HTMLBlock' && node.parent?.name === 'Document')
-        return linesOf(state, node);
+      if (node.name === 'HTMLBlock' && contained(state, node) !== null) return linesOf(state, node);
     }
   }
   return null;
 }
 
 function linesOf(state: EditorState, node: SyntaxNode): HtmlBlock {
+  if (contained(state, node)) return { from: node.from, to: node.to };
   return { from: state.doc.lineAt(node.from).from, to: state.doc.lineAt(node.to).to };
+}
+
+/**
+ * The text of an HTML block as it is drawn: in a quote or an item, each line after the first
+ * without the marks and the indentation before the column the block starts at (`> `, `> > `, an
+ * item's two spaces), as the parse reads it.
+ */
+function sourceText(state: EditorState, node: SyntaxNode, block: HtmlBlock): string {
+  const text = state.sliceDoc(block.from, block.to);
+  if (!contained(state, node)) return text;
+  const column = node.from - state.doc.lineAt(node.from).from;
+  return text
+    .split('\n')
+    .map((line, i) =>
+      i === 0 ? line : line.slice(Math.min(column, /^[ \t>]*/.exec(line)![0].length)),
+    )
+    .join('\n');
 }
 
 /** Whether a node's block is one that is drawn rendered. Reads the state, never the view. */
 function isRenderedBlock(state: EditorState, node: SyntaxNode): boolean {
-  if (node.name !== 'HTMLBlock' || node.parent?.name !== 'Document') return false;
+  if (node.name !== 'HTMLBlock') return false;
+  const inside = contained(state, node);
+  if (inside === null) return false;
   if (state.field(viewModeField, false) === 'raw') return false;
   const split = splitTableFrom(state, node);
   if (split) return !touchedByMarks(state, split);
-  const { from, to } = linesOf(state, node);
-  const source = state.sliceDoc(from, to);
+  const block = linesOf(state, node);
+  const { from, to } = block;
+  const source = sourceText(state, node, block);
   const tag = readTag(source.trimStart());
   if (!tag || tag.closing) return false;
   if (isEscapedTag(tag.name) || !isAllowedElement(tag.name)) return false;
@@ -129,10 +168,13 @@ function isRenderedBlock(state: EditorState, node: SyntaxNode): boolean {
   if (imageOfNode(state, node)) return false;
   // An exact Markdown twin is edited as Markdown (blocks/twin.ts); one with no exact twin, a table
   // with a span or a caption, is drawn here, whatever the reason the twin's commands give.
-  const above = from > 0 ? state.doc.lineAt(from - 1).text : '';
+  const before = state.doc.lineAt(from).from;
+  const above = before > 0 ? state.doc.lineAt(before - 1).text : '';
   // A source this long is left as source: drawing it would cost more than it shows.
   if (to - from > MAX_SOURCE) return false;
-  if ('twin' in htmlTwin(source, { afterText: above.trim() !== '' })) return false;
+  // In a quote or an item, the line above is text only past its marks.
+  const aboveText = inside ? above.replace(/^[\s>]*/, '') : above;
+  if ('twin' in htmlTwin(source, { afterText: aboveText.trim() !== '' })) return false;
   return !touchedByMarks(state, { from, to });
 }
 
@@ -458,21 +500,25 @@ interface BlockSink {
 /** The rendered block: a label that opens its source, and the sanitized HTML. */
 class HtmlBlockWidget extends WidgetType {
   readonly source: string;
+  /** The length of the range the drawing stands for, which a press reads it back from. */
+  readonly length: number;
   readonly selected: boolean;
   readonly image: ((written: string) => string | null) | null;
   readonly dark: boolean;
-  /** The length of the block in the document (the HTML drawn is longer for a table of Markdown). */
-  readonly length: number;
+  /** Drawn in its quote's or item's line, after the marks or the indentation there. */
+  readonly inLine: boolean;
   constructor(
     source: string,
+    length: number,
     selected: boolean,
     image: ((written: string) => string | null) | null,
     dark: boolean,
-    length = source.length,
+    inLine = false,
   ) {
     super();
-    this.length = length;
     this.source = source;
+    this.length = length;
+    this.inLine = inLine;
     this.selected = selected;
     this.image = image;
     this.dark = dark;
@@ -481,6 +527,7 @@ class HtmlBlockWidget extends WidgetType {
     return (
       other.source === this.source &&
       other.length === this.length &&
+      other.inLine === this.inLine &&
       other.selected === this.selected &&
       other.image === this.image &&
       other.dark === this.dark
@@ -489,6 +536,7 @@ class HtmlBlockWidget extends WidgetType {
   override toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = this.selected ? 'rl-html-block rl-html-block-selected' : 'rl-html-block';
+    if (this.inLine) wrap.classList.add('rl-html-block-in-line');
     wrap.dataset['rlHtmlLength'] = String(this.length);
     const label = document.createElement('button');
     label.type = 'button';
@@ -508,12 +556,36 @@ class HtmlBlockWidget extends WidgetType {
   }
 }
 
+/** How many quotes hold `node`: an open source's head is drawn in them (#1904). */
+function quotesAround(node: SyntaxNode): number {
+  let quotes = 0;
+  for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') quotes++;
+  return quotes;
+}
+
 /** The line above the source that is open: says what it is, and closes it. */
 class SourceHeadWidget extends WidgetType {
-  override eq(): boolean {
-    return true;
+  /** The quotes the block is in, whose bars go on beside the head. */
+  readonly quotes: number;
+
+  constructor(quotes: number) {
+    super();
+    this.quotes = quotes;
+  }
+  override eq(other: SourceHeadWidget): boolean {
+    return other.quotes === this.quotes;
   }
   override toDOM(): HTMLElement {
+    const head = this.head();
+    if (!this.quotes) return head;
+    // In a shell that is the quote's lines (theme.ts), as a struck block in a quote is.
+    const shell = document.createElement('div');
+    const depth = Math.min(this.quotes, QUOTE_DEPTHS);
+    shell.className = `rl-quote rl-quote-shell rl-quote-${depth}`;
+    shell.append(head);
+    return shell;
+  }
+  private head(): HTMLElement {
     const head = document.createElement('div');
     head.className = 'rl-html-source-head';
     const name = document.createElement('span');
@@ -532,18 +604,21 @@ class SourceHeadWidget extends WidgetType {
 
 /**
  * Draws an HTML block of the document, if it is one that is drawn rendered: its lines replaced by
- * the drawing, or, while its source is open, a code box with a head. Where it is drawn so, the end
- * of what it draws (nothing up to there is drawn by anything else: a table of Markdown in cells
- * takes the blocks of Markdown in it), else null.
+ * the drawing ('drawn'), or, while its source is open, a code box with a head ('source'); else
+ * false. A table of Markdown in cells is drawn from its first block, whole, and takes the blocks of
+ * Markdown in it: its end is `splitTableFrom`'s.
  */
-export function htmlBlock(b: BlockSink, node: SyntaxNode): number | null {
+export function htmlBlock(b: BlockSink, node: SyntaxNode): 'drawn' | 'source' | false {
   const { state } = b;
-  if (!isRenderedBlock(state, node)) return null;
+  if (!isRenderedBlock(state, node)) return false;
   const split = splitTableFrom(state, node);
   const block = split ?? linesOf(state, node);
+  const inside = contained(state, node);
   if (isSourceOpen(state, block)) {
-    const head = Decoration.widget({ widget: new SourceHeadWidget(), block: true, side: -1 });
-    b.push(head.range(block.from));
+    const widget = new SourceHeadWidget(quotesAround(node));
+    const head = Decoration.widget({ widget, block: true, side: -1 });
+    // Above the block's first line, which in a quote starts with the quote's marks.
+    b.push(head.range(state.doc.lineAt(block.from).from));
     for (let n = state.doc.lineAt(block.from).number; n <= state.doc.lineAt(block.to).number; n++) {
       const line = state.doc.line(n);
       const classes = ['rl-html-source'];
@@ -551,27 +626,30 @@ export function htmlBlock(b: BlockSink, node: SyntaxNode): number | null {
       if (line.to === block.to) classes.push('rl-html-source-last');
       b.push(Decoration.line({ class: classes.join(' ') }).range(line.from));
     }
-    return block.to;
+    return 'source';
   }
   const selected = state.selection.ranges.some((range) => isWhole(range, block));
   const resolve = state.facet(imageResolver);
   // Only a local image is drawn, through the host's resolver; a remote or data address stays a box.
   const image = resolve ? localImages(resolve) : null;
   const widget = new HtmlBlockWidget(
-    split ? splitTableHtml(state, split) : state.sliceDoc(block.from, block.to),
+    split ? splitTableHtml(state, split) : sourceText(state, node, block),
+    block.to - block.from,
     selected,
     image,
     isDark(),
-    block.to - block.from,
+    !!inside,
   );
-  // `imageAtom`: the caret steps over the block as one object.
+  // `imageAtom`: the caret steps over the block as one object. In a quote or an item, the drawing
+  // stands in the line of its first tag, after the quote's marks, so that the line keeps the
+  // quote's bars and the item's place: one line, from the block's start to its end.
   b.push(
-    Decoration.replace({ widget, block: true, imageAtom: true, splitTable: !!split }).range(
+    Decoration.replace({ widget, block: !inside, imageAtom: true, splitTable: !!split }).range(
       block.from,
       block.to,
     ),
   );
-  return block.to;
+  return 'drawn';
 }
 
 /**

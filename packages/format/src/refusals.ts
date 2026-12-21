@@ -607,11 +607,23 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'JOINS', 'widen', 'inventory #144'],
   ['packages/format/src/formatting.ts', 'JOINS_MARKED', 'widen', 'inventory #145'],
   ['packages/format/src/formatting.ts', 'NEAR_PENDING', 'widen', 'inventory #155'],
+  [
+    'packages/format/src/formatting.ts',
+    'QUOTE_NOT_TRACKED',
+    'alert',
+    "#1882: a quote put around blocks is written as a mark of one paragraph or a replacement of the blocks (format §2.6, §3.12); where no unit holds them (more than eight blocks, another person's change at their edge) the editor asks in these words before it is made without tracking (format §3.13), and a caller that can't ask is refused in them",
+  ],
   ['packages/format/src/formatting.ts', 'READS_OTHERWISE', 'widen', 'inventory #143'],
   ['packages/format/src/formatting.ts', 'REFERENCE', 'widen', 'inventory #151'],
   ['packages/format/src/formatting.ts', 'SELF_CHECK', 'widen', 'inventory #76'],
   ['packages/format/src/formatting.ts', 'STRADDLES', 'widen', 'inventory #150'],
   ['packages/format/src/formatting.ts', 'STRAY_TAG', 'widen', 'inventory #153'],
+  [
+    'packages/format/src/formatting.ts',
+    'UNQUOTE_NOT_TRACKED',
+    'alert',
+    'the same signal as QUOTE_NOT_TRACKED, for a quote taken off blocks (#1882)',
+  ],
   [
     'packages/format/src/formatting.ts',
     "This address can't be used in a link.",

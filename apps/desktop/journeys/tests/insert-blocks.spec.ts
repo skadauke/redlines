@@ -1,6 +1,7 @@
-// Where an inserted block goes, and Quote, Callout and Code Block with text selected (#555), through
-// the toolbar's Insert menu: in an empty paragraph the block takes its place, with the caret at the
-// start of a block it goes above, anywhere else below the block; selected blocks are wrapped.
+// Where an inserted block goes, and Callout and Code Block with text selected (#555), through the
+// toolbar's Insert menu: in an empty paragraph the block takes its place, with the caret at the
+// start of a block it goes above, anywhere else below the block; selected blocks are wrapped. The
+// menu's Quote is the one Quote command, which puts the blocks in a quote (#1882, quote.spec.ts).
 
 import { expect, test, type Journey } from '../src/journey.ts';
 
@@ -26,16 +27,16 @@ test.describe('inserting blocks @blocks', () => {
 
     // Below: the caret in the middle of a sentence leaves the sentence whole.
     await j.caretAfter('Second paragraph');
-    await insert(j, 'insert.quote');
+    await insert(j, 'block.alert');
     expect(await j.text()).toBe(
-      'First paragraph of text.\n\nSecond paragraph of text.\n\n> Text\n\nThird.\n',
+      'First paragraph of text.\n\nSecond paragraph of text.\n\n> [!NOTE]\n> Text\n\nThird.\n',
     );
     await j.shot('below');
 
     // Above: the caret at the very start of a block.
     await j.caretBefore('Third.');
     await insert(j, 'block.alert');
-    expect(await j.text()).toContain('> Text\n\n> [!NOTE]\n> Text\n\nThird.');
+    expect(await j.text()).toContain('> [!NOTE]\n> Text\n\n> [!NOTE]\n> Text\n\nThird.');
     await j.shot('above');
 
     // In place: an empty paragraph is taken over.
@@ -51,7 +52,7 @@ test.describe('inserting blocks @blocks', () => {
     await j.dockToolbar();
     await j.selectText('paragraph of text.\n\nSecond paragraph');
     await j.shot('selected');
-    await insert(j, 'insert.quote');
+    await insert(j, 'block.quote');
     expect(await j.text()).toBe(
       '> First paragraph of text.\n>\n> Second paragraph of text.\n\nThird.\n',
     );
