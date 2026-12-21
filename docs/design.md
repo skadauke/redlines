@@ -916,6 +916,10 @@ README-style snippets) holds the editor to it.
   WebKit's DOMParser, nothing runs, and links and sources use GitHub's protocols only (`http`,
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
+- **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
+  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
+  The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
 **Links** are drawn underlined and stay text to edit: a click places the caret. ⌘-click opens the
 address in the default browser (Ctrl-click off a Mac), and a pointer at rest on a link shows its
