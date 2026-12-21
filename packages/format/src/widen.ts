@@ -336,7 +336,8 @@ function widenIn(
   /** Whether the first edit is on a thematic break's line, whose `*` or `-` is no item's marker:
    * taking one out may leave a list, whose marker the edit doesn't take out (`marker` below). */
   const onRule = (() => {
-    const start = view.text.lastIndexOf('\n', first.from - 1) + 1;
+    // (At the text's start, `lastIndexOf` would still look at its first character.)
+    const start = first.from === 0 ? 0 : view.text.lastIndexOf('\n', first.from - 1) + 1;
     const end = view.text.indexOf('\n', first.from);
     const line = view.text.slice(start, end < 0 ? undefined : end).replace(/^[ \t>]*/, '');
     return /^([-*_])[ \t]*(?:\1[ \t]*){2,}\r?$/.test(line);
