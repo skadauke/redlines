@@ -366,7 +366,11 @@ test.describe('table handles @tables', () => {
       await j.caretAfter('First block to');
       await j.press('Alt+ArrowDown');
       await j.settle();
-      await j.hover('Q2');
+      // At 200% text the move scrolled the table above the window: back into view, and over the
+      // middle of a cell, away from its left edge, where the + of the first column's boundary
+      // stands in the corner's place.
+      await j.page.locator('.rl-tbl').first().scrollIntoViewIfNeeded();
+      await j.page.locator('.rl-tc', { hasText: 'Q2' }).first().hover();
       await expect(j.page.locator('.rl-table-select')).toBeVisible();
       const handle = (await j.page.locator('.rl-table-select').boundingBox())!;
       await j.page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);

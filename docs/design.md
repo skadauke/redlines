@@ -1597,7 +1597,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  (22 × 6 px, the pressed ground under the pointer), drawn as every handle of a table and a picture is (#1893): the card's ground and one 1 px line in the ink's lightest gray, no shadow, in the theme's tokens, just above the column at the table's top edge; a click selects the column (⇧ extends)
   when it is released, and a right-click selects it and opens the toolbar with the Table menu down, for
   the columns (a page with no toolbar opens the handle's own menu: Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
@@ -1615,8 +1615,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   or the strip; **Add row** is a strip as wide as the table, 4 px below it, while the pointer is
   over the bottom row or the strip. A click adds a column (or a row) at the end: the same insertion
   as the + between columns and rows and the Table menu, so with Track Changes on it is the tracked
-  insertion, with its bars, tint and card. A small square at the table's top-left corner, 2 px off it, drawn
-  as the handles are and with a move icon (four arrows), selects the whole table, as Select Table
+  insertion, with its bars, tint and card. A small square at the table's top-left corner, its 24 px reach ending
+  there, drawn as the handles are and with six dots, a button VoiceOver names "Select the table, or
+  drag it" (a picture on a line of its own has the same handle, #1883), selects the whole table, as Select Table
   does, a right-click on it selects the table and opens the toolbar with the Table menu down (#1883;
   Delete clears the selected cells, which the corner's menu of Clear Contents and Delete Table did,
   and which it still offers in a page with no toolbar), and a drag from it moves the whole table: a line shows between blocks where it will land,
