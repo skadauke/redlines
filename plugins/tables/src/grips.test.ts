@@ -913,6 +913,14 @@ describe('the widgets share the look of the app (#672)', () => {
     }
     expect(GRIPS_STYLE).toMatch(/\.rl-plus, \.rl-col-plus \{\s*cursor: pointer;/);
     expect(GRIPS_STYLE).toMatch(/\.rl-edge-add \{\s*cursor: pointer;/);
+    // Every + is a button to read, so its glyph keeps 4.5:1: the secondary ink, never --rl-ink-3.
+    for (const name of ['.rl-plus, .rl-col-plus {', '.rl-edge-add {']) {
+      // The rule that draws it, not the one that places it.
+      const at = GRIPS_STYLE.indexOf(`${name}\n  cursor: pointer;`);
+      const rule = GRIPS_STYLE.slice(at, GRIPS_STYLE.indexOf('}', at));
+      expect(at, name).toBeGreaterThan(-1);
+      expect(rule, name).toMatch(/[\s;]color: var\(--rl-ink-2\)/);
+    }
   });
 
   it('draws the pills and the table’s handle alike: the card’s ground and one line of the ink’s gray', async () => {

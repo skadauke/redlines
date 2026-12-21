@@ -101,7 +101,7 @@ export const GRIPS_STYLE = `
 }
 .rl-edge-add {
   cursor: pointer; border: 1px solid var(--rl-rule); border-radius: 6px;
-  background: var(--rl-card); color: var(--rl-ink-3);
+  background: var(--rl-card); color: var(--rl-ink-2);
 }
 .rl-plus:hover, .rl-col-plus:hover {
   background: var(--rl-pressed); border-color: var(--rl-ink-2); color: var(--rl-ink);
