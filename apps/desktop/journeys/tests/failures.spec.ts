@@ -56,7 +56,7 @@ test.describe('a failure says what to do, with one button', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     const field = bubble.locator('textarea');
     const failed = bubble.locator('.rl-live-line-failed');
@@ -112,7 +112,7 @@ test.describe('a failure says what to do, with one button', () => {
     });
     const bubble = j.page.locator('.rl-qa');
     await j.page.getByText('The importer ships in April.').click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(bubble).toBeVisible();
     const field = bubble.locator('textarea');
     const failed = bubble.locator('.rl-live-line-failed');
