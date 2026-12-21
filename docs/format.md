@@ -588,6 +588,29 @@ syntax (an inserted heading: its `#`s are the insertion's), and a block whose ty
 pending change changed, which is decided first ("A pending change or a comment starts this block,
 and would have to move. Decide it first.").
 
+The block is the same where the selection starts on the line of the opener, before the carrier
+(the start of the item's line, a selection from there into the text, or the whole list): it changes
+as it does with the caret in its text, or is refused as it is there (#1601). The lines under an item
+whose marker gets wider (`was=column=N`) move by spaces at their starts, and these too are written
+as they are: the carrier line of a nested item that a mark starts moves with the item
+(`1. one⏎   - <!--ins k3x9-->⏎     New <!--/k3x9-->Text here.`), where typed spaces would go after the
+opener and leave the text short of its item. A task's box is not written in front of a mark that
+starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
+its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
+reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
+the change is written).
+
+An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
+list (#1601): its marker is all there is to change, and it is written as the list's other items are
+(`- a⏎- ⏎- c` to `1. a⏎1. ⏎1. c`; a bare `-` gets its space). Only where Markdown reads it as an item
+both before and after: the first line of the body, after a blank line, or right under an item with
+the same container in front of it. Under a line of text an empty item can't interrupt the paragraph,
+and is its setext underline or its text. It changes to no other type: `- [ ]` with nothing after it
+is no task to a Markdown reader, and a paragraph, a heading or a quote would have no text. Those
+stay refused ("Write the item first."). Tracked, the marker holds no text for a mark to stand
+against: the list is replaced where a unit holds the change (§3.12), and where none does (the whole
+list selected) the editor asks to make it without tracking.
+
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
 block gets that type back. A heading that is your pending change of a paragraph, made a quote with

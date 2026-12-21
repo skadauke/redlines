@@ -432,7 +432,11 @@ function readBlock(
         if (read.has(segment)) continue;
         const opener = segment.open.from;
         const after = segment.carrier?.to ?? segment.open.to;
-        const starts = opener === head || (segment.carrier !== undefined && after === head);
+        // With Track Changes off, read from the first line on: the opener of the next mark that
+        // starts the text stands under the carrier of the one before (#1601).
+        const below = under !== undefined && segment.carrier !== undefined && opener === under;
+        const starts =
+          opener === head || (segment.carrier !== undefined && after === head) || below;
         if (!starts) continue;
         read.add(segment);
         found = true;
@@ -470,6 +474,11 @@ function readBlock(
               leads.unshift({ from: segment.open.to, to: after });
               under ??= head;
               head = opener;
+            } else if (segment.carrier !== undefined && (opener === head || below)) {
+              // The block is read from its first line, the opener's (a selection from the start
+              // of a list item): the text is under the carrier, as above.
+              leads.push({ from: segment.open.to, to: after });
+              under = after;
             }
             continue;
           }
@@ -584,14 +593,39 @@ function readBlock(
   return block;
 }
 
+/**
+ * Whether an item with no text, only its marker, changes to the list type `to` with Track Changes
+ * off (#1601): its marker is all there is to change. A bulleted or numbered list only, since an empty
+ * `- [ ]` is no task box (micromark reads it as the text `[ ]`); and only where its line stands
+ * under a line that an empty item can follow, since an empty item can't interrupt a paragraph
+ * (`Text⏎- ` is a setext heading, `- a⏎  - ` a heading in the item): the start of the body, a
+ * blank line, or an item of the same list, at the same indentation. A line with a mark's marker on
+ * it keeps its refusal: the mark, and not the marker, is what it holds.
+ */
+function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
+  const { text } = reader;
+  if (to !== 'ul' && to !== 'ol') return false;
+  if (!isList(block.type) || block.type === 'task') return false;
+  const line = lineAt(text, block.line);
+  if (line.includes('<!--') || !/^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(line)) return false;
+  if (block.line === 0 || isBodyStart(text, block.line)) return true;
+  const above = lineAt(text, lineStart(text, block.line - 1));
+  if (/^[ \t>]*$/.test(above)) return true;
+  const item = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.exec(above);
+  return item !== null && item[1] === /^[ \t>]*/.exec(line)?.[0];
+}
+
 /** Throws unless the block's type can be read and written back: the forms Markdown has other ways
  * of writing, which a change could not give back, are refused. */
-function assertTypable(reader: BlockReader, block: Block, tracked: boolean): void {
+function assertTypable(reader: BlockReader, block: Block, tracked: boolean, to?: BlockType): void {
   const { text } = reader;
   const lead = block.indent - block.line;
   const first = lineAt(text, block.first);
   if (first.replace(/<!--.*?-->/g, '').trim() === '' && block.lines.length === 0) {
-    throw refused(NOT_A_TYPE);
+    // With Track Changes off an item with no text changes its marker with the list (#1601).
+    // Tracked, the marker has no text to hold the change: the list is replaced where a unit holds
+    // it, and otherwise the editor asks to make it without tracking (`BLOCK_UNTRACKED_WHAT`).
+    if (tracked || !emptyItemTypable(reader, block, to)) throw refused(NOT_A_TYPE);
   }
   // A heading's closing #s: with Track Changes off they go with its syntax (`closingOf`), where the
   // heading has text before them; a change can't give them back.
@@ -1162,7 +1196,7 @@ function planType(
     throw refused(NOT_A_TYPE);
   }
   if (to === block.type) return undefined;
-  assertTypable(reader, block, tracked);
+  assertTypable(reader, block, tracked, to);
   // A line of the block that can start a block of its own would split off in a list item or a
   // quote, or go on in one, as a lazy line no longer does; and a heading's text as the first line
   // of a paragraph or an item can start one too, as `1. Intro` does.
@@ -1239,6 +1273,9 @@ function planType(
       columnsOf(lineAt(text, below)) >= lead + old;
     if (underline && ((width > old && children) || between))
       throw refused(width > old ? UNDER_IT : NARROWER);
+    // With Track Changes off, a box in front of a mark that starts a heading's text would put the
+    // mark's carrier, a line break, in the heading, which the newest view reads without it.
+    if (underline && to === 'task' && block.leads) throw refused(AT_START);
     if (width > old && (children || between)) {
       // A wider marker moves the item's text: the lines under it move with it, as one change, and
       // rejecting moves them back (`was=column=N`, format §2.6).
