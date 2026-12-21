@@ -154,4 +154,36 @@ describe('what the bullet rule leaves a delimiter (the review of #2066)', () => 
       }
     }
   }
+
+  // A quote's list written without a space after `>` (the second look at #2066): a letter typed
+  // between the `>` and the `*` puts text in front of the `*`, which can then close emphasis, so the
+  // `*` beside an edit is read as a delimiter, as at the base, at every column and quote depth.
+  // Left out, as wrong at the base too (#2110): `>>*`, `x` at the start of the item's text (after
+  // the space), and `x` in front of an indented `>`.
+  const older = (quote: string, where: string, insert: string) =>
+    insert === 'x' && (where === 'after the space' || (quote !== '>*' && where === 'before the >'));
+  for (const quote of ['>*', ' >*', '  >*', '   >*']) {
+    const body = `${quote} one\n${quote} two<!--split ${S}-->\n${quote} `;
+    const places: [string, (line: number) => number][] = [
+      ['at the line’s start', (line) => line],
+      ['before the >', (line) => line + quote.indexOf('>')],
+      ['between the > and the *', (line) => line + quote.indexOf('*')],
+      ['after the *', (line) => line + quote.indexOf('*') + 1],
+      ['after the space', (line) => line + quote.indexOf('*') + 2],
+    ];
+    for (const [where, at] of places) {
+      for (const insert of ['x', '*']) {
+        if (older(quote, where, insert)) continue;
+        for (const crlf of [false, true]) {
+          it(`${quote} two: ${insert} typed ${where}, ${crlf ? 'CRLF' : 'LF'}`, () => {
+            const { after } = written(body, { [S]: 'ada' }, (b) => {
+              const from = at(b.indexOf('\n') + 1);
+              return { from, to: from, insert };
+            })(crlf);
+            expectSound(quote, after);
+          });
+        }
+      }
+    }
+  }
 });
