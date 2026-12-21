@@ -825,12 +825,36 @@ function removeEmpty(
 }
 
 /**
+ * Where a line, after its containers' prefix `outer`, is one that Markdown reads as more of the
+ * paragraph above it but that would underline that paragraph as a heading once the container
+ * around the paragraph goes (`--`, `===`, `=`): the offset in the line of its first dash or `=`,
+ * where a backslash keeps it text, as it read. Null for any other line: one dash is an empty item
+ * and three or more a rule, never more text (#1838, #1979). `limit`: how far in such a line stands
+ * and is still more text, short of a list item's text column.
+ */
+function lazyUnderline(text: string, outer: string, limit = 4): number | null {
+  if (!text.startsWith(outer)) return null;
+  const lazy = /^( {0,3})(?:=+|--)[ \t]*$/.exec(text.slice(outer.length));
+  return lazy && lazy[1]!.length < limit ? outer.length + lazy[1]!.length : null;
+}
+
+/** A line of dashes alone, after its containers' prefix: an empty item (one) or a rule (three or
+ * more), which under a paragraph would underline it as a heading. */
+const DASHES = /^ {0,3}-+[ \t]*$/;
+
+/**
  * The first block of a quote taken out of it, one level: a block alone in its quote as the
  * format's block change, otherwise each of its lines' marker taken out, and the blank line under
  * it, as edits of the break. With `keep` (the default), lines that would underline its text out of
  * the quote are written so that they read as they did.
  */
-function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = true): KeyEdit {
+function unquote(
+  state: EditorState,
+  block: Block,
+  quote: SyntaxNode,
+  keep = true,
+  tracked = !!state.field(trackingField, false),
+): KeyEdit {
   const { doc } = state;
   const userEvent = 'delete.backward.block';
   const blocks = quote.getChildren('Paragraph').length + countOtherBlocks(quote);
@@ -858,27 +882,41 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = tru
   };
   const own = markOn(first);
   const outer = own ? state.sliceDoc(first.from, own.from) : '';
-  // Out of the quote, a line of the block that has no `>` (a lazy line: `--`, `===`, `=`) would
-  // underline its text as a heading, and so would a rule right under the quote (`---`): the lazy
-  // line is written with a backslash in front, which keeps it text, and the rule gets a blank line
-  // above it, which keeps it a rule, as for a file's first list item (#1979, #1838).
+  // What the quote's containers write on its later lines: a list item's marker as spaces.
+  const rest = outer.replace(/(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) =>
+    ' '.repeat(marker.length),
+  );
+  // Out of the quote, a line of the block that has no `>` and is more of its text (a lazy `--`,
+  // `===`, `=`) would underline its text as a heading, and so would dashes alone right under it (a
+  // rule, or an empty item): the lazy line is written with a backslash in front, which keeps it
+  // text, and the dashes get a blank line above them, which keeps them what they were, as for a
+  // file's first list item (`lazyUnderline`, #1979, #1838).
   const underlines: number[] = [];
+  let textEnd = first;
+  for (let n = first.number + 1; n <= last.number; n++) {
+    if (markOn(doc.line(n))) textEnd = doc.line(n);
+  }
   if (keep && block.kind === 'paragraph') {
-    for (let n = first.number + 1; n <= last.number; n++) {
+    for (let n = first.number + 1; n <= doc.lines; n++) {
       const line = doc.line(n);
-      if (!line.text.startsWith(outer) || markOn(line)) continue;
-      const shape = /^( {0,3})(?:=+|-+)[ \t]*$/.exec(line.text.slice(outer.length));
-      if (shape) underlines.push(line.from + outer.length + shape[1]!.length);
+      if (n <= textEnd.number && markOn(line)) continue;
+      const at = lazyUnderline(line.text, rest);
+      if (at !== null) underlines.push(line.from + at);
+      // Past its own lines, only lazy lines are more of its text.
+      if (n > textEnd.number) {
+        if (at === null) break;
+        textEnd = line;
+      }
     }
   }
-  const below = last.number < doc.lines ? doc.line(last.number + 1) : null;
+  const below = textEnd.number < doc.lines ? doc.line(textEnd.number + 1) : null;
   const ruleBelow =
     keep &&
     block.kind === 'paragraph' &&
     below !== null &&
-    below.from >= quote.to &&
-    below.text.startsWith(outer) &&
-    /^ {0,3}-+[ \t]*$/.test(below.text.slice(outer.length))
+    !markOn(below) &&
+    below.text.startsWith(rest) &&
+    DASHES.test(below.text.slice(rest.length))
       ? below
       : null;
   const kept = underlines.length > 0 || ruleBelow !== null;
@@ -907,7 +945,7 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = tru
   // The blank line under it ends the quote's first block; it stays blank, and the quote goes on
   // after it. With Track Changes on the format keeps its marker, which parts nothing: the quote
   // after it starts there.
-  if (last.number < doc.lines && !state.field(trackingField, false)) {
+  if (last.number < doc.lines && !tracked) {
     const under = doc.line(last.number + 1);
     if (BLANK.test(under.text) && under.from < quote.to) {
       const change = markOn(under);
@@ -915,13 +953,13 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = tru
     }
   }
   for (const at of underlines) changes.push({ from: at, insert: '\\' });
-  if (ruleBelow) changes.push({ from: ruleBelow.from, insert: `${blankOf(outer)}\n` });
-  if (kept && state.field(trackingField, false)) {
+  if (ruleBelow) changes.push({ from: ruleBelow.from, insert: `${blankOf(rest)}\n` });
+  if (kept && tracked) {
     // A backslash alone, or a blank line, is no change the format writes beside the marks' removal:
     // the edit is one replacement of the lines at once, as the newest view reads them (#1838). Where
     // the format would write it otherwise, the key is made as before.
     const from = Math.min(...changes.map((change) => (change as { from: number }).from));
-    const to = (ruleBelow ?? last).to;
+    const to = Math.max(last.to, (ruleBelow ?? textEnd).to);
     const mapped = state.changes(changes);
     const text = mapped
       .apply(doc)
@@ -938,7 +976,14 @@ function unquote(state: EditorState, block: Block, quote: SyntaxNode, keep = tru
         },
       };
     }
-    return unquote(state, block, quote, false);
+    // Where the format would write it otherwise (the quote at the file's first line, which it
+    // keeps), the edit is never made without the lines kept, which would make the heading: the
+    // person is asked to make it without tracking (#1601).
+    return {
+      ...nothing(state),
+      refusal: DEEP_AT_START,
+      untracked: unquote(state, block, quote, true, false),
+    };
   }
   if (before && prev) {
     return {
@@ -1191,11 +1236,8 @@ function outOfList(
   let textEnd = ownEnd;
   while (block.kind === 'paragraph' && textEnd.number < doc.lines) {
     const row = doc.line(textEnd.number + 1);
-    if (!row.text.startsWith(outer)) break;
-    // (One dash is an empty item, the list's next; three are a rule. A line as far in as the
-    // item's text is its own, an underline that makes the item a heading.)
-    const lazy = /^( {0,3})(?:=+|--)[ \t]*$/.exec(row.text.slice(outer.length));
-    if (!lazy || lazy[1]!.length >= textOffset(state, item)) break;
+    // (A line as far in as the item's text is its own, an underline that makes the item a heading.)
+    if (lazyUnderline(row.text, outer, textOffset(state, item)) === null) break;
     textEnd = row;
   }
   const numberBelow =
@@ -1221,9 +1263,8 @@ function outOfList(
   if (block.kind === 'paragraph' && !(matter && state.field(trackingField, false))) {
     for (let n = line.number + 1; n <= textEnd.number; n++) {
       const row = doc.line(n);
-      if (!row.text.startsWith(outer)) continue;
-      const shape = /^( {0,3})(?:=+|-+)[ \t]*$/.exec(row.text.slice(outer.length));
-      if (shape) underlines.push(row.from + outer.length + shape[1]!.length);
+      const at = lazyUnderline(row.text, outer);
+      if (at !== null) underlines.push(row.from + at);
     }
   }
   // A pending change in the lines the replacement takes in is no part of it: the format holds a list
