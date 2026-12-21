@@ -771,10 +771,11 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // than 1 reads the lines above it, and the marks of the items below must not be tried for it, nor
 // read again once for each of them. At most 3.2 times the bulleted list's time (plus a
 // millisecond): over the 13 full runs from 2026-11-30 to 2026-12-03 CI's runners read it at a median
-// of 1.88 times and at most 2.73 (12 of them at most 2.30), so the bound is the worst reading and a
-// sixth (#432); a numbered Tab 1.7 times slower than the median fails it. (Before, three times: 0.91
-// of it at worst. The 16 runs to 2026-11-30 read a median of 1.85, at most 2.17.) A numbered Tab
-// that read the marks below again for each of them would cost many times the bound.
+// of 1.88 times and at most 2.73 (12 of them at most 2.30): the bound is about a sixth over the
+// worst, which leaves that run at 0.83 of it, under #432's 0.85, and a numbered Tab 1.7 times slower
+// than on the median run fails it. (Before, three times: 0.88 of it at worst, and 1.6 times slower
+// failed. The 16 runs to 2026-11-30 read a median of 1.85, at most 2.17.) A numbered Tab that read
+// the marks below again for each of them would cost many times the bound.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered list', () => {
   it('is at most 3.2 times what it is in a bulleted list, with 20 pending changes below', () => {
     const ids = Array.from(
@@ -854,8 +855,8 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of Tab in a numbered li
 // (more of CodeMirror's work for each transaction, the change bars, the wrap caret, the indented
 // code check), with no one change to blame (#1991). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 0.83 paragraph keys and at most 1.04, so it is held
-// to 1.2 paragraph keys plus a millisecond, the worst reading and a sixth (#432): a code key 1.45
-// times slower than the median fails it. Timing tests: they run with REDLINES_COST set, and a run
+// to 1.2 paragraph keys plus a millisecond, about a sixth over the worst, which leaves that run at
+// 0.79 of it, under #432's 0.85: a code key 1.6 times slower than on the median run fails it. Timing tests: they run with REDLINES_COST set, and a run
 // over the bound is timed twice more, each time with its yardstick, before it fails.
 
 function codeDocument(lines = 200): string {
@@ -1038,14 +1039,14 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of the first key in cod
 
 // ⌘B over the 300 cells of a column of the 300-row table, Track Changes on (format §3.7, "Cells
 // apart"; issue #267): each cell is checked against its own marks, and the table is read once. The
-// whole column may cost at most 44 times one cell's bold, plus 5 ms, timed beside it (a check of
+// whole column may cost at most 45 times one cell's bold, plus 5 ms, timed beside it (a check of
 // the whole table for each cell would cost 300 times). Over the 13 full runs from 2026-11-30 to
 // 2026-12-03 CI's runners read it at a median of 29.5 times and at most 38 (0.95 of the bound before,
-// 40 times), so the bound is the worst reading and a sixth (#432): a column 1.5 times slower than the
-// median fails it. A timing test: it runs with REDLINES_COST
+// 40 times): the bound is about a sixth over the worst, which leaves that run at 0.84 of it, under
+// #432's 0.85, and a column 1.5 times slower than on the median run fails it. A timing test: it runs with REDLINES_COST
 // set, and a run over the bound is timed twice more, each time with its yardstick, before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column of cells', () => {
-  it('costs at most 44 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
+  it('costs at most 45 times one cell’s bold, plus 5 ms, in the 300-row table', () => {
     const { doc } = longDocument({ table: true });
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -1077,11 +1078,11 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of ⌘B over a column o
     };
     const attempt = (): Held => {
       const cell = measure(one, one + 'item 150'.length, 9);
-      return { ours: measure(first, last, 3), limit: 44 * cell + 5 };
+      return { ours: measure(first, last, 3), limit: 45 * cell + 5 };
     };
     const result = held(attempt(), attempt);
     console.log(
-      `cost: ⌘B over 300 cells: bound ${result.limit.toFixed(2)} ms (44 times one cell's ${((result.limit - 5) / 44).toFixed(2)} ms plus 5), now ${result.ours.toFixed(2)} ms`,
+      `cost: ⌘B over 300 cells: bound ${result.limit.toFixed(2)} ms (45 times one cell's ${((result.limit - 5) / 45).toFixed(2)} ms plus 5), now ${result.ours.toFixed(2)} ms`,
     );
     expect(result.ours).toBeLessThan(result.limit);
   }, 600_000);
