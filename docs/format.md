@@ -3135,7 +3135,13 @@ follows; the pandoc block's is under it.
   the author's own new split would part them, after the closer on the tag's line, and the closer
   can't start the text's line, which a reader would then take for HTML. The paragraph is written
   as one replacement (§3.12), the parting and the text in its new text:
-  `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->` (#2105).
+  `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->` (#2105). It is kept only where
+  it reads as its newest view; otherwise the first write stands. An agent's `str_replace` that
+  makes this shape is written the same way, as one edit, where its words would collide or read
+  otherwise (§3.11). Not yet where the text ends in a closing delimiter at the end of the document
+  (`![a](b.png)*more*`): the closer then stands on a line of its own, and the newest view ends
+  with one more blank line than the untracked write (#2019's cause); an agent's edit there is
+  refused as before.
 
 ### 3.6 Nesting
 

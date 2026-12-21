@@ -23,6 +23,7 @@ import type { EditContext, Parsed, Range, TextChange } from './types.ts';
 import { closerRange } from './blocks.ts';
 import { emptiedFormats } from './emptied-formats.ts';
 import { newestView, originalView } from './views.ts';
+import { readsOtherMicromark } from './widen.ts';
 
 /** The text editor tool's messages, which models are trained on. */
 const NO_MATCH = 'No match found for replacement. Please check your text and try again.';
@@ -454,6 +455,78 @@ function replayable(random: EditContext['random']): {
   };
 }
 
+/** A tag alone on its line in a new text, with a line break after it. */
+const PARTED_TAG = /(?:^|\n)[ \t>]*<[A-Za-z][^<>\n]*>[ \t]*\r?\n/;
+
+/**
+ * `str_replace` as one edit, from the first character that differs to the last, written by the
+ * format's own writer; undefined where that is refused, or the file it makes reads otherwise than
+ * its newest view, or its views are not the ones asked for.
+ */
+function loneTagAsOne(
+  text: string,
+  oldStr: string,
+  newStr: string,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  try {
+    const eol = eolOf(text);
+    const before = inEol(oldStr, eol);
+    const after = inEol(newStr, eol);
+    const view = newestView(text);
+    const start = uniqueMatch(view.text, before);
+    let head = 0;
+    while (head < before.length && head < after.length && before[head] === after[head]) head++;
+    let tail = 0;
+    while (
+      tail < before.length - head &&
+      tail < after.length - head &&
+      before[before.length - 1 - tail] === after[after.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    const edit = {
+      from: view.map.toSource(start + head, 1),
+      to: view.map.toSource(start + before.length - tail, -1),
+      insert: after.slice(head, after.length - tail),
+    };
+    const written = widenedEdits(text, [edit], ctx);
+    const out = applyChanges(text, written.changes);
+    const asked = view.text.slice(0, start) + after + view.text.slice(start + before.length);
+    // One replacement, holding no other mark and next to none: the form that reads alike in every
+    // order of decisions (format §3.12).
+    const [id, ...more] = written.markIds;
+    const marks = parse(out).marks;
+    const mark = marks.find((found) => found.id === id);
+    const segment = mark?.segments[0];
+    if (
+      more.length > 0 ||
+      mark?.kind !== 'sub' ||
+      mark.segments.length !== 1 ||
+      !segment?.close ||
+      (mark.payload ?? '').includes('<!--') ||
+      marks.some(
+        (other) =>
+          other !== mark &&
+          other.segments.some(
+            (part) =>
+              part.open.from <= segment.close!.to &&
+              (part.close ?? part.open).to >= segment.open.from,
+          ),
+      ) ||
+      readsOtherMicromark(text, written.changes) ||
+      newestView(out).text !== asked ||
+      originalView(out).text !== originalView(text).text
+    ) {
+      return undefined;
+    }
+    return written;
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
 /**
  * One `str_replace` is compared word by word, so it can make several marks. They are one
  * suggestion, so they get a group of their own (format §6) and a person decides them together.
@@ -466,7 +539,26 @@ export function suggestReplaceAsOne(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
-    const edits = suggestReplace(text, old, added, ctx);
+    const ids = replayable(ctx.random);
+    const write = () => suggestReplace(text, old, added, { ...ctx, ...ids.first });
+    let tried: TrackedEdits | undefined;
+    // A tag that the new text leaves alone on its line, parted from the text after it (an image
+    // given a size, #2105): the comparison's words write the parting as a split after the tag, which
+    // collides with the tag's replacement or makes the tag a paragraph. Written as one edit, the
+    // format writes it as a replacement that reads as its newest view (format §3.5).
+    if (PARTED_TAG.test(added)) {
+      try {
+        tried = write();
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+      }
+      if (!tried || readsOtherMicromark(text, tried.changes)) {
+        const one = loneTagAsOne(text, old, added, { ...ctx, ...ids.again });
+        if (one) return one;
+      }
+    }
+    // (Where the first write was refused, written again for its refusal.)
+    const edits = tried ?? write();
     if (edits.markIds.length < 2) return edits;
     // An id that nothing in the file or in the new marks has.
     const taken = idsIn(applyChanges(text, edits.changes));

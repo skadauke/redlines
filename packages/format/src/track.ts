@@ -6202,7 +6202,7 @@ function closersOffLoneTags(text: string, written: TrackedEdits): TrackedEdits {
         }
       : change,
   );
-  if (!readsOtherMicromark(text, changes) || readsOtherMicromark(text, out)) return written;
+  if (!readsOtherOnce(text, changes) || readsOtherMicromark(text, out)) return written;
   const after = applyChanges(text, out);
   if (parse(after).warnings.length > parse(applyChanges(text, changes)).warnings.length) {
     return written;
@@ -6351,7 +6351,7 @@ function editsWidening(
       }
     : ctx;
   const written = closersOffLoneTags(text, editsWideningAll(text, edits, first, widening));
-  if (!closesLoneTagAtOwnSplit(text, written) || !readsOtherMicromark(text, written.changes)) {
+  if (!closesLoneTagAtOwnSplit(text, written) || !readsOtherOnce(text, written.changes)) {
     return written;
   }
   // A lone tag closed on its line, where the author's own new split parts it from the text after
@@ -6374,6 +6374,20 @@ function editsWidening(
     if (!(error instanceof EditError)) throw error;
   }
   return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
+}
+
+/** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
+ * of already (`closersOffLoneTags`, then `editsWidening`) is not read again: on a large file each
+ * read is seconds. */
+const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
+
+/** `readsOtherMicromark` of `changes`, read once for each list and text. */
+function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+  const known = readOther.get(changes);
+  if (known?.text === text) return known.other;
+  const other = readsOtherMicromark(text, changes);
+  readOther.set(changes, { text, other });
+  return other;
 }
 
 /**
