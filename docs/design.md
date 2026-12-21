@@ -732,7 +732,13 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  lines not drawn are counted from a plain line of text, never from a short line of the document,
+  which may hold the space above its block, and a table's row, and the block under the table,
+  measure the same whether the table is drawn whole or in part (the room under a table is counted as
+  a block of its own, and the space between a table and a table under it is room above the second
+  one's first row), so the page keeps its length and the view its place while it is scrolled
+  (#1875). A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
