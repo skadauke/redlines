@@ -10,6 +10,7 @@ export {
   holdsPrefix,
   itemUnderText,
   openerRange,
+  prefixLength,
 } from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
 export type {
@@ -19,7 +20,7 @@ export type {
   DeletedCell,
   DeletedPiece,
 } from './deleted-blocks.ts';
-export { readBlocks } from './block-read.ts';
+export { htmlBlockStart, readBlocks } from './block-read.ts';
 export type { BlockRead } from './block-read.ts';
 export { idsIn, isId, newId } from './ids.ts';
 export { decodePayload, encodePayload } from './payload.ts';
@@ -137,6 +138,7 @@ export type { PayloadFound } from './payload-marks.ts';
 export { blockRunAt, moveBlockEdits, neighbourGap, trackedBlockMove } from './block-move.ts';
 export type { BlockGap, BlockRun } from './block-move.ts';
 export { Untrackable, WIDEN_MOST_BLOCKS, drainWidenings, widen } from './widen.ts';
+export { gridCaret } from './grid-table.ts';
 export type { UntrackableReason, Widened, WidenedUnit } from './widen.ts';
 export { unitsOf } from './widen-units.ts';
 export type { Unit, UnitKind } from './widen-units.ts';

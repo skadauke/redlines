@@ -281,11 +281,13 @@ jobs:
         env:
           REDLINES_SIZE: ${{ needs.changes.outputs.epic == 'true' && 'epic' || '' }}
 
-  # The tests (#1120). A thin run (a pull request, a push to an Epic branch) is one job: the tests
-  # that a change can reach. A full run (a push to main, the Epic's pull request to main, a
-  # schedule, a dispatch) splits every test across three runners with `vitest --shard`, which deals
-  # out the files evenly by number: in one job they took 20 to 32 minutes. The timing tests skip
-  # here, and run in `timing`.
+  # The tests (#1120). A thin run (a pull request, a push to an Epic branch) runs the tests that a
+  # change can reach; a full run (a push to main, the Epic's pull request to main, a schedule, a
+  # dispatch) runs every test. Both split their files across three runners with `vitest --shard`,
+  # which deals them out evenly by number: in one job every test took 20 to 32 minutes, and a
+  # change to `packages/format` or `plugins/agents` reaches nearly every test, so a thin run in one
+  # job passed its 25 minutes (2026-12-21, about 45 minutes of it). The timing tests skip here, and
+  # run in `timing`.
   tests:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' }}
@@ -295,7 +297,7 @@ jobs:
       # Every shard finishes, so that a failure in one shows all of them.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.changes.outputs.thin == 'true' && '["changed"]' || '["1/3", "2/3", "3/3"]') }}
+        shard: ${{ fromJSON(needs.changes.outputs.thin == 'true' && '["changed 1/3", "changed 2/3", "changed 3/3"]' || '["1/3", "2/3", "3/3"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -316,16 +318,20 @@ jobs:
 
       # A thin run runs the tests that a change can reach: vitest follows the imports from each
       # changed file to the tests that load it (a package's dependents among them), and runs every
-      # test when a config or package.json changes. A push that makes a branch has no commit before
-      # it (all zeros): that run takes every test, in this one job.
+      # test when a config or package.json changes; each shard takes its third of them. A push that
+      # makes a branch has no commit before it (all zeros): that run takes every test, a third in
+      # each shard.
       - name: Test
         run: |
-          if [ "$SHARD" != changed ]; then
+          part="${SHARD#changed }"
+          if [ "$SHARD" = "$part" ]; then
             pnpm exec vitest run --shard="$SHARD"
           elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            pnpm exec vitest run --changed "$BASE" --passWithNoTests
+            pnpm exec vitest run --changed "$BASE" --passWithNoTests --shard="$part"
             # The rules every change must keep are tests that read the source files rather than
-            # import them, so --changed never picks them; they run on every thin run.
+            # import them, so --changed never picks them; they run on every thin run, in its first
+            # shard.
+            [ "$part" = 1/3 ] || exit 0
             pnpm exec vitest run packages/format/src/refusals.node.test.ts \
               apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
               apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
@@ -333,7 +339,7 @@ jobs:
               apps/desktop/src/messages.node.test.ts apps/desktop/src/agent-name.node.test.ts \
               apps/website-embed/src/workflows.test.ts
           else
-            pnpm test
+            pnpm exec vitest run --shard="$part"
           fi
         env:
           SHARD: ${{ matrix.shard }}

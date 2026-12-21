@@ -42,6 +42,13 @@ export function button(text: string, label?: string): HTMLButtonElement {
   return node;
 }
 
+/** The theme's quiet spinner, for a button whose work is under way (#1889); still, with less motion. */
+export function spinner(): HTMLElement {
+  const node = el('span', 'rl-pref-spinner');
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
 export function textField(label: string, placeholder: string): HTMLInputElement {
   const input = el('input', 'rl-pref-text');
   input.type = 'text';

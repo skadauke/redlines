@@ -15,6 +15,7 @@ import { tableSuggestion } from './table-diff.ts';
 import { checkTableEdits } from './table-rules.ts';
 import type { Hunk, JoinGuards } from './join.ts';
 import { parse } from './parse.ts';
+import { GRID_TRACK } from './grid-table.ts';
 import { NO_FINE_FORM, fineEdits, trackedEdits as widenedEdits } from './track.ts';
 import { recordIds } from './edits-widen.ts';
 import type { TrackedEdits } from './track.ts';
@@ -138,7 +139,12 @@ function fineThenWidened(
     // other refusals (a join that reads otherwise, code, a prefix) are answers of their own.
     if (
       !(error instanceof EditError) ||
-      !(BREAK_NEXT.test(error.message) || error.message === NO_FINE_FORM)
+      !(
+        BREAK_NEXT.test(error.message) ||
+        error.message === NO_FINE_FORM ||
+        // A grid table holds no marker, so a change in one has no fine form at all (format §9.7).
+        error.message === GRID_TRACK
+      )
     ) {
       throw error;
     }

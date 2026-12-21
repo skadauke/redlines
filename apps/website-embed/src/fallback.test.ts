@@ -47,7 +47,7 @@ describe('the fallback', () => {
   });
 
   it('draws what the scripted run leaves (if not, update website/lib/demo-text.json)', async () => {
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     handle.askClaude();
     post(root);
     await advance(3000);

@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { expectSound, readsAsNewest } from './oracle.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { addComment } from './comments.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { fineEdits, readsOtherAtBoundary, trackedEdits } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
 
@@ -23,6 +24,31 @@ describe('with Track Changes off, a delimiter beside a comment or a highlight ma
     expect(bodyOf(after)).toBe('foo<!--hl k3x9-->*bar*<!--/k3x9-->');
     expect(readsAsNewest(after)).toBe(true);
     expectSound('hl', after);
+  });
+
+  it('moves the comment marker across the run when a letter typed outside it takes the run’s room (#1757)', () => {
+    // Bo's comment on the bold's last `*` opens on the inner side of `**`, where the `|` in front
+    // lets the run open. A letter typed in front of the run, as a plain edit, would leave the run
+    // between a letter and the marker, where it can't open: the marker goes in front of the run, and
+    // the comment takes the bold in.
+    const commented = (body: string, on: number) => {
+      const before = file(body);
+      const { changes } = addComment(
+        before,
+        { from: on, to: on + 1 },
+        'note',
+        context(bo, ['k3x9']),
+      );
+      return applyChanges(before, changes);
+    };
+    for (const body of ['|**b**|', '|**b**|\n|---|\n|x|']) {
+      const text = commented(body, 5);
+      expect(bodyOf(text), body).toMatch(/^\|\*\*<!--cmt k3x9-->b\*\*<!--\/k3x9-->\|/);
+      const after = applyChanges(text, untrackedEdit(text, { from: 1, to: 1, insert: 'é' }));
+      expect(bodyOf(after), body).toMatch(/^\|é<!--cmt k3x9-->\*\*b\*\*<!--\/k3x9-->\|/);
+      expect(readsAsNewest(after), body).toBe(true);
+      expectSound(body, after);
+    }
   });
 
   it('writes the comment cases of the review as they were, which read alike', () => {

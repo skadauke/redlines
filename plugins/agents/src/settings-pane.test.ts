@@ -345,13 +345,20 @@ describe('the Agents pane', () => {
       await settle();
       buttonOf(container, 'Claude', 'Update').click();
       expect(updater).toHaveBeenCalledWith('claude');
-      expect(statusOf(container, 'Claude')).toBe('Updating…');
+      // The chip says it runs, and so does the button; the Account line keeps its state (#1889).
+      expect(container.querySelector('.rl-pref-sheet')?.textContent).toContain('Updating…');
+      expect(statusOf(container, 'Claude')).toBe('Needs an update');
       for (const button of row(container, 'Claude').querySelectorAll('button')) {
         // Everything waits but Cancel, which stops it.
         expect(button.disabled).toBe(button.textContent !== 'Cancel');
       }
+      // The button shows that the update runs (#1889): a spinner and Updating…, and it waits.
+      const running = buttonOf(container, 'Claude', 'Updating…');
+      expect(running.disabled).toBe(true);
+      expect(running.querySelector('.rl-pref-spinner')).not.toBeNull();
+      expect(running.getAttribute('aria-label')).toBe('Updating Claude Code');
       // Asking twice at once would run the updater twice.
-      buttonOf(container, 'Claude', 'Update').click();
+      running.click();
       expect(updater).toHaveBeenCalledTimes(1);
 
       detect.mockImplementation((id) =>
@@ -363,6 +370,57 @@ describe('the Agents pane', () => {
       expect(statusOf(container, 'Claude')).toBe('Signed in');
       expect(program(container, 'Claude Code')).toContain('2.1.400');
       expect(buttons(container, 'Claude')).toEqual(['Check Again']);
+      // It ends with the version it came to (#1889).
+      expect(row(container, 'Claude').textContent).toContain('Updated to version 2.1.400.');
+    });
+
+    it('says a failure in plain words, with the updater’s own line small under it (#1889)', async () => {
+      const { deps, container, updater } = setup({
+        claude: tooOld,
+        codex: { found: true, signedIn: true },
+      });
+      updater.mockResolvedValueOnce({
+        ok: false,
+        message: 'It couldn’t reach the internet. Check the connection, then press Update again.',
+        detail: 'npm error code <b>ENOTFOUND</b>',
+        log: true,
+      });
+      renderAgentsPane(container, deps);
+      await settle();
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      const said = row(container, 'Claude').querySelector<HTMLElement>('.rl-pref-failure')!;
+      expect(said.firstChild?.textContent).toBe(
+        'The update didn’t finish. It couldn’t reach the internet. Check the connection, then press Update again.',
+      );
+      const detail = said.querySelector<HTMLElement>('.rl-pref-detail')!;
+      // What the updater printed is text, never markup.
+      expect(detail.textContent).toBe('npm error code <b>ENOTFOUND</b>');
+      expect(detail.querySelector('b')).toBeNull();
+    });
+
+    it('offers the log of an update that failed, which opens the agent logs (#1889)', async () => {
+      const { deps, container, updater, openLogs } = setup({
+        claude: tooOld,
+        codex: { found: true, signedIn: true },
+      });
+      updater.mockResolvedValueOnce({ ok: false, message: 'npm error code EACCES', log: true });
+      renderAgentsPane(container, deps);
+      await settle();
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      expect(row(container, 'Claude').textContent).toContain(
+        'The update didn’t finish: npm error code EACCES',
+      );
+      const show = buttonOf(container, 'Claude', 'Show Log');
+      expect(show.getAttribute('aria-label')).toBe('Show the log of the update of Claude Code');
+      show.click();
+      expect(openLogs).toHaveBeenCalledTimes(1);
+      // A failure with no log, or one stopped, offers none.
+      updater.mockResolvedValueOnce({ ok: false, message: 'EACCES' });
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      expect(buttons(container, 'Claude')).toEqual(['Update', 'Check Again']);
     });
 
     it('says in a line why an update failed, and checks again all the same', async () => {
@@ -425,7 +483,7 @@ describe('the Agents pane', () => {
       tidy();
       finish(done);
       await settle();
-      expect(statusOf(container, 'Claude')).toBe('Updating…');
+      expect(buttons(container, 'Claude')).toContain('Updating…');
     });
   });
 
@@ -564,7 +622,7 @@ describe('the Agents pane', () => {
       renderAgentsPane(container, deps);
       expect(statusOf(container, 'Claude')).toBe('Updating…');
       // Not offered again, and not asked about while it runs.
-      expect(buttons(container, 'Claude')).toEqual(['Check Again', 'Cancel']);
+      expect(buttons(container, 'Claude')).toEqual(['Updating…', 'Check Again', 'Cancel']);
       for (const button of row(container, 'Claude').querySelectorAll('button')) {
         expect(button.textContent === 'Cancel' ? false : button.disabled).toBe(
           button.textContent !== 'Cancel',
@@ -2026,6 +2084,42 @@ describe('Update, only when there is a newer version (#527)', () => {
     expect(row(container, 'Claude').textContent).toContain('Version 2.2.0 is available.');
   });
 
+  it('keeps why an update of a working program failed, and its log, through the look after (#1889)', async () => {
+    const { container, deps, updater, openLogs } = withLatest(() => Promise.resolve('2.2.0'));
+    updater.mockResolvedValueOnce({ ok: false, message: 'npm error code EACCES', log: true });
+    renderAgentsPane(container, deps);
+    await settle();
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Update')!
+      .click();
+    await settle();
+    // The program still works, so the look after finds it ready: what failed is still so.
+    expect(row(container, 'Claude').textContent).toContain(
+      'The update didn’t finish: npm error code EACCES',
+    );
+    expect(buttonsOf(container)).toEqual(['Update', 'Check Again', 'Show Log']);
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Show Log')!
+      .click();
+    expect(openLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an update that ended well but left the program behind did not bring the newest (#1889)', async () => {
+    const { container, deps, updater } = withLatest(() => Promise.resolve('2.2.0'));
+    updater.mockResolvedValueOnce({ ok: true, message: 'Already up to date' });
+    renderAgentsPane(container, deps);
+    await settle();
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Update')!
+      .click();
+    await settle();
+    const text = row(container, 'Claude').textContent;
+    expect(text).toContain(
+      'The update ran, but version 2.1.400 is still installed. It said: Already up to date',
+    );
+    expect(text).not.toContain('Updated to');
+  });
+
   it('offers none when the program is the newest, or ahead', async () => {
     for (const latest of ['2.1.400', '2.1.3']) {
       const { container, deps } = withLatest(() => Promise.resolve(latest));
@@ -2764,6 +2858,24 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       expect(detect).toHaveBeenCalledWith('claude', true);
       expect(detect).toHaveBeenCalledWith('codex', true);
       expect(container.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('opens the sheet of the agent a failure’s button names (#1878)', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+    });
+
+    it('opens no sheet for an agent that isn’t listed', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'gone' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet')).toBeNull();
     });
 
     it('does nothing more when it asks for nothing', async () => {

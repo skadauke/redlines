@@ -35,6 +35,8 @@ import {
 import { type ChatKeeper, planKeep } from './keep.ts';
 import { type ChatRow, createChatPanel, type ChatPanel } from './panel.ts';
 import type { ChatPassages } from './sources.ts';
+import type { PreferencesPlace } from '../failure.ts';
+import type { LinkDeps } from '../links.ts';
 
 export { memoryStore } from './history.ts';
 export type { ChatStore, MovedChat } from './history.ts';
@@ -45,11 +47,13 @@ interface ChatOptions extends Omit<AskDeps, 'onTurn'> {
   /** Shows a one-line message that doesn't interrupt. */
   notice(message: string): void;
   showLog?: (path: string) => void;
-  openPreferences?: () => void;
+  openPreferences?: (place?: PreferencesPlace) => void;
   /** Puts text on the clipboard. Default: the page's own. */
   copy?: (text: string) => Promise<void> | void;
   /** Opens a web address in the person's browser. */
   openLink?: (url: string) => void;
+  /** Finds the file an answer's link names, in the document's project, to open it (#1881). */
+  findFile?: LinkDeps['findFile'];
   /** What a click on a cited passage does (#1381): `documentPassages` for the editor's. */
   passages?: ChatPassages;
   /**
@@ -312,9 +316,17 @@ export function createChat(options: ChatOptions): Chat {
       const question = open.session.askInstead(agent);
       if (question !== null) open.inflight = question;
     },
+    // A failure's Try Again (#1878): the same message, in flight again as above.
+    askAgain: () => {
+      const open = current;
+      if (!open?.session) return;
+      const question = open.session.askAgain();
+      if (question !== null) open.inflight = question;
+    },
     ...(options.showLog ? { showLog: options.showLog } : {}),
     ...(options.openPreferences ? { openPreferences: options.openPreferences } : {}),
     ...(options.openLink ? { openLink: options.openLink } : {}),
+    ...(options.findFile ? { findFile: options.findFile } : {}),
     ...(options.passages ? { passages: options.passages } : {}),
     ...(options.changes ? { changes: options.changes } : {}),
     ...(options.keeper

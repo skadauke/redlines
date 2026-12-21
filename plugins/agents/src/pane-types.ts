@@ -46,6 +46,13 @@ export interface SetupResult {
   needsTerminal?: boolean;
   /** The person stopped it, or the window that asked for it closed. */
   stopped?: true;
+  /** What it printed is in the agent logs, which Show Log opens (#1889). */
+  log?: true;
+  /**
+   * The program's own last line, where `message` says what failed in plain words (#1889): shown
+   * small under it, for a bug report.
+   */
+  detail?: string;
 }
 
 /** An update or a sign-in under way, which the pane shows and follows to its end. */
@@ -132,7 +139,8 @@ export interface AgentsPaneDeps {
   openLogs(): Promise<void>;
   /**
    * What the palette asked of the pane when it opened it, once: to open Add Agent…, or to look at
-   * every agent again. Without it, the pane is as it opens.
+   * every agent again; or what a failed run's button asked, to open one agent's sheet (#1878).
+   * Without it, the pane is as it opens.
    */
-  takeAction?(): 'add' | 'check' | null;
+  takeAction?(): 'add' | 'check' | { agent: string } | null;
 }
