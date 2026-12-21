@@ -5,9 +5,9 @@
 // view the file before (`boundaries.test.ts`). An empty paragraph that ⇧↩ opened and the caret left
 // is no part of the file, so ⇧↩ at the start of a text block leaves only the letter.
 //
-// Two rows are a matter of taste, written as today until it is decided (#2021): in an empty bullet
-// or numbered item ⇧↩ takes the item out of its list as Return does, and in an empty task it is a
-// line break in the item.
+// In an empty item, of every kind, ⇧↩ is a line break in the item, as in an item with text; Return
+// is the key that leaves a list (decided in #2021). The marker gets its space before the break, so
+// that the item stays an item and a task's box a box (`- [ ] \⏎  x`).
 
 import type { Row } from './rows.ts';
 
@@ -122,7 +122,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'bullet',
     container: 'top',
     place: 'empty',
-    file: '- first⏎⏎x⏎⏎- last⏎',
+    file: '- first⏎- \\⏎  x⏎- last⏎',
   },
   {
     kind: 'bullet',
@@ -146,7 +146,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'bullet',
     container: 'item',
     place: 'empty',
-    file: '- outer⏎  - first⏎- x⏎  - last⏎- after⏎',
+    file: '- outer⏎  - first⏎  - \\⏎    x⏎  - last⏎- after⏎',
   },
   {
     kind: 'bullet',
@@ -170,7 +170,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'bullet',
     container: 'quote',
     place: 'empty',
-    file: '> - first⏎>⏎> x⏎>⏎> - last⏎',
+    file: '> - first⏎> - \\⏎>   x⏎> - last⏎',
   },
   {
     kind: 'numbered',
@@ -194,7 +194,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'numbered',
     container: 'top',
     place: 'empty',
-    file: '1. first⏎⏎x⏎⏎3. last⏎',
+    file: '1. first⏎2. \\⏎   x⏎3. last⏎',
   },
   {
     kind: 'numbered',
@@ -218,7 +218,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'numbered',
     container: 'item',
     place: 'empty',
-    file: '- outer⏎  1. first⏎- x⏎⏎  3. last⏎- after⏎',
+    file: '- outer⏎  1. first⏎  2. \\⏎     x⏎  3. last⏎- after⏎',
   },
   {
     kind: 'numbered',
@@ -242,7 +242,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'numbered',
     container: 'quote',
     place: 'empty',
-    file: '> 1. first⏎>⏎> x⏎>⏎> 3. last⏎',
+    file: '> 1. first⏎> 2. \\⏎>    x⏎> 3. last⏎',
   },
   {
     kind: 'task',
@@ -262,7 +262,7 @@ export const SHIFT_RETURN: Row[] = [
     place: 'end',
     file: '- [ ] first⏎- [ ] apples pears\\⏎  x⏎- [ ] last⏎',
   },
-  { kind: 'task', container: 'top', place: 'empty', file: '- [ ] first⏎- [ ]\\⏎  x⏎- [ ] last⏎' },
+  { kind: 'task', container: 'top', place: 'empty', file: '- [ ] first⏎- [ ] \\⏎  x⏎- [ ] last⏎' },
   {
     kind: 'task',
     container: 'item',
@@ -285,7 +285,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'task',
     container: 'item',
     place: 'empty',
-    file: '- outer⏎  - [ ] first⏎  - [ ]\\⏎    x⏎  - [ ] last⏎- after⏎',
+    file: '- outer⏎  - [ ] first⏎  - [ ] \\⏎    x⏎  - [ ] last⏎- after⏎',
   },
   {
     kind: 'task',
@@ -309,7 +309,7 @@ export const SHIFT_RETURN: Row[] = [
     kind: 'task',
     container: 'quote',
     place: 'empty',
-    file: '> - [ ] first⏎> - [ ]\\⏎>   x⏎> - [ ] last⏎',
+    file: '> - [ ] first⏎> - [ ] \\⏎>   x⏎> - [ ] last⏎',
   },
   { odd: 'the start of the document', file: 'xapples pears⏎⏎Last.⏎' },
   { odd: 'a document of one line', file: 'xapples pears' },

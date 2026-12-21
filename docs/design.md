@@ -1115,7 +1115,18 @@ mode has no counterpart in the desktop app.
   Changes off, an edit that can't be made beside the pending changes around it asks "Making this
   edit accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?" (#1601; "next to this
   paragraph" for a change at its edge, such as the line break before it): Make Edit accepts them
-  (never rejects) and makes the edit, as one step to undo, and it is asked every time. With Track
+  (never rejects) and makes the edit, as one step to undo, and it is asked every time. A format
+  command asks the same with the format's name, "Making this edit accepts Bo Chen's 1 pending change
+  in this paragraph. Make the text bold?", where the format can't be written in the change (bold,
+  italic and the other inline formats on text of another person's insertion, a box checked, a whole
+  insertion or a part of it, in either direction, a whole paragraph or list item another person
+  inserted, and with others' changes beside it, #2080); a format that can be written in it (one
+  taken away) asks nothing, and no format is written around the whole of a pending insertion, which
+  rejecting it would leave behind (`****` reads as a rule): Bold on another person's whole
+  paragraph asks too. Text of your own pending
+  insertion takes the format inside it, as typed text of the insertion, with no question (accepting
+  keeps it with the rest, rejecting takes it with the rest); only a whole paragraph or item of your
+  own, where the syntax would follow the line's opening marker or go around the insertion, asks. With Track
   Changes on, an edit that another person's pending change is in the way of, which no unit holds,
   asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
   edit?", and tracks the edit after. A block key asks first too where accepting another person's
@@ -2341,7 +2352,9 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
+  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).

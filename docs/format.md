@@ -562,7 +562,15 @@ words beside Bo's pending insertion, with Track Changes off, bolds them and leav
 decide, and Heading 2 on the paragraph makes it a heading with his change in it. In a cell the rule
 of the cell still holds ("Bo Chen is in row 2, column 1. Accept or reject it first…"). The syntax
 stays outside pending insertions, and syntax that would have to go in the middle of one is refused,
-because it would split the insertion, and its new part has no decisions of the old.
+because it would split the insertion, and its new part has no decisions of the old. An inline
+format (bold, italic, strikethrough, code, subscript, superscript, Clear Formatting, a link) must
+also leave the same blocks after each decision, each change alone and all of them, as the same
+decision leaves without it: the words of a block may change, its blocks may not. So Bold around the
+whole text of Bo's inserted paragraph, `**<!--ins k3x9-->Text<!--/k3x9-->**`, is refused, since
+rejecting it leaves `****`, a thematic break nobody wrote (#2080); the editor then offers to accept
+his change and bold the text, §3.13. In the author's own insertion, the editor writes an inline
+format as Track Changes on does, inside it as typed text of the insertion, where that makes no mark
+and puts no syntax around the insertion or right after the markers that start a line.
 
 A change of a block's type is made too where a pending change or a comment starts the block's
 text, anyone's (#1601): an insertion, a deletion or a replacement of its first words, a format
@@ -4399,7 +4407,13 @@ Accepting the first leaves the second pending; rejecting the first takes the sec
 stands right against one, in a paragraph that holds a marker, is read with micromark first (`atDelimiter`
 in `widen.ts`). Typing over one `*` of another person's pending bold `**`, or a pasted run next to their
 pending split, can write a file that micromark reads otherwise than the newest view; the paragraph is
-replaced whole instead (#299, #265). Where another person's mark ends at the unit's edge (a pending
+replaced whole instead (#299, #265). A list's `*` bullet that the edit deletes is no
+delimiter: a `*` in a line's container syntax (at most three spaces, block quote markers no further in
+than three spaces, then bullets), with a space or a tab after it, can neither open emphasis nor close
+it, and the Return that leaves a `*` list right after the author's own split is written at its
+grain, as for a `-` list (#1961). A `*` that the edit types is still a delimiter. So are a `*`
+beside the edit, where a marker or a typed letter can let it open or close emphasis, a `*` at a
+line's end and each `*` of a rule. Where another person's mark ends at the unit's edge (a pending
 split's break or deletion of one), the unit is tried with the block beside it, which holds the mark
 whole, before the refusal below applies. The edge is the unit's with the line breaks, white space and
 quote marks (`>`) that carry no text beside it, so that a quote's blank line `>` between the split and

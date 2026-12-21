@@ -1744,6 +1744,36 @@ export function afterBareDeletion(text: string, at: number): boolean {
 }
 
 /**
+ * The text with the `*` of each list bullet written `-` (#1961): a `*` in a line's container syntax
+ * is a bullet or a rule, never an emphasis delimiter. That syntax is at most three spaces, block
+ * quote markers (each `>` no further in than three spaces, so that it is no paragraph's text), then
+ * bullets, each with a space or a tab after it. The space or tab keeps a `*` from opening emphasis,
+ * and what stands in front of it from closing one. A `*` at the line's end isn't one: a fine write
+ * can put a marker after it, which micromark reads as text it can close against (the review of
+ * #2066). Only the text that an edit deletes is read so: a `*` that it types, or one beside it, is
+ * a delimiter. The length and every position stay as they are.
+ */
+function bulletsUnstarred(text: string): string {
+  return text.replace(
+    /^ {0,3}(?:>[ \t]? {0,3})*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)+/gm,
+    (prefix: string, at: number) =>
+      // A rule of `*` is left as it is: it is no bullet, and #1961 needs none of it.
+      STAR_RULE.test(text.slice(at, lineEnd(text, at))) ? prefix : prefix.replaceAll('*', '-'),
+  );
+}
+
+/** A line that is a rule of `*`, in block quotes or not. */
+const STAR_RULE = /^[ \t>]*(?:\*[ \t]*){3,}$/;
+
+/** `text.slice(from, to)` with its bullets unstarred, read in whole lines, from the start of
+ * `from`'s line to the end of `to`'s, which decide whether a `*` is one. */
+function unstarredSlice(text: string, from: number, to: number): string {
+  const start = lineStart(text, from);
+  const end = Math.min(text.length, Math.max(to + 1, lineEnd(text, to)));
+  return bulletsUnstarred(text.slice(start, end)).slice(from - start, to - start);
+}
+
+/**
  * Whether an edit is made at an emphasis delimiter in a paragraph that holds a marker: it replaces
  * or deletes a `*`, `_` or `~`, types one, or sits right against one (a marker between them does not
  * part them). A fine write there can leave the delimiter run cut by a marker, which micromark reads
@@ -1761,7 +1791,12 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
     if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
-    if (DELIMITER.test(edit.insert) || DELIMITER.test(text.slice(edit.from, edit.to))) return true;
+    // A list's bullet `*` that the edit deletes is no delimiter (#1961). A `*` that it types is one,
+    // whatever it may be once typed, and so is a `*` beside it: a marker written there, or a letter
+    // typed in front of it, can let it open or close emphasis (the review of #2066).
+    if (DELIMITER.test(edit.insert) || DELIMITER.test(unstarredSlice(text, edit.from, edit.to))) {
+      return true;
+    }
     const before = text.slice(from, edit.from).replace(/<!--[^]*?-->/g, '');
     const after = text.slice(edit.to, to).replace(/<!--[^]*?-->/g, '');
     return DELIMITER.test(before.slice(-1)) || DELIMITER.test(after.slice(0, 1));
@@ -1784,9 +1819,11 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
+    // `atDelimiter`).
     return (
       DELIMITER.test(edit.insert) ||
-      DELIMITER.test(text.slice(edit.from, edit.to)) ||
+      DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );
   });
