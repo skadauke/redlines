@@ -732,7 +732,13 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  lines not drawn are counted from a plain line of text, never from a short line of the document,
+  which may hold the space above its block, and a table's row, and the block under the table,
+  measure the same whether the table is drawn whole or in part (the room under a table is counted as
+  a block of its own, and the space between a table and a table under it is room above the second
+  one's first row), so the page keeps its length and the view its place while it is scrolled
+  (#1875). A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
@@ -2060,10 +2066,20 @@ Then comes the **tour**, which the document window runs when Preferences says th
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
-   chosen, with a line under them that shows a change in it ("Your changes will look like this and
-   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
-   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
+   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
+   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
+   your git settings." when the handle is git's email and the name the account's. The app's
+   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
+   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
+   There is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
+   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
+   › General › You shows the same guess as placeholders, with no caption. And **your color**
+   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
+   that shows a change in it ("Your changes will look like this and this."). The swatches are one
+   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
+   Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
    line under the menu says only where to change it. With none found it says so and points to Preferences ›
@@ -2101,7 +2117,19 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time.
+same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
+settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
+and the command line's link it installed, its caches, the web view's storage and its preferences),
+in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
+Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
+starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
+installs`, and each step can be run again after any interruption and finishes the job. The app
+never empties `Test installs`, which grows by a folder with each test install: it holds nothing
+of the person's own setup, and is safe to delete by hand. While a
+setup is set aside, every start says that this is a new install. The logs stay, and so do which
+app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
+runs. `src-tauri/src/new_install.rs` lists every place.
 
 ### 5.12 Feature list
 
@@ -2363,6 +2391,10 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
 | `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
 | `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `new-install.ts` | Dev builds: "Start as a new install? Redlines sets aside its settings and saved windows, …" (Start as New Install) | ask | lower right |
+| `new-install.ts` | Dev builds: "Restore your setup? Redlines moves what this new install made into Redlines Set Aside › Test installs, …" (Restore My Setup) | ask | lower right |
+| `new-install.ts` | Dev builds: what a start couldn't set aside or put back: "Restore My Setup couldn’t do all of it: *what*." | warning | top center |
+| `new-install.ts` | Dev builds, on every start while a setup is set aside: "This is a new install, for testing. Help › Restore My Setup brings your own setup back." | news | lower right |
 | `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
@@ -2482,8 +2514,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
+offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
@@ -3283,6 +3325,17 @@ second copy earlier on the PATH shows), and the version beside the name in the s
   installed, which its path says: `brew upgrade --cask` for a Homebrew install, `npm install -g
   <package>@latest` for a global npm install, and the agent's own `update` for any other
   (`claude update`, `codex update`). Redlines looks again when it ends.
+- **While an update runs** (#1889) its button says so, with the theme's quiet spinner (a gray ring
+  that turns, and stands still for less motion) and "Updating…", and waits; so do the other
+  buttons, but Cancel. The chip says Updating… too, and the Account line keeps its state. It ends
+  with "Updated to version 0.41.0.", or, when the newest is out still (a package manager's list can
+  lag), "The update ran, but version 0.40.0 is still installed." with what it said; one that failed
+  says why in plain words with what to do (not allowed to write where the program is: run it in
+  Terminal, with its command; no network; the package manager missing; the disk full; its time up;
+  else Show Log), with the updater's own last line small under it for a bug report
+  (`updateResult` in `agent-setup-result.ts`, which the update notices use too). The look after
+  keeps that line, and the sheet offers **Show Log**, which opens the agent logs: the app writes each update's output there (`<time>-update-<agent>.jsonl`), filtered as its
+  last line is, with anything like a secret left out.
 - **A newer version** (#527): a program that is fine but older than the newest shows Update too, and
   says "Version 2.2.0 is available." Update shows only then, or when the program is too old. The newest
   is the version npm's registry lists for the agent's package (the one its own updater installs), which

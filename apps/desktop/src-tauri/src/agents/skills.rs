@@ -54,6 +54,9 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every agent that has a skill.
+    pub const ALL: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::OpenClaw];
+
     /// The agent with this id, as Preferences names it.
     pub fn named(id: &str) -> Option<Kind> {
         match id {
@@ -65,7 +68,7 @@ impl Kind {
     }
 
     /// The skill's folder, below the home folder.
-    fn relative_folder(self) -> &'static str {
+    pub fn relative_folder(self) -> &'static str {
         match self {
             Kind::Claude => ".claude/skills/redlines",
             Kind::Codex => ".agents/skills/redlines",
@@ -309,6 +312,21 @@ pub fn status(kind: Kind, home: &Path) -> Status {
         current: kind.current(),
         message: found.message,
     }
+}
+
+/// Whether the skill at an agent's folder is the app's, of any version: what Start as a New Install
+/// sets aside (`new_install.rs`). A skill of somebody's own with the same name, or a link, isn't.
+pub fn is_ours_at(kind: Kind, home: &Path) -> bool {
+    matches!(
+        status(kind, home).state,
+        State::Current | State::Older | State::Newer
+    )
+}
+
+/// This app's copy of the skill for an agent, for tests that install one by hand.
+#[cfg(test)]
+pub fn copy_of(kind: Kind) -> &'static str {
+    kind.copy()
 }
 
 /// What a copy written is.
