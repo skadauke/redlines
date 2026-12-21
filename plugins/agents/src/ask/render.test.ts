@@ -205,4 +205,42 @@ describe('renderAnswer', () => {
     root.querySelector('.rl-qa-cite')?.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
   });
+
+  it('draws an answer’s links (#1881): a Markdown link, an address written out, and a file', async () => {
+    const openLink = vi.fn();
+    const open = vi.fn();
+    const root = renderAnswer(
+      'Read [the format](https://example.org/format) and https://example.org/guide. See [a.md](a.md:3), **[bold](https://example.org/b)**, `https://example.org/code` and [x](javascript:alert(1)) [1].\n\nSources:\n[1] "until paid in full"',
+      {
+        has: (quote) => present.has(quote),
+        show: vi.fn(),
+        openLink,
+        findFile: (path) => Promise.resolve(path === 'a.md' ? { file: '/proj/a.md', open } : null),
+      },
+    );
+    document.body.append(root);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const links = [...root.querySelectorAll('a')];
+    expect(links.map((a) => [a.textContent, a.title])).toEqual([
+      ['the format', 'https://example.org/format'],
+      ['https://example.org/guide', 'https://example.org/guide'],
+      ['a.md', '/proj/a.md'],
+      ['bold', 'https://example.org/b'],
+    ]);
+    expect(root.querySelector('strong a')?.textContent).toBe('bold');
+    // Code stays code, an address that is no link stays as written, and a citation is a citation.
+    expect(root.querySelector('code')?.textContent).toBe('https://example.org/code');
+    expect(root.textContent).toContain('[x](javascript:alert(1))');
+    expect(root.querySelector('p .rl-qa-cite')?.textContent).toBe('[1]');
+    links[1]?.click();
+    expect(openLink).toHaveBeenCalledWith('https://example.org/guide');
+    links[2]?.click();
+    expect(open).toHaveBeenCalledWith(3);
+  });
+
+  it('draws a link as its words where the host opens no links', () => {
+    const { root } = draw('Read [the format](https://example.org/format).');
+    expect(root.querySelector('a')).toBeNull();
+    expect(root.textContent).toBe('Read the format.');
+  });
 });
