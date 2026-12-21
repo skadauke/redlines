@@ -82,7 +82,7 @@ and when, and the comment threads, are in a block at the end of the file.
 - **Preferences** (⌘,): your name and handle, the default folder for new documents, themes, zoom and
   text size (the text alone goes from 25% to 400%), the editor's habits (including where images are saved
   and whether the word count shows), and the agents.
-- **Agents.** Select text and press ⌥⌘A (or Ask in the toolbar) to ask a question, answered in a
+- **Agents.** Select text and press ⌥⌘K (or Ask in the toolbar) to ask a question, answered in a
   bubble beside it. Write `@Claude` or `@Codex` in a comment and post it, and that agent works on the
   thread: one gray line shows what it is doing (with Stop), then a short reply appears in the
   thread, and any change it makes is a tracked change in its name, for you to accept or reject. An
