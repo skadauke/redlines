@@ -471,6 +471,31 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
   return { from: doc.line(start).from + quote.length, to: doc.line(end).to };
 }
 
+/**
+ * Tasks pasted at the start of an item with no box, written as the same paste at the end of the
+ * item before it, where that makes the same text: an insertion after the item before, which leaves the item, the
+ * rest of the list and other people's changes in it as they are. Written in front of the item's
+ * text, a box pasted there stands between its bullet and the replacement's marks, and the tracked
+ * layer replaces the whole list (#2043). Null where there is no item before in the same list (the
+ * first item keeps its own plan), or where the end of its first line makes other text (a paragraph
+ * of more lines, the paste then splitting it).
+ */
+function afterPrevious(
+  state: EditorState,
+  node: Node,
+  pasted: PastedItem[],
+  before: KeyEdit,
+): KeyEdit | null {
+  const previous = node.prevSibling;
+  if (previous?.name !== 'ListItem') return null;
+  const at = state.doc.lineAt(previous.from).to;
+  const moved = state.update({ selection: EditorSelection.single(at) }).state;
+  const after = planItems(moved, pasted);
+  if (!after || after.block || after.refusal) return null;
+  const made = (edit: KeyEdit) => state.update({ changes: edit.changes }).state.doc.toString();
+  return made(after) === made(before) ? after : null;
+}
+
 function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -579,12 +604,16 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const copy = box ? state.sliceDoc(box.from, block.text.from) : '';
     const tail = `${sep}${item.indent}${markerAt(pasted.length)}${item.after}${copy}`;
     const insert = inPlace() + rest();
-    return {
+    const before: KeyEdit = {
       changes: [{ from: start, insert: insert + tail }],
       selection: EditorSelection.single(start + insert.length),
       userEvent: 'input.paste',
       caretAfterText: { from: start, text: insert },
     };
+    // A box pasted into an item with none would stand right behind the item's marker, in the
+    // insertion: written after the item before instead, where there is one (#2043).
+    const boxed = !box && !!pasted[0]?.box;
+    return (boxed && afterPrevious(state, item.node, pasted, before)) || before;
   }
   if (head >= end) {
     // After the item: after its last line, and after the items nested in it.

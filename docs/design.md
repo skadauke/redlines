@@ -2023,7 +2023,10 @@ Export as PDF are built.
   written as items (format §3.12), and the notice says so: the paste never goes in as text there.
   In a list of tasks too: where the item's replacement would stand between a task's bullet and its
   box, which a reader then takes for text, the list is replaced, and so it is for tasks pasted into
-  an item with no box (#2043).
+  an empty item with no box, or at the start of a list's first item (#2043). At the start of a
+  later item with no box, the tasks go in after the item before it, as a paste at its end does:
+  one insertion, which leaves the item, the rest of the list and other people's changes in it as
+  they are.
   A paste of items goes in whole or not at all (#2107). Its steps (the marker's space or the
   selection's deletion, the items, what followed the list) are one step to undo, and each is
   tried on the text it will meet before it is made: a first step that would be refused sends the

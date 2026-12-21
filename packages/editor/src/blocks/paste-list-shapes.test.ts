@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
-import { newestView } from '@redlines/format';
+import { accept, applyChanges, newestView, parse, reject } from '@redlines/format';
 import {
   checkInvariants,
   invariantProblems,
@@ -681,12 +681,43 @@ describe('tasks pasted into a bullet: the boxes are checkboxes in the file too',
       off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- three⏎',
       on: '<sub - one⏎- ⏎- three>⏎- one⏎- [ ] pqa⏎- [x] pqb‸⏎- three</sub>',
     },
+    // At an item's start, the paste is written as at the end of the item before: an insertion
+    // there, which leaves the item and the rest of the list as they are.
     {
       name: 'at the start of an item',
       doc: '- one⏎- ‸two⏎- three⏎',
       paste: '- [ ] pqa⏎- [x] pqb',
       off: '- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- three⏎',
-      on: '<sub - one⏎- two⏎- three>⏎- one⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎- three</sub>',
+      on: '- one<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two⏎- three',
+    },
+    {
+      name: 'at the start of the last item',
+      doc: '- one⏎- two⏎- ‸three⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎- two⏎- [ ] pqa⏎- [x] pqb‸⏎- three⏎',
+      on: '- one⏎- two<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- three',
+    },
+    {
+      name: 'at the start of a nested item',
+      doc: '- one⏎  - pqd⏎  - ‸pqf⏎- three⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎  - pqd⏎  - [ ] pqa⏎  - [x] pqb‸⏎  - pqf⏎- three⏎',
+      on: '- one⏎  - pqd<ins><split>⏎  - [ ] pqa<split>⏎  - [x] pqb‸</ins>⏎  - pqf⏎- three',
+    },
+    {
+      name: 'at the start of an item after one with items nested in it',
+      doc: '- one⏎  - pqd⏎- ‸two⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- one⏎  - pqd⏎- [ ] pqa⏎- [x] pqb‸⏎- two⏎',
+      on: '- one⏎  - pqd<ins><split>⏎- [ ] pqa<split>⏎- [x] pqb‸</ins>⏎- two',
+    },
+    // The first item has no item before it: the list is replaced, as on an empty item.
+    {
+      name: 'at the start of the first item',
+      doc: '- ‸one⏎- two⏎',
+      paste: '- [ ] pqa⏎- [x] pqb',
+      off: '- [ ] pqa⏎- [x] pqb‸⏎- one⏎- two⏎',
+      on: '<sub - one⏎- two>⏎- [ ] pqa⏎- [x] pqb‸⏎- one⏎- two</sub>',
     },
     {
       name: 'into the empty last item',
@@ -847,4 +878,56 @@ describe('the new shapes at every caret of a list', () => {
       }, 60_000);
     }
   }
+});
+
+// #2132's review: tasks pasted at the start of an item in a long list were written as one
+// replacement of the whole list, which doubled the file and took in another person's insertion
+// far from the caret. Written after the item before, the change is a few bytes, and his insertion
+// stays a change of its own, decided alone.
+describe('tasks at the start of an item in a long list: a narrow insertion', () => {
+  it('300 items, his insertion 149 items away', () => {
+    const lines = Array.from({ length: 300 }, (_, i) => `- pq${i + 2}`);
+    lines[0] = '- pq2<ins>bob</ins>';
+    lines[149] = `- ‸pq151`;
+    const result = runScript({
+      name: '300 items',
+      doc: `${lines.join('⏎')}⏎`,
+      keys: [{ paste: text('- [ ] pqa⏎- [x] pqb') }],
+      tc: true,
+      expect: {},
+      others: 'bo',
+    });
+    const off = runScript({
+      name: '300 items, Track Changes off',
+      doc: `${lines.join('⏎')}⏎`,
+      keys: [{ paste: text('- [ ] pqa⏎- [x] pqb') }],
+      tc: false,
+      expect: {},
+      others: 'bo',
+    });
+    const body = (file: string) => file.replace(/\n<!-- redlines[^]*$/, '\n');
+    const his = parse(result.start).marks.map((mark) => mark.id);
+    expect(his).toHaveLength(1);
+    const marks = parse(result.file).marks;
+    // His insertion is still a mark of its own, with its id.
+    expect(marks.filter((mark) => mark.id === his[0]).map((mark) => mark.kind)).toEqual(['ins']);
+    // The paste's change is small: the two items and its marks, nowhere near the list's size.
+    expect(body(result.file).length - body(result.start).length).toBeLessThan(200);
+    const ours = [...new Set(marks.map((mark) => mark.id))].filter((id) => id !== his[0]);
+    expect(ours.length).toBeGreaterThan(0);
+    const decide = (how: typeof accept) =>
+      ours.reduce(
+        (file, id) =>
+          parse(file).marks.some((mark) => mark.id === id)
+            ? applyChanges(file, how(file, id))
+            : file,
+        result.file,
+      );
+    // Rejected: the text as it was, byte for byte (the ledger keeps Ada among its people).
+    expect(body(decide(reject))).toBe(body(result.start));
+    // Accepted: the file Track Changes off makes, his insertion still pending in it.
+    const accepted = decide(accept);
+    expect(body(accepted)).toBe(body(off.file));
+    expect(parse(accepted).marks.map((mark) => mark.id)).toEqual(his);
+  }, 60_000);
 });
