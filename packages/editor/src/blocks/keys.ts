@@ -14,7 +14,7 @@ import {
   Text,
   type Transaction,
 } from '@codemirror/state';
-import type { TextChange } from '@redlines/format';
+import { newestView, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   bodyEnd,
@@ -59,7 +59,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
-import { joinsNewestStep, joinsStep } from '../history/index.ts';
+import { joinsNewestStep, joinsStep, undo } from '../history/index.ts';
 import { nextTextStart, planBackspace, planDelete } from './joins.ts';
 import { wrapCaret } from './wrap-caret.ts';
 import {
@@ -249,6 +249,53 @@ function seatCaret(view: EditorView): void {
   selection.collapse(at.node, at.offset);
 }
 
+/** The annotations a key's edit is made with: its history step, the Return's record, the tracked
+ * layer's way of writing it and where the caret goes. A probe of the edit is made with them too. */
+export function keyEditAnnotations(
+  state: EditorState,
+  edit: KeyEdit & { isolateBefore?: boolean },
+): Annotation<unknown>[] {
+  // A step that the next joins is isolated only from the step before it.
+  const isolate = edit.isolateBefore ? 'before' : edit.join ? 'after' : 'full';
+  const annotations: Annotation<unknown>[] = [isolateHistory.of(isolate)];
+  if (edit.untrackedAnswer) annotations.push(untrackedAnswerAnnotation.of(true));
+  if (edit.join && !edit.isolateBefore) annotations.push(joinsStep.of(true));
+  if (edit.joinsNewest) annotations.push(joinsNewestStep.of(true));
+  if (edit.record ?? edit.userEvent.startsWith('input.break')) {
+    annotations.push(returnAnnotation.of(true));
+  }
+  let located = edit.open;
+  if (edit.open) {
+    // Where the line stands in the text the key planned, for a write that replaces the text round it.
+    let locate: Locate | undefined;
+    if (!edit.open.item && !edit.open.line && !edit.final) {
+      const planned = state.update({ changes: edit.changes, filter: false });
+      const at = locateOf(planned.newDoc, requestedLine(planned, edit.open));
+      if (at) locate = at;
+    }
+    located = locate ? { ...edit.open, locate } : edit.open;
+    annotations.push(openAnnotation.of(located));
+  }
+  if (edit.open?.line) annotations.push(holdViewAnnotation.of(true));
+  if (edit.intent) annotations.push(recordedAs(edit.intent));
+  if (edit.plain) annotations.push(trackedEditAnnotation.of(true));
+  if (edit.widenFirst) annotations.push(widenFirstAnnotation.of(true));
+  if (edit.openPlain) annotations.push(openPlainAnnotation.of(edit.openPlain));
+  if (edit.range) annotations.push(caretAnnotation.of({ range: edit.range }));
+  else if (edit.caretBefore !== undefined) {
+    annotations.push(caretAnnotation.of({ before: edit.caretBefore }));
+  } else if (edit.caretExact !== undefined) {
+    annotations.push(caretAnnotation.of({ exact: edit.caretExact }));
+  } else if (edit.caretAt !== undefined) annotations.push(caretAnnotation.of({ at: edit.caretAt }));
+  else if (edit.caretInOpen && edit.open)
+    annotations.push(caretAnnotation.of({ inOpen: located ?? edit.open }));
+  else if (edit.caretOnLine) annotations.push(caretAnnotation.of({ onLine: edit.caretOnLine }));
+  else if (edit.caretAfterText) {
+    annotations.push(caretAnnotation.of({ afterText: edit.caretAfterText }));
+  }
+  return annotations;
+}
+
 /**
  * Dispatches a key's edit: one step to undo, apart from the typing around it, recorded by the
  * tracked layer as its user event says, and, for a Return, kept in the record of Returns.
@@ -273,44 +320,7 @@ export function applyKeyEdit(
     }
     return true;
   }
-  // A step that the next joins is isolated only from the step before it.
-  const isolate = edit.isolateBefore ? 'before' : edit.join ? 'after' : 'full';
-  const annotations: Annotation<unknown>[] = [isolateHistory.of(isolate)];
-  if (edit.untrackedAnswer) annotations.push(untrackedAnswerAnnotation.of(true));
-  if (edit.join && !edit.isolateBefore) annotations.push(joinsStep.of(true));
-  if (edit.joinsNewest) annotations.push(joinsNewestStep.of(true));
-  if (edit.record ?? edit.userEvent.startsWith('input.break')) {
-    annotations.push(returnAnnotation.of(true));
-  }
-  let located = edit.open;
-  if (edit.open) {
-    // Where the line stands in the text the key planned, for a write that replaces the text round it.
-    let locate: Locate | undefined;
-    if (!edit.open.item && !edit.open.line && !edit.final) {
-      const planned = view.state.update({ changes: edit.changes, filter: false });
-      const at = locateOf(planned.newDoc, requestedLine(planned, edit.open));
-      if (at) locate = at;
-    }
-    located = locate ? { ...edit.open, locate } : edit.open;
-    annotations.push(openAnnotation.of(located));
-  }
-  if (edit.open?.line) annotations.push(holdViewAnnotation.of(true));
-  if (edit.intent) annotations.push(recordedAs(edit.intent));
-  if (edit.plain) annotations.push(trackedEditAnnotation.of(true));
-  if (edit.widenFirst) annotations.push(widenFirstAnnotation.of(true));
-  if (edit.openPlain) annotations.push(openPlainAnnotation.of(edit.openPlain));
-  if (edit.range) annotations.push(caretAnnotation.of({ range: edit.range }));
-  else if (edit.caretBefore !== undefined) {
-    annotations.push(caretAnnotation.of({ before: edit.caretBefore }));
-  } else if (edit.caretExact !== undefined) {
-    annotations.push(caretAnnotation.of({ exact: edit.caretExact }));
-  } else if (edit.caretAt !== undefined) annotations.push(caretAnnotation.of({ at: edit.caretAt }));
-  else if (edit.caretInOpen && edit.open)
-    annotations.push(caretAnnotation.of({ inOpen: located ?? edit.open }));
-  else if (edit.caretOnLine) annotations.push(caretAnnotation.of({ onLine: edit.caretOnLine }));
-  else if (edit.caretAfterText) {
-    annotations.push(caretAnnotation.of({ afterText: edit.caretAfterText }));
-  }
+  const annotations = keyEditAnnotations(view.state, edit);
   if (edit.final) {
     // A block change as the format wrote it: final, markers and all. Made in Clean, it shows in
     // the markup view, as typing's tracked changes do.
@@ -510,9 +520,41 @@ function planOrAsk<T extends unknown[]>(
     : edit;
 }
 
+/** A line's quote markers, list marker and box, which a pasted item is written with anew. */
+const PASTED_MARKERS = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?)?/;
+
+/** The characters of `source` by count, but white space and digits (which a list renumbers). */
+function characters(source: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const char of source)
+    if (!/[\s\d]/.test(char)) counts.set(char, (counts.get(char) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * Whether the newest text of `after` holds every character of the pasted `text` that the newest
+ * text of `before` didn't (its markers and boxes aside, which a paste writes anew): nothing of the
+ * paste was dropped (#2107).
+ */
+export function holdsPaste(before: string, after: string, text: string): boolean {
+  const was = characters(newestView(before).text);
+  const now = characters(newestView(after).text);
+  const wanted = text
+    .split('\n')
+    .map((line) => line.replace(PASTED_MARKERS, ''))
+    .join('\n');
+  for (const [char, count] of characters(wanted)) {
+    if ((now.get(char) ?? 0) - (was.get(char) ?? 0) < count) return false;
+  }
+  return true;
+}
+
 /**
  * A paste of list items into a list item (`planListPaste`): one step to undo, a selection in the
  * item deleted first as typing deletes it. False where the paste is not that, and goes in as text.
+ * It goes in whole or not at all (#2107): a step after the first that the tracked layer would refuse
+ * or ask about, or that has no plan, puts its text in instead, and a paste that still lost some of
+ * its text is taken back and left to the text path.
  */
 export function pasteListItems(view: EditorView, text: string): boolean {
   const pasted = pastedItems(text);
@@ -523,8 +565,39 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   // One budget for the parser for the whole paste, which every step below takes from: where the
   // parse can't reach the list in it, the list is read from its lines (#2091).
   const clock = parseClock();
-  /** Whether the tracked layer would refuse an edit: it is not made, and the paste goes in as text. */
-  const refused = (at: EditorState, edit: KeyEdit) =>
+  /** What the tracked layer does with an edit on `at`: makes it, refuses it, or asks about it. */
+  const probe = (at: EditorState, edit: KeyEdit): 'made' | 'refused' | 'asked' => {
+    if (edit.refusal) return edit.untracked ? 'asked' : 'refused';
+    if (edit.accepted) return 'asked';
+    // The transaction `applyKeyEdit` makes, not dispatched: with the annotations the edit is made
+    // with (a widened write, a Return's record), the probe's only where the edit has another form.
+    const annotations = keyEditAnnotations(at, edit);
+    if (edit.final) annotations.push(trackedEditAnnotation.of(true));
+    if (edit.fallback && !edit.fallback.refusal) annotations.push(probeAnnotation.of(true));
+    const effects = at.update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations,
+    }).effects;
+    const refusedHere = effects.some((effect) => effect.is(refusedEditEffect));
+    const heldHere = effects.some((effect) => effect.is(heldEditEffect));
+    // Where the edit has another form, `applyKeyEdit` makes that one when this is refused or held,
+    // or asks in the other form's words where that one only refuses.
+    if (edit.fallback && (refusedHere || heldHere)) {
+      if (heldHere && edit.fallback.refusal !== undefined && !edit.fallback.untracked)
+        return 'asked';
+      return probe(at, {
+        ...edit.fallback,
+        ...(edit.join ? { join: true, userEvent: edit.userEvent } : {}),
+      });
+    }
+    if (refusedHere) return 'refused';
+    return heldHere ? 'asked' : 'made';
+  };
+  /** In a list of tasks, whether the tracked layer has no fine form for an edit: the paste goes in
+   * as text there, as before #1876 (#2043). */
+  const unfineInTasks = (at: EditorState, edit: KeyEdit) =>
     at
       .update({
         changes: edit.changes,
@@ -533,18 +606,57 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
-  /** What followed the list in the paste, after the list, in the same step to undo: only where the
-   * items went in (the text was `before` them). */
-  const rest = (before: Text): void => {
-    if (view.state.doc.eq(before)) return;
-    const edit = planRest(view.state, pasted, clock);
-    if (edit) applyKeyEdit(view, { ...edit, joinsNewest: true });
+  /**
+   * A step after the first: made only where the tracked layer makes it as it is (a question in the
+   * middle of a paste would leave its first steps made and the rest to an answer). Whether it went in.
+   */
+  const step = (edit: KeyEdit | null): boolean => {
+    if (!edit || probe(view.state, edit) !== 'made') return false;
+    const before = view.state.doc;
+    applyKeyEdit(view, edit);
+    return !view.state.doc.eq(before);
+  };
+  /** The paste as text at the caret, joined to its step, where the items didn't go in. */
+  const asText = (): boolean => {
+    const at = view.state.selection.main.head;
+    return step({
+      changes: [{ from: at, insert: text }],
+      selection: EditorSelection.single(at + text.length),
+      userEvent: 'delete.selection',
+      join: true,
+    });
+  };
+  /** What followed the list in the paste, after the list, in the same step to undo; where that
+   * isn't made, after the last pasted item's line, as text: never at a caret with text after it. */
+  const rest = (): void => {
+    const trailing = pasted.at(-1)?.trailing;
+    if (!trailing) return;
+    const planned = planRest(view.state, pasted, clock);
+    if (planned && step({ ...planned, joinsNewest: true })) return;
+    const end = view.state.doc.lineAt(view.state.selection.main.head).to;
+    step({
+      changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
+      selection: view.state.selection,
+      userEvent: 'input.paste',
+      joinsNewest: true,
+    });
+  };
+  /** The end of a paste whose first step went in: all of it is in, or it is taken back (one Undo,
+   * its steps being one step) and left to the text path, which writes it as text or refuses it
+   * with its own words: never half a paste, and never a paste that says nothing. */
+  const finish = (base: Text): boolean => {
+    if (holdsPaste(base.toString(), view.state.doc.toString(), text)) return true;
+    if (!view.state.doc.eq(state.doc))
+      undo({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
+    if (!view.state.doc.eq(state.doc)) console.error('A list paste taken back left a change');
+    return false;
   };
   // The plan is made as it is. Where the tracked layer has no fine form for it (an item that holds
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
   // that holds it, written with the items as items, or asks, as for any edit: a paste of items
   // never goes in as text, which would leave its first marker in the item (#1876). In a list of
-  // tasks the paste goes in as text there, as before (`inTaskList`).
+  // tasks the paste goes in as text there, as before (`inTaskList`). Where the first step would be
+  // refused, the paste goes in as text too.
   const tasks = inTaskList(state, main.head, clock);
   if (main.empty) {
     const bare = bareMarkerAt(state);
@@ -563,20 +675,23 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: trackedEditAnnotation.of(true),
       }).state;
       const planned = planListPaste(after, pasted, clock);
-      if (!planned || refused(after, planned)) return false;
+      if (!planned || probe(after, planned) !== 'made') return false;
       applyKeyEdit(view, space);
-      const edit = planListPaste(view.state, pasted, clock);
-      const spaced = view.state.doc;
-      if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
-      rest(spaced);
-      return true;
+      if (view.state.doc.eq(state.doc)) return false;
+      const items = planListPaste(view.state, pasted, clock);
+      if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+      else asText();
+      return finish(state.doc);
     }
     const planned = planListPaste(state, pasted, clock);
-    if (!planned || (tasks && refused(state, planned)) || !applyKeyEdit(view, planned)) {
-      return false;
-    }
-    rest(state.doc);
-    return true;
+    if (!planned) return false;
+    const first = probe(state, planned);
+    if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    if (!applyKeyEdit(view, planned)) return false;
+    // Asked about: the question writes it, or nothing.
+    if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
+    rest();
+    return finish(state.doc);
   }
   // Over a selection: planned on the text without it first, so that nothing is deleted for a paste
   // that then goes in as text.
@@ -597,33 +712,27 @@ export function pasteListItems(view: EditorView, text: string): boolean {
     // Named as the paste is, which the history joins it to.
     userEvent: 'input.paste',
   };
-  if (refused(state, deletion)) return false;
+  if (probe(state, deletion) !== 'made') return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
   const planned = planListPaste(without, pasted, clock);
-  if (!planned || (tasks && refused(without, planned))) return false;
-  const before = state.doc;
+  if (
+    !planned ||
+    probe(without, planned) === 'refused' ||
+    (tasks && unfineInTasks(without, planned))
+  ) {
+    return false;
+  }
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
-  if (view.state.doc.eq(before)) return true;
-  const edit = planListPaste(view.state, pasted, clock);
+  if (view.state.doc.eq(state.doc)) return true;
+  const deleted = view.state.doc;
   // Named as a deletion, which the history joins to the step before it (only typing and deletions
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
-  // selection above, and no shape the sweeps try (every selection of the swept lists, Track Changes on and
-  // off) plans differently after the real deletion: a plan that is gone is a bug, which is reported, not a paste to lose.
-  // The text goes in rather than lose the paste.
-  if (!edit) console.error('A list paste that planned before its deletion has no plan after it');
-  const at = view.state.selection.main.head;
-  const deleted = view.state.doc;
-  applyKeyEdit(view, {
-    ...(edit ?? {
-      changes: [{ from: at, insert: text }],
-      selection: EditorSelection.single(at + text.length),
-    }),
-    userEvent: 'delete.selection',
-    join: true,
-  });
-  if (edit) rest(deleted);
-  return true;
+  // selection above; where it is gone after the real deletion, or isn't made, the text goes in.
+  const items = planListPaste(view.state, pasted, clock);
+  if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+  else asText();
+  return finish(deleted);
 }
 
 /** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
