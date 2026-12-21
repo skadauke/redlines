@@ -128,7 +128,7 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
-import { parse } from './parse.ts';
+import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
 import type { Verbatim } from './scan.ts';
@@ -153,6 +153,7 @@ import {
   heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
+  ordersReadNear,
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
@@ -6462,7 +6463,20 @@ function editsWideningIn(
           } catch {
             // no unit holds it: the fine write stays
           }
-          if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          // A replacement that reads otherwise in some order of decisions where the fine write
+          // does too (#1926: the unit holds the edit and not the change it reads against) mends
+          // nothing: the fine write stays.
+          if (
+            whole &&
+            !readsOtherMicromark(text, whole.changes) &&
+            !(
+              !readsOtherMicromark(text, written.changes) &&
+              changesReadOtherwiseInOrders(text, list, whole.changes) &&
+              changesReadOtherwiseInOrders(text, list, written.changes)
+            )
+          ) {
+            return whole;
+          }
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block
@@ -6895,9 +6909,69 @@ function delimiterOrdersDiffer(
   // A pasted run that holds an HTML tag beside a delimiter reads in more ways than the file shows
   // it, in the orders of deciding the marks around it (#1135): each is read, not only compared.
   const tagged = edits.some((edit) => /<\/?[a-z]/i.test(edit.insert) && /[*_~]/.test(edit.insert));
+  if (tagged && ordersReadOtherwiseNear(after, first, last)) return true;
+  return ordersDifferNear(after, first, last) || changesReadOtherwiseInOrders(text, edits, changes);
+}
+
+/**
+ * Whether `changes`, the write of `edits` at a delimiter, leave two changes or more in the
+ * paragraph, all of one person's, the writer's (#1926), that read otherwise than the newest view in
+ * some order of deciding them: deciding one can bring a letter, or the other's marker, against a
+ * run that the write left reading as its view. The unit is replaced, the neighbor taken into the
+ * one change. Not where another person's change is in the paragraph (their changes stay theirs),
+ * nor where there are more changes or states than are read (`ordersReadNear`'s `unread`, a limit of
+ * the reading, not a finding), nor where the file before the edit didn't read alike in every
+ * order, which is the file's doing and stays as it is.
+ */
+function changesReadOtherwiseInOrders(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (changes.length === 0 || edits.length === 0) return false;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
   return (
-    (tagged && ordersReadOtherwiseNear(after, first, last)) || ordersDifferNear(after, first, last)
+    ownChangesNear(after, first, last) &&
+    ordersReadNear(after, first, last) === 'otherwise' &&
+    ordersReadNear(
+      text,
+      Math.min(...edits.map((edit) => edit.from)),
+      Math.max(...edits.map((edit) => edit.to)),
+    ) === 'alike'
   );
+}
+
+/** Whether the paragraphs from `first` to `last` of `file` hold two changes or more (insertions,
+ * deletions, substitutions, splits), all of one person's. The markers are counted from the text
+ * first, the cheap test. */
+function ownChangesNear(file: string, first: number, last: number): boolean {
+  let from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)));
+  const next = file.indexOf('\n\n', last);
+  const to = next < 0 ? file.length : next;
+  if ((file.slice(from, to).match(/<!--(?:ins|del|sub|split) [a-z0-9]{4}/g)?.length ?? 0) < 2) {
+    return false;
+  }
+  // A closer whose opener has a line of its own above the paragraph (format §3.3): from there.
+  const here = file.slice(from, to);
+  for (const [, id] of here.matchAll(/<!--\/([a-z0-9]{4})-->/g)) {
+    if (new RegExp(`<!--(?:ins|del|sub) ${id}[ -]`).test(here)) continue;
+    const opener = Math.max(
+      ...['ins', 'del', 'sub'].map((k) => file.lastIndexOf(`<!--${k} ${id}`, from)),
+    );
+    if (opener < 0) continue;
+    from = Math.min(from, Math.max(0, file.lastIndexOf('\n\n', Math.max(0, opener - 1))));
+  }
+  // The stretch with the ledger after it, so that the cost does not grow with the file.
+  const ledger = file.lastIndexOf('<!-- redlines');
+  const stretch = file.slice(from, to);
+  const read = parse(ledger > to ? `${stretch}\n\n${file.slice(ledger)}` : stretch);
+  const near = read.marks.filter(
+    (mark) => mark.kind !== 'cmt' && mark.kind !== 'hl' && mark.kind !== 'fmt',
+  );
+  const people = new Set(near.map((mark) => mark.entry?.by ?? ''));
+  return near.length >= 2 && people.size === 1 && !people.has('');
 }
 
 /** Another person's mark that starts after an edit taking the whole text of an item's first line
@@ -7123,6 +7197,50 @@ function joinsIntoCopy(text: string, edits: readonly TextChange[]): boolean {
       );
     });
   });
+}
+
+/**
+ * A paragraph typed under the last block of the file, where that block is a table, an image alone,
+ * a tag alone or a rule (`opensUnderBlock`, #1847): one edit that types a paragraph break and a
+ * line of text at the end of the block's last line, or at the start of the line under it, with
+ * nothing but blank lines and the ledger after it. Its opener goes alone on the line right under the
+ * block, and its closer alone on the line after the text, `| 1 | 2 |⏎<!--ins k3x9-->⏎⏎x⏎<!--/k3x9-->`: the opener's carrier is its own line break and
+ * the blank line is the insertion's (format §3.3), so rejecting it gives the file back byte for byte
+ * and accepting it leaves `| 1 | 2 |⏎⏎x`, and the block's own lines are as they were. A split at the
+ * block's end (#1834) would change the block while the change is pending; an opener after a blank
+ * line (#514) left that blank line behind when rejected. Undefined for any other edit.
+ */
+function paragraphUnderBlock(
+  plan: Plan,
+  edits: readonly TextChange[],
+  views: Views,
+): TrackedEdits | undefined {
+  const { text, eol } = plan;
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.from !== edit.to) return undefined;
+  const typed = /^\r?\n[ \t]*\r?\n([^\r\n]*)$/.exec(edit.insert)?.[1];
+  if (typed === undefined) return undefined;
+  // The block's last line ends at the edit, or the edit starts the line under it.
+  let end = edit.from;
+  if (end >= eol.length && text.startsWith(eol, end - eol.length)) end -= eol.length;
+  else if (!text.startsWith(eol, end)) return undefined;
+  const under = end + eol.length;
+  const start = lineStart(text, end);
+  const line = text.slice(start, end);
+  if (start <= plan.frontEnd || !opensUnderBlock(line, typed)) return undefined;
+  plan.verbatim ??= scan(text).verbatim;
+  if (plan.verbatim.some((v) => v.from <= end && v.to >= start)) return undefined;
+  // Nothing after it but blank lines, then the ledger or the end of the file.
+  const body = plan.parsed.ledgerRange?.from ?? text.length;
+  if (text.slice(under, body).trim() !== '') return undefined;
+  const id = newMark(plan);
+  const changes = commitTracked(
+    text,
+    [{ from: under, to: under, insert: `<!--ins ${id}-->${eol}${eol}${typed}${eol}<!--/${id}-->` }],
+    plan.ledger,
+    { parsed: plan.parsed, created: [id], views },
+  );
+  return { changes, markIds: [id], extendedIds: [] };
 }
 
 /**
@@ -7364,6 +7482,10 @@ function editsOnce(
   // (format §3.5).
   const code = codeEdits(plan, edits, views);
   if (code) return code;
+  // A paragraph typed under the last block of the file where that block is a table, a picture or a
+  // tag alone, or a rule: its opener goes on the line right under the block (#1847).
+  const under = paragraphUnderBlock(plan, edits, views);
+  if (under) return under;
   // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
   edits = cellEdits(text, edits, plan.parsed);
   checkTableEdits(text, edits, plan.parsed);

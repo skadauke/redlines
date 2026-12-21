@@ -679,10 +679,18 @@ function readHolder(
   let line = start;
   /** The paragraph's top line so far, after its quote markers. */
   let top: string | undefined;
+  /** Whether the line read last, below this one, starts inside markers. */
+  let carried = false;
   for (let lines = 0; lines < 100 && !isBodyStart(text, line); lines++) {
     line = lineStart(text, line - 1);
     const shown = masked(text, line, lineEnd(text, line), hidden).replace(/\r$/, '');
     const bare = shown.replaceAll('\0', '');
+    // A line of nothing but markers, carried from the line above and on into the line below, is a
+    // link in a chain of carriers (format §3.3), as a second mark's opener under the first one's
+    // stands: the paragraph is in the item whose text the marks start, further up (#2026).
+    const carrier = bare === '' && shown.startsWith('\0') && carried;
+    carried = shown.startsWith('\0');
+    if (carrier) continue;
     const above = quotedColumns(shown.replace(/\0+/g, 'x'));
     if (above.depth !== quotes) return undefined;
     if (HAS_BULLET.test(bare.slice(0, prefixLength(bare)))) {
