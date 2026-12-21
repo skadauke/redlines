@@ -27,6 +27,8 @@ test.describe('↓ below a picture in a list item @blocks', () => {
     ['intro', 'Intro.\n\n- item\n\n  ![a picture](picture.png)\n'],
     ['alone', '- item\n\n  ![a picture](picture.png)\n'],
     ['first-line', '- ![a picture](picture.png)\n'],
+    ['task', '- [ ] ![a picture](picture.png)\n'],
+    ['linked', '- [![a picture](picture.png)](https://example.com)\n'],
   ] as const) {
     for (const tracking of [true, false]) {
       test(`${name}: types below the picture, not at the document's start, Track Changes ${tracking ? 'on' : 'off'} (#1848)`, async ({
@@ -38,7 +40,13 @@ test.describe('↓ below a picture in a list item @blocks', () => {
         if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
         await expect(j.page.locator('.rl-image img')).toBeVisible();
         await j.caretAfter('picture.png)');
+        const file = () => j.page.evaluate(() => window.__redlines!.editor.getDoc());
+        const fileBefore = await file();
         await j.press('ArrowDown');
+        await j.settle();
+        // The paragraph ↓ opened is the editor's own until typed in: the file is as it was.
+        expect(await file(), '↓ alone writes nothing').toBe(fileBefore);
+        const opened = await j.cmText();
         await j.type('x');
         await j.settle();
         await j.shotWithCaret(`picture-down-${name}-${tracking ? 'tracked' : 'plain'}`);
@@ -57,6 +65,41 @@ test.describe('↓ below a picture in a list item @blocks', () => {
         } else {
           expect(text, 'a paragraph below the list').toBe(`${body}\n\nx\n`);
         }
+        // Backspace takes back exactly what the letter wrote: the paragraph ↓ opened, and the file
+        // as it was, byte for byte.
+        await j.page.evaluate(() => window.__redlines!.editor.setViewMode('redlines'));
+        await j.settle();
+        await j.press('Backspace');
+        await j.settle();
+        expect(await j.cmText(), 'Backspace takes the letter back').toBe(opened);
+        expect(await file(), 'the file as it was').toBe(fileBefore);
+      });
+      test(`${name}: ↑ from the letter goes back to the picture's line, Track Changes ${tracking ? 'on' : 'off'} (#1848)`, async ({
+        start,
+      }) => {
+        const j = await start({ tracking: false, view: 'redlines' });
+        await save(j.page, 'picture.png');
+        await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), doc);
+        if (tracking) await j.page.evaluate(() => window.__redlines!.editor.setTracking(true));
+        await expect(j.page.locator('.rl-image img')).toBeVisible();
+        await j.caretAfter('picture.png)');
+        await j.press('ArrowDown');
+        await j.type('x');
+        await j.press('ArrowUp');
+        await j.settle();
+        // The caret at the end of the picture's line, where ↓ left it: never before its bullet.
+        const caret = await j.page.evaluate(() => {
+          const { state } = window.__redlines!.editor.view;
+          const head = state.selection.main.head;
+          const line = state.doc.lineAt(head);
+          return { head, line: line.text, end: line.from + line.text.length };
+        });
+        // Soft, so that a run that fails them still shows where a letter goes.
+        expect.soft(caret.line, "on the picture's line").toContain('picture.png)');
+        expect.soft(caret.head, 'at its end').toBe(caret.end);
+        await j.type('y');
+        await j.settle();
+        await j.shotWithCaret(`picture-up-${name}-${tracking ? 'tracked' : 'plain'}`);
       });
     }
   }

@@ -79,7 +79,7 @@ import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.t
 import { blockDrag } from './drag.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
-import { readTag } from '../image-size.ts';
+import { picturesOn } from '../picture-line.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
 import { bareMarkerAt, pastedItems, planListPaste } from './paste.ts';
 import {
@@ -919,12 +919,11 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   const block = blockAt(state, main.head);
   if (!block || block.kind === 'table') return null;
   const quoted = block.containers.some((c) => c.kind === 'quote');
-  const written = ['paragraph', 'html'].includes(block.kind)
-    ? state.sliceDoc(block.text.from, block.text.to)
-    : '';
-  // An image alone: `![…](…)`, or a tag (an image with a size, format §3.5.1), an HTML block, or a
-  // paragraph where a closer follows it on its line (#633).
-  const picture = /^!\[[^\]]*\]\([^)]*\)\s*$/.test(written) || readTag(written) !== null;
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  // The block's last line holds pictures and nothing to type in: drawn on their own, they leave the
+  // caret no line of text there, in any container (#633, #1848).
+  const picture = picturesOn(state, last) !== null;
   if (!quoted && !picture && !['code', 'rule', 'html'].includes(block.kind)) return null;
   // Code with no closing fence runs to the end of the file: a line after it is code (Return writes
   // a plain line break there). ↓ there writes the closing fence first (`closeFenceAtEnd`).
@@ -936,8 +935,6 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   // document's start. ↓ there opens the paragraph below the list (#1848).
   if (!picture && block.containers.some((c) => c.kind === 'item')) return null;
   if (neighbours(state, block).next) return null;
-  const { doc } = state;
-  const last = doc.lineAt(block.lines.to);
   // On the block's last line; the lines above it are CodeMirror's.
   if (main.head < last.from) return null;
   // A row of the block below the caret's: ↓ moves to it. A move back is no row below (#1848).
@@ -970,6 +967,37 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
     true,
   );
 }
+
+/**
+ * ↑ from the first row of a block whose block above ends in a line of pictures alone: the caret
+ * goes to the end of the pictures, where ↓ left it (#1848). CodeMirror's move into a line drawn as
+ * pictures alone has no row of text to land on, and lands at the start of the line, before its
+ * bullet, or at the document's start. Null anywhere else, for CodeMirror's ↑.
+ */
+function planUpOntoPictures(view: EditorView): EditorSelection | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const block = blockAt(state, main.head);
+  if (!block) return null;
+  const line = state.doc.lineAt(main.head);
+  if (line.from > block.lines.from) return null;
+  // A row above in the same line (a line that wraps): CodeMirror's.
+  const moved = view.moveVertically(main, false).head;
+  if (moved < main.head && moved >= line.from) return null;
+  const above = neighbours(state, block).prev;
+  if (!above) return null;
+  const spans = picturesOn(state, state.doc.lineAt(above.lines.to));
+  const end = spans?.at(-1)?.to;
+  return end === undefined ? null : EditorSelection.single(end);
+}
+
+const upKey = blockKey((view) => {
+  const selection = planUpOntoPictures(view);
+  if (!selection) return false;
+  view.dispatch({ selection, userEvent: 'select', scrollIntoView: true });
+  return true;
+});
 
 const downKey = blockKey((view) => {
   const edit = planDownAtEnd(view);
@@ -1066,6 +1094,7 @@ export function blockKeys(): Extension {
         { key: 'Shift-Tab', run: tabKey(true) },
         { key: 'Mod-Enter', run: returnAtEndKey },
         { key: 'ArrowDown', run: downKey },
+        { key: 'ArrowUp', run: upKey },
         { key: 'Shift-Mod-k', run: deleteLineKey },
         // End, as ⌘→ goes: in front of the closers that end a block's text (#434).
         { key: 'End', run: lineBoundaryKey(true) },

@@ -113,6 +113,7 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from './field.ts';
+import { picturesOn } from '../picture-line.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -1306,9 +1307,6 @@ function throughOpenParagraph(
   return { back, text, edit: at, caret: { at: start, length }, item: false };
 }
 
-/** An image alone in its paragraph: `![…](…)`, with pandoc's attributes or not, or an `<img>` tag. */
-const PICTURE = /^(?:!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?|<img\b[^<>]*>)$/i;
-
 /** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
 const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
 
@@ -1318,7 +1316,8 @@ const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
  * (`throughOpenParagraph`, #1826). Not after a table's last row: with the split rejected and the
  * insertion accepted, the text would stand after the row's last pipe, a cell past the header's that
  * every reader drops, so that what was accepted shows nowhere. Nor after an image alone in its
- * paragraph, which a marker on its line keeps from being a figure (format §3.3), nor after a tag
+ * paragraph (`picturesOn`, as the view draws it), which a marker on its line keeps from being a
+ * figure (format §3.3), nor after a tag
  * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
  * pending. There the text is written on its own line below the block, as ↓ at the end of the
  * document wrote it (#514), and the block's lines are left as they are. False where the parse
@@ -1329,7 +1328,11 @@ function splitsFromText(state: EditorState, pos: number): boolean {
   if (tree.length < pos) return false;
   for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name === 'Table') return false;
-    if (node.name === 'Paragraph') return !PICTURE.test(state.sliceDoc(node.from, pos).trim());
+    // A paragraph, or a task's text, of one line of pictures alone, in any container (#1848).
+    if (node.name === 'Paragraph' || node.name === 'Task') {
+      const line = state.doc.lineAt(pos);
+      return !(state.doc.lineAt(node.from).number === line.number && picturesOn(state, line));
+    }
     if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
   }
   return true;
