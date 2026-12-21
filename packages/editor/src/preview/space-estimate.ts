@@ -163,17 +163,23 @@ function cols(text: string): number {
   return n;
 }
 
+/** A quote's markers, `>` at each level, with the spaces around them. */
+const QUOTED = /^(?:[ \t]{0,3}>[ \t]?)+/;
+
 /**
- * The lines of the lists of the text whose text starts past the column's start, as
- * `[line start, columns in, letters drawn]`: an item's line, its text after the marker, and a line
- * indented under an item, after its indentation. A list ends at a line that isn't indented after a
- * blank line; nothing in code fences or front matter is a list's.
+ * The lines of the text that start past the column's start, as
+ * `[line start, columns in, letters drawn, quotes in]`: the lines of lists (an item's line, its
+ * text after the marker, and a line indented under an item, after its indentation) and of quotes
+ * (after their `>`, at each level of the quote, an item's text in a quote after its marker too). A
+ * list ends at a line that isn't indented after a blank line; nothing in code fences or front
+ * matter is a list's, and a callout, drawn as a box of its own, is no quote's.
  */
-export function listLines(doc: Text, end = doc.length): [number, number, number][] {
-  const found: [number, number, number][] = [];
+export function listLines(doc: Text, end = doc.length): [number, number, number, number][] {
+  const found: [number, number, number, number][] = [];
   let fenced = false;
   let inList = false;
   let blank = false;
+  let callout = false;
   let pos = 0;
   let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
   let line = 0;
@@ -188,8 +194,21 @@ export function listLines(doc: Text, end = doc.length): [number, number, number]
     }
     if (FENCE.test(text)) fenced = !fenced;
     if (fenced || FENCE.test(text)) continue;
+    const quoted = QUOTED.exec(text)?.[0];
+    if (!quoted) callout = false;
     if (BLANK.test(text)) {
       blank = true;
+      continue;
+    }
+    if (quoted) {
+      if (blank) inList = false;
+      blank = false;
+      const rest = text.slice(quoted.length);
+      if (/^\[!/.test(rest)) callout = true;
+      if (callout || OTHER.test(rest)) continue;
+      const lead = MARKER.exec(rest)?.[0] ?? '';
+      const quotes = quoted.split('>').length - 1;
+      found.push([at, cols(lead), rest.slice(lead.length).replace(UNDRAWN, '').length, quotes]);
       continue;
     }
     const marker = MARKER.exec(text);
@@ -201,7 +220,7 @@ export function listLines(doc: Text, end = doc.length): [number, number, number]
     const lead = marker ? marker[0] : indent;
     const columns = cols(lead);
     if (columns === 0) continue;
-    found.push([at, columns, text.slice(lead.length).replace(UNDRAWN, '').length]);
+    found.push([at, columns, text.slice(lead.length).replace(UNDRAWN, '').length, 0]);
   }
   return found;
 }
@@ -210,16 +229,17 @@ export function listLines(doc: Text, end = doc.length): [number, number, number]
 export interface Wrap {
   /** The letters in a row of the column, as CodeMirror counts them. */
   perRow: number;
-  /** The column's width, and a column of the monospace indentation's, in px. */
+  /** The column's width, a column of the monospace indentation's, and a quote's indent, in px. */
   column: number;
   mono: number;
+  quote: number;
   /** A row's height. */
   line: number;
 }
 
-/** The rows a list line wraps to, in its own room, past those the column gives it. */
-export function listRows(columns: number, letters: number, wrap: Wrap): number {
-  const room = wrap.column - columns * wrap.mono;
+/** The rows a line of a list or a quote wraps to, in its own room, past those the column gives it. */
+export function listRows(columns: number, letters: number, wrap: Wrap, quotes = 0): number {
+  const room = wrap.column - columns * wrap.mono - quotes * wrap.quote;
   if (room <= 0 || wrap.column <= 0) return 0;
   const own = (wrap.perRow * room) / wrap.column;
   // As CodeMirror counts the line in the column (`text-size.ts`), and in its own room.
@@ -290,7 +310,7 @@ export function spaceRooms(state: EditorState, spaces: Spaces, wrap?: Wrap): Roo
     const list = lists[j];
     const at = Math.min(start?.[0] ?? Infinity, list?.[0] ?? Infinity);
     const kind = start?.[0] === at ? start[1] : null;
-    const rows = list?.[0] === at && wrap ? listRows(list[1], list[2], wrap) : 0;
+    const rows = list?.[0] === at && wrap ? listRows(list[1], list[2], wrap, list[3]) : 0;
     if (start?.[0] === at) i++;
     if (list?.[0] === at) j++;
     const room = (kind ? spaces[kind] : 0) + rows * (wrap?.line ?? 0);
@@ -349,7 +369,15 @@ function wrapOf(view: EditorView): Wrap | undefined {
     const px = parseFloat(shown.paddingLeft);
     if (columns > 0 && px > 0) mono = px / columns;
   }
-  return { perRow: Math.max(5, width / letter), column, mono, line: view.defaultLineHeight };
+  // A quote's indent: a drawn quote's padding and rule, else the theme's (18px and 2 at 16px).
+  let quote = ((parseFloat(style.fontSize) || 16) * 20) / 16;
+  const quoted = content.querySelector<HTMLElement>(':scope > .cm-line.rl-quote:not(.rl-callout)');
+  if (quoted) {
+    const shown = getComputedStyle(quoted);
+    const px = (parseFloat(shown.paddingLeft) || 0) + (parseFloat(shown.borderLeftWidth) || 0);
+    if (px > 0) quote = px;
+  }
+  return { perRow: Math.max(5, width / letter), column, mono, quote, line: view.defaultLineHeight };
 }
 
 const roomsPlugin = ViewPlugin.fromClass(
@@ -432,14 +460,15 @@ const roomsPlugin = ViewPlugin.fromClass(
         },
         write: ({ scale, wrap, ...spaces }) => {
           const was = this.spaces;
-          // A column of other letters, or a list's indentation of another width, wraps every list
-          // line anew: all are counted again, as for another text size.
+          // A column of other letters, or a list's or quote's indentation of another width, wraps
+          // every list line anew: all are counted again, as for another text size.
           const rewrapped =
             !!this.wrap !== !!wrap ||
             (!!this.wrap &&
               !!wrap &&
               (Math.abs(this.wrap.perRow - wrap.perRow) >= 0.5 ||
                 Math.abs(this.wrap.mono - wrap.mono) >= 0.05 ||
+                Math.abs(this.wrap.quote - wrap.quote) >= 0.5 ||
                 Math.abs(this.wrap.line - wrap.line) >= 0.3));
           if (rewrapped) {
             this.rescaled = this.wrap !== undefined;

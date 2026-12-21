@@ -90,7 +90,7 @@ describe('the blocks that keep a space above them', () => {
 });
 
 // A column of 100 letters, 700 px; a column of indentation 10 px; a row 27 px.
-const wrap = { perRow: 100, column: 700, mono: 10, line: 27 };
+const wrap = { perRow: 100, column: 700, mono: 10, quote: 20, line: 27 };
 
 describe('the rooms of a document', () => {
   const spaces = {
@@ -174,6 +174,36 @@ describe('the lines of lists', () => {
       [2, 8, 'A task.'.length],
       [3, 4, 'under a tab'.length],
     ]);
+  });
+
+  it('are a quote’s lines too, at each level of the quote, but a callout’s', () => {
+    const doc = Text.of([
+      '> A quoted line.',
+      '> > Deeper.',
+      '> - An item in a quote.',
+      '',
+      '> [!NOTE]',
+      '> A callout is a box of its own.',
+      '',
+      'After.',
+    ]);
+    const lines = listLines(doc).map(([at, cols, letters, quotes]) => [
+      doc.lineAt(at).number,
+      cols,
+      letters,
+      quotes,
+    ]);
+    expect(lines).toEqual([
+      [1, 0, 'A quoted line.'.length, 1],
+      [2, 0, 'Deeper.'.length, 2],
+      [3, 2, 'An item in a quote.'.length, 1],
+    ]);
+    // A quote's line wraps in the room past its rule, 20 px of the 700.
+    expect(listRows(0, 98, wrap, 1)).toBeCloseTo(
+      expectedRows(98, (100 * 680) / 700) - expectedRows(98, 100),
+      6,
+    );
+    expect(listRows(0, 98, wrap, 1)).toBeGreaterThan(0);
   });
 
   it('wrap to the rows they are expected to fill in their own room, past the column’s', () => {

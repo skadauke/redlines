@@ -193,6 +193,31 @@ export function mathOf(doc: Text): readonly MathRange[] {
 
 const setEngine = StateEffect.define<MathEngine | null>();
 
+/** The height of a line of the text, from the view: a display not drawn yet is counted from it. */
+const setLine = StateEffect.define<number>();
+
+const lineField = StateField.define<number>({
+  create: () => 0,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setLine)) return effect.value;
+    return value;
+  },
+});
+
+/** What a display not drawn yet is counted at, before CodeMirror measures it (#1972): in lines
+ * of the text, so that it follows the text's size, a fraction, root, sum or matrix taller than a
+ * line, each row of an aligned display another, and its padding (0.4em above and below) half a
+ * line. 48 px until the line is known. */
+export function displayEstimate(tex: string, line: number): number {
+  if (!(line > 0)) return 48;
+  const tall = /\\(?:[dt]?frac|over\b|binom|sqrt|sum|int|oint|prod|lim|begin)/.test(tex);
+  const rows = 1 + (tex.match(/\\\\/g)?.length ?? 0);
+  return Math.round(line * (0.5 + rows * (tall ? 1.75 : 1)));
+}
+
+/** The widget that drew each formula's box, so that one only counted another keeps the box. */
+const drawnBy = new WeakMap<HTMLElement, MathWidget>();
+
 const engineField = StateField.define<MathEngine | null>({
   create: () => null,
   update(value, tr) {
@@ -212,16 +237,30 @@ class MathWidget extends WidgetType {
   readonly number: string | undefined;
   /** A display in a block of a selection that covers whole blocks: it is in the band (#1571). */
   readonly selected: boolean;
+  /** What a display is counted at while it isn't drawn. */
+  readonly estimate: number;
 
-  constructor(range: MathRange, engine: MathEngine, number: string | undefined, selected: boolean) {
+  constructor(
+    range: MathRange,
+    engine: MathEngine,
+    number: string | undefined,
+    selected: boolean,
+    estimate: number,
+  ) {
     super();
     this.range = range;
     this.engine = engine;
     this.number = number;
     this.selected = selected;
+    this.estimate = estimate;
   }
 
   override eq(other: MathWidget): boolean {
+    return this.draws(other) && other.estimate === this.estimate;
+  }
+
+  /** Whether `other` draws the same formula. */
+  draws(other: MathWidget): boolean {
     return (
       other.engine === this.engine &&
       other.range.tex === this.range.tex &&
@@ -233,7 +272,15 @@ class MathWidget extends WidgetType {
   }
 
   override get estimatedHeight(): number {
-    return this.range.block ? 48 : -1;
+    return this.range.block ? this.estimate : -1;
+  }
+
+  // A widget only counted at another height keeps the box drawn: the formula is the same.
+  override updateDOM(dom: HTMLElement): boolean {
+    const was = drawnBy.get(dom);
+    if (!was || !this.draws(was)) return false;
+    drawnBy.set(dom, this);
+    return true;
   }
 
   override toDOM(): HTMLElement {
@@ -261,6 +308,7 @@ class MathWidget extends WidgetType {
     }
     // A click puts the caret at the start of the formula's TeX, after its dollars.
     pressToSource(box, (state, from) => leadAt(state, from, /^\$\$?\s*/));
+    drawnBy.set(box, this);
     return box;
   }
 
@@ -281,6 +329,7 @@ function mathDecorations(state: EditorState): DecorationSet {
   const targets = formulas.some((formula) => formula.label) ? targetsOf(outerDoc(state)) : null;
   const ranges: Range<Decoration>[] = [];
   const runs = wholeBlocks(state);
+  const line = state.field(lineField, false) ?? 0;
   for (const formula of formulas) {
     if (ledger && formula.from >= ledger.from) break;
     if (revealsSource(state, formula.from, formula.to)) continue;
@@ -290,7 +339,8 @@ function mathDecorations(state: EditorState): DecorationSet {
     // A display that fills its lines, in a run of whole blocks of the selection: drawn in its band.
     const selected =
       formula.block && runs.some((run) => run.from <= formula.from && formula.to <= run.to);
-    const widget = new MathWidget(formula, engine, number, selected);
+    const estimate = formula.block ? displayEstimate(formula.tex, line) : -1;
+    const widget = new MathWidget(formula, engine, number, selected, estimate);
     ranges.push(
       Decoration.replace({ widget, block: formula.block }).range(formula.from, formula.to),
     );
@@ -303,7 +353,7 @@ const field = StateField.define<DecorationSet>({
   update: (value, tr) =>
     tr.docChanged ||
     tr.selection !== undefined ||
-    tr.effects.some((effect) => effect.is(setEngine)) ||
+    tr.effects.some((effect) => effect.is(setEngine) || effect.is(setLine)) ||
     tr.startState.field(includeTextsField, false) !== tr.state.field(includeTextsField, false) ||
     tr.startState.field(viewModeField, false) !== tr.state.field(viewModeField, false)
       ? mathDecorations(tr.state)
@@ -323,10 +373,29 @@ const loader = ViewPlugin.fromClass(
     constructor(view: EditorView) {
       this.view = view;
       this.check();
+      this.measureLine();
     }
 
     update(update: ViewUpdate) {
       if (update.docChanged) this.check();
+      if (update.geometryChanged || update.docChanged) this.measureLine();
+    }
+
+    /** The line's height, for the displays not drawn yet, when the document has one. */
+    measureLine() {
+      this.view.requestMeasure({
+        key: this,
+        read: (view) => view.defaultLineHeight,
+        write: (line, view) => {
+          const was = view.state.field(lineField, false) ?? 0;
+          if (Math.abs(line - was) < 0.5 || !mathOf(view.state.doc).some((f) => f.block)) return;
+          queueMicrotask(() => {
+            if (Math.abs((view.state.field(lineField, false) ?? 0) - line) >= 0.5) {
+              view.dispatch({ effects: setLine.of(line) });
+            }
+          });
+        },
+      });
     }
 
     check() {
@@ -365,5 +434,5 @@ const theme = EditorView.baseTheme({
 
 /** Math drawn from its source, with the engine the host loads. */
 export function math(): Extension {
-  return [engineField, field, loader, theme, sourcePresses];
+  return [engineField, lineField, field, loader, theme, sourcePresses];
 }

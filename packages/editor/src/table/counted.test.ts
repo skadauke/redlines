@@ -7,7 +7,7 @@ import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { expectedRows } from '../text-size.ts';
-import { rowSize, shortBy } from './counted.ts';
+import { recountLines, rowHeights, rowSize } from './counted.ts';
 import { tablesOf } from './model.ts';
 import {
   type Measured,
@@ -24,7 +24,7 @@ const measure = (text: string): Measured => ({
 });
 
 describe('the lines of text a row fills', () => {
-  it('are its tallest cell’s, each wrapped in its column’s room', () => {
+  it('are its tallest cell’s, each wrapped at its spaces in its column’s room', () => {
     // Columns of 10 letters and of 30, past the padding.
     const widths = [116, 316];
     const long = 'word '.repeat(10).trim();
@@ -40,19 +40,33 @@ describe('the lines of text a row fills', () => {
     );
     expect(lines[0]).toBe(1);
     expect(lines[1]).toBe(1);
-    // 49 letters in a row of 10, as CodeMirror counts a line's rows.
-    expect(lines[2]).toBeCloseTo(expectedRows(long.length, 10), 6);
-    expect(lines[2]).toBeGreaterThan(4);
+    // Two words of four letters and the space between them to a row of 10.
+    expect(lines[2]).toBe(5);
     expect(lines[3]).toBe(2);
   });
 
   it('are the longest cell’s in the widest column too: the row is as tall as its tallest cell', () => {
     const lines = rowLines([['a', 'b '.repeat(40)]], measure, [116, 116]);
-    expect(lines[0]).toBeCloseTo(expectedRows(80, 10), 6);
+    expect(lines[0]).toBe(8);
+  });
+
+  it('counts a cell that fills its column, as the widest cell of a column does, at one line', () => {
+    // 10 letters in a column of 10: a count from its letters would put it at more.
+    expect(expectedRows(10, 10)).toBeGreaterThan(1);
+    expect(rowLines([['abcdefghij']], measure, [116])).toEqual([1]);
+    // A word wider than the column is broken where it reaches the edge.
+    expect(rowLines([['abcdefghijk']], measure, [116])).toEqual([2]);
+  });
+
+  it('wraps a line at its spaces, where its letters would fill fewer rows', () => {
+    // 13 letters to a row of 10 is two rows by either count; 20 letters fill two rows of 10, but
+    // three words of six take a row each.
+    expect(rowLines([['aaaaaa bbbbbb']], measure, [116])).toEqual([2]);
+    expect(rowLines([['aaaaaa bbbbbb cccccc']], measure, [116])).toEqual([3]);
   });
 });
 
-describe('what the rows not drawn are short by', () => {
+describe('the heights the rows are counted at', () => {
   const open: Editor[] = [];
   afterEach(() => {
     for (const editor of open.splice(0)) editor.destroy();
@@ -80,64 +94,49 @@ describe('what the rows not drawn are short by', () => {
     return editor;
   }
 
-  const SIZE = { head: 38, body: 45, line: 24 };
+  const SIZE = { head: 38, body: 45, line: 24, stacked: 34 };
 
-  it('is each row as it will be drawn less what CodeMirror counts it at', async () => {
+  it('are each row’s lines at the heights of a header row, a body row and a line', async () => {
     const editor = await load(`Intro.\n\n| a | b |\n| - | - |\n| one | two |\n| three | four |\n`);
     const { state } = editor.view;
     const [table] = tablesOf(state);
     expect(widthsOf(state)[0]?.rows).toEqual([1, 1, 1]);
-    const short = shortBy(
-      state,
-      SIZE,
-      () => 27,
-      () => false,
-    );
-    expect(short.get(table!.id)).toBe(38 - 27 + 2 * (45 - 27));
+    expect(rowHeights(state, SIZE)).toEqual(table!.rows.map((row, i) => [row.from, i ? 45 : 38]));
   });
 
-  it('counts a row that wraps by its lines, and a drawn row as it is measured', async () => {
+  it('count the room above the first row of a table right under a table', async () => {
+    const editor = await load(
+      `| a | b |\n| - | - |\n| one | two |\n\n| c | d |\n| - | - |\n| x | y |\n`,
+    );
+    const { state } = editor.view;
+    expect(tablesOf(state)).toHaveLength(2);
+    expect(rowHeights(state, SIZE).map(([, height]) => height)).toEqual([38, 45, 38 + 34, 45]);
+  });
+
+  it('count a row that wraps by its lines', async () => {
     const cell = 'word '.repeat(60).trim();
     const editor = await load(`| a | b |\n| - | - |\n| one | ${cell} |\n| two | short |\n`);
     const { state } = editor.view;
-    const [table] = tablesOf(state);
     const lines = widthsOf(state)[0]!.rows!;
     expect(lines[1]).toBeGreaterThan(1);
-    const drawn = table!.rows[2]!.from;
-    const short = shortBy(
-      state,
-      SIZE,
-      () => 27,
-      (at) => at === drawn,
-    );
-    expect(short.get(table!.id)).toBe(Math.round(38 - 27 + 45 + (lines[1]! - 1) * 24 - 27));
+    expect(rowHeights(state, SIZE).map(([, height]) => height)).toEqual([
+      38,
+      45 + (lines[1]! - 1) * 24,
+      45,
+    ]);
   });
 
-  it('is nothing where the rows are counted as tall as they are drawn, or are all drawn', async () => {
+  it('counts a line whose widgets say another height anew', async () => {
     const editor = await load(`| a | b |\n| - | - |\n| one | two |\n`);
-    const { state } = editor.view;
-    expect(
-      shortBy(
-        state,
-        SIZE,
-        () => 60,
-        () => false,
-      ).size,
-    ).toBe(0);
-    expect(
-      shortBy(
-        state,
-        SIZE,
-        () => 27,
-        () => true,
-      ).size,
-    ).toBe(0);
+    // happy-dom's view has CodeMirror's height map, which this reaches into.
+    expect(recountLines(editor.view)).toBe(true);
+    expect(recountLines(editor.view)).toBe(true);
   });
 
   it('has no row heights where nothing is laid out', async () => {
     const editor = await load(`| a | b |\n| - | - |\n| one | two |\n`);
     expect(rowSize(editor.view)).toBeNull();
-    // Nothing is counted then, and nothing is drawn in the table.
-    expect(editor.view.contentDOM.querySelector('.rl-tbl-count')).toBeNull();
+    // Nothing is counted then.
+    expect(editor.view.contentDOM.querySelector('.rl-trow-count')).toBeNull();
   });
 });

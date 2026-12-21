@@ -6,23 +6,21 @@
 // whose cell wraps in a narrow column at 69 or more. The page of a document of tables grew by a
 // tenth as it was scrolled, and a press in the scrollbar's track landed off.
 //
-// What the rows are short by is counted in a block at the table's end, inside its box, with no
-// height of its own (as the space between blocks is, `space-estimate.ts`): CodeMirror counts its
-// `estimatedHeight` while it isn't drawn and measures it at 0 once it is. Each row's height is found
-// from the lines of text it is expected to be drawn in (`rowLines`, from the column widths that are
-// found from every row, drawn or not) and the height of a row of one line and of a line in a cell,
-// measured on a table made for it, as the sample of a line of text is (`text-size.ts`).
-//
-// The count is made again each time the widths are found, until any of the table is drawn, and
-// kept from then on while the text keeps its size: a new count for a table whose rows CodeMirror
-// has measured would be counted beside what they hold now.
-// It is in the block at the end, so a table drawn from its top counts its drawn rows twice until its
-// end is drawn too, below the window; one drawn from its end counts the rows above short, as before.
+// Each row holds a widget at its start that draws nothing (`display: none`), whose `estimatedHeight`
+// is the row's height as it will be drawn: CodeMirror counts a line it hasn't drawn at the tallest of
+// its widgets' heights and its own count, and measures it once it is drawn. (A block between rows
+// would part the table's box.) CodeMirror keeps the height a line had when only its decorations
+// change, so a line whose widgets say another height is counted again (`recountLines`); a row in
+// the window keeps the widget it has. The row's height is found from the lines of text it is
+// expected to be drawn in (`rowLines`, from the column widths that are found from every row, drawn
+// or not) and the height of a row of one line and of a line in a cell, measured on a table made for
+// it, as the sample of a line of text is (`text-size.ts`), and a table right under a table has the
+// room above its first row. Each row counts for itself, so a row drawn takes the place of its own
+// count and of no other's: a count of a whole table at its end vanished when its end was drawn,
+// with the rows above it not drawn yet, and the view jumped against the wheel.
 
 import { type EditorState, type Range, StateEffect, StateField } from '@codemirror/state';
 import {
-  type BlockInfo,
-  BlockType,
   Decoration,
   type DecorationSet,
   EditorView,
@@ -34,25 +32,22 @@ import { viewModeField } from '../tracked/field.ts';
 import { tablesOf } from './model.ts';
 import { widthsOf } from './widths.ts';
 
-/** How long the page holds still before the tables are counted again, in ms. */
-const SETTLE_MS = 250;
-
-/** What the rows of a table are short by while they aren't drawn: counted, never drawn. */
-class CountWidget extends WidgetType {
+/** A row's height while it isn't drawn: counted, never drawn. */
+class RowCount extends WidgetType {
   readonly height: number;
   constructor(height: number) {
     super();
     this.height = height;
   }
-  override eq(other: CountWidget): boolean {
+  override eq(other: RowCount): boolean {
     return other.height === this.height;
   }
   override get estimatedHeight(): number {
     return this.height;
   }
   override toDOM(): HTMLElement {
-    const el = document.createElement('div');
-    el.className = 'rl-tbl-count';
+    const el = document.createElement('span');
+    el.className = 'rl-trow-count';
     el.setAttribute('aria-hidden', 'true');
     return el;
   }
@@ -61,11 +56,13 @@ class CountWidget extends WidgetType {
   }
 }
 
-/** The height of a header row and a body row of one line of text, and of a line in a cell. */
+/** The height of a header row and a body row of one line of text, and of a line in a cell, and
+ * the room a table right under a table has above its first row, in its box. */
 export interface RowSize {
   head: number;
   body: number;
   line: number;
+  stacked: number;
 }
 
 /** The parts of CodeMirror's view this reaches for (`text-size.ts` reaches for the same). */
@@ -103,47 +100,99 @@ export function rowSize(view: EditorView): RowSize | null {
   const head = row('rl-trow rl-th', 1);
   const body = row('rl-trow', 1);
   const two = row('rl-trow', 2);
+  // A table under a table, whose first row takes the space between them (the theme's
+  // `rl-space-*-table`, the space between blocks).
+  const under = made.cloneNode(false) as HTMLElement;
+  const second = table.cloneNode(false) as HTMLElement;
+  const first = head.cloneNode(true) as HTMLElement;
+  first.classList.add('rl-space-block-table');
+  second.append(first);
+  under.append(second);
   return observer.ignore.call(observer, () => {
-    content.append(made);
+    content.append(made, under);
     try {
+      const pad = (el: HTMLElement) => parseFloat(getComputedStyle(el).paddingTop) || 0;
       const size = {
         head: head.getBoundingClientRect().height,
         body: body.getBoundingClientRect().height,
         line: two.getBoundingClientRect().height - body.getBoundingClientRect().height,
+        stacked: Math.max(0, pad(under) - pad(made)),
       };
       return size.body > 0 && size.line > 0 ? size : null;
     } finally {
       made.remove();
+      under.remove();
     }
   });
 }
 
 /**
- * What each table's rows not drawn are short by, by its id: each row as it will be drawn (its lines,
- * from `lines`, with the heights of `size`) less what CodeMirror counts it at (`counted`). A row in
- * `drawn` is measured, and counted as it is.
+ * The height each row of each table will be drawn at, as `[line start, height]` in the document's
+ * order: its lines (from the widths' `rows`) at the heights of `size`. A table whose widths aren't
+ * found yet has none.
  */
-export function shortBy(
-  state: EditorState,
-  size: RowSize,
-  counted: (at: number) => number,
-  drawn: (at: number) => boolean,
-): Map<number, number> {
-  const found = new Map<number, number>();
+export function rowHeights(state: EditorState, size: RowSize): [number, number][] {
+  const found: [number, number][] = [];
   const widths = new Map(widthsOf(state).map((table) => [table.id, table]));
+  let before: { to: number } | null = null;
   for (const table of tablesOf(state)) {
     const lines = widths.get(table.id)?.rows;
+    // A table right under a table, a blank line between them: its first row has the room above it.
+    const stacked =
+      before !== null &&
+      state.doc.lineAt(table.from).number - state.doc.lineAt(before.to).number === 2;
+    before = table;
     if (!lines || lines.length !== table.rows.length) continue;
-    let short = 0;
     table.rows.forEach((row, i) => {
-      if (drawn(row.from)) return;
-      const base = row.header ? size.head : size.body;
-      short += base + Math.max(0, (lines[i] ?? 1) - 1) * size.line - counted(row.from);
+      const base = (row.header ? size.head : size.body) + (stacked && i === 0 ? size.stacked : 0);
+      found.push([row.from, Math.round(base + Math.max(0, (lines[i] ?? 1) - 1) * size.line)]);
     });
-    // Whole px: a count that moves by less is kept.
-    if (short >= 1) found.set(table.id, Math.round(short));
   }
   return found;
+}
+
+/** The parts of CodeMirror's height map this reaches for. */
+interface HeightNode {
+  left?: HeightNode;
+  right?: HeightNode;
+  widgetHeight?: number;
+  collapsed?: number;
+  replace?: (from: number, to: number, nodes: (HeightNode | null)[]) => HeightNode;
+}
+
+const RECOUNTS = Symbol('rl-recounts');
+
+/**
+ * Has CodeMirror count a line anew when its widgets say another height than they did: it keeps the
+ * height a line had when only its decorations change, so that a row's count would reach only lines
+ * it hadn't counted yet. False where the height map isn't what this knows.
+ */
+export function recountLines(view: EditorView): boolean {
+  let node = (view as unknown as { viewState?: { heightMap?: HeightNode } }).viewState?.heightMap;
+  // The first line's node: the leftmost leaf, a line of text where the document starts with one.
+  for (let i = 0; node && node.left && i < 64; i++) node = node.left;
+  if (!node || typeof node.widgetHeight !== 'number' || typeof node.collapsed !== 'number') {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(node) as HeightNode & { [RECOUNTS]?: true };
+  const own = proto.replace;
+  if (proto[RECOUNTS]) return true;
+  if (typeof own !== 'function') return false;
+  proto[RECOUNTS] = true;
+  proto.replace = function (this: HeightNode, from, to, nodes) {
+    const node = nodes[0];
+    // The new line as counted, with its widgets (`NodeBuilder` counts it before this).
+    if (
+      nodes.length === 1 &&
+      node &&
+      Object.getPrototypeOf(node) === proto &&
+      node.widgetHeight !== this.widgetHeight
+    ) {
+      return node;
+    }
+    return own.call(this, from, to, nodes);
+  };
+  return true;
 }
 
 const setCounts = StateEffect.define<DecorationSet>();
@@ -157,21 +206,9 @@ const countsField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-/** The height CodeMirror counts a line at, its text's alone (not the blocks beside it). */
-function textHeight(view: EditorView, at: number): number {
-  const block = view.lineBlockAt(at);
-  const parts: BlockType | readonly BlockInfo[] = block.type;
-  if (typeof parts === 'number') return block.height;
-  return parts.find((part) => part.type === BlockType.Text)?.height ?? block.height;
-}
-
 const countsPlugin = ViewPlugin.fromClass(
   class {
     private readonly view: EditorView;
-    /** What each table's count was made from: its widths and the lines of its rows. */
-    private made = new Map<number, string>();
-    /** The tables CodeMirror has drawn some of, whose rows it has measured: their counts stay. */
-    private drawn = new Set<number>();
     private size: RowSize | null = null;
     private sizeOf = '';
 
@@ -179,120 +216,58 @@ const countsPlugin = ViewPlugin.fromClass(
       this.view = view;
     }
 
-    /** Notes the tables in the content now, which CodeMirror measures as it draws them. */
-    private readonly see = {
-      key: {},
-      read: (view: EditorView) => {
-        for (const el of view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl[data-table]')) {
-          const id = Number(el.dataset['table']);
-          if (Number.isFinite(id)) this.drawn.add(id);
-        }
-      },
-    };
-
-    private timer: ReturnType<typeof setTimeout> | undefined;
-
     update(update: ViewUpdate) {
-      if (update.viewportChanged || update.docChanged || update.geometryChanged) {
-        this.view.requestMeasure({ key: this.see.key, read: this.see.read });
-      }
-      // Once the page holds still: what a count is made from comes in its own time (the widths,
-      // the fonts, the margin's notes narrowing the column), and a table not drawn yet is counted
-      // again at no risk.
-      if (update.geometryChanged || update.docChanged) {
-        clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.count(), SETTLE_MS);
-      }
-      const mode = update.state.field(viewModeField, false);
-      if (mode !== update.startState.field(viewModeField, false)) {
-        this.made.clear();
+      recountLines(update.view);
+      if (
+        update.state.field(viewModeField, false) !==
+          update.startState.field(viewModeField, false) ||
+        widthsOf(update.state) !== widthsOf(update.startState)
+      ) {
         this.count();
-      } else if (widthsOf(update.state) !== widthsOf(update.startState)) this.count();
-    }
-
-    destroy() {
-      clearTimeout(this.timer);
+      }
     }
 
     private count() {
       this.view.requestMeasure({
         key: this,
         read: (view) => {
-          if (view.state.field(viewModeField, false) === 'raw') return null;
-          this.see.read(view);
+          if (view.state.field(viewModeField, false) === 'raw') return [];
           // The rows' heights change only with the text's size and font.
           const style = getComputedStyle(view.contentDOM);
           const sizeOf = `${style.fontSize} ${style.fontFamily} ${style.getPropertyValue('--rl-text-scale')}`;
           if (sizeOf !== this.sizeOf || !this.size) {
             this.size = rowSize(view);
             this.sizeOf = sizeOf;
-            // Every row is another height: all are counted again, as CodeMirror's own are wrong now.
-            this.made.clear();
-            this.drawn.clear();
           }
           if (!this.size) return null;
+          // A row in the window keeps its count: CodeMirror has measured it, and would count it
+          // again at a new one.
           const { from, to } = view.viewport;
-          // A table drawn before it had a count has rows CodeMirror measured: it gets none.
-          const measured = new Set(
-            tablesOf(view.state)
-              .filter((table) => this.drawn.has(table.id) && !this.made.has(table.id))
-              .flatMap((table) => table.rows.map((row) => row.from)),
-          );
-          return shortBy(
-            view.state,
-            this.size,
-            (at) => textHeight(view, at),
-            (at) => (at >= from && at <= to) || measured.has(at),
+          const kept = new Map<number, number>();
+          view.state.field(countsField).between(from, to, (at, _to, deco) => {
+            kept.set(at, (deco.spec as { widget: RowCount }).widget.height);
+          });
+          return rowHeights(view.state, this.size).map(([at, height]): [number, number] =>
+            at >= from && at <= to && kept.has(at) ? [at, kept.get(at)!] : [at, height],
           );
         },
         write: (found) => {
+          if (!found) return;
           const { state } = this.view;
-          const kept = new Map<number, Range<Decoration>>();
+          const was: [number, number][] = [];
           state.field(countsField).between(0, state.doc.length, (from, _to, deco) => {
-            const id = (deco.spec as { table?: number }).table;
-            if (id !== undefined) kept.set(id, deco.range(from));
+            was.push([from, (deco.spec as { widget: RowCount }).widget.height]);
           });
-          const widths = new Map(widthsOf(state).map((table) => [table.id, table]));
-          const ranges: Range<Decoration>[] = [];
-          let changed = false;
-          const made = new Map<number, string>();
-          for (const table of tablesOf(state)) {
-            const of = widths.get(table.id);
-            const key = of ? `${of.columns.join(' ')}|${of.rows?.join(' ')}` : '';
-            const old = kept.get(table.id);
-            // Kept while the table is as it was counted, and once any of it is drawn whatever it
-            // is: CodeMirror has measured its rows since, and a new count would be counted beside
-            // them. Until then it is counted again as its widths are found again (the column
-            // narrows when the margin's notes come, and fonts load).
-            if (
-              old &&
-              (this.made.get(table.id) === key ||
-                (this.drawn.has(table.id) && this.made.has(table.id)))
-            ) {
-              ranges.push(old.value.range(table.to));
-              made.set(table.id, this.made.get(table.id) ?? key);
-              if (old.from !== table.to) changed = true;
-              continue;
-            }
-            const short = found?.get(table.id);
-            if (old) changed = true;
-            if (!short) continue;
-            changed = true;
-            made.set(table.id, key);
-            ranges.push(
-              Decoration.widget({
-                widget: new CountWidget(short),
-                block: true,
-                // Inside the table's box, after its rows and the deleted rows drawn under them
-                // (`ghosts.ts`), before the room under it (`layout.ts`).
-                side: 99_999,
-                table: table.id,
-              }).range(table.to),
-            );
+          if (
+            was.length === found.length &&
+            was.every(([at, height], i) => found[i]?.[0] === at && found[i]?.[1] === height)
+          ) {
+            return;
           }
-          if (kept.size !== ranges.length) changed = true;
-          this.made = made;
-          if (!changed) return;
+          const ranges: Range<Decoration>[] = found.map(([at, height]) =>
+            // At the row's start, where nothing is drawn of it (`display: none`).
+            Decoration.widget({ widget: new RowCount(height), side: -1 }).range(at),
+          );
           // After this update: a dispatch can't be made while one is being written.
           queueMicrotask(() => {
             this.view.dispatch({ effects: setCounts.of(Decoration.set(ranges, true)) });
@@ -304,14 +279,8 @@ const countsPlugin = ViewPlugin.fromClass(
 );
 
 const theme = EditorView.baseTheme({
-  // A caption under the rows with no height: the room under the table (`layout.ts`) stays where it is.
-  '.rl-tbl-count': {
-    display: 'table-caption',
-    captionSide: 'bottom',
-    height: '0',
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
+  // Counted, and no box of the row's: a box in a row would be a cell of its own.
+  '.rl-trow-count': { display: 'none' },
 });
 
 /** The rows of tables counted as they will be drawn, before they are (#1972). */
