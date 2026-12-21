@@ -121,7 +121,9 @@ between windows of one Mac and planned across networks (§7). The editor is not 
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173) drawn; running their code cells is not what Redlines does. Export
+document has a formula, #1173; read only in prose, never in an address, indented code or a `.md`
+file's HTML block, and shown as written where Temml can't read it, #1965) drawn; running their code
+cells is not what Redlines does. Export
 to Word writes a Quarto document with its tracked changes and comments, and with its citations and
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
@@ -852,8 +854,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
-  (§5.8, "What a cell can hold").
+- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists written as HTML, drawn as
+  lists (#1900; §5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -1505,7 +1507,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
   | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
   | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
-  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | drawn as a list, its tags hidden and stepped over, each item's text edited in place; Return in an item starts the next and in an empty last one ends the list, ⌫ at an item's start joins it to the one before (⌦ at its end, the one after), and Return over a selection from one item into another keeps the break between them; ↑ and ↓ go line by line through the items, then to the row above or below, and Tab and ⇧Tab stay the table's, to the next and the previous cell, so an item is never indented; with Track Changes on, two items joined are drawn as a deleted line break is (§5.5), never as tags; in `.qmd` and `.Rmd` a gray note under it says Quarto drops it (#1900). A list in a list stays as written. Quick Look draws the list |
   | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
   | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
 
@@ -2266,7 +2268,14 @@ syntax Markdown needs, and never shows them.
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
 - **The empty paragraph exists while you're in it.** Markdown keeps no empty paragraph, so the one
   Return opens is taken back when the caret leaves it, and the file never gets it: saving, the
-  edited state and agents read the document without it. With Track Changes on, what is typed in
+  edited state and agents read the document without it. Opened at the start of a block in a list
+  item or a quote, under another block of it, its lines go in as blank lines at the end of that
+  block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
+  that a letter then typed in the block below is written as it is with nothing open, and the file
+  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  list, it is the same text as with Track Changes off, a blank line either side, which the format
+  writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
+  read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
   it is written against the file, as the empty item's text is: the Return's break and the text in
   one insertion at the end of the block above, the break as the author's split
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
