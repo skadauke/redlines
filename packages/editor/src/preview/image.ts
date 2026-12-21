@@ -473,6 +473,8 @@ interface Kept {
   made: number;
   /** Whether its image is another picture's, handed over. */
   given: boolean;
+  /** The width the document gives it, or null for the image's own. */
+  width: number | null;
 }
 const latest = new WeakMap<EditorView, Kept[]>();
 const owners = new WeakMap<HTMLElement, { view: EditorView; entry: Kept }>();
@@ -511,7 +513,15 @@ function keepFor(
   ]);
   let kept = latest.get(view);
   if (!kept) latest.set(view, (kept = []));
-  const entry: Kept = { key, wrap, frame, img, made: finished.get(view) ?? 0, given: false };
+  const entry: Kept = {
+    key,
+    wrap,
+    frame,
+    img,
+    made: finished.get(view) ?? 0,
+    given: false,
+    width: widget.width,
+  };
   kept.push(entry);
   if (kept.length > KEPT) kept.shift();
   owners.set(wrap, { view, entry });
@@ -543,6 +553,10 @@ function handOver(dom: HTMLElement): void {
   next.frame.replaceChild(old, next.img);
   next.img = old;
   next.given = true;
+  // Its natural width times the text size, as its own load would have given it: an image is complete
+  // before its load event is dispatched, and one handed over in between has lost the listener that
+  // was to set it (#1857: drawn at its own pixels at 200% text).
+  if (next.width === null) old.style.setProperty('width', textPx(old.naturalWidth));
   placeHandles(owner.view, next.wrap, next.frame);
 }
 

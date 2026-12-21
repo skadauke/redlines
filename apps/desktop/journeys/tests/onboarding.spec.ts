@@ -87,6 +87,69 @@ test('the Welcome mode of Preferences: you, your agent, and the extras', async (
   );
 });
 
+test('the extras say the Quick Look preview is on already, and ask nothing for it (#1872)', async ({
+  page,
+}) => {
+  const look = test.info().project.name;
+  // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
+  await open(page, '/preferences.html?welcome&quick-look=on');
+  const sheet = page.locator('.rl-onb');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
+  await expect(box).toBeDisabled();
+  await expect(box).toBeChecked();
+  const row = sheet
+    .locator('.rl-onb-install')
+    .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
+  await expect(row).toContainText('Already on.');
+  await expect(row).not.toContainText('System Settings');
+  await page.mouse.move(2, 790);
+  await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-on-${look}.png`, {
+    timeout: 10_000,
+  });
+  // Install leaves it as it was.
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(row).toContainText('Already on.');
+});
+
+for (const [query, said] of [
+  [
+    'fails',
+    'System Settings is open at the Quick Look extensions: turn on Redlines Quick Look and Redlines Thumbnails there.',
+  ],
+  [
+    'elsewhere',
+    'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.',
+  ],
+] as const) {
+  test(`the extras say where to turn Quick Look on when the app can’t (${query}, #1872)`, async ({
+    page,
+  }) => {
+    const look = test.info().project.name;
+    // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
+    await open(page, `/preferences.html?welcome&quick-look=${query}`);
+    const sheet = page.locator('.rl-onb');
+    await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+    await expect(sheet).toContainText('Your agent');
+    await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+    const row = sheet
+      .locator('.rl-onb-install')
+      .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
+    await expect(row.locator('.rl-onb-install-result')).toHaveText(said);
+    await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+    await page.mouse.move(2, 790);
+    await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-${query}-${look}.png`, {
+      timeout: 10_000,
+    });
+  });
+}
+
 for (const [source, said] of [
   ['git', 'Filled in from your git settings.'],
   ['account', 'Filled in from this Mac’s account.'],
