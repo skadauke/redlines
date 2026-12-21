@@ -683,7 +683,8 @@ describe('an item with no text, in a selection that reaches one with text (#1601
   it('still grays Checkboxes and Heading on the item with no text alone', () => {
     const { editor } = mount('- \n- b\n');
     select(editor, 1, 2);
-    for (const id of ['block.task', 'block.h2', 'block.quote']) {
+    // Quote puts the item, empty or not, in a quote (#1882): it isn't grayed here.
+    for (const id of ['block.task', 'block.h2']) {
       expect(reasonOf(editor, id), id).toBe(
         "Write the item first. An item with no text can't change type.",
       );
