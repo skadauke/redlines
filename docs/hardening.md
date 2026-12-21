@@ -97,6 +97,20 @@ can't hold a marker, such as code, is changed whole, as a substitution with the 
 payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd` files, #370), and
 §3.7's agreement with micromark on what a table is.
 
+**A paragraph under the last block, with its opener right under it.** A paragraph typed below a
+table, an image alone, a tag alone that is no block tag or a rule, as the last block of the file,
+has its opener alone on the line right under the block and its closer alone on the line after the
+text (format §3.4, #1847). The rule that makes it hold is in the parse, not the writer: such an
+opener's carrier is its own line break, so the blank line after it is the insertion's, and accepting
+and rejecting both take what the edit wrote and nothing more. The parse passes over lines of markers
+alone, and the blank line above a deleted row's or column's, as the views do, so that deciding them
+leaves the carrier as it was. The writer (`paragraphUnderBlock` in `track.ts`) and the editor
+(`opensAtEnd` in `typing.ts`) ask the same question (`opensUnderBlock` in `parse.ts`), so the editor
+sends the writer only a paragraph it writes this way. `under-block.test.ts` holds the writer, the
+carrier and the deleted row, with LF and CRLF; `picture-down.test.ts` holds each block typed in the
+editor, the file and every order of decisions, and the rows of `<div>` and `<details>`, whose split
+is sound.
+
 ### The random suites: `packages/format/src`
 
 `random-docs.ts` has the seeded generators: `randomDocument` (blocks with other people's insertions,
@@ -421,10 +435,6 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
-- Rejecting a paragraph typed below a table, an image alone, a tag alone or a rule at the end of a
-  file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
-  the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
-  line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
 - An edit on a link reference definition's own line (Backspace at the end of its address, Return
   at the end of a definition whose address is on a line of its own) writes its marker on that line,
   which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
