@@ -114,6 +114,42 @@ describe('Shift-Return', () => {
         off: { file: '> One two.⏎⏎Next.', caret: '> One two.\\⏎> ‸·⏎⏎Next.' },
         on: { file: '> One two.⏎⏎Next.', caret: '> One two.<ins><split>\\⏎> ‸·</ins>⏎⏎Next.' },
       },
+      // #2021: in an empty item a line break in the item, the marker given its space.
+      {
+        name: 'in an empty item: an empty line in the item, the file as it was (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter'],
+        off: { file: '- one⏎-⏎- two', caret: '- one⏎- \\⏎  ‸·⏎- two' },
+        on: { file: '- one⏎-⏎- two', caret: '<sub - one⏎-⏎- two>⏎- one⏎- \\⏎  ‸·⏎- two</sub>' },
+      },
+      {
+        // The empty line's take-back is the break and the line: the marker keeps the space it was
+        // given, an empty item as the bare marker was (with Track Changes on, in the list's
+        // replacement, which reads as the list did).
+        name: 'in an empty item, a letter, then Backspace: the empty line again (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Backspace'],
+        off: { file: '- one⏎- ⏎- two', caret: '- one⏎- \\⏎  ‸·⏎- two' },
+        on: {
+          file: '<sub - one⏎-⏎- two>⏎- one⏎- ⏎- two</sub>',
+          caret: '<sub - one⏎-⏎- two>⏎- one⏎- \\⏎  ‸·⏎- two</sub>',
+        },
+      },
+      {
+        name: 'in an empty item, Return on the empty line (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', 'Enter'],
+        // Return takes the line break back, and leaves the list from the empty item (#2004).
+        off: { file: '- one⏎-⏎- two', caret: '- one⏎⏎‸⏎⏎- two' },
+        on: { file: '- one⏎-⏎- two', caret: '<sub - one⏎-⏎- two>⏎- one⏎⏎‸⏎⏎- two</sub>' },
+      },
+      {
+        name: 'in an empty task with its space: the box kept (#2021)',
+        doc: '- [ ] one⏎- [ ] ‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] two' },
+        on: { newest: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] two' },
+      },
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
