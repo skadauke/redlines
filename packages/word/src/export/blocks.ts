@@ -157,7 +157,38 @@ function linkAddress(events: Event[], start: number, text: string): string | nul
   return found;
 }
 
-/** The alt text and the address of the image entered at `start`. */
+/** A label as micromark matches it: runs of white space are one space, and case doesn't count. */
+const labelKey = (label: string): string =>
+  label
+    .replace(/[\t\n\r ]+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .toUpperCase();
+
+/** The link definitions of a document by label, the first of each label: what a reference reads. */
+const definitionsOf = new WeakMap<Event[], Map<string, string>>();
+function definitions(events: Event[], text: string): Map<string, string> {
+  const known = definitionsOf.get(events);
+  if (known) return known;
+  const found = new Map<string, string>();
+  let label: string | null = null;
+  for (const [kind, token] of events) {
+    if (kind !== 'enter') continue;
+    if (token.type === 'definitionLabelString') {
+      label = labelKey(text.slice(token.start.offset, token.end.offset));
+    } else if (token.type === 'definitionDestinationString' && label !== null) {
+      if (!found.has(label)) found.set(label, text.slice(token.start.offset, token.end.offset));
+      label = null;
+    }
+  }
+  definitionsOf.set(events, found);
+  return found;
+}
+
+/**
+ * The alt text and the address of the image entered at `start`. A reference-style image
+ * (`![alt][label]`, `![alt][]`, `![alt]`) takes the address of its label's definition (#1849).
+ */
 function imageParts(
   events: Event[],
   start: number,
@@ -167,14 +198,21 @@ function imageParts(
   let alt = '';
   let src: string | null = null;
   let title: string | null = null;
+  let label: string | null = null;
   for (let i = start; i < events.length; i++) {
     const [kind, token] = events[i] as Event;
     if (token.type === 'image') {
       depth += kind === 'enter' ? 1 : -1;
-      if (depth === 0) return { alt, src, title, end: token.end.offset };
+      if (depth === 0) {
+        // A reference names its label, or is its own (`![alt][]`, `![alt]`).
+        if (src === null) src = definitions(events, text).get(labelKey(label ?? alt)) ?? null;
+        return { alt, src, title, end: token.end.offset };
+      }
     } else if (kind === 'enter' && depth === 1) {
       if (token.type === 'labelText') alt = text.slice(token.start.offset, token.end.offset);
-      else if (token.type === 'resourceDestinationString') {
+      else if (token.type === 'referenceString') {
+        label = text.slice(token.start.offset, token.end.offset);
+      } else if (token.type === 'resourceDestinationString') {
         src = text.slice(token.start.offset, token.end.offset);
       } else if (token.type === 'resourceTitleString') {
         title = text.slice(token.start.offset, token.end.offset);

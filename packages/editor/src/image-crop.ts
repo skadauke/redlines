@@ -8,7 +8,7 @@
 
 import type { Text } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import { imageAt, imageInSelection, setImageSrc } from './image-size.ts';
+import { canPointImage, imageAt, imageInSelection, setImageSrc } from './image-size.ts';
 import { localImageAt } from './preview/image.ts';
 
 /** The part of an image that is kept, as fractions (0 to 1) of its width and height from its top left. */
@@ -138,6 +138,8 @@ export function startCrop(
   // The command is disabled, with its reason (`disabledReason`), where there is no picture to crop:
   // none selected, a remote one, or one not drawn (yet), so none of these is a refusal here.
   if (!image) return null;
+  // Nor where its address is in a link definition, which no crop can point elsewhere (#1849).
+  if (image.definition) return null;
   const local = localImageAt(view.state);
   if (local === null) return null;
   const img = drawnImage(view, image.from, image.to);
@@ -332,6 +334,12 @@ export function startCrop(
     size.textContent = 'Cropping…';
     status.textContent = 'Cropping…';
     const doc0 = view.state.doc;
+    // A copy is written only for a picture whose address it can then take: never one left that
+    // nothing points to (#1849).
+    if (!canPointImage(view.state, at)) {
+      notice(CROP_NOT_POINTED);
+      return close(true);
+    }
     try {
       const copy = await crop(path, { ...f });
       if (gone) return;

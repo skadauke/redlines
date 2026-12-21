@@ -13,8 +13,14 @@ export interface ReferenceDefinition {
   to: number;
 }
 
-/** A reference label as definitions and uses agree on it. */
-const labelKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+/** A reference label as definitions and uses agree on it, as micromark normalizes it: runs of
+ * white space are one space, and case doesn't count (`ẞ` matches `ss`). */
+export const labelKey = (label: string): string =>
+  label
+    .replace(/[\t\n\r ]+/g, ' ')
+    .replace(/^ | $/g, '')
+    .toLowerCase()
+    .toUpperCase();
 
 /** The definitions of each tree, by label: read once for a tree, then looked up. */
 const definitions = new WeakMap<Tree, Map<string, ReferenceDefinition>>();

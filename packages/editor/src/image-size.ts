@@ -15,7 +15,7 @@ import { Facet, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
 import { destination } from './images.ts';
-import { referenceDefinition, referenceLabel } from './reference-definitions.ts';
+import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
 import { refusedEditEffect } from './tracked/typing.ts';
@@ -69,7 +69,17 @@ export interface ImageElement {
   attributes: Attribute[];
   /** The image is in a table cell, where a `|` in a value would end the cell. */
   inTable: boolean;
+  /**
+   * A reference-style image's address, where its definition writes it (`[pic]: picture.png`), which
+   * other images may use too: a command that would write its address or its size is disabled
+   * (`IMAGE_IN_DEFINITION`). Absent for an image whose text holds its address.
+   */
+  definition?: { from: number; to: number };
 }
+
+/** Why an image whose address is in a link definition has no size, alignment or crop (#1849). */
+export const IMAGE_IN_DEFINITION =
+  'This picture’s address is in a link definition, which other pictures may share. Write the address in the picture, as ![alt](address), to change its size, alignment or crop.';
 
 /** A change to the document's text. */
 interface TextEdit {
@@ -256,6 +266,7 @@ function referenceImage(
     align: 'left',
     attributes: [],
     inTable: inTableOf(node),
+    definition: { from: found.from, to: found.to },
   };
 }
 
@@ -530,6 +541,8 @@ export function lookEdit(
   image: ImageElement,
   look: ImageLook,
 ): LookEdit | null {
+  // Its text holds no address for a size or an alignment to go with (#1849).
+  if (image.definition) return { changes: [], blocked: IMAGE_IN_DEFINITION };
   const aligning = look.align !== undefined && look.align !== 'left';
   if (aligning && !keepsAttributes(image)) {
     return { changes: [], blocked: IMAGE_ATTRIBUTES };
@@ -707,6 +720,17 @@ function srcEdit(state: EditorState, image: ImageElement, src: string): TextEdit
     : { from: url.from, to: url.to, insert: address };
 }
 
+/**
+ * Whether the image at `at` has its address in its own text, where `setImageSrc` can point it at
+ * another file: false for none there, and for a reference-style image, whose address is in a
+ * definition (#1849). Asked before a file is written for it (Crop), so that no copy is left that
+ * nothing points to.
+ */
+export function canPointImage(state: EditorState, at: number): boolean {
+  const image = imageAt(state, at);
+  return image !== null && !image.definition && srcEdit(state, image, `${image.src}#`) !== null;
+}
+
 /** An address as a destination: a path is encoded as a link writes it, and a `data:` picture is as it is. */
 const addressOf = (src: string): string => (src.startsWith('data:') ? src : destination(src));
 
@@ -755,9 +779,6 @@ interface ImageDefinition {
   from: number;
   to: number;
 }
-
-/** A label as references match it: case and runs of space don't count (CommonMark). */
-const labelKey = (label: string): string => label.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** The link definitions the document's reference-style images use, in order. */
 function imageDefinitions(state: EditorState): ImageDefinition[] {

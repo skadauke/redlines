@@ -117,7 +117,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
-import { imageInSelection } from './image-size.ts';
+import { IMAGE_IN_DEFINITION, imageInSelection } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
 import { noticeFacet } from './image-size.ts';
@@ -1225,7 +1225,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         title: 'Crop Image',
         disabledReason: (state) => {
           if (state.field(viewModeField) === 'raw') return CROP_RAW;
-          if (imageInSelection(state) === null) return CROP_NO_IMAGE;
+          const image = imageInSelection(state);
+          if (image === null) return CROP_NO_IMAGE;
+          // A crop points the picture at a copy, and its address is in a link definition (#1849).
+          if (image.definition) return IMAGE_IN_DEFINITION;
           return localImageAt(state) === null ? CROP_REMOTE : undefined;
         },
         run: ({ view }) =>

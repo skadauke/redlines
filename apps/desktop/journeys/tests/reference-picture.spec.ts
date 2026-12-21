@@ -60,4 +60,36 @@ test.describe('a reference-style picture @blocks', () => {
     await j.settle();
     await j.shot('reference-picture-end-file');
   });
+
+  // The review of #2011: its address is in a definition other pictures may share, so a size, an
+  // alignment or a crop has no place to go; each is disabled with its reason, and it has no handles.
+  for (const [name, doc] of [
+    ['reference', DOC],
+    ['inline', 'Intro.\n\n![a picture](picture.png)\n'],
+  ] as const) {
+    test(`a selected ${name} picture, its handles and its Image menu (#1849)`, async ({
+      start,
+    }) => {
+      const j = await start({ tracking: false, view: 'redlines' });
+      await save(j.page, 'picture.png');
+      await j.page.evaluate((doc) => window.__redlines!.editor.setDoc(doc), doc);
+      await expect(j.page.locator('.rl-image img')).toHaveCount(1);
+      // The frame around it takes the pointer, as a person's click does.
+      await j.page.locator('.rl-image img').click({ force: true });
+      await j.settle();
+      await j.shot(`reference-picture-selected-${name}`);
+      const reasons = await j.page.evaluate(
+        () => window.__redlines!.editor.getUiState()['disabledReasons'] as Record<string, string>,
+      );
+      const handles = await j.page.locator('.rl-image-handle').count();
+      const ids = ['image.crop', 'image.size.medium', 'image.align.center'];
+      if (name === 'reference') {
+        expect(handles, 'no handles').toBe(0);
+        for (const id of ids) expect(reasons[id], id).toMatch(/address is in a link definition/);
+      } else {
+        expect(handles, 'its handles').toBeGreaterThan(0);
+        for (const id of ids) expect(reasons[id], id).toBeUndefined();
+      }
+    });
+  }
 });

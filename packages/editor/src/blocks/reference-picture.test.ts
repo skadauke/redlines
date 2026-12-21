@@ -59,3 +59,47 @@ scriptRows([
     expect: { file: 'Intro⏎⏎![a picture][pic]⏎⏎[pic]: picture.png⏎<ins>⏎⏎x</ins>more' },
   },
 ]);
+
+// Deleting a reference-style picture deletes the picture, and never its definition, which other
+// pictures may use (the review of #2011): with Backspace or Delete, Track Changes on and off.
+scriptRows(
+  (
+    [
+      [
+        'the picture alone on its line',
+        '⟦![a picture][pic]⟧⏎⏎[pic]: picture.png⏎',
+        '<del ![a picture][pic]⏎⏎>⏎⏎‸[pic]: picture.png',
+        '‸⏎⏎[pic]: picture.png⏎',
+      ],
+      [
+        'the picture among words',
+        'Intro ⟦![a picture][pic]⟧ more⏎⏎[pic]: picture.png⏎',
+        'Intro <del ![a picture][pic]>‸ more⏎⏎[pic]: picture.png',
+        'Intro ‸ more⏎⏎[pic]: picture.png⏎',
+      ],
+      [
+        'one of two pictures of one definition',
+        '⟦![a][pic]⟧ and ![b][pic]⏎⏎[pic]: picture.png⏎',
+        '<del ![a][pic]>⏎⏎‸ and ![b][pic]⏎⏎[pic]: picture.png',
+        '‸ and ![b][pic]⏎⏎[pic]: picture.png⏎',
+      ],
+    ] as const
+  ).flatMap(([name, doc, tracked, plain]) =>
+    (['Backspace', 'Delete'] as const).flatMap((key) => [
+      {
+        name: `${key} on ${name}, Track Changes on`,
+        doc,
+        keys: [key],
+        tc: true,
+        expect: { caret: tracked },
+      },
+      {
+        name: `${key} on ${name}, Track Changes off`,
+        doc,
+        keys: [key],
+        tc: false,
+        expect: { caret: plain },
+      },
+    ]),
+  ),
+);
