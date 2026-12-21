@@ -6,6 +6,7 @@
 import { withDialect } from './dialect.ts';
 import { closerRange, openerRange } from './blocks.ts';
 import { aroundFences } from './div-ends.ts';
+import { aroundGrids, GRID_MARK, gridsStand } from './grid-table.ts';
 import { awayFromIncludes, type AroundInclude } from './include.ts';
 import { recordIds } from './edits-widen.ts';
 import { EditError } from './errors.ts';
@@ -101,15 +102,19 @@ export function addComment(
     const markers = markerRanges(parsed);
     // An end on a `:::` fence goes to the whole div, or into its body (div-ends.ts); an end on the
     // line of a Quarto include goes around it (include.ts).
-    const fenced = aroundFences(text, range);
+    // An end in a grid table goes out to the whole table (grid-table.ts, format §9.7).
+    const grids = aroundGrids(text, range);
+    const fenced = aroundFences(text, grids?.inner ?? range);
     let around: AroundInclude;
-    if (fenced.whole) around = fenced.whole;
+    if (grids?.whole) around = grids.whole;
+    else if (fenced.whole) around = fenced.whole;
     else {
       let placed = anchorRange(text, parsed, markers, fenced.inner, COMMENT_WORDS);
       placed = pastPendingRowMarks(text, parsed, markers, placed);
       placed = beforePipes(text, parsed, markers, placed, COMMENT_WORDS);
       around = fenced.apply(awayFromIncludes(text, placed));
     }
+    if (grids) around = grids.apply(around);
     const { from, to } = around;
     const point = from === to;
 
@@ -122,7 +127,12 @@ export function addComment(
       replies: [],
       text: body,
     };
-    const quote = point ? '' : visibleText(text, markers, from, to);
+    // On a table, it quotes the words that were selected in it, not the whole table.
+    const quote = point
+      ? ''
+      : grids && (grids.whole || grids.inner.from !== range.from || grids.inner.to !== range.to)
+        ? visibleText(text, markers, range.from, range.to).trim()
+        : visibleText(text, markers, from, to);
     if (quote !== '') thread.quote = quote;
     const ledger = workingLedger(parsed.ledger);
     addPerson(ledger, ctx.author);
@@ -134,7 +144,7 @@ export function addComment(
       {
         from,
         to: from,
-        insert: `<!--cmt ${id}-->${around.openerLine ? eol + (around.openerLead ?? '') : ''}`,
+        insert: `<!--cmt ${id}-->${around.openerLine ? eol + (around.openerBlank ? eol : '') + (around.openerLead ?? '') : ''}`,
       },
     ];
     if (!point) {
@@ -151,6 +161,9 @@ export function addComment(
       inCode: IN_CODE,
     });
     const after = applyChanges(text, changes);
+    if (grids && !gridsStand(text, after, grids.tables)) {
+      throw new EditError(GRID_MARK, 'no-legal-placement');
+    }
     const across = acrossMovedRows(after, id, rowsWidened);
     if (!across) {
       // In a table with a change pending, the ends stand where no decision of it becomes impossible (#376).
