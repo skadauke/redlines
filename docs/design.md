@@ -3328,8 +3328,8 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
-signs it in (below).
+("Claude isn't signed in."), with Sign In…, which opens the agent's sheet in Preferences › Agents
+and starts the agent's own sign-in there (below).
 
 **When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
 one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
@@ -3340,7 +3340,13 @@ away. Out of view, the notification has the same button. The provider says which
 `plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
 is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
 its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
-of agents to choose another. Try Again runs
+of agents to choose another. Sign In… also starts the agent's own sign-in in its sheet
+(`claude auth login`, `codex login`), once the sheet has found it signed out; the sheet follows it
+to the end, as its own Sign In does ("Signing in…", "Finish in your browser."). Preferences says
+it started it (`announceSignInStarted`, `apps/desktop/src/agent-changes.ts`), and only then is the
+line's button Try Again, for when it is done: the same button, so that the focus stays on it. An
+agent found signed in, or one that can't be signed in from the sheet (an ACP agent), gets the sheet
+alone, and the line keeps Sign In…. Try Again runs
 the same comment's run, or asks the same question, again, of the agent as it is now. A change the
 person allowed that couldn't be made is no run to try again, and has no button.
 
