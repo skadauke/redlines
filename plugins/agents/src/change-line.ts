@@ -8,6 +8,7 @@ import type { ChangeState } from './ask/decisions.ts';
 const STYLE_ID = 'rl-change-line-style';
 /** Show is a link in the line's words, underlined as an answer's links are. */
 const STYLE = `
+.rl-change-line-tail { white-space: nowrap; }
 .rl-change-line-show {
   padding: 0;
   border: 0;
@@ -97,7 +98,11 @@ export function changeLine(
   line.className = `rl-change-line ${className}`;
   line.append(document.createTextNode(changeWords(count)));
   if (count.pending > 0 && show) {
-    line.append(document.createTextNode(' · '));
+    // The dot and Show keep together where the line wraps, as in the chat's narrow column.
+    const tail = document.createElement('span');
+    tail.className = 'rl-change-line-tail';
+    tail.textContent = '· ';
+    line.append(document.createTextNode(' '), tail);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'rl-change-line-show';
@@ -109,7 +114,7 @@ export function changeLine(
     // The keyboard stays where it is until Show puts the caret in the text.
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', show);
-    line.append(button);
+    tail.append(button);
   }
   return line;
 }
