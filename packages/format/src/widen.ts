@@ -1619,31 +1619,32 @@ export function afterBareDeletion(text: string, at: number): boolean {
 
 /**
  * The text with the `*` of each list bullet written `-` (#1961): a `*` in a line's container syntax
- * (after indentation, `>` and other bullets, with a space or the line's end after it) is a bullet or
- * a rule, never an emphasis delimiter. A space after it keeps it from opening emphasis, and the line's
- * start in front of it from closing one. The length and every position stay as they are.
+ * is a bullet or a rule, never an emphasis delimiter. That syntax is at most three spaces, block
+ * quote markers (each `>` no further in than three spaces, so that it is no paragraph's text), then
+ * bullets, each with a space or a tab after it. The space or tab keeps a `*` from opening emphasis,
+ * and what stands in front of it from closing one. A `*` at the line's end isn't one: a fine write
+ * can put a marker after it, which micromark reads as text it can close against (the review of
+ * #2066). Only text that is already there is read so: a `*` that an edit types is a delimiter. The
+ * length and every position stay as they are.
  */
 function bulletsUnstarred(text: string): string {
-  return text.replace(/^(?:[ \t>]|[-+*](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$))+/gm, (prefix) =>
-    prefix.replaceAll('*', '-'),
+  return text.replace(
+    /^ {0,3}(?:>[ \t]? {0,3})*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)+/gm,
+    (prefix: string, at: number) =>
+      // A rule of `*` is left as it is: it is no bullet, and #1961 needs none of it.
+      STAR_RULE.test(text.slice(at, lineEnd(text, at))) ? prefix : prefix.replaceAll('*', '-'),
   );
 }
 
-/** `text.slice(from, to)` with its bullets unstarred, read from the start of `from`'s line and with
- * the character after `to`, which decide whether a `*` is one. */
+/** A line that is a rule of `*`, in block quotes or not. */
+const STAR_RULE = /^[ \t>]*(?:\*[ \t]*){3,}$/;
+
+/** `text.slice(from, to)` with its bullets unstarred, read in whole lines, from the start of
+ * `from`'s line to the end of `to`'s, which decide whether a `*` is one. */
 function unstarredSlice(text: string, from: number, to: number): string {
   const start = lineStart(text, from);
-  return bulletsUnstarred(text.slice(start, Math.min(text.length, to + 1))).slice(
-    from - start,
-    to - start,
-  );
-}
-
-/** What `edit` inserts with its bullets unstarred, read in its line. */
-function unstarredInsert(text: string, edit: TextChange): string {
-  const before = text.slice(lineStart(text, edit.from), edit.from);
-  const line = `${before}${edit.insert}${text.slice(edit.to, edit.to + 1)}`;
-  return bulletsUnstarred(line).slice(before.length, before.length + edit.insert.length);
+  const end = Math.min(text.length, Math.max(to + 1, lineEnd(text, to)));
+  return bulletsUnstarred(text.slice(start, end)).slice(from - start, to - start);
 }
 
 /**
@@ -1665,10 +1666,8 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
     if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
     // A list's bullet `*` is no delimiter (#1961).
-    if (
-      DELIMITER.test(unstarredInsert(text, edit)) ||
-      DELIMITER.test(unstarredSlice(text, edit.from, edit.to))
-    ) {
+    // A `*` that the edit types is one, whatever it may be once typed.
+    if (DELIMITER.test(edit.insert) || DELIMITER.test(unstarredSlice(text, edit.from, edit.to))) {
       return true;
     }
     const before = unstarredSlice(text, from, edit.from).replace(/<!--[^]*?-->/g, '');
@@ -1697,7 +1696,7 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
     const unstarredAfter = unstarredSlice(text, edit.to, Math.min(text.length, edit.to + 40));
     const around = `${unstarredBefore.replace(/<!--[^]*?-->/g, '').slice(-1)}${unstarredAfter.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
     return (
-      DELIMITER.test(unstarredInsert(text, edit)) ||
+      DELIMITER.test(edit.insert) ||
       DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );

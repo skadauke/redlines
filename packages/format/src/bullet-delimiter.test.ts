@@ -5,8 +5,10 @@
 // line's text, can neither open emphasis nor close it.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { TIME, ada, bodyOf, file } from './test-helpers.ts';
+import { expectEveryOrderRead } from './oracle.ts';
+import { TIME, ada, bodyOf, everyOrder, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import type { TextChange } from './types.ts';
 import { atDelimiter, delimiterBesideBreak } from './widen.ts';
 
 /** The edit that the second Return makes at the end of a list: the empty item's line becomes the
@@ -58,4 +60,98 @@ describe('a list’s * bullet beside a split', () => {
     const split = typed.text.indexOf('-->') + 3;
     expect(delimiterBesideBreak(typed.text, [{ from: split, to: split, insert: '*' }])).toBe(true);
   });
+});
+
+/** `edit` written by Ada with Track Changes on, in `text` with LF or CRLF line breaks. */
+function written(body: string, marks: Record<string, string>, at: (body: string) => TextChange) {
+  return (crlf: boolean) => {
+    let text = file(body, marks);
+    if (crlf) text = text.replace(/\n/g, '\r\n');
+    const edit = at(bodyOf(text));
+    let drawn = 0;
+    const changes = trackedEdits(text, [edit], {
+      author: ada,
+      time: TIME,
+      random: (n) => Uint8Array.from({ length: n }, () => (drawn++ * 7 + 3) % 19),
+    }).changes;
+    return { text, edit, after: applyChanges(text, changes) };
+  };
+}
+
+/** The file reads as its newest view does, in every order of decisions, and every order that
+ * decides the same changes gives the same blocks. */
+function expectSound(label: string, text: string) {
+  expectEveryOrderRead(label, text);
+  const { outcomes, stuck } = everyOrder(text);
+  expect(stuck, label).toEqual([]);
+  for (const [decided, results] of outcomes) expect(results.size, `${label}: ${decided}`).toBe(1);
+}
+
+// The review of #2066: cases the base wrote soundly, which the first form of the change didn't.
+describe('what the bullet rule leaves a delimiter (the review of #2066)', () => {
+  const S = 'k3x9';
+  const B = 'b2c3';
+  // Ada's first Return at a list's end, then `*` typed in the empty item, to start a nested list:
+  // the typed `*` is a delimiter, and the write that micromark reads as an item holding `*` isn't made.
+  const lists: [string, string, Record<string, string>][] = [
+    ['*', `* one\n* two<!--split ${S}-->\n* `, { [S]: 'ada' }],
+    ['-', `- one\n- two<!--split ${S}-->\n- `, { [S]: 'ada' }],
+    ['+', `+ one\n+ two<!--split ${S}-->\n+ `, { [S]: 'ada' }],
+    ['1.', `1. one\n2. two<!--split ${S}-->\n3. `, { [S]: 'ada' }],
+    ['> *', `> * one\n> * two<!--split ${S}-->\n> * `, { [S]: 'ada' }],
+    ['* above a paragraph', `* one\n* two<!--split ${S}-->\n* \n\npara`, { [S]: 'ada' }],
+    [
+      '* with Bo’s insertion',
+      `* one<!--ins ${B}-->x<!--/${B}-->\n* two<!--split ${S}-->\n* `,
+      { [B]: 'bo', [S]: 'ada' },
+    ],
+    ['* with *one*', `* *one*\n* two<!--split ${S}-->\n* `, { [S]: 'ada' }],
+  ];
+  for (const [name, body, marks] of lists) {
+    for (const crlf of [false, true]) {
+      it(`${name}: a * typed in the empty item, ${crlf ? 'CRLF' : 'LF'}`, () => {
+        const end = (text: string) => text.length;
+        const { text, edit, after } = written(body, marks, (b) => ({
+          from: end(b),
+          to: end(b),
+          insert: '*',
+        }))(crlf);
+        expect(atDelimiter(text, [edit])).toBe(true);
+        expectSound(name, after);
+      });
+    }
+  }
+
+  // The first `*` of a rule deleted, beside Bo's insertion: a rule's `*` is no bullet. (In LF the
+  // write is wrong at the base as well, and isn't this change's.)
+  it('a rule of *: its first * deleted, CRLF', () => {
+    const body = `para<!--ins ${B}-->z<!--/${B}-->\n\n* * *\n\nmore`;
+    const { after } = written(body, { [B]: 'bo' }, (b) => {
+      const from = b.indexOf('* * *');
+      return { from, to: from + 1, insert: '' };
+    })(true);
+    expectSound('rule', after);
+  });
+
+  // `>` indented four spaces in a paragraph's lazy line is text, and `>*` there can close emphasis.
+  for (const [name, body, marks] of [
+    ['beside Ada’s split', `para *x<!--split ${B}-->\n     >* y`, { [B]: 'ada' }],
+    ['beside Bo’s insertion', `para *x<!--ins ${B}-->z<!--/${B}-->\n     >* y`, { [B]: 'bo' }],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      for (const [what, insert, offset] of [
+        ['* in the indentation, before >', '*', -1],
+        ['* further in the indentation', '*', -3],
+        ['x between > and *', 'x', 1],
+      ] as const) {
+        it(`a lazy line's >* ${name}: ${what}, ${crlf ? 'CRLF' : 'LF'}`, () => {
+          const { after } = written(body, marks, (b) => {
+            const from = b.indexOf('>* y') + offset;
+            return { from, to: from, insert };
+          })(crlf);
+          expectSound(name, after);
+        });
+      }
+    }
+  }
 });
