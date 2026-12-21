@@ -225,9 +225,6 @@ describe('a list item that a mark starts, edited at its marker with Track Change
     for (const [where, base] of LISTS) {
       for (const [mark, make] of MARKS) {
         const doc = make(base, base.indexOf('Text'));
-        // A task of a loose list under two openers reads as two paragraphs as tracked typing
-        // writes it, before any edit here (#1969).
-        if (where === 'a task of a loose list' && mark === 'a deletion and an insertion') continue;
         // The opener is alone after the item's marker, with its carrier after it.
         expect(bodyOf(doc), `${where}, ${mark}`).toMatch(/-->\r?\n/);
         for (const [what, edit] of EDITS) {
