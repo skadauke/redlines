@@ -1099,12 +1099,34 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
     // The block above is right on top of this one: a blank line between it and the new paragraph.
     changes.push({ from: above.to, insert: `\n${blankOf(cont)}` });
   }
-  changes.push({ from: at, insert: `\n${blankOf(cont)}\n${cont}` });
+  const insert = `\n${blankOf(cont)}\n${cont}`;
+  // In a container, where the block above ends one blank line up and this line's syntax is the
+  // block's continuation, the text between the end of that block and this one's syntax is the very
+  // text inserted (`⏎⏎  `, `⏎>⏎> `): put at that end instead, it writes the same text, as line
+  // breaks typed at the end of a block, which the tracked layer writes as they are (format §3.4),
+  // a quote's blank lines included, and the open paragraph's line is then out of the file whole.
+  // Put after the syntax, it reads as a paragraph break typed in the block's line, a split of it
+  // with Track Changes on, which typing next to it took into the file (#2003).
+  const text = line.number > 2 ? doc.line(line.number - 2) : null;
+  const end = text && !BLANK.test(text.text) ? text.to : -1;
+  // Only where the lines are blank lines the format writes plain: an item's indentation, or the
+  // markers of the quote the block is right in. In a list in a quote (`>   `) they are blank lines
+  // of the list as well, which the format replaces the item to hold, and the Return stays as it is.
+  const plainLines = /^[ \t]*$/.test(cont) || /^[ \t]*(?:> ?)+$/.test(cont);
+  const atEnd =
+    plainLines &&
+    at > line.from &&
+    changes.length === 0 &&
+    end >= 0 &&
+    doc.sliceString(end, at) === insert;
+  changes.push({ from: atEnd ? end : at, insert });
   return {
     changes,
     selection: EditorSelection.single(start),
     userEvent: 'input.break',
-    open: { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
+    open: atEnd
+      ? { at: end, assoc: 1, pressedIn: { from: start, to: block.lines.to } }
+      : { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
   };
 }
