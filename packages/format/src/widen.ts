@@ -442,6 +442,8 @@ function widenIn(
   }
   // A unit that closure brought back to one already tried would go up and down for ever.
   const tried = new Set<string>();
+  // The lines whose rung gave up for its closer's line in a container (`tryRung`'s 'delimiter').
+  const ownLine = new Set<string>();
   // The first write that another person's mark touches at the edge, kept if no wider unit holds it.
   let touching: Widened | undefined;
   const besides: Rung[] = [];
@@ -468,7 +470,11 @@ function widenIn(
     // its items' text, and the list its markers too.
     const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
-    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
+    // Where a rung of these lines gave up because its closer would stand on a line of its own inside
+    // its container, a rung of another prefix is another write of them: a heading with a closing run
+    // alone in a quote is written as the quote, with its `>` (#2010).
+    const span = `${closed.lineFrom}:${closed.to}`;
+    const key = `${span}${ownLine.has(span) ? `:${JSON.stringify(closed.prefix)}` : ''}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -483,6 +489,7 @@ function widenIn(
         others({ from: closed.lineFrom, to: closed.to }),
       );
     }
+    gaveUp = undefined;
     const done = tryRung(
       text,
       parsed,
@@ -497,6 +504,7 @@ function widenIn(
       region,
       whole !== undefined,
     );
+    if (!done && gaveUp === 'delimiter') ownLine.add(span);
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
     // A fence in the unit is read too where an edit starts in a line's indentation: one that leaves
@@ -1195,6 +1203,9 @@ function endsInDelimiter(text: string): boolean {
 /** Hears why a rung was given up, for a test that asks (see `traceWidening`). */
 let trace: ((why: string) => void) | undefined;
 
+/** Why the last rung was given up, for the ladder to read (`widenIn`). */
+let gaveUp: string | undefined;
+
 /** Asks to be told why each rung of the ladder is given up. Pass undefined to stop. */
 export function traceWidening(hear: ((why: string) => void) | undefined): void {
   trace = hear;
@@ -1413,6 +1424,7 @@ function riskyByPrefix(text: string, prefix: string, after: string): boolean {
 }
 
 function giveUp(why: string): undefined {
+  gaveUp = why;
   trace?.(why);
   return undefined;
 }
