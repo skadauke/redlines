@@ -859,7 +859,7 @@ function unquote(
   const userEvent = 'delete.backward.block';
   const blocks = quote.getChildren('Paragraph').length + countOtherBlocks(quote);
   const first = doc.lineAt(block.lines.from);
-  const last = doc.lineAt(block.lines.to);
+  let last = doc.lineAt(block.lines.to);
   const markOn = (line: Line): { from: number; to: number } | null => {
     // The quote's own marker on the line: lezer puts those of later lines in the paragraph.
     let found: { from: number; to: number } | null = null;
@@ -891,13 +891,31 @@ function unquote(
   // rule, or an empty item): the lazy line is written with a backslash in front, which keeps it
   // text, and the dashes get a blank line above them, which keeps them what they were, as for a
   // file's first list item (`lazyUnderline`, #1979, #1838).
+  // Dashes alone on a line with no `>`, between lines of the quote (`> one⏎-⏎> two`), are an
+  // empty item or a rule that ends the quote, which a quote goes on after; lezer reads a lone dash
+  // as more of the paragraph (an empty item can't interrupt one) (#2060). The block ends above it,
+  // and the dashes are kept as the dashes right under a quote are (below).
+  let dashes: Line | null = null;
+  for (let n = first.number + 1; n <= last.number; n++) {
+    const line = doc.line(n);
+    // (Read from the line: lezer may give the outer quote's `>` on it to this one.)
+    if (
+      lazyUnderline(line.text, rest) === null &&
+      line.text.startsWith(rest) &&
+      DASHES.test(line.text.slice(rest.length))
+    ) {
+      dashes = line;
+      last = doc.line(n - 1);
+      break;
+    }
+  }
   const underlines: number[] = [];
   let textEnd = first;
   for (let n = first.number + 1; n <= last.number; n++) {
     if (markOn(doc.line(n))) textEnd = doc.line(n);
   }
   if (keep && block.kind === 'paragraph') {
-    for (let n = first.number + 1; n <= doc.lines; n++) {
+    for (let n = first.number + 1; n <= (dashes ? last.number : doc.lines); n++) {
       const line = doc.line(n);
       if (n <= textEnd.number && markOn(line)) continue;
       const at = lazyUnderline(line.text, rest);
@@ -909,12 +927,12 @@ function unquote(
       }
     }
   }
-  const below = textEnd.number < doc.lines ? doc.line(textEnd.number + 1) : null;
+  const below = dashes ?? (textEnd.number < doc.lines ? doc.line(textEnd.number + 1) : null);
   const ruleBelow =
     keep &&
     block.kind === 'paragraph' &&
     below !== null &&
-    !markOn(below) &&
+    (below === dashes || !markOn(below)) &&
     below.text.startsWith(rest) &&
     DASHES.test(below.text.slice(rest.length))
       ? below
