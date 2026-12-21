@@ -477,8 +477,9 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
  * rest of the list and other people's changes in it as they are. Written in front of the item's
  * text, a box pasted there stands between its bullet and the replacement's marks, and the tracked
  * layer replaces the whole list (#2043). Null where there is no item before in the same list (the
- * first item keeps its own plan), or where the end of its first line makes other text (a paragraph
- * of more lines, the paste then splitting it).
+ * first item keeps its own plan), or where the paste after it makes other text (in a loose list,
+ * where the two plans put the blank lines in other places; after a task, where plain items pasted
+ * become tasks).
  */
 function afterPrevious(
   state: EditorState,
@@ -486,13 +487,23 @@ function afterPrevious(
   pasted: PastedItem[],
   before: KeyEdit,
 ): KeyEdit | null {
-  const previous = node.prevSibling;
+  // In a quote, the quote's marks of the item's line stand between it and the item before.
+  let previous = node.prevSibling;
+  while (previous?.name === 'QuoteMark') previous = previous.prevSibling;
   if (previous?.name !== 'ListItem') return null;
-  const at = state.doc.lineAt(previous.from).to;
+  // The end of its first paragraph: a paste there goes after the whole item (its later paragraphs,
+  // code, the items nested in it).
+  const at = previous.getChild('Paragraph')?.to ?? state.doc.lineAt(previous.from).to;
   const moved = state.update({ selection: EditorSelection.single(at) }).state;
   const after = planItems(moved, pasted);
   if (!after || after.block || after.refusal) return null;
-  const made = (edit: KeyEdit) => state.update({ changes: edit.changes }).state.doc.toString();
+  // The numbers of a list's later items are no part of what it reads as (only its first item's
+  // number is), and the two plans number the items after the paste each their own way.
+  const made = (edit: KeyEdit) =>
+    state
+      .update({ changes: edit.changes })
+      .state.doc.toString()
+      .replace(/^((?:[ \t]*>)*[ \t]*)\d{1,9}([.)])(?=[ \t]|$)/gm, '$11$2');
   return made(after) === made(before) ? after : null;
 }
 

@@ -2026,7 +2026,8 @@ Export as PDF are built.
   an empty item with no box, or at the start of a list's first item (#2043). At the start of a
   later item with no box, the tasks go in after the item before it, as a paste at its end does:
   one insertion, which leaves the item, the rest of the list and other people's changes in it as
-  they are.
+  they are (in a numbered list and in a quote too). In a loose list, and for plain items pasted
+  with the tasks after a task, the list is still replaced.
   A paste of items goes in whole or not at all (#2107). Its steps (the marker's space or the
   selection's deletion, the items, what followed the list) are one step to undo, and each is
   tried on the text it will meet before it is made: a first step that would be refused sends the
