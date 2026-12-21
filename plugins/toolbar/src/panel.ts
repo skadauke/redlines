@@ -65,6 +65,12 @@ function describe(button: HTMLButtonElement, item: ShownItem): void {
   else button.removeAttribute('aria-description');
 }
 
+/** What a row writes at its end: its note ("Added"), then its keys, each where it has one (#1884:
+ * Alt Text… has both). */
+function keysText(item: ShownItem): string {
+  return [item.note, item.keys].filter(Boolean).join(' · ');
+}
+
 /** The attributes of an item's button that follow the selection. */
 function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): void {
   // A grayed item stays a button the pointer and the keys can come to, so that its hint says why.
@@ -76,9 +82,9 @@ function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): vo
   const said = item.label.replace(/…$/, '');
   const named = item.side ? `${said}, ${item.side}` : said;
   button.setAttribute('aria-label', item.note ? `${named}, ${item.note}` : named);
-  // A word where the keys would be, for what the image has already ("Added").
+  // A word before the keys, for what the image has already ("Added").
   const keysCell = button.querySelector('.rl-toolbar-keys');
-  if (keysCell && item.keys === null) keysCell.textContent = item.note ?? '';
+  if (keysCell) keysCell.textContent = keysText(item);
   if (item.aria) button.setAttribute('aria-keyshortcuts', item.aria);
   else button.removeAttribute('aria-keyshortcuts');
   // The hint: the reason a grayed item can't be used, and for the icons of a shared line, the name
@@ -144,7 +150,7 @@ function itemButton(item: ShownItem, paired: boolean, handlers: PanelHandlers): 
   button.append(toolbarIcon(item.icon), label);
   if (!paired) {
     const keys = element('span', 'rl-toolbar-keys');
-    keys.textContent = item.keys ?? item.note ?? '';
+    keys.textContent = keysText(item);
     button.append(keys);
   }
   update(button, item, paired);

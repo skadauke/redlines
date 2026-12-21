@@ -174,6 +174,13 @@ export interface EditorCommand {
    */
   keyFallsThrough?: boolean | ((state: EditorState) => boolean);
   /**
+   * Where its key is the command's: elsewhere the key goes on to the next binding, as if the command
+   * had none, without a word. Default: everywhere. ⌘K crops a picture that is selected and is Link…
+   * everywhere else (#1884); ⌘E centers a selected picture, a table's column, and is Use Selection
+   * for Find elsewhere.
+   */
+  keyWhere?: (state: EditorState) => boolean;
+  /**
    * The kinds of HTML block whose structure it changes (a heading's level, a list item's depth, a
    * table's rows and columns). In HTML of one of these kinds that has an exact Markdown twin
    * (#690), the command first converts the block to its twin, as one change, and then runs; in
