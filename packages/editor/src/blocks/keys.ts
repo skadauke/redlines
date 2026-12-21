@@ -6,11 +6,13 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
+  type ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
   type Line,
   Prec,
+  StateField,
   Text,
   type Transaction,
 } from '@codemirror/state';
@@ -642,18 +644,11 @@ export function pasteListItems(
     if (!trailing) return;
     const planned = planRest(view.state, pasted, clock);
     if (planned && step({ ...planned, joinsNewest: true })) return;
-    // After the line of the last pasted item, found in what the items' step wrote: with Track
-    // Changes on, the caret the tracked layer leaves can stand on another line (#2123).
-    const { doc } = view.state;
-    const last = lastPastedText(pasted);
-    const range =
-      written?.after === view.state ? changedRange(written.before, written.after) : null;
-    const found = range && last ? doc.sliceString(0, range.to).lastIndexOf(last) : -1;
-    const at =
-      range && found >= 0 && found + last.length >= range.from
-        ? found + last.length
-        : view.state.selection.main.head;
-    const end = doc.lineAt(at).to;
+    // After the line of the last pasted item. With Track Changes off the caret is after it, where
+    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
+    // line (#2123), and the item is found in what the step wrote.
+    const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
       selection: view.state.selection,
@@ -756,22 +751,42 @@ export function pasteListItems(
   return finish(deleted);
 }
 
+/** The last change to the text: the text it was made to, and its changes. */
+const lastChange = StateField.define<{ before: Text; changes: ChangeSet } | null>({
+  create: () => null,
+  update: (value, tr) =>
+    tr.docChanged ? { before: tr.startState.doc, changes: tr.changes } : value,
+});
+
 /**
- * What an edit that made `after` of `before` wrote, in `after`'s text: from past the text the two
- * bodies share at their start to before the text they share at their end (the ledger, which a
- * tracked edit changes too, left out).
+ * With Track Changes on, where the last pasted item's text ends in what the tracked step that made
+ * `after` of `before` wrote (its changes, in the body): never text that stood there before, as a
+ * search of the document could find. Null with Track Changes off, where the step was several
+ * changes, or where the item's text isn't in what it wrote.
  */
-function changedRange(before: EditorState, after: EditorState): { from: number; to: number } {
-  const body = (state: EditorState) =>
-    state.sliceDoc(0, bodyEnd(state.field(parsedField)) ?? state.doc.length);
-  const was = body(before);
-  const now = body(after);
-  let from = 0;
-  const shorter = Math.min(was.length, now.length);
-  while (from < shorter && was[from] === now[from]) from++;
-  let end = 0;
-  while (end < shorter - from && was[was.length - 1 - end] === now[now.length - 1 - end]) end++;
-  return { from, to: now.length - end };
+function itemsEnd(
+  before: EditorState,
+  after: EditorState,
+  pasted: readonly PastedItem[],
+): number | null {
+  if (!after.field(trackingField, false)) return null;
+  const last = after.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  if (!last || last.before !== before.doc || !text) return null;
+  const bodyBefore = bodyEnd(before.field(parsedField)) ?? before.doc.length;
+  const bodyAfter = bodyEnd(after.field(parsedField)) ?? after.doc.length;
+  let from = -1;
+  let to = -1;
+  // What it wrote in the body: not the ledger, which a tracked step writes too, at the end.
+  last.changes.iterChangedRanges((fromA, _toA, fromB, toB) => {
+    const end = Math.min(toB, bodyAfter);
+    if (fromA > bodyBefore || end <= fromB) return;
+    if (from < 0) from = fromB;
+    to = Math.max(to, end);
+  });
+  if (from < 0 || to <= from) return null;
+  const found = after.sliceDoc(from, to).lastIndexOf(text);
+  return found < 0 ? null : from + found + text.length;
 }
 
 /** An item of a pasted list, as `pastedItems` reads it. */
@@ -1436,5 +1451,6 @@ export function blockKeys(): Extension {
     keyCaret,
     blockDrag(),
     Prec.lowest(openLineSpaces),
+    lastChange,
   ];
 }
