@@ -259,7 +259,6 @@ describe('Shift-Return', () => {
           ['- [ ] one⏎- [ ]\t‸⏎- [ ] two', '- [ ]\t', '  ', '- [ ] one', '- [ ] two'],
           ['> - one⏎> -\t‸⏎> - two', '> -\t', '>  \t', '> - one', '> - two'],
           ['- one⏎-\t‸', '-\t', ' \t', '- one', ''],
-          ['- one⏎-  \t‸⏎- two', '-  \t', '   \t', '- one', '- two'],
           ['- [ ] one⏎-\t[ ]\t‸⏎- [ ] two', '-\t[ ]\t', ' \t', '- [ ] one', '- [ ] two'],
           ['- [ ] one⏎-\t[ ] ‸⏎- [ ] two', '-\t[ ] ', ' \t', '- [ ] one', '- [ ] two'],
         ] as const
@@ -285,6 +284,36 @@ describe('Shift-Return', () => {
             on: { newest: lines, original: `${above}⏎${marker}${after}`.replaceAll('⏎', eol) },
           };
         }),
+      ),
+      // In a nested item, one and two levels down: a tab alone after the marker goes on to the
+      // item's text column; spaces and a tab mixed keep the one space, where the tracked layer could
+      // not write a line at the tab's column (#2145's review: `- a⏎  1.  \t` was refused).
+      ...(
+        [
+          ['- a⏎  -\t‸', 3, '- a⏎  -\t\\⏎   \tx\\⏎   \ty\\⏎   \tz'],
+          ['- a⏎  1.\t‸', 3, '- a⏎  1.\t\\⏎    \tx\\⏎    \ty\\⏎    \tz'],
+          ['- a⏎  - b⏎    -\t‸', 3, '- a⏎  - b⏎    -\t\\⏎     \tx\\⏎     \ty\\⏎     \tz'],
+          ['- a⏎  - b⏎    1.\t‸', 3, '- a⏎  - b⏎    1.\t\\⏎      \tx\\⏎      \ty\\⏎      \tz'],
+          ['- a⏎  1.  \t‸', 2, '- a⏎  1.  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  1)  \t‸', 2, '- a⏎  1)  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  -\t ‸', 2, '- a⏎  -\t \\⏎    x\\⏎   \t y'],
+          ['- a⏎  1.\t ‸', 2, '- a⏎  1.\t \\⏎     x\\⏎     y'],
+          ['- a⏎  - b⏎    -  \t‸', 2, '- a⏎  - b⏎    -  \t\\⏎      x\\⏎       \ty'],
+          ['- a⏎  - b⏎    1.  \t‸', 2, '- a⏎  - b⏎    1.  \t\\⏎       x\\⏎       y'],
+        ] as const
+      ).flatMap(([doc, presses, file]) =>
+        ['⏎', '␍⏎'].map((eol) => ({
+          name: `in an empty nested item, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ and a letter, ${presses} times (#2119)`,
+          doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['x', 'y', 'z']
+            .slice(0, presses)
+            .flatMap((type): Step[] => ['Shift-Enter', { type }]),
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: doc.replace('‸', '').replaceAll('⏎', eol),
+          },
+        })),
       ),
       {
         // A tab in front of a box with no space after it: the next line keeps the one space, since
