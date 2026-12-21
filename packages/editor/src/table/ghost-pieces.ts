@@ -18,7 +18,7 @@ export interface GhostPiece {
 
 /** The comments and highlights a deletion keeps: for each id, the tint of its text, and none for a
  * point comment and for a resolved thread, which tint nothing. */
-export type Kept = ReadonlyMap<string, string | null>;
+type Kept = ReadonlyMap<string, string | null>;
 
 const NONE: Kept = new Map();
 

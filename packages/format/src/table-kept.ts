@@ -67,7 +67,7 @@ export function keptComments(parsed: Parsed, deletion: MarkRange): { id: string;
 
 /** `text` with the markers of `marks` each written as one character that the text has not, and
  * what gives a piece of that text its markers back. */
-export interface Masked {
+interface Masked {
   text: string;
   restore: (piece: string) => string;
 }
