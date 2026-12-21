@@ -261,9 +261,21 @@ The window, on the desktop:
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
   person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
-  Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
-  of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
-  that doesn't take the link there opens the page nearest to it. The line is drawn only where
+  Preferences › General › Quick Look previews of Markdown files says whether the app's two
+  extensions (§10), the preview and Finder's thumbnails, are on (#1872): the app reads what this
+  user chose for each from `pluginkit -m`, which System Settings' switches write. While they aren't
+  both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
+  first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
+  System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
+  turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
+  opens the page nearest to it. An extension nobody chose for counts as not on: the first install
+  #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where
   there is a preview to turn off: in the installed app (not run from the sources, nor from a disk
   image), on macOS 13.3 or later.
 - **Crashes and recovery.** While a document has unsaved edits, its window keeps a copy of the text
@@ -1428,6 +1440,19 @@ mode has no counterpart in the desktop app.
     `plan.md:42`, opens in a new window at that line, an image or a PDF opens in its default app,
     and any other file, such as `importer.ts:42`, opens nothing and says in one line that Redlines
     opens Markdown and text files.
+  - **Links in an answer are links** (#1881), in a reply, Ask's bubble and the chat alike. A
+    Markdown link, `[words](address)`, shows its words, and a web address written out shows
+    itself, without the full stop or bracket that ends the sentence after it. An `https:`, `http:`
+    or `mailto:` address opens in the browser or the mail app; a file inside the document's project,
+    with a line as `notes.md:12` or `notes.md#L12`, opens as a file named in a reply does. Any other
+    address (`javascript:`, `file:`, `data:`, a file outside the project) is no link, and the link
+    is shown as the agent wrote it. A link shows the address it really goes to on hover, whatever
+    its words say, and words that are an address of another host say the host beside them
+    ("https://good.example (evil.example)"). An answer is the agent's text, so its link carries no
+    address the window could go to: a click, a middle click, ⌘-click or Return asks the app to open
+    it, and nothing else does, and the window goes to none of the web, whatever a page asks
+    (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
+    they typed them.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -2086,8 +2111,10 @@ Then comes the **tour**, which the document window runs when Preferences says th
    Agents.
 3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
    skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
-   Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
-   on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
+   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
+   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
+   Settings and names the two switches; where both are on already the row says "Already on.", its
+   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
@@ -3764,7 +3791,7 @@ the page, as the file list does.
 
 - **The column of messages.** The person's own message is a subtle bubble, aligned to the right and
   tinted in the theme's gray. The agent's is plain text on the sidebar's ground with no bubble,
-  rendered as Markdown (paragraphs, lists, code, links), never as raw marks. A message has a hover
+  rendered as Markdown (paragraphs, lists, code, links, which open as §5.7 says), never as raw marks. A message has a hover
   row with Copy and, for the agent's, **Make Comment** (it posts the answer as a thread on the
   quoted passage, §8.5) and Retry; its time is a hover hint. Answers cite the text with links that
   select the passage (§8.5). While it works, the agent's place shows its live line (what it is
@@ -4010,8 +4037,9 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     Applications and removing the app removes it. It needs macOS 13.3, the first whose
     JavaScriptCore has the regular-expression lookbehind that the format library's patterns use
     (its array methods came with 13.0). System Settings lists it with the other Quick Look
-    extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
-    files has a button that opens that list (§5.1).
+    extensions, where it is turned on and off; Preferences › General › Quick Look previews of
+    Markdown files says whether it and the thumbnails are on, turns them on, and opens that list
+    (§5.1, #1872).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
     have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
     to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them
