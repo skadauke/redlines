@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const LEDGER =
-  '\n<!-- redlines\nversion: 1\nmarks:\n  g5nb: {by: bo, at: 2026-11-01T10:00Z}\n  k7nb: {by: bo, at: 2026-11-01T10:05Z}\n  h6nb: {by: bo, at: 2026-11-01T10:00Z, move: j7nb}\n  j7nb: {by: bo, at: 2026-11-01T10:00Z, move: h6nb}\n-->\n';
+  '\n<!-- redlines\nversion: 1\nmarks:\n  g5nb: {by: bo, at: 2026-11-01T10:00Z}\n  k7nb: {by: bo, at: 2026-11-01T10:05Z}\n  h6nb: {by: bo, at: 2026-11-01T10:00Z, move: j7nb}\n  j7nb: {by: bo, at: 2026-11-01T10:00Z, move: h6nb}\n  w8zt: {by: ada, at: 2026-11-01T10:10Z}\n-->\n';
 const DELETED = [
   '| Fruit | Count |',
   '| ----- | ----- |',
@@ -125,6 +125,29 @@ describe('ghost rows', () => {
       'Fruit',
       'Pears',
     ]);
+  });
+
+  it('keeps one table and one head beside a deleted body row and another person’s change', () => {
+    const doc = [
+      '| Apples | <!--ins w8zt-->3<!--/w8zt--> |',
+      '| ----- | ----- |',
+      '| Plums | 7 |',
+      '| Kiwis | 2 |',
+      '',
+      '<!--del g5nb row=0 \\| Fruit \\| Count \\|-->',
+      '<!--del k7nb row=2 \\| Pears \\| 5 \\|-->',
+      '',
+    ].join('\n');
+    const editor = load('redlines', doc);
+    expect(dom(editor).querySelectorAll('.rl-tbl')).toHaveLength(1);
+    expect(dom(editor).querySelectorAll('.rl-tbl-scroll')).toHaveLength(1);
+    const heads = dom(editor).querySelectorAll('.rl-ghost-head');
+    expect(heads).toHaveLength(1);
+    expect([...heads[0]!.querySelectorAll('.rl-ghost')].map((g) => text(g)[0])).toEqual(['Fruit']);
+    // The body row's ghost stands among the rows, not in the head.
+    const body = ghosts(editor).filter((g) => !g.closest('.rl-ghost-head'));
+    expect(body.map((g) => text(g)[0])).toEqual(['Pears']);
+    expect(body[0]!.parentElement?.matches('.rl-tbl')).toBe(true);
   });
 
   it('draws none in Clean or Simple, and hides the deletion line and the blank line before it', () => {
