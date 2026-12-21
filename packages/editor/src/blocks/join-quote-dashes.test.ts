@@ -149,3 +149,25 @@ describe('Delete above a quote whose rule ends the file in a quote or an item, t
     ]);
   });
 });
+
+describe('Delete at the end of a heading above a quote whose dashes stay as they are (#2056)', () => {
+  // A heading is one line: dashes right under the joined text underline nothing, so the plain join
+  // is made, Track Changes on and off, never a question (the second look at #2085).
+  it.each([
+    ['> # Above.‸⏎>⏎> > two⏎> ---', '> # Above.two⏎> ---'],
+    ['> # Above.‸⏎>⏎> > two⏎>   ---', '> # Above.two⏎>   ---'],
+    ['- # Above.‸⏎  > two⏎  ---', '- # Above.two⏎  ---'],
+    ['- # Above.‸⏎  > two⏎  -', '- # Above.two⏎  -'],
+  ])('%s', (doc, wanted) => {
+    for (const tc of [false, true]) {
+      const result = runScript({ name: doc, doc, keys: ['Delete'], tc, expect: {} });
+      expect(result.refusals, `Track Changes ${tc ? 'on' : 'off'}`).toEqual([]);
+      const problems = Object.entries(invariantProblems(result)).filter(
+        ([, found]) => found.length > 0,
+      );
+      expect(problems).toEqual([]);
+      expect(newestView(result.file).text.replace(/\n+$/, '')).toBe(wanted.replaceAll('⏎', '\n'));
+      if (!tc) expect(result.file).toBe(wanted.replaceAll('⏎', '\n'));
+    }
+  });
+});

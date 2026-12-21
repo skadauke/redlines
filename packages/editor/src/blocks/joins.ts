@@ -650,12 +650,21 @@ function keptOutOfQuote(
   );
   const changes: ChangeSpec[] = [];
   let to = -1;
+  // Under a heading, which is one line, the lines joined after it underline nothing until a line of
+  // text starts a paragraph of their own: dashes right under it stay a rule, or text, as they are
+  // (the second look at #2085).
+  let paragraph = above.kind !== 'heading';
   for (let n = belowLine.number + 1; n <= doc.lines; n++) {
     const line = doc.line(n);
     if (!line.text.startsWith(rest)) break;
     const after = line.text.slice(rest.length);
     // A blank line ends the paragraph, and a line of the quote's own goes on being the quote's.
     if (/^[ \t]*$/.test(after) || /^ {0,3}>/.test(after)) break;
+    if (!paragraph) {
+      if (DASHES.test(after) || lazyUnderline(line.text, rest) !== null) break;
+      paragraph = true;
+      continue;
+    }
     const at = lazyUnderline(line.text, rest);
     if (at !== null) {
       changes.push({ from: line.from + at, insert: '\\' });
