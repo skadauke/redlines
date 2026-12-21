@@ -1,12 +1,11 @@
 // An agent's chat message as plain rendered Markdown (#1194): paragraphs, headings, bulleted and
 // numbered lists, quotes, fenced code, and inline code, bold, italic and links. The text is the
 // agent's, so the DOM is built with `textContent` only and never with markup, and a link is drawn
-// only for an address that is a web page.
+// only for a web address or a file in the project (links.ts, #1881).
 
-interface MarkdownDeps {
-  /** Opens a web address; without it a link is drawn as its text. */
-  openLink?: (url: string) => void;
-}
+import { BARE_LINK, MARKDOWN_LINK, bareLink, linkNode, type LinkDeps } from '../links.ts';
+
+type MarkdownDeps = LinkDeps;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -19,32 +18,38 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return made;
 }
 
-/** Code, a link, bold, then italic; the first that starts earliest wins. */
-const INLINE =
-  /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])/g;
+/** Code, a link, an address written out, bold, then italic; the first that starts earliest wins. */
+const INLINE = new RegExp(
+  [
+    '`([^`\\n]+)`',
+    MARKDOWN_LINK,
+    BARE_LINK,
+    String.raw`\*\*([^*\n]+)\*\*`,
+    '__([^_\\n]+)__',
+    String.raw`(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])`,
+    String.raw`(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])`,
+  ].join('|'),
+  'g',
+);
 
 function inline(into: HTMLElement, text: string, deps: MarkdownDeps): void {
   let at = 0;
   for (const match of text.matchAll(INLINE)) {
     if (match.index > at) into.append(text.slice(at, match.index));
-    const [, code, label, url, bold, bold2, italic, italic2] = match;
+    const [whole, code, label, address, bare, bold, bold2, italic, italic2] = match;
     if (code !== undefined) into.append(el('code', undefined, code));
-    else if (label !== undefined && url !== undefined) {
-      if (deps.openLink) {
-        const link = el('a', undefined, label);
-        link.href = url;
-        // The words may say one address and the link go to another: the real one shows on hover.
-        link.title = url;
-        link.addEventListener('click', (event) => {
-          event.preventDefault();
-          deps.openLink?.(url);
-        });
-        into.append(link);
-      } else into.append(label);
-    } else if (bold !== undefined || bold2 !== undefined) {
-      into.append(el('strong', undefined, bold ?? bold2));
-    } else into.append(el('em', undefined, italic ?? italic2));
-    at = match.index + match[0].length;
+    else if (label !== undefined && address !== undefined) {
+      into.append(linkNode(label, address, deps, whole));
+    } else if (bare !== undefined) {
+      const { url, rest } = bareLink(bare);
+      into.append(linkNode(url, url, deps), rest);
+    } else {
+      // Bold and italic words may hold a link or code.
+      const span = el(bold !== undefined || bold2 !== undefined ? 'strong' : 'em');
+      inline(span, bold ?? bold2 ?? italic ?? italic2 ?? '', deps);
+      into.append(span);
+    }
+    at = match.index + whole.length;
   }
   if (at < text.length) into.append(text.slice(at));
 }
