@@ -1772,7 +1772,10 @@ block handles.
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
 read it, so a change works at once and survives a restart. Preferences › Shortcuts lists every
-command under its menu with its key. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
+command under its menu with its key, and after the menus every command that has a key and no menu
+row: a selected picture's alignments, steps, crop and alt text under Image (#1884). Two commands
+can come with one key where each acts in its own place (⌘L aligns a table's column, or a selected
+picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
 ⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
