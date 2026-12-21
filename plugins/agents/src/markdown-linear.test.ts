@@ -72,31 +72,40 @@ function timed(draw: () => void): number {
  * times as long, measured: a line of many elements costs more for each as the page grows. A
  * pattern that backtracks took a hundred times as long or more (×94 for an address's closing
  * marks, and far more for the heading). Times under `FLOOR_MS` are taken as that, so that a line
- * drawn in no time at the small size isn't held to a fraction of it.
+ * drawn in next to no time at the small size isn't held to a fraction of it, which a busy machine
+ * can't keep to.
  */
 const MOST_GROWTH = 50;
-const FLOOR_MS = 2;
+const FLOOR_MS = 10;
+/**
+ * A long line drawn in less than this is drawn in time, whatever the short one took: the pattern
+ * that backtracked took 30 s at 200,000 characters, and a quarter of a second is no freeze.
+ */
+const IN_TIME_MS = 250;
 
 /**
  * How many times as long `draw` takes on the line at N as at N/10: the least of three draws of
  * the short one, and of two of the long one when the first looks slow (a pause of the collector).
+ * `linear` is whether the long one took under `IN_TIME_MS`, or under `MOST_GROWTH` times as long.
  */
-function growth(draw: (text: string, size: string) => void, small: string, big: string): string {
+function growth(
+  draw: (text: string, size: string) => void,
+  small: string,
+  big: string,
+): { linear: boolean; said: string } {
   const smallMs = Math.min(...[0, 1, 2].map(() => timed(() => draw(small, 'small'))));
+  const slow = (ms: number) => ms >= IN_TIME_MS && ms / Math.max(smallMs, FLOOR_MS) >= MOST_GROWTH;
   let bigMs = timed(() => draw(big, 'big'));
-  if (bigMs / Math.max(smallMs, FLOOR_MS) >= MOST_GROWTH) {
+  if (slow(bigMs))
     bigMs = Math.min(
       bigMs,
       timed(() => draw(big, 'big')),
     );
-  }
   const times = Math.round(bigMs / Math.max(smallMs, FLOOR_MS));
-  return `×${times} (${smallMs.toFixed(1)} ms, then ${bigMs.toFixed(1)} ms)`;
-}
-
-/** Whether `growth` said a line ten times as long took at most `MOST_GROWTH` times as long. */
-function linear(said: string): boolean {
-  return Number(/^×(\d+)/.exec(said)?.[1]) < MOST_GROWTH;
+  return {
+    linear: !slow(bigMs),
+    said: `×${times} (${smallMs.toFixed(1)} ms, then ${bigMs.toFixed(1)} ms)`,
+  };
 }
 
 const agent = { handle: 'claude-bo', name: 'Claude', agent: true } as const;
@@ -136,8 +145,8 @@ describe('an answer is drawn in a time that grows with its length (review of #20
   big.forEach(([rule, text], i) => {
     for (const [place, draw] of PLACES) {
       it(`${place}: ${rule}`, () => {
-        const said = growth(draw, small[i]?.[1] ?? '', text);
-        expect(linear(said), said).toBe(true);
+        const { linear, said } = growth(draw, small[i]?.[1] ?? '', text);
+        expect(linear, said).toBe(true);
       });
     }
   });
