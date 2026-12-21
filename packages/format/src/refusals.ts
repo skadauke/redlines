@@ -501,6 +501,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2027: tracked, a box in front of an item's text that a line under it makes a heading would put the change's carrier in the heading; the list's replacement takes over where it reads alike (no words shown), else the editor asks to make it without tracking",
   ],
   [
+    'packages/format/src/formatting.ts',
+    'BOX_IN_HEADING',
+    'alert',
+    "#2157 review: the list's replacement for a box over an item's heading would take another person's pending change or comment into its old text, and have it as plain text in its new: refused instead, and the editor asks to make it without tracking",
+  ],
+  [
     'packages/format/src/format-blocks.ts',
     'AT_START_OWN',
     'widen',

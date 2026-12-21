@@ -2,9 +2,10 @@
 // Task List with Track Changes on, on an item whose text a line under it makes a heading (an empty
 // nested item, `---` or `===`, #2027): the box can't be tracked in front of the change's own
 // opener, whose carrier would stand in the heading. What a person sees: where the list's
-// replacement reads alike, it is written and no words show; where it doesn't (`1. a⏎   - ⏎- d`),
-// the editor asks to make it without tracking, in words true for it, never of a pending change
-// that isn't there.
+// replacement reads alike (of both lists, where the new task joins the list under it), it is
+// written and no words show; where the list holds another person's change, which the replacement
+// would take in, the editor asks to make it without tracking, in words true for it, never of a
+// pending change that isn't there.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '@redlines/editor';
 import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
@@ -69,16 +70,35 @@ describe('Task List over a heading in an item, with Track Changes on (#2027)', (
     }
   }
 
-  it('asks to make it without tracking, in words of the heading, where no replacement reads alike', async () => {
+  it('replaces both lists where the new task joins the bullets under it, with no words', async () => {
     const doc = '1. a\n   - \n- d\n';
     for (const at of [0, 1, 4]) {
+      const { after, asked, notices } = await task(doc, at);
+      expect(asked).toEqual([]);
+      expect(notices).toEqual([]);
+      expect(after.replace(/[a-z0-9]{4}(?=-->| )/g, 'ID')).toMatch(
+        /^<!--sub ID 1\. a\\n {3}- \\n- d-->\n- \[ \] a\n {3}- \n- d<!--\/ID-->/,
+      );
+      for (const state of [
+        after,
+        ...[acceptAll, rejectAll].map((d) => applyChanges(after, d(after))),
+      ]) {
+        expect(reads(state), state).toBe(true);
+      }
+    }
+  });
+
+  it("asks to make it without tracking, in words of the heading, where the list holds another person's change", async () => {
+    const doc =
+      '- a\n  - \n  - c\n- d<!--ins k3x9-->Z<!--/k3x9-->\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: bo, at: 2026-10-31T09:00Z}\n-->\n';
+    for (const at of [0, 1, 3]) {
       const { after, asked, notices } = await task(doc, at);
       expect(asked).toEqual([
         "A box in front of this item's heading can't be tracked. Make the edit without tracking?",
       ]);
-      expect(asked.join(' ')).not.toMatch(/pending change/);
       expect(notices).toEqual([]);
-      expect(after).toBe('- [ ] a\n   - \n- d\n');
+      // Made without tracking, Bo's insertion stays his own.
+      expect(after.startsWith('- [ ] a\n  - \n  - c\n- d<!--ins k3x9-->Z<!--/k3x9-->')).toBe(true);
       expect(reads(after)).toBe(true);
     }
     const { after } = await task(doc, 0, 'cancel');

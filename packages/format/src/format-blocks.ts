@@ -91,7 +91,7 @@ const AT_START =
   'A pending change or a comment starts this block, and would have to move. Decide it first.';
 /** Why a task's box can't be tracked in front of a heading's text in an item (#2027): the change's
  * own opener would stand after the box, and its carrier's line break in the heading. */
-const BOX_IN_HEADING =
+export const BOX_IN_HEADING =
   "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.";
 const AT_START_OWN =
   'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
