@@ -138,7 +138,7 @@ describe('the Quarto check’s callout probe (#1704)', () => {
   it('has a comment at the start of each callout body, none on a fence and none before a title', () => {
     const marked = calloutsCommented();
     expect(newestView(marked).text).toBe(calloutProbe());
-    expect(marked.match(/<!--cmt /g)).toHaveLength(3);
+    expect(marked.match(/<!--cmt /g)).toHaveLength(5);
     for (const line of marked.split('\n')) {
       if (/^ *:::/.test(line)) expect(line).not.toContain('<!--');
     }
@@ -147,5 +147,17 @@ describe('the Quarto check’s callout probe (#1704)', () => {
     // A heading at the start of a body is the callout's title: the opener stands in it.
     expect(marked).toMatch(/\n## <!--cmt \w{4}-->A title<!--\/\w{4}-->\n/);
     expect(marked).toMatch(/\n {2}## <!--cmt \w{4}-->An item title<!--\/\w{4}-->\n/);
+    // A triple-click on a body's first line, in a quote and in an item: the opener takes a line of
+    // its own under the fence, the closer ends the line's text, and no marker starts the next line
+    // (the review of #1973).
+    for (const line of marked.split('\n')) {
+      expect(line, line).not.toMatch(/^(?:> | {2})<!--\//);
+    }
+    expect(marked).toMatch(
+      /\n> ::: \{\.callout-important\}\n> <!--cmt \w{4}-->\n> The first line in a quote,<!--\/\w{4}-->\n> and/,
+    );
+    expect(marked).toMatch(
+      /\n {2}::: \{\.callout-caution\}\n {2}<!--cmt \w{4}-->\n {2}The first line in an item,<!--\/\w{4}-->\n {2}and/,
+    );
   });
 });

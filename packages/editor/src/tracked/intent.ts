@@ -80,7 +80,7 @@ export type Intent = (
   | ReviewIntent
 ) & {
   /** The units the edit was widened to, when it was (format §3.12): what the notice says (#1188). */
-  widened?: readonly UnitKind[];
+  widened?: readonly WidenedKind[];
 };
 
 /** An intent with no id yet: what the writers make. */
@@ -88,7 +88,9 @@ export type Unnamed<T = Intent> = T extends unknown ? Omit<T, 'id'> : never;
 
 /** The annotation that records an intent a writer made, with an id of its own. */
 export function recordedAs(intent: Unnamed): ReturnType<typeof intentAnnotation.of> {
-  const widened = drainWidenings().map((unit) => unit.kind);
+  const widened = drainWidenings().map((unit): WidenedKind =>
+    unit.siblings > 1 ? 'run' : unit.kind,
+  );
   return intentAnnotation.of({
     ...intent,
     id: newIntentId(),
@@ -200,25 +202,30 @@ function stream(seed: string, n: number): Uint8Array {
   return out;
 }
 
-/** What each unit is called in the notice, the biggest first. */
-const UNIT_NAMES: Record<UnitKind, string> = {
-  table: 'table',
-  list: 'list',
-  quote: 'quote',
-  code: 'code block',
-  item: 'list item',
-  block: 'paragraph',
+/** A unit an edit was widened to, or `run`: a run of sibling units, such as two paragraphs or a
+ * list and a paragraph (#2052). */
+export type WidenedKind = UnitKind | 'run';
+
+/** What each unit is called in the notice, the biggest first: a run holds blocks of any kind. */
+const UNIT_NAMES: Record<WidenedKind, string> = {
+  run: 'these blocks',
+  table: 'the whole table',
+  list: 'the whole list',
+  quote: 'the whole quote',
+  code: 'the whole code block',
+  item: 'the whole list item',
+  block: 'the whole paragraph',
 };
 
 /**
  * What the editor says when an edit was widened to the unit that holds it (#1188): quiet, and in
  * the words of a person. The biggest unit is the one named, when an edit widened to several.
  */
-export function widenedNotice(units: readonly UnitKind[]): string {
-  const kind = (Object.keys(UNIT_NAMES) as UnitKind[]).find((each) => units.includes(each));
-  return `Tracked as a replacement of the whole ${UNIT_NAMES[kind ?? 'block']}, so that the file and the document read alike.`;
+export function widenedNotice(units: readonly WidenedKind[]): string {
+  const kind = (Object.keys(UNIT_NAMES) as WidenedKind[]).find((each) => units.includes(each));
+  return `Tracked as a replacement of ${UNIT_NAMES[kind ?? 'block']}, so that the file and the document read alike.`;
 }
 
 /** Whether a notice is the one of a widened edit: it says what was written, and refuses nothing. */
 export const isWidenedNotice = (message: string): boolean =>
-  message.startsWith('Tracked as a replacement of the whole ');
+  message.startsWith('Tracked as a replacement of ');

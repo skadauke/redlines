@@ -1882,6 +1882,23 @@ let deletedForm: { form: 'first' | 'front' | 'inside'; offered: boolean } = {
  * a marker, which hides what it starts with). */
 const STARTS_IN_CONTAINER = /^(?:[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|<!--)/;
 
+/** Whether `line`, past the quote markers, is indented four columns or more past the white space
+ * that `lead` has past its own: indented code in the container `lead` starts (#1943). */
+function indentedPast(lead: string, line: string): boolean {
+  const past = (text: string) => text.replace(/^(?:[ \t]*>[ \t]?)*/, '');
+  const columns = (text: string) => {
+    let n = 0;
+    for (const char of text) {
+      if (char === ' ') n++;
+      else if (char === '\t') n += 4 - (n % 4);
+      else break;
+    }
+    return n;
+  };
+  const own = past(lead);
+  return /\S/.test(line) && columns(past(line)) >= own.replace(/\S[^]*$/, '').length + 4;
+}
+
 /** The start of the first line of the block that ends at the break starting at `end`. */
 function firstLineBefore(
   plan: Plan,
@@ -2032,7 +2049,24 @@ function coverBlocks(plan: Plan, from: number, to: number): Cover | undefined {
       visibleText(text, markers, plan.bodyStart, before.start).trim() !== '' &&
       newlines(before.start, lineStart(text, before.end)) < newlines(firstAfter.start, next);
     if (keepsAfter) return { from: before.start, to: Math.max(firstAfter.start, start) };
-    if (sibling) return { from: start, to: after.end };
+    if (sibling) {
+      // Indented code after the deleted blocks comes up under the block in front: after a list it
+      // is the last item's text in the newest view, where the file, with the opener's line between
+      // them, keeps it code (#1943). The break in front of the blocks is offered there too, as
+      // below, and `editsWidening` takes it where the first form reads otherwise.
+      if (before && indentedPast(lead, text.slice(next, lineEnd(text, next)))) {
+        deletedForm.offered = true;
+        if (
+          deletedForm.form === 'front' &&
+          !underlined &&
+          underlineOfBreak(text, firstAfter.start) === undefined &&
+          visibleText(text, markers, plan.bodyStart, before.start).trim() !== ''
+        ) {
+          return { from: before.start, to: Math.max(firstAfter.start, start) };
+        }
+      }
+      return { from: start, to: after.end };
+    }
     // The opener goes to the start of the blocks' line, and their prefix goes with them: its line,
     // an HTML block at the left edge, ends every quote and list item. Where the block in front and
     // the block after are in one (a loose item's last paragraph, with an item after it; a paragraph
@@ -6374,6 +6408,24 @@ function editsWideningIn(
         if (blockFormReadsOtherwise(text, asked, written.changes)) {
           throw new ReadsOtherwise();
         }
+        // A deletion at the end of the text written in pieces around another person's mark (the
+        // break in front of the last block of an item whose text their change starts, #1943) is
+        // read in every order of decisions: where one reads otherwise, no fine form holds it, and
+        // the unit is replaced over the range the deletion covers, which holds their change whole
+        // and takes the blocks as the fine write does.
+        const covered = endDeletionReadsOtherwise(text, asked, written.changes, ctx.author.handle);
+        if (covered) {
+          if (widening) {
+            let whole: ReturnType<typeof widenedAtOnce>;
+            try {
+              whole = widenedAtOnce(text, [{ ...covered, insert: '' }], again(), false, true);
+            } catch {
+              // no unit holds it
+            }
+            if (whole && !readsOtherMicromark(text, whole.changes)) return whole;
+          }
+          throw new ReadsOtherwise();
+        }
         // A hard break typed near another person's pending deletion of a block break or a
         // backslash, which reads otherwise in some order of decisions: the fine write is no write
         // (#265), and the unit is replaced.
@@ -6555,6 +6607,45 @@ function editsWideningIn(
  * `edits` take, with the line breaks beside them that `sameDeletions` may move the ends over: the
  * deletion is written around it, in pieces. A change of theirs that the lines are part of (a
  * deletion inside their insertion) is no such change. */
+/**
+ * The range of `text` that `changes`, the fine write of `edits`, a deletion, replace, where they
+ * reach the end of the body around another person's mark (one that stands wholly in that range) and
+ * read otherwise than the newest view in some order of decisions near them (#1943); undefined
+ * otherwise. The end of the body only: there the deletion takes the break in front of the blocks
+ * (`coverBlocks`), which can cross their marker.
+ */
+function endDeletionReadsOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+  author: string,
+): Range | undefined {
+  if (edits.some((edit) => edit.insert !== '')) return undefined;
+  const parsed = parse(text);
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return undefined;
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.to));
+  if (text.slice(to, end).trim() !== '') return undefined;
+  const around = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.kind !== 'cmt' &&
+      mark.kind !== 'hl' &&
+      mark.segments.some(
+        (segment) => segment.open.from >= from && (segment.close ?? segment.open).to <= to,
+      ),
+  );
+  if (!around) return undefined;
+  const after = applyChanges(text, changes);
+  const shift = body.reduce(
+    (sum, change) => sum + change.insert.length - (change.to - change.from),
+    0,
+  );
+  return ordersReadOtherwiseNear(after, from, to + shift) ? { from, to } : undefined;
+}
+
 function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
   const from = Math.min(...edits.map((edit) => edit.from)) - 4;
   const to = Math.max(...edits.map((edit) => edit.to)) + 4;
