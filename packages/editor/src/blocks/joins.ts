@@ -850,6 +850,18 @@ function lazyUnderline(text: string, outer: string, limit = 4): number | null {
  * more), which under a paragraph would underline it as a heading. */
 const DASHES = /^ {0,3}-+[ \t]*$/;
 
+/** A line that starts a block of its own, which ends a paragraph above it: an item, a heading, a
+ * fence, a quote, a rule, or dashes or `=` alone. */
+const STARTS_BLOCK =
+  /^ {0,3}(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|`{3}|~{3}|>|<|(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$|=+[ \t]*$)/;
+
+/** Whether a line under a paragraph, read after its containers' prefix `rest`, is lazy text of it:
+ * not blank and no start of a block. */
+function lazyText(text: string, rest: string): boolean {
+  const after = text.startsWith(rest) ? text.slice(rest.length) : text;
+  return !/^[ \t]*$/.test(after) && !STARTS_BLOCK.test(after);
+}
+
 /**
  * The first block of a quote taken out of it, one level: a block alone in its quote as the
  * format's block change, otherwise each of its lines' marker taken out, and the blank line under
@@ -928,9 +940,10 @@ function unquote(
       if (n <= textEnd.number && markOn(line)) continue;
       const at = lazyUnderline(line.text, rest);
       if (at !== null) underlines.push(line.from + at);
-      // Past its own lines, only lazy lines are more of its text.
+      // Past its own lines, only lazy lines are more of its text: an underline, or text that
+      // starts no block, past which its dashes may still be (`> two⏎more⏎--`, review of #2085).
       if (n > textEnd.number) {
-        if (at === null) break;
+        if (at === null && !lazyText(line.text, rest)) break;
         textEnd = line;
       }
     }
