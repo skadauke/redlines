@@ -129,12 +129,17 @@ function markTables(
       // The deletion lines under the table are its own: blocks that start inside it go.
       const deletion = (at: number, next: Unit) =>
         /^<!--del [a-z0-9]{4} (?:row|col)=/.test(text.slice(at, next.to));
-      // A deletion line is markers alone, and is read with the block after it, as an opener's line
-      // is (a list's or a quote's starts its line, not its text): the block after a blank line is no
-      // part of the table, and a replacement of the table that took it in would replace text nobody
+      // A row's deletion line is markers alone, and is read with the block after it, as an opener's
+      // line is (a list's or a quote's starts its line, not its text): the block after a blank line
+      // is no part of the table, and a replacement of the table that took it in would replace text nobody
       // changed (#2124). It is read again without the line. (A block right under the line, with no
       // blank line between, stays with it.)
-      const apart = reread !== undefined && /^\r?\n[ \t]*\r?\n/.test(text.slice(table.to));
+      // Only below rows kept by a deletion or a move: a column's deletion line may be all that is
+      // left of the table's original (#891), and is read with the block after it, as before.
+      const apart =
+        reread !== undefined &&
+        /^\r?\n[ \t]*\r?\n/.test(text.slice(table.to)) &&
+        !/<!--del [a-z0-9]{4} col=/.test(text.slice(unit.from, table.to));
       const own = (next: Unit) =>
         (next.from < table.to && deletion(next.from, next)) ||
         (apart && next.lineFrom < table.to && deletion(next.lineFrom, next));
