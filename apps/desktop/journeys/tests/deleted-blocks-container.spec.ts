@@ -7,6 +7,7 @@ import { expect, test } from '../src/journey.ts';
 
 const LIST = ['Intro.', '', '- One', '', '- Two', '', '  Three.', '', '- Four', '', 'Outro.', ''];
 const QUOTE = ['Intro.', '', '> One', '>', '> Two', '>', '> ## Four', '', 'Outro.', ''];
+const QUOTED_HEADING = ['Intro.', '', '> One', '>', '> ## Three', '>', '> Four', '', 'Outro.', ''];
 
 test.describe('a block deleted inside a list or a quote', () => {
   test('the last paragraph of an item stays a struck block, and the list one list', async ({
@@ -41,6 +42,20 @@ test.describe('a block deleted inside a list or a quote', () => {
     await expect(struck).toHaveCount(1);
     await expect(struck).toHaveText('Two');
     await j.shot('deleted-quote-paragraph');
+  });
+
+  // #1943: a heading deleted inside a quote is drawn as a heading in the quote, its `## ` no text.
+  test('a heading of a quote is drawn as a heading when deleted', async ({ start }) => {
+    const j = await start({ doc: QUOTED_HEADING.join('\n'), tracking: true, view: 'redlines' });
+    await j.selectText('Three');
+    await j.press('Backspace');
+    await j.settle();
+    expect(await j.text()).toMatch(/> One<!--del \w{4} \\n>\\n> ## Three-->\n>\n> Four/);
+    const struck = j.content.locator('.rl-struck');
+    await expect(struck).toHaveCount(1);
+    await expect(struck.locator('.rl-h2')).toHaveText('Three');
+    await expect(struck).not.toContainText('#');
+    await j.shot('deleted-quote-heading');
   });
 
   test('in Clean the deleted paragraph is gone, and the list is one list', async ({ start }) => {

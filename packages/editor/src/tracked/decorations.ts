@@ -42,6 +42,7 @@ import {
   type MarkRange,
   type Parsed,
   type Segment,
+  newestOldText,
   plainPayload,
   pictureOf,
   quoteLevelChange,
@@ -255,8 +256,8 @@ const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
  * or into the text beside it, as a whole paragraph deleted would into the next.
  */
-const deletedText = (payload: string, marks: boolean, inCell = false) => {
-  const text = inCell ? cellBreaks(plainPayload(payload)) : plainPayload(payload);
+const deletedText = (old: string, marks: boolean, inCell = false) => {
+  const text = inCell ? cellBreaks(old) : old;
   if (marks) return text.replace(LINE_BREAK, '¶');
   return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
 };
@@ -473,7 +474,22 @@ function struckBlocks(
     const sub = mark.segments[0] && unquotedSegments([{ segment: mark.segments[0] }], quotes)[0];
     const replaced =
       mark.kind === 'sub' && mark.segments.length === 1 && !!sub?.segment.carrier
-        ? (replacedCode(plainPayload(sub.segment.payload ?? '')) ?? replacedTable(sub.segment))
+        ? (replacedCode(
+            unquoted(
+              [
+                newestOldText(
+                  parsed,
+                  mark,
+                  mark.segments[0]!,
+                  state.sliceDoc(
+                    state.doc.lineAt(mark.segments[0]!.open.from).from,
+                    mark.segments[0]!.open.from,
+                  ),
+                ),
+              ],
+              quotes,
+            )[0] ?? '',
+          ) ?? replacedTable(sub.segment))
         : null;
     if (
       (mark.kind !== 'del' && !replaced) ||
@@ -698,9 +714,17 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
+          // The old text as it read when it was replaced: the marks it holds are drawn as their
+          // newest view, never as their markers (#1740).
+          const old = newestOldText(
+            parsed,
+            mark,
+            segment,
+            state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
+          );
           const text =
             redlines && !picture && !quoteLevel
-              ? deletedText(segment.payload, marks, inTable(state, from))
+              ? deletedText(old, marks, inTable(state, from))
               : '';
           const whole =
             redlines &&
