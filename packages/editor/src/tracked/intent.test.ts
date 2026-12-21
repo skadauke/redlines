@@ -3,6 +3,7 @@
 // beside what it wrote, and deriving the record on the text it was made on gives the same changes,
 // ids and all. Recording changes no document: the existing typing suites pin its bytes, and the
 // golden below pins one by hand.
+import { forceParsing } from '@codemirror/language';
 import type { ChangeSet, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -57,6 +58,7 @@ function made(
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   return { editor, seen };
 }

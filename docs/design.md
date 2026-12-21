@@ -1797,7 +1797,16 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   tint, underline or struck text: a deleted row has no row of its own there, so its bar is on the
   row that stands where it was (the row below it, or the last row), as the bar of a block deleted
   whole is on the block below (#1877: it had none, and the deletion left no sign), and a moved row's
-  bar is at its new place alone. Simple shows what
+  bar is at its new place alone. A comment or a highlight that was wholly in a row deleted with
+  Track Changes on stays with the deletion until it is decided (format §3.7, rule 4; #1475): the
+  ghost row draws the cells without its markers and the commented text in the tint of the comment's
+  author, around the struck text, as deleted text in a comment's range is drawn (#1376), and the
+  comment's note is in the rail beside the ghost (level with the row it comes back in front of).
+  Rejecting the deletion gives the row back with the comment on its words; accepting it makes the
+  comment a point comment. A deleted column's ghost cells do the same for a comment in one of
+  them, the note level with that cell's row. In a table with a pending move, a comment is not kept
+  (it is a point at once, as before), since where its point goes would depend on which is decided
+  first. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").

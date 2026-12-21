@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import type { TextChange } from '@redlines/format';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -31,6 +32,7 @@ it('refuses a tracked edit whose result starts a line with a marker', () => {
     tracking: true,
     onNotice: (message) => notices.push(message),
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: 3 } });
   editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });

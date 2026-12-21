@@ -2,6 +2,7 @@
 // A callout typed in a list item with Track Changes on (#1234): written as one insertion with no
 // marker on a fence line (after a blank line, the closer in the item; otherwise the closer outside
 // the list), and only where no form holds it, asked about before it is made without tracking.
+import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 
@@ -30,6 +31,7 @@ function load(doc: string, at: number, answer: UntrackedAnswer) {
       skip: () => false,
     },
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: at } });
   return { editor, asked };

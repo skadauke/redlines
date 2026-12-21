@@ -2,6 +2,7 @@
 // Dragging selected blocks (#623): the gap the pointer picks, what counts as a selection of whole
 // blocks, and the drop that moves them, with Track Changes off and on. The page has no layout here, so
 // the drag is given its geometry: the gaps' lines are at heights it names.
+import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { newestView, originalView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -34,6 +35,7 @@ function mount(doc: string, select: [number, number], tracking: boolean): Editor
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   editor.view.dispatch({ selection: EditorSelection.range(select[0], select[1]) });
   mounted.push(editor);
   return editor;

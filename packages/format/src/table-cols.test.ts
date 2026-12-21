@@ -381,14 +381,21 @@ describe('deleting columns, tracked', () => {
       '    text: |-',
       '      A note.',
     ];
+    // A tracked deletion keeps the comment until it is decided (table-kept-comments.test.ts has the
+    // rule's cases); accepting it, or deleting with Track Changes off, makes the point.
     const comment = file(FRUIT.replace('Count', '<!--cmt c9qf-->Count<!--/c9qf-->'), {}, thread);
-    const done = edit(comment, { kind: 'deleteCols', cols: [1] }).after;
+    const kept = edit(comment, { kind: 'deleteCols', cols: [1] }).after;
+    expect(trim(kept)).toContain('col=2  <!-\\-cmt c9qf-\\->Count');
+    const done = applyChanges(kept, accept(kept, 'k3x9'));
     expect(trim(done)).toContain('| Fruit  | <!--cmt c9qf-->Price |');
     expect(parse(done).ledger.comments.map((t) => t.id)).toEqual(['c9qf']);
     const last = file(FRUIT.replace('Price', '<!--cmt c9qf-->Price<!--/c9qf-->'), {}, thread);
-    const end = edit(last, { kind: 'deleteCols', cols: [2] }).after;
+    const endKept = edit(last, { kind: 'deleteCols', cols: [2] }).after;
+    const end = applyChanges(endKept, accept(endKept, 'k3x9'));
     expect(trim(end)).toContain('| Count<!--cmt c9qf--> |');
     expectInOrder('comment', ['c9qf'], end);
+    const plain = edit(comment, { kind: 'deleteCols', cols: [1] }, null).after;
+    expect(trim(plain)).toContain('| Fruit  | <!--cmt c9qf-->Price |');
   });
 
   it('rule 2: widens with a row deleted or moved, or inserted, and not with columns pending', () => {

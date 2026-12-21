@@ -159,15 +159,21 @@ describe('deleting rows, tracked (format §3.7)', () => {
     expect(parse(plain.after).ledger.marks).toEqual({});
   });
 
-  it('rule 4: a comment in a deleted row becomes a point comment in the row below, or above for the last', () => {
+  it('rule 4: a comment in a deleted row stays in the deletion, and is a point in the row below, or above for the last, once accepted', () => {
+    // (table-kept-comments.test.ts has the rule's cases; with Track Changes off the point is made at once.)
     const body = FRUIT.replace('Pears', '<!--cmt c9qf-->Pears<!--/c9qf-->');
     const done = edit(file(body, {}, thread('c9qf')), { kind: 'deleteRows', rows: [2] });
-    expect(trim(done.after)).toContain('| <!--cmt c9qf-->Plums  | 7     |');
-    expect(parse(done.after).ledger.comments.map((t) => t.id)).toEqual(['c9qf']);
+    expect(trim(done.after)).toContain('<!--del k3x9 row=2 \\| <!-\\-cmt c9qf-\\->Pears');
+    const accepted = applyChanges(done.after, accept(done.after, 'k3x9'));
+    expect(trim(accepted)).toContain('| <!--cmt c9qf-->Plums  | 7     |');
+    expect(parse(accepted).ledger.comments.map((t) => t.id)).toEqual(['c9qf']);
     const last = FRUIT.replace('Plums', '<!--cmt c9qf-->Plums<!--/c9qf-->');
     const end = edit(file(last, {}, thread('c9qf')), { kind: 'deleteRows', rows: [3] });
-    expect(trim(end.after)).toContain('| Pears  | 5<!--cmt c9qf-->     |');
-    expectInOrder('comment', ['c9qf'], end.after);
+    const endAccepted = applyChanges(end.after, accept(end.after, 'k3x9'));
+    expect(trim(endAccepted)).toContain('| Pears  | 5<!--cmt c9qf-->     |');
+    expectInOrder('comment', ['c9qf'], endAccepted);
+    const plain = edit(file(body, {}, thread('c9qf')), { kind: 'deleteRows', rows: [2] }, null);
+    expect(trim(plain.after)).toContain('| <!--cmt c9qf-->Plums  | 7     |');
   });
 
   it('rule 2: allowed with rows pending, widened with a column deleted or, tracked, inserted', () => {
@@ -539,6 +545,25 @@ describe('deleted and moved rows, decided and viewed', () => {
         '| {--Pears--}  | {--5--}     |{>>[k3x9 ada] Deleted row<<}',
       ) + '\n',
     );
+  });
+
+  it('shows a deleted row that comes back last in the review view, and a deleted last column', () => {
+    // The rows written after the last row start where the deletion lines' removal does, and were
+    // dropped with it, as were the cells of a deleted last column.
+    const last = edit(file(FRUIT), { kind: 'deleteRows', rows: [3] }).after;
+    expect(reviewView(last)).toBe(
+      FRUIT.replace(
+        '| Plums  | 7     |',
+        '| {--Plums--}  | {--7--}     |{>>[k3x9 ada] Deleted row<<}',
+      ) + '\n',
+    );
+    const table = readTables(file(FRUIT), parse(file(FRUIT)))[0]?.from ?? 0;
+    const op: TableOp = { kind: 'deleteCols', table, cols: [1] };
+    const col = applyChanges(file(FRUIT), tableEdit(file(FRUIT), op, context(ada, IDS)).changes);
+    expect(reviewView(col).split('\n')[0]).toBe(
+      '| Fruit  | {--Count--}{>>[k3x9 ada] Deleted column<<} |',
+    );
+    expect(reviewView(col)).toContain('| Plums  | {--7--} |');
   });
 
   it('inserts a row above the header, and rejects it', () => {
