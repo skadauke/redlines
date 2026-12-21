@@ -38,7 +38,7 @@ import {
   insertedColumnClass,
   insertedColumnsOf,
 } from './colghosts.ts';
-import { type Dirty, dirtyOf, dirtyOfParse, type Span } from './dirty.ts';
+import { type Dirty, dirtyOf, dirtyOfParse, rowEnd, type Span } from './dirty.ts';
 import { type Cell, type Row, type Table, cellAt, tablesField } from './model.ts';
 import { type MissingCaret, missingCaret } from './missing.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -256,6 +256,34 @@ function markerIn(state: EditorState, cell: Cell): { from: number; to: number } 
   return to === null ? null : { from, to: from + to };
 }
 
+/**
+ * The room under a table, as a block of its own after the table's last row, in the table's box.
+ * CodeMirror counts the room at the end of a box of lines into the block that follows the box, and
+ * only while both are drawn: as padding of the box, the room under a table came and went with the
+ * edge of what is drawn, and the page's length with it (#1875). A block has the height it is
+ * measured at, drawn or not.
+ */
+class RoomWidget extends WidgetType {
+  override eq(other: WidgetType): boolean {
+    return other instanceof RoomWidget;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement('div');
+    el.className = 'rl-tbl-room';
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  }
+  override get estimatedHeight(): number {
+    return 6;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** After the rows deleted under the table's last (`ghosts.ts`, which count up from 1). */
+const ROOM = Decoration.widget({ widget: new RoomWidget(), block: true, side: 100_000 });
+
 /** The rows built, for tests: the layout builds only the rows a change touches. */
 export const layoutStats = { rows: 0 };
 
@@ -317,6 +345,8 @@ function rowDecorations(
   // The delimiter row: its line break and the row, hidden in one piece with the header's end (or held
   // by the ghost that takes the header's closing pipe).
   if (row.header && !appended) out.push(HIDDEN.range(row.to, table.delimiter.to));
+  // The room under the table, with the row it stands under: built and cleared with it.
+  if (row === table.rows[table.rows.length - 1]) out.push(ROOM.range(rowEnd(table, row)));
   out.push(
     Decoration.line({
       class: row.header ? 'rl-trow rl-th' : 'rl-trow',
@@ -606,7 +636,7 @@ function withCaret(layout: Layout, tr: Transaction): Layout {
   const dirty: Dirty = {
     tables: [...tables].map(([table, list]) => ({
       table,
-      rows: list.map((row) => ({ row, clear: { from: row.from, to: row.to } })),
+      rows: list.map((row) => ({ row, clear: { from: row.from, to: rowEnd(table, row) } })),
       clear: { from: table.from, to: table.to },
     })),
     gone: [],

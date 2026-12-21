@@ -2,6 +2,7 @@
 // hold no raw markup (the journey tests/raw-markup.spec.ts, in apps/desktop/journeys, scans what the
 // editor draws in WebKit; the rules and the known cases are in journeys/src/raw-markup.ts).
 
+import { dialectOfName } from '@redlines/format';
 import { readParts, partText, exportDocx } from '@redlines/word';
 import { describe, expect, it } from 'vitest';
 import { renderPreview } from '../quicklook/src/render.ts';
@@ -59,7 +60,8 @@ async function scan(): Promise<Record<'word' | 'quicklook', Found[]>> {
   const found: Record<'word' | 'quicklook', Found[]> = { word: [], quicklook: [] };
   for (const doc of docs) {
     const code = codeOf(doc.text);
-    const parts = readParts(await exportDocx(doc.text));
+    // As the app exports it: a .qmd or .Rmd file's references are Quarto's (#1709).
+    const parts = readParts(await exportDocx(doc.text, { dialect: dialectOfName(doc.name) }));
     const lines = ['word/document.xml', 'word/comments.xml', 'word/footnotes.xml'].flatMap((name) =>
       paragraphs(partText(parts, name) ?? ''),
     );
