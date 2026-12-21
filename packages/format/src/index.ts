@@ -10,6 +10,7 @@ export {
   holdsPrefix,
   itemUnderText,
   openerRange,
+  prefixLength,
 } from './blocks.ts';
 export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
 export type {
