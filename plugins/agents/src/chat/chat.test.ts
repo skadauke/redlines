@@ -526,6 +526,27 @@ describe('a message in Markdown', () => {
     expect(open).toHaveBeenCalledWith('https://x.org');
     expect(root.textContent).toContain('[b](javascript:alert(1))');
   });
+
+  it('links an address written out, and a file in the project at its line (#1881)', async () => {
+    const open = vi.fn();
+    const openLink = vi.fn();
+    const root = renderMarkdown(
+      'See https://x.org/a. And *[the notes](notes.md#L4)*, not `https://x.org/c`.',
+      {
+        openLink,
+        findFile: (path) =>
+          Promise.resolve(path === 'notes.md' ? { file: '/p/notes.md', open } : null),
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const links = [...root.querySelectorAll('a')];
+    expect(links.map((a) => a.textContent)).toEqual(['https://x.org/a', 'the notes']);
+    expect(root.textContent).toBe('See https://x.org/a. And the notes, not https://x.org/c.');
+    links[1]?.click();
+    expect(open).toHaveBeenCalledWith(4);
+    links[0]?.click();
+    expect(openLink).toHaveBeenCalledWith('https://x.org/a');
+  });
 });
 
 describe('an Ask’s turn in the chat (#1194)', () => {

@@ -1,11 +1,20 @@
 // What a comment's note shows of its text (spec: How agents write, The file sidebar): an agent's
 // longer message folded behind More, and a path or `path:line` naming a real file inside the
-// project as a link, which opens it or says the app doesn't. Neither is written to the file: the
-// fold is per-person state and a link is worked out when the comment is shown. The text is
+// project as a link, which opens it or says the app doesn't. In an agent's comment, a Markdown link
+// and a web address written out are links too (links.ts, #1881). None of it is written to the file:
+// the fold is per-person state and a link is worked out when the comment is shown. The text is
 // untrusted, so the DOM is built with `textContent` only.
 
 import { foldComment } from '@redlines/agent-tools';
 import type { Person } from '@redlines/format';
+import {
+  BARE_LINK,
+  MARKDOWN_LINK,
+  bareLink,
+  linkNode,
+  type FileTarget,
+  type LinkDeps,
+} from './links.ts';
 
 interface Citation {
   /** Where the citation starts and ends in the text, the line number included. */
@@ -66,6 +75,8 @@ export function resolveCitation(path: string, documentFolder: string, root: stri
 }
 
 export interface CommentTextDeps {
+  /** Opens a web address an agent's comment links to, in the browser. Without it, it is text. */
+  openLink?: (url: string) => void;
   /** The open document's path, or null for one not saved yet. */
   documentPath(): string | null;
   /** The project folder of a document: the folder a link may open files in. */
@@ -177,39 +188,120 @@ async function findFiles(deps: CommentTextDeps, citations: Citation[]): Promise<
   );
 }
 
-/** `text` in `into`, with a link for each citation whose file is known. */
+/** Opens a file a link found, as the app opens a file from a link. */
+function follow(deps: CommentTextDeps, { file, root, opensIn }: Target, line?: number): void {
+  if (opensIn === 'window') deps.open(file, line);
+  else if (opensIn === 'default') deps.openDefault(file, root);
+  // A file the app doesn't open opens nothing, from here or anywhere: not even in another app.
+  else deps.cannotOpen(file);
+}
+
+/**
+ * The files an answer's links name (#1881), found as a comment's citations are: inside the open
+ * document's project, as they really are, and opened as a comment's citation opens them.
+ */
+export function fileLinks(deps: CommentTextDeps): Required<Pick<LinkDeps, 'findFile'>> {
+  return {
+    findFile: async (path): Promise<FileTarget | null> => {
+      const [target] = await findFiles(deps, [{ from: 0, to: 0, path }]);
+      if (!target) return null;
+      return { file: target.file, open: (line) => follow(deps, target, line) };
+    },
+  };
+}
+
+/** A link written in an agent's comment: where it is in the text, and what draws it. */
+interface Written {
+  from: number;
+  to: number;
+  node(): Node;
+}
+
+const WRITTEN = new RegExp(`${MARKDOWN_LINK}|${BARE_LINK}`, 'g');
+
+/** The Markdown links and web addresses in `text`. */
+function writtenLinks(text: string, deps: LinkDeps): Written[] {
+  const found: Written[] = [];
+  for (const match of text.matchAll(WRITTEN)) {
+    const [whole, label, address, bare] = match;
+    if (label !== undefined && address !== undefined) {
+      found.push({
+        from: match.index,
+        to: match.index + whole.length,
+        node: () => linkNode(label, address, deps, whole),
+      });
+    } else if (bare !== undefined) {
+      const { url } = bareLink(bare);
+      found.push({
+        from: match.index,
+        to: match.index + url.length,
+        node: () => linkNode(url, url, deps),
+      });
+    }
+  }
+  return found;
+}
+
+/** `text` in `into`, with its written links, and a link for each citation whose file is known. */
 function fill(
   into: HTMLElement,
   text: string,
+  written: Written[],
   citations: Citation[],
   files: (Target | null)[],
   deps: CommentTextDeps,
 ): void {
-  const parts: (string | HTMLAnchorElement)[] = [];
-  let at = 0;
+  const links: { from: number; to: number; node(): Node }[] = [...written];
   citations.forEach((citation, i) => {
     const target = files[i];
     if (target === null || target === undefined) return;
-    const { file, root, opensIn } = target;
-    parts.push(text.slice(at, citation.from));
-    const link = document.createElement('a');
-    link.href = '#';
-    link.className = 'rl-citation';
-    link.title = file;
-    link.textContent = text.slice(citation.from, citation.to);
-    link.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (opensIn === 'window') deps.open(file, citation.line);
-      else if (opensIn === 'default') deps.openDefault(file, root);
-      // A file the app doesn't open opens nothing, from here or anywhere: not even in another app.
-      else deps.cannotOpen(file);
-    });
-    parts.push(link);
-    at = citation.to;
+    const node = () => {
+      const link = document.createElement('a');
+      link.href = '#';
+      link.className = 'rl-citation';
+      link.title = target.file;
+      link.textContent = text.slice(citation.from, citation.to);
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        follow(deps, target, citation.line);
+      });
+      return link;
+    };
+    links.push({ from: citation.from, to: citation.to, node });
   });
+  links.sort((a, b) => a.from - b.from);
+  const parts: (string | Node)[] = [];
+  let at = 0;
+  for (const link of links) {
+    parts.push(text.slice(at, link.from), link.node());
+    at = link.to;
+  }
   parts.push(text.slice(at));
   into.replaceChildren(...parts);
+}
+
+/** A piece of a comment's text: its first paragraph, or what More opens. */
+interface Piece {
+  el: HTMLElement;
+  text: string;
+  written: Written[];
+  citations: Citation[];
+}
+
+/** A piece of `text`, its written links drawn: the paths that aren't in one may be citations. */
+function piece(el: HTMLElement, text: string, agent: boolean, deps: CommentTextDeps): Piece {
+  const written = agent
+    ? writtenLinks(text, {
+        ...(deps.openLink ? { openLink: deps.openLink } : {}),
+        ...fileLinks(deps),
+      })
+    : [];
+  const inLink = (c: Citation) => written.some(({ from, to }) => c.from < to && c.to > from);
+  const citations = findCitations(text).filter((c) => !inLink(c));
+  if (written.length > 0) fill(el, text, written, [], [], deps);
+  else el.textContent = text;
+  return { el, text, written, citations };
 }
 
 /**
@@ -227,16 +319,15 @@ export function renderCommentText(
     person?.agent === true ? foldComment(entry.text) : { shown: entry.text, more: null };
   const root = document.createElement('span');
   root.className = 'rl-comment-text';
+  const agent = person?.agent === true;
   const first = document.createElement('span');
-  first.textContent = shown;
   root.append(first);
-  const pieces = [{ el: first, text: shown, citations: findCitations(shown) }];
+  const pieces = [piece(first, shown, agent, deps)];
 
   if (more !== null) {
     const rest = document.createElement('span');
     rest.className = 'rl-comment-more';
-    rest.textContent = more;
-    pieces.push({ el: rest, text: more, citations: findCitations(more) });
+    pieces.push(piece(rest, more, agent, deps));
 
     const open = opened;
     // By the comment, not by the call: a note is drawn again for every edit.
@@ -266,8 +357,8 @@ export function renderCommentText(
       if (files.every((file) => file === null)) return;
       const before = root.offsetHeight;
       let index = 0;
-      for (const { el, text, citations } of pieces) {
-        fill(el, text, citations, files.slice(index, index + citations.length), deps);
+      for (const { el, text, written, citations } of pieces) {
+        fill(el, text, written, citations, files.slice(index, index + citations.length), deps);
         index += citations.length;
       }
       // The rail measures again only if the links changed the note's size.

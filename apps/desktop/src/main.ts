@@ -23,6 +23,8 @@ import {
   defaultFirst,
   renderCommentText,
   type PreferencesPlace,
+  fileLinks,
+  type CommentTextDeps,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
@@ -198,6 +200,7 @@ import { installTitleHints } from './ui/title-hints.ts';
 import { createTitleBar, TOOLTIP_MS } from './ui/titlebar.ts';
 import { createEditorWordCount } from './ui/word-count.ts';
 import { relaunch, tauriUpdateLink } from './update-link.ts';
+import { newInstallCommands } from './new-install.ts';
 import { presentUpdates } from './update-notifications.ts';
 import { windowUpdates } from './updates.ts';
 import {
@@ -1172,6 +1175,45 @@ editor.commands.register([
   },
 ]);
 
+// How a link in a comment or an agent's answer opens (#1881): a web address in the browser, a file
+// inside the document's project in Redlines, at its line.
+const linkOpening: CommentTextDeps = {
+  openLink: (address) => openAddress(address),
+  documentPath: () => controller.state.path,
+  projectFolder: async (path) => {
+    const root = await projectOf(path);
+    // As for images: a folder too broad to be a project is no place to look (#451).
+    return root.tooBroad ? null : root.folder;
+  },
+  // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
+  realPath: isTauri
+    ? (path) => invoke<string>('real_path', { path })
+    : async (path) => {
+        const name = path.replace(/^\/+/, '');
+        if (name === '' || (await host.exists(name))) return path;
+        throw new Error(`${path} does not exist`);
+      },
+  // A document opens in a window, and an image or a PDF in its default app; any other
+  // file, which could be a program or an archive, opens nothing, and says so.
+  opensIn: opensFromLink,
+  open: (path, line) =>
+    void openCitation(
+      {
+        allowDocument: (file) => host.allowDocument(file),
+        openInNewWindow,
+        notice: (message) => notice.flash(message),
+      },
+      path,
+      line,
+    ),
+  openDefault: (path, root) => {
+    host.openDefault(path, root).catch((error: unknown) => {
+      notice.flash(error instanceof Error ? error.message : String(error));
+    });
+  },
+  cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
+};
+
 // A menu lists its commands in the order they are registered: Add Comment and Ask… come last in the Review menu, after its own rows: its
 // commands, and Ask… follows it (createAsk, below).
 const review = createReview(editor, {
@@ -1192,42 +1234,7 @@ const review = createReview(editor, {
   onPosted: (comment) => runs.posted(comment),
   attachToField: attachAgentPicker,
   extras: {
-    renderText: (entry, person) =>
-      renderCommentText(entry, person, {
-        documentPath: () => controller.state.path,
-        projectFolder: async (path) => {
-          const root = await projectOf(path);
-          // As for images: a folder too broad to be a project is no place to look (#451).
-          return root.tooBroad ? null : root.folder;
-        },
-        // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
-        realPath: isTauri
-          ? (path) => invoke<string>('real_path', { path })
-          : async (path) => {
-              const name = path.replace(/^\/+/, '');
-              if (name === '' || (await host.exists(name))) return path;
-              throw new Error(`${path} does not exist`);
-            },
-        // A document opens in a window, and an image or a PDF in its default app; any other
-        // file, which could be a program or an archive, opens nothing, and says so.
-        opensIn: opensFromLink,
-        open: (path, line) =>
-          void openCitation(
-            {
-              allowDocument: (file) => host.allowDocument(file),
-              openInNewWindow,
-              notice: (message) => notice.flash(message),
-            },
-            path,
-            line,
-          ),
-        openDefault: (path, root) => {
-          host.openDefault(path, root).catch((error: unknown) => {
-            notice.flash(error instanceof Error ? error.message : String(error));
-          });
-        },
-        cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
-      }),
+    renderText: (entry, person) => renderCommentText(entry, person, linkOpening),
     // A run's live line: never in the file.
     footer: (thread) => liveLines.footer(thread),
     // A resolved thread's note stays while its run asks, so that Show has a note to show.
@@ -1637,6 +1644,8 @@ const chat = createChat({
   showLog: () => showAgentLogs(),
   openPreferences: (place) => openAgentPreferences(place),
   openLink: (address) => openAddress(address),
+  // A file an answer links to opens as a comment's link to it does (#1881).
+  ...fileLinks(linkOpening),
   // A cited passage (#1381): one in this document is selected, one in another file opens it.
   passages: documentPassages(
     () => editor.view,
@@ -1959,6 +1968,9 @@ function openFilesAndFoldersSettings(): void {
 // and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
+  // An answer's links open as a comment's do (#1881).
+  openLink: (address) => openAddress(address),
+  ...fileLinks(linkOpening),
   author,
   document: {
     path: () => controller.state.path,
@@ -2733,6 +2745,46 @@ function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } 
   };
 }
 
+// Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only. In a
+// plain page in development, `?new-install=start` or `?new-install=restore` stands scripted
+// answers in (a setup set aside, and a restore that left the preferences), and asks the question,
+// for a look at the cards.
+const scriptedNewInstall =
+  !isTauri && import.meta.env.DEV ? new URLSearchParams(location.search).get('new-install') : null;
+const newInstallHere =
+  isTauri && devLog.enabled && windows
+    ? newInstallCommands({
+        invoke: (command) => invoke(command),
+        notifications,
+        askEach: () => windows.askEach(new Set()),
+        changed: () => render(),
+      })
+    : scriptedNewInstall !== null
+      ? newInstallCommands({
+          invoke: <T>(command: string) =>
+            Promise.resolve(
+              (command === 'setup_state'
+                ? {
+                    setAside:
+                      '~/Library/Application Support/Redlines Set Aside/2026-12-20 10.00.00',
+                    report: {
+                      step: 'restore',
+                      done: [],
+                      problems: ['the preferences couldn’t go back: import failed'],
+                      testInstall: null,
+                    },
+                  }
+                : undefined) as T,
+            ),
+          notifications,
+          askEach: () => Promise.resolve(false),
+          changed: () => render(),
+        })
+      : null;
+if (newInstallHere && scriptedNewInstall === 'start') newInstallHere.startAsNewInstall();
+if (newInstallHere && scriptedNewInstall === 'restore') newInstallHere.restoreSetup();
+const newInstall = newInstallHere ?? {};
+
 const commands: MenuCommands = {
   create: () => void openInNewWindow(),
   open: () => void controller.openWithDialog().then(focusEditor),
@@ -2915,6 +2967,7 @@ const commands: MenuCommands = {
         writeToLog: () => void writeToLog(),
         revealDevLog: () => devLog.reveal(),
         replayOnboarding: () => void runOnboarding(),
+        ...newInstall,
       }
     : {}),
 };

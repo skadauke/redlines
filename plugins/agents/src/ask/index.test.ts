@@ -249,7 +249,7 @@ describe('the command', () => {
     const command = editor.commands.list().find(({ id }) => id === 'ask.start');
     expect(command).toMatchObject({
       title: 'Ask…',
-      shortcut: 'Mod-Alt-a',
+      shortcut: 'Mod-Alt-k',
       menu: 'review',
       group: 'comment',
     });

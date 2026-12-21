@@ -24,7 +24,9 @@ export {
   type OpenClawDeps,
   type OpenClawInput,
 } from './openclaw-pane.ts';
-export { renderCommentText, resolveCitation } from './comment-text.ts';
+export { fileLinks, renderCommentText, resolveCitation } from './comment-text.ts';
+export type { CommentTextDeps } from './comment-text.ts';
+export type { FileTarget, LinkDeps } from './links.ts';
 export { createAsk, findQuote } from './ask/index.ts';
 export { trackChanges } from './ask/decisions.ts';
 export type { BubbleSize } from './ask/index.ts';

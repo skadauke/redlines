@@ -32,6 +32,14 @@ import { newestView } from '@redlines/format';
 import { DEMO_ANSWERS, isDemoQuestion } from './demo-answers.ts';
 import { loadSettings } from './settings.ts';
 
+/** The answer to a question that asks for links (#1881): every kind of link an answer may have. */
+const SCRIPTED_LINKS = [
+  'Some links, for development: [the format](https://example.org/format), and https://example.org/guide.',
+  '',
+  '- The sample opens at its third line: [sample.md](sample.md:3)',
+  '- This one is no link: [run me](javascript:alert(1))',
+].join('\n');
+
 /** The first sentence of the document as a reader sees it, which the canned answer cites. */
 function firstSentence(text: string): string {
   const plain = newestView(text).text.replace(/^#+\s.*\n+/, '');
@@ -127,6 +135,19 @@ export function createDevAgents(
       return;
     }
     const seen = await tools.call('view', {});
+    // A question or comment that asks for links is answered with each kind (#1881): a Markdown link,
+    // an address written out, a file in the folder at a line, and one that is no link.
+    if (/\bshow links\b/i.test(request.prompt)) {
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: SCRIPTED_LINKS };
+        return;
+      }
+      // A reply is one short paragraph, and the rest is its details.
+      const [text = '', ...details] = SCRIPTED_LINKS.split('\n\n');
+      await tools.call('reply', { text, details: details.join('\n\n') });
+      yield { type: 'done' };
+      return;
+    }
     if (request.thread.startsWith('ask-')) {
       // A question that asks for the web (#529) reaches for it: asked first, unless it may.
       if (/\bweb\b/i.test(request.prompt)) {
