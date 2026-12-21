@@ -492,6 +492,23 @@ describe('a read the agent could not make', () => {
     });
   });
 
+  it('says a cloud file that timed out may not be downloaded, as Claude’s reads do (#383)', () => {
+    const reach = { ...home, homeRoots: ['/Users/ada/Library/CloudStorage'] };
+    const path = '/Users/ada/Library/CloudStorage/Dropbox/plan.md';
+    for (const words of [
+      'Resource deadlock avoided',
+      'Operation timed out',
+      'Operation canceled',
+    ]) {
+      const event = parseCodexLine(command(`cat: ${path}: ${words}\n`), newCodexState(reach));
+      expect(event).toEqual({
+        type: 'status',
+        text: 'Couldn’t read plan.md',
+        blocked: { path, cause: 'cloud', place: 'Dropbox' },
+      });
+    }
+  });
+
   it('says the file’s permissions for a permission denied, from the system’s tools and the shell alike', () => {
     for (const output of [
       'ls: /Users/ada/code/shared: Permission denied\n',

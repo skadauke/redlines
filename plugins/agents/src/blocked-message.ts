@@ -76,15 +76,25 @@ function reasonOf(words: string | undefined, path: string): string | undefined {
   }
 }
 
+/** The providers whose folders `~/Library/CloudStorage` holds, by the names people know them by. */
+const CLOUD_NAMES: Record<string, string> = {
+  Dropbox: 'Dropbox',
+  GoogleDrive: 'Google Drive',
+  OneDrive: 'OneDrive',
+  Box: 'Box',
+};
+
 /**
- * A cloud folder by the name people know it by: `~/Library/CloudStorage` names its folders by the
+ * A cloud folder by the name people know it by, and any other as "a cloud folder": `~/Library/CloudStorage` names its folders by the
  * provider and the account (`GoogleDrive-ada@example.com`, `OneDrive-Personal`, `Box-Box`), and
  * the account is no part of it.
  */
 export function cloudName(place: string | undefined): string {
-  if (place === undefined || place === '') return 'a cloud folder';
-  const provider = place.split('-')[0] ?? place;
-  return provider === 'GoogleDrive' ? 'Google Drive' : provider;
+  if (place === 'iCloud Drive') return place;
+  const provider = place?.split('-')[0];
+  return provider !== undefined && provider in CLOUD_NAMES
+    ? (CLOUD_NAMES[provider] ?? 'a cloud folder')
+    : 'a cloud folder';
 }
 
 export function blockedMessage(notice: BlockedNotice): BlockedMessage {

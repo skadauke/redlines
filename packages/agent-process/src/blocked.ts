@@ -95,7 +95,19 @@ export function cloudFolder(
  * `EDEADLK`, "Resource deadlock avoided", as Dropbox's and iCloud's do for a dataless file.
  */
 const NOT_DOWNLOADED =
-  /\bETIMEDOUT\b|\bEDEADLK\b|resource deadlock|\bECANCELED\b|operation cancell?ed|timed out|timeout|not downloaded|dataless/i;
+  /\bETIMEDOUT\b|\bEDEADLK\b|resource deadlock|\bECANCELED\b|operation cancell?ed|timed out/i;
+
+/**
+ * The agent's words with the file's path and name taken out: a word in a file or folder name
+ * ("timeout-notes.md") is no reason (review of #2046, as `reasonOf` in the window does, #382).
+ */
+function withoutPath(words: string, path: string): string {
+  const name = path.split('/').filter(Boolean).at(-1);
+  let left = words.split(path).join(' ');
+  const home = /^\/Users\/[^/]+/.exec(path)?.[0];
+  if (home) left = left.split(path.replace(home, '~')).join(' ');
+  return name ? left.split(name).join(' ') : left;
+}
 
 /** Whether any part of a path is hidden: its name starts with a dot. */
 function hidden(path: string): boolean {
@@ -151,11 +163,6 @@ export function blockedRead(path: string, words: string, run: RunReach): Blocked
   if (/\b(?:EPERM|operation not permitted)\b/i.test(words) && place !== undefined) {
     return { path, cause: 'privacy', place };
   }
-  // A file in a cloud folder that timed out, or that the system gave up on, is most likely one that
-  // isn't downloaded to the Mac: what to do is to download it, not to read the agent's words.
-  const cloud = cloudFolder(path, run.homeLinks);
-  if (cloud !== undefined && NOT_DOWNLOADED.test(words))
-    return { path, cause: 'cloud', place: cloud };
   if (/\b(?:EACCES|permission denied)\b/i.test(words)) return { path, cause: 'permission' };
   // The agent's own rules: Claude says "Permission to use Read has been denied", "Permission to
   // read <path> has been denied" and "denied by your permission settings", and when a mode, rules
@@ -166,6 +173,15 @@ export function blockedRead(path: string, words: string, run: RunReach): Blocked
     )
   ) {
     return { path, cause: 'settings' };
+  }
+  // A file in a cloud folder that timed out, or that the system gave up on, is most likely one that
+  // isn't downloaded to the Mac: what to do is to download it, not to read the agent's words. After
+  // the refusals above, which say what is really wrong, and never from a word in the file's name,
+  // nor for the disk's own error.
+  const cloud = cloudFolder(path, run.homeLinks);
+  const said = withoutPath(words, path);
+  if (cloud !== undefined && NOT_DOWNLOADED.test(said) && !/\bEIO\b|i\/o error/i.test(said)) {
+    return { path, cause: 'cloud', place: cloud };
   }
   // What looks like no refusal and no failed read is not news.
   if (!A_FAILED_READ.test(words)) return undefined;

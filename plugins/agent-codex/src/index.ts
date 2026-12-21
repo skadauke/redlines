@@ -204,7 +204,9 @@ const WEB_COMMAND = /(?:^|[;&|(`'"]\s*)(?:\/[^\s;&|]*\/)?(?:curl|wget)(?=[\s;&|)
 /**
  * The files a command's output says it couldn't read: `cat: /path: Operation not permitted`, as the
  * system's tools say it, `rg: /path: Operation not permitted (os error 1)`, as ripgrep does, and
- * `zsh: permission denied: /path`, as the shell does. This is best effort: it reads what a command
+ * `zsh: permission denied: /path`, as the shell does, and a read of a cloud file that isn't
+ * downloaded and timed out or was given up on (`Resource deadlock avoided`, `Operation timed out`,
+ * #383). This is best effort: it reads what a command
  * printed, so a command that prints such a line is taken for one that was refused, and the newer
  * models run most commands through a tool that makes no `command_execution` event at all, where
  * nothing is seen. The limit holds either way; only the message is missed.
@@ -212,7 +214,7 @@ const WEB_COMMAND = /(?:^|[;&|(`'"]\s*)(?:\/[^\s;&|]*\/)?(?:curl|wget)(?=[\s;&|)
 function refusals(output: string): { path: string; words: string }[] {
   const found: { path: string; words: string }[] = [];
   for (const match of output.matchAll(
-    /(?:^|\n)(?:[^:\n]+: )?(\/[^\n]*?): (Operation not permitted|Permission denied)(?: \(os error \d+\))?[ \t]*(?=\n|$)/g,
+    /(?:^|\n)(?:[^:\n]+: )?(\/[^\n]*?): (Operation not permitted|Permission denied|Resource deadlock avoided|Operation timed out|Connection timed out|Operation canceled)(?: \(os error \d+\))?[ \t]*(?=\n|$)/g,
   )) {
     const [words, path] = [match[2], match[1]];
     if (path !== undefined && words !== undefined) found.push({ path, words });

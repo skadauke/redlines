@@ -63,6 +63,9 @@ describe('blockedMessage', () => {
     expect(cloudName('Box-Box')).toBe('Box');
     expect(cloudName('iCloud Drive')).toBe('iCloud Drive');
     expect(cloudName(undefined)).toBe('a cloud folder');
+    // A provider it doesn't know, or a folder named otherwise, is no name to guess at.
+    expect(cloudName('Synology-Drive-x')).toBe('a cloud folder');
+    expect(cloudName('ada-notes')).toBe('a cloud folder');
   });
 
   it('says which file the permissions refuse, with no button', () => {
