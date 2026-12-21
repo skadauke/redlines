@@ -1797,7 +1797,9 @@ The importer ships in April.
   table, an image alone, a tag alone that is no block tag or a rule (lines of markers alone between
   them passed over, and the blank line above a deleted row's or column's) has its own line break
   only: the blank line after it is the insertion's text, which opens a paragraph under that block
-  (§3.4, #1847). They are hidden in every view, and they go with the opener when its mark is accepted,
+  (§3.4, #1847). The test is of that line alone, so a setext heading's `---` underline and a
+  paragraph's line that starts and ends with a pipe (`|c|`) pass it too, and an opener under them
+  is written the same way. They are hidden in every view, and they go with the opener when its mark is accepted,
   rejected or replaced by its payload. The block is the opener's only where its line has the whole
   container prefix, counted in columns as CommonMark counts them (a tab to the next stop of four),
   past a blank line or not: no lazy line goes on a paragraph past a blank line, and the opener's
@@ -1950,7 +1952,9 @@ paragraph while the change is pending; and no marker may follow a rule on its li
 
 There, as the last block of the file with its line break after it, the paragraph is an insertion
 whose opener stands alone on the line right under the block, and whose closer stands alone on the
-line after the text (#1847):
+line after the text (#1847). The block is known by its last line alone, so the same is written
+under a setext heading's `---` underline and under a paragraph's line that starts and ends with a
+pipe (`|c|`), where the opener on its own line reads alike too:
 
 ```
 | 1 | 2 |
