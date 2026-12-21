@@ -409,11 +409,18 @@ its case; each is a bug. The list is what has been found, not a count of what is
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
   the seam of a paragraph made of their insertion, or a deletion's, is written as the replacement of
   the paragraph where the fine form leaves other texts in some orders (`ordersDifferNear`); a run
-  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. Left,
-  and a limit of the oracle, not of the write: a run pasted next to their insertion `_f_` between
-  letters (`x ca<ins _f_>é`), whose own file reads the underscores as emphasis where its view does
-  not (the marker is punctuation to the run), so that rejecting the paste gives that file back
-  (filed on its own). A delimiter beside their pending italic (`x ca<fmt +italic>_f_`) is replaced
+  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. The
+  insertion `_f_` between letters (`x ca<ins _f_>é`), whose own file reads the underscores as
+  emphasis where its view does not (the marker is punctuation to the run), is a file no key writes
+  since #1306: text typed or deleted in the author's own pending change is read at its markers as a
+  new change's is, and the change takes a letter beside it (`ownEmphasisTakes`,
+  `own-emphasis.test.ts`), and an edit at the end of the file's last line has its paragraph to be
+  replaced with. A file that holds that insertion already reads so until its author types in it,
+  and a run pasted next to it stays a limit of the oracle, not of the write: rejecting the paste
+  gives that file back. Left: a decision among several changes of one author can bring a letter or
+  a second marker to stand against a run (a letter deleted, `._.___` typed in its place, the
+  deletion rejected), which no write looks ahead to (#1926). A delimiter beside their pending italic
+  (`x ca<fmt +italic>_f_`) is replaced
   as the paragraph at the ten positions of the review, its new text spelling the italic with `*` as
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`

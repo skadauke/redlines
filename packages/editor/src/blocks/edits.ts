@@ -124,15 +124,23 @@ export interface KeyEdit {
   /** Made without tracking, as Make Edit makes `untracked`: the tracked layer lets it through. */
   untrackedAnswer?: boolean;
   /**
-   * With a `refusal` that pending changes around the selection are in the way of: the changes that
-   * accept them and the question, which the person is asked instead; Make Edit accepts them and
-   * makes the key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
+   * With a `refusal` that pending changes around the selection are in the way of, or a plan that
+   * the tracked layer would refuse or ask about because of them (#1862): the changes that accept
+   * them and the question, which the person is asked instead; Make Edit accepts them and makes the
+   * key's plan on the text they leave (`again`), as one step (#1601, `planOrAsk`).
    */
   accepted?: {
     changes: ChangeSet;
     title: string;
     again: (state: EditorState) => KeyEdit | null;
   };
+  /**
+   * Another person's mark is near a plan the tracked layer may refuse for it (Backspace at a file's
+   * first item, #1862): `planOrAsk` tries the plan before it is made, and asks to accept that mark
+   * first where accepting lets the key be made. Only such plans are tried, which keeps the cost off
+   * every other key (the review of #1951).
+   */
+  othersNear?: boolean;
   /** The changes are written as a replacement of their unit at once: the format accepts a fine
    * form of them that a reader of the file reads otherwise than the newest view. */
   widenFirst?: boolean;

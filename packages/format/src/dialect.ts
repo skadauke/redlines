@@ -7,6 +7,17 @@
 /** The dialects of Markdown that the library tells apart. */
 export type MarkdownDialect = 'gfm' | 'pandoc';
 
+/**
+ * A Quarto cross-reference in pandoc's text, `@sec-methods`, its label in group 1: a kind that Quarto
+ * numbers (`fig`, `tbl`, `eq`, `lst`, `sec`), a dash, and a label that ends in no `:`, `.` or `-`.
+ * Not after a letter or a digit of any script (`ada@sec-x.org`, `中@sec-x`), an `@`, or a `/` or
+ * `.` of an address (`https://x.org/@sec-x`), where pandoc reads no citation (#1709). An escaped
+ * `\@sec-x` is the caller's to tell (an odd run of backslashes before it). One rule for the
+ * editor, the Word export and Quick Look.
+ */
+export const CROSS_REFERENCE =
+  /(?<![\p{L}\p{N}_@/.])@((?:fig|tbl|eq|lst|sec)-[\w][\w:.-]*)(?<![:.-])/gu;
+
 /** The dialect of a file by its name or path: pandoc's for `.qmd` and `.Rmd`, else GitHub's. */
 export function dialectOfName(name: string): MarkdownDialect {
   return /\.(?:qmd|rmd)$/i.test(name) ? 'pandoc' : 'gfm';

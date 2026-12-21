@@ -59,6 +59,7 @@ import {
   renderPane,
   type CommandLineInstall,
   type CommandLineLink,
+  type CommandLineStatus,
   type DefaultApp,
   type DefaultAppChange,
   type PaneDeps,
@@ -227,6 +228,49 @@ function devQuartoClaimed(): Partial<PaneDeps> {
  * files: the row as it was before). The button answers as `&answer=made` (the default) or
  * `&answer=kept` (macOS kept the other app for `.qmd` files) says.
  */
+/**
+ * The command line's row in a plain page in development (#1890), for the journeys: `?cli=this`
+ * (this copy's link), `root` (one only an administrator may remove), `other` (another copy's),
+ * `gone` (a gone copy's, at home), `notOurs` (somebody else's in /usr/local/bin) or `none`. Install
+ * and Remove answer as the app would, and the row asks again after each.
+ */
+function devCommandLine(): Partial<PaneDeps> {
+  if (!import.meta.env.DEV || isTauri) return {};
+  const state = new URLSearchParams(location.search).get('cli');
+  if (state === null) return {};
+  const linked = '/usr/local/bin/redlines';
+  const home = '/Users/ada/.local/bin/redlines';
+  const states: Record<string, CommandLineStatus> = {
+    this: { state: 'this', linked, onPath: true, removable: true, shared: true },
+    root: { state: 'this', linked, onPath: true, removable: false, shared: true },
+    other: { state: 'other', linked, gone: false, shared: true },
+    gone: { state: 'other', linked: home, gone: true, shared: false },
+    notOurs: {
+      state: 'notOurs',
+      linked,
+      what: 'a link to /opt/node/bin/redlines',
+      shared: true,
+    },
+    none: { state: 'none' },
+  };
+  let now = states[state] ?? states['none']!;
+  return {
+    commandLineStatus: () => Promise.resolve(now),
+    installCommandLine: () => {
+      now = states['this']!;
+      return Promise.resolve<CommandLineInstall>({ outcome: 'linked', linked, onPath: true });
+    },
+    removeCommandLine: () => {
+      now = states['none']!;
+      return Promise.resolve();
+    },
+    installCommandLineAtHome: () => {
+      now = { state: 'this', linked: home, onPath: true, removable: true, shared: false };
+      return Promise.resolve({ linked: home, onPath: true });
+    },
+  };
+}
+
 function devDefaultApp(): Partial<PaneDeps> {
   if (!import.meta.env.DEV || isTauri) return {};
   const query = new URLSearchParams(location.search);
@@ -275,6 +319,9 @@ const deps: PaneDeps = {
   installCommandLine: () => installCommandLine<CommandLineInstall>('install_command_line'),
   installCommandLineAtHome: () =>
     installCommandLine<CommandLineLink>('install_command_line_at_home'),
+  commandLineStatus: () => installCommandLine<CommandLineStatus>('command_line_status'),
+  removeCommandLine: () => installCommandLine<void>('remove_command_line'),
+  copyText,
   defaultApp: () => defaultAppCommand<DefaultApp>('default_app'),
   makeDefaultApp: () => defaultAppCommand<DefaultAppChange>('make_default_app'),
   // The app's refusal is a string, which the row shows as it is.
@@ -286,6 +333,7 @@ const deps: PaneDeps = {
     : {}),
   ...devQuartoClaimed(),
   ...devDefaultApp(),
+  ...devCommandLine(),
   // The app shows the panel, a sheet of this window, and hands back only the folder's path.
   chooseFolder: (start) =>
     appCommand<string | null>('choose_folder', 'Folders are chosen in the app.', { start }),
@@ -346,8 +394,9 @@ const deps: PaneDeps = {
         // A plain page in development says a newer Codex is out, so that Update can be seen.
         ...(!isTauri && import.meta.env.DEV
           ? {
-              // Nothing to update here: an update ends well, and changes nothing.
-              update: () => Promise.resolve({ ok: true, message: '' }),
+              // The page's update takes a moment and brings the agent to the newest (#1889).
+              update: () =>
+                import('./dev-detect.ts').then(({ devUpdate }) => devUpdate(provider.id)),
               latest: () =>
                 import('./dev-detect.ts').then(({ devLatest }) => devLatest(provider.id)),
             }

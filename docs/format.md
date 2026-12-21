@@ -1315,6 +1315,19 @@ at the outer edge of a whole inline construct. A marker never goes:
    nothing written in its place: deleting the first or last word inside `**`, `*` or `~~` leaves a
    space next to the delimiter in the newest view, where it doesn't flank, but a marker there would
    make it flank, so the deletion takes that space too (`**a b<!--del k3x9  c-->**`, #814).
+   Where no space is there to take (the spaces of `a*b_*  c` deleted, which leaves the marker
+   between the `*` and the letter, where the run then closes), the deletion takes the character on
+   one side, or on both, written again, as typed text does (#1306).
+   Text typed or deleted in your own pending insertion or substitution is read the same way, at the
+   markers the change has: `_f_` typed key by key after a letter would leave the opener between the
+   letter and the first `_`, which then opens an emphasis that the newest view doesn't have. The
+   change takes the character on one side, or on both, as a new change there does: the insertion
+   becomes a substitution of the same id, and a substitution takes more
+   (`x c<!--sub k3x9 aé-->a_f_é<!--/k3x9-->z`, #1306). This is done for a change of one piece on one
+   line, outside a table, with no marker in its text and none against the marker that moves, whose
+   opener may have a line of its own above the block (§3.3; only its closer moves then). Any other,
+   and one with no character to take, is replaced with the unit that holds it (§3.12). A change of
+   yours whose markers read otherwise before the edit is written so too, by the next key in it.
    Where another mark stands against the change, with nothing between, its markers and its text
    come and go with its decisions: the change is written as it is typed only where the paragraph
    reads alike in the file and after every order of accepting and rejecting the marks that touch
@@ -1894,7 +1907,25 @@ apart as one replacement of the item's line, which no finer form holds: the list
 its new text a paragraph and the rest of the list (`<!--sub k3x9 1. one\n2. two-->`⏎`one`⏎⏎`2. two`),
 and every order reads alike (#291). A refusal says that the changes below are to be decided first,
 or that the marker can be taken out with Track Changes off. The editor keeps the first item of a
-list in its list while a line below it would read as text of it, and says so. The editor's Backspace
+list in its list while a line below it would read as text of it, and says so, except where it writes
+that line so that it reads as it did (#1838):
+
+- A line of the item's own text that would underline it once the marker goes (`--`, `===`, `=`: a
+  lazy line, at the list's column or indented less than the item's text) is written with a backslash
+  in front, which keeps it text: `- one⏎--` leaves `one⏎\--`, read "one --" as before. With Track
+  Changes on, the marker's removal and the backslash are one change, which the editor writes as a
+  replacement of the list at once (§3.12), since its finer form would keep the marker as the prefix
+  of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
+- A rule (`---`) indented one to three spaces, short of the item's text, gets the blank line that
+  keeps it a rule, as a rule at the item's own column does (above).
+- A rule or an underline under the next item, which then starts a list of its own, stays under it:
+  the lines under that item read as they did. With Track Changes on the marker's removal is written
+  as a replacement of the list at once.
+
+Where the format would still write the replacement otherwise than the edit reads (it keeps the
+marker as the prefix of the new text: under front matter, for an item whose underline is its own,
+which makes it a heading, and beside some of another person's marks in the list's lines), the editor
+keeps the item in its list, in its words, as before. The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
 on or off, taking its marker away (the first item of a list at the top level going out of its list,
 the first item of a nested list going up a level, and Delete at the end of the paragraph above a
@@ -3975,7 +4006,11 @@ paragraph's break written as block syntax, `ordersDifferNear`, #1136); or their 
 the paragraph and the fine write reads otherwise than the view, which spells that italic with `*`
 and pairs it with the typed run where the file keeps `_`: the new text of the replacement is the
 view's, `x ca*f*` with the run typed, and the old text keeps their mark (#1136). A unit that ends the
-body takes the view's last delimiter into its new text. Where no unit holds it and the fine write is
+body takes the view's last delimiter into its new text. An edit at the end of the file's last line
+is in that line's unit, whatever markers the line ends in: its point is the one in front of them,
+before the ledger (#1306; it was read as past the ledger, so that such an edit had no replacement,
+and was written as its fine form whatever that read as, or refused). A table's last row at the end
+of the file keeps what it did (#1983). Where no unit holds it and the fine write is
 refused (a run typed inside their italic, or after it, which would change how it reads), the
 refusal stays, in words that say what to do. The three tests are read only where a delimiter stands
 in a paragraph that holds a mark.
@@ -4258,7 +4293,11 @@ whose only text is Bo Chen's deletion, Tab in an empty item that his line break 
 accepts them and makes the key on the text they leave, tracked with Track Changes on, as one step.
 This question comes before the one of making the key without tracking: a change whose acceptance
 lets the key be made was what it was refused for. Where accepting doesn't let the key be made (an
-item emptied under a line of text still reads as that text's underline), the refusal stands.
+item emptied under a line of text still reads as that text's underline), the refusal stands. A key
+that the format, not the editor, would refuse with Track Changes on is asked about the same way where
+another person's change is near it: Backspace at a file's first item, whose line Bo Chen's split ends
+(`- one<!--split k3x9-->`⏎`- two`), asks to accept the split, and Make Edit takes the item out of its
+list, tracked (#1862).
 
 ### 3.14 Moving blocks
 
@@ -5409,6 +5448,26 @@ A file changes only when its content does.
   pulled in to the body, its opener alone on the line under the opening fence and its closer alone on
   the line above the closing fence. Every view reads the file as it was, and deleting the threads
   gives the bytes back in every order.
+  In a quote or a list item, at any depth, each of these lines starts with the white space and the
+  quote markers of the line its marker stands beside, so that it is a line of the same quote and
+  item (`  <!--cmt k3x9-->` under `  ::: {.callout-note}`, `> <!--/k3x9-->` under `> :::`): at the
+  left edge it is an HTML block, which ends both for every other reader, and leaves the div or its
+  closing fence outside them. The line break in front of such a closer and its prefix are its
+  syntax, as the line break alone is at the left edge, and the body's first column is the one after
+  the prefix its first line shares with the fence (#1704). A fence is read where the editor draws a
+  div: after its quote markers, indented by three columns at most past the text of the item it is
+  in. Closers that end with the body stand one under the other above the closing fence, and each is
+  read with its line break. A file written before, with these markers at the left edge, is read as
+  it was. Where the closing fence is a lazy line of the paragraph above it, in a list or a quote
+  that is the body (`  - two⏎  :::`), the closer stands at the end of that paragraph's text instead:
+  on a line of its own it would end the list or the quote, and leave the fence outside it. A body
+  that starts with a heading takes the opener in the heading, after its `#`s
+  (`## <!--cmt k3x9-->Title`), as anywhere: Quarto takes that heading for the callout's title, and
+  a line of its own in front of it would cost the callout its title. A range that ends in the
+  prefix of a line of the body, or at its first column, as a triple-click's line and its line
+  break do, ends at the end of the text of the line with text above it, behind a hard break's
+  syntax: a closer at the start of the line's text would make the rest of the line HTML. On the
+  body's first line that leaves a point (a comment on a bullet alone is a point comment).
 - Fenced divs (`:::`, callouts, columns, tabsets) and cross-references. Pandoc takes a fence only
   when nothing else is on its line, and reads `@fig-x`, `@sec-x` and `[@a; @b]` as one key, so
   these are held in a file of the pandoc dialect (§9.1), where a marker never stands on a `:::`

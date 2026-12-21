@@ -1578,6 +1578,49 @@ export const HTML_START_7 =
 
 const FENCE_CLOSE = /^ {0,3}:{3,}[ \t]*\r?$/;
 
+const FENCE_CLOSE_IN = /^[ \t>]*:{3,}[ \t]*\r?$/;
+const CLOSER_ALONE_IN = /^[ \t>]*<!--\/\w+-->\r?$/;
+
+const CLOSER_ALONE = /^<!--\/\w+-->\r?$/;
+
+/** Whether the lines under the one that ends at `end` are closers alone, each on its line, down to
+ * the closing fence of a div: the closers of the marks that end with the div's body, one under the
+ * other (the first is right above the fence). */
+function closersLeadToFence(text: string, end: number, closer: RegExp, fence: RegExp): boolean {
+  for (let next = text.indexOf('\n', end); next !== -1; next = text.indexOf('\n', next + 1)) {
+    const line = text.slice(next + 1, lineEnd(text, next + 1));
+    if (fence.test(line)) return true;
+    if (!closer.test(line)) return false;
+  }
+  return false;
+}
+
+/**
+ * The range of a comment's or a highlight's closer that stands on a line of its own beside the
+ * closing fence of a div in a quote or a list item, after the white space and the quote markers of
+ * the fence's line (div-ends.ts, #1704): the line break in front of it and that prefix are its
+ * syntax, as the line break alone is at the left edge (`closerRange`). Any other closer is its own
+ * range.
+ */
+function closerLineRange(text: string, close: Range): Range {
+  const start = lineStart(text, close.from);
+  if (start === 0 || !/^[ \t>]+$/.test(text.slice(start, close.from))) return close;
+  const end = lineEnd(text, close.to);
+  if (text.slice(close.to, end).trim() !== '') return close;
+  const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
+  if (id === undefined) return close;
+  if (!text.includes(`<!--cmt ${id}-->`) && !text.includes(`<!--hl ${id}-->`)) return close;
+  const taken = { from: start - (text[start - 2] === '\r' ? 2 : 1), to: close.to };
+  // On the last line of the div's body, above its closing fence.
+  if (closersLeadToFence(text, end, CLOSER_ALONE_IN, FENCE_CLOSE_IN)) return taken;
+  // Under the closing fence, or under the closers of marks already around the div.
+  let at = lineStart(text, start - 1);
+  while (at > 0 && CLOSER_ALONE_IN.test(text.slice(at, lineEnd(text, at)))) {
+    at = lineStart(text, at - 1);
+  }
+  return FENCE_CLOSE_IN.test(text.slice(at, lineEnd(text, at))) ? taken : close;
+}
+
 /**
  * The range that a closer takes away with it. A closer alone on the line after a whole tag that
  * stands alone on its line (after a blank line, or at the start of the file, with no container
@@ -1586,7 +1629,8 @@ const FENCE_CLOSE = /^ {0,3}:{3,}[ \t]*\r?$/;
  * is its own range.
  */
 export function closerRange(text: string, close: Range): Range {
-  if (close.from === 0 || text[close.from - 1] !== '\n') return close;
+  if (close.from === 0) return close;
+  if (text[close.from - 1] !== '\n') return closerLineRange(text, close);
   const next = text.indexOf('\n', close.to);
   if (text.slice(close.to, next === -1 ? text.length : next).trim() !== '') return close;
   const eol = text[close.from - 2] === '\r' ? 2 : 1;
@@ -1595,7 +1639,7 @@ export function closerRange(text: string, close: Range): Range {
   const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
   const ofComment =
     id !== undefined && (text.includes(`<!--cmt ${id}-->`) || text.includes(`<!--hl ${id}-->`));
-  if (ofComment && next !== -1 && FENCE_CLOSE.test(text.slice(next + 1, lineEnd(text, next + 1)))) {
+  if (ofComment && closersLeadToFence(text, lineEnd(text, close.to), CLOSER_ALONE, FENCE_CLOSE)) {
     return { from: close.from - eol, to: close.to };
   }
   const lineEndAt = close.from - eol;
