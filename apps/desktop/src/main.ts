@@ -1971,6 +1971,8 @@ const ask = createAsk(editor, {
   openLink: (address) => openAddress(address),
   ...fileLinks(linkOpening),
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,

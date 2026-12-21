@@ -258,6 +258,13 @@ const roomsPlugin = ViewPlugin.fromClass(
 
     private count() {
       if (!(this.column.width > 0)) return;
+      // Not while a picture's handle is held: new rooms draw the picture's line again, which takes
+      // the held handle out of the page and ends the drag (#1857: a second resize right after the
+      // first was lost). Counted once it is let go.
+      if (this.view.contentDOM.querySelector('.rl-image-resizing')) {
+        this.soon(SETTLE_MS);
+        return;
+      }
       const rooms = pictureRooms(this.view.state, this.column);
       const now: string[] = [];
       this.view.state.field(roomsField).between(0, this.view.state.doc.length, (at, _to, deco) => {

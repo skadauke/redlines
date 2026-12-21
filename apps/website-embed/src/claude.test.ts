@@ -24,7 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Mount = ReturnType<typeof mountForTest>;
+type Mount = Awaited<ReturnType<typeof mountForTest>>;
 
 /** Asks Claude, posts, and lets the run finish. */
 async function ask(mounted: Mount): Promise<void> {
@@ -37,7 +37,7 @@ const subs = (doc: string) => parse(doc).marks.filter((mark) => mark.kind === 's
 
 describe('the scripted Claude', () => {
   it('answers a post that names Claude with a tracked edit in its name, a note and a reply', async () => {
-    const { handle, root, notices } = mountForTest('design');
+    const { handle, root, notices } = await mountForTest('design');
     expect(handle.askClaude()).toBe(true);
     post(root);
     await advance(3000);
@@ -55,7 +55,7 @@ describe('the scripted Claude', () => {
   });
 
   it('tells the page whether Claude runs', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     expect(mounted.states.at(-1)!.claudeRunning).toBe(false);
     mounted.handle.askClaude();
     post(mounted.root);
@@ -68,7 +68,7 @@ describe('the scripted Claude', () => {
   // Since the history module counts a run as one step, Claude's edit and its reply are undone
   // together, and brought back together: Undo can take the edit back, as it can in the app.
   it('Undo takes the whole run back in one step, and Redo brings it back', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     const { handle, view } = mounted;
     await ask(mounted);
     const left = handle.getDoc();
@@ -81,7 +81,7 @@ describe('the scripted Claude', () => {
   });
 
   it('Accept makes "5 times"; Undo takes the Accept back first', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     const { handle, root, view } = mounted;
     await ask(mounted);
     handle.openReviewBar();
@@ -92,15 +92,15 @@ describe('the scripted Claude', () => {
     expect(subs(handle.getDoc())).toHaveLength(1);
   });
 
-  it('says so when there is nothing to undo', () => {
-    const { handle, view, notices } = mountForTest('design');
+  it('says so when there is nothing to undo', async () => {
+    const { handle, view, notices } = await mountForTest('design');
     pressMod(view, 'z');
     expect(handle.getDoc()).toBe(DOCS.design.text);
     expect(notices.at(-1)).toBe('There is nothing to undo.');
   });
 
   it('asked again with its edit pending, replies Already 5 and edits nothing', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     await ask(mounted);
     await ask(mounted);
     const parsed = parse(mounted.handle.getDoc());
@@ -112,7 +112,7 @@ describe('the scripted Claude', () => {
   });
 
   it('after Reject, asked again, edits again', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     const { handle, root } = mounted;
     await ask(mounted);
     handle.openReviewBar();
@@ -124,7 +124,7 @@ describe('the scripted Claude', () => {
   });
 
   it('without a retry count in the note, replies so and edits nothing', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     const { handle, view } = mounted;
     handle.setTracking(false);
     const at = view.state.doc.toString().indexOf('3 times');
@@ -139,7 +139,7 @@ describe('the scripted Claude', () => {
   });
 
   it('Stop applies nothing, and the line says Stopped.', async () => {
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     handle.askClaude();
     post(root);
     await advance(500);
@@ -151,13 +151,13 @@ describe('the scripted Claude', () => {
 
   describe('the live region at the end of a run', () => {
     it('says it replied, after the last status', async () => {
-      const mounted = mountForTest('design');
+      const mounted = await mountForTest('design');
       await ask(mounted);
       expect(mounted.notices.at(-1)).toBe('Claude: replied.');
     });
 
     it('says it stopped, when the visitor stops it', async () => {
-      const { handle, root, notices } = mountForTest('design');
+      const { handle, root, notices } = await mountForTest('design');
       handle.askClaude();
       post(root);
       await advance(500);
@@ -167,7 +167,7 @@ describe('the scripted Claude', () => {
     });
 
     it('says it replied when its edit was refused, and edits nothing', async () => {
-      const mounted = mountForTest('design');
+      const mounted = await mountForTest('design');
       const { handle, view } = mounted;
       // The count is found twice, so the edit can't be placed.
       handle.setTracking(false);
@@ -182,7 +182,7 @@ describe('the scripted Claude', () => {
   });
 
   it('opens the thread note on the first status, so the reply needs no click', async () => {
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     handle.askClaude();
     post(root);
     await advance(500);
@@ -191,7 +191,7 @@ describe('the scripted Claude', () => {
   });
 
   it('Reset while it runs refuses the late call', async () => {
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     handle.askClaude();
     post(root);
     await advance(500);
@@ -201,7 +201,7 @@ describe('the scripted Claude', () => {
   });
 
   it('starts nothing from a mention already in the file, a post without one, or one in code', async () => {
-    const mounted = mountForTest('design');
+    const mounted = await mountForTest('design');
     const { handle, root, view, states } = mounted;
     const filed = `${DOCS.design.text
       .trimEnd()
@@ -257,7 +257,7 @@ comments:
     globalThis.WebSocket = trap('WebSocket') as unknown as typeof WebSocket;
     const cookie = vi.spyOn(document, 'cookie', 'set').mockImplementation(trap('cookie'));
     try {
-      const mounted = mountForTest('design');
+      const mounted = await mountForTest('design');
       await ask(mounted);
       mounted.handle.openReviewBar();
       click(buttonNamed(mounted.root, 'Accept'));
@@ -275,7 +275,7 @@ comments:
     vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
       query.includes('prefers-reduced-motion') ? { ...real(query), matches: true } : real(query),
     );
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     handle.askClaude();
     post(root);
     await advance(800);
@@ -285,8 +285,8 @@ comments:
 
   // Review Focus 5.
   it('two panels keep to themselves', async () => {
-    const plan = mountForTest('plan');
-    const design = mountForTest('design');
+    const plan = await mountForTest('plan');
+    const design = await mountForTest('design');
     design.handle.askClaude();
     post(design.root);
     await advance(500);
@@ -306,7 +306,7 @@ comments:
 
 describe('Ask in the demo', () => {
   it('answers one canned question in a bubble, citing the first sentence, and writes nothing', async () => {
-    const { handle, root } = mountForTest('design');
+    const { handle, root } = await mountForTest('design');
     const before = handle.getDoc();
     expect(handle.askAboutNote()).toBe(true);
     write(root, 'Why does it retry?');
@@ -321,7 +321,7 @@ describe('Ask in the demo', () => {
     expect(handle.getDoc()).toBe(before);
   });
 
-  it('is offered by the design demo only', () => {
-    expect(mountForTest('plan').handle.askAboutNote()).toBe(false);
+  it('is offered by the design demo only', async () => {
+    expect((await mountForTest('plan')).handle.askAboutNote()).toBe(false);
   });
 });
