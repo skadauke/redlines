@@ -46,6 +46,7 @@ import {
   shownCells,
   tablesField,
 } from './model.ts';
+import { cellLists } from './cell-lists.ts';
 import { isMissingStop, missingField } from './missing.ts';
 
 export const TEXT_IN_CELLS = "A table's text goes in its cells.";
@@ -62,14 +63,20 @@ const ATOM = new StopAtom();
 /** A `<br>` in a cell's text, as the layout draws it: `<br>`, `<br/>` or `<br />`. */
 export const BR = /<br\s*\/?>/gi;
 
-/** The line breaks of a cell's text, as ranges of the document. */
+/** The line breaks of a cell's text, and the tags of a list written in it (#1900), as ranges of the document. */
 function breaksIn(state: EditorState, cell: Cell): { from: number; to: number }[] {
   if (cell.textTo - cell.textFrom < 4) return [];
   const text = state.sliceDoc(cell.textFrom, cell.textTo);
-  return [...text.matchAll(BR)].map((found) => ({
+  const breaks = [...text.matchAll(BR)].map((found) => ({
     from: cell.textFrom + found.index,
     to: cell.textFrom + found.index + found[0].length,
   }));
+  for (const list of cellLists(text)) {
+    for (const run of list.runs) {
+      breaks.push({ from: cell.textFrom + run.from, to: cell.textFrom + run.to });
+    }
+  }
+  return breaks;
 }
 
 /**

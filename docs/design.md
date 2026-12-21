@@ -854,8 +854,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
-  (§5.8, "What a cell can hold").
+- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists written as HTML, drawn as
+  lists (#1900; §5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -1507,7 +1507,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
   | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
   | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
-  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | drawn as a list, its tags hidden and stepped over, each item's text edited in place; Return in an item starts the next and in an empty last one ends the list, ⌫ at an item's start joins it to the one before (⌦ at its end, the one after), and Return over a selection from one item into another keeps the break between them; ↑ and ↓ go line by line through the items, then to the row above or below, and Tab and ⇧Tab stay the table's, to the next and the previous cell, so an item is never indented; with Track Changes on, two items joined are drawn as a deleted line break is (§5.5), never as tags; in `.qmd` and `.Rmd` a gray note under it says Quarto drops it (#1900). A list in a list stays as written. Quick Look draws the list |
   | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
   | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
 
