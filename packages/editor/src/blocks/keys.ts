@@ -523,12 +523,42 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  /**
+   * Whether a step of the paste after its first would write nothing for good: it has no plan, or it
+   * is refused. An edit the tracked layer asks about is no such step: Make Edit writes it. There the
+   * step's text goes in as text instead, in the same step to undo, so that nothing pasted is
+   * dropped once part of the paste went in (#2107).
+   */
+  const writesNothing = (edit: KeyEdit | null): edit is null => {
+    if (!edit) return true;
+    if (edit.refusal) return !edit.untracked;
+    return view.state
+      .update({
+        changes: edit.changes,
+        selection: edit.selection,
+        userEvent: edit.userEvent,
+        annotations: probeAnnotation.of(true),
+      })
+      .effects.some((effect) => effect.is(refusedEditEffect));
+  };
+  /** `insert` at the caret, as text, joined to the paste's step. */
+  const asText = (insert: string, joinsNewest = false): void => {
+    const at = view.state.selection.main.head;
+    applyKeyEdit(view, {
+      changes: [{ from: at, insert }],
+      selection: EditorSelection.single(at + insert.length),
+      userEvent: joinsNewest ? 'input.paste' : 'delete.selection',
+      ...(joinsNewest ? { joinsNewest } : { join: true }),
+    });
+  };
   /** What followed the list in the paste, after the list, in the same step to undo: only where the
    * items went in (the text was `before` them). */
   const rest = (before: Text): void => {
-    if (view.state.doc.eq(before)) return;
+    const trailing = pasted.at(-1)?.trailing;
+    if (!trailing || view.state.doc.eq(before)) return;
     const edit = planRest(view.state, pasted);
-    if (edit) applyKeyEdit(view, { ...edit, joinsNewest: true });
+    if (writesNothing(edit)) asText(`\n\n${trailing.join('\n')}`, true);
+    else applyKeyEdit(view, { ...edit, joinsNewest: true });
   };
   // The plan is made as it is. Where the tracked layer has no fine form for it (an item that holds
   // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
@@ -555,10 +585,15 @@ export function pasteListItems(view: EditorView, text: string): boolean {
       const planned = planListPaste(after, pasted);
       if (!planned || refused(after, planned)) return false;
       applyKeyEdit(view, space);
-      const edit = planListPaste(view.state, pasted);
+      const items = planListPaste(view.state, pasted);
+      const edit: KeyEdit | null = items && { ...items, userEvent: 'delete.selection', join: true };
       const spaced = view.state.doc;
-      if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
-      rest(spaced);
+      // The space went in: the paste goes in after it, as items or as text.
+      if (writesNothing(edit)) asText(text);
+      else {
+        applyKeyEdit(view, edit);
+        rest(spaced);
+      }
       return true;
     }
     const planned = planListPaste(state, pasted);
@@ -595,24 +630,25 @@ export function pasteListItems(view: EditorView, text: string): boolean {
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
   if (view.state.doc.eq(before)) return true;
-  const edit = planListPaste(view.state, pasted);
+  const replanned = planListPaste(view.state, pasted);
   // Named as a deletion, which the history joins to the step before it (only typing and deletions
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
   // selection above, and no shape the sweeps try (every selection of the swept lists, Track Changes on and
   // off) plans differently after the real deletion: a plan that is gone is a bug, which is reported, not a paste to lose.
-  // The text goes in rather than lose the paste.
-  if (!edit) console.error('A list paste that planned before its deletion has no plan after it');
-  const at = view.state.selection.main.head;
-  const deleted = view.state.doc;
-  applyKeyEdit(view, {
-    ...(edit ?? {
-      changes: [{ from: at, insert: text }],
-      selection: EditorSelection.single(at + text.length),
-    }),
+  // The text goes in rather than lose the paste, and so it does where the items are refused (#2107).
+  if (!replanned)
+    console.error('A list paste that planned before its deletion has no plan after it');
+  const edit: KeyEdit | null = replanned && {
+    ...replanned,
     userEvent: 'delete.selection',
     join: true,
-  });
-  if (edit) rest(deleted);
+  };
+  const deleted = view.state.doc;
+  if (writesNothing(edit)) asText(text);
+  else {
+    applyKeyEdit(view, edit);
+    rest(deleted);
+  }
   return true;
 }
 
