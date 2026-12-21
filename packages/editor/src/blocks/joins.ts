@@ -50,6 +50,7 @@ import {
   textStart,
 } from './edits.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem } from './empty-item.ts';
+import { readsWorse } from './read-check.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock } from './open.ts';
 import {
@@ -485,8 +486,12 @@ const FIRST_NUMBERED = "Taking this item out of its list can't be tracked.";
 
 /** Words for a join onto a setext heading in a list or a quote with Track Changes on: its underline
  * would have to be written again after the new text, behind a marker, where it would no longer be an
- * underline. The key asks whether to join them without tracking (#1601). */
-const SETEXT_JOIN = "Joining a block to the underlined heading above it can't be tracked.";
+ * underline. The same for a quote's text joined up whose rule ends the file in a quote or an item,
+ * where the closer would stand on the rule (#2056), and for a quote's mark taken off above its
+ * dashes where the format can't write the lines kept (the second look at #2067). The key asks
+ * whether to make it without tracking (#1601). */
+const SETEXT_JOIN =
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 
 /**
  * The join of `below` onto `above`: the break between them goes, and `above` keeps its kind. A
@@ -567,7 +572,119 @@ function join(
     );
     changes.push(...movedLines(state, under));
   }
+  // Text joined up out of a quote: the lines that went on its paragraph go on the one above, where a
+  // lazy `--` or `=` line, or dashes right under them, would underline it as a heading. They are
+  // kept as they read, by the rule Backspace at a quote's start keeps them by (#2056, #1979).
+  // (A heading's one line is the same: the lines joined after it are a paragraph of their own, which
+  // `--` would underline; review of #2085.)
+  const kept =
+    above.kind === 'paragraph' || (above.kind === 'heading' && !above.setext)
+      ? keptOutOfQuote(state, above, below)
+      : null;
+  if (kept) {
+    changes.push(...kept.changes);
+    if (state.field(trackingField, false)) {
+      // A backslash or a blank line beside the break's deletion is written as one replacement of
+      // the lines, as the newest view reads them; where the format would write it otherwise, the
+      // person is asked to make the edit without tracking.
+      const start = Math.min(...changes.map((change) => (change as { from: number }).from));
+      const mapped = state.changes(changes);
+      const after = mapped.apply(doc);
+      // The replacement ends with the lines it touches, or, where its closer would then stand on a
+      // rule in a quote or an item and make it text, with the line or two after them.
+      const last = doc.lineAt(kept.to).number;
+      const ends = [kept.to];
+      for (let n = last + 1; n <= Math.min(doc.lines, last + 2); n++) ends.push(doc.line(n).to);
+      for (const end of ends) {
+        const text = after
+          .sliceString(mapped.mapPos(start, -1), mapped.mapPos(end, 1))
+          .replace(MARKER, '');
+        const widened = [{ from: start, to: end, insert: text }];
+        if (
+          trackedAsPlanned(state, widened, userEvent) &&
+          readsAsWritten(state, widened, userEvent)
+        ) {
+          return {
+            ...edit(state, widened, from, userEvent),
+            widenFirst: true,
+            caretAfterText: { from: start, text: state.sliceDoc(start, from) },
+          };
+        }
+      }
+      return {
+        ...nothing(state),
+        refusal: SETEXT_JOIN,
+        untracked: { ...edit(state, changes, from, userEvent) },
+      };
+    }
+  }
   return { ...edit(state, changes, from, userEvent), ...(widenFirst ? { widenFirst } : {}) };
+}
+
+/** Whether the file the tracked layer writes for `changes` reads, in every reader, no worse than
+ * the file did: a closer the format puts after a rule in a quote makes it text (#2056). */
+function readsAsWritten(state: EditorState, changes: ChangeSpec[], userEvent: string): boolean {
+  return !readsWorse(state.doc.toString(), trackedWrite(state, changes, userEvent));
+}
+
+/**
+ * Where `below`, joined onto the paragraph `above`, leaves a quote that `above` is not in: the
+ * backslashes in front of its lazy `--` and `=` lines and the blank line above dashes right under
+ * it (`lazyUnderline`, `DASHES`), which keep them as they read; null where it leaves no quote or
+ * none is needed. `to` is the end of the last line they touch.
+ */
+function keptOutOfQuote(
+  state: EditorState,
+  above: Block,
+  below: Block,
+): { changes: ChangeSpec[]; to: number } | null {
+  const { doc } = state;
+  const quotes = (text: string) => (text.match(/>/g) ?? []).length;
+  const aboveLine = doc.lineAt(above.text.from);
+  const belowLine = doc.lineAt(below.text.from);
+  // (The containers' prefix, without a heading's own `#` marks.)
+  const outer = state.sliceDoc(aboveLine.from, above.text.from).replace(/#{1,6}[ \t]*$/, '');
+  if (quotes(state.sliceDoc(belowLine.from, below.text.from)) <= quotes(outer)) return null;
+  // What the paragraph above writes on its later lines: a list item's marker as spaces.
+  const rest = outer.replace(/(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) =>
+    ' '.repeat(marker.length),
+  );
+  const changes: ChangeSpec[] = [];
+  let to = -1;
+  // Under a heading, which is one line, the lines joined after it underline nothing until a line of
+  // text starts a paragraph of their own: dashes right under it stay a rule, or text, as they are
+  // (the second look at #2085).
+  let paragraph = above.kind !== 'heading';
+  for (let n = belowLine.number + 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    if (!line.text.startsWith(rest)) break;
+    const after = line.text.slice(rest.length);
+    // A blank line ends the paragraph, and a line of the quote's own goes on being the quote's.
+    if (/^[ \t]*$/.test(after) || /^ {0,3}>/.test(after)) break;
+    if (!paragraph) {
+      if (DASHES.test(after) || lazyUnderline(line.text, rest) !== null) break;
+      paragraph = true;
+      continue;
+    }
+    const at = lazyUnderline(line.text, rest);
+    if (at !== null) {
+      changes.push({ from: line.from + at, insert: '\\' });
+      to = line.to;
+      continue;
+    }
+    if (DASHES.test(after)) {
+      changes.push({ from: line.from, insert: `${blankOf(rest)}\n` });
+      to = line.to;
+    }
+    // Any other line that starts a block ends the paragraph; text goes on being its text.
+    if (
+      DASHES.test(after) ||
+      /^ {0,3}(?:[-+*][ \t]+\S|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|`{3}|~{3})/.test(after)
+    ) {
+      break;
+    }
+  }
+  return changes.length ? { changes, to } : null;
 }
 
 /**
@@ -641,6 +758,13 @@ function onlyDeletedText(state: EditorState, block: Block): string | null {
 }
 
 /** The text from `from` to `to` with a backslash at each of `at` in it. */
+/** The file the tracked layer writes for `changes`, written as a replacement of their unit at once. */
+function trackedWrite(state: EditorState, changes: ChangeSpec[], userEvent: string): string {
+  return state
+    .update({ changes, userEvent, annotations: widenFirstAnnotation.of(true) })
+    .newDoc.toString();
+}
+
 /**
  * Whether the tracked layer takes `changes`, written as a replacement of their unit at once, and
  * the newest view then reads as the plain edit does: a dry run, for the rare plans the format's
@@ -842,6 +966,18 @@ function lazyUnderline(text: string, outer: string, limit = 4): number | null {
  * more), which under a paragraph would underline it as a heading. */
 const DASHES = /^ {0,3}-+[ \t]*$/;
 
+/** A line that starts a block of its own, which ends a paragraph above it: an item, a heading, a
+ * fence, a quote, a rule, or dashes or `=` alone. */
+const STARTS_BLOCK =
+  /^ {0,3}(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|`{3}|~{3}|>|<|(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$|=+[ \t]*$)/;
+
+/** Whether a line under a paragraph, read after its containers' prefix `rest`, is lazy text of it:
+ * not blank and no start of a block. */
+function lazyText(text: string, rest: string): boolean {
+  const after = text.startsWith(rest) ? text.slice(rest.length) : text;
+  return !/^[ \t]*$/.test(after) && !STARTS_BLOCK.test(after);
+}
+
 /**
  * The first block of a quote taken out of it, one level: a block alone in its quote as the
  * format's block change, otherwise each of its lines' marker taken out, and the blank line under
@@ -859,7 +995,7 @@ function unquote(
   const userEvent = 'delete.backward.block';
   const blocks = quote.getChildren('Paragraph').length + countOtherBlocks(quote);
   const first = doc.lineAt(block.lines.from);
-  const last = doc.lineAt(block.lines.to);
+  let last = doc.lineAt(block.lines.to);
   const markOn = (line: Line): { from: number; to: number } | null => {
     // The quote's own marker on the line: lezer puts those of later lines in the paragraph.
     let found: { from: number; to: number } | null = null;
@@ -891,30 +1027,49 @@ function unquote(
   // rule, or an empty item): the lazy line is written with a backslash in front, which keeps it
   // text, and the dashes get a blank line above them, which keeps them what they were, as for a
   // file's first list item (`lazyUnderline`, #1979, #1838).
+  // Dashes alone on a line with no `>`, between lines of the quote (`> one⏎-⏎> two`), are an
+  // empty item or a rule that ends the quote, which a quote goes on after; lezer reads a lone dash
+  // as more of the paragraph (an empty item can't interrupt one) (#2060). The block ends above it,
+  // and the dashes are kept as the dashes right under a quote are (below).
+  let dashes: Line | null = null;
+  for (let n = first.number + 1; n <= last.number; n++) {
+    const line = doc.line(n);
+    // (Read from the line: lezer may give the outer quote's `>` on it to this one.)
+    if (
+      lazyUnderline(line.text, rest) === null &&
+      line.text.startsWith(rest) &&
+      DASHES.test(line.text.slice(rest.length))
+    ) {
+      dashes = line;
+      last = doc.line(n - 1);
+      break;
+    }
+  }
   const underlines: number[] = [];
   let textEnd = first;
   for (let n = first.number + 1; n <= last.number; n++) {
     if (markOn(doc.line(n))) textEnd = doc.line(n);
   }
   if (keep && block.kind === 'paragraph') {
-    for (let n = first.number + 1; n <= doc.lines; n++) {
+    for (let n = first.number + 1; n <= (dashes ? last.number : doc.lines); n++) {
       const line = doc.line(n);
       if (n <= textEnd.number && markOn(line)) continue;
       const at = lazyUnderline(line.text, rest);
       if (at !== null) underlines.push(line.from + at);
-      // Past its own lines, only lazy lines are more of its text.
+      // Past its own lines, only lazy lines are more of its text: an underline, or text that
+      // starts no block, past which its dashes may still be (`> two⏎more⏎--`, review of #2085).
       if (n > textEnd.number) {
-        if (at === null) break;
+        if (at === null && !lazyText(line.text, rest)) break;
         textEnd = line;
       }
     }
   }
-  const below = textEnd.number < doc.lines ? doc.line(textEnd.number + 1) : null;
+  const below = dashes ?? (textEnd.number < doc.lines ? doc.line(textEnd.number + 1) : null);
   const ruleBelow =
     keep &&
     block.kind === 'paragraph' &&
     below !== null &&
-    !markOn(below) &&
+    (below === dashes || !markOn(below)) &&
     below.text.startsWith(rest) &&
     DASHES.test(below.text.slice(rest.length))
       ? below
@@ -961,29 +1116,39 @@ function unquote(
     const from = Math.min(...changes.map((change) => (change as { from: number }).from));
     const to = Math.max(last.to, (ruleBelow ?? textEnd).to);
     const mapped = state.changes(changes);
-    const text = mapped
-      .apply(doc)
-      .sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1))
-      .replace(MARKER, '');
-    const widened = [{ from, to, insert: text }];
-    if (trackedAsPlanned(state, widened, userEvent)) {
-      return {
-        ...edit(state, widened, block.text.from, userEvent),
-        widenFirst: true,
-        caretAfterText: {
-          from,
-          text: prev && before !== null && from === prev.lines.to ? before : `\n${outer}`,
-        },
-      };
+    const after = mapped.apply(doc);
+    // The replacement ends with the lines it touches, or, where its closer would then stand on the
+    // dashes and make them text (a paragraph above the quote, #2060), with the line or two after.
+    const ends = [to];
+    const lastLine = doc.lineAt(to).number;
+    for (let n = lastLine + 1; n <= Math.min(doc.lines, lastLine + 2); n++)
+      ends.push(doc.line(n).to);
+    for (const end of ends) {
+      const text = after
+        .sliceString(mapped.mapPos(from, -1), mapped.mapPos(end, 1))
+        .replace(MARKER, '');
+      const widened = [{ from, to: end, insert: text }];
+      if (
+        trackedAsPlanned(state, widened, userEvent) &&
+        !readsWorse(doc.toString(), trackedWrite(state, widened, userEvent))
+      ) {
+        return {
+          ...edit(state, widened, block.text.from, userEvent),
+          widenFirst: true,
+          caretAfterText: {
+            from,
+            text: prev && before !== null && from === prev.lines.to ? before : `\n${outer}`,
+          },
+        };
+      }
     }
     // Where the format would write it otherwise (the quote at the file's first line, which it
-    // keeps), the edit is never made without the lines kept, which would make the heading: the
-    // person is asked to make it without tracking (#1601).
-    return {
-      ...nothing(state),
-      refusal: DEEP_AT_START,
-      untracked: unquote(state, block, quote, true, false),
-    };
+    // keeps, or a closer that could only stand on the dashes), the edit is never made without the
+    // lines kept, which would make the heading: the person is asked to make it without tracking
+    // (#1601), in words that say which.
+    const untracked = unquote(state, block, quote, true, false);
+    if (first.number === 1) return { ...nothing(state), refusal: DEEP_AT_START, untracked };
+    return { ...nothing(state), refusal: SETEXT_JOIN, untracked };
   }
   if (before && prev) {
     return {

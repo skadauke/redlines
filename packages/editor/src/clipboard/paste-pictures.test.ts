@@ -4,6 +4,7 @@ import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type EditorOptions, type ImageSpot } from '../index.ts';
 import { htmlToMarkdown, type PictureSink } from './paste-html.ts';
+import { parsed } from '../test-editors.ts';
 
 // Pictures in pasted HTML: Word's come with their bytes (a real capture of Word for Mac, scrubbed,
 // fixtures/word-picture.html), Google Docs' as addresses of its own.
@@ -73,19 +74,21 @@ function load(doc: string, options: Partial<EditorOptions> = {}, saves = true) {
   const notices: string[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    onImageFiles: saves
-      ? (files: File[], spot: ImageSpot) => {
-          saved.push(...files);
-          const name = `images/image-2026-11-17-${saved.length}.${files[0]!.name.split('.').pop()}`;
-          queueMicrotask(() => spot.insert([name]));
-        }
-      : (_files: File[], spot: ImageSpot) => spot.release(),
-    onNotice: (message) => notices.push(message),
-    ...options,
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      onImageFiles: saves
+        ? (files: File[], spot: ImageSpot) => {
+            saved.push(...files);
+            const name = `images/image-2026-11-17-${saved.length}.${files[0]!.name.split('.').pop()}`;
+            queueMicrotask(() => spot.insert([name]));
+          }
+        : (_files: File[], spot: ImageSpot) => spot.release(),
+      onNotice: (message) => notices.push(message),
+      ...options,
+    }),
+  );
   open.push(editor);
   return { editor, saved, notices };
 }

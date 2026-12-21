@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { redo, undo } from '../history/index.ts';
 import { createEditor, type Editor, type EditorOptions } from '../index.ts';
 import { editSourceFacet } from './typing.ts';
+import { parsed } from '../test-editors.ts';
 
 // A word ended with Return: the editor handles the key itself, so WebKit never sees the word end,
 // and the editor asks the host for the correction of the word before the break. The break goes in
@@ -62,14 +63,18 @@ function load(doc: string, options: Partial<EditorOptions> = {}) {
   );
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
-    correctWord,
-    ...options,
-    extensions: [editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3', 'd4d4') })],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      typing: { spellCheck: true, smartPunctuation: false, closePairs: false },
+      correctWord,
+      ...options,
+      extensions: [
+        editSourceFacet.of({ now: () => NOW, random: randomIds('b2b2', 'c3c3', 'd4d4') }),
+      ],
+    }),
+  );
   open.push(editor);
   return { editor, questions, correctWord };
 }

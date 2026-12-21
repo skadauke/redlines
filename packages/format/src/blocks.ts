@@ -8,17 +8,18 @@ import { definitionAt } from './definitions.ts';
 import type { DocView, MarkRange, Range, Segment } from './types.ts';
 
 /** What may come before a marker on its line without the marker starting the line's content:
- * indentation, block quote markers, list bullets and checkboxes (format §3.2). */
+ * indentation, block quote markers, list bullets and checkboxes (format §3.2). A checkbox is the
+ * last: what follows it is the task's text, a bullet as much as a word (#1980). */
 export const CONTAINER_PREFIX =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*$/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*$/;
 
 /** The container prefix at the start of a line, as long as it goes. */
 const PREFIX_START =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*/;
 
 /** The prefix of a line as a break takes it: the tokens, and one space after the last. */
 const BREAK_PREFIX =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]?/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]?/;
 
 /** A list marker and the spaces after it. */
 const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])[ \t]+/g;
@@ -400,7 +401,22 @@ export function splitEnd(
 ): number {
   const end = breakEnd(text, open.to, limit);
   if (end > open.to) return end;
-  const gone = deletions.find((segment) => {
+  const gone = deletedBreakOf(text, open, deletions);
+  return gone ? openerRange(gone).to : open.to;
+}
+
+/**
+ * The deletion of the whole break of a `split`, recorded right after its marker (format §3.4), if
+ * the split's break is deleted so: `open` is the split's marker, and `deletions` the segments of the
+ * deletions of the text. Rejecting the split takes that deletion with it (`splitEnd`), and accepting
+ * that deletion cancels the split, which stands for nothing then (#1811).
+ */
+export function deletedBreakOf(
+  text: string,
+  open: Range,
+  deletions: readonly Segment[],
+): Segment | undefined {
+  return deletions.find((segment) => {
     const { payload } = segment;
     return (
       segment.open.from === open.to &&
@@ -409,7 +425,6 @@ export function splitEnd(
       breakLength(linePrefixAt(text, open.to), payload) === payload.length
     );
   });
-  return gone ? openerRange(gone).to : open.to;
 }
 
 /**

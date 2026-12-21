@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, test, type Journey } from '../src/journey.ts';
+import { expect, known, test, type Journey } from '../src/journey.ts';
 import {
   type Frame,
   jumps,
@@ -288,6 +288,23 @@ function unsettled(page: Page): string[] {
   return said;
 }
 
+/**
+ * The errors of #1854 as the page says them: CodeMirror's check of what is under the pointer
+ * (`posAtCoords`, `scanTile`) reading a line that is counted and not drawn (`tile.length` of null).
+ * The fixture fails a journey on any error in the page; this says which one it was.
+ */
+function hoverErrors(page: Page): string[] {
+  const said: string[] = [];
+  const read = (text: string) => {
+    if (/scanTile|tile\.length|posAtCoords|posAndSideAtCoords/.test(text)) said.push(text);
+  };
+  page.on('pageerror', (error) => read(`${error.message}\n${error.stack ?? ''}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') read(message.text());
+  });
+  return said;
+}
+
 /** The height CodeMirror holds for each block of the document, by the line it starts at. */
 const blockHeights = (page: Page) =>
   page.evaluate(() => {
@@ -365,10 +382,76 @@ test.describe('the view holds still while it is scrolled @views', () => {
     });
   }
 
+  for (const name of [
+    'the Test Drive’s long document',
+    'the Test Drive’s document',
+    'pictures, tables, formulas and notes',
+  ]) {
+    for (const width of [1280, 860]) {
+      test(`the page of ${name}, ${width} px wide, is as long when it opens as once every line is drawn (#1972)`, async ({
+        start,
+        page,
+      }) => {
+        // A line not drawn yet is counted from its letters, the column's width and a plain line's
+        // height. A list item has less of the column, and a table's row is drawn as a row of
+        // cells: counted as lines of text, they were short, and the page grew by a fifth as it
+        // was scrolled. The scrollbar's thumb crept, and a press in its track landed off.
+        await page.setViewportSize({ width, height: 800 });
+        const j = await start();
+        await open(j, DOCS[name]!());
+        // Once what is counted from outside the text has arrived: the pictures' sizes (#1367),
+        // the widths of the tables' columns, the spaces measured on the lines drawn.
+        let opened = 0;
+        for (let still = 0, tries = 0; still < 3 && tries < 40; tries++) {
+          await page.waitForTimeout(150);
+          const now = await page.evaluate(
+            () => document.querySelector<HTMLElement>('.rl-scroller')!.scrollHeight,
+          );
+          still = now === opened ? still + 1 : 0;
+          opened = now;
+        }
+        const counted = await blockHeights(page);
+        // Every line drawn once: down a window at a time, each drawn and measured.
+        for (let step = 0; step < 400 && !(await atEnd(page, 1)); step++) {
+          await page.evaluate(() => {
+            const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+            scroller.scrollTop += scroller.clientHeight * 0.8;
+          });
+          await frame(page);
+          await frame(page);
+        }
+        await page.waitForTimeout(300);
+        const drawn = await page.evaluate(
+          () => document.querySelector<HTMLElement>('.rl-scroller')!.scrollHeight,
+        );
+        const measured = await blockHeights(page);
+        // Where the count was furthest off, for a failure's message.
+        const off = Object.entries(measured)
+          .map(([line, [height, text]]) => {
+            const was = counted[Number(line)]?.[0] ?? height;
+            return { line: Number(line), text, by: Math.round(height - was) };
+          })
+          .filter(({ by }) => Math.abs(by) >= 8)
+          .sort((a, b) => Math.abs(b.by) - Math.abs(a.by))
+          .slice(0, 12)
+          .map(({ line, text, by }) => `line ${line} “${text}”: ${by > 0 ? '+' : ''}${by} px`);
+        expect(
+          Math.abs(drawn - opened) / drawn,
+          `opened at ${opened} px, ${drawn} px once drawn; furthest off: ${off.join(', ')}`,
+        ).toBeLessThan(0.03);
+      });
+    }
+  }
+
   test('the wheel after a press in the scrollbar took the long document to its middle: up, where no line was drawn yet, then down (#1875)', async ({
     start,
     page,
   }) => {
+    // At #1992's base this press and wheel had CodeMirror's measuring give up ("Measure loop
+    // restarted more than 5 times") and then the check of what is under the pointer read a line
+    // that wasn't drawn: `TypeError: null is not an object (evaluating 'tile.length')` (#1854).
+    const gaveUp = unsettled(page);
+    const hover = hoverErrors(page);
     const j = await start();
     await open(j, fixture('Long document.md'));
     await page.mouse.move(640, 420);
@@ -394,5 +477,53 @@ test.describe('the view holds still while it is scrolled @views', () => {
     // corrected for what they add: the text is what holds still here.
     hold(up, -1, 'up', false);
     hold(down, 1, 'down again', false);
+    expect(gaveUp, 'the editor’s measuring settled in every frame').toEqual([]);
+    expect(hover, 'the check of what is under the pointer read no line not drawn (#1854)').toEqual(
+      [],
+    );
   });
+
+  // A fling faster than CodeMirror draws ahead of (560 px an event) still moves the text further
+  // than the wheel turned in two places of the long document, by about 95 px: a list item's lines
+  // are counted a little short and the lines that continue it a little long, which cancel over
+  // the page but not where the fling draws them under the window's top edge.
+  known(
+    1875,
+    'a fling up from where a press in the scrollbar took the long document, through lines never drawn',
+    /further than the wheel|against the wheel/,
+    async ({ start, page }, info) => {
+      const hover = hoverErrors(page);
+      const j = await start();
+      await open(j, fixture('Long document.md'));
+      await page.mouse.move(640, 420);
+      await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+        scroller.scrollTop = 0.55 * (scroller.scrollHeight - scroller.clientHeight);
+      });
+      await page.waitForTimeout(400);
+      await j.settle();
+      const counted = await blockHeights(page);
+      await startRecording(page);
+      await wheel(page, -1, 60, [[60, 560]]);
+      const up = await stopRecording(page);
+      // The lines the fling drew that hold more or less than they were counted at, for the issue.
+      const off = Object.entries(await blockHeights(page))
+        .map(([line, [height, text]]) => ({
+          line,
+          text,
+          by: height - (counted[Number(line)]?.[0] ?? height),
+        }))
+        .filter(({ by }) => Math.abs(by) >= 8)
+        .map(
+          ({ line, text, by }) =>
+            `line ${line} “${text}”: ${by > 0 ? '+' : ''}${Math.round(by)} px`,
+        );
+      info.annotations.push({ type: 'counted off', description: off.join('; ') });
+      hold(up, -1, 'a fling up', false);
+      expect(
+        hover,
+        'the check of what is under the pointer read no line not drawn (#1854)',
+      ).toEqual([]);
+    },
+  );
 });

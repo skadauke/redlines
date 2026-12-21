@@ -17,8 +17,8 @@ import {
   tooltips,
 } from '@codemirror/view';
 import { parsedField, viewModeField } from '@redlines/editor';
-import { isAlignMark, plainPayload, rejectReason } from '@redlines/format';
-import type { MarkRange, Range } from '@redlines/format';
+import { isAlignMark, newestOldText, rejectReason } from '@redlines/format';
+import type { MarkRange, Parsed, Range } from '@redlines/format';
 import { icon } from './icons.ts';
 import { authorLine, byline, colorClass } from './people.ts';
 import { highlightAt, highlightBubble, installBubbleStyle } from './bubble.ts';
@@ -121,7 +121,12 @@ const reading = (text: string) => text.replace(/[\s¶]+/g, ' ').trim();
  * can start too, such as a paragraph inserted in its place. So the struck text decides: the
  * deletion or substitution with a segment that deleted this text, nearest to where it is drawn.
  */
-function struckChange(changes: readonly MarkRange[], pos: number, el: Element): Found | null {
+function struckChange(
+  parsed: Parsed,
+  changes: readonly MarkRange[],
+  pos: number,
+  el: Element,
+): Found | null {
   const struck = reading(el.textContent ?? '');
   let found: Found | null = null;
   let distance = Infinity;
@@ -130,7 +135,10 @@ function struckChange(changes: readonly MarkRange[], pos: number, el: Element): 
       // Only a deletion's and a substitution's payload is deleted text: a format change's is its
       // operations, such as `+bold`.
       if (change.kind !== 'del' && change.kind !== 'sub') continue;
-      if (segment.payload === undefined || reading(plainPayload(segment.payload)) !== struck)
+      if (
+        segment.payload === undefined ||
+        reading(newestOldText(parsed, change, segment, '')) !== struck
+      )
         continue;
       const span = segmentSpan(segment);
       const away = Math.max(span.from - pos, pos - span.to, 0);
@@ -173,7 +181,9 @@ function changeOf(view: EditorView, changes: readonly MarkRange[], el: Element):
     }
   }
   const pos = view.posAtDOM(el);
-  const struck = el.classList.contains('rl-del') ? struckChange(changes, pos, el) : null;
+  const struck = el.classList.contains('rl-del')
+    ? struckChange(view.state.field(parsedField), changes, pos, el)
+    : null;
   return (
     struck ??
     changeAt(changes, pos, 1) ??

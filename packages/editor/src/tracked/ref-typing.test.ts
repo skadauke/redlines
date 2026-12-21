@@ -7,6 +7,7 @@
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -36,25 +37,27 @@ function load(answers: UntrackedAnswer[], options: { asking: boolean; tracking: 
   const notices: string[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: DOC,
-    dialect: 'pandoc',
-    author: { handle: 'bo', name: 'Bo' },
-    tracking: options.tracking,
-    view: 'redlines',
-    onNotice: (words: string) => notices.push(words),
-    ...(options.asking
-      ? {
-          askUntracked: {
-            ask: (reason) => {
-              asked.push(reason);
-              return Promise.resolve(answers.shift() ?? 'cancel');
+  const editor = parsed(
+    createEditor(parent, {
+      doc: DOC,
+      dialect: 'pandoc',
+      author: { handle: 'bo', name: 'Bo' },
+      tracking: options.tracking,
+      view: 'redlines',
+      onNotice: (words: string) => notices.push(words),
+      ...(options.asking
+        ? {
+            askUntracked: {
+              ask: (reason) => {
+                asked.push(reason);
+                return Promise.resolve(answers.shift() ?? 'cancel');
+              },
+              skip: () => false,
             },
-            skip: () => false,
-          },
-        }
-      : {}),
-  });
+          }
+        : {}),
+    }),
+  );
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: AT } });
   return { editor, asked, notices };

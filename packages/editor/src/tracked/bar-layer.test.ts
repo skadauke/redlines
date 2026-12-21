@@ -19,6 +19,7 @@ import {
   type DrawnPiece,
   type ScreenLine,
 } from './bar-layer.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -366,12 +367,14 @@ describe('the layer', () => {
   ) {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: options.doc ?? doc,
-      author: ada,
-      view,
-      extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: options.doc ?? doc,
+        author: ada,
+        view,
+        extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
+      }),
+    );
     open.push(editor);
     return editor;
   }

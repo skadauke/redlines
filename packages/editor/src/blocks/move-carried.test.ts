@@ -15,6 +15,7 @@ import {
   runOfSelection,
   type UntrackedReason,
 } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -44,26 +45,28 @@ function load() {
   const intents: Intent[] = [];
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, {
-    doc: DOC,
-    author: { handle: 'ada', name: 'Ada' },
-    tracking: true,
-    askUntracked: {
-      ask: (reason: UntrackedReason) => {
-        asked.push(reason);
-        return Promise.resolve('cancel');
+  const editor = parsed(
+    createEditor(parent, {
+      doc: DOC,
+      author: { handle: 'ada', name: 'Ada' },
+      tracking: true,
+      askUntracked: {
+        ask: (reason: UntrackedReason) => {
+          asked.push(reason);
+          return Promise.resolve('cancel');
+        },
+        skip: () => false,
       },
-      skip: () => false,
-    },
-    extensions: [
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions) {
-          const intent = intentOf(tr);
-          if (intent) intents.push(intent);
-        }
-      }),
-    ],
-  });
+      extensions: [
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions) {
+            const intent = intentOf(tr);
+            if (intent) intents.push(intent);
+          }
+        }),
+      ],
+    }),
+  );
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: DOC.indexOf('| Q1') + 3 } });
   return { editor, asked, intents };

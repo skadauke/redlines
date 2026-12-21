@@ -265,6 +265,12 @@ function payloadIds(payloads: readonly PayloadMarks[]): string[] {
   ]);
 }
 
+/** Whether a payload is that of a deleted row or column of a table, for a `Site`. */
+function tableOf(kind: MarkKind, payload: string): { table?: 'row' | 'col' } {
+  const axis = kind === 'del' ? /^(row|col)=/.exec(payload)?.[1] : undefined;
+  return axis === 'row' || axis === 'col' ? { table: axis } : {};
+}
+
 /** A payload that holds markers, as the scan found it, before it is known which are marks. */
 interface Site {
   /** The mark that owns the payload, and where its opener is in the text that holds it. */
@@ -278,6 +284,9 @@ interface Site {
   /** Where the outermost owner's opener is in the file, which a warning points at. */
   at: Range;
   children: Site[];
+  /** The payload of a deleted row or column of a table (format §3.7, rule 4), which keeps comments
+   * and highlights only. */
+  table?: 'row' | 'col';
 }
 
 /**
@@ -286,6 +295,11 @@ interface Site {
  * when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, all
  * its markers are in the one payload and make a mark by the rules of the body, and the payload is
  * no deeper than `MOST_PAYLOAD_DEPTH`. Otherwise it is text, and the file says so.
+ *
+ * The payload of a deleted row or column of a table is read the same way (format §3.7, rule 4): it
+ * keeps the comments and the highlights that were wholly in the row, or in one cell of the column.
+ * A marker of any other kind there is text, and so is a mark whose markers are in two cells of a
+ * deleted column, which are two rows of the table.
  */
 function readPayloads(
   marks: readonly MarkRange[],
@@ -307,6 +321,8 @@ function readPayloads(
   const build = (site: Site) => {
     for (const marker of site.scanned.markers) {
       note(marker.id, site);
+      // (A deleted row or column keeps comments and highlights, which have no payload.)
+      if (site.table) continue;
       if (marker.type !== 'open' || site.depth >= MOST_PAYLOAD_DEPTH || !holdsMarks(marker))
         continue;
       const text = marker.payload ?? '';
@@ -319,6 +335,7 @@ function readPayloads(
         scanned: scanPayload(text),
         at: site.at,
         children: [],
+        ...tableOf(marker.kind, text),
       };
       site.children.push(child);
       build(child);
@@ -328,9 +345,7 @@ function readPayloads(
   for (const owner of holders) {
     owner.segments.forEach((segment, index) => {
       const payload = segment.payload;
-      if (payload === undefined || !payload.includes('<!--') || /^(?:row|col)=/.test(payload)) {
-        return;
-      }
+      if (payload === undefined || !payload.includes('<!--')) return;
       const site: Site = {
         ownerId: owner.id,
         opener: segment.open,
@@ -340,6 +355,7 @@ function readPayloads(
         scanned: scanPayload(payload),
         at: segment.open,
         children: [],
+        ...tableOf(owner.kind, payload),
       };
       roots.push(site);
       build(site);
@@ -370,6 +386,22 @@ function readPayloads(
       }
       if ((where.get(id)?.size ?? 0) > 1) {
         text(id, 'its id stands in more than one place');
+        continue;
+      }
+      if (site.table && first?.kind !== 'cmt' && first?.kind !== 'hl') {
+        text(
+          id,
+          `a deleted ${site.table === 'row' ? 'row' : 'column'} keeps comments and highlights only`,
+        );
+        continue;
+      }
+      // The cells of a deleted column are one to a line of the payload, each from another row.
+      if (
+        site.table === 'col' &&
+        new Set(markers.map((marker) => site.text.slice(0, marker.from).split('\n').length)).size >
+          1
+      ) {
+        text(id, 'its markers are in two cells of the column');
         continue;
       }
       let problem = '';
@@ -411,6 +443,7 @@ function readPayloads(
       text: site.text,
       marks: here,
       payloads: deeper,
+      ...(site.table ? { table: site.table } : {}),
     };
   };
   return roots.map(read).filter(held);

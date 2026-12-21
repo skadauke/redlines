@@ -144,7 +144,7 @@ repo root.
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
   the report of a `cargo test` binary is neither, whatever its name starts with) and a page that
   stops answering are written to `crash.log` in the app's log folder
-  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`), and a gray notification
+  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`, counted only in a window someone is using: shown, focused, input in the last minute, with a line when a window stops counting and one when it starts again, at most one of each in ten minutes, #2081), and a gray notification
   offers **Report…** (a filled-in GitHub issue with the build, system, trace and the document's
   shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
@@ -176,9 +176,10 @@ repo root.
 - Releases: [docs/releasing.md](docs/releasing.md). The app's version is written in one place,
   `apps/desktop/src-tauri/Cargo.toml` (`tauri.conf.json` has none, and takes Cargo's). Every build
   has a build tag, which About Redlines shows and nothing else does: `0.1.0 (1a2b3c4)` for a
-  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build (`src-tauri/build.rs`,
-  `src-tauri/src/build_tag.rs`; the release workflow sets `REDLINES_RELEASE=1` and
-  `REDLINES_COMMIT`). Only a release build updates itself. The app checks, downloads and installs
+  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build, and
+  `0.1.0-dev (build 25 · 1a2b3c4-20261101.1430)` for a test build given its number
+  (`src-tauri/build.rs`, `src-tauri/src/build_tag.rs`; the release workflow sets
+  `REDLINES_RELEASE=1` and `REDLINES_COMMIT`, and `REDLINES_TEST_BUILD` from its `build` input). Only a release build updates itself. The app checks, downloads and installs
   for every window, and no window owns any of it (`src-tauri/src/updates.rs`,
   `src-tauri/src/updates/checks.rs`, with the schedule's timings); a window shows what the app says
   and asks it (`src/updates.ts`, `src/update-link.ts`, `src/update-notifications.ts`), and has none
