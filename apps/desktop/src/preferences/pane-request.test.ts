@@ -6,6 +6,7 @@ import {
   requestPane,
   takePaneRequest,
   takeRequestedAction,
+  takeRequestedSetting,
   watchPaneRequests,
 } from './pane-request.ts';
 import { PANES } from './panes.ts';
@@ -162,5 +163,24 @@ describe('a request that asks for something besides the pane (#1382)', () => {
     told(localStorage.getItem(PANE_REQUEST_KEY));
     expect(heard).toEqual(['agents:"check"']);
     stop();
+  });
+
+  it('carries the setting a sentence’s link names, which the window takes once (#1879)', () => {
+    requestPane('agents', Date.now(), undefined, 'Agents may read');
+    expect(takePaneRequest()).toBe('agents');
+    expect(takeRequestedSetting()).toBe('Agents may read');
+    expect(takeRequestedSetting()).toBeNull();
+    // A request with none, or one that is no request, names none.
+    requestPane('general');
+    expect(takePaneRequest()).toBe('general');
+    expect(takeRequestedSetting()).toBeNull();
+    for (const setting of [42, '', 'x'.repeat(81)]) {
+      localStorage.setItem(
+        PANE_REQUEST_KEY,
+        JSON.stringify({ pane: 'agents', at: Date.now(), setting }),
+      );
+      expect(takePaneRequest()).toBe('agents');
+      expect(takeRequestedSetting()).toBeNull();
+    }
   });
 });

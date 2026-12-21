@@ -576,10 +576,20 @@ another's, each carrier is written so. These are written as they are, and not as
 would leave the text of an item in the middle of a list at the old marker's column, out of its item
 to a Markdown reader. Every order of deciding the marks in the block must then read as its newest
 view does, to a Markdown reader, and so must the file as it is, read whole, or the change is
-refused as above. One form is: a task in a loose list whose text two marks start, one opener under
-the other. In a loose list an item's lines are paragraphs, and the second opener's line ends the
-paragraph of the box, which would be text of its own (`[ ]`, then the item's text). Tracked, the
-list is replaced (§3.12). The block changes exactly where
+refused as above. One form reads otherwise: a task in a loose list whose text two marks start, one
+opener under the other. In a loose list an item's lines are paragraphs, and the second opener's
+line ends the paragraph of the box, which would be text of its own (`[ ]`, then the item's text).
+There, and only there, the openers are written one after the other on the line of the box, with
+the carrier after the last (`- [ ] <!--del k3x9 Text --><!--ins m7w2-->⏎  New…`), which reads as
+its view in every order. What is written after it keeps that form: where an edit or a decision
+leaves more than one opener at the start of a task's text, each is given its carrier only where
+that reads as the newest view does to a Markdown reader (a tight list); otherwise they stand on the
+box's line one after the other and the last carries the line break, as the change of type writes
+them. A letter typed in front of the openers and rejected, or Ada's insertion rejected after she
+deleted the first letter after it, give back this form. Where the last of them is a comment's or a highlight's, deleting it
+would take the line break from the opener before it, and the change is refused: "This formatting
+can't be written next to these pending changes: deciding them could leave stray syntax. Accept or
+reject them first." Tracked, the list is replaced (§3.12). The block changes exactly where
 it would without the mark, and each view is that view with the type changed: with Bo's insertion
 `New ` at the start of a paragraph pending, Numbered List writes
 `1. <!--ins k3x9-->⏎   New <!--/k3x9-->Text here.`, which is `1. New Text here.` accepted and
@@ -1550,7 +1560,11 @@ stop): `- one⏎⏎      code` without `one⏎⏎` is still code. A lazy line, o
 its spaces like any other (`- one⏎        lazy` without `one⏎` is `- lazy`).
 The rule holds where nothing but the line's containers, the item's marker, white space and the
 markers of changes stand before the edit on its line, and the edit may reach on into later lines
-(a selection replaced by a space and a word). Front matter, code, an HTML block and a comment take
+(a selection replaced by a space and a word). Where a mark starts the item's text (§3.3: its
+opener alone after the marker or a task's box, the text on the next line), an edit with Track
+Changes on or off that is nothing but spaces writes nothing in front of the opener or at the start
+of the text under it, after a task's box too: there the spaces would stand on the marker's line,
+apart from the text, or move the text's column (#1948). Front matter, code, an HTML block and a comment take
 every space as typed, and so does Plain (with Track Changes on, a space typed on a line of an
 HTML block that holds only a list marker, `<div>⏎-    ‸⏎</div>`, is refused for now, as any change
 on a line that is only Markdown syntax: "A line that is only Markdown syntax takes no change."); a file that already holds five spaces is read as it is.
@@ -1655,7 +1669,12 @@ The importer ships in April.
   line of text (its parent's, or a paragraph's) with no blank line after it: Markdown has no empty
   item there (an empty bullet is the setext underline of the text above, #1509), so the line after
   the marker is the opener's carrier as it was, and a decision that would leave that item empty is
-  refused (a marker would be left alone on its line before a carrier). Text typed in
+  refused (a marker would be left alone on its line before a carrier). That holds for a carrier
+  that is read, not for one an edit leaves behind: when the item's marker is typed over (`- `
+  made `1. ` or `10. `), or a marker is typed in front of the opener (`- - `), with Track Changes
+  off, the column of the item's text moves, and the carrier is written again for the new one,
+  wherever the item stands in its list (`- one⏎1. <!--ins k3x9-->⏎   two…`, #1948). Left at the
+  old column, the text would be outside the item: an empty item and a paragraph. Text typed in
   front
   of the opener of another person's
   change of the block's type, quote or indent goes behind it, at the start of the block's text
@@ -1964,7 +1983,20 @@ that line so that it reads as it did (#1838):
 Where the format would still write the replacement otherwise than the edit reads (it keeps the
 marker as the prefix of the new text: under front matter, for an item whose underline is its own,
 which makes it a heading, and beside some of another person's marks in the list's lines), the editor
-keeps the item in its list, in its words, as before. The editor's Backspace
+keeps the item in its list, in its words, as before.
+
+Backspace at the start of a quote's first block, which takes its `>` away, follows the same rule,
+by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
+spaces in), is written with a backslash in front (`> two⏎--` leaves `two⏎\--`), and dashes alone
+right under the quote, a rule or one dash (an empty item), get a blank line above them (`> two⏎---`
+leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). In a list item or another quote the lines are read
+after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
+one replacement, written at once from the block above where there is one. Where the format would
+write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
+text, §3.4), the editor never takes the `>` out without the lines kept: it asks to make the edit
+without tracking (§3.13).
+
+The editor's Backspace
 at a first item does not rely on that rule alone. Wherever the item is in the file, with Track Changes
 on or off, taking its marker away (the first item of a list at the top level going out of its list,
 the first item of a nested list going up a level, and Delete at the end of the paragraph above a
@@ -2788,17 +2820,29 @@ follows; the pandoc block's is under it.
   on to the next blank line and reads the lines under it as raw HTML. So an image that stands alone
   on the first line of a paragraph with more lines under it is not turned into a tag as it is: the
   paragraph is parted after the image, with a blank line (the container's, in a quote), and that
-  is the edit; a marker that follows the image on its line stays where it is. It is asked of the
-  parse of the changed text, so a tight list's next item, which ends the block, is not parted. An
-  image that is the whole text of a setext heading can't be a tag on its line (the line would end
-  the heading), and the person is told so. With Track Changes on the part is a typed break that the writer does not take there
-  yet (it says so in its words), and the person is told so, in words about the image, and the file
-  is left as it is, until the widening of an edit that can't be tracked finely is built.
+  is the edit; a marker that follows the image on its line stays where it is, but for the openers
+  of changes. It is asked of the parse of the changed text, read without the openers of changes
+  (a split, a deletion, a replacement or an insertion) that stand after the image at the end of
+  its line, so a tight list's next item, which ends the block, is not parted. Those openers go under
+  the blank line, on a line of their own in the container (a quote's `> `, a list item's indent):
+  `![a](b.png)<!--split k3x9-->⏎more` becomes `<img …>⏎⏎<!--split k3x9-->⏎more`. After the tag on
+  its line they would make the line a paragraph, which the newest view, where the tag is alone,
+  doesn't read; on a line of their own they are an HTML block that ends there, as a closer after a
+  tag alone is (§3.3), and the line breaks they hold or stand before stay after them (#1332). With
+  Track Changes off, a deletion's or a replacement's opener can't be left alone on a line (the
+  untracked writer refuses it), and the person is told to accept or reject that change first,
+  after which the image is sized. A comment's or a highlight's opener there stays where it is, and
+  the file reads otherwise for now (#2022). An image that is the whole text of a setext heading
+  can't be a tag on its line (the line would end the heading), and the person is
+  told so. With Track Changes on, the image and the paragraph under it are written as a
+  replacement of the paragraph (§3.12), which reads the same in every order of decisions.
 - **Known: a lone tag in the file.** Where the tag stands alone in its paragraph (an HTML block)
   and Track Changes is on, the closer of the substitution stands after the tag on its line, so that
   micromark reads the file's tag in a `<p>` and the newest view's tag as a block: the same image,
   one paragraph's wrapper apart. The closer belongs on the next line, as it does after an HTML
-  block (§3.3); the writer doesn't place it there yet.
+  block (§3.3); the writer doesn't place it there yet. So it is where a split follows the image
+  and its replacement stops before the split: the closer and the author's split for the parting
+  stand after the tag (#2005).
 
 ### 3.6 Nesting
 

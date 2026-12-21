@@ -53,3 +53,37 @@ export function offerContextMenu(event: MouseEvent, entries: readonly ContextMen
   if (taken) event.preventDefault();
   return taken;
 }
+
+// An object's menu (#1883). A table and a picture each have one menu, the toolbar's Table or Image
+// menu: a right-click on a handle of the object opens the toolbar at the pointer with that menu down,
+// for what the handle selected (the row, the column, the whole table, the picture). The handle asks
+// for it from the editor's element, and the toolbar of that editor answers; where there is no toolbar
+// (an embed without one) nothing answers, and the handle keeps a menu of its own.
+
+/** The event, sent from the editor's element, that asks for an object's menu at the pointer. */
+export const OBJECT_MENU_EVENT = 'rl-object-menu';
+
+/** The objects that have a menu of their own. */
+export type ObjectMenu = 'table' | 'image';
+
+/** What the event carries: which menu, and where the pointer is (the window's coordinates). */
+export interface ObjectMenuRequest {
+  menu: ObjectMenu;
+  x: number;
+  y: number;
+}
+
+/**
+ * Asks for the `menu` of the object right-clicked by `event`, from `editor` (the editor's element,
+ * `view.dom`), with the selection as the handle made it. Returns whether a toolbar opened it: then
+ * the right-click is answered (`event.preventDefault()` was called here).
+ */
+export function openObjectMenu(editor: Element, event: MouseEvent, menu: ObjectMenu): boolean {
+  const request = new CustomEvent<ObjectMenuRequest>(OBJECT_MENU_EVENT, {
+    cancelable: true,
+    detail: { menu, x: event.clientX, y: event.clientY },
+  });
+  const taken = !editor.dispatchEvent(request);
+  if (taken) event.preventDefault();
+  return taken;
+}
