@@ -223,6 +223,13 @@ const isAlertLine = (state: EditorState, block: Block) =>
     state.doc.lineAt(block.text.from).text.slice(block.text.from - block.lines.from),
   );
 
+/** Whether `line` is the first line of a quote's paragraph and holds only a GitHub alert's marker,
+ * `[!NOTE]`, with more of the paragraph after it: the callout's marker, its text on the next line. */
+const afterAlertMarker = (state: EditorState, block: Block, line: Line) =>
+  block.containers.at(-1)?.kind === 'quote' &&
+  line.from <= block.text.from &&
+  /^\[!\w+\][ \t]*$/.test(state.sliceDoc(block.text.from, line.to));
+
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 /** A list item, read from the syntax tree, with what a new item next to it is written with. */
@@ -1877,6 +1884,10 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     head <= line.from + (/^[ \t>]*/.exec(line.text)?.[0].length ?? 0)
   ) {
     const above = doc.line(line.number - 1);
+    // At the start of a callout's first line of text, the line under its marker: as at the start of
+    // a paragraph's text, no line break; a backslash after the marker would end the callout and
+    // make it a quote (#2018).
+    if (afterAlertMarker(state, block, above)) return nothing(state);
     const lead = /^[ \t>]*/.exec(line.text)?.[0] ?? '';
     // The caret at the line's text, after its `>` and indent, as at the end of the line above.
     return {

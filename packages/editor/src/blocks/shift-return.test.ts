@@ -298,6 +298,26 @@ describe('Shift-Return', () => {
           original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
         },
       },
+      // At the start of a callout's first line of text: no line break, as at the start of a
+      // paragraph's text; a backslash after `[!NOTE]` ended the callout (#2018).
+      ...(
+        [
+          ['> [!NOTE]⏎> ‸apples pears', '> [!NOTE]⏎> xapples pears'],
+          ['> > [!WARNING]⏎> > ‸apples pears', '> > [!WARNING]⏎> > xapples pears'],
+          ['- one⏎⏎  > [!TIP]⏎  > ‸apples pears', '- one⏎⏎  > [!TIP]⏎  > xapples pears'],
+        ] as const
+      ).flatMap(([doc, file]) =>
+        ['⏎', '␍⏎'].map((eol) => ({
+          name: `at the start of a callout's first line, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'} (#2018)`,
+          doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['Shift-Enter', { type: 'x' }] as Step[],
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: doc.replace('‸', '').replaceAll('⏎', eol),
+          },
+        })),
+      ),
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
