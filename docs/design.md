@@ -1492,6 +1492,22 @@ mode has no counterpart in the desktop app.
     it, and nothing else does, and the window goes to none of the web, whatever a page asks
     (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
     they typed them.
+  - **An answer's Markdown is drawn alike** (#1956) in Ask's bubble, the chat and what a reply's
+    More opens, by one renderer (`renderMarkdown`, `plugins/agents/src/markdown.ts`): paragraphs,
+    headings, bulleted and numbered lists, quotes, fenced code, rules and tables (a head, its rule
+    with a column's alignment, and rows; a table wider than the bubble or the sidebar scrolls
+    sideways in place), and inline code, bold, italic and links. Nothing of the Markdown shows, and
+    none of the agent's text is ever made into markup. Ask's citations, `[1]`, are links to their
+    passages wherever they are, in a table's cell too, and its Sources follow the answer. A reply's
+    first line, which the note shows folded, stays as the agent typed it, and a person's comment
+    stays as they typed it; in what More opens, a file it names is a link as in the first line,
+    in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
+    a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
+    each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
+    a line made for each rule at 20,000 and at 200,000 characters, in all three places, and holds
+    the second to well under a hundred times the first), and More is drawn when it
+    is first opened and not again while its text is the same, though the note is drawn again for
+    every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
