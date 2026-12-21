@@ -666,7 +666,7 @@ pub fn agent_logs_open(app: AppHandle) -> Result<(), String> {
     }
 }
 
-fn log_folder(app: &AppHandle) -> Result<PathBuf, String> {
+fn log_folder<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let logs = app
         .path()
         .app_log_dir()
