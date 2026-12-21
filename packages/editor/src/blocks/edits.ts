@@ -157,7 +157,8 @@ export function moveTo(pos: number): KeyEdit {
 }
 
 const LIST_MARKER = /([-*+]|\d{1,9}[.)])(?=[ \t]|$)/g;
-const TASK_BOX = /\[[ xX]\][ \t]?/;
+// The box and the spaces after it, which are the task's text, not its column (`- [ ]  x` is at 2).
+const TASK_BOX = /\[[ xX]\][ \t]*/;
 
 /**
  * The syntax of a block's containers as a line after their first has it: a quote's `> `, an
@@ -266,7 +267,12 @@ export function itemsAround(state: EditorState, block: Block): Item[] {
         .replace(LIST_MARKER, (m) => ' '.repeat(m.length)),
       marker: state.sliceDoc(mark.from, mark.to),
       after: space || ' ',
-      task: node.getChild('Task') !== null,
+      // A box whose space is in a pending insertion of the author's (`- [ ]<ins> …`, after ⇧↩ in an
+      // empty task with Track Changes on) is no task to the parse, but is one in the newest text, so
+      // a new item after it gets a box too (#2065's review).
+      task:
+        node.getChild('Task') !== null ||
+        /^[ \t]+\[[ xX]\][ \t]/.test(rest.replace(/<!--[^]*?-->/g, '')),
       loose: !!container?.loose && listItems(state, list).length > 1,
     });
   }
@@ -1750,7 +1756,12 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
     line.text,
   );
   if (!found) return null;
-  const cont = `${found[1]!}${' '.repeat(found[2]!.length)} `;
+  // The next line at the item's text column: the marker's width and the spaces after it (in a task,
+  // the ones in front of the box), one where there are none, or tabs, or more than four, which
+  // CommonMark reads as one space and indented code (#2065's review: `-  \⏎   x`, not `  x`).
+  const lead = found[3] ? /^[ \t]*/.exec(found[3])![0] : found[4]!;
+  const spaces = lead.includes('\t') || lead.length < 1 || lead.length > 4 ? 1 : lead.length;
+  const cont = `${found[1]!}${' '.repeat(found[2]!.length + spaces)}`;
   const insert = `${found[4] ? '' : ' '}\\\n${cont}${EMPTY_LINE_HOLD}`;
   return {
     changes: [{ from: head, insert }],

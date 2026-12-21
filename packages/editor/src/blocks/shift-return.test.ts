@@ -185,6 +185,70 @@ describe('Shift-Return', () => {
         on: { newest: '> - [x] one⏎> - [x] \\⏎>   x\\⏎>   y', original: '> - [x] one⏎> - [x] ' },
       },
       {
+        // With Track Changes on the box's space is in the author's insertion, which the parse reads as no task: the new item reads the box through it (#2065's second look).
+        name: 'in an empty task, its box with no space: ⇧↩ x, then Return y, a new task (#2021)',
+        doc: '- [ ] one⏎- [ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] y⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] y⏎- [ ] two',
+          original: '- [ ] one⏎- [ ]⏎- [ ] two',
+        },
+      },
+      {
+        name: 'in an empty done task in a quote, its box with no space, the last item: ⇧↩ x, Return y (#2021)',
+        doc: '> - [x] one⏎> - [x]‸',
+        keys: ['Shift-Enter', { type: 'x' }, 'Enter', { type: 'y' }],
+        off: { file: '> - [x] one⏎> - [x] \\⏎>   x⏎> - [ ] y' },
+        on: { newest: '> - [x] one⏎> - [x] \\⏎>   x⏎> - [ ] y', original: '> - [x] one⏎> - [x]' },
+      },
+      {
+        // The new lines go at the item's text column, after the marker's own spaces: at the marker's width and one, x was a lazy line and y under it, and with Track Changes on the third ⇧↩ made a new item (#2065's second look).
+        name: 'in an empty item with two spaces: ⇧↩ x ⇧↩ y ⇧↩ z, at the text column (#2021)',
+        doc: '- one⏎-  ‸⏎- two',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '- one⏎-  \\⏎   x\\⏎   y\\⏎   z⏎- two' },
+        on: { newest: '- one⏎-  \\⏎   x\\⏎   y\\⏎   z⏎- two', original: '- one⏎-  ⏎- two' },
+      },
+      {
+        name: 'in an empty numbered item with two spaces: ⇧↩ x ⇧↩ y ⇧↩ z (#2021)',
+        doc: '1. one⏎2.  ‸⏎3. two',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '1. one⏎2.  \\⏎    x\\⏎    y\\⏎    z⏎3. two' },
+        on: {
+          newest: '1. one⏎2.  \\⏎    x\\⏎    y\\⏎    z⏎3. two',
+          original: '1. one⏎2.  ⏎3. two',
+        },
+      },
+      {
+        name: 'in an empty task with two spaces after its box, the last item: ⇧↩ x ⇧↩ y ⇧↩ z (#2021)',
+        doc: '- [ ] one⏎- [ ]  ‸',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z' },
+        on: { newest: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z', original: '- [ ] one⏎- [ ]  ' },
+      },
+      {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Shift-Enter', { type: 'X' }],
