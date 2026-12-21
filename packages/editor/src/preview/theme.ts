@@ -871,6 +871,21 @@ export const baseThemeSpec: ThemeSpec = {
   // with `overflow: hidden` rests its bottom edge on the baseline, so a box as high as a line made the
   // line, and the row, 6.85 px taller than a line of text (measured in Chromium); aligned to the top
   // of the line it is no taller than the line.
+  // A list written as HTML in a cell (#1900): each item's marker, set off from its text, and in a
+  // Quarto file the note that Quarto drops the list.
+  '.rl-tli-marker': {
+    display: 'inline-block',
+    minWidth: '1.2em',
+    paddingRight: '0.3em',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
+  '.rl-tli-note': {
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    fontWeight: '400',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
   '.rl-tc-fill': {
     display: 'inline-block',
     width: '0',

@@ -121,7 +121,9 @@ between windows of one Mac and planned across networks (§7). The editor is not 
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173) drawn; running their code cells is not what Redlines does. Export
+document has a formula, #1173; read only in prose, never in an address, indented code or a `.md`
+file's HTML block, and shown as written where Temml can't read it, #1965) drawn; running their code
+cells is not what Redlines does. Export
 to Word writes a Quarto document with its tracked changes and comments, and with its citations and
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
@@ -858,8 +860,8 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8). A list in a cell is not drawn yet
-  (§5.8, "What a cell can hold").
+- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists written as HTML, drawn as
+  lists (#1900; §5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
@@ -1445,7 +1447,8 @@ mode has no counterpart in the desktop app.
     buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
     agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
     read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
-    out of view. A failure is the line too, in one sentence. The
+    out of view. A failure is the line too, in one sentence, with one button that does the next
+    thing (§8.6, When a run fails). The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -1510,7 +1513,7 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
   | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
   | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
-  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | its tags show as text (#1900); Quick Look draws the list |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | drawn as a list, its tags hidden and stepped over, each item's text edited in place; Return in an item starts the next and in an empty last one ends the list, ⌫ at an item's start joins it to the one before (⌦ at its end, the one after), and Return over a selection from one item into another keeps the break between them; ↑ and ↓ go line by line through the items, then to the row above or below, and Tab and ⇧Tab stay the table's, to the next and the previous cell, so an item is never indented; with Track Changes on, two items joined are drawn as a deleted line break is (§5.5), never as tags; in `.qmd` and `.Rmd` a gray note under it says Quarto drops it (#1900). A list in a list stays as written. Quick Look draws the list |
   | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
   | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
 
@@ -2276,7 +2279,14 @@ syntax Markdown needs, and never shows them.
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
 - **The empty paragraph exists while you're in it.** Markdown keeps no empty paragraph, so the one
   Return opens is taken back when the caret leaves it, and the file never gets it: saving, the
-  edited state and agents read the document without it. With Track Changes on, what is typed in
+  edited state and agents read the document without it. Opened at the start of a block in a list
+  item or a quote, under another block of it, its lines go in as blank lines at the end of that
+  block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
+  that a letter then typed in the block below is written as it is with nothing open, and the file
+  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  list, it is the same text as with Track Changes off, a blank line either side, which the format
+  writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
+  read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
   it is written against the file, as the empty item's text is: the Return's break and the text in
   one insertion at the end of the block above, the break as the author's split
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
@@ -2428,7 +2438,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
 | `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
 | `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
-| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), a cloud file that may not be downloaded ("…: it’s in Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
 | `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
 | `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
 | `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
@@ -2465,7 +2475,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
 | `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
 | `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
-| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in." (its one button, such as Sign In… or Try Again, §8.6; Show log where it has none) | warning | top center |
 | `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
@@ -3174,9 +3184,9 @@ Agent edits are animated, like a streaming chat answer.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
     answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
     button or another question keep it for the next Ask on the same text, and when the text it
-    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
-    Preferences where they can put it right (the agent is signed out or too old), as a comment's
-    run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with the one button that
+    does the next thing, as a comment's run does (§8.6, When a run fails): Try Again asks the
+    same question once more. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
     or down to clear it, so that none is hidden, and they go back when it closes. A comment's box
     open at the same time is placed around the bubble, as a note is. Where the rail shows none (a
@@ -3252,8 +3262,57 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-(for example, "Claude isn't signed in. Run `claude auth login`."), which offers to open Preferences ›
-Agents. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
+("Claude isn't signed in."), with Sign In…, which opens Preferences › Agents, where the agent's card
+signs it in (below).
+
+**When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
+one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
+name, what happened in a few plain words (never a command to type), and under them one button that
+does the next thing, then Show log, smaller, where the run has a log, and the cross that puts it
+away. Out of view, the notification has the same button. The provider says which failure it is
+(`AgentFailure`, in the plugin API); the button follows from it (`failureOffer`,
+`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
+is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
+its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
+of agents to choose another. Try Again runs
+the same comment's run, or asks the same question, again, of the agent as it is now. A change the
+person allowed that couldn't be made is no run to try again, and has no button.
+
+| What happened | Said as (Claude; the others alike) | Button |
+| ------------- | ---------------------------------- | ------ |
+| Not installed | "Claude isn't installed on this Mac." | Install… |
+| Too old | "Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer." | Update… |
+| Not signed in, or the sign-in ran out | "Claude isn't signed in." | Sign In… |
+| No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
+| The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
+| The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
+| OpenClaw's Gateway refuses its token, or this Mac isn't paired with it | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
+| An agent elsewhere, or its Gateway, can't be reached | "Moby couldn’t be reached: the connection was refused." | Try Again |
+| No network | "Claude can't reach the network." | Try Again |
+| A usage or rate limit | "Claude has hit its usage limit." | Try Again |
+| The service is overloaded or had an error | "Claude is overloaded right now." | Try Again |
+| It took too long | "Moby stopped: it took too long." | Try Again |
+| Stopped | "Stopped." | Try Again |
+| The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
+| Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
+| Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
+
+A program's own words are never the line's: they can hold a path, an address or a token. Only the
+failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
+`packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
+failure's words depend on where the agent is: a refused token is OpenClaw's connection to check
+(Check Connection…), and for a program on this Mac, which signs itself in, it is a sign-in ("Claude
+isn't signed in.", Sign In…). An error thrown in a run puts its kind and the first 200 characters of
+its words in the console, which the dev log of a build that isn't a release keeps. A
+folder or the web the agent may not read is no failure of the run: the run asks first (below). In
+the chat, the history's "Couldn’t answer" row of the last turn is hidden while the line says the
+same, and shows once the line is put away.
+
+Where the folder isn't allowed, the run asks first (the first-run question), and Not Now ends it
+with no failure. A read the agent couldn't make is told of as it happens (below), not as a
+failure. The dev page's scripted agent fails with each cause when the last line of a question or
+a comment says `fail <cause>` (`fail signed-out`), and `fail once <cause>` answers when tried
+again. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
 the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences say the
 agents' names (Claude, Codex, OpenClaw).
 
@@ -3617,7 +3676,13 @@ document could try to make it quote a private file into a comment (the home fold
 (§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
 settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
 folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
-to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+to stop being asked, in a sentence whose "Preferences › Agents" is a link (#1879): it opens
+Preferences at the Agents pane, scrolled to Agents may read, which has the keyboard and is marked
+for a moment. The link is a button that asks the app for its own window (`preferencesLinked` in
+`@redlines/plugin-api`, the one helper for a sentence that names a setting, and the pane request's
+`setting`, which `mark-setting.ts` finds by the row's label); it never navigates. Only the app's own
+words are a link: the helper is given the words around it and the pane, and looks for nothing in
+the text, so an agent whose name is "Preferences › General" makes no link. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
 is asked is whether it may be sent the document, which no level of reading answers; its answer for
 the folder stands once given, and so does one for the home folder that an earlier version kept, as the
@@ -3688,7 +3753,15 @@ first time, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
+  do; a file in a cloud folder (Dropbox, Google Drive, OneDrive, Box, iCloud Drive) that timed out
+  or that the system gave up on (`ETIMEDOUT`, `EDEADLK`, `ECANCELED`) is most likely online only and
+  not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
+  Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
+  Show Log, the provider by the name people know it by and never the account in its folder's
+  name (how each provider fails on a real Mac is a Test Drive step). It is read after the
+  refusals, which say what is really wrong, and never from a word in the file's name; from
+  Claude's tool results and from what Codex's commands print. A run from Ask or the chat tells no
+  failed read yet, of any cause; or, for a read that failed some other way, a reason in Redlines' own words where the system
   gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
   none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
   doesn't repeat, and the log holds. A
@@ -3700,9 +3773,8 @@ first time, and the pane says plainly what the choice means:
   refused. The limit holds either way; only the message is missed.
 
 Not done: search that skips files not downloaded from a cloud folder (macOS marks them dataless),
-which the agents' own search tools decide; the agents are not stopped from downloading a file they
-read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
-own words where the agent says it timed out. Search skips links in both agents, and the prompt says
+which the agents' own search tools decide; and the agents are not stopped from downloading a file
+they read. Search skips links in both agents, and the prompt says
 so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
 home folder, and says when that list is cut and not closed (the others are readable too, if the
 person names one); and it, and the pane's note, say which names are left out whatever the folder
