@@ -87,6 +87,7 @@ import {
   bareMarkerAt,
   inTaskList,
   parseClock,
+  type ParseClock,
   pastedItems,
   planListPaste,
   planRest,
@@ -556,15 +557,19 @@ export function holdsPaste(before: string, after: string, text: string): boolean
  * or ask about, or that has no plan, puts its text in instead, and a paste that still lost some of
  * its text is taken back and left to the text path.
  */
-export function pasteListItems(view: EditorView, text: string): boolean {
+export function pasteListItems(
+  view: EditorView,
+  text: string,
+  clock: ParseClock = parseClock(),
+): boolean {
   const pasted = pastedItems(text);
   if (!pasted) return false;
   const { state } = view;
   const { main } = state.selection;
   if (state.selection.ranges.length > 1) return false;
-  // One budget for the parser for the whole paste, which every step below takes from: where the
-  // parse can't reach the list in it, the list is read from its lines (#2091).
-  const clock = parseClock();
+  // One budget for the parser for the whole paste (the caller's, which `place` takes from after
+  // it), which every step below takes from: where the parse can't reach the list in it, the list is
+  // read from its lines (#2091).
   /** What the tracked layer does with an edit on `at`: makes it, refuses it, or asks about it. */
   const probe = (at: EditorState, edit: KeyEdit): 'made' | 'refused' | 'asked' => {
     if (edit.refusal) return edit.untracked ? 'asked' : 'refused';

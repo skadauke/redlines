@@ -29,3 +29,37 @@ describe('a paste far down a long document (#2091)', () => {
     expect(placed).toMatchObject({ text: 'x', at: above.length + '## Head'.length });
   });
 });
+
+describe("past the paste's budget, the caret's line is read (#2109)", () => {
+  /** A clock with nothing left: the paste's budget spent, by a paste of list items before it. */
+  const spent = { left: () => 0 };
+  /** Each target: its text, with ‸ at the caret, and the paste. */
+  const cases: [string, string, string][] = [
+    ['a table body cell', '| a | b |\n| - | - |\n| 11 | 1‸2 |\n', 'x | y\n\nz'],
+    ['a table header cell', '| a‸ | b |\n| --- | :-: |\n| 11 | 12 |\n', 'x | y\n\nz'],
+    ['a table with no outer pipes', 'a | b\n--|--\n11 | 1‸2\n', 'x | y\n\nz'],
+    ['a table in a quote', '> | a | b |\n> | - | - |\n> | 11 | 1‸2 |\n', 'x | y\n\nz'],
+    ['a paragraph with a pipe, no table', 'one | t‸wo\n', 'x | y\n\nz'],
+    ['under a thematic break, no table', '---\none | t‸wo\n', 'x | y\n\nz'],
+    ['a heading', '## He‸ad\n\nafter\n', 'x\n\ny'],
+    ['a heading in a list item', '- ## He‸ad\n', 'x\n\ny'],
+    ['a heading in a quote', '> # He‸ad\n', 'x\n\ny'],
+    ['seven #s, a paragraph', '####### He‸ad\n', 'x\n\ny'],
+    ['a list item', '- one‸\n- two\n', 'x\n\ny'],
+    ['a numbered item in a quote', '> 1. one‸\n', 'x\n\n- y'],
+    ['a paragraph', 'one‸\n', 'x\n\n- y'],
+  ];
+  for (const [name, target, paste] of cases) {
+    it(name, () => {
+      const caret = target.indexOf('‸');
+      const doc = target.replace('‸', '');
+      const long = stateOf(above + doc);
+      const at = above.length + caret;
+      expect(syntaxTree(long).length).toBeLessThan(at);
+      // As on a short document, where the parser reaches the caret: the line read says the same.
+      const short = place(stateOf(doc), paste, caret, caret);
+      const placed = place(long, paste, at, at, spent);
+      expect(placed).toEqual('at' in short ? { ...short, at: short.at + above.length } : short);
+    });
+  }
+});

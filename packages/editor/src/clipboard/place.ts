@@ -14,7 +14,7 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
-import { PARSE_BUDGET } from '../blocks/paste.ts';
+import { parseClock, type ParseClock } from '../blocks/paste.ts';
 
 const markdown = parser.configure(GFM);
 
@@ -39,7 +39,39 @@ const flat = (text: string) => text.replace(/\\?\n/g, ' ').trim();
 /** The quote marks and list marker at the start of a line, with the marker as spaces. */
 const LEADING = /^((?:[ \t]*>)*[ \t]*)((?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
 
-export function place(state: EditorState, text: string, from: number, to: number): Placement {
+/** A row of a table, its quote marks and indent aside: a line with a pipe that isn't escaped. */
+const ROW = /^(?:[ \t]*>)*[ \t]*(?=\S)(?:[^\\|\n]|\\.)*\|/;
+
+/** A table's delimiter row, with at least one pipe (`---` alone is a thematic break). */
+const DELIMITER =
+  /^(?:[ \t]*>)*[ \t]{0,3}(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** A heading's `#`s, after the line's quote marks and list marker. */
+const ATX = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
+
+/**
+ * Whether line `number` is a row of a table, read from the lines: a row under the table's
+ * delimiter row, or the header row above it. Where the parser hasn't reached the caret (#2109).
+ */
+function inTableByLines(state: EditorState, number: number): boolean {
+  const { doc } = state;
+  const text = (n: number) => doc.line(n).text;
+  if (!ROW.test(text(number)) || DELIMITER.test(text(number))) return false;
+  if (number < doc.lines && DELIMITER.test(text(number + 1))) return true;
+  for (let n = number - 1; n >= 1; n--) {
+    if (DELIMITER.test(text(n))) return true;
+    if (!ROW.test(text(n))) return false;
+  }
+  return false;
+}
+
+export function place(
+  state: EditorState,
+  text: string,
+  from: number,
+  to: number,
+  clock: ParseClock = parseClock(),
+): Placement {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
   const after = state.sliceDoc(to, state.doc.lineAt(to).to);
@@ -51,20 +83,32 @@ export function place(state: EditorState, text: string, from: number, to: number
   let blockEnd: number | null = null;
   // Parsed to the caret's line first: the state's own tree covers only what the parser has reached,
   // which in a long document can end before the table, the heading or the item the paste is in
-  // (#2091). A paste is no keystroke: it may wait as long as a paste of list items does.
-  const tree = ensureSyntaxTree(state, state.doc.lineAt(to).to, PARSE_BUDGET) ?? syntaxTree(state);
-  for (
-    let node: { name: string; to: number; parent: unknown } | null = tree.resolveInner(from, -1);
-    node;
-    node = node.parent as typeof node
-  ) {
-    if (node.name === 'TableCell' || node.name === 'TableHeader') inCell = true;
-    else if (/^(?:ATX|Setext)Heading/.test(node.name)) {
-      inHeading = true;
-      blockEnd ??= node.to;
-    } else if (node.name === 'Link' || node.name === 'Image') inLink = true;
-    else if (node.name === 'Paragraph') blockEnd ??= node.to;
-    else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
+  // (#2091). A paste is no keystroke: it waits on the paste's one budget, which a paste of list
+  // items before it has taken from. Where the parse still can't reach the line, the line is read
+  // (#2109): a table's row by its pipes under a delimiter row, a heading by its `#`s, a list item
+  // or a quote by its marker; a link isn't seen there.
+  const lineEnd = state.doc.lineAt(to).to;
+  const tree = ensureSyntaxTree(state, lineEnd, clock.left()) ?? syntaxTree(state);
+  const leading = LEADING.exec(before);
+  if (tree.length < lineEnd) {
+    inCell = inTableByLines(state, line.number);
+    inHeading = !inCell && ATX.test(line.text.slice(LEADING.exec(line.text)?.[0].length ?? 0));
+    if (inHeading) blockEnd = line.to;
+    inContainer = !!leading && (leading[1]!.includes('>') || leading[2] !== undefined);
+  } else {
+    for (
+      let node: { name: string; to: number; parent: unknown } | null = tree.resolveInner(from, -1);
+      node;
+      node = node.parent as typeof node
+    ) {
+      if (node.name === 'TableCell' || node.name === 'TableHeader') inCell = true;
+      else if (/^(?:ATX|Setext)Heading/.test(node.name)) {
+        inHeading = true;
+        blockEnd ??= node.to;
+      } else if (node.name === 'Link' || node.name === 'Image') inLink = true;
+      else if (node.name === 'Paragraph') blockEnd ??= node.to;
+      else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
+    }
   }
   const blocks = blocksOf(text);
 
@@ -76,7 +120,6 @@ export function place(state: EditorState, text: string, from: number, to: number
     return { text: cell };
   }
 
-  const leading = LEADING.exec(before);
   const prefix = inContainer && leading ? leading[1]! + ' '.repeat(leading[2]?.length ?? 0) : '';
   /** Rows after the first stay in the container: its indent or `> `. */
   const contained = (rows: string[], keepLast: boolean) => {
