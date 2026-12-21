@@ -122,8 +122,13 @@ export function readMarkdown(written: string): string {
 }
 
 const TAG = /^<img((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>$/i;
-/** A lone tag's block that a change's closer on the next line ends: the tag is the first group. */
-const TAG_CLOSER = /^([^\n]*)\n<!--\/[bcdfghjkmnpqrstvwxz][bcdfghjkmnpqrstvwxz2-9]{3}-->\s*$/;
+/**
+ * A lone tag's block that a change's closer on the next line ends: the tag is the first group. The
+ * closer's line starts with what its container gives every line: a list item's indent, a quote's
+ * marks.
+ */
+const TAG_CLOSER =
+  /^([^\n]*)\n[ \t>]*<!--\/[bcdfghjkmnpqrstvwxz][bcdfghjkmnpqrstvwxz2-9]{3}-->\s*$/;
 const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 
 /** The attributes of an `<img>` tag as it is written, or null when `text` is no one whole tag. */
