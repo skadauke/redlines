@@ -158,6 +158,18 @@ export type Assessment =
   /** The key is another command's: Replace takes it from it, and leaves that one with no key. */
   | { kind: 'conflict'; with: ShortcutEntry };
 
+/**
+ * Whether the person gave `key` to a command other than `id`. A command's own key that is so
+ * stays the person's: when a new version gives a command a key the person already gave another
+ * (Ask's ⌥⌘K, #1864), the person's own wins, and the command has none until it is given one.
+ */
+export function heldByAnother(overrides: ShortcutOverrides, id: string, key: string): boolean {
+  const wanted = normalizeKey(key);
+  return Object.entries(overrides).some(
+    ([other, given]) => other !== id && given !== '' && normalizeKey(given) === wanted,
+  );
+}
+
 /** The key a command has: what the person set, else its default, or null for none. */
 export function keyOf(
   entries: readonly ShortcutEntry[],
@@ -165,7 +177,8 @@ export function keyOf(
   id: string,
 ): string | null {
   if (id in overrides) return overrides[id] ? normalizeKey(overrides[id]) : null;
-  return entries.find((entry) => entry.id === id)?.default ?? null;
+  const own = entries.find((entry) => entry.id === id)?.default ?? null;
+  return own !== null && heldByAnother(overrides, id, own) ? null : own;
 }
 /** What giving `id` the key `key` would come to. */
 export function assess(

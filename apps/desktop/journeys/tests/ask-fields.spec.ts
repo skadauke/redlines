@@ -29,7 +29,7 @@ for (const textSize of [1, 2]) {
       .locator('.cm-content')
       .getByText('The importer ships in April.')
       .click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await expect(j.page.locator('.rl-qa textarea')).toBeVisible();
     for (const zoom of [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]) {
       await j.page.evaluate((z) => {
@@ -81,7 +81,7 @@ for (const scheme of ['light', 'dark'] as const) {
       .locator('.cm-content')
       .getByText('The importer ships in April.')
       .click({ clickCount: 3 });
-    await j.press('Alt+Meta+a');
+    await j.press('Alt+Meta+k');
     await j.press('Enter');
     await expect(bubble.locator('.rl-qa-answer')).toBeVisible();
     // The suggestion is the field's, never the answer's.

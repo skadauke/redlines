@@ -3,7 +3,8 @@
 // the ones it imports use nothing of Node: everything of the machine arrives through `CliIo`, so
 // the same logic runs in Node and in the QuickJS of the `redlines` program.
 
-import { EditError } from '@redlines/format';
+import { dialectOfName, EditError } from '@redlines/format';
+import type { MarkdownDialect } from '@redlines/format';
 import { COMMANDS, UsageError } from './commands.ts';
 import type { Command } from './commands.ts';
 import { cannot, readText, readTextOptions, saveText } from './files.ts';
@@ -57,10 +58,12 @@ export interface CliIo {
     bytes: Uint8Array,
   ): Promise<{ markdown: string; notes: string[]; media: Record<string, Uint8Array> }>;
   /** The text as a .docx and what the file can't hold. `images` gives the bytes of a picture by the
-   * address in the Markdown, or nothing. Absent where `writeBytes` is. */
+   * address in the Markdown, or nothing; `dialect` is the file's, by its name. Absent where
+   * `writeBytes` is. */
   exportDocx?(
     text: string,
     images?: (src: string) => Promise<Uint8Array | undefined>,
+    dialect?: MarkdownDialect,
   ): Promise<{ bytes: Uint8Array; notes: string[] }>;
   /**
    * The file at `path` (its real path) as a window of the running Redlines holds it, or null when
@@ -231,10 +234,12 @@ async function exportDocx(rest: string[], io: CliIo): Promise<number> {
       `${target} is there already; pass -o ${target} to replace it, or -o with another name.`,
     );
   }
-  const { bytes, notes } = await io.exportDocx(text, pictureReader(file, io)).catch((error) => {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new EditError(`${file} could not be written as a Word file: ${reason}`);
-  });
+  const { bytes, notes } = await io
+    .exportDocx(text, pictureReader(file, io), dialectOfName(file))
+    .catch((error) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new EditError(`${file} could not be written as a Word file: ${reason}`);
+    });
   await io.writeBytes(target, bytes).catch(cannot('write', target));
   for (const note of notes) io.stderr(`${note}\n`);
   io.stdout(`${target}\n`);

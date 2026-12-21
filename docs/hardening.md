@@ -395,20 +395,29 @@ its case; each is a bug. The list is what has been found, not a count of what is
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
-- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
-  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
-  with a leading space in the heading where the view has none (#1608). A change on disk under
-  unsaved edits is written the same way.
+- A space at the start of a heading's text that a pending change's marker stands in front of
+  (#1608, narrowed). New edits leave it out (format §3.2), but two shapes still read with a leading
+  space while the change is pending: the author's own replacement of the first word whose new text
+  they then delete (`## <!--sub k3x9 gamma--><!--/k3x9--> 42`; every form that takes the space
+  leaves a decision that reads so), and files written before the rule (`## <!--del k3x9 gamma-->
+  42`). Their decisions read right.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
   the seam of a paragraph made of their insertion, or a deletion's, is written as the replacement of
   the paragraph where the fine form leaves other texts in some orders (`ordersDifferNear`); a run
-  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. Left,
-  and a limit of the oracle, not of the write: a run pasted next to their insertion `_f_` between
-  letters (`x ca<ins _f_>é`), whose own file reads the underscores as emphasis where its view does
-  not (the marker is punctuation to the run), so that rejecting the paste gives that file back
-  (filed on its own). A delimiter beside their pending italic (`x ca<fmt +italic>_f_`) is replaced
+  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. The
+  insertion `_f_` between letters (`x ca<ins _f_>é`), whose own file reads the underscores as
+  emphasis where its view does not (the marker is punctuation to the run), is a file no key writes
+  since #1306: text typed or deleted in the author's own pending change is read at its markers as a
+  new change's is, and the change takes a letter beside it (`ownEmphasisTakes`,
+  `own-emphasis.test.ts`), and an edit at the end of the file's last line has its paragraph to be
+  replaced with. A file that holds that insertion already reads so until its author types in it,
+  and a run pasted next to it stays a limit of the oracle, not of the write: rejecting the paste
+  gives that file back. Left: a decision among several changes of one author can bring a letter or
+  a second marker to stand against a run (a letter deleted, `._.___` typed in its place, the
+  deletion rejected), which no write looks ahead to (#1926). A delimiter beside their pending italic
+  (`x ca<fmt +italic>_f_`) is replaced
   as the paragraph at the ten positions of the review, its new text spelling the italic with `*` as
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`

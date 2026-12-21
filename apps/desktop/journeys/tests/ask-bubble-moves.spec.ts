@@ -61,7 +61,7 @@ async function selectPassage(j: Journey): Promise<void> {
 /** Opens Ask on the second paragraph, asks nothing yet. */
 async function openAsk(j: Journey): Promise<void> {
   await selectPassage(j);
-  await j.press('Alt+Meta+a');
+  await j.press('Alt+Meta+k');
   await expect(j.page.locator('.rl-qa')).toBeVisible();
   await j.settle();
   // The rail slides its notes to make room for the bubble.
