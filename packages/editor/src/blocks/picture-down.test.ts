@@ -22,6 +22,15 @@ describe('↓ at the end of a picture block', () => {
       expect(down(doc)).not.toBe(doc);
     });
   }
+  // Below a list whose last item ends in the picture; the caret never goes back (#1848).
+  for (const [doc, caret] of [
+    ['- item⏎⏎  ![a](a.png)‸⏎', '- item⏎⏎  ![a](a.png)⏎⏎‸⏎'],
+    ['- ![a](a.png)‸⏎', '- ![a](a.png)⏎⏎‸⏎'],
+  ] as const) {
+    it(`opens the paragraph below the list from ${doc}`, () => {
+      expect(down(doc)).toBe(caret);
+    });
+  }
 });
 
 /** The body of a file, without its ledger. */
@@ -81,6 +90,36 @@ describe('↓ then a letter at the end of the document, Track Changes on (#514, 
       decided: {
         azbb9: 'Intro⏎⏎<img src="a.png" width="100">⏎⏎x',
         rzbb9: 'Intro⏎⏎<img src="a.png" width="100">⏎⏎',
+      },
+    },
+    // The picture is the last line of a list item: the text goes in a paragraph below the list, as
+    // the view draws it, never at the document's start or under the picture's line, where it would
+    // go on the picture's paragraph (#1848).
+    {
+      name: 'an image in a list item',
+      doc: '- item⏎⏎  ![a picture](picture.png)‸⏎',
+      file: '- item⏎⏎  ![a picture](picture.png)⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: '- item⏎⏎  ![a picture](picture.png)⏎⏎x⏎',
+        rzbb9: '- item⏎⏎  ![a picture](picture.png)⏎⏎⏎',
+      },
+    },
+    {
+      name: "an image on a list item's own line",
+      doc: 'Intro⏎⏎- ![a picture](picture.png)‸⏎',
+      file: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎x⏎',
+        rzbb9: 'Intro⏎⏎- ![a picture](picture.png)⏎⏎⏎',
+      },
+    },
+    {
+      name: 'an image as a tag in a list item',
+      doc: '- item⏎⏎  <img src="a.png" width="100">‸⏎',
+      file: '- item⏎⏎  <img src="a.png" width="100">⏎⏎<ins>⏎⏎x</ins>',
+      decided: {
+        azbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎x⏎',
+        rzbb9: '- item⏎⏎  <img src="a.png" width="100">⏎⏎⏎',
       },
     },
     {
@@ -173,12 +212,14 @@ describe('Return then a letter after an image, Track Changes on', () => {
       tc: true,
       expect: { file: 'Intro⏎⏎![a](a.png)⏎⏎<ins>⏎⏎x</ins>⏎⏎Next.' },
     },
+    // Outside a pandoc file the braces are text after the image, as every reader shows them, and
+    // the view draws them so (in a pandoc file they are its size: picture-line.test.ts).
     {
-      name: 'an image with pandoc’s attributes',
+      name: 'an image with braces after it, outside a pandoc file, is a paragraph',
       doc: 'Intro⏎⏎![a](a.png){width=50%}‸⏎⏎Next.',
       keys: ['Enter', { type: 'x' }],
       tc: true,
-      expect: { file: 'Intro⏎⏎![a](a.png){width=50%}⏎⏎<ins>⏎⏎x</ins>⏎⏎Next.' },
+      expect: { file: 'Intro⏎⏎![a](a.png){width=50%}<ins><split>⏎⏎x</ins>⏎⏎Next.' },
     },
     {
       name: 'an image with words after it is a paragraph, which the split ends',
@@ -188,4 +229,101 @@ describe('Return then a letter after an image, Track Changes on', () => {
       expect: { file: 'Intro⏎⏎![a](a.png) and words<ins><split>⏎⏎x</ins>⏎⏎Next.' },
     },
   ]);
+});
+
+// The line ↓ leaves holds pictures and nothing to type in, last in the document, in every kind of
+// item and container (#1848). What ↓ then a letter writes is the same for all: the picture's lines as
+// they were, then the paragraph below the list and the quote, its opener on a line of its own.
+// Backspace then takes back exactly what the letter wrote, and ↑ goes back to the picture's line.
+describe('↓ from a line of pictures alone, last in the document, in any container (#1848)', () => {
+  const PICTURES: [string, string][] = [
+    ['a bullet’s own line', '- ![p](p.png)'],
+    ['a bullet, under its text', '- item⏎⏎  ![p](p.png)'],
+    ['a numbered item', '1. ![p](p.png)'],
+    ['an open task', '- [ ] ![p](p.png)'],
+    ['a done task', '- [x] ![p](p.png)'],
+    ['a task, under its text', '- [ ] item⏎⏎  ![p](p.png)'],
+    ['a nested item', '- a⏎  - ![p](p.png)'],
+    ['a quote in an item', '- > ![p](p.png)'],
+    ['an item in a quote', '> - ![p](p.png)'],
+    ['a quote', '> ![p](p.png)'],
+    ['a tag in an item', '- <img src="p.png" width="100">'],
+    ['a linked picture in an item', '- [![p](p.png)](https://example.com)'],
+    ['two pictures in an item', '- ![a](a.png) ![b](b.png)'],
+    ['an item under a paragraph', 'Intro⏎⏎- [ ] ![p](p.png)'],
+    // An alert's paragraph starts on the line of its type, which the view draws as its head.
+    ['an alert', '> [!NOTE]⏎> ![p](p.png)'],
+    ['an alert with a title', '> [!NOTE] A title⏎> ![p](p.png)'],
+    ['an item in an alert', '> [!TIP]⏎> - ![p](p.png)'],
+    // A Quarto callout's closing fence is hidden, and a letter typed after it would no longer
+    // close the callout: the picture is the callout's last line, the caret after it.
+    ['a Quarto callout', '::: {.callout-note}⏎![p](p.png)‸⏎:::'],
+    ['a Quarto callout, blank lines in it', '::: {.callout-note}⏎⏎![p](p.png)‸⏎⏎:::'],
+    ['a Quarto callout with a title', '::: {.callout-tip}⏎## A title⏎⏎![p](p.png)‸⏎:::'],
+  ];
+  // With and without the file's last line break; the caret after the pictures.
+  const DOCS = PICTURES.flatMap(([name, marked]) => {
+    const at = marked.includes('‸') ? marked : `${marked}‸`;
+    const lines = at.replace('‸', '');
+    const dialect = lines.startsWith(':::') ? ('pandoc' as const) : ('gfm' as const);
+    return [
+      { name, lines, dialect, doc: `${at}⏎` },
+      { name: `${name}, no last line break`, lines, dialect, doc: at },
+    ];
+  });
+
+  scriptRows(
+    DOCS.map(({ name, lines, doc, dialect }) => ({
+      name: `${name}: ↓ then a letter, Track Changes on`,
+      doc,
+      dialect,
+      keys: ['ArrowDown', { type: 'x' }],
+      tc: true,
+      expect: { file: `${lines}⏎⏎<ins>⏎⏎x</ins>` },
+    })),
+  );
+  scriptRows(
+    DOCS.map(({ name, lines, doc, dialect }) => ({
+      name: `${name}: ↓ then a letter, Track Changes off`,
+      doc,
+      dialect,
+      keys: ['ArrowDown', { type: 'x' }],
+      tc: false,
+      expect: { file: `${lines}⏎⏎x${doc.endsWith('⏎') ? '⏎' : ''}` },
+    })),
+  );
+
+  /** The file a script leaves, with the ledger, byte for byte. */
+  const fileAfter = (
+    doc: string,
+    keys: Parameters<typeof runScript>[0]['keys'],
+    tc: boolean,
+    dialect: 'gfm' | 'pandoc',
+  ) => runScript({ name: doc, doc, keys, tc, dialect, expect: {} }).file;
+
+  for (const { name, doc, dialect } of DOCS) {
+    for (const tc of [true, false]) {
+      it(`${name}: Backspace takes back exactly the letter, Track Changes ${tc ? 'on' : 'off'}`, () => {
+        // ↓ alone writes nothing to the file: the paragraph it opens is the editor's until typed in.
+        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc, dialect)).toBe(
+          fileAfter(doc, ['ArrowDown'], tc, dialect),
+        );
+        expect(fileAfter(doc, ['ArrowDown', { type: 'x' }, 'Backspace'], tc, dialect)).toBe(
+          fileAfter(doc, [], tc, dialect),
+        );
+      });
+    }
+    it(`${name}: ↑ from the letter goes back to the end of the pictures`, () => {
+      const { caret } = runScript({
+        name,
+        doc,
+        keys: ['ArrowDown', { type: 'x' }, 'ArrowUp'],
+        tc: false,
+        dialect,
+        expect: {},
+      });
+      const end = doc.endsWith('⏎') ? '⏎' : '';
+      expect(caret).toBe(`${doc.replace(/⏎$/, '')}⏎⏎x${end}`);
+    });
+  }
 });

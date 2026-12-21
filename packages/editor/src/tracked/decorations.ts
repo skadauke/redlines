@@ -29,6 +29,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import type { SyntaxNode } from '@lezer/common';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import {
   type DeletedBlockKind,
@@ -252,11 +253,30 @@ const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
  * or into the text beside it, as a whole paragraph deleted would into the next.
  */
-const deletedText = (payload: string, marks: boolean) => {
-  const text = plainPayload(payload);
+const deletedText = (payload: string, marks: boolean, inCell = false) => {
+  const text = inCell ? cellBreaks(plainPayload(payload)) : plainPayload(payload);
   if (marks) return text.replace(LINE_BREAK, '¶');
   return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
 };
+
+/**
+ * The breaks a table's cell writes as tags, in deleted text: a `<br>`, and the tags between two items
+ * of a list written as HTML (#1900), each a line break, drawn as one is (above), never as tags.
+ */
+const CELL_BREAK = /[ \t]*(?:<br\s*\/?>|(?:<\/?(?:li|ul|ol)\b[^<>]*>[ \t]*)+)[ \t]*/gi;
+const cellBreaks = (text: string) => text.replace(CELL_BREAK, '\n');
+
+/** Whether `pos` is in a table, whose cells write their line breaks as tags. */
+function inTable(state: EditorState, pos: number): boolean {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+    node;
+    node = node.parent
+  ) {
+    if (node.name === 'Table') return true;
+  }
+  return false;
+}
 
 /** A line of whitespace and block quote markers only: blank, also inside a quote. */
 const BLANK = /^[ \t>]*$/;
@@ -611,7 +631,9 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             pictureOf(plainPayload(segment.payload)) !== null &&
             pictureOf(state.sliceDoc(from, to)) !== null;
           const text =
-            redlines && !picture && !quoteLevel ? deletedText(segment.payload, marks) : '';
+            redlines && !picture && !quoteLevel
+              ? deletedText(segment.payload, marks, inTable(state, from))
+              : '';
           const whole =
             redlines &&
             text !== '' &&
