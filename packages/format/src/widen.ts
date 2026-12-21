@@ -470,7 +470,20 @@ function widenIn(
     // its items' text, and the list its markers too.
     const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
-    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
+    // A quote that holds a div in a `.qmd` spans what the stretch of its blocks does, and is tried
+    // after it: its closer stands after the quote, where the stretch's stands in it, after the div's
+    // closing fence, which no marker may follow (#1994). That write is kept only where micromark
+    // reads its file as the newest view.
+    const quoteOfDiv =
+      closed.kind === 'quote' &&
+      !inItem &&
+      !quoteOfList &&
+      !whole &&
+      isPandoc() &&
+      /^[ \t>]*:{3,}/m.test(text.slice(closed.lineFrom, closed.to));
+    const plain = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}`;
+    const quoteAfterBlocks = quoteOfDiv && tried.has(plain);
+    const key = `${plain}${inItem || quoteOfList || quoteOfDiv ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -523,7 +536,13 @@ function widenIn(
     const kept =
       done &&
       !(
-        (fromSpare || fenced || broken || codeAboveItem || listOfBlocks(closed) || whole) &&
+        (fromSpare ||
+          fenced ||
+          broken ||
+          codeAboveItem ||
+          listOfBlocks(closed) ||
+          whole ||
+          quoteAfterBlocks) &&
         readsOtherMicromark(text, done.changes, codeAboveItem)
       )
         ? done
@@ -988,11 +1007,26 @@ function tryRung(
     rung.prefix !== '' && !rung.atomic && !endsInDelimiter(now) && !riskyEnd(now, rung.prefix, next)
       ? (/(?<![\r\n])\r?\n$/.exec(now)?.[0] ?? '')
       : '';
+  // A unit in a quote or an item that ends in a div's closing fence: the closer stands alone on the
+  // line after the fence, behind the container's prefix, as after a code fence (format §9.4, #1994).
+  // In a tight item that line is a block that the newest view lacks: the file is read below, and the
+  // form is kept only where micromark reads it as its newest view, else the rungs above decide.
+  const divEnd =
+    isPandoc() &&
+    rung.prefix !== '' &&
+    !rung.atomic &&
+    codeColumn === null &&
+    !/\n[ \t>]*$/.test(now) &&
+    /^ {0,3}:{3,}[ \t]*$/.test(lastLineOf(now, rung.prefix).replace(/\r$/, '')) &&
+    !codeUnderItem(now, rung.prefix) &&
+    !endsInCode(now, rung.prefix) &&
+    riskyByPrefix(now, rung.prefix, next);
   if (trail !== '' && now.slice(0, now.length - trail.length).trim() !== '') {
     now = now.slice(0, now.length - trail.length);
   } else if (
     rung.prefix !== '' &&
     !rung.atomic &&
+    !divEnd &&
     (endsInDelimiter(now) ||
       (riskyEnd(now, rung.prefix, next) && codeColumn === null) ||
       /\n[ \t>]*$/.test(now))
@@ -1076,6 +1110,8 @@ function tryRung(
     if (!other || !passes(text, parsed, other, intended, id)) return undefined;
     done = other;
   }
+  // (Read exactly, line breaks and all: in a tight item the closer's line adds one before `</li>`.)
+  if (divEnd && readsOtherExactly(done)) return giveUp('div end');
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];

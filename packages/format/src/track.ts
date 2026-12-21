@@ -6132,6 +6132,79 @@ export function trackedEdits(
 }
 
 /**
+ * The write with each replacement of its own that it closes right after a tag alone on its line,
+ * where its own new split follows with its break, written with that break in its new text: the
+ * closer then starts the next line after the blank line, and the split is not written. That tag is
+ * CommonMark's seventh kind of HTML block, which a marker after it on its line would make a
+ * paragraph, though the newest view reads it as a block (format §3.3, §3.5). It is the write of an
+ * image given a size that parts its paragraph, where the replacement stops before another
+ * person's split after the image (#2005). Kept only where the file then reads as its newest view
+ * and did not before.
+ */
+function closersOffLoneTags(text: string, written: TrackedEdits): TrackedEdits {
+  const { changes } = written;
+  if (!changes.some((change) => /><!--\/[a-z0-9]{4}-->/.test(change.insert))) return written;
+  // Changes that touch are one, so that a closer and the split after it are read together.
+  const joined: TextChange[] = [];
+  for (const change of changes.toSorted((a, b) => a.from - b.from)) {
+    const last = joined.at(-1);
+    if (last && last.to === change.from) {
+      joined[joined.length - 1] = { ...last, to: change.to, insert: last.insert + change.insert };
+    } else joined.push(change);
+  }
+  const dropped: string[] = [];
+  const next = joined.map((change) => {
+    const insert = change.insert.replace(
+      /(^|\n)([ \t>]*)(<[^<>\n]+>)(<!--\/([a-z0-9]{4})-->)<!--split ([a-z0-9]{4})-->(\r?\n[ \t>]*\r?\n[ \t>]*)/g,
+      (
+        whole,
+        start: string,
+        prefix: string,
+        tag: string,
+        closer: string,
+        id: string,
+        split: string,
+        gap: string,
+        at: number,
+      ) => {
+        const before =
+          start === '' && at === 0 ? text.slice(lineStart(text, change.from), change.from) : '';
+        if (!/^[ \t>]*$/.test(before) || !HTML_START_7.test(tag)) return whole;
+        // A replacement of this write, and a split of this write.
+        if (
+          !new RegExp(`<!--sub ${id} `).test(change.insert) ||
+          parse(text).marks.some((m) => m.id === split)
+        ) {
+          return whole;
+        }
+        dropped.push(split);
+        return `${start}${prefix}${tag}${gap}${closer}`;
+      },
+    );
+    return insert === change.insert ? change : { ...change, insert };
+  });
+  if (dropped.length === 0) return written;
+  // The splits' entries go from the ledger.
+  const out = next.map((change) =>
+    change.insert.includes('<!-- redlines')
+      ? {
+          ...change,
+          insert: change.insert.replace(
+            new RegExp(`^  (?:${dropped.join('|')}): .*\\r?\\n`, 'gm'),
+            '',
+          ),
+        }
+      : change,
+  );
+  if (!readsOtherMicromark(text, changes) || readsOtherMicromark(text, out)) return written;
+  const after = applyChanges(text, out);
+  if (parse(after).warnings.length > parse(applyChanges(text, changes)).warnings.length) {
+    return written;
+  }
+  return { ...written, changes: out };
+}
+
+/**
  * A write, and where its own splits would leave a break that reads otherwise in some order of
  * decisions, the same write with the breaks between its typed lines as text of the insertion:
  * rejecting the insertion takes them with it, and nothing else decides them (format §3.4, #1964).
@@ -6252,6 +6325,16 @@ function lineBreakBehind(
 }
 
 function editsWidening(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  return closersOffLoneTags(text, editsWideningAll(text, edits, ctx, widening));
+}
+
+/** `editsWidening`, before the closers of its new marks are moved off a lone tag's line. */
+function editsWideningAll(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,
@@ -7771,6 +7854,18 @@ function withPipes(
   };
   const changes: TextChange[] = [];
   const used = new Set<PipeWrite>();
+  // A bare marker's space that a change takes in (the replacement of the unit that holds the
+  // marker, written after the space): the replacement is written from the text as it is, whose old
+  // text is the marker without it, so that rejecting gives the file back (#2021).
+  let offset = 0;
+  for (const write of sorted) {
+    const place = write.at + offset;
+    const end = place + write.insert.length;
+    if (/^[ \t]+$/.test(write.insert) && done.changes.some((c) => c.from < place && end <= c.to)) {
+      throw new EditError(NO_FINE_FORM, 'no-legal-placement');
+    }
+    offset += write.insert.length;
+  }
   for (const change of done.changes) {
     const from = back(change.from);
     for (const write of sorted) {
