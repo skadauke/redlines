@@ -68,6 +68,8 @@ import {
   type UnitKind,
   unitsOf,
   untrackedEdit,
+  loneInlineTag,
+  opensUnderBlock,
   readsOtherAtBoundary,
   reject,
   widenedFirstEdits,
@@ -1395,8 +1397,10 @@ function throughOpenParagraph(
   // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
   // of the block above (a single break), the edit is written as typed.
   if (!/^\n[ \t>]*\n/.test(insert)) return null;
-  // Not after a table, a picture or a tag alone, whose last line the split would change.
-  if (!splitsFromText(state, pos)) return null;
+  // Not after a table, a picture or a tag alone, whose last line the split would change, but at the
+  // end of the file, after its line break, where the writer opens the paragraph under the block with
+  // its opener on the line right under it (`opensUnderBlock`, #1847).
+  if (!splitsFromText(state, pos) && !opensAtEnd(text, pos, insert)) return null;
   // The caret goes after what was typed, which the insertion may hold line breaks after.
   const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
     /<!--split [a-z0-9]+-->/g,
@@ -1406,8 +1410,16 @@ function throughOpenParagraph(
   return { back, text, edit: at, caret: { at: start, length }, item: false };
 }
 
-/** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
-const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
+/** Whether `insert`, a paragraph break and a line of text at `pos`, the end of the last block of the
+ * file's text with its line break after it, is one the writer opens under that block (#1847). */
+function opensAtEnd(text: Text, pos: number, insert: string): boolean {
+  const typed = /^\n[ \t]*\n([^\n]*)$/.exec(insert)?.[1];
+  return (
+    typed !== undefined &&
+    /^\r?\n\s*(?:<!-- redlines[\s\S]*)?$/.test(text.sliceString(pos)) &&
+    opensUnderBlock(text.lineAt(pos).text, typed)
+  );
+}
 
 /**
  * Whether the paragraph typed below the text that ends at `pos` (the same in the document and in the
@@ -1439,7 +1451,7 @@ function splitsFromText(state: EditorState, pos: number): boolean {
       const line = state.doc.lineAt(pos);
       return !(firstDrawnLine(state, node) === line.number && picturesOn(state, line));
     }
-    if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
+    if (node.name === 'HTMLBlock') return !loneInlineTag(state.sliceDoc(node.from, pos));
   }
   return true;
 }

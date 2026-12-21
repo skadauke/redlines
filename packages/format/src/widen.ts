@@ -112,6 +112,9 @@ export interface Widened {
   folded: string[];
 }
 
+/** A list item's marker, a bullet or a number, with the spaces after it and a task's box. */
+const MARKER = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
 /**
  * Writes `edits`, which are changes to the text of the newest view (what typing with Track
  * Changes off would write), as the replacement of the smallest unit that holds them and passes the
@@ -318,6 +321,14 @@ function widenIn(
 ): Widened {
   const view = newestView(text);
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
+  /** Whether an edit puts another list marker in place of one, at the start of a line's text. */
+  const newMarkers = sorted.some(
+    (edit) =>
+      MARKER.test(view.text.slice(edit.from, edit.to)) &&
+      MARKER.test(edit.insert) &&
+      edit.insert !== view.text.slice(edit.from, edit.to) &&
+      /^[ \t>]*$/.test(view.text.slice(view.text.lastIndexOf('\n', edit.from - 1) + 1, edit.from)),
+  );
   const first = sorted[0];
   const last = sorted.at(-1);
   if (!first || !last) throw new Untrackable('no-unit', 'There is no edit to write.');
@@ -452,8 +463,12 @@ function widenIn(
     const quoteOfList =
       closed.kind === 'quote' &&
       closed.units.some((unit) => unit.children.some((child) => child.kind === 'list'));
+    // A list spans what the stretch of all its items does. Where an edit gives an item another marker
+    // (a change of the list's type, #2026), the list is tried after the stretch: the stretch writes
+    // its items' text, and the list its markers too.
+    const asList = ofOneParagraph(closed) || topList || (closed.kind === 'list' && newMarkers);
     // (Whole blocks: a list and its items span the same lines, and start at other places.)
-    const key = `${closed.lineFrom}:${closed.to}${ofOneParagraph(closed) || topList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
+    const key = `${closed.lineFrom}:${closed.to}${asList ? ':list' : ''}${inItem || quoteOfList ? ':quote' : ''}${whole ? `:${closed.kind}:${closed.from}` : ''}`;
     if (tried.has(key)) {
       rung = widerThan(rung);
       continue;
@@ -1915,6 +1930,20 @@ export function ordersDifferNear(file: string, first: number, last: number): boo
  * so that the cost does not grow with the file. A decision that is refused ends its order.
  */
 export function ordersReadOtherwiseNear(file: string, first: number, last: number): boolean {
+  return ordersReadNear(file, first, last) !== 'alike';
+}
+
+/**
+ * How `file` reads in every order of deciding the marks of the paragraphs from `first` to `last`
+ * (`ordersReadOtherwiseNear`): `alike` as its newest view in each, `otherwise` in one at least, and
+ * `unread` where there are more of them, or of the states, than are read, or a mark runs out of
+ * them: a limit of the reading, not a finding.
+ */
+export function ordersReadNear(
+  file: string,
+  first: number,
+  last: number,
+): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
   const startOf = (at: number) => {
@@ -1947,16 +1976,20 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
       }
     }
     if (!grown) break;
-    if (round >= 3) return true;
+    if (round >= 3) return 'unread';
   }
-  if (ids.size > MOST_NEAR_MARKS) return true;
+  if (ids.size > MOST_NEAR_MARKS) return 'unread';
+  let over = false;
   // The ledger only: the body after the stretch holds no mark that a decision here could reach.
   const tail = file.slice(end);
   const seen = new Set<string>();
   const walk = (stretch: string): boolean => {
     if (seen.has(stretch)) return true;
     seen.add(stretch);
-    if (seen.size > MOST_STATES) return false;
+    if (seen.size > MOST_STATES) {
+      over = true;
+      return false;
+    }
     if (readHtml(stretch) !== readHtml(newestView(stretch).text)) return false;
     const current = stretch + tail;
     for (const mark of parse(current).marks) {
@@ -1975,7 +2008,8 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
     }
     return true;
   };
-  return !walk(file.slice(from, to));
+  if (walk(file.slice(from, to))) return 'alike';
+  return over ? 'unread' : 'otherwise';
 }
 
 /**
