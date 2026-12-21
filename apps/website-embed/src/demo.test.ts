@@ -10,8 +10,8 @@ import { VIEWS } from './views.ts';
 const afterImporter = (text: string) => text.indexOf('importer') + 'importer'.length;
 
 describe('mountDemo', () => {
-  it('starts the plan in Redlines with Track Changes on', () => {
-    const { handle, states } = mountForTest('plan');
+  it('starts the plan in Redlines with Track Changes on', async () => {
+    const { handle, states } = await mountForTest('plan');
     expect(states.at(-1)).toMatchObject({
       view: 'redlines',
       tracking: true,
@@ -23,8 +23,8 @@ describe('mountDemo', () => {
     expect(handle.getDoc()).toBe(DOCS.plan.text);
   });
 
-  it('reaches every view, and takes no comment in Plain', () => {
-    const { handle, states, notices } = mountForTest('plan');
+  it('reaches every view, and takes no comment in Plain', async () => {
+    const { handle, states, notices } = await mountForTest('plan');
     handle.setView('clean');
     expect(states.at(-1)!.view).toBe('clean');
     handle.setView('raw');
@@ -36,8 +36,8 @@ describe('mountDemo', () => {
     );
   });
 
-  it('keeps Redlines pressed in its simple look, and shows that look again from Clean', () => {
-    const { handle, view, states } = mountForTest('plan');
+  it('keeps Redlines pressed in its simple look, and shows that look again from Clean', async () => {
+    const { handle, view, states } = await mountForTest('plan');
     // A click on a change bar is what switches to the simple look.
     view.dispatch({ effects: chooseViewEffects('simple') });
     expect(view.state.field(viewModeField)).toBe('simple');
@@ -52,8 +52,8 @@ describe('mountDemo', () => {
     expect(view.state.field(viewModeField)).toBe('redlines');
   });
 
-  it('turns typing into an insertion by Ada while Track Changes is on', () => {
-    const { handle, view } = mountForTest('plan');
+  it('turns typing into an insertion by Ada while Track Changes is on', async () => {
+    const { handle, view } = await mountForTest('plan');
     const before = parse(handle.getDoc()).marks.length;
     typeAt(view, afterImporter(view.state.doc.toString()), 'x');
     const marks = parse(handle.getDoc()).marks;
@@ -62,16 +62,16 @@ describe('mountDemo', () => {
     expect(added.length).toBe(2);
   });
 
-  it('types plain text while Track Changes is off', () => {
-    const { handle, view } = mountForTest('plan');
+  it('types plain text while Track Changes is off', async () => {
+    const { handle, view } = await mountForTest('plan');
     handle.setTracking(false);
     typeAt(view, afterImporter(view.state.doc.toString()), 'x');
     expect(handle.getDoc()).toContain('importerx');
     expect(parse(handle.getDoc()).marks).toHaveLength(4);
   });
 
-  it('refuses typing in Plain while Track Changes is on, in the editor’s words', () => {
-    const { handle, view, notices } = mountForTest('plan');
+  it('refuses typing in Plain while Track Changes is on, in the editor’s words', async () => {
+    const { handle, view, notices } = await mountForTest('plan');
     handle.setView('raw');
     typeAt(view, 3, 'x');
     expect(handle.getDoc()).toBe(DOCS.plan.text);
@@ -80,8 +80,8 @@ describe('mountDemo', () => {
     );
   });
 
-  it('accepts from the review bar what the format accepts', () => {
-    const { handle, root, view } = mountForTest('plan');
+  it('accepts from the review bar what the format accepts', async () => {
+    const { handle, root, view } = await mountForTest('plan');
     handle.openReviewBar();
     click(buttonNamed(root, 'Accept'));
     expect(handle.getDoc()).toBe(applyChanges(DOCS.plan.text, accept(DOCS.plan.text, 'k3x9')));
@@ -89,8 +89,8 @@ describe('mountDemo', () => {
     expect(handle.getDoc()).toBe(DOCS.plan.text);
   });
 
-  it('opens the review bar on the first change, with the focus on Accept', () => {
-    const { handle, root } = mountForTest('plan');
+  it('opens the review bar on the first change, with the focus on Accept', async () => {
+    const { handle, root } = await mountForTest('plan');
     handle.openReviewBar();
     const accepting = buttonNamed(root, 'Accept');
     expect(accepting.disabled).toBe(false);
@@ -104,15 +104,15 @@ describe('mountDemo', () => {
     expect(handle.getDoc()).toBe(applyChanges(DOCS.plan.text, accept(DOCS.plan.text, 'k3x9')));
   });
 
-  it('opens the review bar when there is no change, with nothing to accept', () => {
-    const { handle, root } = mountForTest('design');
+  it('opens the review bar when there is no change, with nothing to accept', async () => {
+    const { handle, root } = await mountForTest('design');
     handle.openReviewBar();
     expect(root.querySelector('.rl-review-panel')).not.toBeNull();
     expect(buttonNamed(root, 'Accept').disabled).toBe(true);
   });
 
-  it('resets to the original bytes, Redlines, tracking on and no history', () => {
-    const { handle, view, states } = mountForTest('plan');
+  it('resets to the original bytes, Redlines, tracking on and no history', async () => {
+    const { handle, view, states } = await mountForTest('plan');
     typeAt(view, afterImporter(view.state.doc.toString()), 'x');
     handle.setTracking(false);
     handle.setView('raw');
@@ -122,15 +122,15 @@ describe('mountDemo', () => {
     expect(undoDepth(view.state)).toBe(0);
   });
 
-  it('keeps Mod-z for undo', () => {
-    const { handle, view } = mountForTest('plan');
+  it('keeps Mod-z for undo', async () => {
+    const { handle, view } = await mountForTest('plan');
     typeAt(view, afterImporter(view.state.doc.toString()), 'x');
     pressMod(view, 'z');
     expect(handle.getDoc()).toBe(DOCS.plan.text);
   });
 
   // Review Focus 2.
-  it('follows the system’s appearance while it is open', () => {
+  it('follows the system’s appearance while it is open', async () => {
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     const list = {
       matches: false,
@@ -141,7 +141,7 @@ describe('mountDemo', () => {
     };
     vi.spyOn(window, 'matchMedia').mockReturnValue(list as unknown as MediaQueryList);
     try {
-      const { root } = mountForTest('plan');
+      const { root } = await mountForTest('plan');
       expect(root.dataset['rlAppearance']).toBe('light');
       list.matches = true;
       for (const listener of listeners) listener({ matches: true } as MediaQueryListEvent);
@@ -154,7 +154,7 @@ describe('mountDemo', () => {
     }
   });
 
-  it('can be destroyed twice, and takes away what it added', () => {
+  it('can be destroyed twice, and takes away what it added', async () => {
     const targets: [string, EventTarget][] = [
       ['window', window],
       ['document', document],
@@ -179,7 +179,11 @@ describe('mountDemo', () => {
     try {
       const parent = document.createElement('div');
       document.body.append(parent);
-      const handle = mountDemo(parent, { demo: 'plan', onState: () => {}, onNotice: () => {} });
+      const handle = await mountDemo(parent, {
+        demo: 'plan',
+        onState: () => {},
+        onNotice: () => {},
+      });
       handle.destroy();
       handle.destroy();
       expect(parent.childElementCount).toBe(0);
@@ -198,7 +202,7 @@ describe('mountDemo', () => {
     }
   });
 
-  it('takes away what it added when the mount throws', () => {
+  it('takes away what it added when the mount throws', async () => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const added: unknown[] = [];
     const removed: unknown[] = [];
@@ -212,7 +216,7 @@ describe('mountDemo', () => {
     try {
       const parent = document.createElement('div');
       document.body.append(parent);
-      expect(() =>
+      await expect(
         mountDemo(parent, {
           demo: 'plan',
           onState: () => {
@@ -220,7 +224,7 @@ describe('mountDemo', () => {
           },
           onNotice: () => {},
         }),
-      ).toThrow('test');
+      ).rejects.toThrow('test');
       expect(parent.childElementCount).toBe(0);
       expect(added.length).toBeGreaterThan(0);
       for (const listener of added) expect(removed).toContain(listener);
@@ -230,7 +234,7 @@ describe('mountDemo', () => {
     }
   });
 
-  it('makes no request and writes nothing', () => {
+  it('makes no request and writes nothing', async () => {
     const trap = (name: string) => () => {
       throw new Error(`${name} was used`);
     };
@@ -247,7 +251,7 @@ describe('mountDemo', () => {
     const idb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
     Object.defineProperty(globalThis, 'indexedDB', { configurable: true, get: trap('indexedDB') });
     try {
-      const { handle, root, view } = mountForTest('plan');
+      const { handle, root, view } = await mountForTest('plan');
       typeAt(view, afterImporter(view.state.doc.toString()), 'x');
       for (const each of ['clean', 'raw', 'redlines'] as const) handle.setView(each);
       expect(handle.startComment()).toBe(true);
@@ -269,8 +273,8 @@ describe('mountDemo', () => {
     }
   });
 
-  it('labels the editable', () => {
-    const { view } = mountForTest('plan');
+  it('labels the editable', async () => {
+    const { view } = await mountForTest('plan');
     expect(view.contentDOM.getAttribute('aria-label')).toBe('Document: plan.md. An editable demo.');
   });
 });
