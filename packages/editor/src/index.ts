@@ -94,18 +94,13 @@ import {
 } from './line-breaks.ts';
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
+import { guardCoords } from './coords-guard.ts';
+import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
-import { quartoDivs } from './preview/quarto-div.ts';
-import { bibliographyUnreadFacet, citationsFacet, quartoCites } from './preview/quarto-cites.ts';
-import { quartoFigureCaptions } from './preview/quarto-figure.ts';
-import { quartoHeadingAttributes } from './preview/quarto-heading-attrs.ts';
-import { quartoRefs } from './preview/quarto-refs.ts';
-import { quartoScripts } from './preview/quarto-script.ts';
-import { quartoTableCaptions } from './preview/quarto-table-caption.ts';
-import { includeFacet, quartoIncludes } from './preview/quarto-include.ts';
-import { linkCardsOnHover } from './preview/quarto-hover.ts';
-import { quartoOutputs } from './preview/quarto-output.ts';
+import { bibliographyUnreadFacet, citationsFacet } from './preview/quarto-cites.ts';
+import { quartoDocuments, quartoMarkup } from './preview/quarto-drawing.ts';
+import { includeFacet } from './preview/quarto-include.ts';
 import { readingFacet } from './preview/reading.ts';
 import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
@@ -502,13 +497,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     tableLayout(),
     tableGhosts(),
     tableWidths(),
-    quartoRefs(),
-    quartoDivs(),
-    quartoScripts(),
-    quartoHeadingAttributes(),
-    quartoTableCaptions(),
-    quartoFigureCaptions(),
-    quartoCites(),
+    quartoMarkup(false),
     math(),
     imageFetcherFacet.of(options.onFetchImage),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
@@ -517,8 +506,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.includes ? includeFacet.of(options.includes) : [],
     options.citations ? citationsFacet.of(options.citations) : [],
     options.math ? mathFacet.of(options.math) : [],
-    quartoIncludes(),
-    quartoOutputs(),
+    quartoDocuments(),
     baseTheme,
     EditorView.lineWrapping,
   ];
@@ -572,14 +560,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     selectionEdgeScroll,
     tableReach(),
     tableWidths(),
-    quartoRefs(),
-    linkCardsOnHover(),
-    quartoDivs(),
-    quartoScripts(),
-    quartoHeadingAttributes(),
-    quartoTableCaptions(),
-    quartoFigureCaptions(),
-    quartoCites(),
+    quartoMarkup(true),
     math(),
     options.resolveImage ? imageResolver.of(options.resolveImage) : [],
     options.imageData ? imageReader.of(options.imageData) : [],
@@ -590,8 +571,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.citations ? citationsFacet.of(options.citations) : [],
     options.onBibliographyUnread ? bibliographyUnreadFacet.of(options.onBibliographyUnread) : [],
     options.math ? mathFacet.of(options.math) : [],
-    quartoIncludes(),
-    quartoOutputs(),
+    quartoDocuments(),
     imageSelection(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
@@ -757,6 +737,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       } else view.update([view.state.update({ effects: refusedEditEffect.of(refused) })]);
     },
   });
+  // The lines not drawn are counted from a plain line of text, never from one of the document's
+  // (#1875), from the first measure on.
+  steadyTextSize(view);
+  // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
+  guardCoords(view);
   shownLook = lookOf(view.state);
   /** The caret is in your color, the one you picked, through the editor's own variable. */
   const showOwnColor = () =>

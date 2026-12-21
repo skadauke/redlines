@@ -1075,6 +1075,18 @@ describe('a highlight in a table', { timeout: 60_000 }, () => {
     }
   });
 
+  it('takes the id it drew first when it is widened to whole rows and then looks for ends nearby (#1836)', () => {
+    // Across two rows while a move is pending, the highlight is widened to whole rows; there its
+    // first ends would make a decision of the table impossible, so it tries ranges nearby. Each try
+    // takes the id the first one drew, as every other way of placing it does.
+    const table = '| a | **b** |\n| --- | --- |\n| *c* | d |\n| e | `f` |';
+    const text = moved(around(table), 2);
+    const range = { from: text.indexOf('**b** |') + 7, to: text.indexOf('*c*') + 2 };
+    const { result, id } = highlight(text, range, ['h4kz', 'h5mn']);
+    expect(id).toBe('h4kz');
+    expect(expectNoDecisionRefused(table, result), table).toBeGreaterThan(0);
+  });
+
   it('never makes a decision of a pending row impossible that the table allows without it', () => {
     // Every highlight that is made, on the words of the file and on a coarse grid of offsets, in
     // tables with rows inserted, moved and deleted: each pending change is decided as it was.

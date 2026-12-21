@@ -245,6 +245,12 @@ pub struct Outcome {
     pub stopped: bool,
     /// It failed at once, as a login that wants a terminal does.
     pub quick: bool,
+    /// What it printed went to a log in the agent logs, which the pane's Show Log opens: an
+    /// update's (#1889).
+    pub logged: bool,
+    /// What it printed, line by line, as `last_line` is made: for the log, never for the page.
+    #[serde(skip)]
+    pub printed: Vec<String>,
 }
 
 /// How long a failure can take to count as at once.
@@ -397,15 +403,17 @@ impl Setups {
 
         let code = status.and_then(|status| status.code());
         let ok = !timed_out && !stopped && code == Some(0);
-        let last_line = last_line_of(&printed.lock().unwrap_or_else(PoisonError::into_inner));
+        let printed = plain_lines(&printed.lock().unwrap_or_else(PoisonError::into_inner));
         Ok(Outcome {
             ran: line.shown(),
             ok,
             code,
-            last_line,
+            last_line: shown_line(printed.last().cloned().unwrap_or_default()),
             timed_out,
             stopped,
             quick: !ok && !timed_out && !stopped && started.elapsed() < quick,
+            logged: false,
+            printed,
         })
     }
 
@@ -695,10 +703,28 @@ const LINE_SHOWN: usize = 200;
 /// The last line of what a command printed, as plain words: escapes out, lines split at a line
 /// break or at a carriage return (a progress bar's), control characters out, anything that looks
 /// like a secret left out, and cut to a length a line can show.
+#[cfg(test)]
 pub fn last_line_of(output: &[u8]) -> String {
+    shown_line(plain_lines(output).pop().unwrap_or_default())
+}
+
+/// A line cut to the length a line can show.
+fn shown_line(line: String) -> String {
+    if line.chars().count() <= LINE_SHOWN {
+        line
+    } else {
+        let cut: String = line.chars().take(LINE_SHOWN - 1).collect();
+        format!("{}…", cut.trim_end())
+    }
+}
+
+/// Every line of what a command printed that has words, as `last_line_of` makes its line: escapes
+/// out, split at a line break or a carriage return, control characters out, and anything that looks
+/// like a secret left out. What an update's log holds (#1889).
+pub fn plain_lines(output: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(output);
     let plain = strip_escapes(&text);
-    let line = plain
+    plain
         .split(['\n', '\r'])
         .map(|line| {
             let mut after_scheme = false;
@@ -716,14 +742,8 @@ pub fn last_line_of(output: &[u8]) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .rfind(|line| !line.is_empty())
-        .unwrap_or_default();
-    if line.chars().count() <= LINE_SHOWN {
-        line
-    } else {
-        let cut: String = line.chars().take(LINE_SHOWN - 1).collect();
-        format!("{}…", cut.trim_end())
-    }
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// A word as a shell takes it, whatever is in it.

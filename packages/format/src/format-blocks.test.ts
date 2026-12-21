@@ -1593,8 +1593,10 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           // At an item's text start, right after the marker (`1. ‸<!--fmt …-->`) or after Ada's
           // opener on the line under it, typed spaces are left out (format §3.2, #1565, #1993):
           // they show in no view, and four would make code. Nothing is written, so there is
-          // nothing to refuse.
-          if (insert === '    ' && base.includes('- Title')) {
+          // nothing to refuse. White space at the start of a heading's text, on either side of her
+          // opener, is left out too (#1608).
+          const heading = op.kind === 'block' && op.to === 'h2';
+          if (refused && (heading || (insert === '    ' && base.includes('- Title')))) {
             expect(refusal, label).toBe('no error');
             expect(trackedEdit(made, edit, bos()), label).toEqual([]);
           } else if (refused) expect(refusal, label).toBe(DECIDE);
@@ -1629,12 +1631,38 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       }
       return 'no error';
     };
+    // His `x` taken out at the start of the heading's text takes the spaces after it, which show in
+    // no view (#1608): his insertion goes whole, and nothing is left that could read as code.
     expect(
       steps(h2, [
         ['Title', 0, 0, 'x    '],
         ['x    Title', 0, 1, ''],
       ]),
-    ).toBe(DECIDE);
+    ).toBe('no error');
+    {
+      const typed = trackedEdit(
+        h2,
+        (() => {
+          const view = newestView(h2);
+          const at = view.text.indexOf('Title');
+          const to = view.map.toSource(at, 1);
+          return { from: to, to, insert: 'x    ' };
+        })(),
+        context(bo, ['k3x9', 'h4kz', 'g3rp']),
+      );
+      const once = applyChanges(h2, typed);
+      const view = newestView(once);
+      const at = view.text.indexOf('x    Title');
+      const taken = applyChanges(
+        once,
+        trackedEdit(
+          once,
+          { from: view.map.toSource(at, 1), to: view.map.toSource(at + 1, -1), insert: '' },
+          context(bo, ['k3x9', 'h4kz', 'g3rp']),
+        ),
+      );
+      expect(bodyOf(taken)).toBe(bodyOf(h2));
+    }
     expect(
       steps(h2, [
         ['Title', 5, 5, '    '],
