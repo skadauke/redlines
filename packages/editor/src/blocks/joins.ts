@@ -1178,7 +1178,9 @@ function itemNumberedOn(line: { text: string }): RegExpExecArray | null {
  */
 function continuesText(row: string, outer: string, offset: number): boolean {
   if (row.replace(MARKER, '') !== row || !row.startsWith(outer)) return false;
-  const rest = row.slice(outer.length);
+  // Its indent in columns, as the offset is (a tab to the next multiple of four), written as spaces.
+  const lead = /^[ \t]*/.exec(row.slice(outer.length))![0].length + outer.length;
+  const rest = ' '.repeat(columnAt(row, lead) - columnAt(row, outer.length)) + row.slice(lead);
   if (/^[ \t]*$/.test(rest)) return false;
   // A line as far in as the item's text is the item's own, where a block starts after that far.
   const own = /^ */.exec(rest)![0].length >= offset;
