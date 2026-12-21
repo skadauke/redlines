@@ -11,9 +11,10 @@
 //
 // Code is the caller's: a paste there is text as it is.
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
+import { PARSE_BUDGET } from '../blocks/paste.ts';
 
 const markdown = parser.configure(GFM);
 
@@ -48,11 +49,12 @@ export function place(state: EditorState, text: string, from: number, to: number
   let inContainer = false;
   /** Where the heading or paragraph the caret is in ends. */
   let blockEnd: number | null = null;
+  // Parsed to the caret's line first: the state's own tree covers only what the parser has reached,
+  // which in a long document can end before the table, the heading or the item the paste is in
+  // (#2091). A paste is no keystroke: it may wait as long as a paste of list items does.
+  const tree = ensureSyntaxTree(state, state.doc.lineAt(to).to, PARSE_BUDGET) ?? syntaxTree(state);
   for (
-    let node: { name: string; to: number; parent: unknown } | null = syntaxTree(state).resolveInner(
-      from,
-      -1,
-    );
+    let node: { name: string; to: number; parent: unknown } | null = tree.resolveInner(from, -1);
     node;
     node = node.parent as typeof node
   ) {

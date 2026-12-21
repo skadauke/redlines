@@ -2168,7 +2168,9 @@ Backspace at the start of a quote's first block, which takes its `>` away, follo
 by the same code (#1979): a lazy line of the block, with no `>` (`--` or a line of `=`, up to three
 spaces in), is written with a backslash in front (`> two⏎--` leaves `two⏎\--`), and dashes alone
 right under the quote, a rule or one dash (an empty item), get a blank line above them (`> two⏎---`
-leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). In a list item or another quote the lines are read
+leaves `two⏎⏎---`, `> two⏎-` leaves `two⏎⏎-`). Dashes between two lines of the quote end it there,
+as Markdown reads them (`> one⏎-⏎> two` is a quote, an empty item and a quote, though the editor's
+parser reads one quote): they get the blank line, and the quote after them keeps its `>` (#2060). In a list item or another quote the lines are read
 after its containers' prefix (`- > two⏎  --` leaves `- two⏎  \--`). With Track Changes on they are
 one replacement, written at once from the block above where there is one. Where the format would
 write it otherwise (at the file's start it keeps the quote's `>` as the prefix of the replacement's
@@ -4535,7 +4537,10 @@ and closes only divs in the item, so the item's lines tell. An opening fence tha
 text too where nothing of the item follows the unit (no line of the item, nor a line the paragraph
 could take lazily): no fence closes it, and pandoc reads a div that no fence closes as text
 (`  ::: {.callout-tip}<!--/k3x9-->`, #1789). Where more of the item follows, a fence there may close
-it, and the closer stays alone on the line after.
+it, and the closer stays alone on the line after. A unit inside an item or a quote that ends in a
+div's closing fence that pandoc reads as one (the div, or the paragraph that ends its body) has its
+closer alone on the line after the fence, behind the container's prefix, where micromark reads the file as its
+newest view; elsewhere a unit around it is written (§9.4, #1994).
 
 **With Track Changes off** an edit that can't be made without deciding other people's pending
 changes in its unit is made after an alert (§3.13), and decides them: the unit is written as the
@@ -5804,8 +5809,16 @@ A file changes only when its content does.
   line or inside a reference (§3.1, rule 9); in a `.md` file they are text. An edit that touches
   a fence line is a replacement of the unit that holds it (§3.12), the div's paragraph or the
   whole div, and an edit that touches a reference is one of the whole reference (a deletion of all
-  of it is a deletion, and text typed next to it stands outside it). A div typed with Track Changes
-  on, from its opening fence to the end of the typed text, is one insertion with no `split`
+  of it is a deletion, and text typed next to it stands outside it). Text typed at the start of a
+  div's body is such an edit too, since its opener would stand on the line under the opening fence.
+  In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
+  on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
+  `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
+  blank line after it. In a tight item that line would be a block that the newest view lacks, so a
+  unit around the item is written (the list, its closer at the left edge); in a quote the line would
+  stay in the newest view as a line of the quote, so the whole quote is written, its closer after
+  it (#1994). Each of these writes is kept only where micromark reads the file as its newest view.
+  A div typed with Track Changes on, from its opening fence to the end of the typed text, is one insertion with no `split`
   marker inside; its closer stands alone on the line after the closing fence, as after a code
   fence (§3.3). This holds at the top level of the file, at the start of a paragraph too (where the
   typed text ends with its blank line and text follows: the breaks typed after the last text stay
