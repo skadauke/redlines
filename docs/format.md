@@ -2444,6 +2444,18 @@ the edit is refused as before: a split that is another person's, a gap behind th
 plain two line breaks, a next line that starts with a space, a tab or `>`, and a file with CRLF line
 breaks.
 
+Lines typed at once (a paste) whose splits would be such a pair, both of them the author's and one
+of them new, the one depending on the other, are written with the breaks between the lines as text
+of the one insertion, not as splits: rejecting the insertion takes them with it, and nothing else
+decides them. The breaks in front of the first line and after the last stay splits. Lines pasted
+into a bullet typed just before below a paragraph (empty, or at the start, in the middle or at the
+end of its text), the second indented as the item's text is, are that
+(`text<!--ins m2bd--><!--split p7qd-->⏎⏎- pqa⏎⏎  pqb<!--/m2bd-->`, #1964): written as splits, the
+second break takes the item's indentation only while the first is accepted. Where that write is no
+legal form either, or the file reads otherwise than its newest view (a paste whose last line is a
+rule or a setext underline, which the insertion's closer behind it makes text), the edit is widened
+as before (§3.12).
+
 **Whole-block deletion** uses the same mechanism: a deletion at the start of the following block,
 with a payload that ends in `\n\n`. At the end of the document, it is a deletion at the end of the
 previous block, with a payload that starts with `\n\n`. A join and a deletion inside a block can
