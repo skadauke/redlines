@@ -72,31 +72,66 @@ async function open(
   return { j, image, scale };
 }
 
-/** Drags the handle on `side` of the image by `dx` px, as a person does: down, moves, up. */
-async function drag(j: Journey, side: 'left' | 'right', dx: number) {
-  const image = j.page.locator('.rl-image img');
-  await image.hover({ force: true });
+/**
+ * The drawn image's width once it holds: two reads a frame apart that agree. Just after an edit the
+ * picture's line can be drawn again (its room counted again) and the picture loaded into its new
+ * widget, and a width read in between is a width it is about to leave (#1850).
+ */
+async function settledWidth(j: Journey, image: Locator): Promise<number> {
+  let last = -1;
+  for (let tries = 0; tries < 40; tries++) {
+    await j.settle();
+    const now = await width(image);
+    if (now > 0 && Math.abs(now - last) < 0.5) return now;
+    last = now;
+  }
+  throw new Error(`the picture's width never held: ${last}`);
+}
+
+/** Where the handle on `side` stands now: its box, read again until it is there (#1850). */
+async function handleAt(j: Journey, side: 'left' | 'right') {
   const handle = j.page.locator(`.rl-image-handle-${side}`);
   // The handle shows once the pointer is over the picture, where its last layout put it.
   await expect(handle).toBeVisible();
-  // Where the handle is now: the picture's line can be drawn again just after an edit (its room
-  // counted again), and the box read in between is none, so it is read again, as a hand aims again.
   let box = await handle.boundingBox();
   for (let tries = 0; !box && tries < 20; tries++) {
     await j.settle();
     box = await handle.boundingBox();
   }
   expect(box, `the ${side} handle is on the page`).not.toBeNull();
-  const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-  await j.page.mouse.move(at.x, at.y);
-  await j.page.mouse.down();
+  return { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
+}
+
+/**
+ * Drags the handle on `side` of the image by `dx` px, as a person does: down, moves, up. It aims
+ * once the picture has settled, and it holds the handle only when the press began a resize: a press
+ * that landed as the picture's widget was drawn again is let go and made again, as a hand that
+ * feels nothing move takes hold again (#1850).
+ */
+async function drag(j: Journey, side: 'left' | 'right', dx: number) {
+  const image = j.page.locator('.rl-image img');
+  const resizing = j.page.locator('.rl-image-resizing');
+  let at: { x: number; y: number };
+  for (let tries = 0; ; tries++) {
+    await settledWidth(j, image);
+    await image.hover({ force: true });
+    at = await handleAt(j, side);
+    await j.page.mouse.move(at.x, at.y);
+    await j.page.mouse.down();
+    if ((await resizing.count()) === 1) break;
+    await j.page.mouse.up();
+    expect(tries, `a press on the ${side} handle begins a resize`).toBeLessThan(3);
+  }
   await j.page.mouse.move(at.x + dx / 2, at.y, { steps: 4 });
   await j.page.mouse.move(at.x + dx, at.y, { steps: 4 });
+  // Still held at the end of the moves: the drag wasn't let go of on the way.
+  await expect(resizing, `the ${side} handle is still held`).toHaveCount(1);
   // Let go, and the page settles before the next step, as a hand takes a moment before it presses
   // again: a press in the first milliseconds after the new size is written was lost now and then
   // at 200% text size (#1857).
   const release = async () => {
     await j.page.mouse.up();
+    await expect(resizing).toHaveCount(0);
     await j.settle();
   };
   return { at, release };
@@ -243,11 +278,13 @@ test.describe('resizing an image @blocks', () => {
     // Dragging the left handle to the left makes it wider.
     let held = await drag(j, 'left', -60);
     await held.release();
-    const wider = Number(/width="(\d+)"/.exec(await j.text())![1]) * scale;
-    expect(wider).toBeGreaterThan(250);
+    const written = Number(/width="(\d+)"/.exec(await j.text())![1]) * scale;
+    expect(written).toBeGreaterThan(250);
     // Its handles stand where the new width puts them before the next drag takes one.
-    await expect.poll(() => width(image)).toBeCloseTo(wider, -1);
-    // Dragged back to 400 px, the size of the picture, it has no width again; centered, it stays a tag.
+    await expect.poll(() => width(image)).toBeCloseTo(written, -1);
+    // Dragged back to 400 px, the size of the picture, it has no width again; centered, it stays a
+    // tag. The distance is from the width the picture settled at, as a hand aims from what it sees.
+    const wider = await settledWidth(j, image);
     held = await drag(j, 'right', (400 - wider) / 2);
     await held.release();
     expect(await j.text()).toContain('<img src="red.png" alt="A red square" align="center">');
