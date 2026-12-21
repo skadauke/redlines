@@ -57,6 +57,7 @@ export {
   setFold,
 } from './blocks/containers.ts';
 import { tabItems } from './blocks/tab-items.ts';
+import { quotedHtmlBlocks } from './blocks/quoted-html.ts';
 import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
 export { PROJECT_IMAGE_TYPE } from './image-drop.ts';
@@ -483,7 +484,16 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
         ]
       : [];
   const markdownSupport = markdown({
-    extensions: [GFM, tabItems, tableMarkers, frontMatter, scriptTags, htmlInline, emojiCodes],
+    extensions: [
+      GFM,
+      tabItems,
+      quotedHtmlBlocks,
+      tableMarkers,
+      frontMatter,
+      scriptTags,
+      htmlInline,
+      emojiCodes,
+    ],
     codeLanguages: options.codeLanguages,
     htmlTagLanguage: htmlWithoutComments() as unknown as LanguageSupport,
   });
