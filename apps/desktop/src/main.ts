@@ -10,6 +10,7 @@ import { createCodexProvider } from '@redlines/agent-codex';
 import {
   attachPicker,
   blockedMessage,
+  type BlockedNotice,
   createAltDescriber,
   createAltText,
   createAsk,
@@ -1616,6 +1617,32 @@ function reportWindow(): void {
 const changeTracker = trackChanges(editor);
 const memoryChats = isTauri ? null : browserChatStore();
 const chatStore = memoryChats ?? tauriChatStore();
+/**
+ * An agent that couldn't read a file inside what it may read, from a comment's run, Ask or the chat
+ * alike (#383): which file, why and what to do.
+ */
+function tellBlockedRead(notice: BlockedNotice): void {
+  const { text, action } = blockedMessage(notice);
+  notifications.show({
+    key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+    // The agent couldn't do what it was asked to: a warning, with what to do about it.
+    kind: 'warning',
+    text,
+    ...(action
+      ? {
+          action: {
+            label: action.label,
+            run: (card) => {
+              if (action.do === 'log') showAgentLogs();
+              else openFilesAndFoldersSettings();
+              card.close();
+            },
+          },
+        }
+      : {}),
+  });
+}
+
 const chat = createChat({
   agents,
   author,
@@ -1632,6 +1659,8 @@ const chat = createChat({
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   store: chatStore,
   changes: changeTracker,
   // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
@@ -1882,27 +1911,7 @@ const runs = createRuns({
   ...(isTauri ? { homeReach, homeAccess } : {}),
   settings: agentSettings,
   // An agent that couldn't read a file inside what it may read: which file, why and what to do.
-  onBlocked: (notice) => {
-    const { text, action } = blockedMessage(notice);
-    notifications.show({
-      key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
-      // The agent couldn't do what it was asked to: a warning, with what to do about it.
-      kind: 'warning',
-      text,
-      ...(action
-        ? {
-            action: {
-              label: action.label,
-              run: (card) => {
-                if (action.do === 'log') showAgentLogs();
-                else openFilesAndFoldersSettings();
-                card.close();
-              },
-            },
-          }
-        : {}),
-    });
-  },
+  onBlocked: tellBlockedRead,
   // The agent may have changed files the sidebar lists.
   onEnded: () => void sidebar.refresh(),
 });
@@ -1991,6 +2000,8 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
   openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
@@ -3396,6 +3407,7 @@ if (isTauri) {
         const enabled = !row.disabled && (row.enabled?.(menuState) ?? true);
         return {
           enabled,
+          checked: row.checked?.(menuState) ?? false,
           run: () => {
             if (enabled) row.action();
             return enabled;

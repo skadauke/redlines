@@ -32,6 +32,7 @@ import {
   suggestions,
   type Time,
   newestOldTextOf,
+  quoteLevelChange,
 } from '@redlines/format';
 
 /** The editor that the review interface works on, and the person using it. */
@@ -245,11 +246,26 @@ export function tableDeleted(change: MarkRange): string | null {
  * changed no text, and has its label instead. */
 export function changeTexts(parsed: Parsed, change: MarkRange): ChangeTexts {
   if (change.kind === 'fmt') {
-    return { old: '', added: '', label: formatLabel(formatChange(parsed, change)) };
+    const ops = formatChange(parsed, change);
+    // A quote taken off its one paragraph is named for what was done, not for what is left (#1882).
+    const [op, ...more] = ops;
+    const lifted =
+      more.length === 0 &&
+      op?.kind === 'block' &&
+      op.to === 'p' &&
+      /(?:^|\s)was=quote(?:\s|$)/.test(change.payload ?? '');
+    const label = formatLabel(lifted ? [{ kind: 'quote', on: false }] : ops);
+    return { old: '', added: '', label };
   }
   const old = change.kind === 'del' || change.kind === 'sub' ? newestOldTextOf(parsed, change) : '';
   const added =
     change.kind === 'split' ? '\n' : change.kind === 'del' ? '' : insertedText(parsed, change);
+  // Blocks put in a quote, or taken out of one, as a replacement of their unit (format §2.6,
+  // "Quote levels"): the words are the same, and the change is named as the one it is.
+  const quoted = quoteLevelChange(parsed, change);
+  if (quoted !== null) {
+    return { old: '', added: '', label: formatLabel([{ kind: 'quote', on: quoted === 'on' }]) };
+  }
   return { old, added };
 }
 
@@ -342,6 +358,8 @@ export function formatLabel(ops: readonly FormatOp[]): string {
         return op.url === null ? 'No link' : 'Link';
       case 'block':
         return BLOCK_NAMES[op.to];
+      case 'quote':
+        return op.on ? 'Quote' : 'Removed quote';
       case 'callout':
         return `Alert: ${calloutName(op.type)}`;
       case 'callout-title':
