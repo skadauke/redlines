@@ -86,11 +86,15 @@ export const nodeIo: CliIo = {
     const notes = result.report.entries.map((entry) => entry.message);
     return { markdown: result.markdown, notes, media: result.media };
   },
-  async exportDocx(text, images) {
+  async exportDocx(text, images, dialect) {
     // Loaded here and not in `run.ts`, so the program in the app, which has no Node, never holds it.
     const { exportDocx } = await import('@redlines/word');
     const report: ReportEntry[] = [];
-    const bytes = await exportDocx(text, { report, ...(images ? { images } : {}) });
+    const bytes = await exportDocx(text, {
+      report,
+      ...(images ? { images } : {}),
+      ...(dialect ? { dialect } : {}),
+    });
     return { bytes, notes: report.map((entry) => entry.message) };
   },
 };

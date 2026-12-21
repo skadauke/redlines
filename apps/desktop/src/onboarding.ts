@@ -28,6 +28,12 @@ export interface WelcomeDeps {
   container: HTMLElement;
   /** What the fields start with: what Preferences hold, else git's. */
   identity: { name: string; handle: string };
+  /**
+   * Where `identity` came from, said under the fields (#1869): absent when it is what Preferences
+   * hold, or when the app found nothing. It goes once either field is edited, when it is no
+   * longer true.
+   */
+  identityFrom?: string;
   saveIdentity(name: string, handle: string): void;
   /** The author color of your changes now, 1 to 8: the first, red, until you pick another (#1316). */
   color: number;
@@ -250,11 +256,30 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       handle.autocomplete = 'off';
       // The handle follows the name until the person writes one of their own.
       let own = deps.identity.handle !== '' && deps.identity.handle !== deriveHandle(name.value);
+      // Where the two came from, under them, until either is edited (#1869). Nothing when they
+      // start empty: then nothing was filled in. Each field is described by it, so VoiceOver reads
+      // it with the field. Edited, it would no longer be true: it goes, and with it the fields'
+      // tie to it, but keeps its line, so that Skip and Continue don't move under the typing.
+      const from =
+        deps.identityFrom && (name.value || handle.value)
+          ? el('div', 'rl-onb-note rl-onb-from', deps.identityFrom)
+          : null;
+      if (from) {
+        from.id = 'rl-onb-from';
+        for (const input of [name, handle]) input.setAttribute('aria-describedby', from.id);
+      }
+      const edited = () => {
+        if (!from || from.classList.contains('is-gone')) return;
+        from.classList.add('is-gone');
+        for (const input of [name, handle]) input.removeAttribute('aria-describedby');
+      };
       name.addEventListener('input', () => {
         if (!own) handle.value = deriveHandle(name.value);
+        edited();
       });
       handle.addEventListener('input', () => {
         own = true;
+        edited();
       });
       const fields = el('div', 'rl-onb-fields');
       const label = (text: string, input: HTMLElement) => {
@@ -263,6 +288,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         return l;
       };
       fields.append(label('Name', name), label('Handle', handle));
+      if (from) fields.append(from);
       // The color your changes and comments are drawn in, picked from the theme's eight (#1316).
       let color = deps.color;
       const sample = el('div', 'rl-color-sample');

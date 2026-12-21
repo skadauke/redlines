@@ -744,7 +744,13 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  lines not drawn are counted from a plain line of text, never from a short line of the document,
+  which may hold the space above its block, and a table's row, and the block under the table,
+  measure the same whether the table is drawn whole or in part (the room under a table is counted as
+  a block of its own, and the space between a table and a table under it is room above the second
+  one's first row), so the page keeps its length and the view its place while it is scrolled
+  (#1875). A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
@@ -2072,10 +2078,20 @@ Then comes the **tour**, which the document window runs when Preferences says th
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
-   chosen, with a line under them that shows a change in it ("Your changes will look like this and
-   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
-   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
+   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
+   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
+   your git settings." when the handle is git's email and the name the account's. The app's
+   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
+   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
+   There is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
+   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
+   › General › You shows the same guess as placeholders, with no caption. And **your color**
+   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
+   that shows a change in it ("Your changes will look like this and this."). The swatches are one
+   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
+   Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
    line under the menu says only where to change it. With none found it says so and points to Preferences ›
@@ -2115,7 +2131,19 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time.
+same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
+settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
+and the command line's link it installed, its caches, the web view's storage and its preferences),
+in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
+Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
+starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
+installs`, and each step can be run again after any interruption and finishes the job. The app
+never empties `Test installs`, which grows by a folder with each test install: it holds nothing
+of the person's own setup, and is safe to delete by hand. While a
+setup is set aside, every start says that this is a new install. The logs stay, and so do which
+app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
+runs. `src-tauri/src/new_install.rs` lists every place.
 
 ### 5.12 Feature list
 
@@ -2138,7 +2166,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531). The Word export and Quick Look print it so too (#1709): the export reads a `.qmd` or `.Rmd` file's references as Quarto's even where the file has no other Quarto syntax, and Quick Look leaves the references of a file that includes others as written, since it doesn't read the includes. ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - Insert › Citation… in a `.qmd` or `.Rmd` (built, #1603): a sheet takes a DOI or words and the service to ask, Crossref (the default), DataCite (datasets, software and the repositories that register their DOIs there) or PubMed (which also takes its own number, `PMID: 31452104` or a PubMed address). Nothing is sent until Look Up, and then only to the one service chosen, by the app (the page can't ask; the app takes no other address); a work is picked from the list, and on Insert its BibTeX entry is added to the document's bibliography and `[@key]` goes in at the caret, tracked while Track Changes is on. A work whose DOI the bibliography has is cited by its key. The key is the first author's family name and year; PubMed's entries carry their `pmid`. The design follows Quarto's visual editor (MIT), whose code isn't copied;
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
@@ -2377,6 +2405,10 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
 | `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
 | `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `new-install.ts` | Dev builds: "Start as a new install? Redlines sets aside its settings and saved windows, …" (Start as New Install) | ask | lower right |
+| `new-install.ts` | Dev builds: "Restore your setup? Redlines moves what this new install made into Redlines Set Aside › Test installs, …" (Restore My Setup) | ask | lower right |
+| `new-install.ts` | Dev builds: what a start couldn't set aside or put back: "Restore My Setup couldn’t do all of it: *what*." | warning | top center |
+| `new-install.ts` | Dev builds, on every start while a setup is set aside: "This is a new install, for testing. Help › Restore My Setup brings your own setup back." | news | lower right |
 | `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
@@ -2496,8 +2528,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Nothing
+offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
@@ -3297,6 +3339,17 @@ second copy earlier on the PATH shows), and the version beside the name in the s
   installed, which its path says: `brew upgrade --cask` for a Homebrew install, `npm install -g
   <package>@latest` for a global npm install, and the agent's own `update` for any other
   (`claude update`, `codex update`). Redlines looks again when it ends.
+- **While an update runs** (#1889) its button says so, with the theme's quiet spinner (a gray ring
+  that turns, and stands still for less motion) and "Updating…", and waits; so do the other
+  buttons, but Cancel. The chip says Updating… too, and the Account line keeps its state. It ends
+  with "Updated to version 0.41.0.", or, when the newest is out still (a package manager's list can
+  lag), "The update ran, but version 0.40.0 is still installed." with what it said; one that failed
+  says why in plain words with what to do (not allowed to write where the program is: run it in
+  Terminal, with its command; no network; the package manager missing; the disk full; its time up;
+  else Show Log), with the updater's own last line small under it for a bug report
+  (`updateResult` in `agent-setup-result.ts`, which the update notices use too). The look after
+  keeps that line, and the sheet offers **Show Log**, which opens the agent logs: the app writes each update's output there (`<time>-update-<agent>.jsonl`), filtered as its
+  last line is, with anything like a secret left out.
 - **A newer version** (#527): a program that is fine but older than the newest shows Update too, and
   says "Version 2.2.0 is available." Update shows only then, or when the program is too old. The newest
   is the version npm's registry lists for the agent's package (the one its own updater installs), which

@@ -150,6 +150,48 @@ for (const [query, said] of [
   });
 }
 
+for (const [source, said] of [
+  ['git', 'Filled in from your git settings.'],
+  ['account', 'Filled in from this Mac’s account.'],
+  ['mixed', 'The name is from this Mac’s account, the handle from your git settings.'],
+  ['none', null],
+] as const) {
+  test(`the first step says where the name and handle came from (${source}, #1869)`, async ({
+    page,
+  }) => {
+    const look = test.info().project.name;
+    // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
+    // where they come from `source`.
+    await open(page, `/preferences.html?welcome&identity-from=${source}`);
+    const sheet = page.locator('.rl-onb');
+    await expect(sheet).toContainText('Who are you?');
+    const from = sheet.locator('.rl-onb-from');
+    if (said === null) {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Me');
+      await expect(from).toHaveCount(0);
+    } else {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Ada Lovelace');
+      await expect(from).toHaveText(said);
+    }
+    await page.mouse.move(2, 790);
+    await expect.soft(page).toHaveScreenshot(`onboarding-1-you-from-${source}-${look}.png`, {
+      timeout: 10_000,
+    });
+    if (said === null) return;
+    // VoiceOver reads it with each field.
+    await expect(sheet.getByLabel('Name')).toHaveAccessibleDescription(said);
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription(said);
+    // Edited, the line goes: it would no longer be true. Its line stays, so Continue doesn't move.
+    const continueButton = sheet.getByRole('button', { name: 'Continue' });
+    const before = await continueButton.boundingBox();
+    await sheet.getByLabel('Handle').press('End');
+    await page.keyboard.type('x');
+    await expect(from).toBeHidden();
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription('');
+    expect(await continueButton.boundingBox()).toEqual(before);
+  });
+}
+
 test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
   page,
 }) => {
