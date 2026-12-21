@@ -88,3 +88,35 @@ describe('a callout typed in a list item, Track Changes on', () => {
     expect(fenceMarkers(file)).toEqual([]);
   });
 });
+
+// Text typed at the start of a callout's body in a list item (#1994): no form at the grain of the
+// key reads alike, so the div is replaced, its closer alone under the closing fence in the item.
+// It was asked about as untrackable ("Changes on a ::: line can't be tracked.").
+describe("text typed at the start of a callout's body in a list item, Track Changes on", () => {
+  for (const [label, doc] of [
+    ['an item', '- An item\n\n  ::: {.callout-note}\n  Its body here.\n  :::\n\nAfter.\n'],
+    [
+      'a numbered item',
+      '1. An item\n\n   ::: {.callout-note}\n   Its body here.\n   :::\n\nAfter.\n',
+    ],
+    [
+      'a nested item',
+      '- A\n\n  - B\n\n    ::: {.callout-note}\n    Its body here.\n    :::\n\nAfter.\n',
+    ],
+    [
+      'a quote in an item',
+      '- A\n\n  > ::: {.callout-note}\n  > Its body here.\n  > :::\n\nAfter.\n',
+    ],
+  ] as const) {
+    it(`${label}: written tracked, with no sheet`, async () => {
+      const { editor, asked } = load(doc, doc.indexOf('Its body'), 'cancel');
+      type(editor, 'New ');
+      await tick();
+      expect(asked).toEqual([]);
+      const file = editor.getDoc();
+      expect(file).toContain('<!--sub');
+      expect(file).toContain('New Its body here.');
+      expect(fenceMarkers(file)).toEqual([]);
+    });
+  }
+});
