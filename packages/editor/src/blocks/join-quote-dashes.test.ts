@@ -40,6 +40,24 @@ const PLACES: {
     out: /^# Above\.two/m,
     into: true,
   },
+  // A setext heading keeps its underline under its own text, the quote's first line joined into it
+  // (#2127): the lines after it read as they do under an ATX heading.
+  {
+    name: 'under a setext heading',
+    above: 'Above.‸⏎===⏎⏎',
+    first: '> ',
+    rest: '',
+    out: /^Above\.two(?: x)?\n===$/m,
+    into: true,
+  },
+  {
+    name: 'under a setext heading of dashes',
+    above: 'Above.‸⏎---⏎⏎',
+    first: '> ',
+    rest: '',
+    out: /^Above\.two(?: x)?\n---$/m,
+    into: true,
+  },
   {
     name: 'under an item',
     above: '- Above.‸⏎⏎',
@@ -86,6 +104,9 @@ describe('Delete at the end of a paragraph above a quote with dashes: kept, or r
             .join('⏎')}`
         : '';
       for (const { name, mark, others } of MARKS) {
+        // (Bo's split on the joined line under a setext heading: the underline is written after the
+        // split's marker, where a reader reads it as text, as at the base: left, #2127.)
+        if (/setext/.test(where) && mark.includes('<split>')) continue;
         for (const end of ENDS) {
           const doc = `${above}${first}${mark}${under}${end.replace('{rest}', rest || '> ')}`;
           for (const tc of [true, false]) {
@@ -128,12 +149,17 @@ describe('Delete at the end of a paragraph above a quote with dashes: the file (
     ['# Above.‸⏎⏎> two⏎more⏎--', '# Above.two⏎more⏎\\--'],
     ['# Above.‸⏎⏎> two⏎more⏎---', '# Above.two⏎more⏎⏎---'],
     ['> a⏎>⏎> Above.‸⏎>⏎> > two⏎> ---', '> a⏎>⏎> Above.two⏎>⏎> ---'],
+    // Under a setext heading, its underline stays right under the joined line (#2127).
+    ['Above.‸⏎===⏎⏎> two⏎more⏎--', 'Above.two⏎===⏎more⏎\\--'],
+    ['Above.‸⏎===⏎⏎> two⏎---', 'Above.two⏎===⏎---'],
+    ['Above.‸⏎===⏎⏎> two⏎> more', 'Above.two⏎===⏎> more'],
+    ['Above.‸⏎---⏎⏎> two⏎more⏎---', 'Above.two⏎---⏎more⏎⏎---'],
   ])('%s', (doc, wanted) => {
     const result = runScript({ name: doc, doc, keys: ['Delete'], tc: false, expect: {} });
     expect(result.refusals).toEqual([]);
     expect(result.file.replace(/\n+$/, '')).toBe(wanted.replaceAll('⏎', '\n'));
     // (Joined into a heading, the text is in it: the same blocks and text.)
-    const read = doc.startsWith('#') ? shape : reading;
+    const read = /^#|^Above\.‸⏎[-=]/.test(doc) ? shape : reading;
     expect(read(newestView(result.file).text)).toBe(read(newestView(result.start).text));
   });
 });
@@ -168,6 +194,27 @@ describe('Delete at the end of a heading above a quote whose dashes stay as they
       expect(problems).toEqual([]);
       expect(newestView(result.file).text.replace(/\n+$/, '')).toBe(wanted.replaceAll('⏎', '\n'));
       if (!tc) expect(result.file).toBe(wanted.replaceAll('⏎', '\n'));
+    }
+  });
+});
+
+describe('Delete at the end of a setext heading above a quote, CRLF (#2127)', () => {
+  it.each([
+    ['Above.‸⏎===⏎⏎> two⏎more⏎--', 'Above.two⏎===⏎more⏎\\--'],
+    ['Above.‸⏎===⏎⏎> two⏎---', 'Above.two⏎===⏎---'],
+    ['Above.‸⏎---⏎⏎> two⏎more⏎===', 'Above.two⏎---⏎more⏎\\==='],
+  ])('%s', (lf, wanted) => {
+    const doc = lf.replaceAll('⏎', '\r⏎');
+    for (const tc of [false, true]) {
+      const result = runScript({ name: doc, doc, keys: ['Delete'], tc, expect: {} });
+      expect(result.refusals, `Track Changes ${tc ? 'on' : 'off'}`).toEqual([]);
+      const problems = Object.entries(invariantProblems(result)).filter(
+        ([, found]) => found.length > 0,
+      );
+      expect(problems).toEqual([]);
+      expect(newestView(result.file).text.replace(/(?:\r\n)+$/, '')).toBe(
+        wanted.replaceAll('⏎', '\r\n'),
+      );
     }
   });
 });
