@@ -1626,8 +1626,11 @@ function closersLeadToFence(text: string, end: number, closer: RegExp, fence: Re
  * range.
  */
 function closerLineRange(text: string, close: Range): Range {
-  const start = lineStart(text, close.from);
-  if (start === 0 || !/^[ \t>]+$/.test(text.slice(start, close.from))) return close;
+  // Back over the white space and quote markers in front of the closer, no further: a closer in a
+  // line's text (most are, and a deletion's old text is one long line) costs nothing to tell.
+  let start = close.from;
+  while (start > 0 && /[ \t>]/.test(text[start - 1]!)) start--;
+  if (start === close.from || start === 0 || text[start - 1] !== '\n') return close;
   const end = lineEnd(text, close.to);
   if (text.slice(close.to, end).trim() !== '') return close;
   const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
