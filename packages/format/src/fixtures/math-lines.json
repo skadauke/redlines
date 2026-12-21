@@ -1,0 +1,80 @@
+{
+  "note": "Lines and the formulas a .md file's reader finds in them, held by the editor's math.test.ts and Quick Look's math.test.ts alike (#1965), so that the two readers stay one rule.",
+  "cases": [
+    {
+      "text": "Inequalities $x<y$ and $z>w$ here.",
+      "tex": ["x<y", "z>w"],
+      "why": "a formula with < and one with > after it (review of #1990)"
+    },
+    {
+      "text": "We have $a<b$, and later $c>d$.",
+      "tex": ["a<b", "c>d"]
+    },
+    {
+      "text": "Line $x [i](j) y$ end.",
+      "tex": ["x [i](j) y"],
+      "why": "a link's shape inside a formula"
+    },
+    {
+      "text": "<b>Note:</b> see $x^2$ and more $y$.",
+      "tex": ["x^2", "y"],
+      "why": "a paragraph that starts with an inline tag"
+    },
+    {
+      "text": "<kbd>Ctrl</kbd> then $a$",
+      "tex": ["a"]
+    },
+    {
+      "text": "<a href=\"u\">link</a> and $x$",
+      "tex": ["x"]
+    },
+    {
+      "text": "<span>hi</span> $x$\ncontinued $y$\n\nafter $z$",
+      "tex": ["x", "y", "z"]
+    },
+    {
+      "text": "Currency $5 and $10 stay.",
+      "tex": []
+    },
+    {
+      "text": "[prices](https://x.com/find?q=$item&max=$limit) and $a$.",
+      "tex": ["a"],
+      "why": "a link's destination (#1965)"
+    },
+    {
+      "text": "See https://example.com/a$b/c$d and $a$.",
+      "tex": ["a"],
+      "why": "a bare address"
+    },
+    {
+      "text": "An autolink <https://x.com/x$y$z>, a tag <span title=\"$t$\">x</span>.",
+      "tex": [],
+      "why": "an autolink, an attribute"
+    },
+    {
+      "text": "[ref]: https://x.com/a$b/c$d \"T$c$\"",
+      "tex": [],
+      "why": "a reference definition with its title"
+    },
+    {
+      "text": "A picture ![alt $x$ here](pic.png) and $a$.",
+      "tex": ["x", "a"],
+      "why": "a picture's alt text is its caption, drawn with its formulas"
+    },
+    {
+      "text": "Set the path:\n\n    export PATH=$HOME/bin:$PATH\n    echo $x^2$\n\nThen $a$.",
+      "tex": ["a"],
+      "why": "indented code"
+    },
+    {
+      "text": "<div>A note: $x^2$ here.</div>\n\nThen $a$.",
+      "tex": ["a"],
+      "why": "an HTML block of a .md file"
+    },
+    {
+      "text": "<span>\n$x$\n</span>\n\nThen $a$.",
+      "tex": ["a"],
+      "why": "a line that is one whole tag starts an HTML block"
+    }
+  ]
+}

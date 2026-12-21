@@ -56,7 +56,7 @@ async function drawn(standIn: boolean): Promise<Record<string, string>> {
   for (const demo of DEMOS) {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const handle = mountDemo(parent, { demo, onState: () => {}, onNotice: () => {} });
+    const handle = await mountDemo(parent, { demo, onState: () => {}, onNotice: () => {} });
     mounted.push({ handle, parent });
     const view = EditorView.findFromDOM(parent.querySelector<HTMLElement>('.cm-editor')!)!;
     await parsed(view);

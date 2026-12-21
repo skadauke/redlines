@@ -79,13 +79,27 @@ async function drag(j: Journey, side: 'left' | 'right', dx: number) {
   const handle = j.page.locator(`.rl-image-handle-${side}`);
   // The handle shows once the pointer is over the picture, where its last layout put it.
   await expect(handle).toBeVisible();
-  const box = (await handle.boundingBox())!;
-  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  // Where the handle is now: the picture's line can be drawn again just after an edit (its room
+  // counted again), and the box read in between is none, so it is read again, as a hand aims again.
+  let box = await handle.boundingBox();
+  for (let tries = 0; !box && tries < 20; tries++) {
+    await j.settle();
+    box = await handle.boundingBox();
+  }
+  expect(box, `the ${side} handle is on the page`).not.toBeNull();
+  const at = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
   await j.page.mouse.move(at.x, at.y);
   await j.page.mouse.down();
   await j.page.mouse.move(at.x + dx / 2, at.y, { steps: 4 });
   await j.page.mouse.move(at.x + dx, at.y, { steps: 4 });
-  return { at, release: () => j.page.mouse.up() };
+  // Let go, and the page settles before the next step, as a hand takes a moment before it presses
+  // again: a press in the first milliseconds after the new size is written was lost now and then
+  // at 200% text size (#1857).
+  const release = async () => {
+    await j.page.mouse.up();
+    await j.settle();
+  };
+  return { at, release };
 }
 
 test.describe('resizing an image @blocks', () => {
@@ -238,6 +252,30 @@ test.describe('resizing an image @blocks', () => {
     await held.release();
     expect(await j.text()).toContain('<img src="red.png" alt="A red square" align="center">');
     await j.shot('image-resize-own-size');
+  });
+
+  test('a second drag right after the first, held a moment, resizes too (#1857)', async ({
+    start,
+  }) => {
+    const { j, image, scale } = await open(start, false);
+    // The first drag writes a width; the pictures' rooms are counted again a moment later, which
+    // drew the picture's line again and let go of a handle held by then.
+    await drag(j, 'right', -80);
+    await j.page.mouse.up();
+    const after = await width(image);
+    const handle = (await j.page.locator('.rl-image-handle-right').boundingBox())!;
+    const at = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+    await j.page.mouse.move(at.x, at.y);
+    await j.page.mouse.down();
+    // Held past the moment the rooms are counted (250 ms after the edit).
+    await j.page.waitForTimeout(400);
+    await j.page.mouse.move(at.x - 20, at.y, { steps: 4 });
+    await j.page.mouse.move(at.x - 40, at.y, { steps: 4 });
+    expect(await width(image), 'narrower while it is held').toBeLessThan(after - 30);
+    await j.page.mouse.up();
+    await j.settle();
+    const written = Number(/width="(\d+)"/.exec(await j.text())?.[1]);
+    expect(written * scale, 'the second width is written').toBeLessThan(after - 30);
   });
 
   test('with Track Changes on the new size is a substitution of the image', async ({ start }) => {

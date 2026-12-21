@@ -6,7 +6,7 @@
 import { forceParsing } from '@codemirror/language';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView, type MouseSelectionStyle } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, setViewModeEffect } from '../index.ts';
 import { rectOf } from './cells.ts';
 import { tablesOf } from './model.ts';
@@ -207,6 +207,40 @@ describe('a press in a cell', () => {
     const text = new Event('dragstart', { cancelable: true, bubbles: true });
     editor.view.contentDOM.dispatchEvent(text);
     expect(text.defaultPrevented).toBe(false);
+  });
+
+  it('keeps selected cells on a Control-click on a Mac, which is a right-click there (#1918)', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      const editor = load();
+      const empty = tablesOf(editor.view.state)[0]!.rows[2]!.cells[0]!;
+      editor.view.dispatch({ selection: { anchor: at('one two'), head: empty.textFrom } });
+      const kept = editor.view.state.selection;
+      hitTest(editor, at('dd'));
+      // On a selected cell: the press keeps the cells, for the menu the right-click opens.
+      const { event, style } = press(editor, 50, 75, { ctrlKey: true });
+      expect(style).not.toBeNull();
+      expect(style!.get(event, false, false).eq(kept)).toBe(true);
+      expect(style!.update({} as never)).toBe(false);
+      // Off the selection, and with other modifiers, it is the editor's, as before.
+      expect(press(editor, 150, 45, { ctrlKey: true }).style).toBeNull();
+      expect(press(editor, 50, 75, { ctrlKey: true, shiftKey: true }).style).toBeNull();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it('is left to the editor with a Control-press away from a Mac, where Control is no right-click', () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
+    try {
+      const editor = load();
+      const empty = tablesOf(editor.view.state)[0]!.rows[2]!.cells[0]!;
+      editor.view.dispatch({ selection: { anchor: at('one two'), head: empty.textFrom } });
+      hitTest(editor, at('dd'));
+      expect(press(editor, 50, 75, { ctrlKey: true }).style).toBeNull();
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it('is left to the editor with other modifiers, in Plain, and outside a table', () => {

@@ -54,9 +54,11 @@ import type { Apart } from './format-apart.ts';
 import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
-import { recordIds } from './edits-widen.ts';
+import { recordIds, widenedAtOnce } from './edits-widen.ts';
+import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
+import type { GridEdits } from './grid-table.ts';
 import { widenedCellFormat } from './table-widen.ts';
-import { ordersReadOtherwiseNear, readsOtherMicromark } from './widen.ts';
+import { heardAsTables, ordersReadOtherwiseNear, readsOtherMicromark } from './widen.ts';
 import {
   DELIMITER,
   INLINE_FORMATS,
@@ -345,7 +347,7 @@ type Step =
       at: number;
       write: (open: string, close: string) => TextChange[];
       /** With Track Changes off: changes written as they are, of a block that ends at `end`. */
-      direct?: { changes: TextChange[]; end: number };
+      direct?: { changes: TextChange[]; end: number; onBoxLine?: TextChange[] };
     };
 
 /** What the planning of one change works with. */
@@ -2426,6 +2428,8 @@ export function trackedFormat(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
     const recorded = recordIds(ctx);
+    const grid = gridFormat(text, range, op, ctx);
+    if (grid) return grid;
     try {
       return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
     } catch (error) {
@@ -3196,7 +3200,69 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  const grid = withDialect(ctx.dialect, () =>
+    gridFormatted(text, range, op, (part) =>
+      formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
+    ),
+  );
+  return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+}
+
+/**
+ * A format change of text in a grid table of a pandoc file (format §9.7), with Track Changes off:
+ * made on each line of each cell it covers as on a paragraph of that line's text, and fitted to the
+ * grid; the text beside the table that the range takes in is changed by `beside`. Undefined where
+ * no end of the range is in a grid table, or the change is of blocks, which a table's line doesn't
+ * hold.
+ */
+function gridFormatted(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  beside: (part: Range) => TextChange[],
+): GridEdits | undefined {
+  if (isBlockOp(op)) return undefined;
+  const parts = gridParts(text, range);
+  if (!parts || parts.pieces.length === 0) return undefined;
+  // The text beside the table that the range takes in is changed as text is.
+  const changes: TextChange[] = parts.outside.flatMap(beside);
+  for (const { from, to, line } of parts.pieces) {
+    // The line's text from its first character, which as a paragraph is never code.
+    let start = line.from;
+    while (start < from && text[start] === ' ') start++;
+    const own = text.slice(start, line.to);
+    const made = withDialect('gfm', () =>
+      untrackedFormat(own, { from: from - start, to: to - start }, op),
+    );
+    for (const change of made) {
+      changes.push({ ...change, from: change.from + start, to: change.to + start });
+    }
+  }
+  const grid = gridEdits(text, changes);
+  return grid?.inside ? grid : undefined;
+}
+
+/**
+ * A tracked format change of text in a grid table of a pandoc file (format §9.7): the change made
+ * as with Track Changes off, fitted to the grid, written as a replacement of the table, which holds
+ * no marker. Undefined where no part of the change is in a grid table.
+ *
+ * @throws EditError (`GRID_TRACK`) where the replacement can't be written, for the editor to ask.
+ */
+function gridFormat(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const grid = gridFormatted(text, range, op, (part) =>
+    untrackedFormat(text, part, op, { dialect: ctx.dialect }),
+  );
+  if (!grid) return undefined;
+  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  const done = made && closedUnder(made);
+  if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
+  throw new EditError(GRID_TRACK, 'no-legal-placement');
 }
 
 /** `untrackedFormat`, checked as `checking` says. */
@@ -3253,66 +3319,78 @@ function formatUntrackedIn(
   const folded = ownTypeChanged(text, range, op, ctx, checking);
   if (folded) return folded;
   const { blocks } = planFormat(text, range, op, false, ctx.author);
-  const edits: (TextChange & { was?: string })[] = [];
-  /** The blocks whose text a mark starts, which the change writes around (format §3.3). */
-  const led: Range[] = [];
-  for (const step of blocks.flatMap((block) => block.steps)) {
-    if (step.kind === 'wrap') {
-      edits.push(
-        { from: step.a, to: step.a, insert: step.left },
-        { from: step.b, to: step.b, insert: step.right },
-      );
-    } else if (step.kind === 'unwrap') {
-      edits.push({ ...step.opens, insert: '' }, { ...step.closes, insert: '' });
-    } else if (step.kind === 'relink') {
-      edits.push({ ...step.url, insert: step.insert });
-    } else if (step.kind === 'block') {
-      edits.push(...step.write('', ''));
-      // The first line of a block whose text a mark starts, and the mark's carrier, are written as
-      // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
-      if (step.direct) {
-        led.push({ from: step.at, to: step.direct.end });
+  const steps = blocks.flatMap((block) => block.steps);
+  /** The changes, or undefined where a block that a mark starts would read otherwise. `onBoxLine`
+   * writes the openers that start a task on the line of its box (`Step`). */
+  const written = (onBoxLine: boolean): TextChange[] | undefined => {
+    const edits: (TextChange & { was?: string })[] = [];
+    /** The blocks whose text a mark starts, which the change writes around (format §3.3). */
+    const led: Range[] = [];
+    for (const step of steps) {
+      if (step.kind === 'wrap') {
         edits.push(
-          ...step.direct.changes.map((change) => ({
-            ...change,
-            was: text.slice(change.from, change.to),
-          })),
+          { from: step.a, to: step.a, insert: step.left },
+          { from: step.b, to: step.b, insert: step.right },
         );
+      } else if (step.kind === 'unwrap') {
+        edits.push({ ...step.opens, insert: '' }, { ...step.closes, insert: '' });
+      } else if (step.kind === 'relink') {
+        edits.push({ ...step.url, insert: step.insert });
+      } else if (step.kind === 'block') {
+        edits.push(...step.write('', ''));
+        // The first line of a block whose text a mark starts, and the mark's carrier, are written as
+        // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
+        if (step.direct) {
+          led.push({ from: step.at, to: step.direct.end });
+          const direct = (onBoxLine && step.direct.onBoxLine) || step.direct.changes;
+          edits.push(
+            ...direct.map((change) => ({
+              ...change,
+              was: text.slice(change.from, change.to),
+            })),
+          );
+        }
       }
     }
-  }
-  // From the end, so that what comes first is where it was, unless a repair moved it.
-  let todo: (TextChange & { was?: string })[] = inOrder(edits);
-  let changes: TextChange[] = [];
-  let current = text;
-  for (let edit = todo.pop(); edit; edit = todo.pop()) {
-    const { was, ...plain } = edit;
-    if (was !== undefined && current.slice(edit.from, edit.to) !== was) throw refused(SELF_CHECK);
-    const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
-    changes = spliceRepairs(text, changes, current, step);
-    current = applyChanges(current, step);
-    todo = todo.map((later) => ({
-      ...later,
-      from: positionAfter(step, later.from),
-      to: positionAfter(step, later.to),
-    }));
-  }
-  // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
-  // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in
-  // the file as it is, which is read whole: the blocks around it decide how it reads (in a loose
-  // list an item's lines are paragraphs, and a second opener's line under a task's box ends the
-  // box's paragraph, so the box would be text of its own).
-  if (led.length > 0) {
-    if (readsOtherMicromark(text, changes, true)) throw refused(READS_OTHERWISE);
-    const after = applyChanges(text, changes);
-    for (const { from, to } of led) {
-      if (
-        ordersReadOtherwiseNear(after, positionAfter(changes, from), positionAfter(changes, to))
-      ) {
-        throw refused(READS_OTHERWISE);
+    // From the end, so that what comes first is where it was, unless a repair moved it.
+    let todo: (TextChange & { was?: string })[] = inOrder(edits);
+    let changes: TextChange[] = [];
+    let current = text;
+    for (let edit = todo.pop(); edit; edit = todo.pop()) {
+      const { was, ...plain } = edit;
+      if (was !== undefined && current.slice(edit.from, edit.to) !== was) throw refused(SELF_CHECK);
+      const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
+      changes = spliceRepairs(text, changes, current, step);
+      current = applyChanges(current, step);
+      todo = todo.map((later) => ({
+        ...later,
+        from: positionAfter(step, later.from),
+        to: positionAfter(step, later.to),
+      }));
+    }
+    // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
+    // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in
+    // the file as it is, which is read whole: the blocks around it decide how it reads (in a loose
+    // list an item's lines are paragraphs, and a second opener's line under a task's box ends the
+    // box's paragraph, so the box would be text of its own).
+    if (led.length > 0) {
+      if (readsOtherMicromark(text, changes, true)) return undefined;
+      const after = applyChanges(text, changes);
+      for (const { from, to } of led) {
+        if (
+          ordersReadOtherwiseNear(after, positionAfter(changes, from), positionAfter(changes, to))
+        ) {
+          return undefined;
+        }
       }
     }
-  }
+    return changes;
+  };
+  // A task under more openers than one is written with them on the box's line only where the
+  // form of §3.3, each opener on a line of its own, reads otherwise: in a loose list.
+  const boxed = steps.some((step) => step.kind === 'block' && step.direct?.onBoxLine);
+  const changes = written(false) ?? (boxed ? written(true) : undefined);
+  if (!changes) throw refused(READS_OTHERWISE);
   // What the syntax stands against can be decided later, as with Track Changes on: every order of
   // the decisions in the block reads as it would without it.
   const parsed = parse(text);
