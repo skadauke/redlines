@@ -354,6 +354,37 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   let inCode = false;
   let codeBlocks = 0;
   let breakFollows = false;
+  // An HTML list in a table cell, GitHub's only way to put one there (#2025), or in a paragraph:
+  // each item is a line, after a bullet or its number, as Word has no list in a line of text.
+  // `gap` is set between the list's tags, where the spaces are no text; `after`, once the outermost
+  // list closes, until the text after it starts its own line.
+  let htmlLists: { ordered: boolean; next: number }[] = [];
+  let htmlListGap = false;
+  let afterHtmlList = false;
+  const resetHtmlLists = () => {
+    htmlLists = [];
+    htmlListGap = false;
+    afterHtmlList = false;
+  };
+  /** A line break before what comes next, where the cell or paragraph has text on this line: the
+   * spaces at the end of that text go, as they would at the end of a line. */
+  const newLine = (at: number) => {
+    const last = sink?.[sink.length - 1];
+    if (!sink || !last || last.kind === 'break') return;
+    if (last.kind === 'text' && !last.task) {
+      const kept = last.text.replace(/\s+$/, '');
+      if (kept === '') sink.pop();
+      else if (kept !== last.text) {
+        sink[sink.length - 1] = {
+          ...last,
+          text: kept,
+          to: last.exact ? last.to - (last.text.length - kept.length) : last.to,
+        };
+      }
+      if (sink.length === 0 || sink[sink.length - 1]?.kind === 'break') return;
+    }
+    sink.push({ kind: 'break', from: at, to: at });
+  };
 
   const fmt = (): Fmt => ({
     bold: bold > 0,
@@ -433,6 +464,7 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'paragraph':
           leaf = startLeaf('paragraph', token);
           sink = leaf.atoms;
+          resetHtmlLists();
           break;
         case 'atxHeading':
         case 'setextHeading':
@@ -533,6 +565,7 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'tableHeader':
         case 'tableData':
           cell = { atoms: [], from: token.start.offset, to: token.end.offset };
+          resetHtmlLists();
           row?.cells.push(cell);
           sink = cell.atoms;
           break;
@@ -593,6 +626,36 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
             sink?.push({ kind: 'break', from: token.start.offset, to: token.end.offset });
             break;
           }
+          const list = /^<(\/?)(ul|ol|li)(?=[\s/>])([^>]*)>$/i.exec(html);
+          if (list && sink) {
+            const closing = list[1] === '/';
+            const tag = list[2]?.toLowerCase();
+            const at = token.start.offset;
+            htmlListGap = true;
+            if (tag !== 'li' && !closing) {
+              newLine(at);
+              const start = /\bstart\s*=\s*["']?(-?\d+)/i.exec(list[3] ?? '');
+              htmlLists.push({ ordered: tag === 'ol', next: start ? Number(start[1]) : 1 });
+            } else if (tag !== 'li') {
+              htmlLists.pop();
+              if (htmlLists.length === 0) afterHtmlList = true;
+            } else if (!closing) {
+              newLine(at);
+              const current = htmlLists[htmlLists.length - 1];
+              const indent = '\u00a0'.repeat(4 * Math.max(0, htmlLists.length - 1));
+              const mark = current?.ordered ? `${current.next++}. ` : '• ';
+              sink.push({
+                kind: 'text',
+                text: indent + mark,
+                from: at,
+                to: at,
+                exact: false,
+                fmt: { ...PLAIN },
+                link: null,
+              });
+            }
+            break;
+          }
           const name = tagName(html);
           // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
           // text; a tag GitHub drops goes, and is reported, its text staying.
@@ -623,10 +686,22 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'data':
         case 'codeTextData':
           if (sink && !inCode) {
+            let data = slice();
+            let from = token.start.offset;
+            // The spaces between an HTML list's tags, and before an item's text, are no text.
+            if (htmlListGap || afterHtmlList) {
+              const kept = data.replace(/^\s+/, '');
+              if (kept === '') break;
+              from += data.length - kept.length;
+              data = kept;
+              if (afterHtmlList) newLine(from);
+              htmlListGap = false;
+              afterHtmlList = false;
+            }
             sink.push({
               kind: 'text',
-              text: slice(),
-              from: token.start.offset,
+              text: data,
+              from,
               to: token.end.offset,
               exact: true,
               fmt: fmt(),
