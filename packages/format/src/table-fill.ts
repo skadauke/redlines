@@ -19,12 +19,19 @@ import { parse } from './parse.ts';
 import { readLine, readTables } from './table.ts';
 import type { TableRead } from './table.ts';
 import type { TableEdit } from './table-ops.ts';
+import { editMoveCopy } from './table-move-edit.ts';
 import { movedCopyAt } from './table-rules.ts';
 import { SELF_CHECK, fineEdit as trackedEdit } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
 import type { UntrackedContext } from './untracked.ts';
 import { newestView } from './views.ts';
 import type { EditContext, Parsed, TextChange } from './types.ts';
+
+/** How far the changes wholly before `at` move it. */
+const shiftBefore = (changes: readonly TextChange[], at: number) =>
+  changes
+    .filter((change) => change.to < at)
+    .reduce((sum, change) => sum + change.insert.length - (change.to - change.from), 0);
 
 const NO_SUCH_ROW = 'That row is no longer there.';
 const NO_SUCH_PLACE = 'That part of the table is no longer there.';
@@ -89,19 +96,31 @@ export function fillCells(
   const typed = op.text ?? '';
   const { lead, trail } = pipesFor(text, row, op.col, typed !== '');
   const at = row.to;
-  // The pipes are written in the row at its new place, and the kept copy of a row that is moving would
-  // not have them, so that rejecting the move would read otherwise: the move is decided first. (A plain
-  // edit there is written in both halves, as any plain edit in a move's copy is.)
+  // In the copy of a row that is moving, pipes in that half alone would make rejecting the move read
+  // otherwise (#1983). A plain edit there is written in both halves, as any plain edit in a move's
+  // copy is.
   const moved =
     ctx || typed === '' ? movedCopyAt(text, { from: at, to: at, insert: typed }, parsed) : null;
+  // The pipes alone read alike in both versions (rule 7): they are written plain in both halves of
+  // the move, the copy and the row kept at its old place, so that the move reads alike either way.
+  if (moved?.axis === 'row' && typed === '') {
+    const pipes = { from: at, to: at, insert: lead + trail };
+    try {
+      const changes = editMoveCopy(text, parsed, pipes, plain, moved, [pipes]);
+      return { changes, caret: at + lead.length + shiftBefore(changes, at) };
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
   if (moved?.axis === 'row') {
     const by = moved.copy.entry.by;
     const who =
       by === (ctx?.author.handle ?? plain.author?.handle)
         ? 'Your'
         : `${parsed.ledger.people.find((person) => person.handle === by)?.name ?? by}'s`;
-    // Typed text is written with Track Changes off, in both halves of the move; the pipes alone are
-    // refused either way, and turning it off would not help.
+    // Typed text with Track Changes on would be an insertion in the copy alone: `tableEdit` widens
+    // this to the table's replacement, which takes the move in (format §3.12). The words stand where
+    // no unit holds it, and for the pipes where the kept copy can't be written.
     const way = ctx && typed !== '' ? ', or turn off Track Changes' : '';
     throw new EditError(
       `${who} move of this row is pending. Decide it first${way}.`,
