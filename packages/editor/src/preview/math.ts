@@ -480,7 +480,9 @@ const loader = ViewPlugin.fromClass(
         read: (view) => view.defaultLineHeight,
         write: (line, view) => {
           const was = view.state.field(lineField, false) ?? 0;
-          if (Math.abs(line - was) < 0.5 || !mathOf(view.state.doc).some((f) => f.block)) return;
+          const { doc } = view.state;
+          if (Math.abs(line - was) < 0.5) return;
+          if (!read(doc, view.state.facet(dialectFacet)).some((f) => f.block)) return;
           queueMicrotask(() => {
             if (Math.abs((view.state.field(lineField, false) ?? 0) - line) >= 0.5) {
               view.dispatch({ effects: setLine.of(line) });

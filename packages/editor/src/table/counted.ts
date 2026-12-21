@@ -152,7 +152,7 @@ export function rowHeights(state: EditorState, size: RowSize): [number, number][
 }
 
 /** The parts of CodeMirror's height map this reaches for. */
-interface HeightNode {
+export interface HeightNode {
   left?: HeightNode;
   right?: HeightNode;
   widgetHeight?: number;
@@ -161,6 +161,27 @@ interface HeightNode {
 }
 
 const RECOUNTS = Symbol('rl-recounts');
+/** Whether the patch is on: it is on the class every view's lines share. */
+let recounting = false;
+
+/**
+ * A line of text's node in a height map, wherever it is: the first leaf may be no line's (a block
+ * widget's on line 1, a picture or a formula, or a stretch not measured yet in a document that
+ * opened scrolled). Null where there is none, as in a map of only such stretches.
+ */
+export function textLine(map: HeightNode | undefined): HeightNode | null {
+  const stack = map ? [map] : [];
+  for (let seen = 0; stack.length > 0 && seen < 4096; seen++) {
+    const node = stack.pop()!;
+    if (node.left || node.right) {
+      if (node.right) stack.push(node.right);
+      if (node.left) stack.push(node.left);
+    } else if (typeof node.widgetHeight === 'number' && typeof node.collapsed === 'number') {
+      return node;
+    }
+  }
+  return null;
+}
 
 /**
  * Has CodeMirror count a line anew when its widgets say another height than they did: it keeps the
@@ -168,25 +189,29 @@ const RECOUNTS = Symbol('rl-recounts');
  * it hadn't counted yet. False where the height map isn't what this knows.
  */
 export function recountLines(view: EditorView): boolean {
-  let node = (view as unknown as { viewState?: { heightMap?: HeightNode } }).viewState?.heightMap;
-  // The first line's node: the leftmost leaf, a line of text where the document starts with one.
-  for (let i = 0; node && node.left && i < 64; i++) node = node.left;
-  if (!node || typeof node.widgetHeight !== 'number' || typeof node.collapsed !== 'number') {
-    return false;
-  }
+  if (recounting) return true;
+  const node = textLine(
+    (view as unknown as { viewState?: { heightMap?: HeightNode } }).viewState?.heightMap,
+  );
+  if (!node) return false;
   const proto = Object.getPrototypeOf(node) as HeightNode & { [RECOUNTS]?: true };
   const own = proto.replace;
-  if (proto[RECOUNTS]) return true;
+  if (proto[RECOUNTS]) return (recounting = true);
   if (typeof own !== 'function') return false;
   proto[RECOUNTS] = true;
+  recounting = true;
   proto.replace = function (this: HeightNode, from, to, nodes) {
     const node = nodes[0];
-    // The new line as counted, with its widgets (`NodeBuilder` counts it before this).
+    // The new line as counted, with its widgets (`NodeBuilder` counts it before this), or, where
+    // its widgets are gone, the stretch of one line it is now.
     if (
       nodes.length === 1 &&
       node &&
-      Object.getPrototypeOf(node) === proto &&
-      node.widgetHeight !== this.widgetHeight
+      !node.left &&
+      !node.right &&
+      (Object.getPrototypeOf(node) === proto
+        ? node.widgetHeight !== this.widgetHeight
+        : typeof node.widgetHeight !== 'number' && (this.widgetHeight ?? 0) > 0)
     ) {
       return node;
     }

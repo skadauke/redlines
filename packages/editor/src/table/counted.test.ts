@@ -4,10 +4,12 @@
 // is short by. happy-dom has no layout: the page's measures are stubs here, and the journey
 // `scroll-steady.spec.ts` holds a page's length to what is drawn in WebKit.
 import { forceParsing } from '@codemirror/language';
+import { type Range, StateEffect, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { expectedRows } from '../text-size.ts';
-import { recountLines, rowHeights, rowSize } from './counted.ts';
+import { type HeightNode, recountLines, rowHeights, rowSize, textLine } from './counted.ts';
 import { tablesOf } from './model.ts';
 import {
   type Measured,
@@ -126,17 +128,101 @@ describe('the heights the rows are counted at', () => {
     ]);
   });
 
-  it('counts a line whose widgets say another height anew', async () => {
-    const editor = await load(`| a | b |\n| - | - |\n| one | two |\n`);
-    // happy-dom's view has CodeMirror's height map, which this reaches into.
-    expect(recountLines(editor.view)).toBe(true);
-    expect(recountLines(editor.view)).toBe(true);
-  });
-
   it('has no row heights where nothing is laid out', async () => {
     const editor = await load(`| a | b |\n| - | - |\n| one | two |\n`);
     expect(rowSize(editor.view)).toBeNull();
     // Nothing is counted then.
     expect(editor.view.contentDOM.querySelector('.rl-trow-count')).toBeNull();
+  });
+});
+
+/** A widget that says a height and draws nothing, as a row's count does. */
+class Tall extends WidgetType {
+  readonly height: number;
+  constructor(height: number) {
+    super();
+    this.height = height;
+  }
+  override eq(other: Tall): boolean {
+    return other.height === this.height;
+  }
+  override get estimatedHeight(): number {
+    return this.height;
+  }
+  override toDOM(): HTMLElement {
+    return document.createElement('span');
+  }
+}
+
+describe('a line counted again when its widgets say another height', () => {
+  const views: EditorView[] = [];
+  afterEach(() => {
+    for (const view of views.splice(0)) view.destroy();
+    document.body.replaceChildren();
+  });
+
+  const set = StateEffect.define<Range<Decoration>[]>();
+  const decos = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update: (value, tr) => {
+      for (const effect of tr.effects)
+        if (effect.is(set)) return Decoration.set(effect.value, true);
+      return value;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+
+  function view(doc: string, first: Range<Decoration>[] = []): EditorView {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const made = new EditorView({ doc, parent, extensions: [decos, EditorView.lineWrapping] });
+    views.push(made);
+    if (first.length) made.dispatch({ effects: set.of(first) });
+    return made;
+  }
+
+  const lines = Array.from({ length: 2000 }, (_, n) => `Line ${n + 1}.`).join('\n');
+  const block = (height: number) => Decoration.widget({ widget: new Tall(height), block: true });
+
+  it('is counted at the new height, far from the window, and at its own once it has none', () => {
+    const made = view(lines);
+    expect(recountLines(made)).toBe(true);
+    const at = made.state.doc.line(1500).from;
+    const inline = (height: number) => [Decoration.widget({ widget: new Tall(height) }).range(at)];
+    made.dispatch({ effects: set.of(inline(100)) });
+    expect(made.lineBlockAt(at).height).toBe(100);
+    // CodeMirror would keep the 100 it counted the line at: its decorations alone changed.
+    made.dispatch({ effects: set.of(inline(200)) });
+    expect(made.lineBlockAt(at).height).toBe(200);
+    made.dispatch({ effects: set.of([]) });
+    expect(made.lineBlockAt(at).height).toBeLessThan(100);
+    // A block beside the line is CodeMirror's own to count: the line and the block, apart.
+    made.dispatch({ effects: set.of([block(300).range(at)]) });
+    expect(made.lineBlockAt(at).height).toBeGreaterThan(300);
+  });
+
+  it('finds a line of text where the height map starts with no line’s, a picture’s or a formula’s', () => {
+    // A block on line 1 (a picture or a formula of its own), and a document whose first lines are
+    // one stretch not measured, as one that opens scrolled has.
+    const leftmost = (made: EditorView) => {
+      let node = (made as unknown as { viewState: { heightMap: HeightNode } }).viewState.heightMap;
+      while (node.left) node = node.left;
+      return node;
+    };
+    // A row's count, which makes its line one of text, far below the window.
+    const row = Decoration.widget({ widget: new Tall(45) }).range(lines.indexOf('Line 1000.'));
+    const first = [
+      block(240).range(0),
+      Decoration.replace({ block: true }).range(0, lines.indexOf('Line 41.') - 1),
+    ];
+    for (const start of first) {
+      const made = view(lines, [start, row]);
+      const map = (made as unknown as { viewState: { heightMap: HeightNode } }).viewState.heightMap;
+      expect(typeof leftmost(made).widgetHeight).not.toBe('number');
+      const found = textLine(map);
+      expect(found).not.toBeNull();
+      expect(typeof found!.widgetHeight).toBe('number');
+      expect(recountLines(made)).toBe(true);
+    }
   });
 });

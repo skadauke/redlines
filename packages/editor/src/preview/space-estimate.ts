@@ -369,8 +369,11 @@ function wrapOf(view: EditorView): Wrap | undefined {
     const px = parseFloat(shown.paddingLeft);
     if (columns > 0 && px > 0) mono = px / columns;
   }
-  // A quote's indent: a drawn quote's padding and rule, else the theme's (18px and 2 at 16px).
-  let quote = ((parseFloat(style.fontSize) || 16) * 20) / 16;
+  // A quote's indent: a drawn quote's padding and rule, else the theme's (`.rl-quote`: 18px at the
+  // text's scale, and a rule of 2), which is the same: a guess that differs from the drawn one
+  // would count every line anew each time a quote came into the window or left it (#1972).
+  const scale = parseFloat(style.getPropertyValue('--rl-text-scale')) || 1;
+  let quote = 18 * scale + 2;
   const quoted = content.querySelector<HTMLElement>(':scope > .cm-line.rl-quote:not(.rl-callout)');
   if (quoted) {
     const shown = getComputedStyle(quoted);

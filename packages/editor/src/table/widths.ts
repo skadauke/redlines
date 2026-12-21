@@ -205,17 +205,21 @@ export function shownText(state: EditorState, cell: Cell, bold = false, code = f
 }
 
 /** The text of every row of a table, as it reads, a deleted column's cells (drawn in Redlines)
- * among them, in their places; with `code`, its code marked (`shownText`). */
-function cellsOf(state: EditorState, table: Table, code = false): string[][] {
+ * among them, in their places, its bold and its code marked (`shownText`): one walk of the syntax
+ * tree a cell. The columns are measured without the code's marks (`unmarkCode`). */
+function cellsOf(state: EditorState, table: Table): string[][] {
   const ghosts = ghostColumnsOf(state, table.id);
   return table.rows.map((row) => {
-    const texts = shownCells(table, row).map((cell) => shownText(state, cell, true, code));
+    const texts = shownCells(table, row).map((cell) => shownText(state, cell, true, true));
     ghosts.forEach((ghost, i) => {
       texts.splice(Math.min(ghost.position + i, texts.length), 0, ghost.cells[row.index] ?? '');
     });
     return texts;
   });
 }
+
+/** A cell's text without the code's marks: as the columns are measured, the code in the text's font. */
+const unmarkCode = (text: string) => text.replace(/[\uE002\uE003]/g, '');
 
 /** What the plugin asks of the page: how wide a text is, and the room there is. Replaced by tests,
  * which have no layout. */
@@ -488,6 +492,8 @@ class WidthPlugin {
   private measured = false;
   private destroyed = false;
   private signature = '';
+  /** The lines of the rows of each table last measured, by its text, columns and font. */
+  private rowsKnown = new Map<string, number[]>();
   private readonly view: EditorView;
   private readonly style: HTMLStyleElement;
   private readonly onResize = () => this.measure();
@@ -594,21 +600,30 @@ class WidthPlugin {
         const signature = this.environment.signature(view);
         if (room <= 0) return { signature, widths: null, none: false };
         const measure = this.environment.measure(view);
-        return {
-          signature,
-          none: false,
-          widths: tables.map((table): TableWidths => {
-            const cells = cellsOf(view.state, table);
-            const columns = columnWidths(cells, measure, room);
-            return {
-              id: table.id,
-              columns,
-              scrolls: columns.reduce((a, b) => a + b, 0) > room,
-              // With the code in its own font, which the columns aren't measured in (#1972).
-              rows: rowLines(cellsOf(view.state, table, true), measure, columns),
-            };
-          }),
-        };
+        // The rows' lines of the tables measured now, which take the place of those before.
+        const known = new Map<string, number[]>();
+        const widths = tables.map((table): TableWidths => {
+          const marked = cellsOf(view.state, table);
+          const columns = columnWidths(
+            marked.map((row) => row.map(unmarkCode)),
+            measure,
+            room,
+          );
+          // The lines of the rows, with the code in its own font, which the columns aren't
+          // measured in (#1972): kept for a table whose text, columns and font are the same, so
+          // that only one whose cells changed is measured again.
+          const key = `${signature}\u0001${columns.join(' ')}\u0001${marked.map((row) => row.join('\u0002')).join('\u0003')}`;
+          const rows = this.rowsKnown.get(key) ?? rowLines(marked, measure, columns);
+          known.set(key, rows);
+          return {
+            id: table.id,
+            columns,
+            scrolls: columns.reduce((a, b) => a + b, 0) > room,
+            rows,
+          };
+        });
+        this.rowsKnown = known;
+        return { signature, none: false, widths };
       },
       write: ({ signature, widths, none }) => {
         this.signature = signature;

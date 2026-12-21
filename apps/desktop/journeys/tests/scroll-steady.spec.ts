@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, test, type Journey } from '../src/journey.ts';
+import { expect, known, test, type Journey } from '../src/journey.ts';
 import {
   type Frame,
   jumps,
@@ -288,6 +288,23 @@ function unsettled(page: Page): string[] {
   return said;
 }
 
+/**
+ * The errors of #1854 as the page says them: CodeMirror's check of what is under the pointer
+ * (`posAtCoords`, `scanTile`) reading a line that is counted and not drawn (`tile.length` of null).
+ * The fixture fails a journey on any error in the page; this says which one it was.
+ */
+function hoverErrors(page: Page): string[] {
+  const said: string[] = [];
+  const read = (text: string) => {
+    if (/scanTile|tile\.length|posAtCoords|posAndSideAtCoords/.test(text)) said.push(text);
+  };
+  page.on('pageerror', (error) => read(`${error.message}\n${error.stack ?? ''}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') read(message.text());
+  });
+  return said;
+}
+
 /** The height CodeMirror holds for each block of the document, by the line it starts at. */
 const blockHeights = (page: Page) =>
   page.evaluate(() => {
@@ -430,6 +447,11 @@ test.describe('the view holds still while it is scrolled @views', () => {
     start,
     page,
   }) => {
+    // At #1992's base this press and wheel had CodeMirror's measuring give up ("Measure loop
+    // restarted more than 5 times") and then the check of what is under the pointer read a line
+    // that wasn't drawn: `TypeError: null is not an object (evaluating 'tile.length')` (#1854).
+    const gaveUp = unsettled(page);
+    const hover = hoverErrors(page);
     const j = await start();
     await open(j, fixture('Long document.md'));
     await page.mouse.move(640, 420);
@@ -455,5 +477,53 @@ test.describe('the view holds still while it is scrolled @views', () => {
     // corrected for what they add: the text is what holds still here.
     hold(up, -1, 'up', false);
     hold(down, 1, 'down again', false);
+    expect(gaveUp, 'the editor’s measuring settled in every frame').toEqual([]);
+    expect(hover, 'the check of what is under the pointer read no line not drawn (#1854)').toEqual(
+      [],
+    );
   });
+
+  // A fling faster than CodeMirror draws ahead of (560 px an event) still moves the text further
+  // than the wheel turned in two places of the long document, by about 95 px: a list item's lines
+  // are counted a little short and the lines that continue it a little long, which cancel over
+  // the page but not where the fling draws them under the window's top edge.
+  known(
+    1875,
+    'a fling up from where a press in the scrollbar took the long document, through lines never drawn',
+    /further than the wheel|against the wheel/,
+    async ({ start, page }, info) => {
+      const hover = hoverErrors(page);
+      const j = await start();
+      await open(j, fixture('Long document.md'));
+      await page.mouse.move(640, 420);
+      await page.evaluate(() => {
+        const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+        scroller.scrollTop = 0.55 * (scroller.scrollHeight - scroller.clientHeight);
+      });
+      await page.waitForTimeout(400);
+      await j.settle();
+      const counted = await blockHeights(page);
+      await startRecording(page);
+      await wheel(page, -1, 60, [[60, 560]]);
+      const up = await stopRecording(page);
+      // The lines the fling drew that hold more or less than they were counted at, for the issue.
+      const off = Object.entries(await blockHeights(page))
+        .map(([line, [height, text]]) => ({
+          line,
+          text,
+          by: height - (counted[Number(line)]?.[0] ?? height),
+        }))
+        .filter(({ by }) => Math.abs(by) >= 8)
+        .map(
+          ({ line, text, by }) =>
+            `line ${line} “${text}”: ${by > 0 ? '+' : ''}${Math.round(by)} px`,
+        );
+      info.annotations.push({ type: 'counted off', description: off.join('; ') });
+      hold(up, -1, 'a fling up', false);
+      expect(
+        hover,
+        'the check of what is under the pointer read no line not drawn (#1854)',
+      ).toEqual([]);
+    },
+  );
 });
