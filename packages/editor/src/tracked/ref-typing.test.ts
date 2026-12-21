@@ -4,6 +4,7 @@
 // asked whether to accept the other change first (design §3.4: an alert comes before a refusal,
 // #497), and only where nothing can ask does the edit say so. With Track Changes on it is written,
 // the change taking the rest of the key in so that no marker stands inside it.
+import { forceParsing } from '@codemirror/language';
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
@@ -55,6 +56,7 @@ function load(answers: UntrackedAnswer[], options: { asking: boolean; tracking: 
         }
       : {}),
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: AT } });
   return { editor, asked, notices };

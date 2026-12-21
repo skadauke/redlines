@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor, redo, undo } from '@redlines/editor';
 import { applyChanges, suggestReplaceAsOne } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -32,6 +33,7 @@ function open(swaps: [string, string][]) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc: PLAN, author: ada });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   const tracker = trackChanges(editor);
   made.push({ editor, tracker });
   // The agent's edit arrives as a step, as the host writes it.

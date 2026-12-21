@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { type Extension, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -372,6 +373,7 @@ describe('the layer', () => {
       view,
       extensions: [barMeasure.of(options.measure ?? measure), ...(options.extensions ?? [])],
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     open.push(editor);
     return editor;
   }

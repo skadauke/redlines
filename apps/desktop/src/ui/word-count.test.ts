@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { createEditor, type Author, type Editor } from '@redlines/editor';
 import { newestView } from '@redlines/format';
@@ -350,6 +351,7 @@ describe('the word count of an editor', () => {
     const host = document.createElement('div');
     parent.append(host);
     const editor = createEditor(host, { doc, author, tracking: false });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     editors.push(editor);
     const words = createEditorWordCount(parent, editor, { visible });
     const label = () => parent.querySelector('.rl-word-count')?.textContent;

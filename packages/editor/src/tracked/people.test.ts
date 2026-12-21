@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A machine's people (design §5.5): each keeps the color given when first met.
 
+import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
@@ -173,6 +174,7 @@ describe('your own color (#1316)', () => {
       doc: docBy('me'),
       author: { handle: 'me', name: 'Me', color: 5 },
     });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
     const bar = () => editor.view.dom.querySelector('.rl-ins')?.className ?? '';
     expect(bar()).toContain('rl-author-5');
     expect(editor.view.dom.style.getPropertyValue('--rl-author-me')).toBe('var(--rl-author-5)');
@@ -198,7 +200,9 @@ describe('createEditor with a record of people', () => {
   const mount = (doc: string, extra: object) => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    return createEditor(parent, { doc, author, ...extra });
+    const made = createEditor(parent, { doc, author, ...extra });
+    forceParsing(made.view, made.view.state.doc.length, 5000);
+    return made;
   };
   const barClass = (editor: ReturnType<typeof mount>, text: string) =>
     [...editor.view.dom.querySelectorAll('.rl-ins')].find((el) => el.textContent?.includes(text))

@@ -2,6 +2,7 @@
 // The empty line Shift-Return opens at a block's end: what the page can be asked of it that a
 // keystroke script can't say (the view it holds, an input method's text, the file the host is
 // given). The rows of the Shift-Return table are `shift-return.test.ts`.
+import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -32,6 +33,7 @@ function mount(doc: string, tracking: boolean, changes: string[] = []): Editor {
       }),
     ],
   });
+  forceParsing(editor.view, editor.view.state.doc.length, 5000);
   mounted.push(editor);
   editor.view.dispatch({ selection: { anchor: doc.indexOf('.') + 1 } });
   return editor;
