@@ -175,6 +175,7 @@ export's `report` (an option, a list of `{kind, message}`) names the ones that n
 | Task item                             | A box, `☐` or `☒`, and no bullet; a checked or unchecked box is the old box deleted and the new inserted | Word has no tracked checkbox: a task is only text                       |
 | Inline HTML the format doesn't draw | A tag GFM escapes (`<title>`, `<script>` and the others) is written as text, as it is shown; a tag GitHub and the editor drop (`<u>`, an unknown `<x>`), and an element the editor draws but the export doesn't (`<kbd>`, `<mark>`, `<span>`, `<small>`, `<abbr>`), goes, its text staying; `<sub>`, `<sup>` and `<img>` are drawn | The tags left out are named, but for those whose loss is plain in Word (`<a>`, `<b>`, `<i>`, `<br>`). Reported (#1456) |
 | Inline `<br>` (`<br/>`, `<br />`) in a paragraph or a cell | A line break (`w:br`), as a hard break is; inside an insertion, in the inserted run. Read back, a hard break in a paragraph and a `<br>` in a cell (#1506) | |
+| An HTML list (`<ul>`, `<ol>` and their `<li>`) in a cell or a paragraph, GitHub's only way to put a list in a cell | Each item on a line of its own (`w:br` between them), after `• ` or its number (from `<ol start>`; `reversed` and `type` are not read), a list in an item indented; the spaces between the tags go. Read back, the lines are text with `<br>` between them, not a list (#2025) | |
 
 ## Proof of concept
 
