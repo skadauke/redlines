@@ -6,11 +6,13 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
+  type ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
   type Line,
   Prec,
+  StateField,
   Text,
   type Transaction,
 } from '@codemirror/state';
@@ -611,15 +613,19 @@ export function pasteListItems(
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  /** The text before and after the last step that went in, read only where `rest` needs it. */
+  let written: { before: EditorState; after: EditorState } | null = null;
   /**
    * A step after the first: made only where the tracked layer makes it as it is (a question in the
    * middle of a paste would leave its first steps made and the rest to an answer). Whether it went in.
    */
   const step = (edit: KeyEdit | null): boolean => {
     if (!edit || probe(view.state, edit) !== 'made') return false;
-    const before = view.state.doc;
+    const before = view.state;
     applyKeyEdit(view, edit);
-    return !view.state.doc.eq(before);
+    if (view.state.doc.eq(before.doc)) return false;
+    written = { before, after: view.state };
+    return true;
   };
   /** The paste as text at the caret, joined to its step, where the items didn't go in. */
   const asText = (): boolean => {
@@ -638,7 +644,11 @@ export function pasteListItems(
     if (!trailing) return;
     const planned = planRest(view.state, pasted, clock);
     if (planned && step({ ...planned, joinsNewest: true })) return;
-    const end = view.state.doc.lineAt(view.state.selection.main.head).to;
+    // After the line of the last pasted item. With Track Changes off the caret is after it, where
+    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
+    // line (#2123), and the item is found in what the step wrote.
+    const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
       selection: view.state.selection,
@@ -695,6 +705,7 @@ export function pasteListItems(
     if (!applyKeyEdit(view, planned)) return false;
     // Asked about: the question writes it, or nothing.
     if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
+    written = { before: state, after: view.state };
     rest();
     return finish(state.doc);
   }
@@ -738,6 +749,59 @@ export function pasteListItems(
   if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
+}
+
+/** The last change to the text: the text it was made to, and its changes. */
+const lastChange = StateField.define<{ before: Text; changes: ChangeSet } | null>({
+  create: () => null,
+  update: (value, tr) =>
+    tr.docChanged ? { before: tr.startState.doc, changes: tr.changes } : value,
+});
+
+/**
+ * With Track Changes on, where the last pasted item's text ends in what the tracked step that made
+ * `after` of `before` wrote (its changes, in the body): never text that stood there before, as a
+ * search of the document could find. Null with Track Changes off, where the step was several
+ * changes, or where the item's text isn't in what it wrote.
+ */
+function itemsEnd(
+  before: EditorState,
+  after: EditorState,
+  pasted: readonly PastedItem[],
+): number | null {
+  if (!after.field(trackingField, false)) return null;
+  const last = after.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  if (!last || last.before !== before.doc || !text) return null;
+  const bodyBefore = bodyEnd(before.field(parsedField)) ?? before.doc.length;
+  const bodyAfter = bodyEnd(after.field(parsedField)) ?? after.doc.length;
+  let from = -1;
+  let to = -1;
+  // What it wrote in the body: not the ledger, which a tracked step writes too, at the end.
+  last.changes.iterChangedRanges((fromA, _toA, fromB, toB) => {
+    const end = Math.min(toB, bodyAfter);
+    if (fromA > bodyBefore || end <= fromB) return;
+    if (from < 0) from = fromB;
+    to = Math.max(to, end);
+  });
+  if (from < 0 || to <= from) return null;
+  const found = after.sliceDoc(from, to).lastIndexOf(text);
+  return found < 0 ? null : from + found + text.length;
+}
+
+/** An item of a pasted list, as `pastedItems` reads it. */
+type PastedItem = NonNullable<ReturnType<typeof pastedItems>>[number];
+
+/** The last line of text of the last pasted item, without its marker: the deepest last one's. */
+function lastPastedText(items: readonly PastedItem[]): string {
+  const item = items.at(-1);
+  if (!item) return '';
+  if (item.more?.some((line) => line.trim() !== '')) {
+    const line = item.more.findLast((each) => each.trim() !== '')!;
+    return line.trim().replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '');
+  }
+  if (item.kids.length) return lastPastedText(item.kids);
+  return item.text.split('\n').at(-1)!.trim();
 }
 
 /** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
@@ -1387,5 +1451,6 @@ export function blockKeys(): Extension {
     keyCaret,
     blockDrag(),
     Prec.lowest(openLineSpaces),
+    lastChange,
   ];
 }

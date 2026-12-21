@@ -520,7 +520,6 @@ describe('block types (format §2.6)', () => {
 
   it('refuses a block that does not stand on its own, or that is in another block', () => {
     for (const [text, word, to] of [
-      ['- a\n- b\n- c\n', 'b', 'p'],
       ['- a\n- b\n', 'b', 'h2'],
       ['Text\n- b\n', 'Text', 'quote'],
       ['## Heading\nText under it.\n', 'Heading', 'p'],
@@ -722,6 +721,67 @@ describe('block types (format §2.6)', () => {
     expect(typed('- a\n- b\n- c\n', rangeOf('- a\n- b\n- c\n', 'b'), block('ol'))).toBe(
       '- a\n1. b\n- c\n',
     );
+  });
+});
+
+// Body on an item of a tight list (#2082): with Track Changes off the item leaves its list as a
+// paragraph, with a blank line above and below it where its neighbors have text, and each half of
+// the list stays tight; tracked, the list is replaced (format §3.12), in every order as it reads.
+describe('Body on an item of a tight list (#2082)', () => {
+  const rows: [doc: string, word: string, off: string][] = [
+    ['- a\n- b\n- c\n', 'b', '- a\n\nb\n\n- c\n'],
+    ['- a\n- b\n- c\n', 'a', 'a\n\n- b\n- c\n'],
+    ['- a\n- b\n- c\n', 'c', '- a\n- b\n\nc\n'],
+    ['# Notes\n\n- a\n- b\n- c\n\nAfter.\n', 'b', '# Notes\n\n- a\n\nb\n\n- c\n\nAfter.\n'],
+    ['1. a\n2. b\n3. c\n', 'b', '1. a\n\nb\n\n3. c\n'],
+    ['- a\n- b\n  more\n- c\n', 'b', '- a\n\nb\n  more\n\n- c\n'],
+    ['- [ ] a\n- [ ] b\n- [ ] c\n', 'b', '- [ ] a\n\nb\n\n- [ ] c\n'],
+  ];
+  for (const [doc, word, off] of rows) {
+    it(`${JSON.stringify(doc)} at ${word}`, () => {
+      const range = { from: doc.indexOf(` ${word}`) + 1, to: doc.indexOf(` ${word}`) + 1 };
+      expect(typed(doc, range, block('p')), 'Track Changes off').toBe(off);
+      const { changes, markIds } = trackedFormatOne(doc, range, block('p'), ctx('n8fx'));
+      const on = applyChanges(doc, changes);
+      expectEveryDecision('Body', doc, on, markIds, { structure: block('p') });
+      expect(newestView(on).text.replace(/\n+$/, ''), 'tracked, newest').toBe(
+        off.replace(/\n+$/, ''),
+      );
+      expect(on, 'one replacement of the list').toMatch(/<!--sub n8fx /);
+    });
+  }
+
+  it('still refuses an item with a block under it, which would go with it', () => {
+    const doc = '- a\n- b\n\n  more\n- c\n';
+    expect(message(() => typed(doc, rangeOf(doc, 'b'), block('p')))).toContain(ON_ITS_OWN);
+  });
+
+  it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {
+    // The list's replacement would fold it in, and rejecting Body alone would lose " mine" (the
+    // review of #2135). Bo's insertion there is no fold: it stays his, beside the replacement.
+    const mine = file('- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma', { p9q8: 'ada' });
+    const range = { from: mine.indexOf('beta'), to: mine.indexOf('beta') };
+    expect(message(() => trackedFormatOne(mine, range, block('p'), ctx('n8fx')))).toContain(
+      ON_ITS_OWN,
+    );
+    const bos = file('- alpha\n- beta<!--ins p9q8--> his<!--/p9q8-->\n- gamma', { p9q8: 'bo' });
+    const { changes, markIds } = trackedFormatOne(bos, range, block('p'), ctx('n8fx'));
+    const on = applyChanges(bos, changes);
+    expectEveryDecision('Body', bos, on, markIds, { structure: block('p') });
+    expect(rejected(on, 'n8fx'), 'his insertion kept').toContain('beta<!--ins p9q8--> his');
+  });
+
+  it('still refuses an item whose text a lazy line goes on, or that is alone in its list', () => {
+    // `--` is more of b's text: a blank line above it would make it a line of its own.
+    for (const [doc, word] of [
+      ['- a\n- b\n--\n', 'b'],
+      ['- a\n1. b\n', 'a'],
+    ] as const) {
+      expect(
+        message(() => typed(doc, rangeOf(doc, word), block('p'))),
+        doc,
+      ).toContain(ON_ITS_OWN);
+    }
   });
 });
 

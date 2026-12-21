@@ -66,7 +66,7 @@ const NOT_A_TYPE =
   "This block can't change type: Markdown writes it in a way a change couldn't give back. Change it in Plain.";
 export const INSIDE =
   "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
-const ON_ITS_OWN =
+export const ON_ITS_OWN =
   'Only a block with a blank line before and after it (or right under a heading, a thematic break or a closing fence) can change into another kind of block: Markdown would read it into the block next to it.';
 const ONE_LINE = 'A heading is one line. Join the lines of this paragraph first.';
 const BREAK_PENDING = 'A pending change to a line break is in the way. Decide it first.';
@@ -1203,6 +1203,10 @@ function planType(
   let shift = 0;
   /** A paragraph's indentation goes with the change, with Track Changes off. */
   let outdented = false;
+  /** An item taken out of its list to be a paragraph, with Track Changes off: the blank lines it
+   * needs above and below it, where its neighbors have text (#2082). */
+  let blankAbove = false;
+  let blankBelow = false;
   if (own) {
     if (!tracked) throw refused(OWN_FIRST);
     const [old] = own.ops;
@@ -1420,7 +1424,9 @@ function planType(
       // indented code, a number other than 1 starts no list, and the items under it are more of
       // that text, which a heading among them would part (#1813 review).
       !indentedAbove(text, block.top) &&
-      (isHeading(to) || (to === 'quote' && above.trim() === '')) &&
+      (isHeading(to) ||
+        (to === 'p' && hasSibling(text, block)) ||
+        (to === 'quote' && above.trim() === '')) &&
       !(
         numberedFromTwo(block.syntax) &&
         above.trim() !== '' &&
@@ -1436,6 +1442,14 @@ function planType(
     // A blank line, the start of the body, or a heading, a thematic break or a closing fence above
     // it, which take no lazy line (the same in every view).
     const stands = standsAfterBlank(text, block.top) || endsBlockAbove(text, block.top);
+    // With Track Changes off, an item of a tight list taken out of it to be a paragraph (Body) gets
+    // a blank line above it and one under it, where the line there has text: one apart from the item
+    // above, which would read it as more of its text, and one from the item below, whose list starts
+    // again. Each half of the list stays as tight as it was (#2082).
+    if (outOfList && to === 'p') {
+      blankAbove = above.trim() !== '';
+      blankBelow = after !== undefined && !isBlank(text, after);
+    }
     if (!outOfList) {
       if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
       const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
@@ -1512,7 +1526,9 @@ function planType(
     }
     for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
     if (own?.segment.close) changes.push({ ...own.segment.close, insert: '' });
-    changes.push({ from: end, to: end, insert: close });
+    const eol = eolOf(text);
+    changes.push({ from: end, to: end, insert: close + (blankBelow ? eol : '') });
+    if (blankAbove) changes.push({ from: block.line, to: block.line, insert: eol });
     return merged(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
   };
   if (own) {
@@ -1546,6 +1562,36 @@ function planType(
         }
       : {}),
   };
+}
+
+/**
+ * Whether a list item has another item of its list right next to it: the nearest line above it, or
+ * the line under its text, that starts an item at the left edge with the same marker (the bullet,
+ * or the number's delimiter). An item alone in its list keeps the refusal for Body, as it was: a
+ * paragraph right above a list item that can interrupt it needs no blank line, and a key that takes
+ * a one-item list out writes it so (#2082).
+ */
+function hasSibling(text: string, block: Block): boolean {
+  const kind = (line: string) => {
+    const match = /^ {0,3}([-+*]|\d{1,9}([.)]))(?:[ \t]|$)/.exec(line);
+    return match ? (match[2] ?? match[1]) : undefined;
+  };
+  const own = kind(lineAt(text, block.line));
+  if (own === undefined) return false;
+  // Above: past the lines of the item before, up to a blank line.
+  for (let at = block.line; at > 0;) {
+    const start = lineStart(text, at - 1);
+    const line = lineAt(text, start);
+    if (line.trim() === '') break;
+    const above = kind(line);
+    if (above !== undefined) {
+      if (above === own) return true;
+      break;
+    }
+    at = start;
+  }
+  const end = lineEnd(text, block.end);
+  return end < text.length && kind(lineAt(text, end + 1)) === own;
 }
 
 /** The box of a task item on the line at `line`: where its mark goes is the character in it. */

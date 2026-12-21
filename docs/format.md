@@ -1025,8 +1025,17 @@ away.
   at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
   or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
   number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
-  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
-  holds the change (§3.12).
+  under a line that is no item, which is that line's text. With Track Changes off, such an item is
+  also taken out of its list to be a paragraph (Body, #2082), where another item of its list stands
+  right above or under it. A blank line goes above it where the line above has text, which would
+  otherwise take it in as a lazy line, and one under it where the next item stands, whose list
+  starts again. Each half of the list stays as tight as it was: `- a⏎- b⏎- c`, Body at `b`, is
+  `- a⏎⏎b⏎⏎- c`. The refusal stays for an item with a block under it in the item (a second
+  paragraph, a sublist), which would go with it; for one whose text a lazy line goes on
+  (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
+  Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
+  paragraph between the two halves of the list, or after it, as well as above it, where no other
+  person's change is in the list's lines.
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,
@@ -3159,7 +3168,18 @@ follows; the pandoc block's is under it.
   person, in either order, goes through (the review of #2086). Not yet where the joined line holds
   a marker: that reject is refused (#2104). Where the other person's insertion follows their
   split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
-  block, and the closer stays after the tag on its line, as above.
+  block, and the closer stays after the tag on its line, as above. Where text follows the image on
+  its line and no other person's split does (`![a](b.png)more`, given a size that parts it), only
+  the author's own new split would part them, after the closer on the tag's line, and the closer
+  can't start the text's line, which a reader would then take for HTML. The paragraph is written
+  as one replacement (§3.12), the parting and the text in its new text:
+  `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->` (#2105). It is kept only where
+  it reads as its newest view; otherwise the first write stands. An agent's `str_replace` that
+  makes this shape is written the same way, as one edit, where its words would collide or read
+  otherwise (§3.11). Not yet where the text ends in a closing delimiter at the end of the document
+  (`![a](b.png)*more*`): the closer then stands on a line of its own, and the newest view ends
+  with one more blank line than the untracked write (#2019's cause); an agent's edit there is
+  refused as before.
 
 ### 3.6 Nesting
 
@@ -3815,7 +3835,9 @@ it, one per line:
     of the move as any plain edit there is (Moving columns, above). With Track Changes on the text
     is an insertion in the row alone, which rejecting the move would take away: the table is
     written as a replacement (§3.12), with the move in its old text, for its mover and for anyone
-    else, at the end of the file as above another block (#1983).
+    else, at the end of the file as above another block (#1983). The replacement ends at the
+    table's last deletion line: a block after it, past a blank line, is no part of the table, and
+    stays out of the old text (#2124).
 - The serializer keeps a table's padding style and never re-pads rows it didn't change, so diffs
   stay small.
 - An alignment change is a point mark in the header row (`align=SPEC`, rule 5 below). The block
@@ -4443,7 +4465,10 @@ guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
 table), and nothing about its markers differs from theirs. In a pandoc file a grid table is a unit
-too, and every tracked edit in one is written this way (§9.7).
+too, and every tracked edit in one is written this way (§9.7). A table's unit is its rows with the
+deletion lines kept below it (§3.7). Below rows kept by a deletion or a move, and no column, it is no
+more: the block after them, past a blank line, is a unit of its own, though a line of markers alone
+goes with the block after it elsewhere (#2124).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer
