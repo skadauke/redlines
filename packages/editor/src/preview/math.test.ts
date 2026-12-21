@@ -2,6 +2,9 @@
 // Math (#1173): `$…$` and `$$…$$` are read as pandoc reads them, and drawn once the host's engine
 // is there; dollar signs that aren't math, code and front matter are left alone.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { forceParsing } from '@codemirror/language';
 import { Text } from '@codemirror/state';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -68,6 +71,38 @@ describe('reading math', () => {
       '-->',
     ].join('\n');
     expect(found(text).map((formula) => formula.tex)).toEqual(['a', 'c']);
+  });
+});
+
+/** The lines both readers hold (packages/format/src/fixtures/math-lines.json), the same for both. */
+const LINES = (
+  JSON.parse(
+    readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../../format/src/fixtures/math-lines.json'),
+      'utf8',
+    ),
+  ) as { cases: { text: string; tex: string[] }[] }
+).cases;
+
+describe('the lines the editor and Quick Look read alike (#1965)', () => {
+  it.each(LINES.map((line) => [line.text, line.tex] as const))('%j holds %j', (text, tex) => {
+    expect(found(text).map((formula) => formula.tex)).toEqual(tex);
+  });
+
+  it('keeps the formulas it read before: an inequality, and a paragraph that starts with a tag', () => {
+    // (These read the same at the base of #1990; its first rule lost them.)
+    expect(found('Inequalities $x<y$ and $z>w$ here.').map((f) => f.tex)).toEqual(['x<y', 'z>w']);
+    expect(found('text <!--ins k3x9-->$a<b$<!--/k3x9--> and $c>d$').map((f) => f.tex)).toEqual([
+      'a<b',
+      'c>d',
+    ]);
+    expect(found('<b>Note:</b> see $x^2$ and more $y$.').map((f) => f.tex)).toEqual(['x^2', 'y']);
+    expect(found('<span>hi</span> $x$\ncontinued $y$\n\nafter $z$').map((f) => f.tex)).toEqual([
+      'x',
+      'y',
+      'z',
+    ]);
+    expect(found('Line $x [i](j) y$ end.').map((f) => f.tex)).toEqual(['x [i](j) y']);
   });
 });
 

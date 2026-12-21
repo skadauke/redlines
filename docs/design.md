@@ -121,7 +121,9 @@ between windows of one Mac and planned across networks (§7). The editor is not 
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173; read only in prose, never in an address, indented code or a `.md` file's HTML, and shown as written where Temml can't read it, #1965) drawn; running their code cells is not what Redlines does. Export
+document has a formula, #1173; read only in prose, never in an address, indented code or a `.md`
+file's HTML block, and shown as written where Temml can't read it, #1965) drawn; running their code
+cells is not what Redlines does. Export
 to Word writes a Quarto document with its tracked changes and comments, and with its citations and
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to

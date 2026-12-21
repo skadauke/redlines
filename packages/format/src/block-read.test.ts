@@ -1,6 +1,6 @@
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
-import { readBlocks, sameBlocks } from './block-read.ts';
+import { htmlBlockStart, readBlocks, sameBlocks } from './block-read.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 
 /** The HTML that CommonMark (micromark) makes of a text. */
@@ -227,5 +227,37 @@ describe('sameBlocks', () => {
       expect(html(`${head}\n${tail}`), label).toBe(html(`${head}\n\n${tail}`));
     }
     expect(same).toBeGreaterThan(texts / 10);
+  });
+});
+
+describe('htmlBlockStart (#1965)', () => {
+  it('starts an HTML block where CommonMark starts one, and no other', () => {
+    const lines = [
+      '<b>Note:</b> see $x^2$.',
+      '<kbd>Ctrl</kbd> then $a$',
+      '<a href="u">link</a> and $x$',
+      '<span>hi</span> $x$',
+      '<div>A note: $x^2$.</div>',
+      '</p>',
+      '<span>',
+      '<span title="$t$">',
+      '<details open>',
+      '<!-- a comment',
+      '<pre>',
+      '<x$y$>',
+      'text',
+    ];
+    for (const line of lines) {
+      // A block of HTML comes out as it was written; a paragraph comes out in <p>.
+      const html = micromark(`${line}\n`, { allowDangerousHtml: true });
+      const block = !html.startsWith('<p>');
+      expect([line, htmlBlockStart(line) !== undefined]).toEqual([line, block]);
+    }
+  });
+
+  it('lets a paragraph go on past a line that is one whole tag', () => {
+    expect(htmlBlockStart('<span>', true)).toBeUndefined();
+    expect(htmlBlockStart('<div>', true)).toBeNull();
+    expect(micromark('text\n<span>\n', { allowDangerousHtml: true })).toMatch(/^<p>/);
   });
 });

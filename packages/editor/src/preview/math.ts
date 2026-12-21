@@ -27,6 +27,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import { htmlBlockStart } from '@redlines/format';
 import type { MarkdownDialect } from '../api.ts';
 import { wholeBlocks } from '../block-selection.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -89,22 +90,40 @@ function closingInline(text: string, from: number): number {
   return -1;
 }
 
-/** A line that opens an HTML block (`<div>`, `</p>`), whose text is HTML and no Markdown's. */
-const HTML_BLOCK = /^ {0,3}<\/?[A-Za-z][\w-]*(?:[\s/>]|$)/;
 /** A line indented as code is: four spaces, or a tab. */
 const INDENTED = /^(?: {4}|\t| {1,3}\t)/;
 /** A list item's first line. */
 const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+/** CommonMark's attribute of a tag (§6.6): a quoted or unquoted value may hold a `$`. */
+const ATTRIBUTE_OF_TAG = String.raw`(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>\x60]+|'[^']*'|"[^"]*"))?)`;
 /**
- * What in a line is no prose, where a dollar is no formula's: a link's destination, an autolink, a
- * bare address, a tag, and a link reference's definition (#1965).
+ * What in a line is no prose, where a dollar is no formula's (#1965): a link's or a picture's
+ * destination and title (a picture's alt text is its caption, drawn with its formulas), an autolink, a bare address, a tag (as CommonMark
+ * reads one: `$x<y$ and $z>w$` holds none), and a link reference's definition.
  */
-const NOT_PROSE =
-  /\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|<[A-Za-z][\w+.-]*:[^\s<>]*>|<[^\s<>@]+@[^\s<>]+>|(?:https?:\/\/|www\.)[^\s<]*|<\/?[A-Za-z][^<>]*>|^ {0,3}\[[^\]]+\]:[ \t]*\S+/g;
+const NOT_PROSE = new RegExp(
+  [
+    String.raw`\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)`,
+    String.raw`<[A-Za-z][\w+.-]*:[^\s<>]*>`,
+    String.raw`<[^\s<>@]+@[^\s<>]+>`,
+    String.raw`(?:https?:\/\/|www\.)[^\s<]*`,
+    String.raw`<[A-Za-z][A-Za-z0-9-]*${ATTRIBUTE_OF_TAG}*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>`,
+    String.raw`^ {0,3}\[[^\]]+\]:.*`,
+  ].join('|'),
+  'g',
+);
 
-/** `text` with what is no prose blanked, in its place. */
-const prose = (text: string): string =>
-  text.includes('$') ? text.replace(NOT_PROSE, (part) => ' '.repeat(part.length)) : text;
+/**
+ * The stretches of a line that are no prose. The dollars are read first, and a formula that starts
+ * or ends in one is none: a stretch never reaches into a formula that is outside it.
+ */
+function notProse(text: string): { from: number; to: number }[] {
+  if (!text.includes('$')) return [];
+  return [...text.matchAll(NOT_PROSE)].map((found) => ({
+    from: found.index,
+    to: found.index + found[0].length,
+  }));
+}
 
 /**
  * The formulas of `doc`. In GitHub's dialect an HTML block is HTML, where a dollar is text; pandoc
@@ -125,15 +144,17 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       }
     }
   }
-  // Where the lines are: in an indented code block, in an HTML block, in a list (whose indented
-  // lines are its items' paragraphs), and whether the line before was blank.
+  // Where the lines are: in an indented code block, in an HTML block (until its end: a blank line,
+  // null, or a closing tag), in a list (whose indented lines are its items' paragraphs; code in an
+  // item or a quote, indented past its text, is still read as text: the container's indent isn't
+  // counted), and whether the line before was blank.
   let indented = false;
-  let html = false;
+  let html: RegExp | null | undefined;
   let list = false;
   let afterBlank = true;
   for (; n <= doc.lines; n++) {
     const line = doc.line(n);
-    const text = prose(blanked(line.text, comment));
+    const text = blanked(line.text, comment);
     const fence = FENCE.exec(line.text);
     const blank = line.text.trim() === '';
     const wasBlank = afterBlank;
@@ -142,8 +163,8 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       if (fence?.[1] && fence[1][0] === code[0] && fence[1].length >= code.length) code = null;
       continue;
     }
-    if (html) {
-      html = !blank;
+    if (html !== undefined) {
+      if (html === null ? blank : html.test(line.text)) html = undefined;
       continue;
     }
     if (indented) {
@@ -159,8 +180,13 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       }
     } else if (ITEM.test(line.text)) list = true;
     else if (wasBlank) list = false;
-    if (dialect === 'gfm' && HTML_BLOCK.test(line.text)) {
-      html = true;
+    // An HTML block, as CommonMark starts one (a comment is read apart, as Redlines' markers are).
+    const opens =
+      dialect === 'gfm' && !/^ {0,3}<!--/.test(line.text)
+        ? htmlBlockStart(line.text, !wasBlank)
+        : undefined;
+    if (opens !== undefined) {
+      if (opens === null || !opens.test(line.text)) html = opens;
       continue;
     }
     if (fence?.[1]) {
@@ -192,8 +218,13 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       }
       continue;
     }
-    // Formulas inside a line.
+    // Formulas inside a line: none that starts or ends where the line is no prose.
     const plain = (from: number, to: number) => line.text.slice(from, to) === text.slice(from, to);
+    const away = notProse(text);
+    const inProse = (open: number, close: number) =>
+      !away.some(
+        (part) => (open >= part.from && open < part.to) || (close >= part.from && close < part.to),
+      );
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '\\') {
         i++;
@@ -203,7 +234,7 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       if (text[i + 1] === '$') {
         const close = closingDisplay(text, i + 2);
         const tex = close < 0 ? '' : text.slice(i + 2, close).trim();
-        if (close < 0 || !tex || !plain(i, close + 2)) {
+        if (close < 0 || !tex || !plain(i, close + 2) || !inProse(i, close + 1)) {
           i += 1;
           continue;
         }
@@ -224,7 +255,7 @@ function read(doc: Text, dialect: MarkdownDialect = 'gfm'): MathRange[] {
       }
       if (/[\s$]/.test(text[i + 1] ?? ' ')) continue;
       const close = closingInline(text, i + 1);
-      if (close < 0 || !plain(i, close + 1)) continue;
+      if (close < 0 || !plain(i, close + 1) || !inProse(i, close)) continue;
       found.push({
         from: line.from + i,
         to: line.from + close + 1,
