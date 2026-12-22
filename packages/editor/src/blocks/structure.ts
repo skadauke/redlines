@@ -607,6 +607,9 @@ function blockFrom(state: EditorState, n: number, step: 1 | -1): Block | null {
   return null;
 }
 
+/** The document's first block, past the blank lines and lines of markers before it; null for none. */
+export const firstBlock = (state: EditorState): Block | null => blockFrom(state, 1, 1);
+
 /** The blocks before and after `block`, past the blank lines and lines of markers between. */
 export function neighbours(
   state: EditorState,
