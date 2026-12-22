@@ -633,7 +633,14 @@ would go after the opener and leave the text short of its item. A task's box is 
 starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
 its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
 reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
-the change is written).
+the change is written). Nor, with Track Changes on, in front of the change's own opener, whose
+carrier would stand in the heading the same way: the list is replaced as a unit (§3.12), with the
+list after it where the new task joins it (`1. a⏎   - ⏎- d`, both lists), but not where the list
+holds another person's pending change or comment, which the replacement's old text would take in
+and its new text have as plain text. There, and where no replacement reads alike, the change is
+refused ("This item's text is a heading, read so from the line under it: a box in front of it can't
+be tracked."), and the editor offers to make it with Track Changes off, which writes the box as the
+heading's text (#2027).
 
 An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
 list (#1601): its marker is all there is to change, and it is written as the list's other items are
@@ -2214,6 +2221,20 @@ that line so that it reads as it did (#1838):
   of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
 - A rule (`---`) indented one to three spaces, short of the item's text, gets the blank line that
   keeps it a rule, as a rule at the item's own column does (above).
+- The same holds at the item's last block where it is a paragraph after its first (#2062): the
+  item's later blocks leave the list with it, and out of it a lazy `--` or `===` in that paragraph,
+  or a rule right under it, would underline it. `- one⏎⏎  more⏎--` leaves `one⏎⏎  more⏎\--`, and
+  `- one⏎⏎  more⏎---` leaves `one⏎⏎  more⏎⏎---`. With Track Changes on, the backslashes are one
+  replacement of that paragraph's text (`<!--sub k3x9 more\n-\x2d-->`), beside the marker's
+  deletion, and the blank line an insertion of a line break, all the key's marks in one `group`
+  (§5.4), one decision: no order takes the marker out and leaves the line that would underline the
+  paragraph (the second look at #2146). Where the format can't write those
+  finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
+  the list at once. Where neither is written as planned (a backslash in both paragraphs, a
+  backslash and a blank line in the last, lines that move by the item's offset), the item is kept.
+  The replacement never writes a mark's marker again as new text: beside a pending change in the
+  paragraph it starts after the change's last marker, where text is left on that line
+  (`more<!--ins k3x9--> y<!--/k3x9--> and⏎--`), and otherwise the item is kept.
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.
