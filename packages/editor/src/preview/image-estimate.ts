@@ -186,6 +186,10 @@ const roomsPlugin = ViewPlugin.fromClass(
     private touchesPictures(update: ViewUpdate): boolean {
       let touches = false;
       const rooms = update.startState.field(roomsField);
+      // The lines already read, which held no picture: changes on one long line (a ranged delete's
+      // old text is one) read it once, not once each.
+      let readFrom = -1;
+      let readTo = -1;
       update.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
         if (touches) return;
         if (PICTURE.test(inserted.toString())) touches = true;
@@ -193,7 +197,11 @@ const roomsPlugin = ViewPlugin.fromClass(
         else {
           const line = update.state.doc.lineAt(fromB);
           const end = update.state.doc.lineAt(toB);
-          if (PICTURE.test(update.state.sliceDoc(line.from, end.to))) touches = true;
+          if (line.from < readFrom || end.to > readTo) {
+            if (PICTURE.test(update.state.sliceDoc(line.from, end.to))) touches = true;
+            readFrom = line.from;
+            readTo = end.to;
+          }
           rooms.between(fromA, toA, () => {
             touches = true;
           });
