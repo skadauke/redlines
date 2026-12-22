@@ -14,6 +14,7 @@ import { dialectFacet } from '../dialect.ts';
 import { mathOf } from '../preview/math.ts';
 import { citationsOf } from '../preview/quarto-cites.ts';
 import { bodyEnd, parsedField, viewModeField } from './field.ts';
+import { treeThrough } from '../blocks/structure.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -28,7 +29,7 @@ const CLOSING = new Set([')', ']', '}', '`']);
 const OPENING_CONTEXT = /^$|[\s([{“‘—–/-]$/u;
 
 function inCode(state: EditorState, pos: number): boolean {
-  for (let node = syntaxTree(state).resolveInner(pos, -1); node.parent; node = node.parent) {
+  for (let node = treeThrough(state, pos).resolveInner(pos, -1); node.parent; node = node.parent) {
     if (CODE.has(node.name)) return true;
   }
   return false;
@@ -61,7 +62,7 @@ const UNCORRECTED = new Set([
 
 /** Whether `pos` is inside, not at an edge of, code, a URL or an HTML comment. */
 function inUncorrected(state: EditorState, pos: number): boolean {
-  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1);
+  let node: SyntaxNode | null = treeThrough(state, pos).resolveInner(pos, 1);
   for (; node; node = node.parent) {
     if (UNCORRECTED.has(node.name) && node.from < pos && pos < node.to) return true;
   }

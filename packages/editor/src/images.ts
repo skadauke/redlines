@@ -4,7 +4,7 @@
 // insertion (a tracked one while Track Changes is on), which Undo takes back in one step. The
 // editor knows nothing of where files are kept: that is the host's (`EditorOptions.onImageFiles`).
 
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
@@ -16,6 +16,7 @@ import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
 import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typing.ts';
+import { treeThrough } from './blocks/structure.ts';
 
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
 export const IMAGE_IN_CODE = "A picture can't go inside code. Put the caret outside it.";
@@ -104,7 +105,7 @@ type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 /** The syntax tree, parsed to `pos`'s line: the state's own tree covers only what the parser has
  * reached, which in a long document can end before the place an image is put (#2091). */
 function treeAt(state: EditorState, pos: number) {
-  return ensureSyntaxTree(state, state.doc.lineAt(pos).to, 50) ?? syntaxTree(state);
+  return treeThrough(state, pos);
 }
 
 /** Whether the syntax at `pos`, looking to its `side`, is in a node called one of `names`. */

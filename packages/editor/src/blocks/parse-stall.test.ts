@@ -3,10 +3,9 @@
 // parses the document to the end before every step, as a browser's idle time does between a
 // person's keys; these scripts don't (`unparsed`), and a clock that jumps 25 ms at every reading
 // uses up every parse budget at once, as a stalled machine does. The rows that fail are the
-// acceptance rows of #2172: each passes on a normal clock (the first block), and fails on the
-// jumping one until the steps parse as far as they read (the second, `it.fails`, which fails once
-// that is fixed, so that its mark is taken away). The tight list is #2172's alone: with
-// `tightListAround` parsing as far as it reads, it passes on the jumping clock (checked by hand).
+// acceptance rows of #2172: each passes on a normal clock (the first block), and on the jumping one
+// (the second), since a key parses through its block and the next before it judges them
+// (`treeThrough`, `parseAhead`).
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor } from '../index.ts';
@@ -92,13 +91,13 @@ describe('a key on a tree parsed as it stands, a normal clock', () => {
 });
 
 describe('a key on a tree a stall stopped short (#2172, #2115)', () => {
-  it.fails('an empty item in a tight list, a decision, the caret gone (#2172)', () => {
+  it('an empty item in a tight list, a decision, the caret gone (#2172)', () => {
     let clock = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => (clock += 25));
     tightList();
   });
   for (const row of ROWS) {
-    it.fails(row.name, () => {
+    it(row.name, () => {
       let clock = Date.now();
       vi.spyOn(Date, 'now').mockImplementation(() => (clock += 25));
       play(row);
