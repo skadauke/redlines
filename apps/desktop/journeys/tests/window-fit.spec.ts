@@ -1,11 +1,16 @@
 // The small windows at their own size (#2231, #2232): About Redlines with a test build's long
 // version line, and setup's cards in the 560 by 440 point Preferences window, where the first start
-// shows them. Each is the page at the size its window has (src-tauri/tauri.conf.json), and nothing
+// shows them, there also at the window zoom's largest. Each is the page at the size its window has (src-tauri/tauri.conf.json), and nothing
 // in it runs past the window's edges.
 
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../src/journey.ts';
+
+// The text size is the document's: About and Preferences keep their sizes at every one of them, so
+// the 200% looks would draw these windows as the 100% ones do. What makes them larger is the window
+// zoom, measured below in the 100% looks.
+test.skip(({ textSize }) => textSize !== 1, 'the text size does not reach these windows');
 
 /** The window's size in the app's own config, by its label. */
 function windowSize(label: string): { width: number; height: number } {
@@ -126,6 +131,18 @@ for (const [kind, about, lines] of [
   });
 }
 
+/** Every visible element of `root` that runs past the window's left or right edge. */
+async function sideways(root: Locator): Promise<string[]> {
+  return root.evaluate((element) =>
+    [element, ...element.querySelectorAll('*')]
+      .filter((each) => {
+        const box = each.getBoundingClientRect();
+        return box.width && box.height && (box.left < 0 || box.right > window.innerWidth + 0.5);
+      })
+      .map((each) => `${each.className || each.tagName}: ${(each.textContent ?? '').slice(0, 40)}`),
+  );
+}
+
 /**
  * What of a card's words and fields runs under its scroll bar, or past it: what is past the inner
  * edge of the box that scrolls.
@@ -142,6 +159,24 @@ async function underTheBar(sheet: Locator): Promise<string[]> {
   });
 }
 
+/** Goes through setup's cards from the first, with `check` on each: a long name, then each card. */
+async function throughTheCards(sheet: Locator, check: (card: string) => Promise<void>) {
+  await expect(sheet).toContainText('Filled in from this Mac’s account.');
+  await check('Who are you?');
+  // A name longer than the field: the field keeps its width, and the card stays in the window.
+  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
+  await check('a long name');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await check('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  await check('Extras');
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await check('Extras, installed');
+}
+
 test("setup's cards fit the Preferences window they are shown in, at its own size (#2232)", async ({
   page,
 }) => {
@@ -153,28 +188,54 @@ test("setup's cards fit the Preferences window they are shown in, at its own siz
   await page.goto('/preferences.html?welcome&identity-from=account');
   const sheet = page.locator('.rl-onb');
   // Each card is whole in the window, scrolls not at all, and nothing of it is under a bar.
-  const fits = async (card: string) => {
+  await throughTheCards(sheet, async (card) => {
     expect(await outside(sheet), card).toEqual([]);
     expect(await scrolling(page), card).not.toContainEqual(
       expect.stringMatching(/^rl-onb-content/),
     );
     expect(await underTheBar(sheet), card).toEqual([]);
-  };
-  await expect(sheet).toContainText('Filled in from this Mac’s account.');
-  await fits('Who are you?');
-  // A name longer than the field: the field keeps its width, and the card stays in the window.
-  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
-  await fits('a long name');
-  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet).toContainText('Your agent');
-  await fits('Your agent');
-  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
-  await fits('Extras');
-  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
-  await fits('Extras, installed');
+  });
 });
+
+// The window zoom at its largest, 200% (#2232). The app grows Preferences with the zoom, so the
+// page keeps its 560 by 440 (src-tauri/src/zoom.rs, `zoomed_size`), unless the screen holds the
+// window back: on a 1280 by 800 screen it is 1120 by 776 points, which leaves the page 560 by 388.
+// A page zoom of 200% lays a page out as a page of half the window's points at 100% does, with
+// `--rl-zoom` at 2 (the frame's units, zoom.css): that is what stands in for it here, through the
+// level the app hands a new page (`__REDLINES_ZOOM__`).
+for (const [screen, height] of [
+  ['with room for it', windowSize('preferences').height],
+  ['held to a 1280 by 800 screen', 388],
+] as const) {
+  test(`setup's cards at a window zoom of 200%, ${screen}: in the window, nothing under a bar (#2232)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: windowSize('preferences').width, height });
+    await look(page);
+    await classicScrollBars(page);
+    await page.addInitScript(() => Object.assign(window, { __REDLINES_ZOOM__: 2 }));
+    await page.goto('/preferences.html?welcome&identity-from=account');
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--rl-zoom'),
+      ),
+    ).toBe('2');
+    const sheet = page.locator('.rl-onb');
+    await throughTheCards(sheet, async (card) => {
+      // The card is in the window; where the window is shorter than the card, its box scrolls,
+      // and what it scrolls is below until scrolled to, but nothing runs past a side.
+      await expect(sheet, card).toBeInViewport({ ratio: 1 });
+      expect(await sideways(sheet), card).toEqual([]);
+      expect(await underTheBar(sheet), card).toEqual([]);
+      // And every button can be scrolled to, and is then whole in the window.
+      for (const button of await sheet.getByRole('button').all()) {
+        if (!(await button.isVisible())) continue;
+        await button.scrollIntoViewIfNeeded();
+        await expect(button, `${card}: ${await button.textContent()}`).toBeInViewport({ ratio: 1 });
+      }
+    });
+  });
+}
 
 test('a card that does scroll keeps a gutter for a classic bar, and nothing under it (#2232)', async ({
   page,
