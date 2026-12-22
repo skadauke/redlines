@@ -587,8 +587,11 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       return;
     }
     const column = container.getBoundingClientRect();
+    // A container that scrolls keeps room at its right for a classic scrollbar (the page's
+    // `scrollbar-gutter`), which the column it centers is not in (#2193).
+    const gutter = Math.max(0, container.offsetWidth - container.clientWidth);
     const left = `${Math.max(0, Math.round(column.left))}px`;
-    const right = `${Math.max(0, Math.round(win.innerWidth - column.right))}px`;
+    const right = `${Math.max(0, Math.round(win.innerWidth - column.right + gutter))}px`;
     if (panel.style.getPropertyValue('--rl-dock-left') !== left) {
       panel.style.setProperty('--rl-dock-left', left);
     }

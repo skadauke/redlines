@@ -1239,6 +1239,20 @@ describe('docked, by the wrench or the preference', () => {
     expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('');
   });
 
+  it('is centered on the text, not on a classic scrollbar’s room beside it (#2193)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    container.getBoundingClientRect = () =>
+      ({ left: 240, right: window.innerWidth, top: 0, bottom: 800 }) as DOMRect;
+    // A scroller 15 px of whose width is the scrollbar's.
+    Object.defineProperty(container, 'offsetWidth', { value: 800 });
+    Object.defineProperty(container, 'clientWidth', { value: 785 });
+    const { toolbar } = mount('Hello', { container });
+    toolbar.setAtBottom(true);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('240px');
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('15px');
+  });
+
   it('follows the preference, and goes with it', () => {
     const changes: boolean[] = [];
     const { toolbar } = mount('Hello', { onChange: (shown) => changes.push(shown) });
