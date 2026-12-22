@@ -253,9 +253,7 @@ test.describe('a replaced heading’s new text @blocks', () => {
     await j.shot('heading-replaced-caret-away');
   });
 
-  test('shows the new text alone in the simple look, at the column’s edge (#2153)', async ({
-    start,
-  }) => {
+  test('shows the new text alone in the simple look (#2153)', async ({ start }) => {
     const j = await start({ doc, tracking: false, view: 'simple' });
     const text = await j.cmText();
     await j.place(text.indexOf('## ') + 3);
