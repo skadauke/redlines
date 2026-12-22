@@ -3062,15 +3062,21 @@ Next paragraph.
   quote or a list item) the closer stands alone on the line after the closing fence, with the
   container's prefix, and accepting leaves one blank line more, as any closer after a closing fence
   does (§3.3). Rejecting gives the old block back, byte for byte.
-- At the end of the document the closer stands alone on the body's last line, after the closing
-  fence (or the last line of indented code), with only the closers of the replacements around it,
-  each alone on its line, and then the ledger or the file's end after it. There the line break in
-  front of it is its syntax, as after a tag alone on its line (§3.3), and every view takes it with
-  the closer: the block's own last line break is the one that the file keeps after the ledger, or
-  none where the file had none. So the newest view, the original view, accepting and rejecting end
-  as the untracked file does, with or without a final line break, in LF and CRLF, and in every
-  order of the replacements around it (#2019). Before, the closer's line was left in the newest
-  view, and accepting wrote one blank line more at the end of the file. In a quote or a list item the
+- At the end of the document the closer stands alone on the body's last line, right under the
+  closing fence (or the last line of indented code), where it could not have shared that line, with
+  the ledger or the file's end after it (closers of other replacements alone on their lines may stand
+  between). Where the old text ends with no line break, the line break in front of the closer is its
+  syntax, as after a tag alone on its line (§3.3): every view and decision takes it with the closer,
+  so that the block's own last line break is the one the file keeps after the ledger, or none where
+  the file had none (#2019). Where the old text ends in a line break (the file had blank lines after
+  the block), the line break in front of the closer is the new text's own, as before. Any other
+  closer at the end of the document (after a paragraph, a heading, an item or a table, where it could
+  have shared the line, or a Return typed there) reads as it always has. A replacement written inside
+  the new text of such a replacement, where the order of deciding the two would end the document with
+  a line break more or less, isn't written (#2310, until #2318 places its closer): the editor would
+  ask to make the edit untracked, but Track Changes off can't make it there either (it would split
+  the replacement where Markdown can't hold its marks), so it is refused, "Track Changes can't record
+  this edit exactly." In a quote or a list item the
   opener stands on a line of its own with the container's prefix, and every line of the block keeps
   it.
 - A fenced block with no closing fence runs to the end of its container, or of the file
@@ -4571,13 +4577,20 @@ already, so that no blank line is added to the file. A text that ends in two or 
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
 
-A replacement's closer alone on the body's last line, with only the closers of other replacements
-alone on their lines and then the ledger or the file's end after it, takes the line break in front
-of it, in every view and decision, as §3.5 says for a code block at the end of the document (#2019,
-`closerRange` in `blocks.ts`): the unit's new text ends with its own last line break, which the file
-keeps after the ledger, so the one in front of the closer is the closer's. The rule reads the file;
-the writer is as it was, so files written before read right too. It is a replacement's closer only:
-an insertion's closer alone on the last line follows a line break that is inserted text.
+A replacement's closer alone on the body's last line takes the line break in front of it only as
+§3.5 says for a code block at the end of the document (#2019, `closerRange` in `blocks.ts`): right
+under a closing fence or a line of indented code at the top level (past closers alone on their
+lines), with the ledger or the file's end after it, and with an old text that ends with no line
+break. Then the unit's new text ends with its own last line break, which the file keeps after the
+ledger, and the one in front of the closer is the closer's. Every other closer reads as before, byte
+for byte: one after a line it could have shared (a paragraph, a heading, an item, a table, a
+definition), where the line break in front of it may be typed text; one whose old text ends in a line
+break; and an insertion's, whose line break in front is inserted text. The writer writes what it
+wrote before. An edit that writes a replacement inside the new text of one whose closer takes its
+line break, where deciding the two in one order or the other ends the document otherwise, isn't
+written (`code-end-orders.ts`, #2310): it is refused in the words of the ladder's last rung, which
+the editor asks about only where Track Changes off can make the edit, and there it can't. #2318 is
+the writer's change that will write it instead.
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

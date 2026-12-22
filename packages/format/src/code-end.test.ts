@@ -3,10 +3,13 @@
 // in front of it, so that the views, accepting and rejecting end as the untracked file does.
 
 import { describe, expect, it } from 'vitest';
+import { suggestReplace } from './agent.ts';
 import { applyChanges } from './changes.ts';
-import { acceptAll, rejectAll } from './decide.ts';
+import { acceptAll, reject, rejectAll } from './decide.ts';
+import { EditError } from './errors.ts';
 import { ada, bo, context, expectEveryOrderAlike, exactly } from './test-helpers.ts';
-import { trackedEdit } from './track.ts';
+import { NO_FINE_FORM, trackedEdit } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
 import { newestView, originalView } from './views.ts';
 
 /** Types `insert` in front of the last `word` of `text` as `author`, Track Changes on. */
@@ -74,5 +77,95 @@ describe('what the rule leaves as it was', () => {
     const file = '<!--ins k3x9-->More\n<!--/k3x9-->';
     expect(newestView(file).text).toBe('More\n');
     expect(originalView(file).text).toBe('');
+  });
+});
+
+// The review of #2310: the rule holds only where the closer could not share the line above it (a
+// closing fence, a line of indented code) and the old text ends with no line break; everything else
+// reads as before, and the writer's bytes are as they were.
+describe('the review of #2310', () => {
+  /** `text` with `insert` typed over its last `word` (`at` past its start) by Ada, tracked. */
+  const over = (text: string, word: string, insert: string, length = 0, at = 0): string => {
+    const from = text.lastIndexOf(word) + at;
+    return applyChanges(
+      text,
+      trackedEdit(
+        text,
+        { from, to: from + length, insert },
+        context(ada, ['k3x9', 'm4n5', 'p6q7']),
+      ),
+    );
+  };
+
+  it('C1: a code block with more than one final line break keeps them all', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const final of [eol + eol, eol + eol + eol]) {
+        const before = ['```', 'apples pears', '```'].join(eol) + final;
+        expectEnds(over(before, 'apples', 'x'), before.replace('apples', 'xapples'), before);
+      }
+    }
+  });
+
+  it('C1: a fence never closed keeps the final line break the file had', () => {
+    const file = over('```\napples pears\n', 'apples', 'x');
+    expect(newestView(file).text).toMatch(/\n$/);
+    expect(applyChanges(file, acceptAll(file))).toMatch(/\n$/);
+  });
+
+  it('C2: a Return typed at the end of a replacement that ends the document is kept', () => {
+    for (const before of ['apples pears\n', '# apples pears\n', '- apples pears']) {
+      const want = before.replace('pears', 'plums\n');
+      expectEnds(over(before, 'pears', 'plums\n', 5), want, before);
+    }
+  });
+
+  it("C3: an agent's replacement in indented code at the end is written, not refused", () => {
+    const before = '# Plan\n\n    make all\n    make test\n';
+    const file = applyChanges(
+      before,
+      suggestReplace(before, 'make test', 'make check', context(ada, ['k3x9'])).changes,
+    );
+    expectEnds(file, before.replace('make test', 'make check'), before);
+  });
+
+  it("C3: a letter after another person's replacement of indented code is written", () => {
+    const before = '    apples pears\n\n';
+    const theirs = typed(before, 'pears', 'ripe ', bo, ['b2c4']);
+    const file = over(theirs, 'pears', 'x', 0, 5);
+    expectEnds(file, '    apples ripe pearsx\n\n', before);
+  });
+
+  it('C3: a Return in a replacement of indented code that ends the document is refused, in true words', () => {
+    // Ada's own, and Bo's: no reading ends the document alike in every order of deciding the two
+    // replacements (#2318), and Track Changes off can't make it there either.
+    for (const final of ['', '\n']) {
+      for (const who of [ada, bo]) {
+        const before = `    apples pears${final}`;
+        const theirs = typed(before, 'pears', 'ripe ', who, ['b2c4']);
+        const label = `${who.handle} ${JSON.stringify(final)}`;
+        expect(() => over(theirs, 'pears', '\n'), label).toThrow(NO_FINE_FORM);
+        const at = theirs.lastIndexOf('pears');
+        expect(() => untrackedEdit(theirs, { from: at, to: at, insert: '\n' }), label).toThrow(
+          EditError,
+        );
+      }
+    }
+  });
+
+  it('C5: rejecting in a file that an older build wrote there still works', () => {
+    const old =
+      '<!--sub b2c4     apples pears-->\n\n<!--sub k3x9     apples ripe pears-->\n\n    apples ripe \npears\n<!--/k3x9-->\n<!--/b2c4-->\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace, email: ada@example.org}\n  bo: {name: Bo Chen, email: bo@example.org}\nmarks:\n  b2c4: {by: bo, at: 2026-10-31T09:00Z}\n  k3x9: {by: ada, at: 2026-10-31T09:00Z}\n-->\n';
+    expect(() => applyChanges(old, reject(old, 'k3x9'))).not.toThrow();
+  });
+
+  it('C4: two closers on one line after a definition read alike in every order', () => {
+    const theirs = typed('![a][pic]\n\n[pic]: picture.png\n', 'ure.png', 'x', bo, ['b2c4']);
+    const at = theirs.lastIndexOf('png') + 2;
+    const file = applyChanges(
+      theirs,
+      trackedEdit(theirs, { from: at, to: at + 1, insert: '' }, context(ada, ['k3x9'])),
+    );
+    expect(file).toMatch(/\n<!--\/k3x9--><!--\/b2c4-->\n\n<!-- redlines/);
+    expectEveryOrderAlike('every order', file, exactly);
   });
 });

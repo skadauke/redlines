@@ -48,9 +48,12 @@ describe('⌥↑ on code with no closing fence', () => {
       doc: 'A paragraph above.⏎⏎```js⏎const total = items.length;⏎console.log(total);‸',
       keys: ['Alt-ArrowUp'],
       tc: true,
+      // The closer ends the last line, as the file has no line break at its end (#2019): the newest
+      // view is the file Track Changes off writes.
       expect: {
         caret:
-          '<sub A paragraph above.⏎⏎```js⏎const total = items.length;⏎console.log(total);>⏎⏎```js⏎const total = items.length;⏎console.log(total);‸⏎```⏎⏎A paragraph above.⏎</sub>',
+          '<sub A paragraph above.⏎⏎```js⏎const total = items.length;⏎console.log(total);>⏎⏎```js⏎const total = items.length;⏎console.log(total);‸⏎```⏎⏎A paragraph above.</sub>',
+        newest: '```js⏎const total = items.length;⏎console.log(total);⏎```⏎⏎A paragraph above.',
       },
     },
     {

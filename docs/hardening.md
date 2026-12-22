@@ -472,6 +472,16 @@ its case; each is a bug. The list is what has been found, not a count of what is
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
 
+- A Return (or any edit that writes a replacement) inside the new text of a replacement of code
+  that ends the document, whose closer takes the line break in front of it (format §3.5, #2019), is
+  refused ("Track Changes can't record this edit exactly."; Track Changes off can't make it there
+  either, so nothing is asked, and accepting the replacement first and tracking the edit would leave
+  the extra line break that a tracked Return in indented code at the end leaves): the writer puts the inner closer on a line of its
+  own above the outer one, and no reading of that file ends the document alike in every order of
+  deciding the two (`code-end-orders.ts`, #2310; 63 of the 10,640 rows of #2310's review, all
+  indented code). The writer's change is #2318. Old files of that shape read as their newest view
+  in some orders only, as they did before #2019.
+
 - Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
   written as a replacement of the item only where it is its list's first, outside a quote, with no
   marker in the list and the block above and 600 characters at most (#2202, format §3.12).

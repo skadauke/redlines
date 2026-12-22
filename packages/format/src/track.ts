@@ -145,6 +145,7 @@ import {
   theirChange,
 } from './code-edit.ts';
 import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { codeEndOrdersDiffer } from './code-end-orders.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -6436,7 +6437,7 @@ function editsWidening(
   if (text.includes('<!--sub ') && gridEdits(text, edits)) {
     return editsWideningOnce(text, edits, ctx, widening);
   }
-  return againInOwnSub(
+  const written = againInOwnSub(
     text,
     edits,
     ctx,
@@ -6444,6 +6445,12 @@ function editsWidening(
     (again, more, made) => editsWideningOnce(again, more, made, true),
     readsOtherOnce,
   );
+  // A replacement written inside the new text of one that ends the document in code, whose closer
+  // takes the line break in front of it: where the order of deciding them ends the document
+  // otherwise, no reading holds, and the edit is refused (format §3.5, #2310, until #2318).
+  const differ = codeEndOrdersDiffer(text, written.changes, NO_FINE_FORM);
+  if (differ) throw differ;
+  return written;
 }
 
 function editsWideningOnce(
