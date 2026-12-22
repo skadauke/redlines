@@ -2283,7 +2283,11 @@ without tracking (§3.13).
 Delete at the end of a paragraph right above a quote joins the quote's first text to it and keeps
 the same lines as they read, by the same rule (#2056): `Above.‸⏎⏎> two⏎--` leaves `Above.two⏎\--`,
 and `Above.‸⏎⏎> two⏎---` leaves `Above.two⏎⏎---`, never a heading; under a heading above too (`# Above.‸⏎⏎> two⏎more⏎--` leaves
-`# Above.two⏎more⏎\--`). With Track Changes on they are
+`# Above.two⏎more⏎\--`), and under a setext heading, whose underline stays right under the
+joined line (`Above.‸⏎===⏎⏎> two⏎more⏎--` leaves `Above.two⏎===⏎more⏎\--`, #2127; where that line
+holds a split, the underline goes after the joined lines, as before; with Track Changes on, a
+pending change of anyone's in those lines would be taken into the author's replacement, and the
+editor asks to make the edit without tracking). With Track Changes on they are
 one replacement of the lines, which takes in the line or two after them where its closer would
 otherwise stand on a rule in a quote or an item. Where a rule ends the file in a quote or an item,
 the closer can only stand on it, and the editor asks to make the edit without tracking (§3.13).
@@ -5442,7 +5446,9 @@ puts `version: 1`.
     is the marks of the group that have the same author and the same `note` (or all have none), so
     each note's marks are one suggestion, and a mark with no `group` is one on its own. Comments are
     not part of one. A client shows a suggestion as one card and accepts or rejects all its marks in
-    one step, or none of them when one can't be decided.
+    one step, or none of them when one can't be decided. A decision asked of one mark of a
+    suggestion by its id (the command line's `accept` and `reject`, an agent's or a script's) is
+    the decision of the whole suggestion: its marks may read right only together (#2161).
   - `move`: the id of the other half of a move, a deletion and an insertion that the editor shows
     as "Moved" and Word export writes as `w:moveFrom` and `w:moveTo`.
   - `parts`: for a substitution made by Simplify markup, a literal copy of the marked-up region it
