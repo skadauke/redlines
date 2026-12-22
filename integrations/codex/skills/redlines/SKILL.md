@@ -118,7 +118,8 @@ If you changed nothing, say why in a few words. The same goes for a comment.
 ## Accept and reject
 
 Only when your person asks, and only the changes they name: `redlines accept <file> <id>` or
-`redlines reject <file> <id>`. A comment gets a reply instead.
+`redlines reject <file> <id>`. A change that is part of a suggestion is decided with the rest of
+it, and the command names them. A comment gets a reply instead.
 
 When you are done, run `redlines view <file> --review` and tell your person what you suggested,
 with the ids.
@@ -136,4 +137,4 @@ Only when your person asks for a Word file, or gives you one.
 
 Both print the path they wrote, and say on stderr what Word or Markdown can't hold.
 
-<!-- redlines-skill 7 -->
+<!-- redlines-skill 8 -->
