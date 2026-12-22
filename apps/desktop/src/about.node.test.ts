@@ -66,6 +66,13 @@ describe('the acknowledgements', () => {
   });
 });
 
+describe('the version line', () => {
+  it('keeps the build tag whole: its span never breaks (#2231)', () => {
+    const css = readFileSync(new URL('./about/about.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.rl-about-build \{\s*white-space: nowrap;/);
+  });
+});
+
 describe('the icon', () => {
   it('gives no hint that a click changes it: an arrow for a cursor, no label, no role', () => {
     const css = readFileSync(new URL('./about/about.css', import.meta.url), 'utf8');

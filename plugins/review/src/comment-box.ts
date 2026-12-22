@@ -54,8 +54,9 @@ const REFUSALS: Partial<Record<EditErrorCode, string>> = {
 
 /**
  * The box a comment or a reply is written in. What is written in it is private until it is posted.
- * A reply's box stays with its note, and keeps its text when closed. A new comment's goes with its
- * note: Cancel discards its text, and Escape sets it aside for the next start on that anchor.
+ * Cancel discards its text. A reply's box stays with its note, and Escape puts it away with its
+ * text for Reply to bring back. A new comment's goes with its note, and Escape sets its text aside
+ * for the next start on that anchor.
  */
 export class CommentBox {
   readonly dom: HTMLElement;

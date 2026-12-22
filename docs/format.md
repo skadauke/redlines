@@ -4675,6 +4675,25 @@ new text of someone else's substitution, the unit is a unit of that new text, wr
 the old text of the second is the new text of the first, and the first's marks stand around it.
 Accepting the first leaves the second pending; rejecting the first takes the second with it.
 
+**Definitions.** An edit on the lines of a link reference definition, as the newest view reads
+them (its label's lines, a label going on over a line break as CommonMark allows, its address or
+its title on a line of its own, its line break), whose fine
+write would leave a marker on one of them (rule 9 of §3.1) or read otherwise than the newest view,
+is a replacement of the unit that holds it: `[pic]: picture.png` with its last letter deleted is
+`<!--sub ID [pic]: picture.png-->⏎⏎[pic]: picture.pn⏎<!--/ID-->`, the closer alone on the line
+after the definition, standing in the blank line after it as for any atomic block (or joining a
+line of other closers alone there, where another person's change that holds the definition ends),
+so that the newest view gains no line, in a quote or an item too (where the closer can't stand alone in the
+container, the quote or the item is replaced whole). The pictures and links that use its label
+keep their address in every order of decisions (#1997). Another person's pending change is never
+taken into the replacement's old text there: the ladder's unit without the block beside it is tried,
+and where every unit holds their change (their insertion of the definition, their text under it in
+its paragraph), the edit is asked about (to be made untracked, or, where that would part their
+change too, whether to accept their change first), and with Track Changes off the person is asked
+to decide theirs first, since the text typed would part their change around the definition. Text typed at
+the start of an indented line under the definitions opens on a line of its own, as at the line's
+start (§3.2, #1849).
+
 **Delimiters.** A fine write that replaces, deletes or types an emphasis delimiter (`*`, `_`, `~`), or
 stands right against one, in a paragraph that holds a marker, is read with micromark first (`atDelimiter`
 in `widen.ts`). Typing over one `*` of another person's pending bold `**`, or a pasted run next to their
@@ -5377,6 +5396,13 @@ front matter in R Markdown and Quarto.
   it, and writes no second ledger beside it. The editor wrote such ledgers before in files whose
   first line break is a CR. It still reads them, and with the next edit writes them again with the
   line breaks above.
+- A ledger whose YAML builds, through its aliases, a value that holds itself, where the reader
+  reads that value, can't be read either: no reading of it ends. The value can hold itself through
+  an alias inside it (`bcdf: &x {by: ada, self: *x}`, `wobble: &x [[*x]]`), or through an anchor
+  set in a key and named in a value (`wobble: &x {? &k {v: *x} : 1, other: *k}`). Redlines changes
+  nothing in it, as above, and reading it says the ledger is damaged. A map that is a key is read
+  as text, so a key that names the map it stands in (`&x {? *x : 1}`) is read as before, and so is
+  such a value where the reader takes only text, in a setting, a version or a mark's note.
 - Text after the ledger is tolerated, though the editor never puts any there. It stays where it
   is: the ledger is written again in place, and removing the ledger leaves that text after the
   body. A change that another tool makes there stays there, and has its entry in the ledger in

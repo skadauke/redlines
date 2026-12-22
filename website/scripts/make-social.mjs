@@ -2,8 +2,9 @@
 //
 // Redraws the two images that stand for the site outside it: the Apple touch
 // icon (src/app/apple-icon.png, 180 x 180) and the social image
-// (src/app/opengraph-image.png, 1200 x 630). Next's file convention links
-// them. Run it by hand when the caret changes (`npx playwright install
+// (public/opengraph-image.png, 1200 x 630). Next's file convention links the
+// first; every page's metadata names the second (`socialImage` in
+// lib/site.ts). Run it by hand when the caret changes (`npx playwright install
 // chromium` once, then `npm run make-social`) and commit the results; CI
 // doesn't run it. It renders in Playwright's Chromium, with Manrope from
 // @fontsource/manrope, so the type doesn't depend on the machine's fonts.
@@ -56,7 +57,7 @@ const browser = await chromium.launch();
 try {
   for (const [html, width, height, out] of /** @type {const} */ ([
     [apple, 180, 180, '../src/app/apple-icon.png'],
-    [social, 1200, 630, '../src/app/opengraph-image.png'],
+    [social, 1200, 630, '../public/opengraph-image.png'],
   ])) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     await page.setContent(html);
@@ -67,4 +68,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('make-social: wrote src/app/apple-icon.png and src/app/opengraph-image.png');
+console.log('make-social: wrote src/app/apple-icon.png and public/opengraph-image.png');
