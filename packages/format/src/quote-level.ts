@@ -297,6 +297,9 @@ function liftedFrom(
     to: quote.children.length ? lineEnd(text, range.to) : quote.to,
   };
   let lines = linesIn(text, blocks.from, Math.min(blocks.to, quote.to));
+  // No line of the quote there: a range that a decision moved past the quote's lines, when a
+  // change reaches into the line from the one above (#2254). Nothing is lifted.
+  if (!lines.length) return undefined;
   // The quote's blank lines next to the blocks go with them: they part the blocks from the quote.
   for (let line = beside(lines[0]!, -1); line && read(line)?.blank; line = beside(line, -1)) {
     lines = [line, ...lines];

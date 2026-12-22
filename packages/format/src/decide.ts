@@ -1228,6 +1228,9 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
  * Accepts a change: the markers go and the new text stays, so a deleted text is gone for good. An
  * insertion that holds other people's changes leaves them pending. A highlight is dismissed.
  *
+ * Decides the one mark `id` names. A decision by id that format §5.4 means takes the mark's whole
+ * suggestion: pass `suggestionOf(parse(text), id)` to `acceptMarks`, as the command line does.
+ *
  * @throws EditError when there is no such change, when it is a comment, when its kind is not decided
  *   yet (`not supported in v0.1`), or when the ledger can't be read.
  */
@@ -1239,6 +1242,8 @@ export function accept(text: string, id: string, dialect?: MarkdownDialect): Tex
  * Rejects a change: an insertion goes with everything inside it, a deletion's text comes back as
  * plain text, a substitution gives the old text back and a format change undoes its operations. A
  * comment on text that goes becomes a point comment where the text was.
+ *
+ * Decides the one mark `id` names; for its whole suggestion, as `accept` says, use `rejectMarks`.
  *
  * @throws EditError as `accept` does, and when the text of a format change no longer has the
  *   formatting that rejecting takes away (`no-legal-placement`).
