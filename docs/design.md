@@ -2425,7 +2425,16 @@ syntax Markdown needs, and never shows them.
   item or a quote, under another block of it, its lines go in as blank lines at the end of that
   block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
   that a letter then typed in the block below is written as it is with nothing open, and the file
-  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  is the one Track Changes off gives (#2003). With no block of it above (a quote's first line, or
+  a quote first in an item), they go in after the line's syntax, as they are, and a letter then
+  typed at the block's start is written in the file's text, without them, which stay above it: the
+  take-back leaves the letter's insertion, and accepted, the file Track Changes off gives. A
+  Backspace or Delete there, or one across the open lines, is written in the file's text too, and
+  what any of them writes never reaches back past those lines (into a split of the author's own
+  above), so rejecting gives the file before, byte for byte. The take-back takes the quote's own
+  blank line with the open one, never the item's above the quote. On a list marker's line (`- > a`)
+  nothing could take the lines back, and the Return writes a split there, as it did.
+  Opened in an empty item between two items of its
   list, it is the same text as with Track Changes off, a blank line either side, which the format
   writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
   read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in

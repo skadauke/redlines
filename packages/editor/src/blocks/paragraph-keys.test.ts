@@ -357,8 +357,8 @@ describe('Return in a quote', () => {
       {
         name: "at the start of the quote's first paragraph",
         doc: '> ‸One two.',
-        off: { file: '> One two.', caret: '> ⏎>⏎> ‸One two.' },
-        on: { file: '> One two.', caret: '> <split>⏎>⏎> ‸One two.' },
+        // The lines that open the paragraph go in as they are with Track Changes on (#2003).
+        ...plain('> One two.', '> ⏎>⏎> ‸One two.'),
       },
       {
         name: 'in the empty paragraph at the end of the quote: out of it',
@@ -605,43 +605,233 @@ describe('Text typed in the empty paragraph, Track Changes on, deleted (#1826)',
 // never gets, and a letter typed then is written as one typed there with nothing open, its newest
 // view the file Track Changes off gives. They went in after the line's syntax, a split of the
 // block's line, which the letter's insertion took into the file (`  <ins><split>⏎⏎  x</ins>b`).
+/**
+ * With Track Changes on, rejecting every mark gives the file before, byte for byte: held for each row
+ * (#2088's second look), not only the rows that name an original view.
+ */
+const rejectedIsBefore = (rows: Row[]): Row[] =>
+  rows.map((row) => {
+    const before = row.doc.replace('‸', '');
+    if (row.on.original !== undefined && row.on.original !== before) {
+      throw new Error(`${row.name}: its original view isn't the file before`);
+    }
+    return { ...row, on: { ...row.on, original: before } };
+  });
+
+/** A row whose newest view with Track Changes on is the file Track Changes off gives. */
+const accepted = (
+  name: string,
+  doc: string,
+  keys: Step[],
+  file: string,
+  skipOn?: Row['skipOn'],
+): Row => ({ name, doc, keys, off: { file }, on: { newest: file }, ...(skipOn ? { skipOn } : {}) });
+
+/** The base's split on a marker's line: its split decided without the insertion it's in. */
+const SPLIT_IN_INSERTION = {
+  decisions: 'the split in the insertion decided alone reads apart, as before #2088 (a follow-up)',
+};
+
 describe('Return at the start of a block in a container, then a letter (#2003)', () => {
   scriptRows(
-    both([
-      {
-        name: "in an item's second paragraph",
-        doc: '- a⏎⏎  ‸b',
-        keys: ['Enter', { type: 'x' }],
-        off: { file: '- a⏎⏎  xb' },
-        on: { file: '- a⏎⏎  <ins>⏎⏎  x</ins>b', newest: '- a⏎⏎  xb' },
-      },
-      {
-        name: "in a quote's second paragraph",
-        doc: '> a⏎>⏎> ‸b',
-        keys: ['Enter', { type: 'x' }],
-        off: { file: '> a⏎>⏎> xb' },
-        on: { file: '> a⏎>⏎> <ins>⏎>⏎> x</ins>b', newest: '> a⏎>⏎> xb' },
-      },
-      {
-        name: 'in a heading under an item’s paragraph',
-        doc: '- a⏎⏎  ## ‸H',
-        keys: ['Enter', { type: 'x' }],
-        off: { file: '- a⏎⏎  ## xH' },
-        on: { file: '- a⏎⏎  ## <ins>x</ins>H', newest: '- a⏎⏎  ## xH' },
-      },
-      {
-        name: 'in a quote in an item',
-        doc: '- > a⏎  >⏎  > ‸b',
-        keys: ['Enter', { type: 'x' }],
-        off: { file: '- > a⏎  >⏎  > xb' },
-        on: { file: '- > a⏎  >⏎  > <ins>⏎  >⏎  > x</ins>b', newest: '- > a⏎  >⏎  > xb' },
-      },
-      {
-        name: 'in a quote: the empty paragraph is open, out of the file, before the letter',
-        doc: '> a⏎>⏎> ‸b',
-        off: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
-        on: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
-      },
-    ]),
+    both(
+      rejectedIsBefore([
+        {
+          name: "in an item's second paragraph",
+          doc: '- a⏎⏎  ‸b',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '- a⏎⏎  xb' },
+          on: { file: '- a⏎⏎  <ins>⏎⏎  x</ins>b', newest: '- a⏎⏎  xb' },
+        },
+        {
+          name: "in a quote's second paragraph",
+          doc: '> a⏎>⏎> ‸b',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '> a⏎>⏎> xb' },
+          on: { file: '> a⏎>⏎> <ins>⏎>⏎> x</ins>b', newest: '> a⏎>⏎> xb' },
+        },
+        {
+          name: 'in a heading under an item’s paragraph',
+          doc: '- a⏎⏎  ## ‸H',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '- a⏎⏎  ## xH' },
+          on: { file: '- a⏎⏎  ## <ins>x</ins>H', newest: '- a⏎⏎  ## xH' },
+        },
+        {
+          name: 'in a quote in an item',
+          doc: '- > a⏎  >⏎  > ‸b',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '- > a⏎  >⏎  > xb' },
+          on: { file: '- > a⏎  >⏎  > <ins>⏎  >⏎  > x</ins>b', newest: '- > a⏎  >⏎  > xb' },
+        },
+        // Where no block of the container stands above, the lines go in after the syntax, as they
+        // are, and the letter is written in the file's text, without them, and they are put back
+        // above it: the take-back then leaves the letter's insertion, accepted the file Track Changes
+        // off gives (#2003).
+        {
+          name: 'in a quote of one line',
+          doc: '> ‸apples pears',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '> xapples pears', caret: '> ⏎>⏎> x‸apples pears' },
+          on: {
+            file: '> <ins>⏎>⏎> x</ins>apples pears',
+            caret: '> ⏎>⏎> <ins>⏎>⏎> x‸</ins>apples pears',
+            newest: '> xapples pears',
+            original: '> apples pears',
+          },
+        },
+        {
+          name: "in a quote's first line in an item",
+          doc: '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '- outer⏎  First.⏎⏎  > xapples pears⏎- after' },
+          on: {
+            file: '- outer⏎  First.⏎⏎  > <ins>⏎  >⏎  > x</ins>apples pears⏎- after',
+            newest: '- outer⏎  First.⏎⏎  > xapples pears⏎- after',
+            original: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+          },
+        },
+        {
+          name: 'in a paragraph in a list in a quote',
+          doc: '> - outer⏎>   First.⏎>⏎>   ‸apples pears',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '> - outer⏎>   First.⏎>⏎>   xapples pears' },
+          on: {
+            file: '> - outer⏎>   First.⏎>⏎>   <ins>⏎>⏎>   x</ins>apples pears',
+            newest: '> - outer⏎>   First.⏎>⏎>   xapples pears',
+            original: '> - outer⏎>   First.⏎>⏎>   apples pears',
+          },
+        },
+        // The empty paragraph's take-back takes the quote's own blank line with it, not the item's
+        // (or the outer quote's) above it, which it left as `  >`, a change no mark holds (#2088's
+        // review).
+        {
+          name: 'in a quote first in a task',
+          doc: '- [ ] outer⏎⏎  > ‸apples⏎- [ ] after',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '- [ ] outer⏎⏎  > xapples⏎- [ ] after' },
+          on: {
+            file: '- [ ] outer⏎⏎  > <ins>⏎  >⏎  > x</ins>apples⏎- [ ] after',
+            newest: '- [ ] outer⏎⏎  > xapples⏎- [ ] after',
+            original: '- [ ] outer⏎⏎  > apples⏎- [ ] after',
+          },
+        },
+        {
+          name: 'in a quote in a quote, its first line',
+          doc: '> outer⏎>⏎> > ‸apples',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '> outer⏎>⏎> > xapples' },
+          on: {
+            file: '> outer⏎>⏎> > <ins>⏎> >⏎> > x</ins>apples',
+            newest: '> outer⏎>⏎> > xapples',
+            original: '> outer⏎>⏎> > apples',
+          },
+        },
+        {
+          name: 'in a quote in an item in a quote, its first line',
+          doc: '> - outer⏎>⏎>   > ‸apples',
+          keys: ['Enter', { type: 'x' }],
+          off: { file: '> - outer⏎>⏎>   > xapples' },
+          on: {
+            file: '> - outer⏎>⏎>   > <ins>⏎>   >⏎>   > x</ins>apples',
+            newest: '> - outer⏎>⏎>   > xapples',
+            original: '> - outer⏎>⏎>   > apples',
+          },
+        },
+        {
+          name: 'in a quote first in an item, Return alone: the file as it was',
+          doc: '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
+          off: {
+            file: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+            caret: '- outer⏎  First.⏎⏎  > ⏎  >⏎  > ‸apples pears⏎- after',
+          },
+          on: {
+            file: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+            caret: '- outer⏎  First.⏎⏎  > ⏎  >⏎  > ‸apples pears⏎- after',
+          },
+        },
+        {
+          name: 'in a quote of one line, ⇧↩, then two letters',
+          doc: '> ‸apples pears',
+          keys: ['Shift-Enter', { type: 'x' }, { type: 'y' }],
+          off: { file: '> xyapples pears' },
+          on: { file: '> <ins>⏎>⏎> xy</ins>apples pears', newest: '> xyapples pears' },
+        },
+        {
+          name: 'in a quote: the empty paragraph is open, out of the file, before the letter',
+          doc: '> a⏎>⏎> ‸b',
+          off: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
+          on: { file: '> a⏎>⏎> b', caret: '> a⏎>⏎> ⏎>⏎> ‸b' },
+        },
+        // Mixed nesting and tabs (#2088's second look). Return in the text writes a split; a second
+        // Return at the new block's start opens its paragraph after the syntax, and the letter is
+        // written below it, never into the split above, which took the open lines into the file.
+        accepted(
+          'in a quote in an item in a quote: Return in the text, Return, then a letter',
+          '> - outer⏎>   First.⏎>⏎>   > apples ‸pears⏎> - after',
+          ['Enter', 'Enter', { type: 'x' }],
+          '> - outer⏎>   First.⏎>⏎>   > apples ⏎>   >⏎>   > xpears⏎> - after',
+        ),
+        accepted(
+          'in a quote in a quote in an item in a quote: Return, Return, then a letter',
+          '> - > a⏎>   >⏎>   > apples ‸pears',
+          ['Enter', 'Enter', { type: 'x' }],
+          '> - > a⏎>   >⏎>   > apples ⏎>   >⏎>   > xpears',
+        ),
+        accepted(
+          'in a quote after a tab: Return in the text, Return, then a letter',
+          '>\tFirst.⏎>⏎>\tapples ‸pears',
+          ['Enter', 'Enter', { type: 'x' }],
+          '>\tFirst.⏎>⏎>\tapples ⏎>⏎>\txpears',
+        ),
+        accepted(
+          'in a quote after a tab, first in an item: Return, Return, then a letter',
+          '- outer⏎  First.⏎⏎  >\tapples ‸pears',
+          ['Enter', 'Enter', { type: 'x' }],
+          '- outer⏎  First.⏎⏎  >\tapples ⏎  >⏎  >\txpears',
+        ),
+        // On a marker's line, nothing takes the lines back: the Return writes a split, as it did.
+        accepted(
+          "in a quote on an item's marker line in a quote, then a letter",
+          '> - > ‸apples pears',
+          ['Enter', { type: 'x' }],
+          '> - > ⏎>   >⏎>   > xapples pears',
+          SPLIT_IN_INSERTION,
+        ),
+        accepted(
+          "in a quote on an item's marker line in a quote, then Delete",
+          '> - > ‸apples pears',
+          ['Enter', 'Delete'],
+          '> - > ⏎>   >⏎>   > pples pears',
+        ),
+        accepted(
+          "in a quote on an item's marker line, then a letter",
+          '- > ‸apples pears',
+          ['Enter', { type: 'x' }],
+          '- > ⏎  >⏎  > xapples pears',
+          SPLIT_IN_INSERTION,
+        ),
+        // The letter taken back brings the open lines back: the next Backspace is written in the
+        // file's text, without them (#2088's second look: they went into its old text).
+        accepted(
+          'in a quote of one line, a letter, then Backspace twice',
+          '> ‸apples pears',
+          ['Enter', { type: 'x' }, 'Backspace', 'Backspace'],
+          'apples pears',
+        ),
+        accepted(
+          'in a quote after a tab, a letter, then Backspace twice',
+          '>\tFirst.⏎>⏎>\t‸apples pears',
+          ['Enter', { type: 'x' }, 'Backspace', 'Backspace'],
+          '>\tFirst.apples pears',
+        ),
+        accepted(
+          "in a quote's first line in an item, a letter, then Backspace",
+          '- outer⏎  First.⏎⏎  > ‸apples pears⏎- after',
+          ['Enter', { type: 'x' }, 'Backspace'],
+          '- outer⏎  First.⏎⏎  > apples pears⏎- after',
+        ),
+      ]),
+    ),
   );
 });
