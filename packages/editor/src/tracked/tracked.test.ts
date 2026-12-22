@@ -1113,6 +1113,32 @@ describe('Replaced blocks', () => {
     expect(q.querySelector('.rl-del br')).not.toBeNull();
   });
 
+  it('keeps a rewritten heading’s marks’ room before its new text, shown while they are (#2153)', () => {
+    const doc = rewritten(
+      'Intro.\n\n## Launch plan for March\n\nEnd.\n',
+      'Launch plan for March',
+      'Schedule of releases',
+    );
+    const editor = load(doc);
+    const h2 = () => editor.view.contentDOM.querySelector('.rl-h2')!;
+    // After the old text's line break, the marks as they are written, drawn unseen by the style:
+    // no text of the heading.
+    const hang = h2().querySelector<HTMLElement>('.rl-del + .rl-heading-hang')!;
+    expect(hang.dataset['rlMarks']).toBe('## ');
+    expect(hang.getAttribute('aria-hidden')).toBe('true');
+    expect(h2().textContent).toBe('Launch plan for MarchSchedule of releases');
+    // The theme gives it room only on a line that starts with its shown marks: with the caret
+    // elsewhere they are hidden, and with it at the heading's start they are its line's first
+    // element.
+    const first = () => h2().firstElementChild?.classList.contains('rl-syntax') ?? false;
+    expect(first()).toBe(false);
+    editor.view.dispatch({ selection: { anchor: doc.indexOf('## ') + 3 } });
+    expect(first()).toBe(true);
+    // A paragraph rewritten whole has no marks before it, and so no room.
+    const paragraph = load(rewritten(`Intro.\n\n${SENTENCE}\n\nEnd.\n`, SENTENCE, NEXT));
+    expect(paragraph.view.contentDOM.querySelector('.rl-heading-hang')).toBeNull();
+  });
+
   it('draws a block someone typed over whole the same way', () => {
     const base = 'Intro.\n\nThe old paragraph here.\n\nEnd.\n';
     const from = base.indexOf('The old');
