@@ -168,17 +168,22 @@ export function colorClass(color: number): string {
   return `rl-author-${color}`;
 }
 
+/** An author color itself: the theme's, or the second ink for an unknown author (0). */
+export function authorColor(color: number): string {
+  return color === 0 ? 'var(--rl-ink-2)' : `var(--rl-author-${color})`;
+}
+
 export const colorTheme = EditorView.baseTheme({
   ...Object.fromEntries(
     [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [
       `.${colorClass(n)}`,
-      { '--rl-color': `var(--rl-author-${n})`, '--rl-color-tint': `var(--rl-author-${n}-tint)` },
+      { '--rl-color': authorColor(n), '--rl-color-tint': `var(--rl-author-${n}-tint)` },
     ]),
   ),
   // Gray for an unknown author. Its text is in the second ink, which, unlike the change bars'
   // --rl-mixed, keeps the contrast of an author color.
   [`.${colorClass(0)}`]: {
-    '--rl-color': 'var(--rl-ink-2)',
+    '--rl-color': authorColor(0),
     '--rl-color-tint': 'color-mix(in srgb, var(--rl-ink-2) 17%, transparent)',
   },
 });
