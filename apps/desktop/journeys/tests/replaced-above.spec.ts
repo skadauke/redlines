@@ -47,4 +47,18 @@ test.describe('a block made another kind of block, drawn @lists', () => {
     expect(await drawn()).toEqual({ struck: '•Harbor log', item: true, above: true, inline: 0 });
     await j.baseline('replaced-above');
   });
+
+  // An agent's rewrite of two paragraphs as one replacement (#2201's review): its old text ends
+  // inside the second paragraph, so it is no whole blocks and stays struck in the line, with no
+  // paragraph that never was ("Old") struck above.
+  test('an agent’s merge of two paragraphs stays struck in the line', async ({ start }) => {
+    const doc =
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld-->\n\nNew<!--/k3x9--> two.\n\nAfter.\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: ada, at: 2026-12-22T09:30Z}\n-->\n';
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.caretAfter('After');
+    await j.settle();
+    await expect(j.page.locator('.cm-content .rl-struck')).toHaveCount(0);
+    await expect(j.page.locator('.cm-content > .cm-line .rl-del')).toHaveText('Old one. Old');
+    await j.baseline('replaced-above-agent-merge');
+  });
 });
