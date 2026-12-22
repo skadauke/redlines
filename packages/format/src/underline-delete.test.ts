@@ -156,10 +156,10 @@ describe('a deletion of a setext underline with the break in front of it (#441)'
     expectEveryOrderAlike('a second line of a heading', after);
   });
 
-  it('is written as before where what is above the break is no text: a comment, a definition', () => {
+  it('is written as before where what is above the break is no text: a comment', () => {
     // The line above is another block's, not words that an underline can hold, so the break after
     // the underline goes with it as it did (after a fence the format refuses it, as it did).
-    for (const body of ['<!-- c -->\n- \n\nNext.', '[a]: http://x\n- \n\nNext.']) {
+    for (const body of ['<!-- c -->\n- \n\nNext.']) {
       const [from, to] = rangeOf(body, '\n- ');
       const { after } = deleteRange(body, from, to);
       expect(bodyText(originalView(after).text), body).toBe(body);
@@ -168,6 +168,20 @@ describe('a deletion of a setext underline with the break in front of it (#441)'
       );
       expectEveryOrderAlike(body, after);
     }
+  });
+
+  it('after a definition, replaces the definition’s unit, whose line takes no marker (#1997)', () => {
+    // The deletion's marker would stand on the definition's line, and leave it no definition: the
+    // unit is replaced, and the newest view is the edit as asked.
+    const body = '[a]: http://x\n- \n\nNext.';
+    const [from, to] = rangeOf(body, '\n- ');
+    const { after } = deleteRange(body, from, to);
+    expect(bodyText(after)).toBe(
+      '<!--sub m2bd [a]: http://x\\n- \\n-->\n\n[a]: http://x\n<!--/m2bd-->\nNext.',
+    );
+    expect(bodyText(originalView(after).text)).toBe(body);
+    expect(bodyText(newestView(after).text)).toBe('[a]: http://x\n\nNext.');
+    expectEveryOrderAlike(body, after);
   });
 
   it('leaves the blank line with other people’s changes in the text above and below', () => {

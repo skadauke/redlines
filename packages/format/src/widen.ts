@@ -7,6 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
+import { endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
   INCLUDE_LINE,
@@ -1064,7 +1065,10 @@ function tryRung(
     // stand on a line of its own inside the container (#2010, #1997): the ladder may try the same
     // lines with another prefix.
     const last = lastLineOf(now, rung.prefix);
-    if (/^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) || RISKY_LINES[4]!.test(last)) {
+    if (
+      /^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) ||
+      endsInDefinition(`${rung.prefix}${now}`)
+    ) {
       gaveUp = 'heading-run';
     }
     return undefined;
@@ -1495,7 +1499,8 @@ function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return !fenceIsText(text, prefix, after);
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
-  return RISKY_LINES.some((risky) => risky.test(line));
+  // A definition's address or title on a line of its own, as well as its first line (#1997).
+  return RISKY_LINES.some((risky) => risky.test(line)) || endsInDefinition(`${prefix}${text}`);
 }
 
 function giveUp(why: string): undefined {

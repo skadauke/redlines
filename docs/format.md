@@ -4624,6 +4624,21 @@ new text of someone else's substitution, the unit is a unit of that new text, wr
 the old text of the second is the new text of the first, and the first's marks stand around it.
 Accepting the first leaves the second pending; rejecting the first takes the second with it.
 
+**Definitions.** An edit on the lines of a link reference definition, as the newest view reads
+them (its label's line, its address or its title on a line of its own, its line break), whose fine
+write would leave a marker on one of them (rule 9 of §3.1) or read otherwise than the newest view,
+is a replacement of the unit that holds it: `[pic]: picture.png` with its last letter deleted is
+`<!--sub ID [pic]: picture.png-->⏎⏎[pic]: picture.pn⏎<!--/ID-->`, the closer alone on the line
+after the definition, in a quote or an item too (where the closer can't stand alone in the
+container, the quote or the item is replaced whole). The pictures and links that use its label
+keep their address in every order of decisions (#1997). Another person's pending change is never
+taken into the replacement's old text there: the ladder's unit without the block beside it is tried,
+and where every unit holds their change (their insertion of the definition, their text under it in
+its paragraph), the edit is asked about, and with Track Changes off the person is asked to decide
+theirs first, since the text typed would part their change around the definition. Text typed at
+the start of an indented line under the definitions opens on a line of its own, as at the line's
+start (§3.2, #1849).
+
 **Delimiters.** A fine write that replaces, deletes or types an emphasis delimiter (`*`, `_`, `~`), or
 stands right against one, in a paragraph that holds a marker, is read with micromark first (`atDelimiter`
 in `widen.ts`). Typing over one `*` of another person's pending bold `**`, or a pasted run next to their

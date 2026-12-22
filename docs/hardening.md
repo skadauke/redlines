@@ -136,6 +136,11 @@ REDLINES_FUZZ=300 pnpm exec vitest run packages/format/src/<suite>.test.ts   # m
 REDLINES_SEED=<n> pnpm exec vitest run packages/format/src/table-cols-random.test.ts   # from one seed
 ```
 
+`definitions.test.ts` draws edits on the lines of link reference definitions (a title, an address
+in angle brackets or on a line of its own, in a quote and a list item, LF and CRLF, another person's
+insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
+that micromark reads the file as its newest view and every order of decisions alike (#1997).
+
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
 that count, one job per suite, on GitHub's runners (#586); nothing else runs it. In the `collab-sim`
@@ -443,11 +448,6 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
-- An edit on a link reference definition's own line (Backspace at the end of its address, Return
-  at the end of a definition whose address is on a line of its own) writes its marker on that line,
-  which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
-  loses its address (#1997). Text typed on the line under the definitions opens on a line of its
-  own since #1849 (format §3.2).
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.

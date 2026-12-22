@@ -81,7 +81,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
-import { onDefinitionLines } from './definitions.ts';
+import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
 import {
@@ -6758,8 +6758,9 @@ function editsWideningIn(
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
-    // On a definition's lines, the replacement holds no other person's mark (#1997).
-    if (!onDefinitionLines(text, edits) || !holdsTheirs(text, whole.changes, ctx.author.handle)) {
+    // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
+    // a definition's line (#1997).
+    if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
       return whole;
     }
     const narrow = definitionUnit(text, edits, ctx.author.handle, again);
@@ -7325,16 +7326,21 @@ export function readsOtherAtBoundary(
 }
 
 /**
- * Whether `changes`, the fine write of `edits`, puts a marker on the lines of a link reference
- * definition, or of one the edit makes, so that micromark reads the file otherwise than its newest
- * view (format §3.2, rule 9, #1997): the definition is text, and what uses its label has no address.
+ * Whether `changes`, the fine write of `edits` on a link reference definition's lines, puts a
+ * marker on the lines of one (format §3.2, rule 9, #1997), where the file reads it as text and what
+ * uses its label has no address, or reads otherwise than its newest view another way (an opener
+ * alone on its line under definitions in a tight item, which makes it loose).
  */
 function definitionReadsOtherwise(
   text: string,
   edits: readonly TextChange[],
   changes: readonly TextChange[],
 ): boolean {
-  return onDefinitionLines(text, edits) && readsOtherMicromark(text, changes);
+  return (
+    onDefinitionLines(text, edits) &&
+    (markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text) ||
+      readsOtherMicromark(text, changes))
+  );
 }
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
@@ -7346,9 +7352,7 @@ function holdsTheirs(text: string, changes: readonly TextChange[], author: strin
       .map((mark) => mark.id),
   );
   if (theirs.size === 0) return false;
-  return payloadMarksOf(parse(applyChanges(text, changes))).some(({ mark }) =>
-    theirs.has(mark.id),
-  );
+  return payloadMarksOf(parse(applyChanges(text, changes))).some(({ mark }) => theirs.has(mark.id));
 }
 
 /**
@@ -7371,19 +7375,24 @@ function definitionUnit(
     } catch {
       // no unit holds it
     }
-    if (
-      !whole ||
-      holdsTheirs(text, whole.changes, author) ||
-      readsOtherMicromark(text, whole.changes)
-    ) {
-      continue;
-    }
-    const after = applyChanges(text, whole.changes);
-    const first = Math.min(...whole.changes.map((change) => change.from));
-    const last = Math.max(...whole.changes.map((change) => change.from + change.insert.length));
-    if (!ordersReadOtherwiseNear(after, first, last)) return whole;
+    if (whole && definitionWrites(text, whole, author)) return whole;
   }
   return undefined;
+}
+
+/**
+ * Whether `whole`, a replacement of the unit that holds an edit on a definition's lines, is
+ * written (#1997): it holds no other person's mark in its old text, puts no marker on a
+ * definition's line, and reads as its newest view and alike in every order of decisions.
+ */
+function definitionWrites(text: string, whole: TrackedEdits, author: string): boolean {
+  if (holdsTheirs(text, whole.changes, author)) return false;
+  const after = applyChanges(text, whole.changes);
+  if (markedDefinitionLines(after) > markedDefinitionLines(text)) return false;
+  if (readsOtherMicromark(text, whole.changes)) return false;
+  const first = Math.min(...whole.changes.map((change) => change.from));
+  const last = Math.max(...whole.changes.map((change) => change.from + change.insert.length));
+  return !ordersReadOtherwiseNear(after, first, last);
 }
 
 /**
