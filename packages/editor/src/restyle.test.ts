@@ -4,7 +4,8 @@
 // the parse, in a document of every kind of block.
 import { forceParsing, syntaxTree } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { DecorationSet } from '@codemirror/view';
+import { type DecorationSet, runScopeHandlers } from '@codemirror/view';
+import { openBlock } from './blocks/open.ts';
 import { createEditor, type Editor } from './index.ts';
 import { keptPreviewDecorations, previewDecorations } from './preview/decorations.ts';
 
@@ -141,5 +142,81 @@ describe('restyling only what changed', () => {
       }
     },
     60_000,
+  );
+});
+
+// While an empty paragraph is open, the blocks are read as if it held a character (`readTree`), and
+// the preview is restyled in windows round it, as it is for any edit (#2176): Return, ⇧↩ in a
+// callout, typing, Backspace and the arrows, in lists, quotes and callouts, Track Changes off and
+// on, give what drawing it all again gives.
+describe('restyling while an empty paragraph is open', () => {
+  const KEYS = [
+    'Enter',
+    'Shift-Enter',
+    'x',
+    'yz',
+    'Backspace',
+    'ArrowDown',
+    'ArrowUp',
+    'Escape',
+    '- ',
+  ] as const;
+  const press = (view: Editor['view'], key: string) => {
+    const shift = key.startsWith('Shift-');
+    runScopeHandlers(
+      view,
+      new KeyboardEvent('keydown', {
+        key: shift ? key.slice(6) : key,
+        shiftKey: shift,
+        bubbles: true,
+      }),
+      'editor',
+    );
+  };
+  it.each([
+    [3, false],
+    [13, true],
+    [29, false],
+    [37, true],
+  ] as const)(
+    'gives what drawing it all again gives, through the block keys (seed %i, Track Changes %s)',
+    (seed, tracking) => {
+      const doc = documentOf(60);
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc, author, view: 'redlines', tracking });
+      open.push(editor);
+      const { view } = editor;
+      forceParsing(view, view.state.doc.length, 10_000);
+      const next = random(seed);
+      let opened = 0;
+      const check = (what: string) => {
+        forceParsing(view, view.state.doc.length, 10_000);
+        if (openBlock(view.state)) opened++;
+        expect(show(keptPreviewDecorations(view.state)), what).toEqual(
+          show(previewDecorations(view.state)),
+        );
+      };
+      for (let step = 0; step < 50; step++) {
+        // At the start or the end of a line of text, where Return and ⇧↩ open paragraphs.
+        const line = view.state.doc.line(1 + Math.floor(next() * view.state.doc.lines));
+        const lead = /^[\s>\-*\d.]*/.exec(line.text)?.[0].length ?? 0;
+        const at = next() < 0.5 ? line.to : line.from + lead;
+        view.dispatch({ selection: { anchor: Math.min(at, view.state.doc.length) } });
+        check(`step ${step}: caret at ${at}`);
+        press(view, next() < 0.5 ? 'Enter' : 'Shift-Enter');
+        check(`step ${step}: the opening key`);
+        for (let n = Math.floor(next() * 4); n > 0; n--) {
+          const key = KEYS[Math.floor(next() * KEYS.length)]!;
+          if (key === 'x' || key === 'yz' || key === '- ')
+            view.dispatch(view.state.replaceSelection(key), { userEvent: 'input.type' });
+          else press(view, key);
+          check(`step ${step}: ${key}`);
+        }
+      }
+      // The keys opened empty paragraphs, and the checks met them open.
+      expect(opened).toBeGreaterThan(10);
+    },
+    120_000,
   );
 });
