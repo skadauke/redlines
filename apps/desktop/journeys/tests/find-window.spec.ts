@@ -33,6 +33,7 @@ test.describe('the Find window @views', () => {
     await j.shot('moved');
     // Typing still goes to the box, and Esc in the document closes it.
     await j.type('s');
+    await j.settle();
     await j.click('second');
     await j.press('Escape');
     await expect(panel(j)).toBeHidden();
