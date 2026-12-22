@@ -12,7 +12,8 @@ export {
   openerRange,
   prefixLength,
 } from './blocks.ts';
-export { deletedBlocks, deletedTable, wholeBlocks } from './deleted-blocks.ts';
+export { deletedBlocks, deletedTable, wholeBlocksOf } from './deleted-blocks.ts';
+export type { WholeBlock } from './deleted-blocks.ts';
 export type {
   DeletedBlock,
   DeletedBlockKind,
