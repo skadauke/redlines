@@ -21,6 +21,7 @@ test.describe('the caret of a file that opens @files', () => {
     await j.shotWithCaret('heading-opened');
     await j.type('Hi ');
     expect(await j.text()).toBe('# Hi Redlines design\n\nThe first paragraph.\n');
+    await j.settle();
     expect(await scrolled(j)).toBe(0);
     await j.shotWithCaret('heading-typed');
   });
@@ -48,6 +49,7 @@ test.describe('the caret of a file that opens @files', () => {
     await j.page.evaluate(() => window.__redlines!.editor.view.focus());
     await j.type('X');
     expect(await j.text()).toBe('- XOne\n- Two\n');
+    await j.settle();
     expect(await scrolled(j)).toBe(0);
   });
 

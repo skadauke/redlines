@@ -15,6 +15,7 @@ import {
   formatProof,
   formatReport,
   journeysOf,
+  recordRefusal,
   leftOf,
   readProofs,
   stateOf,
@@ -1129,22 +1130,8 @@ export async function prove(args) {
       /** @type {unknown} */ (JSON.parse(list)),
     );
     if (!ran.listed) throw new Error(`the suite lists no journeys in ${journeys}`);
-    const passed = ran.passed + ran.flaky;
-    if (ran.absent || ran.skipped || passed + ran.failed + ran.excused.length < ran.listed) {
-      const refused = ran.refused
-        .slice(0, 10)
-        .map((skip) => `\n- ${skip.at} in ${skip.look}: ${skip.why}`);
-      throw new Error(
-        `the run is partial: of ${ran.listed} journeys in the four looks, ${passed} passed, ` +
-          `${ran.failed} failed, ${ran.absent} aren't in the report and ${ran.skipped} were ` +
-          'skipped. Run them all: `JOURNEYS_PROJECTS=all pnpm journeys`, with no -g and no file. ' +
-          "A skip counts only when it is the test's own `test.skip` with a reason and the test " +
-          `passed in another look${refused.join('')}` +
-          (ran.refused.length > refused.length
-            ? `\n- and ${ran.refused.length - refused.length} more`
-            : ''),
-      );
-    }
+    const refusal = recordRefusal(ran);
+    if (refusal) throw new Error(refusal);
     const committed = run('git', ['show', '-s', '--format=%cI', sha], top)?.trim() ?? '';
     if (ran.startedAt && committed && Date.parse(ran.startedAt) < Date.parse(committed)) {
       throw new Error(
@@ -1162,6 +1149,8 @@ export async function prove(args) {
       flaky: ran.flaky,
       skipped: ran.skipped,
       absent: ran.absent,
+      retries: ran.retries ?? 0,
+      ...(ran.retried.length ? { retried: ran.retried } : {}),
       ...(ran.excused.length ? { excused: ran.excused } : {}),
     });
     await comment(gh, epic, body, args.dryRun);

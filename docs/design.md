@@ -2383,6 +2383,10 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
+  Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
+  so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
+  or a quote in a list item, keeps the earlier write.
   At the end of the text of an item that holds a nested list, the new item takes the list, as in
   Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
   blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
@@ -2390,6 +2394,11 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
+  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
+  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
+  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
+  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
+  another person has a pending change in the list, Return there writes as it did before (#2069).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
