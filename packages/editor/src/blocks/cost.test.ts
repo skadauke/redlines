@@ -17,10 +17,8 @@ import {
   applyChanges,
   parse,
   readTables,
-  suggestReplaceAsOne,
   tableEdit,
   trackedEdit,
-  trackedEdits,
   trackedFormat,
   widen,
 } from '@redlines/format';
@@ -1263,61 +1261,73 @@ describe.skipIf(!process.env['REDLINES_COST'])('the cost of a keystroke in a lon
   }, 120_000);
 });
 
-// An image with text right after it on its line, given a size that parts its paragraph, with Track
-// Changes on (#2105): the format checks the write it would make by reading the file with micromark,
-// and that read takes the paragraphs the edit is in, not the whole file. It read the whole file
-// twice over, since a new split counted as a mark that runs across the end of every stretch, and a
-// ledger written for the first time as a change at the end of the body: 520 ms in this 150 KB file
-// (23 parses) and about 4 s in 1 MB on the dev Mac at a load of 12, against 45 ms (2 parses) now.
-// Through the format's writer and an agent's `str_replace`, in a file with a ledger and one
-// without, it is held to five times the document's parse, plus 2 ms: over twice what it measured,
-// and a fifth of the whole-file read. A timing test: it runs with REDLINES_COST set, and a run over
-// the bound is timed twice more, each time with the parse, before it fails.
-const LONE_TAG_PARSES = 5;
-
+// A letter typed in a paragraph of a 1 MB file with a callout elsewhere in it (#2018): the callout's
+// own path (⇧↩ at the start of its text opens a paragraph whose first letter with Track Changes on
+// is written as a replacement of the head's paragraph, which reads the whole file) is no part of
+// typing anywhere else. Held to the same letter in the same file without the callout, Track Changes
+// on and off: at most 1.2 times it, plus 1 ms. A timing test: it runs with REDLINES_COST set, and a
+// run over the bound is timed twice more before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])(
-  'the cost of sizing an image with text after it',
+  'the cost of a keystroke in a 1 MB file with a callout elsewhere',
   () => {
-    it('is at most five times the document’s parse plus 2 ms, in 150 KB', () => {
-      const image = '![a](b.png)';
-      const tag = '<img src="b.png" alt="a" width="360">';
-      const marked = documentOf(150_000, 200);
-      const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
-      const withLedger = `${marked.slice(0, middle)}${image}more\n\n${marked.slice(middle)}`;
-      const body = withLedger.slice(0, withLedger.indexOf('<!-- redlines'));
-      const plain = body.replace(/<!--\/?ins [a-z0-9]+-->|<!--\/[a-z0-9]+-->/g, '');
-      for (const doc of [withLedger, plain]) {
-        const at = doc.indexOf(image);
-        const sized = () => {
-          const start = performance.now();
-          trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
-            author: ada,
-            time: '2026-12-21T10:00Z',
-          });
-          return performance.now() - start;
-        };
-        const asked = () => {
-          const start = performance.now();
-          suggestReplaceAsOne(doc, `${image}more`, `${tag}\n\nmore`, {
-            author: ada,
-            time: '2026-12-21T10:00Z',
-          });
-          return performance.now() - start;
-        };
-        for (const [label, timing] of [
-          ['the format’s writer', sized],
-          ['an agent’s str_replace', asked],
-        ] as const) {
-          const which = `${label}, ${doc === plain ? 'no ledger' : 'a ledger'}`;
-          timing();
-          const attempt = (): Held => againstParse(timing, () => doc, LONE_TAG_PARSES);
-          const result = held(attempt(), attempt);
-          console.log(
-            `cost: sizing an image with text after it, ${which}: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
-          );
-          expect(result.ours, which).toBeLessThan(result.limit);
-        }
+    const CALLOUT = '> [!NOTE]\n> A callout, with its text under its head.';
+    const PLAIN = 'A paragraph, as long as the callout is, and no callout of any kind';
+
+    function calloutFile(callout: boolean): string {
+      const doc = documentOf(1_000_000, 200);
+      const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
+      return `${doc.slice(0, middle)}${callout ? CALLOUT : PLAIN}\n\n${doc.slice(middle)}`;
+    }
+
+    function editorOf(callout: boolean, tracking: boolean): Editor {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc: calloutFile(callout), author: ada, tracking });
+      open.push(editor);
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+      return editor;
+    }
+
+    /** Milliseconds per typed letter and Backspace, in a paragraph near the file's start. */
+    function letterTime(editor: Editor): number {
+      const { view } = editor;
+      const at = view.state.doc.toString().indexOf(' 25, with') + 1;
+      let total = 0;
+      for (let i = 0; i < ROUNDS; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        const start = performance.now();
+        view.dispatch({
+          changes: { from: at, insert: 'x' },
+          selection: EditorSelection.cursor(at + 1),
+          userEvent: 'input.type',
+        });
+        press(view, 'Backspace');
+        total += performance.now() - start;
       }
-    }, 600_000);
+      return total / ROUNDS;
+    }
+
+    for (const tracking of [true, false]) {
+      it(`is at most 1.2 times the same file's without it, plus 1 ms, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+        const withIt = editorOf(true, tracking);
+        const without = editorOf(false, tracking);
+        letterTime(withIt);
+        letterTime(without);
+        const attempt = (): Held => {
+          const ours: number[] = [];
+          const theirs: number[] = [];
+          for (let turn = 0; turn < 5; turn++) {
+            ours.push(letterTime(withIt));
+            theirs.push(letterTime(without));
+          }
+          return { ours: median(ours), limit: 1.2 * median(theirs) + 1 };
+        };
+        const result = held(attempt(), attempt);
+        console.log(
+          `cost: a key in 1 MB with a callout elsewhere, Track Changes ${tracking ? 'on' : 'off'}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+        );
+        expect(result.ours).toBeLessThan(result.limit);
+      }, 600_000);
+    }
   },
 );

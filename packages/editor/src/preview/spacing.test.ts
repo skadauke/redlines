@@ -117,3 +117,29 @@ describe('a block under a Quarto callout (#1183)', () => {
     expect(last).not.toContain('rl-space-block-below');
   });
 });
+
+describe('a tight task list', () => {
+  /** The space classes of each line, in order. */
+  const spaces = (doc: string) =>
+    linesOf(doc).map((line) => line.classes.filter((name) => name.startsWith('rl-space-')));
+  /** `doc` with every list marker `- ` or `1. ` made a task's. */
+  const tasks = (doc: string) => doc.replace(/^(\s*(?:> )?\s*(?:-|\d+\.) )/gm, '$1[ ] ');
+
+  // Task items were no leaf blocks before #2076, and a task list had no space at all: none above
+  // it, none between its items. It is spaced exactly as the same list with bullets.
+  const shapes: Record<string, string> = {
+    'after a paragraph': 'Text.\n\n- one\n- two\n- three\n\nAfter.\n',
+    numbered: 'Text.\n\n1. one\n2. two\n3. three\n\nAfter.\n',
+    nested: 'Text.\n\n- one\n  - one a\n  - one b\n- two\n\nAfter.\n',
+    'in a quote': 'Text.\n\n> Quoted.\n>\n> - one\n> - two\n> - three\n\nAfter.\n',
+    'with a pending change on an item':
+      'Text.\n\n- one\n- <!--ins a1b2-->two<!--/a1b2-->\n- three\n\nAfter.\n',
+  };
+  for (const [name, doc] of Object.entries(shapes)) {
+    it(`is spaced as the same list with bullets: ${name}`, () => {
+      const bullets = spaces(doc);
+      expect(bullets.flat()).toContain('rl-space-item');
+      expect(spaces(tasks(doc))).toEqual(bullets);
+    });
+  }
+});

@@ -16,13 +16,14 @@ import { checkTableEdits } from './table-rules.ts';
 import type { Hunk, JoinGuards } from './join.ts';
 import { parse } from './parse.ts';
 import { GRID_TRACK } from './grid-table.ts';
-import { NO_FINE_FORM, fineEdits, readsOtherOnce, trackedEdits as widenedEdits } from './track.ts';
+import { NO_FINE_FORM, fineEdits, trackedEdits as widenedEdits } from './track.ts';
 import { recordIds } from './edits-widen.ts';
 import type { TrackedEdits } from './track.ts';
 import type { EditContext, Parsed, Range, TextChange } from './types.ts';
 import { closerRange } from './blocks.ts';
 import { emptiedFormats } from './emptied-formats.ts';
 import { newestView, originalView } from './views.ts';
+import { readsOtherMicromark } from './widen.ts';
 
 /** The text editor tool's messages, which models are trained on. */
 const NO_MATCH = 'No match found for replacement. Please check your text and try again.';
@@ -513,7 +514,7 @@ function loneTagAsOne(
               (part.close ?? part.open).to >= segment.open.from,
           ),
       ) ||
-      readsOtherOnce(text, written.changes) ||
+      readsOtherMicromark(text, written.changes) ||
       newestView(out).text !== asked ||
       originalView(out).text !== originalView(text).text
     ) {
@@ -551,7 +552,7 @@ export function suggestReplaceAsOne(
       } catch (error) {
         if (!(error instanceof EditError)) throw error;
       }
-      if (!tried || readsOtherOnce(text, tried.changes)) {
+      if (!tried || readsOtherMicromark(text, tried.changes)) {
         const one = loneTagAsOne(text, old, added, { ...ctx, ...ids.again });
         if (one) return one;
       }

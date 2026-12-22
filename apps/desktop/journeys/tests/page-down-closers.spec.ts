@@ -110,6 +110,42 @@ async function taskLandings(j: Journey, column: number): Promise<string[]> {
   return out;
 }
 
+/**
+ * Makes the window as tall as puts the end of a page from one of filler lines 15 to 30 in the middle
+ * of the item's row of text, and gives that height. A page is the window's height less 5 px, the
+ * filler lines are one step apart, and so a page from every one of them ends at the same place in
+ * its row: with the space above the item (as a bullet item's, since #2076), that place was the top
+ * edge of the item's text, a fraction of a pixel into the space above it, where a move means the
+ * row above (#491). Ended in the middle of the row, the page is one that ends on the item's row.
+ */
+async function pageOntoTheItem(j: Journey, column: number): Promise<number> {
+  const size = j.page.viewportSize()!;
+  const shift = await j.page.evaluate((column) => {
+    // The heights CodeMirror keeps for its lines, which the page's hook doesn't type.
+    const view = window.__redlines!.editor.view as unknown as {
+      state: { doc: { toString(): string } };
+      lineBlockAt(pos: number): { bottom: number };
+      defaultLineHeight: number;
+    };
+    const text = view.state.doc.toString();
+    const itemAt = text.indexOf('- [ ] item after the short row');
+    // The middle of the item's row of text, in the document's heights: its line's block holds the
+    // space above it, and the row is the block's last.
+    const middle = view.lineBlockAt(itemAt).bottom - view.defaultLineHeight / 2;
+    const page = window.innerHeight - 5;
+    let best = Infinity;
+    for (let i = 15; i <= 30; i++) {
+      const bottom = view.lineBlockAt(text.indexOf(`Filler line ${i} `) + column).bottom;
+      const off = middle - (bottom + page);
+      if (Math.abs(off) < Math.abs(best)) best = off;
+    }
+    return best;
+  }, column);
+  const height = Math.round(size.height + shift);
+  await j.page.setViewportSize({ width: size.width, height });
+  return height;
+}
+
 for (const column of [3, 4, 5]) {
   for (const [name, row] of [
     ['closers', 'b<!--ins k3x9-->x<!--/k3x9-->'],
@@ -123,9 +159,11 @@ for (const column of [3, 4, 5]) {
         tracking: false,
         view: 'clean',
       });
+      const height = await pageOntoTheItem(long, column);
       const reference = await taskLandings(long, column);
       expect(reference, 'some page ends on the item row').toContain('the item');
       const short = await start({ doc: TASK(row), tracking: false, view: 'clean' });
+      await short.page.setViewportSize({ width: short.page.viewportSize()!.width, height });
       const rows = await taskLandings(short, column);
       expect(rows, 'the rows ⇟ lands on, from filler lines 15 to 30').toEqual(reference);
       if (column === 4 && name === 'closers') {

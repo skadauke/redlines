@@ -2018,7 +2018,13 @@ an alert or an HTML block (but a tag alone on its line that is no block tag, bel
 at the end of that block's last line, the break first as a split of the author's own:
 `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->` (#1826). Rejecting it gives the
 file back byte for byte; rejecting only the split joins the text to the line above, as any rejected
-split does. A tag alone is a block tag when its name starts an HTML block whatever follows it
+split does. Under a callout's marker (`> [!NOTE]`) or a Quarto div's opening fence, with the
+callout's text right under it, the editor opens the empty paragraph between them (#2018); Markdown
+reads the marker and that text as one paragraph, which a split would leave in the old text of the
+change, so what is typed there is the author's replacement of that paragraph, a blank line either
+side of the new one: accepted, it is the file Track Changes off writes, rejected, the file as it
+was. Where that paragraph holds another person's pending change or comment, which the replacement
+would take into its old text, the editor asks to make the edit without tracking instead. A tag alone is a block tag when its name starts an HTML block whatever follows it
 (CommonMark's sixth kind: `<div>`, `</div>`, `<details>`, `<table>` and the like), so a marker after
 it changes nothing. Below a table, an image alone in its paragraph (with pandoc's attributes or not),
 a tag alone that is no block tag (`<img …>`, `<br>`) or a rule, no split goes on the block's last
@@ -3253,6 +3259,16 @@ text where it is, line breaks and prefixes too, and nothing around it is widened
 of it stays and its closer stays behind text; where that leaves it reading as its old text with a
 run of a quote's blank lines read as one line, which renders the same, it goes too, and its new
 text stays, plain.
+Any other edit in the new text of your own substitution (one segment, no other marker in it or
+mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
+change of yours inside it. Where text it writes gives the old text back, up to the line breaks
+around it and the blank line its closer's own line leaves, the substitution and its ledger entry
+go, and the bytes are as they were before it (text deleted back to it is the rule above).
+Otherwise, where it would be written as a mark of its own, it is written as the one substitution
+of the old text by the text it now reads, as the first edit was, with a new id; only where that
+write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Another person's substitution is not yours: an edit in its new text is a change of yours inside
+it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
 deletion inside it. With Track Changes off,
 typed text joins no pending change, your own included (§3.10).
