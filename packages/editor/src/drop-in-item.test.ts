@@ -133,3 +133,85 @@ describe('a picture dropped on a list item (#2191)', () => {
     expect(newestView(applyChanges(text, rejectAll(text, mine))).text).toBe(newestView(doc).text);
   });
 });
+
+const BO_LEDGER =
+  '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-12-22T09:30Z}\n-->\n';
+
+/** A document with Bo's pending change, written by the editor as Bo typed it. */
+function byBo(doc: string, from: number, to: number, insert: string): string {
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc,
+    author: { handle: 'bo', name: 'Bo' },
+    tracking: true,
+  });
+  forceParsing(editor.view, editor.view.state.doc.length, 1000);
+  editor.view.dispatch({
+    changes: { from, to, insert },
+    userEvent: insert ? 'input.type' : 'delete',
+  });
+  const out = editor.getDoc();
+  editor.destroy();
+  return out;
+}
+
+/** Bo's pending changes with their text: what the drop must leave as it was. */
+function bos(file: string): string {
+  return parse(file)
+    .marks.filter((m) => m.entry.by === 'bo')
+    .map((m) => `${m.id} ${m.kind} ${m.payload ?? ''} ${m.segments.length}`)
+    .join(',');
+}
+
+describe('where the item can’t take the picture as it is, the list’s own gap does (#2260)', () => {
+  // The item's gap would fold Bo's change into a replacement of the whole list, split his
+  // replacement around the picture, be read as code, or be refused: the picture goes between
+  // blocks, where it went before. Code in an item and a quote's blank line always take it; beside
+  // Bo's changes, the list's own gap may be refused, as before, which leaves the file as it was.
+  const rows: [name: string, doc: () => string, lines: number[]][] = [
+    [
+      'an item of a numbered list with Bo’s insertion',
+      () => `1. a <!--ins k3x9-->bo<!--/k3x9-->\n2. b\n${BO_LEDGER}`,
+      [1, 2],
+    ],
+    ['a list where Bo deleted an item', () => byBo('- a\n- b\n- c\n', 4, 8, ''), [1, 2, 3]],
+    ['a list where Bo inserted the last item', () => byBo('- a\n- b\n', 7, 7, '\n- x'), [1, 2, 3]],
+    [
+      'a list where Bo inserted an item',
+      () => byBo('- a\n- b\n- c\n', 4, 4, '- x\n'),
+      [1, 2, 3, 4, 5],
+    ],
+    ['code in an item', () => '- a\n\n  ```\n  x\n  ```\n- b\n', [3, 4, 5]],
+    ['the blank `>` line after a quoted list', () => '> - a\n> - b\n>\n> After.\n', [3]],
+  ];
+  for (const [name, make, lines] of rows) {
+    for (const line of lines) {
+      for (const tracking of [false, true]) {
+        it(`${name}, line ${line}, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+          const doc = make();
+          const editor = load(doc, { tracking });
+          dropOnLine(editor, line);
+          const text = editor.getDoc();
+          if (name.startsWith('an item') || name.startsWith('a list')) {
+            // Where the list's own gap is refused too, as it was before (#2191), the file is left
+            // as it was: never a fold.
+            if (!text.includes(P)) {
+              expect(text).toBe(doc);
+              return;
+            }
+          }
+          expect(text, 'written, not refused').toContain(P);
+          expect(bos(text), 'Bo’s changes as they were').toBe(bos(doc));
+          if (!tracking) return;
+          const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
+          const rejected = applyChanges(text, rejectAll(text, mine));
+          expect(newestView(rejected).text, 'mine rejected, the start').toBe(newestView(doc).text);
+          expect(bos(rejected)).toBe(bos(doc));
+          const accepted = applyChanges(text, acceptAll(text, mine));
+          expect(bos(accepted)).toBe(bos(doc));
+        });
+      }
+    }
+  }
+});

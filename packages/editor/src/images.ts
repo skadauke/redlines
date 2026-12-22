@@ -11,7 +11,9 @@ import type { ImageSpot } from './api.ts';
 import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
 import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
-import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
+import { acceptAll, applyChanges, parse, rejectAll, type MarkRange } from '@redlines/format';
+import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE, type BlockGap } from './image-drop.ts';
+import { authorFacet } from './tracked/field.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
@@ -384,6 +386,57 @@ function refusal(
   return probe.docChanged ? null : IMAGE_IN_CODE;
 }
 
+/** Other people's pending changes, each with its segments' text: what a drop must leave as it is. */
+function othersMarks(state: EditorState, text: string): string {
+  const author = state.facet(authorFacet)?.handle;
+  return parse(text)
+    .marks.filter((mark) => mark.entry.by !== author)
+    .map(
+      (mark) =>
+        `${mark.id} ${mark.kind} ${mark.payload ?? ''} ${mark.segments
+          .map((segment) => text.slice(segment.content.from, segment.content.to))
+          .join('|')}`,
+    )
+    .join('\n');
+}
+
+/** Whether a gap may take the picture, kept per state: a drag over the same item asks once. */
+const writableGaps = new WeakMap<EditorState, Map<string, boolean>>();
+
+/**
+ * Whether a picture can be written at `gap` as it is: not refused, and leaving every other person's
+ * pending change as it was, not folded into the author's, split around it or rewritten (#2260).
+ * Asked of a gap in a list item, which falls back to the list's own where it can't.
+ */
+function writable(state: EditorState): (gap: BlockGap) => boolean {
+  return (gap) => {
+    let known = writableGaps.get(state);
+    if (!known) writableGaps.set(state, (known = new Map<string, boolean>()));
+    const key = `${gap.pos} ${gap.before} ${gap.after}`;
+    const kept = known.get(key);
+    if (kept !== undefined) return kept;
+    let ok = refusal(state, gap.pos, gap.pos, gap) === null;
+    const text = state.doc.toString();
+    if (ok && text.includes('<!--')) {
+      const probe = state.update({
+        changes: { from: gap.pos, insert: gap.before + PROBE + gap.after },
+        userEvent: 'input.image',
+      });
+      const after = probe.state.doc.toString();
+      const theirs = othersMarks(state, text);
+      // Theirs stays as it was once the picture is accepted or rejected too.
+      const author = state.facet(authorFacet)?.handle;
+      const mine = (mark: MarkRange) => mark.entry.by === author;
+      ok =
+        othersMarks(state, after) === theirs &&
+        othersMarks(state, applyChanges(after, acceptAll(after, mine))) === theirs &&
+        othersMarks(state, applyChanges(after, rejectAll(after, mine))) === theirs;
+    }
+    known.set(key, ok);
+    return ok;
+  };
+}
+
 /**
  * The position of the text under the client point `at`, or null when the point is over none: over
  * the sidebar, the title bar or a card, or below the end of the document. CodeMirror gives a position
@@ -415,7 +468,7 @@ export function imageSpot(
   // drop line shows, as an image dragged from the sidebar does (#674, #681): never in the middle of
   // another block.
   if (at && point != null) {
-    const near = nearestGap(view, at.y);
+    const near = nearestGap(view, at.y, writable(view.state));
     if (near) {
       const { gap } = near;
       return blockSpot(view, gap.pos, { before: gap.before, after: gap.after }, notice);
@@ -695,7 +748,7 @@ function fileDragLine(): Extension {
     dragover(event, view) {
       if (!carriesFiles(event) || carriesProjectImage(event)) return false;
       const near = textAt(view, { x: event.clientX, y: event.clientY })
-        ? nearestGap(view, event.clientY)
+        ? nearestGap(view, event.clientY, writable(view.state))
         : null;
       if (near) lineOf(view).show(near.y, near.left);
       else lineOf(view).hide();
@@ -748,7 +801,7 @@ export function overProjectImage(view: EditorView, y: number): boolean {
   const drops = view.state.facet(projectDropsFacet);
   // A document with no folder takes no such drag either: no line, and the drop is not allowed.
   if (!drops || rawIsReadOnly(view.state) || drops.hasFolder?.() === false) return false;
-  const near = nearestGap(view, y);
+  const near = nearestGap(view, y, writable(view.state));
   if (near) dropLineOf(view).show(near.y, near.left);
   else dropLineOf(view).hide();
   return true;
@@ -777,7 +830,7 @@ export function dropProjectImage(view: EditorView, y: number, dragged: string): 
     drops.notice?.(NO_LINK);
     return;
   }
-  const near = nearestGap(view, y);
+  const near = nearestGap(view, y, writable(view.state));
   if (!near) return;
   const { gap } = near;
   blockSpot(view, gap.pos, { before: gap.before, after: gap.after }, drops.notice)?.insert([link]);

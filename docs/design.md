@@ -2074,8 +2074,15 @@ Export as PDF are built.
   list item or the quote the line is in, and takes the place of the no-break space that holds
   Shift-Return's line, as the first character typed does, and text pasted there (#1886). Pictures pasted as HTML, from
   another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
-  between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
-  line while files are dragged over the text (in the Mac app the system hands the window only the
+  between top-level blocks nearest the pointer, never in the middle of a paragraph. Over a list
+  item it lands in that item (#2191): as the item's own paragraph under the block the pointer is
+  over, the innermost item where items nest, after a blank line, at the item's indent (`>` too on
+  the blank line in a quote), and the list turns loose; an empty item takes it as its text. Above a
+  list's first item, below its last and between two lists the gap is the list's own, between
+  blocks, and so it is where the item can't take it as it is: under code or a table in the item,
+  or where the write would fold another person's pending change, split it or change it once
+  accepted or rejected (#2260). A gray drop line shows the gap while files are dragged over the
+  text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
@@ -2187,7 +2194,8 @@ Export as PDF are built.
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
-  the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
+  the same gap as a dropped file, in the list item under the pointer or between blocks, with the
+  same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
   insertion with Track Changes on, and is refused where an image may not go (in code, say). A
   picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop

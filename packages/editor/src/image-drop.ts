@@ -12,7 +12,7 @@ import type { EditorView } from '@codemirror/view';
 export const PROJECT_IMAGE_TYPE = 'application/x-redlines-project-image';
 
 /** A place between blocks where a block of its own can go. */
-interface BlockGap {
+export interface BlockGap {
   /** Where the text is written. */
   pos: number;
   /** The line breaks that set the new block apart, written before it and after it. */
@@ -134,8 +134,11 @@ function itemGap(view: EditorView, y: number): NearGap | null {
   const block = view.lineBlockAtHeight(height);
   if (height < block.top || height > block.bottom) return null;
   const line = state.doc.lineAt(block.from);
-  if (!line.text.trim()) return null;
-  const tree = ensureSyntaxTree(state, line.to, 200) ?? syntaxTree(state);
+  // A blank line, or one of a quote's `>` alone, is between blocks.
+  if (/^[\s>]*$/.test(line.text)) return null;
+  // Parsed as far as the line once, not at each move of the pointer: the drag waits on nothing.
+  const parsed = syntaxTree(state);
+  const tree = parsed.length >= line.to ? parsed : (ensureSyntaxTree(state, line.to, 50) ?? parsed);
   let child = null;
   let item = null;
   for (let node = tree.resolveInner(line.to, -1); node.parent; node = node.parent) {
@@ -146,6 +149,9 @@ function itemGap(view: EditorView, y: number): NearGap | null {
     child = node;
   }
   if (!item) return null;
+  // Under code, HTML or a table in an item, or over a line the parse hasn't reached, the gap is
+  // the list's own: a picture there would be read as the block's text.
+  if (child && /Code|HTML|Table|Comment/.test(child.name)) return null;
   if (!child || child.name === 'ListMark') {
     // An empty item: the picture is its text, on its marker's line.
     const pos = state.doc.lineAt(item.from).to;
@@ -206,9 +212,14 @@ function itemGap(view: EditorView, y: number): NearGap | null {
  * The gap nearest the client height `y`, and where its line is drawn: in the list item the pointer
  * is over (`itemGap`), or else the gap between top-level blocks nearest it. Null for none.
  */
-export function nearestGap(view: EditorView, y: number): NearGap | null {
+export function nearestGap(
+  view: EditorView,
+  y: number,
+  usable: (gap: BlockGap) => boolean = () => true,
+): NearGap | null {
   const inItem = itemGap(view, y);
-  if (inItem) return inItem;
+  // An item's gap that can't be written as it is goes to the list's own, as before (#2260).
+  if (inItem && usable(inItem.gap)) return inItem;
   const gaps = blockGaps(view.state);
   const { blocks } = topBlocks(view.state);
   let best: NearGap | null = null;

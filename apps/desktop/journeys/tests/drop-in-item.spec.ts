@@ -85,6 +85,8 @@ test.describe('a picture dropped on a list item', () => {
     const j = await start({ doc: DOC, tracking: false });
     await open(j);
     for (const needle of ['A nested item', 'A task to do', 'An item in a quote']) {
+      // In view first: at a large text size the later items are below the window.
+      await j.caretAfter(needle);
       const over = await j.pointOf(needle);
       const drag = await dragTo(j, { x: over.x + 40, y: over.y });
       const at = needle === 'A task to do' ? await j.pointOf('[ ] A task') : over;
@@ -114,8 +116,11 @@ test.describe('a picture dropped on a list item', () => {
     await j.baseline('drop-item-after-list-line');
     await after.drop();
     // Above the list, in the room above its first line: before it.
+    // Halfway between the paragraph's text and the item's, at any text size.
+    await j.caretAfter('A paragraph above');
+    const above = await j.pointOf('A paragraph above');
     const first = await j.pointOf('First item');
-    const before = await dragTo(j, { x: first.x + 40, y: first.y - 22 });
+    const before = await dragTo(j, { x: first.x + 40, y: (above.y + first.y) / 2 });
     expect(before.line.x, 'before the list: the column').toBeLessThan(first.x - 10);
     expect(before.line.y).toBeLessThan(first.y);
     await before.drop();
@@ -136,7 +141,13 @@ test.describe('a picture dropped on a list item', () => {
     await drag.drop();
     await j.baseline('drop-item-tracked');
     const text = await j.text();
-    expect(text.match(/<!--(?:ins|sub) /g)).toHaveLength(1);
+    const ids = [...text.matchAll(/<!--(?:ins|sub) (\w+)/g)].map((m) => m[1]!);
+    expect(ids).toHaveLength(1);
     expect(await j.drawn()).toContain('First item of the list.');
+    // Rejected, as the change's card does: the file as it was.
+    await j.page.evaluate((id) => window.__redlines!.editor.reject(id), ids[0]!);
+    await j.settle();
+    expect((await j.text()).split('\n<!-- redlines')[0]).toBe(DOC);
+    await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)')).toHaveCount(0);
   });
 });
