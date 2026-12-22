@@ -2,8 +2,10 @@
 # the `redlines` program compile cleanly and pass their tests, on Linux, and compile for Windows,
 # and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the
 # website or Markdown files skip it, except the skill's files, which are Markdown that a test checks
-# against its source (apps/desktop/src/skills.node.test.ts); the website has its own workflow,
-# website.yml. A later pattern of `paths` brings a file back that an earlier `!` pattern left out.
+# against its source (apps/desktop/src/skills.node.test.ts), and the Markdown that code reads: under
+# a `src/` folder (imported `?raw`) or a `fixtures/` one; the website has its own workflow,
+# website.yml, and the tests that hold the whole tree run for them in whole-tree.yml. A later
+# pattern of `paths` brings a file back that an earlier `!` pattern left out.
 #
 # Two kinds of run (#773). The thin one is a pull request, and a push to an Epic's integration
 # branch (`epic/**`): the tests a change reaches, and the Rust, Quick Look and journeys jobs only
@@ -21,6 +23,8 @@ on:
       - '!**/*.md'
       - 'integrations/skill/**'
       - 'integrations/*/skills/**'
+      - '**/src/**/*.md'
+      - '**/fixtures/**'
   push:
     branches: [main, 'epic/**']
     paths:
@@ -30,6 +34,8 @@ on:
       - '!**/*.md'
       - 'integrations/skill/**'
       - 'integrations/*/skills/**'
+      - '**/src/**/*.md'
+      - '**/fixtures/**'
   # A full run every two hours, of the open Epic branch (main when none is open), which nothing
   # cancels (see `changes`, `concurrency` below). A schedule always runs the workflow file of
   # main, and `changes` finds the branch. `gh workflow run ci.yml --ref <branch>` starts one by
@@ -335,16 +341,17 @@ jobs:
             pnpm exec vitest run --shard="$SHARD"
           elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             pnpm exec vitest run --changed "$BASE" --passWithNoTests --shard="$part"
-            # The rules every change must keep are tests that read the source files rather than
-            # import them, so --changed never picks them; they run on every thin run, in its first
-            # shard.
+            # The tests that hold the whole tree read the files they hold rather than import them,
+            # so --changed never picks them for a change to one: they run on every thin run, in its
+            # first shard (#2195). Each starts with a `// @whole-tree` line, and
+            # scripts/whole-tree.test.ts fails when a test that lists the repository's folders has
+            # none.
             [ "$part" = 1/3 ] || exit 0
-            pnpm exec vitest run packages/format/src/refusals.node.test.ts \
-              apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
-              apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
-              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
-              apps/desktop/src/messages.node.test.ts apps/desktop/src/agent-name.node.test.ts \
-              apps/website-embed/src/workflows.test.ts
+            mapfile -t files < <(git grep -l -E '^// @whole-tree(:|$)' -- '*.test.ts')
+            # With no file named, vitest would run every test.
+            [ "${#files[@]}" -gt 0 ] || { echo "::error::No test has a // @whole-tree line"; exit 1; }
+            printf '%s\n' "${files[@]}"
+            pnpm exec vitest run "${files[@]}"
           else
             pnpm exec vitest run --shard="$part"
           fi
@@ -360,6 +367,11 @@ jobs:
   # 2026-11-30 to 2026-12-21 read every one at most 0.84 of its bound, so a pull request that
   # doesn't slow what they time passes them. All of them take 6 to 9 minutes, less than a shard of
   # `tests`. A push (to main, to an Epic's branch) skips them, its pull request having run them.
+  #
+  # Every reading is written to the run's summary with its bound (#2195), passed or failed: each
+  # `toBeLessThan` and `toBeLessThanOrEqual` of these files is recorded (scripts/cost-readings.ts)
+  # and tabled, the closest to its bound first, with a warning for each at 85% of it or more
+  # (scripts/cost-summary.mjs). A test creeping toward its bound shows before it fails.
   timing:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') }}
@@ -387,17 +399,29 @@ jobs:
         run: |
           files=$(git grep -l REDLINES_COST -- '*.test.ts')
           echo "$files"
-          if [ "$THIN" = true ]; then
+          if [ "$THIN" != true ]; then
             # shellcheck disable=SC2086 # one argument a file; no path has a space
+            pnpm exec vitest run $files
+          elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            # shellcheck disable=SC2086
             pnpm exec vitest run --changed "$BASE" --passWithNoTests $files
           else
+            # As in `tests`: with no base to ask what changed since, every timing test runs.
+            echo "::notice::No base commit to compare with ($BASE): every timing test runs"
             # shellcheck disable=SC2086
             pnpm exec vitest run $files
           fi
         env:
           REDLINES_COST: check
+          REDLINES_COST_REPORT: ${{ runner.temp }}/readings.jsonl
           THIN: ${{ needs.changes.outputs.thin }}
           BASE: ${{ github.event.pull_request.base.sha }}
+
+      - name: The readings and their bounds
+        if: ${{ always() }}
+        run: node scripts/cost-summary.mjs "$READINGS" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          READINGS: ${{ runner.temp }}/readings.jsonl
 
   # The one result of the workspace's checks, which a pull request's merge reads (#1120). It passes
   # only when `changes`, `static` and every shard of `tests` succeeded, and `timing` succeeded too,

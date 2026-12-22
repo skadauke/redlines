@@ -1,3 +1,4 @@
+// @whole-tree: reads docs/demo
 // The demo's tour documents (docs/demo/tour.md and tour.qmd, #1606) are valid Redlines files: they
 // read without a warning, every mark has its ledger entry and every ledger entry its mark, each
 // decision applies, and a decided file reads without a warning too. The raw-markup check (#1207)

@@ -11,6 +11,7 @@ import { encodePayloadText } from './payload.ts';
 import { scanPayload } from './scan.ts';
 import type { Ledger, MarkRange, Parsed, PayloadMarks, Segment, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
+import { pushAll } from './many.ts';
 
 /** The ids of the marks that a payload holds, at every depth, and those of the payloads inside. */
 function idsOfSite(site: PayloadMarks, ids = new Set<string>()): Set<string> {
@@ -311,7 +312,10 @@ export function payloadIdsOf(parsed: Parsed, mark: MarkRange): string[] {
   const ids: string[] = [];
   const walk = (sites: readonly PayloadMarks[]) => {
     for (const site of sites) {
-      ids.push(...site.marks.map((held) => held.id));
+      pushAll(
+        ids,
+        site.marks.map((held) => held.id),
+      );
       walk(site.payloads);
     }
   };

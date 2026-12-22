@@ -1,3 +1,4 @@
+// @whole-tree: reads preferences.css, which it doesn't import
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 

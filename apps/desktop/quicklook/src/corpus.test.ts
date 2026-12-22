@@ -1,3 +1,4 @@
+// @whole-tree: the repository's Markdown documents
 // The renderer on Markdown that nobody wrote for it: the repository's own documents, the format's
 // specification among them, with its tables, its code and the markers it shows as examples. Each
 // must draw, and no page may hold a script, an image, a comment, anything that loads, an event

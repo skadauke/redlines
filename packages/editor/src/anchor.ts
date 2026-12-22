@@ -2,6 +2,7 @@
 // stretch of a line, so a range inside one collapses when mapped, though its own text is unchanged.
 
 import type { ChangeDesc, Text } from '@codemirror/state';
+import { maxOf, minOf } from './many.ts';
 
 const WORD = /[\p{L}\p{N}_]/u;
 
@@ -52,8 +53,8 @@ export function followText(
   if (!hit.length) return null;
   // The place for the text in a stretch, when it is the only one in the stretch's lines.
   const stretch = (doc: Text, i: number) => {
-    const start = Math.min(...hit.map((h) => h[i]!));
-    const end = Math.max(...hit.map((h) => h[i + 1]!));
+    const start = minOf(hit.map((h) => h[i]!));
+    const end = maxOf(hit.map((h) => h[i + 1]!));
     const text = doc.sliceString(doc.lineAt(start).from, doc.lineAt(end).to);
     const first = text.indexOf(was);
     return first >= 0 && text.indexOf(was, first + 1) < 0 ? doc.lineAt(start).from + first : -1;

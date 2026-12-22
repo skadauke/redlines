@@ -1,3 +1,4 @@
+// @not-whole-tree: it lists scratch folders
 import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {

@@ -27,6 +27,7 @@ import type { MarkerRange } from './edit-support.ts';
 import { codeSpanAt, hitsIn, inspectPlace, stepLeft, stepRight, visible } from './inline.ts';
 import { scan } from './scan.ts';
 import type { Parsed, Range } from './types.ts';
+import { maxOf, minOf } from './many.ts';
 
 /**
  * The words of the refusals that placing an anchor can end in, which say what is being anchored:
@@ -190,7 +191,7 @@ function outOfRejected(
     inRejected(text, markers, position, end, side, false),
   ].filter((edge) => edge !== undefined);
   if (edges.length === 0) return undefined;
-  return side === 'start' ? Math.min(...edges) : Math.max(...edges);
+  return side === 'start' ? minOf(edges) : maxOf(edges);
 }
 
 /** `outOfRejected` in one reading: with `all`, every change rejected; without, every change but a

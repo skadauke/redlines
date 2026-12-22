@@ -1,3 +1,4 @@
+// @not-whole-tree: it reads only the files it writes in a scratch folder
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

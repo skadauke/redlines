@@ -1,3 +1,4 @@
+// @whole-tree: reads the journeys' scripts/webkit-checks.ts
 // `pnpm checks` interrupted: the check's server, which runs in a process group of its own, stops
 // with the run, after one Ctrl-C and after two (#2205). It runs the real script, which starts a real
 // `vite`, so it runs only where Playwright's WebKit is installed (the journeys' machines).

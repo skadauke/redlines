@@ -13,6 +13,7 @@
 import { applyChanges } from './changes.ts';
 import { lineEnd, lineStart } from './blocks.ts';
 import type { TextChange } from './types.ts';
+import { minOf } from './many.ts';
 
 /** The openers of comments and highlights, then other markers, at the end of a line. */
 const OPENERS_AT_END =
@@ -41,7 +42,7 @@ function lineAt(text: string, at: number): { line: string; end: number; next: nu
 export function openerPastNewItem(text: string, changes: readonly TextChange[]): TextChange[] {
   if (!changes.some((change) => change.insert.includes('\n'))) return [...changes];
   const after = applyChanges(text, changes);
-  const first = Math.min(...changes.map((change) => change.from));
+  const first = minOf(changes.map((change) => change.from));
   const at = lineStart(after, first);
   const top = lineAt(after, at);
   if (top.next < 0) return [...changes];

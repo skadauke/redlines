@@ -10,6 +10,7 @@ import { isAlignMark } from './table-align.ts';
 import { readLine, tablesOfText } from './table.ts';
 import type { TableRead } from './table.ts';
 import type { MarkRange, Parsed, Range } from './types.ts';
+import { maxOf, minOf } from './many.ts';
 
 /** A cell of a table in a file: the text between its pipes, and where it stands in the table. */
 interface CellSpot {
@@ -61,8 +62,8 @@ export function cellOfEdits(
   edits: readonly { from: number; to: number }[],
 ): CellSpot | undefined {
   if (edits.length === 0) return undefined;
-  const from = Math.min(...edits.map((edit) => edit.from));
-  const to = Math.max(...edits.map((edit) => edit.to));
+  const from = minOf(edits.map((edit) => edit.from));
+  const to = maxOf(edits.map((edit) => edit.to));
   return cellAt(text, parsed, from, to);
 }
 
@@ -99,8 +100,8 @@ export function scopeOf(text: string, parsed: Parsed, spot: CellSpot | undefined
       from: segment.open.from,
       to: (segment.close ?? segment.carrier ?? segment.open).to,
     }));
-    const from = Math.min(...spans.map((span) => span.from));
-    const to = Math.max(...spans.map((span) => span.to));
+    const from = minOf(spans.map((span) => span.from));
+    const to = maxOf(spans.map((span) => span.to));
     // A mark that meets these lines lies wholly in them.
     const within = (line: Range, span: Range) => line.from <= span.from && span.to <= line.to;
     if (
