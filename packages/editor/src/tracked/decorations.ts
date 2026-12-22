@@ -249,8 +249,8 @@ interface Struck {
 }
 
 /** ` rl-moved` for a deletion that is the old place of a move (format §3.14), struck twice (#2235). */
-const movedDel = (mark: { kind: string; entry: { move?: string } }) =>
-  mark.kind === 'del' && mark.entry.move !== undefined ? ' rl-moved' : '';
+const movedDel = (mark: MarkRange, marks: readonly MarkRange[]) =>
+  mark.kind === 'del' && moveLink(mark, marks) !== undefined ? ' rl-moved' : '';
 
 /** The span in `spans`, in document order and apart, that holds `pos`, ends included. */
 function spanAt(spans: readonly Span[], pos: number): Span | undefined {
@@ -498,6 +498,9 @@ function struckBlocks(
   const { doc } = state;
   const end = parsed.ledgerRange?.from ?? doc.length;
   const colorOf = (mark: MarkRange) => colors.get(mark.entry.by) ?? 0;
+  // A move's link, read in the whole file's marks (`parsed` may hold a window's).
+  const whole = state.field(parsedField).marks;
+  const isMoved = (mark: MarkRange) => moveLink(mark, whole) !== undefined;
   // The segments of the deletions in file order, made once and only when a deletion needs them.
   let sorted: { segment: Segment; mark: MarkRange }[] | null = null;
   const deletions = () =>
@@ -663,7 +666,7 @@ function struckBlocks(
     let total = 0;
     for (const { segment, mark: owner } of segments) {
       total += plainPayload(segment.payload ?? '').length;
-      owners.push({ to: total, color: colorOf(owner), moved: owner.entry.move !== undefined });
+      owners.push({ to: total, color: colorOf(owner), moved: isMoved(owner) });
     }
     // The last holds the rest: the text of an empty item that a list replaced reads it with (#2106).
     owners.at(-1)!.to = Infinity;
@@ -681,7 +684,7 @@ function struckBlocks(
         if (previous?.color === color && (previous.moved ?? false) === moved) previous.text += text;
         else runs.push(moved ? { text, color, moved } : { text, color });
       };
-      const ownMoved = mark.entry.move !== undefined;
+      const ownMoved = isMoved(mark);
       block.pieces.forEach((piece, index) => {
         if (index > 0)
           add(
@@ -710,7 +713,7 @@ function struckBlocks(
       colors: drawn,
       blocks: struckBlock,
       quotes,
-      moved: mark.entry.move !== undefined,
+      moved: isMoved(mark),
     };
     struck.set(mark, item);
     for (const other of hold) if (other !== mark) absorbed.add(other);
@@ -736,6 +739,8 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   // from above, whose pieces that start in the window it draws (`windows.ts`).
   const marksHere = zone ? marksReaching(whole, zone.from, zone.to) : whole.marks;
   const parsed = zone ? { ...whole, marks: marksHere } : whole;
+  // A move's link is read in the whole file's marks: its partner is often outside the window.
+  const fileMarks = whole.marks;
   // Simple is Redlines with the changes' looks mostly off (design: The views and the looks): the same
   // parts and layers, so that the bars land on the same lines, with no deleted text, no underline
   // (an insertion is only in its author's color), no tint and no marks of line breaks.
@@ -807,7 +812,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             : null;
           parts.push({
             text,
-            className: text ? `rl-del${movedDel(mark)} ${author}` : '',
+            className: text ? `rl-del${movedDel(mark, fileMarks)} ${author}` : '',
             color,
             change: true,
             mark: mark.id,
@@ -825,7 +830,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
         parts.push({ text: '', className: '', color, change: true });
         // Simple draws the text of the row in the author's color, with no tint and no underline.
         if (redlines) {
-          const moved = moveLink(mark, parsed.marks) === undefined ? '' : ' rl-moved-row';
+          const moved = moveLink(mark, fileMarks) === undefined ? '' : ' rl-moved-row';
           model.rows.push({ at: segment.open.from, className: `rl-ins-row${moved} ${author}` });
         } else {
           model.rows.push({ at: segment.open.from, className: `rl-ins-row-plain ${author}` });
@@ -843,7 +848,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
       // bar is on the row that stands where it was, the row below it or else the last row, as the
       // bar of a block deleted whole is on the block below (#1877: a deleted row left no sign). The
       // kept copy of a moved row is no change of its own: the row at its new place has the bar.
-      if (mode === 'simple' && isRowDeletion(mark) && moveLink(mark, parsed.marks) === undefined) {
+      if (mode === 'simple' && isRowDeletion(mark) && moveLink(mark, fileMarks) === undefined) {
         const table = tableAbove(state, segment.open.from);
         const position = Number(/^row=(\d+)/.exec(mark.payload ?? '')?.[1] ?? 0);
         const row = table?.rows[position] ?? table?.rows.at(-1);
@@ -916,7 +921,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
           const moved =
-            mark.kind === 'ins' && moveLink(mark, parsed.marks) !== undefined ? ' rl-moved' : '';
+            mark.kind === 'ins' && moveLink(mark, fileMarks) !== undefined ? ' rl-moved' : '';
           const className = quoteLevel
             ? redlines
               ? `rl-fmt ${author}`
