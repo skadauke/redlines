@@ -36,6 +36,7 @@ import {
   editorDocumentHtml,
   imageSources,
   leaveProjectImage,
+  openingCaret,
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
@@ -1330,6 +1331,15 @@ function putBack(place: FilePlace): void {
   review.keepPlace();
 }
 
+/**
+ * Puts the caret of a file opened anew where its first block's text starts, past its `#`, `>` or
+ * `-`, so that what is typed at once goes into that block, not in front of it (#2229). Plain opens
+ * at the file's start. Nothing scrolls to it: the file shows from its top.
+ */
+function placeOpeningCaret(): void {
+  editor.view.dispatch({ selection: { anchor: openingCaret(editor.view.state) } });
+}
+
 // A run's document is the editor's: only another document in the editor stops it
 // (`documentReplaced`).
 const controller = new DocumentController(documentHost, editor, showDocument, {
@@ -1579,6 +1589,7 @@ function showDocument(state: DocumentState): void {
   // estimated heights of lines it hadn't drawn, and the place came back a third of a screen off.
   if (replaced) scroller.scrollTop = 0;
   if (leftAt) putBack(leftAt);
+  else if (replaced) placeOpeningCaret();
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
   if (moved || controller.generation !== chatGeneration) {
     chatGeneration = controller.generation;
