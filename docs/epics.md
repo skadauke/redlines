@@ -40,8 +40,8 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 - The Quick Look check and the look review are seen at a commit, which the one who saw them says:
   `--sha <commit>`, or the clean checkout `--prove` runs in. The script never fills in the Epic's
   head for them, and GitHub must know the commit. A proof of other code doesn't count, unless only
-  inert files (below) changed since, or, for the look review, it is at a later commit of main that
-  changed only the journeys' tests (below).
+  inert files (below) changed since, or, for the look review, it is at the later commit of main
+  that the journeys' run recorded (below).
 - A proof is dated by its comment's last edit: an old comment edited later counts from the edit.
 - The walk and the Test Drive page count only when written after the test build; the page's source
   must name the build's commit, as its build tag does.
@@ -92,19 +92,35 @@ wide text column leaves no room for) are the case this is for. When a run is ref
 lists each skip it didn't excuse, and why.
 
 **A run at a later commit of main** (#2210). When a journey of the finished code is wrong, not the
-app, its test is fixed on main and the journeys run again there. That run, and the look review
-after it, count for the finished code when, and only when, the script reads on GitHub that:
+app, its test is fixed on main and the journeys run again there. That run counts for the finished
+code when, and only when, the script reads on GitHub that:
 
 - the final PR has merged, and the run's commit comes after its merge commit;
 - main has the run's commit;
-- every file changed between the merge and the run's commit is under `apps/desktop/journeys/`
-  (the journeys' tests and their pictures), by both names of a rename, in a comparison of fewer
-  than 300 files (GitHub lists no more).
+- every file changed between the merge and the run's commit is under `apps/desktop/journeys/`, by
+  both names of a rename, in a comparison that lists its files and lists fewer than 300 (GitHub
+  lists no more);
+- within the folder, the journeys are held as the finished code has them: no spec file under
+  `tests/` was removed or renamed, and neither `playwright.config.ts` (its `testMatch`, `grep`,
+  `grepInvert`, `retries`, `repeatEach`, projects) nor `package.json` changed at all.
 
-The run must otherwise be the whole, plain run above. The step's line names both commits: "the run
-is at <commit>, which differs from the finished code (<merge>) only in the journeys' tests".
-Anything else between the two refuses the run, naming the first file outside the folder. No other
-step takes a later commit; the Quick Look check stays on the finished code.
+And the recorder, in the run's checkout, holds the run to the finished code's own journeys before it
+writes the proof. It lists the journeys at the merge commit from that commit's own files (`git
+archive` of the merge into a scratch folder, with the checkout's installed packages, which the
+later commit can't change without changing the lockfile, outside the folder), so nothing the later
+commit holds changes that list. The run's list must have every journey of it, by its titles, in
+every look (a fix may move lines and add journeys), and the folder's changes since the merge may
+add no `.skip(`, `.fixme(`, `.only(` or `@long` (the harness's own vitest tests apart), so the run
+excuses only the skips the finished code had. The proof records the merge and how many journeys it
+lists, and the check takes no later run without them. The run must otherwise be the whole, plain
+run above.
+
+The step's line names both commits: "the run is at <commit>, which differs from the finished code's
+merge (<merge>) only in the journeys' folder, and has all <n> of the finished code's journeys".
+Anything else refuses the run, naming the first file outside the folder, the changed setting or
+spec, the added skip, or the missing journey. The look review takes a later commit only when it is
+the one the journeys' run recorded. No other step takes a later commit; the Quick Look check stays
+on the finished code.
 
 The proof records how many journeys were listed and how many passed on their first try, passed
 only on a retry (each by its file, line, titles and look), failed, were skipped or were absent; the

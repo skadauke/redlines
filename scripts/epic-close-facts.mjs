@@ -5,7 +5,17 @@
 // Reading costs about 25 requests a run, of the 5000 an hour a person's token has.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +23,10 @@ import {
   STEPS,
   isInert,
   JOURNEYS_DIR,
+  addedHole,
+  heldChange,
+  journeyKeys,
+  missingJourney,
   formatProof,
   formatReport,
   journeysOf,
@@ -746,8 +760,10 @@ async function inertSince(gh, head, shas, warnings) {
     try {
       const { body } = await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${sha}...${head}`);
       const compared = /** @type {{ status: string, files?: { filename: string }[] }} */ (body);
-      const files = compared.files ?? [];
+      // A comparison without its list of files shows nothing of what changed: not inert.
+      const files = Array.isArray(compared.files) ? compared.files : null;
       out[sha] =
+        !!files &&
         compared.status === 'ahead' &&
         files.length < 300 &&
         files.every((f) => isInert(f.filename));
@@ -770,7 +786,7 @@ async function inertSince(gh, head, shas, warnings) {
  * @param {GitHub} gh @param {Facts} facts @param {string} merge @param {string[]} warnings
  * @returns {Promise<Record<string, import('./epic-close.mjs').Later>>}
  */
-async function laterAt(gh, facts, merge, warnings) {
+export async function laterAt(gh, facts, merge, warnings) {
   const head = facts.finalPr?.headSha ?? facts.branchSha;
   /** @type {Set<string>} */
   const shas = new Set();
@@ -792,11 +808,14 @@ async function laterAt(gh, facts, merge, warnings) {
       const onMain = /** @type {{ status: string }} */ (
         (await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${sha}...main?per_page=1`)).body
       );
+      // A comparison without its list of files shows nothing of what changed: a file outside.
+      const files = Array.isArray(after.files) ? after.files : null;
       out[sha] = {
         from: merge,
         ahead: after.status === 'ahead',
         onMain: onMain.status === 'ahead' || onMain.status === 'identical',
-        outside: outsideJourneys(after.files ?? []),
+        outside: files ? outsideJourneys(files) : "GitHub's comparison, which listed no files",
+        held: files ? heldChange(files) : null,
       };
     } catch (error) {
       warnings.push(
@@ -808,7 +827,7 @@ async function laterAt(gh, facts, merge, warnings) {
 }
 
 /**
- * @typedef {{ filename: string, previous_filename?: string }} CompareFile
+ * @typedef {{ filename: string, previous_filename?: string, status?: string }} CompareFile
  */
 
 /**
@@ -1150,6 +1169,79 @@ async function leads(gh, link) {
 }
 
 /**
+ * For a run at a later commit of main (#2210): hold it to the finished code's own journeys, or
+ * throw why it isn't. The merge's journeys are listed from the merge's own files (`git archive`
+ * of that commit into a scratch folder, with this checkout's installed packages, which the later
+ * commit can't change without changing the lockfile, outside the folder), so nothing the later
+ * commit holds changes that list. The run's list must have every journey of it, in every look;
+ * the folder's changes since the merge may add no skip and no `@long`, and may change neither the
+ * journeys' config nor their package, nor remove or rename a spec.
+ * @param {string} top this checkout @param {string} merge the final PR's merge commit
+ * @param {string} sha this checkout's commit @param {unknown} list its own `--list`
+ * @returns {{ sha: string, listed: number } | null} null: the commit isn't after the merge
+ */
+export function heldToFinished(top, merge, sha, list) {
+  if (run('git', ['cat-file', '-e', `${merge}^{commit}`], top) === null) {
+    throw new Error(`this checkout doesn't have the merge ${merge.slice(0, 9)}: fetch main`);
+  }
+  // A commit not after the merge (the Epic's own, before it merged) is judged as the finished
+  // code or not by the check itself (`isHead`); there is nothing later to hold.
+  if (run('git', ['merge-base', '--is-ancestor', merge, sha], top) === null) return null;
+  const names = run('git', ['diff', '--name-status', '-M', merge, sha], top) ?? '';
+  const files = names
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [code = '', first = '', second] = line.split('\t');
+      const status = code.startsWith('R') ? 'renamed' : code === 'D' ? 'removed' : 'modified';
+      return second
+        ? { status, filename: second, previous_filename: first }
+        : { status, filename: first };
+    });
+  const outside = outsideJourneys(files);
+  if (outside) {
+    throw new Error(`\`${outside}\` changed since the merge, outside the journeys' folder`);
+  }
+  const held = heldChange(files);
+  if (held) throw new Error(`since the merge, ${held}: the finished code's journeys are held`);
+  const hole = addedHole(run('git', ['diff', merge, sha, '--', JOURNEYS_DIR], top) ?? '');
+  if (hole) throw new Error(`since the merge, ${hole}: a later run excuses no new skip`);
+  const scratch = mkdtempSync(path.join(tmpdir(), 'journeys-finished-'));
+  try {
+    const tar = path.join(scratch, 'merge.tar');
+    const tree = path.join(scratch, 'tree');
+    if (run('git', ['archive', '-o', tar, merge], top) === null) {
+      throw new Error(`\`git archive ${merge.slice(0, 9)}\` failed`);
+    }
+    execFileSync('mkdir', [tree]);
+    execFileSync('tar', ['-xf', tar, '-C', tree]);
+    const journeys = path.join(tree, JOURNEYS_DIR);
+    symlinkSync(path.join(top, JOURNEYS_DIR, 'node_modules'), path.join(journeys, 'node_modules'));
+    const listed = run(
+      path.join(journeys, 'node_modules/.bin/playwright'),
+      ['test', '--list', '--reporter=json'],
+      journeys,
+      { JOURNEYS_PROJECTS: 'all', JOURNEYS_LONG: '' },
+    );
+    if (!listed)
+      throw new Error(`\`playwright test --list\` failed at the merge ${merge.slice(0, 9)}`);
+    const finished = journeyKeys(/** @type {unknown} */ (JSON.parse(listed)));
+    const count = [...finished.values()].reduce((sum, n) => sum + n, 0);
+    if (!count) throw new Error(`the merge ${merge.slice(0, 9)} lists no journeys`);
+    const gone = missingJourney(finished, journeyKeys(list));
+    if (gone) {
+      throw new Error(
+        `the run's list lacks "${gone}", a journey of the finished code (${merge.slice(0, 9)}): ` +
+          'a later run has all its journeys',
+      );
+    }
+    return { sha: merge, listed: count };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
  * `--prove`, `--waits` and `--record`: one comment on the Epic's issue.
  * @param {Args} args
  */
@@ -1199,6 +1291,12 @@ export async function prove(args) {
     if (!ran.listed) throw new Error(`the suite lists no journeys in ${journeys}`);
     const refusal = recordRefusal(ran);
     if (refusal) throw new Error(refusal);
+    // A run at a later commit of main than the merge is held to the merge's own journeys.
+    const final = (await finalFor(gh, epic, (await epicIssue(gh, epic)).comments)).finalPr;
+    const finished =
+      final?.mergeSha && sha !== final.mergeSha && sha !== final.headSha
+        ? heldToFinished(top, final.mergeSha, sha, /** @type {unknown} */ (JSON.parse(list)))
+        : null;
     const committed = run('git', ['show', '-s', '--format=%cI', sha], top)?.trim() ?? '';
     if (ran.startedAt && committed && Date.parse(ran.startedAt) < Date.parse(committed)) {
       throw new Error(
@@ -1219,6 +1317,7 @@ export async function prove(args) {
       retries: ran.retries ?? 0,
       ...(ran.retried.length ? { retried: ran.retried } : {}),
       ...(ran.excused.length ? { excused: ran.excused } : {}),
+      ...(finished ? { finished } : {}),
     });
     await comment(gh, epic, body, args.dryRun);
     return;

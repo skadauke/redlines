@@ -71,13 +71,16 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ step: string, at: string, url: string, link?: string, note?: string,
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
  *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
- *   listed?: number, excused?: Excused[], retries?: number, retried?: Retried[] }} Proof
+ *   listed?: number, excused?: Excused[], retries?: number, retried?: Retried[],
+ *   finished?: { sha: string, listed: number } }} Proof
  * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
  * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
  * `absent` (listed, but not in the report), and the skips the run is whole without, `excused`
  * (each its test's own `test.skip` with a reason, the test passed in another look). `retries` is
  * the run's retries setting (the most of its looks'), and `retried` the journeys that passed only
- * on a retry (`flaky`), by name: none of them is a pass (#2210).
+ * on a retry (`flaky`), by name: none of them is a pass (#2210). `finished`, for a run at a later
+ * commit of main (`laterOf`): the final PR's merge commit, and how many journeys its own list has,
+ * every one of which the recorder found in the run's list (`missingJourney`).
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -107,15 +110,17 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   sizeCheck?: SizeCheck | null }} Facts
  * `later`: for the newest journeys and look-review proofs at a commit that isn't the finished
  * code, how that commit stands to the final PR's merge into main (`laterOf`, #2210).
- * @typedef {{ from: string, ahead: boolean, onMain: boolean, outside: string | null }} Later
+ * @typedef {{ from: string, ahead: boolean, onMain: boolean, outside: string | null,
+ *   held?: string | null }} Later
  * `from`: the merge commit compared with; `ahead`: the commit is after it, in its history;
  * `onMain`: main has the commit; `outside`: the first file changed between the two that isn't
- * under `apps/desktop/journeys/` (a rename counts both its names), or null when none is.
+ * under `apps/desktop/journeys/` (a rename counts both its names), or null when none is; `held`:
+ * the first change in the folder that the finished code's journeys are held to (`heldChange`).
  * @typedef {{ id: string, phase: Phase, title: string, kind: 'looks' | 'seen', wants: string,
  *   after: string[], onHead?: boolean, testsLater?: boolean,
  *   judge: (facts: Facts) => Verdict }} Step
  * `testsLater`: the step also takes a proof at a later commit of main that changed only the
- * journeys' tests (`laterOf`).
+ * journeys' folder (`laterOf`).
  * `sizeCheck`: the newest `static` job of the CI workflow at the finished code that ran without
  * the Epic's allowance (`sizeCheckOf`, #2210); null when none did.
  * @typedef {{ conclusion: string | null, url: string, sha: string, event: string,
@@ -218,12 +223,12 @@ const isHead = (facts, sha) =>
     (!!facts.finalPr?.mergeSha && sha === facts.finalPr.mergeSha) ||
     facts.inert[sha] === true);
 
-/** Where the journeys' tests and their baselines are: nothing under it ships in the app. */
+/** The journeys' folder: their tests, baselines, harness and config; nothing under it ships. */
 export const JOURNEYS_DIR = 'apps/desktop/journeys/';
 
 /**
  * Whether a proof at `sha`, which isn't the finished code, counts for it as a later commit of main
- * that changed only the journeys' tests (#2210): `sha` is after the final PR's merge into main and
+ * that changed only the journeys' folder (#2210): `sha` is after the final PR's merge into main and
  * on main, and every file changed between the two is under `JOURNEYS_DIR`. A run there tested the
  * app the merge shipped, with its tests fixed. The facts come from GitHub's comparisons
  * (`facts.later`); without them, or before the merge, nothing counts.
@@ -242,10 +247,96 @@ export function laterOf(facts, sha) {
     return {
       why:
         `between the merge ${short(merge)} and ${short(sha)}, \`${later.outside}\` changed, ` +
-        `which is outside the journeys' tests (\`${JOURNEYS_DIR}\`)`,
+        `which is outside the journeys' folder (\`${JOURNEYS_DIR}\`)`,
+    };
+  }
+  // `held` is optional in the type only for facts read before it was; a comparison sets it.
+  if (later.held === undefined) return null;
+  if (later.held) {
+    return {
+      why:
+        `between the merge ${short(merge)} and ${short(sha)}, ${later.held}: the finished code's ` +
+        'journeys are held as they are, their config, their package and their spec files',
     };
   }
   return { from: merge };
+}
+
+/** The spec files, the config and the package of the journeys, which a later run keeps. */
+const JOURNEYS_HELD = {
+  specs: `${JOURNEYS_DIR}tests/`,
+  files: [`${JOURNEYS_DIR}playwright.config.ts`, `${JOURNEYS_DIR}package.json`],
+};
+
+/**
+ * The first change of a comparison that the finished code's journeys are held to (#2210): a spec
+ * file removed or renamed, or the journeys' config or package changed at all (their `testMatch`,
+ * `grep`, `grepInvert`, `retries`, `repeatEach`, projects, dependencies). Null when there is none.
+ * @param {{ filename: string, previous_filename?: string, status?: string }[]} files
+ * @returns {string | null}
+ */
+export function heldChange(files) {
+  for (const file of files) {
+    const names = [file.previous_filename, file.filename].filter((name) => name !== undefined);
+    for (const name of names) {
+      if (JOURNEYS_HELD.files.includes(name)) return `\`${name}\` changed`;
+    }
+    if (
+      (file.status === 'removed' || file.status === 'renamed') &&
+      names.some((name) => name.startsWith(JOURNEYS_HELD.specs))
+    ) {
+      return `\`${file.previous_filename ?? file.filename}\` was ${file.status}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * The journeys of a `playwright test --list` report, by their titles and look (not their line,
+ * which a fix moves), with how many of each.
+ * @param {unknown} list @returns {Map<string, number>}
+ */
+export function journeyKeys(list) {
+  /** @type {Map<string, number>} */
+  const keys = new Map();
+  for (const test of testsOf(list)) {
+    const key = `${test.title} in ${test.look}`;
+    keys.set(key, (keys.get(key) ?? 0) + 1);
+  }
+  return keys;
+}
+
+/**
+ * The first journey of the finished code's list that a later list lacks (one removed, renamed,
+ * dropped by `@long` or a narrower match, or in a look no more), or null when it has them all.
+ * Added journeys are fine.
+ * @param {Map<string, number>} finished @param {Map<string, number>} later
+ */
+export function missingJourney(finished, later) {
+  for (const [key, n] of finished) if ((later.get(key) ?? 0) < n) return key;
+  return null;
+}
+
+/**
+ * The first line a diff of the journeys' folder adds that skips or narrows a journey: a
+ * `.skip(`, `.fixme(`, `.only(` or `@long`. A later run may excuse only the skips the finished
+ * code had. Null when there is none.
+ * @param {string} diff `git diff` of the folder, from the merge to the later commit
+ */
+export function addedHole(diff) {
+  let file = '';
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++ ')) file = line.slice(4).replace(/^b\//, '');
+    // The specs and the harness they run in; not the harness's own unit tests (vitest's `it.skip`).
+    else if (
+      line.startsWith('+') &&
+      !file.endsWith('.test.ts') &&
+      /\.(skip|fixme|only)\(|@long\b/.test(line)
+    ) {
+      return `${file} adds \`${line.slice(1).trim()}\``;
+    }
+  }
+  return null;
 }
 
 /**
@@ -253,8 +344,8 @@ export function laterOf(facts, sha) {
  * @param {string} what "the run is", "it was seen" @param {string} sha @param {string} from
  */
 const laterWords = (what, sha, from) =>
-  `${what} at ${short(sha)}, which differs from the finished code (${short(from)}) only in the ` +
-  "journeys' tests";
+  `${what} at ${short(sha)}, which differs from the finished code's merge (${short(from)}) only ` +
+  "in the journeys' folder";
 
 /** The newest proof written for a step, or null. @param {Facts} facts @param {string} step */
 export function proofOf(facts, step) {
@@ -280,7 +371,14 @@ export function seen(step, facts, also) {
   /** @type {{ from: string } | null} */
   let later = null;
   if (step.onHead && !isHead(facts, proof.sha)) {
-    const after = step.testsLater ? laterOf(facts, proof.sha) : null;
+    let after = step.testsLater ? laterOf(facts, proof.sha) : null;
+    // The look review of a later run is of that run's pictures: the commit the journeys recorded.
+    const journeys = proofOf(facts, 'journeys');
+    if (after && !('why' in after) && journeys?.sha !== proof.sha) {
+      after = {
+        why: `a later commit counts only as the journeys' own, ${short(journeys?.sha) || 'none yet'}`,
+      };
+    }
     if (!after || 'why' in after) {
       return missing(
         `it was seen at ${short(proof.sha) || 'no commit'}, and the finished code is ` +
@@ -295,7 +393,9 @@ export function seen(step, facts, also) {
   if (refused) return refused;
   const note = proof.note ? proof.note : `seen on ${time(proof.at)}`;
   return done(
-    later && proof.sha ? `${note}; ${laterWords('it was seen', proof.sha, later.from)}` : note,
+    later && proof.sha
+      ? `${note}; ${laterWords("it was seen at the journeys' run,", proof.sha, later.from)}`
+      : note,
     proof.link,
   );
 }
@@ -830,12 +930,18 @@ function judgeJourneys(facts) {
     return missing(`the recorded run wasn't held against the suite's list: ${how}`);
   }
   const looks = LOOKS.filter((look) => !(proof.looks ?? []).includes(look));
-  // A run at a later commit of main counts when only the journeys' tests changed since the merge
+  // A run at a later commit of main counts when only the journeys' folder changed since the merge
   // (#2210): the script reads that from GitHub, and says both commits.
   /** @type {{ from: string } | null} */
   let later = null;
   if (!isHead(facts, proof.sha)) {
-    const after = laterOf(facts, proof.sha);
+    let after = laterOf(facts, proof.sha);
+    // The run is held to the finished code's own journeys, which the recorder listed at the merge.
+    if (after && !('why' in after) && proof.finished?.sha !== after.from) {
+      after = {
+        why: `the run wasn't held to the journeys the merge ${short(after.from)} lists: record it again`,
+      };
+    }
     if (!after || 'why' in after) {
       return missing(
         `the recorded run is of ${short(proof.sha)}, and the finished code is ${short(head)}` +
@@ -901,7 +1007,10 @@ function judgeJourneys(facts) {
     `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
       (proof.retries ? `, each on its first try (retries ${proof.retries})` : '') +
       (excused.length ? `, but ${excusedWords(excused)}` : '') +
-      (later && proof.sha ? `; ${laterWords('the run is', proof.sha, later.from)}` : ''),
+      (later && proof.sha
+        ? `; ${laterWords('the run is', proof.sha, later.from)}, and has all ` +
+          `${proof.finished?.listed ?? 0} of the finished code's journeys`
+        : ''),
     proof.url,
   );
 }
