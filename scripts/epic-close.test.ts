@@ -1,6 +1,6 @@
 // The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
 // fixture, finished in every step, and each test takes one proof away.
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,9 @@ import {
   formatChecklist,
   formatProof,
   formatReport,
+  allowanceFree,
   isInert,
+  sizeCheckOf,
   journeysOf,
   judge,
   laneOfBranch,
@@ -1033,5 +1035,400 @@ describe('what is left', () => {
       (record) => record.step !== 'memory' && record.step !== 'sweep',
     );
     expect(leftOf(judge(facts)).map((step) => step.id)).toEqual(['sweep', 'memory']);
+  });
+});
+
+describe('a final PR named on the Epic’s issue (#2210)', () => {
+  /** A pinned build's final PR: merged from a branch of its own, bringing a commit of epic/100. */
+  function pinned(): Facts {
+    const facts = finished();
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    facts.finalNamed = { number: 2177, refused: null, url: `${URL}/issues/100#issuecomment-9` };
+    return facts;
+  }
+
+  it('is judged as the final PR, its head and merge commit the finished code', () => {
+    const facts = pinned();
+    expect(notDone(facts)).toEqual({});
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toMatchObject({ state: 'done', link: `${URL}/pull/2177` });
+    expect(verdicts['merged']?.proof).toContain('#2177 merged');
+    expect(stateOf(facts, verdicts).finalPr).toMatchObject({
+      number: 2177,
+      named: true,
+      pinned: 'c'.repeat(40),
+    });
+  });
+
+  it("asks for runs on its own branch, where a pinned build's are dispatched", () => {
+    const facts = pinned();
+    facts.fullCi = [];
+    facts.deepRuns = [];
+    const verdicts = judge(facts);
+    expect(verdicts['full-ci']?.missing).toContain('`gh workflow run ci.yml --ref coord/build-25`');
+    expect(verdicts['deep']?.missing).toContain('--ref coord/build-25 -f fuzz=300');
+    // The pull request from epic/<n> keeps its branch's name.
+    const plain = finished();
+    plain.fullCi = [];
+    expect(judge(plain)['full-ci']?.missing).toContain('--ref epic/100');
+  });
+
+  it("says why a named pull request doesn't count, and judges nothing after it", () => {
+    const facts = pinned();
+    facts.finalPr = null;
+    facts.finalNamed = {
+      number: 2177,
+      refused: '#2177 is from a fork, not from this repository',
+      url: null,
+    };
+    facts.now = '2026-01-09T12:00:00Z';
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toEqual({
+      state: 'missing',
+      missing:
+        "the Epic's issue names #2177 as the final PR, and it doesn't count: #2177 is from a " +
+        'fork, not from this repository',
+    });
+    expect(verdicts['merged']?.state).toBe('later');
+  });
+
+  it('is the pull request from epic/<n> without a comment, as before', () => {
+    const facts = finished();
+    facts.finalPr = null;
+    expect(judge(facts)['final-pr']?.missing).toContain(
+      'there is no pull request from `epic/100` into main: open it as a draft (or, for a ' +
+        'pinned build, name its own: `--final <PR>`)',
+    );
+  });
+
+  it('is named with --final, and looked at first with --assume-final', () => {
+    expect(parseArgs(['1899', '--final', '#2177', '--dry-run'])).toMatchObject({
+      epic: 1899,
+      mode: 'final',
+      final: 2177,
+      dryRun: true,
+    });
+    expect(parseArgs(['1899', '--assume-final', '2177'])).toMatchObject({
+      mode: 'report',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final'])).toThrow("--final takes a pull request's number");
+    expect(() => parseArgs(['1899', '--final', 'x'])).toThrow('takes a pull request');
+    // A look never writes: --write, --close or --hourly with it want --dry-run.
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--write'])).toThrow('--dry-run');
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--hourly'])).toThrow('--dry-run');
+    expect(parseArgs(['1899', '--assume-final', '2177', '--hourly', '--dry-run'])).toMatchObject({
+      mode: 'hourly',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final', '2177', '--assume-final', '2177'])).toThrow(
+      'only looks',
+    );
+  });
+});
+
+describe('the follow-ups of #2213 (Part of #2210)', () => {
+  it('refuses --assume-final where nothing is judged, and --write or --close with --final', () => {
+    for (const mode of [
+      ['--prove', 'walk', 'https://x/y'],
+      ['--waits', 'walk', 'the screen'],
+      ['--record', 'journeys'],
+    ]) {
+      expect(() => parseArgs(['100', ...mode, '--assume-final', '2177'])).toThrow(
+        'judges nothing: leave it out',
+      );
+    }
+    expect(() => parseArgs(['100', '--final', '2177', '--write'])).toThrow(
+      '--final only writes its comment',
+    );
+    expect(() => parseArgs(['100', '--final', '2177', '--close', '--dry-run'])).toThrow(
+      '--final only writes its comment',
+    );
+  });
+
+  it("asks for a pinned build's own branch to go at clean-up, before the Epic's", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` and `epic/100` are still on GitHub: delete them, `epic/100` last',
+    );
+    // With `epic/100` gone already, nothing is left to go last (the review of #2218).
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` is still on GitHub: delete it',
+    );
+    facts.remoteBranches = ['main'];
+    expect(judge(facts)['remote-branches']?.proof).toBe(
+      "no branch of the Epic's is left on GitHub, and `coord/build-25` and `epic/100` are gone",
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']).toMatchObject({
+      state: 'waiting',
+      missing: "`coord/build-25` stays until main's 24 hours have passed",
+    });
+  });
+
+  it('judges a squash-merged final PR by the squash commit, and says so plainly', () => {
+    const facts = finished();
+    const squash = 'b'.repeat(40);
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      mergeSha: squash,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    const verdicts = judge(facts);
+    expect(verdicts['merged']?.proof).toBe('#2177 merged on 2026-01-10 12:00 UTC, as bbbbbbbbb');
+    expect(notDone(facts)).toEqual({});
+  });
+});
+
+describe("Epic #1899's closing judges (#2210)", () => {
+  // #1899: the budget set at c862c1423, then the revert of #2162 on top, in three bundled files.
+  const files = [
+    'packages/format/src/agent.ts',
+    'packages/format/src/track.ts',
+    'packages/format/src/widen.ts',
+  ];
+  const STATIC = `${URL}/actions/runs/9/job/7`;
+  function reverted(): Facts {
+    const facts = finished();
+    facts.budgets = [
+      {
+        file: 'apps/website-embed/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
+      },
+      {
+        file: 'apps/embed-smoke/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
+      },
+    ];
+    facts.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 9,
+    };
+    return facts;
+  }
+
+  it("ticks the budgets after bundled code changed when the final PR's CI / static job passed at the head", () => {
+    expect(judge(reverted())['budgets']).toEqual({
+      state: 'done',
+      proof:
+        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code changed ' +
+        '(the first: packages/format/src/agent.ts), and `CI / static` held every budget at ' +
+        'aaaaaaaaa with no Epic allowance (workflow_dispatch run 9); a budget may sit up to one ' +
+        'KB above what the code now measures',
+      link: STATIC,
+    });
+  });
+
+  it('wants the budgets set again when CI / static failed, is missing, or ran at another commit', () => {
+    const want =
+      '3 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
+      '(ccccccccc): measure and set it again, or let `CI / static` pass at the finished code ' +
+      "without the Epic's allowance (the final PR's own run, or a dispatch) (the first: " +
+      'packages/format/src/agent.ts)';
+    const failed = reverted();
+    failed.sizeCheck = {
+      conclusion: 'failure',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(failed)['budgets']?.missing).toBe(want);
+    // Another check passed, the whole rollup even, but no `static` job ran there.
+    const absent = reverted();
+    absent.sizeCheck = null;
+    expect(absent.finalPr?.checks).toBe('SUCCESS');
+    expect(judge(absent)['budgets']?.missing).toBe(want);
+    const elsewhere = reverted();
+    elsewhere.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: 'c'.repeat(40),
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(elsewhere)['budgets']?.missing).toBe(want);
+    const skipped = reverted();
+    skipped.sizeCheck = {
+      conclusion: 'skipped',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
+    expect(judge(skipped)['budgets']?.state).toBe('missing');
+  });
+
+  it('counts the notes the Fixes list leaves to read, and calls them that', () => {
+    const facts = finished();
+    facts.fixes = { fixed: [101, 102, 103], problems: [], toRead: ['a', 'b'] };
+    expect(judge(facts)['final-pr']?.proof).toBe(
+      '#120 closes 3 issues, each fixed by a lane PR; 2 to read before the merge ' +
+        '(`node scripts/epic-fixes.mjs 100` lists them)',
+    );
+  });
+
+  it('names a commit that set both budgets once', () => {
+    const facts = reverted();
+    facts.budgets!.forEach((budget) => (budget.changed = []));
+    expect(judge(facts)['budgets']?.proof).toBe(
+      'set at ccccccccc (2026-01-10 08:00 UTC), and no bundled code changed after',
+    );
+  });
+
+  it("keeps the Epic's branch last while both stay", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      "`coord/build-25` and `epic/100` stay until main's 24 hours have passed; `epic/100` goes last",
+    );
+  });
+
+  it("refuses a note or a wait whose code fence would hide the proof's mark", () => {
+    expect(() =>
+      parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'see\n```\nlog']),
+    ).toThrow("--note's words can't hold a code fence line");
+    expect(() => parseArgs(['100', '--waits', 'walk', '~~~\nthe screen'])).toThrow(
+      "--waits's words can't hold a code fence line",
+    );
+    // Inline backticks are fine.
+    expect(parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'ran `x`'])).toMatchObject(
+      { note: 'ran `x`' },
+    );
+    expect(() => formatProof({ step: 'walk', link: 'https://x/y', note: 'a\n```\nb' })).toThrow(
+      'hide its own mark',
+    );
+  });
+});
+
+describe("the size check read without the Epic's allowance (the second look at #2221)", () => {
+  /** A `static` check run, and the CI run it belongs to. */
+  const check = (suite: number, conclusion: string, startedAt: string) => ({
+    name: 'static',
+    conclusion,
+    url: `${URL}/actions/runs/${suite}/job/1`,
+    sha: HEAD,
+    startedAt,
+    suite,
+  });
+  const run = (suite: number, event: string, headBranch: string) => ({
+    id: suite * 10,
+    event,
+    headBranch,
+    suite,
+  });
+  // epic/100's head is the final PR's head: a push to the Epic and the PR into main, racing.
+  const bases = { 'epic/100': ['main'], 'coord/build-25': ['main'], 'e100-l1-x': ['epic/100'] };
+
+  it('never counts a push to epic/*, however new and whatever its result', () => {
+    const pushPassedNewer = sizeCheckOf(
+      [check(1, 'failure', '2026-01-10T10:00:00Z'), check(2, 'success', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(pushPassedNewer).toMatchObject({
+      conclusion: 'failure',
+      event: 'pull_request',
+      runId: 10,
+    });
+    const prPassedPushFailedNewer = sizeCheckOf(
+      [check(1, 'success', '2026-01-10T10:00:00Z'), check(2, 'failure', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(prPassedPushFailedNewer).toMatchObject({ conclusion: 'success', event: 'pull_request' });
+    expect(
+      sizeCheckOf(
+        [check(2, 'success', '2026-01-10T10:00:06Z')],
+        [run(2, 'push', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+  });
+
+  it('counts a manual run without the allowance, and judges the budgets by it', () => {
+    const manual = sizeCheckOf(
+      [check(3, 'success', '2026-01-10T11:00:00Z')],
+      [run(3, 'workflow_dispatch', 'coord/build-25')],
+      bases,
+    );
+    expect(manual).toEqual({
+      conclusion: 'success',
+      url: `${URL}/actions/runs/3/job/1`,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 30,
+    });
+    // A dispatch on epic/*, or of a branch with a pull request into epic/*, has the allowance.
+    expect(
+      sizeCheckOf([check(4, 'success', 'x')], [run(4, 'workflow_dispatch', 'epic/100')], bases),
+    ).toBeNull();
+    expect(
+      sizeCheckOf([check(5, 'success', 'x')], [run(5, 'workflow_dispatch', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // A pull request from a branch that went into epic/* may be that one: not counted.
+    expect(
+      sizeCheckOf([check(6, 'success', 'x')], [run(6, 'pull_request', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // Another job, or a check of no CI run here, is none.
+    expect(
+      sizeCheckOf(
+        [{ ...check(7, 'success', 'x'), name: 'test' }],
+        [run(7, 'pull_request', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+    expect(sizeCheckOf([check(8, 'success', 'x')], [], bases)).toBeNull();
+  });
+
+  it("mirrors ci.yml's allowance: a change to the workflow's lines fails here first", () => {
+    const ci = readFileSync(path.join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
+    // The lines allowanceFree mirrors, word for word: change them, and change it with them.
+    for (const line of [
+      'epic=false',
+      'if [ "$EVENT" = pull_request ]; then',
+      '[[ "$BASE_REF" == epic/* ]] && epic=true',
+      'elif [[ "$REF_NAME" == epic/* ]]; then',
+      'elif [ "$EVENT" = workflow_dispatch ]; then',
+      'if grep -q \'^epic/\' <<< "$bases"; then',
+      "REDLINES_SIZE: ${{ needs.changes.outputs.epic == 'true' && 'epic' || '' }}",
+    ]) {
+      expect(ci).toContain(line);
+    }
+    const target = ci.slice(ci.indexOf('epic=false'), ci.indexOf('echo "epic=$epic"'));
+    // Every line that sets the allowance, and only those: a new one wants a rule here.
+    expect([...target.matchAll(/epic=true/g)]).toHaveLength(4);
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'epic/100', bases: ['main'] })).toBe(
+      true,
+    );
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'x', bases: ['epic/100'] })).toBe(
+      false,
+    );
+    expect(allowanceFree({ event: 'push', headBranch: 'main', bases: [] })).toBe(false);
+    expect(allowanceFree({ event: 'schedule', headBranch: 'main', bases: [] })).toBe(false);
   });
 });
