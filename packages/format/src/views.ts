@@ -46,6 +46,7 @@ import type {
   TextChange,
   Time,
 } from './types.ts';
+import { pushAll } from './many.ts';
 
 /** Text changes that don't overlap: outer ones win over the ones inside them. */
 function resolve<T extends TextChange>(changes: T[]): T[] {
@@ -244,7 +245,7 @@ function newestViewOf(text: string): DocView {
         gone.add(i);
         lines.add(deletion.mark.id);
       });
-      dropped.push(...removeDeletionLines(text, table, gone));
+      pushAll(dropped, removeDeletionLines(text, table, gone));
     }
   }
   const changes: TextChange[] = parsed.marks.flatMap((mark) => {
@@ -256,7 +257,7 @@ function newestViewOf(text: string): DocView {
     const col = cols.find((candidate) => candidate.mark === mark);
     return col ? [{ ...col.marker, insert: '' }] : mark.segments.flatMap(hiddenBy(text, mark));
   });
-  changes.push(...dropped);
+  pushAll(changes, dropped);
   return viewOf(
     text,
     withRewrites(text, parsed, parsed.marks, [...changes, ...ledgerChanges(parsed)]),
@@ -293,7 +294,7 @@ export function originalChanges(
       const ids = rowMarkIds(table);
       if (ids.size === 0) continue;
       const done = decideRows(text, parsed, table, ids, 'reject', eol, true);
-      changes.push(...done.changes);
+      pushAll(changes, done.changes);
       for (const id of ids) handled.add(id);
     }
   }
@@ -307,7 +308,7 @@ export function originalChanges(
       // The mark of an alignment change is kept at the end of the header's last cell for the second step of
       // the original view, which undoes it there; a view that hides it here hides it where it stands.
       const done = decideCols(text, parsed, table, ids, 'reject', true, !formats);
-      changes.push(...done.changes);
+      pushAll(changes, done.changes);
       for (const id of ids) handled.add(id);
     }
   }
@@ -331,7 +332,7 @@ export function originalChanges(
         // was the deletion of the break that someone recorded after it.
         const to = splitEnd(text, segment.open, deletions, parsed.ledgerRange?.from);
         changes.push({ from: segment.open.from, to, insert: '' });
-      } else changes.push(...hiddenBy(text, mark)(segment));
+      } else pushAll(changes, hiddenBy(text, mark)(segment));
     }
   }
   // Text a row's rearranging writes where the ledger starts is not hidden by it.
@@ -534,7 +535,7 @@ export function reviewView(text: string): string {
     }
   }
   // The ledger goes first among the changes: a note at the end of the body goes in front of it.
-  changes.push(...ledgerChanges(parsed));
+  pushAll(changes, ledgerChanges(parsed));
   const rows = insertedRows(text, parsed);
   const cols = insertedCols(text, parsed);
   for (const mark of parsed.marks) {
@@ -611,8 +612,8 @@ export function reviewView(text: string): string {
       writeAt(changes, cell.textTo, `{>>${tag} ${label}<<}`);
     });
   }
-  changes.push(...deletedRowsView(text, parsed, changes, eolOf(text, parsed.ledgerRange)));
-  changes.push(...deletedColsView(text, parsed, changes));
+  pushAll(changes, deletedRowsView(text, parsed, changes, eolOf(text, parsed.ledgerRange)));
+  pushAll(changes, deletedColsView(text, parsed, changes));
   return applyChanges(text, resolve(changes));
 }
 
@@ -661,8 +662,9 @@ function deletedColsView(text: string, parsed: Parsed, changes: TextChange[]): T
       positions = positions.map((p, k) => (k === line ? p : afterWriting(p, index, k, line)));
     }
     const all = new Set(lines.map(({ line }) => line));
-    extra.push(
-      ...joinedAt(changes, [
+    pushAll(
+      extra,
+      joinedAt(changes, [
         ...columnChanges(text, grid, cur),
         ...removeDeletionLines(text, table, all),
       ]),
@@ -797,8 +799,9 @@ function deletedRowsView(
       positions = positions.map((p, k) => (k === line ? p : afterWriting(p, index, k, line)));
     }
     const all = new Set(lines.map(({ line }) => line));
-    extra.push(
-      ...joinedAt(changes, [
+    pushAll(
+      extra,
+      joinedAt(changes, [
         ...arrangeRows(text, table, cur, eol),
         ...removeDeletionLines(text, table, all),
       ]),
