@@ -5,6 +5,7 @@ import {
   check,
   closedBy,
   format,
+  gather,
   negatedIn,
   notDone,
   parseArgs,
@@ -291,5 +292,106 @@ describe('arguments', () => {
       repo: 'o/r',
     });
     expect(() => parseArgs([])).toThrow(/usage/);
+  });
+});
+
+describe("the final PR the Epic's issue names (#2210)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const PINNED = 'c'.repeat(40);
+  const mark = `<!-- epic-close {"step":"final-pr","final":2177,"pinned":"${PINNED}"} -->`;
+
+  /** GitHub for Epic #1899: one lane PR, and #2177, from `coord/build-25`, named by the owner. */
+  function github(more: Record<string, unknown> = {}) {
+    vi.stubEnv('GITHUB_TOKEN', 'test-token');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string, init: { body?: string }) => {
+      const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+      if (url.includes('/compare/')) {
+        asked.push('compare');
+        return json({
+          status: url.endsWith(`...${'e'.repeat(40)}?per_page=1`) ? 'diverged' : 'ahead',
+        });
+      }
+      if (url.includes('/issues/')) return json({ number: Number(url.split('/').at(-1)) });
+      const { query, variables } = JSON.parse(init.body ?? '{}') as {
+        query: string;
+        variables: Record<string, unknown>;
+      };
+      const page = { pageInfo: { hasNextPage: false, endCursor: null } };
+      if (query.includes('pullRequests(')) {
+        asked.push(`prs ${String(variables['base'])} ${String(variables['head'])}`);
+        const nodes =
+          variables['base'] === 'epic/1899'
+            ? [
+                {
+                  number: 2150,
+                  body: 'Fixes #101',
+                  state: 'MERGED',
+                  mergedAt: '2026-12-21T00:00:00Z',
+                },
+              ]
+            : [];
+        return json({ data: { repository: { pullRequests: { ...page, nodes } } } });
+      }
+      if (query.includes('issueOrPullRequest(number: $n)')) {
+        asked.push('pr 2177');
+        return json({
+          data: {
+            repository: {
+              issueOrPullRequest: {
+                number: 2177,
+                url: 'https://github.com/skadauke/redlines/pull/2177',
+                state: 'MERGED',
+                baseRefName: 'main',
+                headRefName: 'coord/build-25',
+                headRefOid: 'd'.repeat(40),
+                mergedAt: '2026-12-22T04:47:02Z',
+                isCrossRepository: false,
+                author: { login: 'skadauke' },
+                body: 'Fixes #101',
+                mergeCommit: { oid: 'f'.repeat(40), parents: { nodes: [{ oid: 'e'.repeat(40) }] } },
+                ...more,
+              },
+            },
+          },
+        });
+      }
+      if (query.includes('issue(number')) {
+        const nodes = [
+          { body: mark, createdAt: '2026-12-22T05:00:00Z', authorAssociation: 'OWNER' },
+        ];
+        return json({
+          data: { repository: { issue: { state: 'OPEN', comments: { ...page, nodes } } } },
+        });
+      }
+      if (query.includes('milestones'))
+        return json({ data: { repository: { milestones: { nodes: [] } } } });
+      return json({ data: { repository: {} } });
+    });
+    return asked;
+  }
+
+  it('reads its Fixes list where the final PR from epic/<n> would be', async () => {
+    const asked = github();
+    const facts = await gather(1899, null, REPO);
+    expect(facts.finalPr).toEqual({
+      number: 2177,
+      body: 'Fixes #101',
+      mergedAt: '2026-12-22T04:47:02Z',
+    });
+    expect(check(facts, REPO)).toMatchObject({ fixed: [101], inFinal: [101], problems: [] });
+    // It never looked for a pull request from epic/1899 into main.
+    expect(asked.filter((each) => each.startsWith('prs'))).toEqual(['prs epic/1899 undefined']);
+  });
+
+  it("stops on a named pull request that doesn't count, and never reads it as none", async () => {
+    github({ isCrossRepository: true });
+    await expect(gather(1899, null, REPO)).rejects.toThrow(
+      "Epic #1899's issue names #2177 as its final PR, which doesn't count: #2177 is from a fork",
+    );
   });
 });

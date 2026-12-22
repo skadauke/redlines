@@ -27,7 +27,7 @@ import {
   StateEffect,
   type StateCommand,
   StateField,
-  type Text,
+  Text,
   Transaction,
   type TransactionSpec,
 } from '@codemirror/state';
@@ -41,6 +41,13 @@ import {
 import {
   acceptMarks,
   ALERT_LINE,
+  applyLedgerOps,
+  emptyLedgerMap,
+  ledgerEntries,
+  type LedgerOp,
+  ledgerOps,
+  type PayloadMarks,
+  setLedgerEntries,
   breakAtTextEnd,
   applyChanges,
   changesIn,
@@ -1526,6 +1533,243 @@ function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): bo
   return folds;
 }
 
+/** A callout's stretch of the text, for a write under its head (`calloutExcerpt`). */
+interface CalloutExcerpt {
+  /** The stretch's text, and the ledger with the blank line before it where the file has one. */
+  text: string;
+  /** Where the stretch starts and ends in the take-back's text. */
+  from: number;
+  to: number;
+  /** Where the body ends, in the take-back's text: before the ledger's blank line, or at the end. */
+  end: number;
+  /** Whether the file has a ledger, which the stretch's text carries. */
+  ledger: boolean;
+}
+
+const EXCERPT_MOST = 65_536;
+
+const EXCERPT_BLANK = /^[ \t]*$/;
+
+/**
+ * For tests: whether a write under a callout's head is made in the callout's stretch (`on`), and how
+ * many were (`taken`). Off, the whole text is written, as before #2176: the differential of the two
+ * holds them to the same bytes (#2183).
+ */
+export const excerptWrites = { on: true, taken: 0 };
+
+/**
+ * The stretch of the text the open paragraph's take-back leaves that a write under a callout's head
+ * reads (#2176): the callout (an alert's quote, or a Quarto div to its closing fence), the block
+ * before it and the block after it, with the ledger after them. The write and its checks read only
+ * that, so that a keystroke in the paragraph costs what the callout costs, not what the file does.
+ * Null where the stretch can't be told apart from the rest by its lines alone (the callout indented
+ * or in a list, a fence of code or an HTML comment that may run across a blank line, a stretch of
+ * more than 64 KB), or from the rest by its marks (a mark, a move or a group with a part on each
+ * side of its edge, a file the parser read with a warning, or joined from several): the whole text
+ * is written then.
+ */
+function calloutExcerpt(state: EditorState, through: OpenBlockEdit): CalloutExcerpt | null {
+  if (!excerptWrites.on) return null;
+  const { text, back } = through;
+  const parsed = state.field(parsedField);
+  if (parsed.warnings.length > 0 || parsed.earlierLedgers.length > 0) return null;
+  // Where the body ends: at the ledger's blank line, or, with no ledger yet, at the text's end, where
+  // the format writes one.
+  const ledgerRange = parsed.ledgerRange;
+  const ledger = ledgerRange ? back.mapPos(ledgerRange.from, 1) : text.length;
+  const head = text.lineAt(through.edit.from);
+  if (!/^(?:>|:{3})/.test(head.text)) return null;
+  const blank = (n: number) => EXCERPT_BLANK.test(text.line(n).text);
+  // The body's last line: the ledger's range starts at its end.
+  const last = text.lineAt(ledger).number;
+  // Up: the callout's first line, then the block before it.
+  let first = head.number;
+  while (first > 1 && !blank(first - 1)) first--;
+  while (first > 1 && blank(first - 1)) first--;
+  while (first > 1 && !blank(first - 1)) first--;
+  // Down: the end of the callout (a Quarto div's closing fence), then the block after it.
+  let end = head.number;
+  if (head.text.startsWith(':')) {
+    let depth = 0;
+    for (; end <= last; end++) {
+      const line = text.line(end).text;
+      if (/^:{3,}[ \t]*$/.test(line)) depth--;
+      else if (/^:{3,}/.test(line)) depth++;
+      if (depth === 0) break;
+    }
+    if (depth !== 0) return null;
+  }
+  while (end < last && !blank(end + 1)) end++;
+  while (end < last && blank(end + 1)) end++;
+  while (end < last && !blank(end + 1)) end++;
+  const from = text.line(first).from;
+  const to = text.line(end).to;
+  if (to > ledger || to - from > EXCERPT_MOST) return null;
+  const stretch = text.sliceString(from, to);
+  // A fence of code, or an HTML comment open at a line's end, may hold blank lines: the blocks
+  // would be read otherwise than in the file.
+  if (/^[ \t>]*(?:```|~~~)/m.test(stretch)) return null;
+  if (stretch.split('<!--').length !== stretch.split('-->').length) return null;
+  if (!apartAtEdges(parsed, back, from, to)) return null;
+  const tail = ledgerRange ? text.sliceString(ledger) : '';
+  return { text: `${stretch}${tail}`, from, to, end: ledger, ledger: !!ledgerRange };
+}
+
+/**
+ * Whether every mark of the file stands wholly inside the stretch from `from` to `to` (in the
+ * take-back's text) or wholly outside it, and every move and every group with a part inside has
+ * all its parts inside (#2183): a write in the stretch then reads every mark it decides with.
+ */
+function apartAtEdges(parsed: Parsed, back: ChangeSet, from: number, to: number): boolean {
+  const sides = new Map<string, boolean>();
+  for (const mark of parsed.marks) {
+    let side: boolean | null = null;
+    for (const segment of mark.segments) {
+      const start = back.mapPos(segment.open.from, 1);
+      const end = back.mapPos(segment.close?.to ?? segment.content.to, -1);
+      const here = start >= from && end <= to ? true : end <= from || start >= to ? false : null;
+      if (here === null || (side !== null && side !== here)) return false;
+      side = here;
+    }
+    sides.set(mark.id, side ?? false);
+  }
+  // The marks in payloads stand where their owners do.
+  const all: [MarkRange, boolean][] = parsed.marks.map((mark) => [mark, sides.get(mark.id)!]);
+  const walk = (payloads: readonly PayloadMarks[]) => {
+    for (const payload of payloads) {
+      const side = sides.get(payload.owner);
+      if (side === undefined) continue;
+      for (const mark of payload.marks) {
+        if (!sides.has(mark.id)) sides.set(mark.id, side);
+        all.push([mark, side]);
+      }
+      walk(payload.payloads);
+    }
+  };
+  walk(parsed.payloads);
+  const groups = new Map<string, boolean>();
+  for (const [mark, side] of all) {
+    const { move, group } = mark.entry;
+    if (move !== undefined && sides.get(move) !== side) return false;
+    if (group !== undefined) {
+      if (groups.has(group) && groups.get(group) !== side) return false;
+      groups.set(group, side);
+    }
+  }
+  return true;
+}
+
+/** The ids of the marks a parse read, in the body and in payloads. */
+function idsRead(parsed: Parsed): Set<string> {
+  const ids = new Set(parsed.marks.map((mark) => mark.id));
+  const walk = (payloads: readonly PayloadMarks[]) => {
+    for (const payload of payloads) {
+      for (const mark of payload.marks) ids.add(mark.id);
+      walk(payload.payloads);
+    }
+  };
+  walk(parsed.payloads);
+  return ids;
+}
+
+/**
+ * The write through the open paragraph's take-back under a callout's head, in the callout's
+ * stretch of the text (`calloutExcerpt`), mapped back to the whole text: what `track` writes
+ * there, with the same checks, which read only the stretch and the ledger (#2176).
+ */
+function trackExcerpt(
+  start: EditorState,
+  through: OpenBlockEdit,
+  excerpt: CalloutExcerpt,
+  widening: boolean | 'first',
+  tr: Transaction,
+  backward: boolean,
+): Tracked {
+  const { text, from, to, end } = excerpt;
+  const parsed = parse(text);
+  const edit = { ...through.edit, from: through.edit.from - from, to: through.edit.to - from };
+  const made = trackEdits(
+    start,
+    text,
+    parsed,
+    [edit],
+    backward,
+    tr.annotation(editGroupAnnotation) === true,
+    widening,
+  );
+  if (!through.item && deletesBody(made.changes, parsed)) {
+    if (foldsOthers(made.changes, parsed, start)) throw new FoldsOthers();
+  }
+  // The body's changes in the whole text, moved by where the stretch starts. The ledger's are not
+  // taken: the stretch's ledger is written again from the marks the stretch holds, and drops the
+  // entries of every other (#2183). Where the stretch ends before the body does, a change at its end
+  // or after it is no write of the stretch alone: the whole text is written instead.
+  const length = to - from;
+  const atEnd = to === end;
+  const comment = excerpt.ledger ? text.indexOf('<!-- redlines', length) : -1;
+  const mapped: TextChange[] = [];
+  let apart = false;
+  made.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    const insert = inserted.toString();
+    // With no ledger yet, the format adds one at the stretch's end, as at the file's: it is written
+    // at the file's below.
+    if (!excerpt.ledger && fromA === length && toA === length && /^\n\n<!-- redlines/.test(insert))
+      return;
+    if (toA < length || (toA === length && (fromA < length || atEnd))) {
+      mapped.push({ from: fromA + from, to: toA + from, insert });
+    } else if (comment < 0 || fromA < comment) apart = true;
+  });
+  if (apart) throw new ExcerptApart();
+  const after = made.changes.apply(Text.of(text.split('\n'))).toString();
+  // The ledger: the whole file's, with the entries the write adds or changes, and without those of
+  // the stretch's marks it takes away; then written as every edit writes it, in the order of the
+  // body, which reads the whole body's markers once.
+  const read = idsRead(parsed);
+  const was = ledgerEntries(text);
+  const ops: LedgerOp[] = [];
+  for (const op of ledgerOps(was, ledgerEntries(after))) {
+    if (op.op === 'removeMark') {
+      if (read.has(op.id)) ops.push(op);
+    } else if (op.op === 'addMark' || op.op === 'addPerson') ops.push(op);
+    else throw new ExcerptApart();
+  }
+  // The stretch's text carries the file's whole ledger.
+  const whole = excerpt.ledger ? was : emptyLedgerMap();
+  if (whole.unreadable) throw new ExcerptApart();
+  const body = ChangeSet.of(mapped, through.text.length);
+  const bodyText = body.apply(through.text).toString();
+  let ledger: TextChange[];
+  try {
+    ledger = setLedgerEntries(bodyText, applyLedgerOps(whole, ops));
+  } catch (error) {
+    if (error instanceof EditError) throw new ExcerptApart();
+    throw error;
+  }
+  const changes = body.compose(ChangeSet.of(ledger, bodyText.length));
+  excerptWrites.taken++;
+  let caret: number | null = made.caret === null ? null : made.caret + from;
+  if (through.caret && made.caret !== null) {
+    // In the newest text, which holds the typed text whole wherever the insertion stands.
+    const offset = newestOffset(newestOf(parsed), through.caret.at - from) + through.caret.length;
+    const parsedAfter = parse(after, parsed);
+    const pos = positionAt(newestOf(parsedAfter), offset, -1);
+    const bodyEndAfter = bodyEnd(parsedAfter);
+    caret = (bodyEndAfter === null ? pos : Math.min(pos, bodyEndAfter)) + from;
+  }
+  const revert: TextChange[] = [];
+  through.back.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+    revert.push({ from: fromA, to: toA, insert: inserted.toString() });
+  });
+  return {
+    changes: through.back.compose(changes),
+    caret,
+    ...(made.intent ? { intent: { ...made.intent, edits: [through.edit], revert } } : {}),
+  };
+}
+
+/** A write in a callout's stretch that changes the text between the stretch and the ledger. */
+class ExcerptApart extends Error {}
+
 /**
  * Whether a mark that isn't the editing author's stands in the paragraph of a callout's head that
  * the open paragraph parts (`calloutParted`), from the head's line to the end of the text under it,
@@ -1540,15 +1784,18 @@ function othersAtHead(state: EditorState, through: OpenBlockEdit): boolean {
   }
   const author = state.facet(authorFacet)?.handle;
   // The marks of the text the take-back leaves: the same as the document's outside the open
-  // paragraph, which holds none of its own.
-  const marks = parse(text.toString(), state.field(parsedField)).marks;
+  // paragraph, which holds none of its own. In the callout's stretch, where there is one (#2176).
+  const excerpt = calloutExcerpt(state, through);
+  const shift = excerpt?.from ?? 0;
+  const marks = excerpt
+    ? parse(excerpt.text).marks
+    : parse(text.toString(), state.field(parsedField)).marks;
+  const [from, to] = [head.from - 1 - shift, end.to + 1 - shift];
   return marks.some(
     (mark) =>
       mark.entry.by !== author &&
       mark.segments.some(
-        (segment) =>
-          segment.open.from <= end.to + 1 &&
-          (segment.close?.to ?? segment.content.to) >= head.from - 1,
+        (segment) => segment.open.from <= to && (segment.close?.to ?? segment.content.to) >= from,
       ),
   );
 }
@@ -1586,7 +1833,16 @@ function trackedSpec(
   // Typed in the open empty block: written against the text without it, then put after its
   // take-back.
   let through = throughOpenBlock(start, edits);
-  const track = (widening: boolean | 'first', these: readonly Edit[] = edits) => {
+  const track = (widening: boolean | 'first', these: readonly Edit[] = edits): Tracked => {
+    // Under a callout's head, written in the callout's stretch of the file and mapped back (#2176).
+    const excerpt = through?.underCallout ? calloutExcerpt(start, through) : null;
+    if (through && excerpt) {
+      try {
+        return trackExcerpt(start, through, excerpt, widening, tr, backward);
+      } catch (error) {
+        if (!(error instanceof ExcerptApart)) throw error;
+      }
+    }
     const text = through ? through.text.toString() : start.doc.toString();
     const parsed = through ? parse(text, start.field(parsedField)) : start.field(parsedField);
     const made = trackEdits(

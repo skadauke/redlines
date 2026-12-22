@@ -1035,3 +1035,158 @@ describe('what is left', () => {
     expect(leftOf(judge(facts)).map((step) => step.id)).toEqual(['sweep', 'memory']);
   });
 });
+
+describe('a final PR named on the Epic’s issue (#2210)', () => {
+  /** A pinned build's final PR: merged from a branch of its own, bringing a commit of epic/100. */
+  function pinned(): Facts {
+    const facts = finished();
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    facts.finalNamed = { number: 2177, refused: null, url: `${URL}/issues/100#issuecomment-9` };
+    return facts;
+  }
+
+  it('is judged as the final PR, its head and merge commit the finished code', () => {
+    const facts = pinned();
+    expect(notDone(facts)).toEqual({});
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toMatchObject({ state: 'done', link: `${URL}/pull/2177` });
+    expect(verdicts['merged']?.proof).toContain('#2177 merged');
+    expect(stateOf(facts, verdicts).finalPr).toMatchObject({
+      number: 2177,
+      named: true,
+      pinned: 'c'.repeat(40),
+    });
+  });
+
+  it("asks for runs on its own branch, where a pinned build's are dispatched", () => {
+    const facts = pinned();
+    facts.fullCi = [];
+    facts.deepRuns = [];
+    const verdicts = judge(facts);
+    expect(verdicts['full-ci']?.missing).toContain('`gh workflow run ci.yml --ref coord/build-25`');
+    expect(verdicts['deep']?.missing).toContain('--ref coord/build-25 -f fuzz=300');
+    // The pull request from epic/<n> keeps its branch's name.
+    const plain = finished();
+    plain.fullCi = [];
+    expect(judge(plain)['full-ci']?.missing).toContain('--ref epic/100');
+  });
+
+  it("says why a named pull request doesn't count, and judges nothing after it", () => {
+    const facts = pinned();
+    facts.finalPr = null;
+    facts.finalNamed = {
+      number: 2177,
+      refused: '#2177 is from a fork, not from this repository',
+      url: null,
+    };
+    facts.now = '2026-01-09T12:00:00Z';
+    const verdicts = judge(facts);
+    expect(verdicts['final-pr']).toEqual({
+      state: 'missing',
+      missing:
+        "the Epic's issue names #2177 as the final PR, and it doesn't count: #2177 is from a " +
+        'fork, not from this repository',
+    });
+    expect(verdicts['merged']?.state).toBe('later');
+  });
+
+  it('is the pull request from epic/<n> without a comment, as before', () => {
+    const facts = finished();
+    facts.finalPr = null;
+    expect(judge(facts)['final-pr']?.missing).toContain(
+      'there is no pull request from `epic/100` into main: open it as a draft (or, for a ' +
+        'pinned build, name its own: `--final <PR>`)',
+    );
+  });
+
+  it('is named with --final, and looked at first with --assume-final', () => {
+    expect(parseArgs(['1899', '--final', '#2177', '--dry-run'])).toMatchObject({
+      epic: 1899,
+      mode: 'final',
+      final: 2177,
+      dryRun: true,
+    });
+    expect(parseArgs(['1899', '--assume-final', '2177'])).toMatchObject({
+      mode: 'report',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final'])).toThrow("--final takes a pull request's number");
+    expect(() => parseArgs(['1899', '--final', 'x'])).toThrow('takes a pull request');
+    // A look never writes: --write, --close or --hourly with it want --dry-run.
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--write'])).toThrow('--dry-run');
+    expect(() => parseArgs(['1899', '--assume-final', '2177', '--hourly'])).toThrow('--dry-run');
+    expect(parseArgs(['1899', '--assume-final', '2177', '--hourly', '--dry-run'])).toMatchObject({
+      mode: 'hourly',
+      assumeFinal: 2177,
+    });
+    expect(() => parseArgs(['1899', '--final', '2177', '--assume-final', '2177'])).toThrow(
+      'only looks',
+    );
+  });
+});
+
+describe('the follow-ups of #2213 (Part of #2210)', () => {
+  it('refuses --assume-final where nothing is judged, and --write or --close with --final', () => {
+    for (const mode of [
+      ['--prove', 'walk', 'https://x/y'],
+      ['--waits', 'walk', 'the screen'],
+      ['--record', 'journeys'],
+    ]) {
+      expect(() => parseArgs(['100', ...mode, '--assume-final', '2177'])).toThrow(
+        'judges nothing: leave it out',
+      );
+    }
+    expect(() => parseArgs(['100', '--final', '2177', '--write'])).toThrow(
+      '--final only writes its comment',
+    );
+    expect(() => parseArgs(['100', '--final', '2177', '--close', '--dry-run'])).toThrow(
+      '--final only writes its comment',
+    );
+  });
+
+  it("asks for a pinned build's own branch to go at clean-up, before the Epic's", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` and `epic/100` are still on GitHub: delete them, `epic/100` last',
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` is still on GitHub: delete it, `epic/100` last',
+    );
+    facts.remoteBranches = ['main'];
+    expect(judge(facts)['remote-branches']?.proof).toBe(
+      "no branch of the Epic's is left on GitHub, and `coord/build-25` and `epic/100` are gone",
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']).toMatchObject({
+      state: 'waiting',
+      missing: "`coord/build-25` stays until main's 24 hours have passed; `epic/100` goes last",
+    });
+  });
+
+  it('judges a squash-merged final PR by the squash commit, and says so plainly', () => {
+    const facts = finished();
+    const squash = 'b'.repeat(40);
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      mergeSha: squash,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    const verdicts = judge(facts);
+    expect(verdicts['merged']?.proof).toBe('#2177 merged on 2026-01-10 12:00 UTC, as bbbbbbbbb');
+    expect(notDone(facts)).toEqual({});
+  });
+});
