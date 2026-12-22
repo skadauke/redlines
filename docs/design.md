@@ -2406,6 +2406,11 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  At the start of a done task's text the item above is a task not done, with Track Changes on as
+  off: written at the end of the line above, so the done line, its box and anyone's marks on it
+  stay as they are; where the item's container has no line above it (the file's first line, a
+  quote's first line), or a pending split is on the line above or made it, the new item takes a
+  copy of the box, as before (#2285).
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
