@@ -1,3 +1,4 @@
+// @not-whole-tree: the scripts it imports list folders; it gives them none
 // The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
 // fixture, finished in every step, and each test takes one proof away.
 import { execFileSync } from 'node:child_process';

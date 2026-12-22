@@ -1,3 +1,4 @@
+// @whole-tree: reads docs/demo and the editor's line-breaks.ts
 // The beta demo (docs/demo/README.md) asks an agent "does the importer handle CRLF?", and the
 // development page's scripted agents answer it (`demo-answers.ts`). The answer must be true of this
 // repository's code, as a real agent's would be, and each edit must find its text in §3.

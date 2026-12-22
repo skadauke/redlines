@@ -31,6 +31,7 @@ export type { Eol } from './changes.ts';
 export { markerRanges } from './markers.ts';
 export type { MarkerRange } from './markers.ts';
 import type { MarkerRange } from './markers.ts';
+import { minOf } from './many.ts';
 
 /** The words for a kind of mark. */
 export const KIND_WORDS: Record<MarkKind, string> = {
@@ -392,7 +393,7 @@ function assertOutOfIndentedCode(
   const limit = parsedAfter.ledgerRange?.from ?? after.length;
   if (!mayIndent(after.slice(0, limit))) return;
   const full = ledger ? applyChanges(after, ledger) : after;
-  const end = Math.min(limit, ...(ledger ?? []).map((change) => change.from));
+  const end = Math.min(limit, minOf((ledger ?? []).map((change) => change.from)));
   const views = options.views ?? viewsOnce();
   const bodyEnd = before.ledgerRange?.from ?? text.length;
   if (keepsIndentedCode(text, bodyEnd, full, changes, views)) return;

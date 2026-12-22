@@ -1,3 +1,4 @@
+// @whole-tree: styles.css and the theme's tokens, read as files
 // The look is in styles.css, which no test renders. These read it as a file, because tests don't
 // process CSS, and check the rules of color that it keeps: color means a person, and the interface
 // draws red, the app's own, for the Track Changes pen alone. (Red is also the first author color,

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @whole-tree: reads an installed package's source, which changes with the lockfile
 // The editor as a bundle without the HTML grammar has it (the website's embed): no-html.ts in place
 // of `@codemirror/lang-html`. A document's HTML is read by Markdown's parse alone, and drawn and
 // edited as it is with the grammar.

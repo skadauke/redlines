@@ -1,3 +1,4 @@
+// @whole-tree: the plugins' styles
 // The column may be narrower than the widest thing in it (#390). At 400% a table's cells can't fit
 // the column, and the table scrolls in its own box; if the column keeps a minimum width, the page
 // scrolls sideways instead. `theme.test.ts` holds the editor's own entry, but a rule of another

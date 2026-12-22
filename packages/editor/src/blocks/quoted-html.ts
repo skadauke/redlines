@@ -7,6 +7,7 @@
 // after its quote's marks for the end. At the top level, Lezer's own parser is left to read them.
 
 import type { BlockContext, Element, Line, MarkdownConfig } from '@lezer/markdown';
+import { pushAll } from '../many.ts';
 
 /** The starts of the HTML blocks that a blank line doesn't end (CommonMark's kinds 1 to 5), as
  * Lezer's own parser reads them: those are left to it. */
@@ -38,7 +39,7 @@ function quotedHtml(cx: BlockContext, line: Line): boolean {
   while (cx.nextLine()) {
     if ((line as unknown as { depth: number }).depth < cx.depth) break;
     if (line.next < 0) break;
-    marks.push(...line.markers);
+    pushAll(marks, line.markers);
   }
   cx.addElement(cx.elt('HTMLBlock', from, cx.prevLineEnd(), marks));
   return true;

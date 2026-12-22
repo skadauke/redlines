@@ -1,3 +1,4 @@
+// @whole-tree: reads the cli's sources by name
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
