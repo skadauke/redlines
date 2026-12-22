@@ -1157,9 +1157,10 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
     expect(judge(facts)['remote-branches']?.missing).toBe(
       '`coord/build-25` and `epic/100` are still on GitHub: delete them, `epic/100` last',
     );
+    // With `epic/100` gone already, nothing is left to go last (the review of #2218).
     facts.remoteBranches = ['main', 'coord/build-25'];
     expect(judge(facts)['remote-branches']?.missing).toBe(
-      '`coord/build-25` is still on GitHub: delete it, `epic/100` last',
+      '`coord/build-25` is still on GitHub: delete it',
     );
     facts.remoteBranches = ['main'];
     expect(judge(facts)['remote-branches']?.proof).toBe(
@@ -1170,7 +1171,7 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
     facts.mainRuns = null;
     expect(judge(facts)['remote-branches']).toMatchObject({
       state: 'waiting',
-      missing: "`coord/build-25` stays until main's 24 hours have passed; `epic/100` goes last",
+      missing: "`coord/build-25` stays until main's 24 hours have passed",
     });
   });
 
@@ -1188,5 +1189,81 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
     const verdicts = judge(facts);
     expect(verdicts['merged']?.proof).toBe('#2177 merged on 2026-01-10 12:00 UTC, as bbbbbbbbb');
     expect(notDone(facts)).toEqual({});
+  });
+});
+
+describe("Epic #1899's closing judges (#2210)", () => {
+  const files = ['packages/format/src/agent.ts', 'packages/format/src/track.ts'];
+  /** #1899: the budget set at the pin, then a revert on top that only took code out. */
+  function reverted(): Facts {
+    const facts = finished();
+    facts.budgets = [
+      {
+        file: 'apps/website-embed/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
+        shrank: files,
+      },
+    ];
+    return facts;
+  }
+
+  it('ticks the budgets after a change that only took code out, when the final PR measured them', () => {
+    const verdicts = judge(reverted());
+    expect(verdicts['budgets']).toEqual({
+      state: 'done',
+      proof:
+        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 2 files of bundled code only ' +
+        'lost lines (the first: packages/format/src/agent.ts), and the checks of #120 held ' +
+        'every budget at aaaaaaaaa',
+      link: `${URL}/pull/120/checks`,
+    });
+  });
+
+  it('wants the budgets set again after a change that can grow the bundle, whatever was measured', () => {
+    // One file gained lines: the budget is set again, though the checks passed.
+    const grew = reverted();
+    grew.budgets![0]!.shrank = [files[1]!];
+    expect(judge(grew)['budgets']?.missing).toBe(
+      '2 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
+        '(ccccccccc): measure and set it again (the first: packages/format/src/agent.ts)',
+    );
+    // Past the budget, the final PR's size step fails: nothing is ticked.
+    const over = reverted();
+    over.finalPr!.checks = 'FAILURE';
+    expect(judge(over)['budgets']?.state).toBe('missing');
+    // Checks of another commit than the finished code's measure nothing of it.
+    const elsewhere = reverted();
+    elsewhere.finalPr = null;
+    elsewhere.branchSha = HEAD;
+    expect(judge(elsewhere)['budgets']?.state).not.toBe('done');
+  });
+
+  it("keeps the Epic's branch last while both stay", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      "`coord/build-25` and `epic/100` stay until main's 24 hours have passed; `epic/100` goes last",
+    );
+  });
+
+  it("refuses a note or a wait whose code fence would hide the proof's mark", () => {
+    expect(() =>
+      parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'see\n```\nlog']),
+    ).toThrow("--note's words can't hold a code fence line");
+    expect(() => parseArgs(['100', '--waits', 'walk', '~~~\nthe screen'])).toThrow(
+      "--waits's words can't hold a code fence line",
+    );
+    // Inline backticks are fine.
+    expect(parseArgs(['100', '--prove', 'walk', 'https://x/y', '--note', 'ran `x`'])).toMatchObject(
+      { note: 'ran `x`' },
+    );
+    expect(() => formatProof({ step: 'walk', link: 'https://x/y', note: 'a\n```\nb' })).toThrow(
+      'hide its own mark',
+    );
   });
 });

@@ -41,7 +41,7 @@
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { machineLine } from './epic-final.mjs';
-import { closedBy, proseOf } from './epic-fixes.mjs';
+import { laneCloses, proseOf } from './epic-fixes.mjs';
 import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
 /**
@@ -86,7 +86,9 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ id: string, name: string, model?: string }} LedgerLane
  * @typedef {{ dir: string, lanes: LedgerLane[], lanePrs: string[], fixes: string[],
  *   needsStephan: string[], reviewed: number[], usage: string | null }} Ledger
- * @typedef {{ file: string, sha: string, date: string, changed: string[] | null }} Budget
+ * @typedef {{ file: string, sha: string, date: string, changed: string[] | null,
+ *   shrank?: string[] }} Budget
+ * `shrank`: those of `changed` that lost more lines than they gained (#2210).
  * @typedef {{ epic: number, repo: string, now: string, issue: Issue | null, records: Proof[],
  *   milestone: { number: number, title: string, state: 'OPEN' | 'CLOSED', url: string,
  *     issues: Issue[] } | null,
@@ -310,7 +312,7 @@ export function scopeOf(facts) {
         .filter((pr) => pr.state !== 'CLOSED')
         .map((pr) => ({
           pr,
-          fixes: closedBy(pr.body, facts.repo).includes(issue.number),
+          fixes: laneCloses(pr.body, facts.repo).includes(issue.number),
           names: partOf(pr.body).includes(issue.number),
         }))
         .filter((row) => row.fixes || row.names);
@@ -514,8 +516,20 @@ const mergedIfPr = (facts) => (proof) => {
 function judgeBudgets(facts) {
   if (!facts.budgets) return unseen("GitHub didn't say when the budgets were last set");
   if (!facts.budgets.length) return missing('no size budget file was found at the finished code');
+  // A budget set before a change that only took code out still holds what it protects, when the
+  // final PR's own size steps measured every bundle under it at its head (#2210): a revert put on
+  // a pinned build. A change that can grow the bundle wants the budget set again.
+  const pr = facts.finalPr;
+  const measured = pr?.checks === 'SUCCESS' && pr.headSha === headOf(facts);
+  /** @type {string[]} */
+  const shrinking = [];
   for (const budget of facts.budgets) {
     if (!budget.changed) return unseen(`GitHub didn't list what changed after ${budget.file}`);
+    const grew = budget.changed.filter((file) => !(budget.shrank ?? []).includes(file));
+    if (budget.changed.length && !grew.length && measured) {
+      shrinking.push(...budget.changed);
+      continue;
+    }
     if (budget.changed.length) {
       return missing(
         `${count(budget.changed.length, 'file')} of bundled code changed after ${budget.file} ` +
@@ -525,9 +539,16 @@ function judgeBudgets(facts) {
     }
   }
   const newest = [...facts.budgets].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  const files = [...new Set(shrinking)];
   return done(
     `set at ${facts.budgets.map((budget) => short(budget.sha)).join(' and ')} ` +
-      `(${time(newest?.date)}), and no bundled code changed after`,
+      `(${time(newest?.date)}), and ` +
+      (files.length
+        ? `after it ${count(files.length, 'file')} of bundled code only lost lines ` +
+          `(the first: ${files[0]}), and the checks of #${pr?.number} held every budget at ` +
+          `${short(pr?.headSha)}`
+        : 'no bundled code changed after'),
+    files.length ? `${pr?.url}/checks` : null,
   );
 }
 
@@ -908,13 +929,15 @@ function judgeRemoteBranches(facts) {
   const left = finals.filter((branch) => facts.remoteBranches?.includes(branch));
   if (left.length) {
     const epicOnly = left.length === 1 && left[0] === `epic/${facts.epic}`;
+    // Once `epic/<n>` is gone, nothing is left to go last.
+    const epicGone = !left.includes(`epic/${facts.epic}`);
     const named = left.map((branch) => `\`${branch}\``).join(' and ');
     if (judgeMainGreen(facts).state !== 'done') {
       return waiting(
         epicOnly
           ? `${named} stays until main's 24 hours have passed, and goes last`
-          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed; ` +
-              `\`epic/${facts.epic}\` goes last`,
+          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed` +
+              (epicGone ? '' : `; \`epic/${facts.epic}\` goes last`),
         'time',
       );
     }
@@ -922,7 +945,8 @@ function judgeRemoteBranches(facts) {
       epicOnly
         ? `${named} is still on GitHub: delete it, last`
         : `${named} ${left.length > 1 ? 'are' : 'is'} still on GitHub: delete ` +
-            `${left.length > 1 ? 'them' : 'it'}, \`epic/${facts.epic}\` last`,
+            `${left.length > 1 ? 'them' : 'it'}` +
+            (epicGone ? '' : `, \`epic/${facts.epic}\` last`),
     );
   }
   return done(
@@ -1712,7 +1736,12 @@ export function formatProof(proof) {
     '',
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
   );
-  return lines.join('\n');
+  const body = lines.join('\n');
+  // A proof that wouldn't be read back is never written.
+  if (machineLine(body) === null) {
+    throw new Error("the proof's words hide its own mark (a code fence line?): write them plainly");
+  }
+  return body;
 }
 
 /**
@@ -1900,6 +1929,16 @@ export function parseArgs(argv) {
     }
     if (args.mode === 'prove' && !/^https:\/\/\S+$/.test(args.words[0] ?? '')) {
       throw new Error(`--prove ${found.id} takes a link (https://…) to what was seen\n${usage}`);
+    }
+    // A fence line in the words would run to the comment's end and hide the proof's own mark.
+    const fenced = [args.note ?? '', ...args.words].find((words) =>
+      /^ {0,3}(`{3,}|~{3,})/m.test(words),
+    );
+    if (fenced !== undefined && (args.mode === 'prove' || args.mode === 'waits')) {
+      throw new Error(
+        `--${args.mode === 'prove' ? 'note' : 'waits'}'s words can't hold a code fence line ` +
+          "(``` or ~~~ at a line's start): it would hide the proof's own mark",
+      );
     }
     if (args.mode === 'waits' && !args.words.length) {
       throw new Error(`--waits ${found.id} takes what Stephan is asked for\n${usage}`);

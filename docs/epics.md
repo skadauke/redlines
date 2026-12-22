@@ -116,6 +116,29 @@ nothing but inert files changed between it and the head. Without the comment, no
 - The clean-up step `remote-branches` asks for the named pull request's branch to be deleted too
   (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
 
+**The size budgets** (`budgets`) are done when no bundled code changed after each budget was last
+set. One exception (#2210): when every bundled file that changed after it only lost lines (more
+deletions than additions, as a revert of a fix put on a pinned build), and the final PR's own
+checks passed at the finished code, which measure every bundle against its budget without the
+Epic's allowance. A change that can grow the bundle (a file with as many additions as deletions,
+or more) still wants the budget measured and set again, whatever the checks say; and checks that
+failed, or were of another commit, tick nothing.
+
+**The Fixes list** (`epic-fixes.mjs`) reads a lane PR as a person writes it and the final PR as
+GitHub reads it (#2210):
+
+- In a lane PR, a closing word inside double quotes on one line is an example, not a closing
+  (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word followed by a condition
+  (`Close #1850 after that run`; also `once`, `when`, `if`, `until`) closes nothing yet. Both, and a
+  closing word after a negation, are listed under "Read before the merge", to check by hand; none
+  is a problem of the list. GitHub doesn't close by a lane PR merged into `epic/<n>` either.
+- In the final PR, every closing word counts as GitHub counts it, quotes and all, and one after a
+  negation is still a problem: reword it.
+- With a named final PR, lane PRs merged into `epic/<n>` after its pinned commit (by the time the
+  pin merged) aren't in it. Their issues are listed under "After the pin" for the next Epic, and
+  are neither fixed nor missing. An issue fixed before the pin that the final PR leaves out is
+  still a problem, and so is one the final PR closes that only a later lane PR fixes.
+
 ## The order of the steps
 
 Each step names the steps that come before it. Until the final PR merges, a step whose steps before

@@ -619,15 +619,24 @@ async function budgetsAt(gh, head) {
     if (!commit) continue;
     /** @type {string[] | null} */
     let changed = [];
+    /** @type {string[]} */
+    let shrank = [];
     if (commit.sha !== head) {
       const compared = await gh.fetch(
         `/repos/${gh.owner}/${gh.name}/compare/${commit.sha}...${head}?per_page=1`,
       );
-      const files = /** @type {{ files?: { filename: string }[] }} */ (compared.body).files ?? [];
+      const files =
+        /** @type {{ files?: { filename: string, additions?: number, deletions?: number }[] }} */ (
+          compared.body
+        ).files ?? [];
       // GitHub lists at most 300 files: past that, what changed can't be told.
       changed = files.length >= 300 ? null : files.map((f) => f.filename).filter(isBundled);
+      // Those that only lost lines, as a revert of a fix does (#2210).
+      shrank = files
+        .filter((f) => isBundled(f.filename) && (f.additions ?? 0) < (f.deletions ?? 0))
+        .map((f) => f.filename);
     }
-    out.push({ file, sha: commit.sha, date: commit.commit.committer.date, changed });
+    out.push({ file, sha: commit.sha, date: commit.commit.committer.date, changed, shrank });
   }
   return out;
 }
@@ -861,7 +870,10 @@ export async function gather(epic, args) {
     branchSha,
     fixes: finalPr
       ? await attempt('the Fixes list', async () => {
-          const result = check(await gatherFixes(epic, finalPr.number, args.repo), args.repo);
+          const result = check(
+            await gatherFixes(epic, finalPr.number, args.repo, finalPr.pinned ?? null),
+            args.repo,
+          );
           return { fixed: result.fixed, problems: result.problems, toRead: result.toRead };
         })
       : null,

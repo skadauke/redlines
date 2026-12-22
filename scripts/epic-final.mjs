@@ -70,7 +70,9 @@ export function machineLine(body) {
   for (const line of body.split(/\r?\n/)) {
     const opens = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence !== null) {
-      if (opens && opens[0] === fence[0] && opens.length >= fence.length) fence = null;
+      // Only a bare fence closes one: "```js" inside a block is text, as on GitHub.
+      const closes = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+      if (closes && closes[0] === fence[0] && closes.length >= fence.length) fence = null;
       continue;
     }
     if (opens) {
