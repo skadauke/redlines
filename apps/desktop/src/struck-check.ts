@@ -113,8 +113,8 @@ After the new places.
 
 Before the replaced list.
 
-<!--sub y3y3 - Mooring list\\n- Tide table-->
-The mooring list and the tide table.<!--/y3y3-->
+<!--sub x3x3 - Mooring list\\n- Tide table-->
+The mooring list and the tide table.<!--/x3x3-->
 
 After the replaced list.
 
@@ -145,7 +145,7 @@ marks:
   s6s6: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: w9w9}
   w9w9: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: s6s6}
   x2x2: {by: bo, at: 2026-10-31T09:41Z, group: z4z4}
-  y3y3: {by: ada, at: 2026-10-31T09:42Z}
+  x3x3: {by: ada, at: 2026-10-31T09:42Z}
 -->
 `;
 
@@ -759,7 +759,7 @@ for (const view of ['redlines', 'simple'] as const) {
       view,
       'Before the replaced list.',
       'The mooring list and the tide table.',
-      '<!--sub y3y3',
+      '<!--sub x3x3',
       view === 'redlines' ? 'Mooring list' : null,
     ),
     overRewritten('rewritten-heading', view, 'New heading text', 'New heading text'),
@@ -1020,7 +1020,7 @@ const pointer: Check[] = [
       const problems: Problem = {};
       const aboveStart = at(editor, 'Before the replaced list.');
       const aboveEnd = endOf(editor, 'Before the replaced list.');
-      const marker = at(editor, '<!--sub y3y3');
+      const marker = at(editor, '<!--sub x3x3');
       const below = at(editor, 'The mooring list and the tide table.');
       const from = below + 6;
       for (const shift of [false, true]) {
