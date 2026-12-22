@@ -363,12 +363,8 @@ describe('Delete at the end of a setext heading above a quote, beside Bo’s mar
         lf.replaceAll('⏎', eol).replaceAll('␍', '\r').replaceAll('⏎', '\n') + ledger('bo');
       it(`${JSON.stringify(lf.replaceAll('⏎', eol))}: Cancel leaves the bytes`, async () => {
         const { asked, file } = await press(text, 'cancel');
-        expect(asked).toEqual([
-          {
-            reason: 'accept-pending',
-            title: expect.stringMatching(/^Making this edit accepts Bo Chen's 1 pending change/),
-          },
-        ]);
+        expect(asked.map((a) => a.reason)).toEqual(['accept-pending']);
+        expect(asked[0]!.title).toMatch(/^Making this edit accepts Bo Chen's 1 pending change/);
         expect(file).toBe(text);
       });
       it(`${JSON.stringify(lf.replaceAll('⏎', eol))}: Make Edit accepts Bo's change, as asked, and tracks the join`, async () => {
