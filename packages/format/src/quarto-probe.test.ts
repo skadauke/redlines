@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { withDialect } from './dialect.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -76,8 +77,11 @@ describe('the probe: edits at Quarto constructs', () => {
     it(label, () => {
       const after = edit(find, replace, offset, length);
       expect(hazards(after), after).toEqual([]);
-      expectEveryOrderRead(label, after);
-      expectSound(label, after);
+      // A pandoc file, judged in pandoc's reading of its fences (format §12, #2268).
+      withDialect('pandoc', () => {
+        expectEveryOrderRead(label, after);
+        expectSound(label, after);
+      });
     });
   }
 });
@@ -98,8 +102,11 @@ describe('superscripts', () => {
       ).changes;
       const after = applyChanges(START2, changes);
       expect(bodyOf(after)).not.toMatch(/\^[^\s^]*<!--(?!\/)/);
-      expectEveryOrderRead(label, after);
-      expectSound(label, after);
+      // A pandoc file, judged in pandoc's reading of its fences (format §12, #2268).
+      withDialect('pandoc', () => {
+        expectEveryOrderRead(label, after);
+        expectSound(label, after);
+      });
     });
   }
 });
@@ -120,8 +127,11 @@ describe('subscripts', () => {
       ).changes;
       const after = applyChanges(START3, changes);
       expect(bodyOf(after)).not.toMatch(/~[^\s~]*<!--(?!\/)/);
-      expectEveryOrderRead(label, after);
-      expectSound(label, after);
+      // A pandoc file, judged in pandoc's reading of its fences (format §12, #2268).
+      withDialect('pandoc', () => {
+        expectEveryOrderRead(label, after);
+        expectSound(label, after);
+      });
     });
   }
 });
@@ -180,8 +190,11 @@ describe('new and deleted divs', () => {
         const after = typed(insert, where);
         expect(hazards(after), after).toEqual([]);
         expect(newestView(after).text).toContain(insert.trim());
-        expectEveryOrderRead(label, after);
-        expectSound(label, after);
+        // A pandoc file, judged in pandoc's reading of its fences (format §12, #2268).
+        withDialect('pandoc', () => {
+          expectEveryOrderRead(label, after);
+          expectSound(label, after);
+        });
       });
     }
   }

@@ -93,7 +93,10 @@ describe('text typed at the start of a callout body in a container (#1994, #2268
               }
             }
             expect(bodyOf(back).trimEnd(), label).toBe(bodyOf(before).trimEnd());
-            // A plain insertion of the letter, its opener alone under the opening fence.
+            // A plain insertion of the letter, its opener alone under the opening fence, but in a
+            // tight item, where its blank line would loosen the list, and for the writer that
+            // replaces the unit at once: a replacement there.
+            if (write === widenedFirstEdits || shape === 'a tight item') return;
             const ours = parse(after).marks.filter((m) => IDS.includes(m.id));
             expect(
               ours.map((m) => m.kind),

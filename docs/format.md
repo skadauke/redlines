@@ -6126,7 +6126,9 @@ A file changes only when its content does.
   line of its own, and so does the judge of a pandoc file (§12), so that line parts nothing that
   pandoc reads as one; a CommonMark reader, for which the fence is text, reads the fence and the
   body as two paragraphs there (#2268). It was written as a replacement of the fence and the body's
-  first paragraph before.
+  first paragraph before, and still is under a fence indented into a list item right under the
+  item's text (no blank line between), where the blank line under the opener would loosen a tight
+  list.
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the

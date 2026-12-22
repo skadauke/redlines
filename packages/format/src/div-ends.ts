@@ -134,7 +134,8 @@ export function divFenceLines(text: string): Range[] {
  * the line right under the opening fence, with nothing but its container's white space and quote
  * markers in front of `position`. Pandoc reads the fence as a line of its own, so an opener there
  * takes a line of its own in front of the body's text, as at a block's start (format §3.3, §9.4,
- * #2268): on the fence's line no marker may stand (§3.1, rule 9).
+ * #2268): on the fence's line no marker may stand (§3.1, rule 9). Not under a fence indented into
+ * a list item right under the item's text, where that line's blank line would loosen the list.
  */
 export function underDivFence(text: string, position: number): boolean {
   if (!isPandoc()) return false;
@@ -143,7 +144,15 @@ export function underDivFence(text: string, position: number): boolean {
   const above = lineStart(text, start - 1);
   // Cheap first: the line above must look like a fence.
   if (!/^[ \t>]*:{3,}/.test(text.slice(above, start))) return false;
-  return divsOf(text).some((div) => div.open.from === above && div.close.from >= start);
+  const div = divsOf(text).find((div) => div.open.from === above && div.close.from >= start);
+  if (!div) return false;
+  // A fence indented into a list item, right under the item's text: the blank line under the
+  // opener would make a tight list loose. The edit is widened there, as before (§3.12).
+  if (/^(?:[ \t]*>[ ]?)*[ \t]/.test(text.slice(above, start)) && above > 0) {
+    const over = lineStart(text, above - 1);
+    if (!/^[ \t>]*\r?\n?$/.test(text.slice(over, above))) return false;
+  }
+  return true;
 }
 
 const OPENER_LINE = /^[ \t>]*<!--(?:cmt|hl|fmt) [^>]*-->\r?$/;
