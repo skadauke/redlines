@@ -5384,6 +5384,10 @@ front matter in R Markdown and Quarto.
   it, and writes no second ledger beside it. The editor wrote such ledgers before in files whose
   first line break is a CR. It still reads them, and with the next edit writes them again with the
   line breaks above.
+- A ledger whose YAML holds an alias inside the value it names (`bcdf: &x {by: ada, self: *x}`,
+  `wobble: &x [[*x]]`) can't be read either: the value holds itself, and no reading of it ends.
+  Redlines changes nothing in it, as above, and opening it says the ledger is damaged. An alias in
+  a key is read as before, the key as text.
 - Text after the ledger is tolerated, though the editor never puts any there. It stays where it
   is: the ledger is written again in place, and removing the ledger leaves that text after the
   body. A change that another tool makes there stays there, and has its entry in the ledger in

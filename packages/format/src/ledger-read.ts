@@ -1,7 +1,7 @@
 // Reading the ledger (format §5): finding the comment, parsing its YAML, and turning the result into
 // a `Ledger`. Nothing here throws: a ledger that can't be read becomes an empty one and a warning.
 
-import { isScalar, parseDocument, visit } from 'yaml';
+import { isPair, isScalar, parseDocument, visit } from 'yaml';
 import { isId } from './ids.ts';
 import { decodeText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -108,9 +108,11 @@ export function readSpan(span: LedgerSpan): LedgerRead {
 }
 
 /** Whether the ledger of `span` can be read: `readSpan(span).valid`, without turning its entries
- * into a `Ledger`. Only YAML that can't be read, or that isn't a mapping, makes a ledger invalid
- * (`readLedger`), and every tracked edit asks before it writes: reading thousands of entries for it
- * was most of what a letter typed beside them cost (#2194). */
+ * into a `Ledger`. Only CRs alone for line breaks, YAML that can't be read (`yamlOf`: not valid, a
+ * key twice, too many aliases, or an alias inside the value it names), or YAML that isn't a mapping
+ * make a ledger invalid (`readLedger`); a fault in an entry is only a warning. Every tracked edit
+ * asks before it writes: reading thousands of entries for it was most of what a letter typed beside
+ * them cost (#2194). */
 export function spanReadable(span: LedgerSpan): boolean {
   if (span.crLines) return false;
   let doc: unknown;
@@ -231,6 +233,17 @@ function parseYamlUnique(source: string): unknown {
   const [error] = document.errors;
   if (error !== undefined) throw error;
   visit(document, {
+    // An alias inside the value it names (`&x {self: *x}`, `&x [[*x]]`) makes a value that holds
+    // itself, which no reading of the ledger ends on: the ledger can't be read, as YAML that is not
+    // valid (format §5.1). An alias can only name a node before it, so every such value has one
+    // that names a node it stands in. A map that is its own key (`&x {? *x : 1}`) is read, with
+    // the key as text, as before, and so is one whose key holds it (`&x {? [*x] : 1}`).
+    Alias(_, alias, path) {
+      const node = alias.resolve(document);
+      if (node !== undefined && path.includes(node) && !inKey(alias, path)) {
+        throw new Error('An alias refers to a node that holds it');
+      }
+    },
     Map(_, map) {
       const seen = new Set<unknown>();
       for (const pair of map.items) {
@@ -243,6 +256,11 @@ function parseYamlUnique(source: string): unknown {
     },
   });
   return document.toJS();
+}
+
+/** Whether `node`, reached by `path`, stands in the key of a pair. */
+function inKey(node: unknown, path: readonly unknown[]): boolean {
+  return path.some((step, i) => isPair(step) && step.key === (path[i + 1] ?? node));
 }
 
 function yamlOf(source: string): unknown {

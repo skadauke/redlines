@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { findLedger, findLedgers, readSpan, spanReadable } from './ledger-read.ts';
 import { serializeLedger, setLedger, UNREADABLE_LEDGER } from './ledger-write.ts';
+import { parse } from './parse.ts';
+import type { Ledger } from './types.ts';
 import { file } from './test-helpers.ts';
 
 const BODY = 'Hello world.\n\n';
@@ -25,6 +27,28 @@ const CASES: [string, string][] = [
   ['an entry that is not a mapping', ledger('version: 1\nmarks:\n  bcdf: words\n')],
   ['a later version', ledger('version: 7\nmarks:\n  bcdf: {by: ada, at: x, wobble: 1}\n')],
   ['a key the reader does not know', ledger('version: 1\nwobble: 1\n')],
+  ['an alias that names a value before it', ledger('version: 1\npeople: &p [ada]\nwobble: *p\n')],
+  // An alias inside the node it names: a value that holds itself, which no reading ends on (#2224).
+  ['an entry that holds itself', ledger('version: 1\nmarks:\n  bcdf: &x {by: ada, self: *x}\n')],
+  ['an unknown key that holds itself', ledger('version: 1\nwobble: &x [*x]\n')],
+  ['a value that holds itself further down', ledger('version: 1\nwobble: &x [[*x]]\n')],
+  [
+    'a map that is its own key, read with the key as text',
+    ledger('version: 1\nwobble: &x {? *x : 1}\n'),
+  ],
+  ['a map whose key holds it', ledger('version: 1\nwobble: &x {? [*x] : 1}\n')],
+  [
+    'aliases that expand to a tree too large to read',
+    ledger(
+      `version: 1\nwobble:\n  a: &a [x, x, x, x, x, x, x, x, x, x]\n${Array.from(
+        { length: 9 },
+        (_, n) =>
+          `  b${n}: &b${n} [${Array(10)
+            .fill(n === 0 ? '*a' : `*b${n - 1}`)
+            .join(', ')}]\n`,
+      ).join('')}`,
+    ),
+  ],
   [
     'CRs alone for line breaks',
     `Hello.\r\r<!-- redlines\rversion: 1\rmarks:\r  bcdf: {by: ada}\r-->\r`,
@@ -36,6 +60,27 @@ describe('spanReadable', () => {
     const span = findLedger(text);
     expect(span).not.toBeNull();
     expect(spanReadable(span!)).toBe(readSpan(span!).valid);
+  });
+
+  it('reads a ledger that holds itself as one that cannot be read, and writes nothing over it', () => {
+    for (const yaml of [
+      'version: 1\nmarks:\n  bcdf: {by: ada}\n  bcdg: &x {by: ada, self: *x}\n',
+      'version: 1\nmarks:\n  bcdf: {by: ada}\nwobble: &x [*x]\n',
+    ]) {
+      const text = ledger(yaml);
+      const span = findLedger(text)!;
+      expect(spanReadable(span)).toBe(false);
+      expect(readSpan(span).valid).toBe(false);
+      // Reading the file gives the damaged-ledger warning: it no longer throws.
+      expect(parse(text).warnings.map((warning) => warning.code)).toContain('bad-ledger');
+      const next: Ledger[] = [
+        { version: 1, people: [], marks: { bcdf: { by: 'ada', at: '' } }, comments: [] },
+        { version: 1, people: [], marks: {}, comments: [] },
+      ];
+      for (const ledger of next) {
+        expect(() => setLedger(text, ledger)).toThrow(UNREADABLE_LEDGER);
+      }
+    }
   });
 
   it('holds what setLedger refuses: a ledger that cannot be read is not written over', () => {
@@ -90,6 +135,18 @@ const LINES = [
   '"also',
   '&anchor value',
   '*alias',
+  // Aliases that resolve: on one line, in an entry, in an unknown key, nested, or naming the node
+  // they stand in (#2224).
+  'wobble: &w [a, b]',
+  'wibble: *w',
+  '  bcdj: &e {by: ada}',
+  '  bcdk: *e',
+  '  bcdm: &c {by: ada, self: *c}',
+  'wobble: &s [*s]',
+  'wobble: &n [[a, *n]]',
+  'wobble: &k {? *k : 1}',
+  'wobble: {a: &i [x], b: *i}',
+  'people: &p [ada]',
   '!tag thing',
   '%YAML 1.2',
   '---',
@@ -108,11 +165,13 @@ describe('spanReadable on random ledgers', () => {
   it('answers as reading the whole ledger does, on 3,000 ledgers', () => {
     let found = 0;
     let invalid = 0;
+    let holdsItself = 0;
     for (let seed = 1; seed <= 3_000; seed++) {
       const random = generator(seed);
       const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)]!;
       const lines = Array.from({ length: Math.floor(random() * 8) }, () => pick(LINES));
       const yaml = lines.map((line) => `${line}\n`).join('');
+      if (/&(\w) [^\n]*\*\1\b/.test(yaml)) holdsItself++;
       let text = `${random() < 0.2 ? '\uFEFF' : ''}Hello world.\n\n<!-- redlines\n${yaml}-->\n`;
       const breaks = random();
       if (breaks < 0.15) text = text.replaceAll('\n', '\r\n');
@@ -128,6 +187,7 @@ describe('spanReadable on random ledgers', () => {
     expect(found).toBeGreaterThan(2_500);
     expect(invalid).toBeGreaterThan(500);
     expect(found - invalid).toBeGreaterThan(500);
+    expect(holdsItself).toBeGreaterThan(200);
   });
 });
 
