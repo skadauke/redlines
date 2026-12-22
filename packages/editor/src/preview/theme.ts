@@ -110,6 +110,15 @@ function spaceRules(): ThemeSpec {
     const above = { paddingTop: `calc(${space(kind)} + var(--rl-above, 0px))` };
     rules[`.cm-line.rl-space-${kind}`] = above;
     rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
+    if (kind === 'h1' || kind === 'heading') {
+      // Blocks struck under a heading, above the line that took its place (a list replaced whole):
+      // the heading's space is above them, and the line under them is a block apart from them, as
+      // the old and the new are (#2193). The line keeps the class the text alone would give it.
+      rules[`.rl-struck-blocks:has(+ .cm-line.rl-space-${kind}) > .rl-struck:first-child`] = above;
+      rules[`.rl-struck-blocks + .cm-line.rl-space-${kind}`] = {
+        paddingTop: `calc(${space('block')} + var(--rl-above, 0px))`,
+      };
+    }
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
     // A table under a table: the space is room above the second table's first row, in its box,
     // with the room a table keeps above itself and the room that stood around the space while it
