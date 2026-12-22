@@ -23,8 +23,8 @@ export const NEAR = 0.85;
 
 /**
  * The report's readings, and how many of its lines were skipped: a line cut short (a run stopped
- * in the middle of a write), or a reading or bound that isn't a finite number (`toBeLessThan(
- * Infinity)` is written as `null`). The summary says how many it skipped; it never fails for them,
+ * in the middle of a write), a reading or bound that isn't a finite number (`toBeLessThan(
+ * Infinity)` is written as `null`), or a line without its file, test or verdict. The summary says how many it skipped; it never fails for them,
  * since it would turn a green run red.
  * @param {string} text @returns {{ readings: Reading[], skipped: number }}
  */
@@ -37,8 +37,14 @@ export function parseReport(text) {
     try {
       /** @type {unknown} */
       const parsed = JSON.parse(line);
-      const r = /** @type {Partial<Reading>} */ (parsed);
-      if (Number.isFinite(r.reading) && Number.isFinite(r.bound) && typeof r.test === 'string') {
+      const r = /** @type {Partial<Reading>} */ (parsed ?? {});
+      if (
+        Number.isFinite(r.reading) &&
+        Number.isFinite(r.bound) &&
+        typeof r.file === 'string' &&
+        typeof r.test === 'string' &&
+        typeof r.pass === 'boolean'
+      ) {
         readings.push(/** @type {Reading} */ (r));
       } else skipped++;
     } catch {
@@ -113,8 +119,8 @@ export function summaryOf(readings, root, skipped = 0) {
     ...(skipped
       ? [
           '',
-          `${skipped} ${skipped === 1 ? 'line' : 'lines'} of the report skipped: cut short, or ` +
-            'a reading or bound that is not a finite number.',
+          `${skipped} ${skipped === 1 ? 'line' : 'lines'} of the report skipped: cut short, ` +
+            'a reading or bound that is not a finite number, or a file, test or verdict missing.',
         ]
       : []),
   ];
@@ -153,6 +159,26 @@ export function summaryOf(readings, root, skipped = 0) {
 export const escaped = (text) =>
   text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 
+/**
+ * The report at `file`, as `parseReport` reads it. A report that isn't there is no readings (no
+ * timing test ran), and one that can't be read (a folder, say) is said so in a note: the summary
+ * never fails, since it would turn a green run red.
+ * @param {string} file @returns {{ readings: Reading[], skipped: number, note: string }}
+ */
+export function readReport(file) {
+  if (!existsSync(file)) return { readings: [], skipped: 0, note: '' };
+  try {
+    return { ...parseReport(readFileSync(file, 'utf8')), note: '' };
+  } catch (error) {
+    const code = /** @type {{ code?: unknown }} */ (error).code;
+    return {
+      readings: [],
+      skipped: 0,
+      note: `The report could not be read (${typeof code === 'string' ? code : 'unknown error'}).\n`,
+    };
+  }
+}
+
 /** @param {string[]} argv */
 function main(argv) {
   const file = argv[0];
@@ -160,11 +186,9 @@ function main(argv) {
     process.stderr.write('usage: node scripts/cost-summary.mjs <readings.jsonl>\n');
     return 2;
   }
-  const { readings, skipped } = existsSync(file)
-    ? parseReport(readFileSync(file, 'utf8'))
-    : { readings: [], skipped: 0 };
+  const { readings, skipped, note } = readReport(file);
   const { markdown, warnings } = summaryOf(readings, process.cwd(), skipped);
-  process.stdout.write(markdown);
+  process.stdout.write(markdown + (note ? `\n${note}` : ''));
   // GitHub reads these from the log as warnings of the job.
   // Not on stdout, which the step sends to the summary; the runner reads both.
   for (const warning of warnings) {
