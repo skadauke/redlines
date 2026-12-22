@@ -82,6 +82,40 @@ the whole list and its proofs as the last comment), its milestone and the postmo
 nothing while any step isn't done. Nothing else ticks a box or closes the Epic: not the postmortem
 workflow, and not a coordinator. `--dry-run` prints what either would send.
 
+**A pinned build's final PR (#2210):** the final PR is the pull request from `epic/<n>` into main.
+When the build is pinned at one commit of the Epic's branch with fixes on top (Epic #1899's #2177
+merged that from `coord/build-25`), name the branch it merges from `coord/build-<b>` and name the
+pull request on the Epic's issue:
+
+```sh
+node scripts/epic-close.mjs <epic> --final <PR> --dry-run   # what it would write; then without
+node scripts/epic-close.mjs <epic> --assume-final <PR>      # the list, judged as if it were named
+```
+
+`--final` writes a comment of the owner's, in the style of `--prove`, recording the pull request
+and the pinned commit: the newest commit `epic/<n>` and its head share, read before the branch is
+deleted at clean-up. It refuses a pull request that doesn't go into main, was closed unmerged, is
+from a fork, was opened by someone else than the repository's owner, or brings no commit of
+`epic/<n>` that main didn't already have, and says which. The closing check, the scorecard
+(`The final PR`, and main's 24 hours), `epic-fixes.mjs` (its Fixes list) and the postmortem
+workflow all read it in place of a pull request from
+`epic/<n>`, through `scripts/epic-final.mjs`. The finished code is then the named pull request's
+head, and its merge commit after the merge, as `epic/<n>`'s head is otherwise: the full CI and deep
+runs are read on its branch as well as on `epic/<n>`, and a run at the pinned commit counts only if
+nothing but inert files changed between it and the head. Without the comment, nothing changes.
+
+- **Write the comment before the pull request merges.** The postmortem workflow reads it once, at
+  the merge, and opens the postmortem only if the Epic's issue is open and its milestone, titled
+  `Epic #<n>…`, is open too. Named after the merge, the postmortem is opened by hand:
+  `gh workflow run epic-postmortem.yml -f epic=<n>`. If GitHub fails the workflow while it looks
+  (a rate limit), the run fails, red, rather than finding no Epic.
+- `--final` warns when the pinned commit is behind `epic/<n>`'s tip, with how many commits the pull
+  request leaves out (right for a pinned build, wrong for a mistaken number), and writes anyway.
+- Only the comment's own mark is read: a line of its own, not quoted (`> <!-- epic-close …`),
+  indented or in a code block. The same holds for proofs.
+- The clean-up step `remote-branches` asks for the named pull request's branch to be deleted too
+  (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
+
 ## The order of the steps
 
 Each step names the steps that come before it. Until the final PR merges, a step whose steps before
@@ -142,7 +176,7 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 | `generatedAt` | When the state was read |
 | `head` | The finished code the steps are judged on: the final PR's head, else the branch's |
 | `done`, `stepsDone`, `stepsTotal` | Whether every closing step is done, and how many are |
-| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet |
+| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet. `finalPr` also says whether the Epic's issue `named` it, and its `pinned` commit (#2210) |
 | `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (the newest `Size:` line, #1824, of its body or a comment by the owner or a collaborator, and `sizeSource`, `body` or `comment`), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
 | `scopeCounts` | How many issues are in each state |
 | `lanes` | Each lane: `id`, `name`, `model`, the scope's `issues` in its row of the Epic's table, its `open` pull requests, how many `merged`, what it does `now`, and `lastActive` |
