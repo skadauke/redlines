@@ -552,6 +552,9 @@ function join(
     }
     changes.push({ from: underQuoteLine ?? below.lines.to, insert: underline });
   } else {
+    // An ATX heading's closing run (`# Above. #`) goes with the break: the text joined after it would
+    // be the heading's text, `#` and all (#2128).
+    from = closingRunFrom(state, above) ?? from;
     changes.push({ from, to: below.text.from });
   }
   if (below.kind === 'heading' && below.setext) {
@@ -1992,6 +1995,21 @@ function tailFixes(
   return escapes.length || rule
     ? { escapes, blankAt: rule ? end.to : null, textFrom: last.from }
     : null;
+}
+
+/**
+ * Where an ATX heading's closing run starts, with the spaces in front of it (`# Above. #`: at the
+ * space after `Above.`), or null where the heading has none: no run of `#` after a space ends its
+ * line, or nothing of the heading's text stands before it (`# #`, an empty heading).
+ */
+function closingRunFrom(state: EditorState, block: Block): number | null {
+  if (block.kind !== 'heading' || block.setext) return null;
+  const line = state.doc.lineAt(block.lines.to);
+  if (block.text.from < line.from) return null;
+  const run = /[ \t]+#+[ \t]*$/.exec(line.text);
+  if (!run) return null;
+  const at = line.from + run.index;
+  return at > block.text.from ? at : null;
 }
 
 /** Joins `block` onto the block above, or moves the caret into a block above that takes no text. */
