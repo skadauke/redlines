@@ -1,0 +1,200 @@
+// The small windows at their own size (#2231, #2232): About Redlines with a test build's long
+// version line, and setup's cards in the 560 by 440 point Preferences window, where the first start
+// shows them. Each is the page at the size its window has (src-tauri/tauri.conf.json), and nothing
+// in it runs past the window's edges.
+
+import { readFileSync } from 'node:fs';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from '../src/journey.ts';
+
+/** The window's size in the app's own config, by its label. */
+function windowSize(label: string): { width: number; height: number } {
+  const config = JSON.parse(
+    readFileSync(new URL('../../src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+  ) as { app: { windows: { label: string; width: number; height: number }[] } };
+  const window = config.app.windows.find((each) => each.label === label);
+  if (!window) throw new Error(`tauri.conf.json has no ${label} window`);
+  return { width: window.width, height: window.height };
+}
+
+/**
+ * Scroll bars as a Mac draws them when it shows them always (a mouse, a remote session): bars that
+ * take their width in the box, where headless WebKit draws overlay bars that take none. For tests
+ * only: the page's own style never sets them.
+ */
+async function classicScrollBars(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent =
+        '::-webkit-scrollbar { width: 15px; height: 15px; background: #eee; }' +
+        '::-webkit-scrollbar-thumb { background: #999; border-radius: 7px; }';
+      document.head.append(style);
+    });
+  });
+}
+
+/** Every element of the page that scrolls, with how far. */
+async function scrolling(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('*')]
+      .filter((each) => {
+        const style = getComputedStyle(each);
+        return /auto|scroll/.test(style.overflowY) && each.scrollHeight > each.clientHeight;
+      })
+      .map(
+        (each) => `${each.className || each.tagName}: ${each.scrollHeight - each.clientHeight}px`,
+      ),
+  );
+}
+
+/** The page in the look of the run: its scheme, with no motion. */
+async function look(page: Page): Promise<void> {
+  const scheme = test.info().project.name.startsWith('dark') ? 'dark' : 'light';
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+}
+
+/** Every visible element of `root` that runs past the window's edges, by its class and text. */
+async function outside(root: Locator): Promise<string[]> {
+  return root.evaluate((element) => {
+    const { innerWidth: width, innerHeight: height } = window;
+    return [element, ...element.querySelectorAll('*')]
+      .filter((each) => {
+        const box = each.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(each).visibility === 'hidden') {
+          return false;
+        }
+        return box.left < 0 || box.top < 0 || box.right > width + 0.5 || box.bottom > height + 0.5;
+      })
+      .map((each) => `${each.className || each.tagName}: ${(each.textContent ?? '').slice(0, 40)}`);
+  });
+}
+
+for (const [kind, about, lines] of [
+  ['a test build', { version: '0.2.0-dev', build: 'build 25 · a67e48c-20261222.0447' }, 2],
+  ['a release', { version: '0.2.0', build: '1a2b3c4' }, 1],
+] as const) {
+  test(`About Redlines with ${kind}'s version line: the build tag whole, every button whole (#2231)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(windowSize('about'));
+    await look(page);
+    // Nothing in About scrolls, even where the Mac shows scroll bars always.
+    await classicScrollBars(page);
+    // The app's side of the page: its name, version and build, and the mark its icon shows.
+    await page.addInitScript((answer) => {
+      let callbacks = 0;
+      Object.assign(window, {
+        __TAURI_INTERNALS__: {
+          metadata: {
+            currentWindow: { label: 'about' },
+            currentWebview: { windowLabel: 'about', label: 'about' },
+          },
+          transformCallback: () => ++callbacks,
+          unregisterCallback: () => {},
+          invoke: (command: string) =>
+            Promise.resolve(
+              command === 'about'
+                ? { name: 'Redlines', ...answer }
+                : command === 'app_icon_mark'
+                  ? 'caret'
+                  : null,
+            ),
+        },
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+      });
+    }, about);
+    await page.goto('/about.html');
+    const version = page.locator('#version');
+    await expect(version).toHaveText(`Version ${about.version} (${about.build})`);
+    // First the window: every line and the Acknowledgements button whole in it, nothing scrolled
+    // (#2231: at 296 points a test build's line pushed the button out).
+    await expect(page.getByRole('button', { name: 'Acknowledgements' })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await outside(page.locator('main'))).toEqual([]);
+    expect(await scrolling(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
+      windowSize('about').height,
+    );
+    // Then the line: the tag, parentheses and all, on one line, which breaks only before it.
+    const lineHeight = await version.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect(Math.round((await version.boundingBox())!.height / lineHeight)).toBe(lines);
+    const tag = version.locator('.rl-about-build');
+    await expect(tag).toHaveText(`(${about.build})`);
+    expect((await tag.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1);
+  });
+}
+
+/**
+ * What of a card's words and fields runs under its scroll bar, or past it: what is past the inner
+ * edge of the box that scrolls.
+ */
+async function underTheBar(sheet: Locator): Promise<string[]> {
+  return sheet.locator('.rl-onb-content').evaluate((box) => {
+    const inner = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+    return [...box.querySelectorAll('*')]
+      .filter((each) => {
+        const rect = each.getBoundingClientRect();
+        return rect.width && rect.height && rect.right > inner + 0.5;
+      })
+      .map((each) => `${each.className || each.tagName}: ${(each.textContent ?? '').slice(0, 40)}`);
+  });
+}
+
+test("setup's cards fit the Preferences window they are shown in, at its own size (#2232)", async ({
+  page,
+}) => {
+  await page.setViewportSize(windowSize('preferences'));
+  await look(page);
+  // As the walk of build 25 saw it: a Mac that shows scroll bars always, and the first start's
+  // guess with the line that says where it came from, a row more.
+  await classicScrollBars(page);
+  await page.goto('/preferences.html?welcome&identity-from=account');
+  const sheet = page.locator('.rl-onb');
+  // Each card is whole in the window, scrolls not at all, and nothing of it is under a bar.
+  const fits = async (card: string) => {
+    expect(await outside(sheet), card).toEqual([]);
+    expect(await scrolling(page), card).not.toContainEqual(
+      expect.stringMatching(/^rl-onb-content/),
+    );
+    expect(await underTheBar(sheet), card).toEqual([]);
+  };
+  await expect(sheet).toContainText('Filled in from this Mac’s account.');
+  await fits('Who are you?');
+  // A name longer than the field: the field keeps its width, and the card stays in the window.
+  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
+  await fits('a long name');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await fits('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  await fits('Extras');
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await fits('Extras, installed');
+});
+
+test('a card that does scroll keeps a gutter for a classic bar, and nothing under it (#2232)', async ({
+  page,
+}) => {
+  // A window shorter than Preferences ever is, so that the first card must scroll.
+  await page.setViewportSize({ width: windowSize('preferences').width, height: 300 });
+  await look(page);
+  await classicScrollBars(page);
+  await page.goto('/preferences.html?welcome&identity-from=mixed');
+  const sheet = page.locator('.rl-onb');
+  await expect(sheet).toContainText('Who are you?');
+  expect(await scrolling(page)).toContainEqual(expect.stringMatching(/^rl-onb-content/));
+  // The box that scrolls keeps a gutter for a classic bar, so that the words are laid out beside
+  // it from the start. Headless WebKit reserves none for a bar styled by `::-webkit-scrollbar`
+  // (its bars are overlay bars), so what is held here is the rule; that it removes the clipping
+  // seen in the built app on a Mac with bars always shown is for the next walk (#2232).
+  expect(
+    await sheet.locator('.rl-onb-content').evaluate((box) => getComputedStyle(box).scrollbarGutter),
+  ).toBe('stable');
+  expect(await underTheBar(sheet)).toEqual([]);
+  // The card itself is in the window; what it scrolls is below it until scrolled to.
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+});

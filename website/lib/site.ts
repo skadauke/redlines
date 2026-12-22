@@ -278,7 +278,7 @@ export const sound = {
     items: [
       {
         title: 'Link definitions',
-        body: 'A letter typed inside the brackets of a reference link, such as `[foo]` with its address given elsewhere in the file, can make the file read no link where the editor shows one. Typing with Track Changes on beside another person’s pending text just above or below the line that gives a link its address can split their change, or read differently in some order of decisions. Return inside an address or a label, in a quote or a list, in or beside another person’s change, is refused or asked about.',
+        body: 'A letter typed inside the brackets of a reference link, such as `[foo]` with its address given elsewhere in the file, can make the file read no link where the editor shows one. Typing with Track Changes on beside another person’s pending text just above or below the line that gives a link its address can split their change, or read differently in some order of decisions. With Track Changes on, Return inside an address in a quote, or inside a label in a quote or a list, in or beside another person’s change, is refused or asked about.',
       },
       {
         title: 'Your own change, in rare orders',
