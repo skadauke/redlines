@@ -349,6 +349,28 @@ describe('the read-back of a write in or beside a grid table', () => {
     }
   });
 
+  it('refuses a part of a table taken with text outside it where the fitting names no table', () => {
+    const text = doc(FRUIT);
+    // From the cell of Pears to the end of the paragraph under the table.
+    const edit = { from: at(text, 'Pears'), to: at(text, 'After', 5), insert: '' };
+    const silent: GridFitting = {
+      ...gridFitting,
+      across: (text, edit, head, tail) => ({
+        ...gridFitting.across(text, edit, head, tail),
+        tables: [],
+      }),
+    };
+    const was = useGridTables(silent);
+    try {
+      expect(() => untrackedEdit(text, edit, { dialect: 'pandoc' })).toThrow(GRID_BREAK);
+      expect(() => trackedEdits(text, [edit], pandoc())).toThrow(GRID_BREAK);
+    } finally {
+      useGridTables(was);
+    }
+    // The fitting registered by default names it, and the edit is written.
+    expect(() => untracked(text, edit)).not.toThrow();
+  });
+
   it('puts the caret a fitting gives in the text', () => {
     const text = doc(FRUIT);
     const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };

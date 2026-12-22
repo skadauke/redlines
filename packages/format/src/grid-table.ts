@@ -209,13 +209,30 @@ function endsOf(text: string, edit: TextChange): { first?: Grid; last?: Grid } {
   return { first, last: edit.to === edit.from ? first : gridAt(text, edit.to) };
 }
 
+/** What the core reads back of what was made (`stand`), whatever a fitting says of it. */
+interface Seen {
+  /** Edits in a table, and what was made of them. */
+  inside: { grid: Grid; made: Made }[];
+  /** Tables of which an edit takes a part with text outside them: `tables` must name each, at a
+   * place from `low` to `high`, which the file written is checked against (`gridsStand`). */
+  named: { grid: Grid; low: number; high: number }[];
+}
+
 /** What one edit is written as. */
-function gridEdit(text: string, edit: TextChange, ends = endsOf(text, edit)): Made {
+function gridEdit(
+  text: string,
+  edit: TextChange,
+  ends = endsOf(text, edit),
+  seen: Seen = { inside: [], named: [] },
+): Made {
   const { first, last } = ends;
   const within = (grid: Grid | undefined, at: number) =>
     grid !== undefined && grid.from < at && at < grid.to;
-  const fit = (grid: Grid): Made =>
-    fitting ? fitting.fit(text, grid, edit) : asItIs(text, grid, [edit]);
+  const fit = (grid: Grid): Made => {
+    const made = fitting ? fitting.fit(text, grid, edit) : asItIs(text, grid, [edit]);
+    seen.inside.push({ grid, made });
+    return made;
+  };
   if (first && edit.from === edit.to && within(first, edit.from)) return fit(first);
   const whole = (grid: Grid | undefined) =>
     grid === undefined || (edit.from <= grid.from && grid.to <= edit.to);
@@ -232,13 +249,15 @@ function gridEdit(text: string, edit: TextChange, ends = endsOf(text, edit)): Ma
       const plain = text.slice(first.from, edit.from) + edit.insert + text.slice(edit.to, first.to);
       const lines = plain.split(/\r?\n/);
       if (cellsOf(lines, lines.map(columnsOf))) {
-        return {
+        const made = {
           edits: [edit],
           fitted: [edit],
           outside: [],
           inside: true,
           tables: [{ from: first.from, text: plain }],
         };
+        seen.inside.push({ grid: first, made });
+        return made;
       }
     }
     return fit(first);
@@ -247,6 +266,8 @@ function gridEdit(text: string, edit: TextChange, ends = endsOf(text, edit)): Ma
   const head = within(first, edit.from) && !whole(first) ? first : undefined;
   const tail = within(last, edit.to) && !whole(last) ? last : undefined;
   if (head || tail) {
+    if (head) seen.named.push({ grid: head, low: head.from, high: head.from });
+    if (tail) seen.named.push({ grid: tail, low: tail.from, high: tail.to });
     return fitting ? fitting.across(text, edit, head, tail) : partsLeft(text, edit, head, tail);
   }
   const beside = apart(text, edit);
@@ -283,23 +304,17 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
       groups.set(grid.from, group);
     } else alone.push(edit);
   }
-  // The tables at the edits' ends, which the core reads back whatever the fitting says (`stand`).
-  const found = new Map<number, Grid>();
-  const keep = (grid: Grid | undefined, edit: TextChange) => {
-    if (grid && !(edit.from <= grid.from && grid.to <= edit.to)) found.set(grid.from, grid);
-  };
-  const made = alone.map((edit) => {
-    const ends = endsOf(text, edit);
-    keep(ends.first, edit);
-    keep(ends.last, edit);
-    return gridEdit(text, edit, ends);
-  });
+  // What the core reads back whatever the fitting says (`stand`). An edit beside a table is the
+  // core's own (`apart`).
+  const seen: Seen = { inside: [], named: [] };
+  const made = alone.map((edit) => gridEdit(text, edit, endsOf(text, edit), seen));
   for (const { grid, edits: group } of groups.values()) {
-    found.set(grid.from, grid);
-    if (group.length === 1) made.push(gridEdit(text, group[0]!));
+    if (group.length === 1) made.push(gridEdit(text, group[0]!, endsOf(text, group[0]!), seen));
     else {
       const one = (text: string, edit: TextChange) => gridEdit(text, edit);
-      made.push(fitting ? fitting.several(text, grid, group, one) : asItIs(text, grid, group));
+      const each = fitting ? fitting.several(text, grid, group, one) : asItIs(text, grid, group);
+      seen.inside.push({ grid, made: each });
+      made.push(each);
     }
   }
   // A table beside one edit and fitted by another stands as it is fitted.
@@ -308,7 +323,7 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
     for (const table of each.tables) kept.set(table.from, table);
   }
   const tables = [...kept.values()];
-  if (tables.length === 0 && found.size === 0) return undefined;
+  if (tables.length === 0 && seen.inside.length === 0 && seen.named.length === 0) return undefined;
   // Two edits that each took a table in, fitted to the table as it was, would not make one table.
   const fittedIn = made.flatMap((each) => (each.inside ? each.tables.map((t) => t.from) : []));
   if (new Set(fittedIn).size < fittedIn.length) throw new EditError(GRID_BREAK, 'not-supported');
@@ -319,41 +334,53 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
     inside: made.some((each) => each.inside),
     tables,
   };
-  stand(text, done, [...found.values()]);
+  stand(text, done, seen);
   return done;
 }
 
 /**
  * The core's own read-back of what a fitting made (#2237), which trusts none of its answer: every
- * edit is fitted or beside, every fitted edit is in a table at the edits' ends, and each of those tables, but where an edit takes
- * it whole, stands as a grid table at its place in the file the edits make, at whichever of its
- * ends no edit is across. A table the fitting did not name is added to `done.tables`, which the
- * file written is checked against (`gridsStand`).
+ * edit that changes a character is fitted or beside, every fitted edit is in a table it was made
+ * for, each table an edit is in stands as a grid table at its place in the file those edits make
+ * (at whichever of its ends no edit is across), and each table an edit takes a part of is named.
+ * A table the fitting did not name is added to `done.tables`, which the file written is checked
+ * against (`gridsStand`).
  *
  * @throws EditError (`GRID_BREAK`) where they are not.
  */
-function stand(text: string, done: GridEdits, grids: readonly Grid[]): void {
-  const near = (edit: TextChange, grid: Grid) =>
-    lineStart(text, grid.from) <= edit.from && edit.to <= grid.to + grid.eol.length;
-  const each = done.fitted.length + done.outside.length === done.edits.length;
-  if (!each || !done.fitted.every((edit) => grids.some((grid) => near(edit, grid)))) {
-    throw new EditError(GRID_BREAK, 'not-supported');
-  }
-  if (grids.length === 0) return;
-  const after = applyChanges(text, done.edits);
+function stand(text: string, done: GridEdits, seen: Seen): void {
+  const key = (edit: TextChange) => `${edit.from},${edit.to},${edit.insert}`;
+  const listed = new Set([...done.fitted, ...done.outside].map(key));
+  // An edit in neither list changes nothing: it moves the caret.
+  const each = done.edits.every(
+    (edit) => listed.has(key(edit)) || text.slice(edit.from, edit.to) === edit.insert,
+  );
+  const grids = [...seen.inside, ...seen.named].map((each) => each.grid);
+  const near = (edit: TextChange) =>
+    grids.some(
+      (grid) => lineStart(text, grid.from) <= edit.from && edit.to <= grid.to + grid.eol.length,
+    );
+  const named = seen.named.every(({ low, high }) =>
+    done.tables.some((table) => low <= table.from && table.from <= high),
+  );
+  if (!each || !named || !done.fitted.every(near)) throw new EditError(GRID_BREAK, 'not-supported');
+  if (seen.inside.length === 0) return;
+  // The edits in tables alone: what is written beside a table is the writer's (it may move it).
+  const edits = inOrder(seen.inside.flatMap((each) => each.made.edits));
+  const after = applyChanges(text, edits);
   // Where `at` of the text is in `after`: before what is put at it (`low`), or after (`high`).
   const moved = (at: number) => {
     let low = at;
     let put = 0;
-    for (const edit of done.edits) {
+    for (const edit of edits) {
       const size = edit.insert.length - (edit.to - edit.from);
       if (edit.to < at || (edit.to === at && edit.from < at)) low += size;
       else if (edit.from === at && edit.to === at) put += edit.insert.length;
     }
     return { low, high: low + put };
   };
-  const across = (at: number) => done.edits.some((edit) => edit.from < at && at < edit.to);
-  for (const grid of grids) {
+  const across = (at: number) => edits.some((edit) => edit.from < at && at < edit.to);
+  for (const { grid } of seen.inside) {
     const ends: { at: number; side: 'from' | 'to' }[] = [];
     if (!across(grid.from)) ends.push({ at: grid.from, side: 'from' });
     if (!across(grid.to)) ends.push({ at: grid.to, side: 'to' });
