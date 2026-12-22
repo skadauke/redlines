@@ -6,8 +6,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NEAR, escaped, parseReadings, summaryOf } from './cost-summary.mjs';
 
-const folder = mkdtempSync(path.join(tmpdir(), 'cost-readings-'));
-const report = path.join(folder, 'readings.jsonl');
+// In CI's timing job, which runs this file too, the recorder is already loaded with the job's
+// report, so the test reads that one, and only its own lines of it.
+const report =
+  process.env['REDLINES_COST_REPORT'] ??
+  path.join(mkdtempSync(path.join(tmpdir(), 'cost-readings-')), 'readings.jsonl');
 
 describe('the recorder', () => {
   it('records each reading with its bound, and decides as vitest does', async () => {
@@ -21,7 +24,9 @@ describe('the recorder', () => {
     // `.not` is no bound, and isn't recorded.
     expect(9).not.toBeLessThan(2);
     expect(() => expect('x').toBeLessThan(2)).toThrow('is not a number');
-    const readings = parseReadings(readFileSync(report, 'utf8'));
+    const readings = parseReadings(readFileSync(report, 'utf8')).filter(
+      ({ file }) => file === import.meta.filename,
+    );
     expect(readings.map(({ reading, bound, op, pass }) => ({ reading, bound, op, pass }))).toEqual([
       { reading: 3, bound: 4, op: '<', pass: true },
       { reading: 4, bound: 4, op: '<=', pass: true },
@@ -45,28 +50,44 @@ describe('the summary', () => {
     pass: value < bound,
   });
 
-  it('tables every reading, the closest to its bound first, and warns of those near it', () => {
+  it('tables each test by its closest reading, and warns of those measured near a bound', () => {
     const { markdown, warnings } = summaryOf(
-      [reading('far', 1, 10), reading('over', 12, 10), reading('near', 9, 10)],
+      [
+        reading('far', 1.5, 10),
+        reading('over', 12.5, 10),
+        reading('near', 9.25, 10),
+        reading('near', 2.5, 10),
+        // A count at its bound is exact, not close to failing: no warning.
+        { ...reading('count', 1, 1), op: '<=' as const, pass: true },
+      ],
       '/r',
     );
     const rows = markdown.split('\n').filter((line) => line.startsWith('| ') && /\d%/.test(line));
     expect(rows).toEqual([
-      '| **over** 120% | 12 | < 10 | over | packages/a/src/cost.test.ts |',
-      '| 90% | 9 | < 10 | near | packages/a/src/cost.test.ts |',
-      '| 10% | 1 | < 10 | far | packages/a/src/cost.test.ts |',
+      '| **over** 125% | 12.50 | < 10 | 1 | over | packages/a/src/cost.test.ts |',
+      '| 100% | 1 | ≤ 1 | 1 | count | packages/a/src/cost.test.ts |',
+      '| 93% | 9.25 | < 10 | 2 | near | packages/a/src/cost.test.ts |',
+      '| 15% | 1.50 | < 10 | 1 | far | packages/a/src/cost.test.ts |',
     ]);
-    expect(markdown).toContain('3 readings: 1 over their bound, 1 at 85% of it or more.');
+    expect(markdown).toContain(
+      '5 readings in 4 tests: 1 over a bound, 1 measured at 85% of it or more.',
+    );
     expect(NEAR).toBe(0.85);
     expect(warnings).toEqual([
-      'packages/a/src/cost.test.ts: "near" read 9 against 10, 90% of its bound',
+      'packages/a/src/cost.test.ts: "near" read 9.25 against 10, 93% of its bound',
     ]);
+    // A test that misses once in a loop is a miss, though its closest reading passed.
+    const loop = summaryOf(
+      [reading('loop', 11, 10), { ...reading('loop', 13, 20), pass: true }],
+      '/r',
+    ).markdown;
+    expect(loop).toContain('1 over a bound');
   });
 
   it('says when no timing test ran, and keeps a table whole whatever a test is called', () => {
     expect(summaryOf([], '/r').markdown).toContain('No readings: no timing test ran.');
     const { markdown } = summaryOf([reading('a | b', 1.234, 2)], '/r');
-    expect(markdown).toContain('| 62% | 1.23 | < 2 | a \\| b |');
+    expect(markdown).toContain('| 62% | 1.23 | < 2 | 1 | a \\| b |');
     expect(escaped('50%\nnext')).toBe('50%25%0Anext');
   });
 });

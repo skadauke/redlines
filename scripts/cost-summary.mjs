@@ -41,14 +41,42 @@ export const shareOf = (r) =>
 const number = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
 /**
- * The summary: a line of counts, then a table of every reading, the closest to its bound first.
+ * Each test's closest reading, with how many it made: a test that compares in a loop is one row.
+ * A test that misses any bound is a miss, by its closest reading.
+ * @param {Reading[]} readings @returns {(Reading & { count: number })[]}
+ */
+function closestOf(readings) {
+  /** @type {Map<string, Reading & { count: number }>} */
+  const tests = new Map();
+  for (const r of readings) {
+    const key = `${r.file}\n${r.test}`;
+    const known = tests.get(key);
+    if (!known) tests.set(key, { ...r, count: 1 });
+    else {
+      const closer = shareOf(r) > shareOf(known) ? r : known;
+      tests.set(key, { ...closer, pass: known.pass && r.pass, count: known.count + 1 });
+    }
+  }
+  return [...tests.values()];
+}
+
+/**
+ * Whether a reading is a measurement, which a busy runner moves, and not a count, which it doesn't:
+ * a count at its bound (`≤ 1`, read 1) is exact, not close to failing.
+ * @param {Reading} r
+ */
+const measured = (r) => !Number.isInteger(r.reading);
+
+/**
+ * The summary: a line of counts, then a table of each test's closest reading, the closest to its
+ * bound first. A test that measured within 85% of a bound, and passed, is a warning too.
  * @param {Reading[]} readings @param {string} root the paths are shown from here
  * @returns {{ markdown: string, warnings: string[] }}
  */
 export function summaryOf(readings, root) {
-  const rows = [...readings].sort((a, b) => shareOf(b) - shareOf(a));
+  const rows = closestOf(readings).sort((a, b) => shareOf(b) - shareOf(a));
   const failed = rows.filter((r) => !r.pass).length;
-  const near = rows.filter((r) => r.pass && shareOf(r) >= NEAR);
+  const near = rows.filter((r) => r.pass && measured(r) && shareOf(r) >= NEAR);
   const where = (/** @type {Reading} */ r) =>
     r.file.startsWith(root) ? path.relative(root, r.file) : r.file;
   const cell = (/** @type {string} */ text) => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
@@ -56,18 +84,20 @@ export function summaryOf(readings, root) {
     '## The timing tests',
     '',
     rows.length
-      ? `${rows.length} readings: ${failed} over their bound, ${near.length} at ${NEAR * 100}% of it or more.`
+      ? `${readings.length} readings in ${rows.length} tests: ${failed} over a bound, ` +
+        `${near.length} measured at ${NEAR * 100}% of it or more.`
       : 'No readings: no timing test ran.',
   ];
   if (rows.length) {
     lines.push(
       '',
-      '| Share of the bound | Reading | Bound | Test | File |',
-      '| ---: | ---: | ---: | --- | --- |',
+      '| Share of the bound | Reading | Bound | Readings | Test | File |',
+      '| ---: | ---: | ---: | ---: | --- | --- |',
       ...rows.map(
         (r) =>
           `| ${r.pass ? '' : '**over** '}${Math.round(shareOf(r) * 100)}% | ${number(r.reading)} | ` +
-          `${r.op === '<' ? '<' : '≤'} ${number(r.bound)} | ${cell(r.test)} | ${cell(where(r))} |`,
+          `${r.op === '<' ? '<' : '≤'} ${number(r.bound)} | ${r.count} | ${cell(r.test)} | ` +
+          `${cell(where(r))} |`,
       ),
     );
   }
