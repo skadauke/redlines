@@ -31,12 +31,26 @@ jobs:
       - id: list
         env:
           SUITES: ${{ inputs.suites }}
+        shell: bash
         run: |
-          if [ -z "$SUITES" ]; then
-            SUITES=$(grep -rlE 'REDLINES_FUZZ|fuzzCount' packages apps plugins \
-              --include='*.test.ts' --exclude-dir=node_modules | sort | tr '\n' ' ')
+          # The suites as an array: split at spaces, never globbed.
+          if [ -n "$SUITES" ]; then
+            read -ra suites <<< "$SUITES"
+          else
+            mapfile -t suites < <(grep -rlE 'REDLINES_FUZZ|fuzzCount' packages apps plugins \
+              --include='*.test.ts' --exclude-dir=node_modules | sort)
           fi
-          echo "suites=$(printf '%s\n' $SUITES | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          # Each a test file of this repository, by its path from the root: vitest reads a value
+          # that starts with `-` as an option, and takes no file after `--`.
+          for suite in "${suites[@]}"; do
+            if [[ ! "$suite" =~ ^(packages|apps|plugins)/[A-Za-z0-9._/-]+\.test\.ts$ ]] \
+              || [[ "$suite" == *..* ]] || [ ! -f "$suite" ]; then
+              echo "::error::A suite isn't a test file of packages, apps or plugins."
+              exit 1
+            fi
+          done
+          echo "suites=$(printf '%s\n' "${suites[@]}" | jq -R 'select(length > 0)' | jq -sc .)" \
+            >> "$GITHUB_OUTPUT"
 
   deep:
     needs: plan
