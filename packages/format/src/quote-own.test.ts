@@ -89,4 +89,18 @@ describe('Quote where neither a tracked nor an untracked write holds (#2186)', (
       /^Text can't be typed here with Track Changes off/,
     );
   });
+
+  it('refuses, and does not throw, where Track Changes off throws: quote-level seed 275', () => {
+    // Quote taken off a callout that holds your own replacement, beside Bo's highlights. At the
+    // Epic, tracked, the replacement of the blocks folded your replacement into its old text; Track
+    // Changes off throws a TypeError there, at the Epic too (filed apart).
+    const doc =
+      "\ud83d\ude00 <!--hl b3mc--><!--hl cwjm-->alpha\nalpha \ud83d\ude00 <!--del kmq2 caf\u00e9--><!--/cwjm--><!--/b3mc-->\n\n> [!CAUTION]\n> \ud83d\ude00 <!--sub g6q2 beta delta-->alpha\n> x<!--/g6q2--> a-b\n> e\u0301clair\n> 42\n\ncaf\u00e9 e\u0301clair caf\u00e9 a-b\n\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n  claude-ada: {name: Claude, agent: true, for: ada}\nmarks:\n  b3mc: {by: claude-ada, at: 2026-10-13T22:30Z}\n  cwjm: {by: bo, at: 2026-10-13T22:30Z}\n  kmq2: {by: bo, at: 2026-10-13T22:30Z}\n  g6q2: {by: ada, at: 2026-10-13T22:30Z}\n-->\n";
+    const range = { from: 144, to: 164 };
+    expect(
+      message(() =>
+        trackedFormat(doc, range, { kind: 'quote', on: false }, context(ada, ['q1x9', 'q2x9'])),
+      ),
+    ).toBe(QUOTE_PENDING);
+  });
 });

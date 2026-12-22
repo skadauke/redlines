@@ -103,7 +103,7 @@ export const TAKES_IN =
 /** `LIST_PENDING` for Quote, whose unit may be a quote or a callout and not a list (#2186): where
  * nothing can be written without tracking either, only deciding the changes makes it possible. */
 export const QUOTE_PENDING =
-  "Accept or reject the changes in these blocks first: a quote can't be put around them tracked or untracked.";
+  "Accept or reject the changes in these blocks first: their quote can't be changed tracked or untracked.";
 
 export const LIST_PENDING =
   'Accept or reject the changes in this list first, or turn Track Changes off.';
