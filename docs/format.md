@@ -6175,8 +6175,17 @@ A file changes only when its content does.
   white space or quote markers, or in front of a bullet or a quote marker that starts the body, is
   written as before #2268, and so is one where the body's first line is, or becomes by the edit, a
   heading, which Quarto takes for the callout's title and which a line of its own in front of it
-  would cost (#2286). Before #2268 the edit was written as a replacement of the fence and the
-  body's first paragraph, and it still is under a fence indented into a list item right under the
+  would cost (#2286). A first word typed key by key that starts with `#` reads as a heading at its
+  first key and is written so (at the top level, asked about before it is made without tracking,
+  as before #2268), where pasted whole (`#1 priority`) it is the plain insertion. Nor is it an
+  insertion of its own in the run of an opener that already stands alone under the fence (another
+  person's insertion at the body's start): on that opener's line, on the blank line under it, in
+  the white space and quote markers in front of its text or at its start, the edit is written as
+  before, since rejected, an opener in front of theirs would leave theirs starting the line. And
+  an edit that takes in a line of the fences of such a div, or the line break after one, is written
+  as before, asked about where it was: under pandoc's reading of the fences it would be widened over
+  them, the other person's opener held in the author's replacement (#2286). Before #2268 the edit
+  was written as a replacement of the fence and the body's first paragraph, and it still is under a fence indented into a list item right under the
   item's text (no blank line between), where the blank line under the opener would loosen a tight
   list; there, text typed into an empty callout is asked about before it is made without tracking,
   as it was.

@@ -2,8 +2,8 @@
 // Words typed into a new, empty callout, with Return between them (#2268, the review of #2286, I2):
 // the first word is a plain insertion with its opener alone under the fence, and Return and the next
 // word write a paragraph of their own in the callout. Nothing typed is lost, and the newest view is
-// the file Track Changes off writes. (In a quote, Return then a letter above the closing fence joins
-// the letter to the fence with Track Changes off too: an older key's bug, filed of its own.)
+// the file Track Changes off writes. In a quote the same: Return under the word keeps the fence a
+// line of its own, with Track Changes off as well (#2286, second look).
 import { newestView } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { withDialect } from '../../../format/src/dialect.ts';
@@ -20,6 +20,7 @@ describe('words typed into an empty callout, Return between them', () => {
   for (const [shape, doc] of [
     ['the top level', '::: {.callout-note}⏎‸⏎:::⏎⏎After.'],
     ['a nested div', ':::: {.columns}⏎::: {.callout-note}⏎‸⏎:::⏎::::⏎⏎After.'],
+    ['a quote', '> ::: {.callout-note}⏎> ‸⏎> :::⏎⏎After.'],
     // In a list item: the next word stays in the callout, as Track Changes off writes it, never
     // a new item outside it (#2286, second look). In a tight item Track Changes off writes a new
     // item there (the fence is a line of the item's first paragraph to the editor), and on does too.
@@ -27,6 +28,9 @@ describe('words typed into an empty callout, Return between them', () => {
     ['a tight item', '- Intro.⏎  ::: {.callout-note}⏎  ‸⏎  :::⏎- Next.'],
     ['a nested item', '- A⏎⏎  - Intro.⏎⏎    ::: {.callout-note}⏎    ‸⏎    :::⏎⏎- Next.'],
     ['a task', '- [ ] Intro.⏎⏎  ::: {.callout-note}⏎  ‸⏎  :::⏎⏎- [ ] Next.'],
+    ['a numbered item', '1. Intro.⏎⏎   ::: {.callout-note}⏎   ‸⏎   :::⏎⏎2. Next.'],
+    ['a quote in an item', '- Intro.⏎⏎  > ::: {.callout-note}⏎  > ‸⏎  > :::⏎⏎- Next.'],
+    ['an item in a quote', '> - Intro.⏎>⏎>   ::: {.callout-note}⏎>   ‸⏎>   :::⏎>⏎> - Next.'],
   ] as const) {
     for (const words of [
       ['Hi', 't'],
@@ -55,11 +59,12 @@ describe('words typed into an empty callout, Return between them', () => {
         // Every word, each a paragraph of its own in the callout.
         const view = newestView(on.file).text;
         for (const word of words) expect(view).toMatch(new RegExp(`(^|\\n)[> -]*${word}\\n`));
-        // In a loose item, a nested one and a task, the words are the callout's, under its fence.
+        // Anywhere but a tight item, the words are the callout's, under its fence.
         if (shape !== 'a tight item') {
           for (const word of words)
-            expect(view).toMatch(new RegExp(`\\n {2,4}${word}\\n|^${word}\\n|\\n${word}\\n`));
-          expect(view).not.toMatch(/\n *- (?:\[ \] )?(?:t|there|two|three)\n/);
+            expect(view).toMatch(new RegExp(`(^|\\n)(?:>|  )?(?: *> ?)? *${word}\\n`));
+          expect(view).not.toMatch(/\n[ >]*(?:-|\d\.) (?:\[ \] )?(?:t|there|two|three)\b/);
+          expect(view, 'the closing fence a line of its own').not.toMatch(/[^\s:]:::/);
         }
         expect(view, 'the newest view is the file Track Changes off writes').toBe(off.file);
         // The suite's `render` invariant reads the file with micromark alone, for which a fence is

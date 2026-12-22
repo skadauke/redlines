@@ -181,6 +181,7 @@ export function withoutFenceStarts<T>(run: () => T): T {
  */
 export function offFenceColumn(text: string, edit: TextChange): boolean {
   if (!isPandoc() || !text.includes(':::')) return false;
+  if (inOpenerRunUnderFence(text, edit.from) || onFenceOfOpenerRun(text, edit)) return true;
   const start = lineStart(text, edit.from);
   if (start === 0) return false;
   const above = lineStart(text, start - 1);
@@ -192,6 +193,54 @@ export function offFenceColumn(text: string, edit: TextChange): boolean {
   const typed = `${text.slice(start + lead, edit.from)}${edit.insert}${text.slice(edit.to, lineEnd(text, edit.to))}`;
   const leading = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$)|^>|^#{1,6}(?:[ \t]|\r?$)/;
   return leading.test(line.slice(lead)) || leading.test(typed);
+}
+
+/** A line with a marker's opener alone on it, behind its container's white space and quote markers. */
+const LONE_OPENER_LINE = /^[ \t>]*<!--[a-z]+ [^>]*-->\r?$/;
+
+/**
+ * Whether `position` is in the run of an opener that stands alone on the first line of a div's body
+ * (format §9.4): on that line, on the blank lines under it, or in the white space and quote markers
+ * in front of the text it opens, up to that text's start. The view hides the run. A plain insertion
+ * placed in it would be moved to the text's start, so that the newest text is not the edit, and at
+ * the text's start its rejection would leave the other opener starting the line, which can't be
+ * written: the edit is written as before #2286, as for any line of a fence (#2286, review round 2).
+ */
+function inOpenerRunUnderFence(text: string, position: number): boolean {
+  const line = lineStart(text, position);
+  const own = text.slice(line, lineEnd(text, position));
+  const lead = /^[ \t>]*/.exec(own)![0].length;
+  if (position > line + lead && !/^[ \t>]*\r?$/.test(own) && !LONE_OPENER_LINE.test(own))
+    return false;
+  for (let at = line; at > 0;) {
+    const above = lineStart(text, at - 1);
+    const over = text.slice(above, at - 1).replace(/\r$/, '');
+    if (/^[ \t>]*:{3,}/.test(over))
+      return (
+        LONE_OPENER_LINE.test(text.slice(at, lineEnd(text, at))) &&
+        divsOf(text).some((div) => div.open.from === above && div.close.from >= at)
+      );
+    if (!/^[ \t>]*$/.test(over) && !LONE_OPENER_LINE.test(over)) return false;
+    at = above;
+  }
+  return false;
+}
+
+/**
+ * Whether an edit takes in a line of the fences of a div whose body starts with an opener alone on
+ * its line, or the line break that ends one: such a write is widened over the fences, and the
+ * other person's opener would be held in the author's replacement. It is written as before #2286,
+ * which asks for it to go untracked (#2286, review round 2).
+ */
+function onFenceOfOpenerRun(text: string, edit: TextChange): boolean {
+  return divsOf(text).some((div) => {
+    const first = lineEnd(text, div.open.from) + 1;
+    if (first >= div.close.from || !LONE_OPENER_LINE.test(text.slice(first, lineEnd(text, first))))
+      return false;
+    const touches = (fence: { from: number; to: number }) =>
+      edit.from <= lineEnd(text, fence.from) + 1 && edit.to >= fence.from;
+    return touches(div.open) || touches(div.close);
+  });
 }
 
 /**

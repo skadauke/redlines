@@ -298,8 +298,8 @@ function emptyAboveFence(block: Block, line: Line, cont: string): KeyEdit {
 function fenceShape(state: EditorState, line: Line): boolean {
   if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
   // A fence's own line (a nested div's closing fence over the outer one's) is no text of the div.
-  if (/^[ \t]*:{3,}/.test(line.text)) return false;
-  return /^[ \t]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
+  if (/^[ \t>]*:{3,}/.test(line.text)) return false;
+  return /^[ \t>]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
 }
 
 /**
