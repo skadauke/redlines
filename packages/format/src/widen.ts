@@ -2198,7 +2198,11 @@ export function ordersReadNear(
   };
   let near = startOf(first);
   let from: number;
-  let nearEnd = endOf(last);
+  // A `last` past the body is the ledger's change, which callers count with the body's: it is no
+  // paragraph, and reading to the body's end would take in every mark below (#2204: a `*` typed
+  // beside Bo's italic gave 'unread', and the write was widened over his italic). The paragraphs
+  // from `first` are read, and grow over the marks written there that run out of them.
+  let nearEnd = endOf(last > end ? first : last);
   let to: number;
   // A mark that runs out of the paragraphs takes the paragraphs it spans in, a few times over; past
   // that the unit is replaced.

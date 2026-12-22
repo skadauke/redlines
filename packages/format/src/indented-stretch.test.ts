@@ -129,6 +129,24 @@ describe('the orders near a write, in an indented stretch', () => {
     expect(readsAsNewest(after)).toBe(true);
   });
 
+  // `**` typed at the start of an item's later paragraph that holds Bo's italic (#2204's
+  // differential, loose 39): the orders near the write are read in its paragraphs, not to the end
+  // of the body, which the ledger's change in the written changes reached; past four marks that gave
+  // no reading, and the write was widened over his italic. It stays his.
+  it("`**` beside Bo's italic in a long loose list: his change stays his", () => {
+    const filler = Array.from(
+      { length: 24 },
+      (_, i) => `Filler paragraph ${i} with plain words that pad the file past two kilobytes.`,
+    ).join('\n\n');
+    const text = `${filler}\n\n${looseItemsDocument(seeded(39 * 11 + 3))}`;
+    const at = text.indexOf('    text alpha beta plan <!--fmt bdhn') + 4;
+    expect(at).toBeGreaterThan(4);
+    const after = tracked(text, at, at, '**');
+    const parsed = parse(after);
+    expect(parsed.marks.find((mark) => mark.id === 'bdhn')?.entry.by).toBe('bo');
+    expect(payloadMarksOf(parsed)).toEqual([]);
+  });
+
   // Return at the start of a two-space paragraph of an item, after a plain one: read alone, the
   // new paragraph would be read at the top level, and the orders falsely alike. In the file the
   // split's sides are read in the item, and otherwise than its newest view in some order.
