@@ -316,12 +316,14 @@ export const baseThemeSpec: ThemeSpec = {
       'radial-gradient(circle at 2px 1.5px, var(--rl-grammar) 1px, transparent 1.4px)',
   },
   '.rl-h-del, .rl-h-s, .rl-h-strike': { textDecoration: 'line-through' },
+  // The chip of an element GitHub drops grows with the text it stands in, as the margin notes do:
+  // 13 px at 100%, 26 px at 200% (#2029).
   '.rl-html-chip': {
     display: 'inline-block',
-    fontSize: 'var(--rl-size-ui-small)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
     color: 'var(--rl-ink-2)',
     backgroundColor: 'var(--rl-tint)',
-    borderRadius: '5px',
+    borderRadius: 'calc(5px * var(--rl-note-scale, 1))',
     padding: '0 0.4em',
     cursor: 'default',
   },
