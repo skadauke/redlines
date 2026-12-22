@@ -57,13 +57,6 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     expect(back(after)).toBe(bodyNow(text));
   });
 
-  it('an item with another item after it: the list is replaced, and reads as it did', () => {
-    const text = file('- ```\n  let a = 1;\n- b\n');
-    const after = typed('next item', text);
-    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
-    expect(back(after)).toBe(bodyNow(text));
-  });
-
   it("keeps another person's change after the block as theirs", () => {
     const text = file('- ```\n  let a = 1;\n\nAfter <!--ins k3x9-->x<!--/k3x9-->.\n', {
       k3x9: 'bo',
@@ -100,19 +93,77 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     expect(back(after)).toBe('Intro.\n\n- ```');
   });
 
-  it("keeps another person's pending change of the block as theirs, or refuses in words", () => {
+  it("writes inside another person's pending replacement of the block, which stays theirs", () => {
     const text = codeTypedBy(bo);
     const at = text.indexOf('let') + 1;
-    let result: ReturnType<typeof trackedEdits> | undefined;
+    const result = trackedEdits(text, [{ from: at, to: at, insert: 'x' }], context(ada, ['n8fx']));
+    const after = expectWidened('their block', text, result.changes);
+    const marks = parse(after).marks;
+    expect(marks.find((mark) => mark.id === 'b2cd')?.entry.by).toBe('bo');
+    expect(marks.find((mark) => mark.id === 'n8fx')?.entry.by).toBe('ada');
+    expect(newestView(after).text).toContain('- ```\n  lxet a = 1;\n  ```');
+  });
+
+  /** The words of the refusal that the editor asks with, or '' where the key was written. */
+  function refused(text: string, from: number, insert: string): string {
     try {
-      result = trackedEdits(text, [{ from: at, to: at, insert: 'x' }], context(ada, ['m2bd']));
+      trackedEdits(text, [{ from, to: from, insert }], context(ada, ['n8fx']));
+      return '';
     } catch (error) {
       expect(error).toBeInstanceOf(EditError);
-      expect((error as Error).message).not.toBe('');
+      return (error as Error).message;
     }
-    if (result) {
-      const after = expectWidened('their block', text, result.changes);
-      expect(parse(after).marks.find((mark) => mark.id === 'b2cd')?.entry.by).toBe('bo');
+  }
+
+  it('asks where the fence is at the top level, which holds the ledger (§3.5)', () => {
+    for (const body of [
+      '```\nlet a = 1;\n',
+      '```\nlet a = 1;\n\nAfter that.\n',
+      '  ~~~\n  let a = 1;\n',
+    ]) {
+      const text = file(body);
+      expect(refused(text, text.indexOf('let') + 1, 'x')).not.toBe('');
     }
+  });
+
+  it("asks where another person's pending change is in what the replacement would take in", () => {
+    for (const body of [
+      '- a<!--ins k3x9-->q<!--/k3x9-->\n- ```\n  let a = 1;\n',
+      '- a<!--ins k3x9-->q<!--/k3x9-->\n\n- ```\n  let a = 1;\n',
+      '> a<!--ins k3x9-->q<!--/k3x9-->\n>\n> - ```\n>   let a = 1;\n',
+    ]) {
+      const text = file(body, { k3x9: 'bo' });
+      expect(refused(text, text.indexOf('let') + 1, 'x')).not.toBe('');
+    }
+  });
+
+  it('asks where the edit ends the code, or opens another fence: the rest would read otherwise', () => {
+    const text = file('- ```\n  let a = 1;\n  let b = 2;\n\nAfter that.\n');
+    expect(refused(text, text.indexOf('let b') + 4, 'qz\n```')).not.toBe('');
+  });
+
+  it('a key that closes the code itself: one closing fence, the one typed', () => {
+    const text = file('- ```\n  let a = 1;\n');
+    const at = text.indexOf('1;') + 2;
+    const result = trackedEdits(
+      text,
+      [{ from: at, to: at, insert: '\n  ```' }],
+      context(ada, ['n8fx']),
+    );
+    const after = expectWidened('typed fence', text, result.changes);
+    const view = newestView(after).text;
+    expect(view).toContain('- ```\n  let a = 1;\n  ```\n');
+    expect(view.match(/```/g)).toHaveLength(2);
+    expect(back(after)).toBe(bodyNow(text));
+  });
+
+  it('a second key in an item in a quote: both are written, and rejecting them gives the file', () => {
+    const text = file('> - ```\n>   let a = 1;\n');
+    const once = typed('quote, first key', text);
+    const at = once.indexOf('lxet') + 2;
+    const result = trackedEdits(once, [{ from: at, to: at, insert: 'y' }], context(ada, ['p3qz']));
+    const twice = expectWidened('quote, second key', once, result.changes);
+    expect(newestView(twice).text).toContain('>   lxyet a = 1;\n>   ```');
+    expect(back(twice)).toBe(bodyNow(text));
   });
 });

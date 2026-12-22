@@ -1029,10 +1029,17 @@ function tryRung(
   // only looks like a fence's (a task's text, a quote in an item) is left as it was.
   const unclosed = openFenceAtEnd(now, rung.prefix);
   let closesFence = false;
-  if (unclosed !== null && openFenceAtEnd(old, rung.prefix) !== null) {
+  if (
+    unclosed !== null &&
+    closesOwnFence(rung, view.text.slice(viewFrom, viewTo), edits, viewFrom, unclosed, old, parsed)
+  ) {
     const ending = /(?:\r?\n)*$/.exec(now)![0];
     const closed = `${now.slice(0, now.length - ending.length)}${eol}${unclosed.inner}${unclosed.fence}${ending}`;
     if (sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`)) {
+      // Another person's pending change in the old text would be folded into it, its text the
+      // author's in the new text: the editor asks to make the edit without tracking instead, which
+      // keeps every mark (#2202).
+      if (theirsInUnit(parsed, ctx, rung)) return giveUp('their mark');
       // The newest view the write is held to has the closing fence too.
       const at = meant.indexOf(now, viewFrom);
       if (at !== viewFrom) return giveUp('unclosed fence');
@@ -1202,7 +1209,7 @@ function tryRung(
   if (divEnd && readsOtherExactly(done)) return giveUp('div end');
   // The closer after a fence that the new text closes stands on a line of its own in the container,
   // which a tight item reads as a block of its own: read exactly, as a div's end is.
-  if (closesFence && readsOtherExactly(done)) return giveUp('closed fence');
+  if (closesFence && readsOtherAround(done, rung, text, parsed)) return giveUp('closed fence');
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];
@@ -1313,11 +1320,93 @@ function lineBefore(text: string, at: number): string {
 }
 
 /**
+ * Whether the replacement of `rung` closes the fenced block it ends in (format §3.5, #2284): a
+ * fence in a container (a list's item, a quote) that was open before the edit, `was` the unit's
+ * newest text then, and is the same fence after it, `unclosed` in the new text, the edits all after
+ * its line (or at its end). Never a fence at the top level, which runs to the end of the file and holds the ledger,
+ * nor one in a unit that reaches the ledger: those keep the refusal of §3.5. Nor a fence that the
+ * edit opened, or whose code the edit ends: the rest of the container is then read otherwise.
+ */
+function closesOwnFence(
+  rung: Rung,
+  was: string,
+  edits: readonly TextChange[],
+  viewFrom: number,
+  unclosed: { at: number; fence: string },
+  old: string,
+  parsed: Parsed,
+): boolean {
+  const ledger = parsed.ledgerRange;
+  if (ledger && rung.to > ledger.from) return false;
+  if (/^[ \t>]*<!-- redlines(?:[ \t]|$)/m.test(old)) return false;
+  let code: Unit | undefined = rung.units.at(-1);
+  while (code && code.kind !== 'code') code = code.children.at(-1);
+  if (!code || code.parent === undefined) return false;
+  if (openFenceAtEnd(old, rung.prefix) === null) return false;
+  const opened = openFenceAtEnd(was, rung.prefix);
+  return (
+    opened !== null &&
+    opened.at === unclosed.at &&
+    opened.fence === unclosed.fence &&
+    edits.every((edit) => edit.from - viewFrom >= opened.lineTo)
+  );
+}
+
+/** Whether another person's mark stands in the unit's old text, which its replacement would fold
+ * (one whose text holds the unit is around it, not in it). */
+function theirsInUnit(parsed: Parsed, ctx: EditContext, rung: Rung): boolean {
+  const unit = { from: rung.from, to: rung.to };
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      !encloses(mark, unit) &&
+      mark.segments.some(
+        (segment) =>
+          segment.open.from < rung.to && (segment.close?.to ?? segment.open.to) > rung.lineFrom,
+      ),
+  );
+}
+
+/**
+ * `readsOtherExactly` of the written file, read at the top-level block that holds the unit: what
+ * the closing fence and the closer change is in it. A whole read of a large file cost a second for
+ * each rung (the review of #2292). The whole file is read where a mark crosses the block's edge.
+ */
+function readsOtherAround(done: string, rung: Rung, text: string, parsed: Parsed): boolean {
+  let top: Unit | undefined = rung.units[0];
+  while (top?.parent) top = top.parent;
+  const last = rung.units.at(-1);
+  let end: Unit | undefined = last;
+  while (end?.parent) end = end.parent;
+  if (!top || !end) return readsOtherExactly(done);
+  const from = top.lineFrom;
+  const to = end.to;
+  const crosses = parsed.marks.some((mark) =>
+    mark.segments.some((segment) => {
+      const a = segment.open.from;
+      const b = segment.close?.to ?? segment.open.to;
+      return (a < from && b > from) || (a < to && b > to);
+    }),
+  );
+  if (crosses || from > rung.lineFrom || to < rung.to) return readsOtherExactly(done);
+  // The file after the block is as it was, but for the ledger: the block ends as far from it.
+  const ledger = parsed.ledgerRange;
+  const tail = (ledger ? ledger.from : text.length) - to;
+  const written = parse(done).ledgerRange;
+  const doneEnd = (written ? written.from : done.length) - tail;
+  const ledgerText = written ? done.slice(written.from) : '';
+  return readsOtherExactly(`${done.slice(from, doneEnd)}\n\n${ledgerText}`);
+}
+
+/**
  * The fenced block that `text`, a unit's text with `prefix` in front of its first line, leaves open
  * at its end (it runs to the end with no closing fence), or null: its fence, and the prefix that a
  * line of its container's content has (the quote markers and the item's indentation).
  */
-function openFenceAtEnd(text: string, prefix: string): { fence: string; inner: string } | null {
+function openFenceAtEnd(
+  text: string,
+  prefix: string,
+): { fence: string; inner: string; at: number; lineTo: number } | null {
   const whole = `${prefix}${text}`;
   const end = whole.replace(/\s+$/, '').length;
   const range = scan(whole).verbatim.find((found) => found.kind === 'fence' && found.to >= end);
@@ -1336,7 +1425,12 @@ function openFenceAtEnd(text: string, prefix: string): { fence: string; inner: s
   ) {
     return null;
   }
-  return { fence, inner: continuationPrefix(open.slice(0, at)) };
+  return {
+    fence,
+    inner: continuationPrefix(open.slice(0, at)),
+    at: range.from - prefix.length,
+    lineTo: range.from - prefix.length + open.length,
+  };
 }
 
 /** Whether the last line of a text closes a fenced block: a closer written after it would be read

@@ -669,12 +669,19 @@ export function caretAfterNewestText(
   const text = state.doc.toString();
   const old = newestOf(parse(text));
   const start = newestOffset(old, from);
-  // Only text that stands right at `from` (the break after the block above): a caret asked for after
-  // text further on is found in the file, as before.
-  if (!old.text.startsWith(needle, start)) return null;
   const after = parse(applyChanges(text, changes));
   const next = newestOf(after);
   if (!next.text.startsWith(needle, start)) return null;
+  // Only text that stands right at `from`: the break after the block above, or the text the key
+  // typed there, which the newest text has after the same text as before (a line break in code
+  // whose replacement closed the fenced block, #2284). A caret asked for after text further on is
+  // found in the file, as before.
+  if (
+    !old.text.startsWith(needle, start) &&
+    next.text.slice(0, start) !== old.text.slice(0, start)
+  ) {
+    return null;
+  }
   const found = start;
   const pos = positionAt(next, found + needle.length, 1);
   const end = bodyEnd(after);

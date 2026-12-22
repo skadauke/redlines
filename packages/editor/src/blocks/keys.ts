@@ -217,7 +217,9 @@ function afterTextInReplacement(tr: Transaction, pos: number, from: number, text
   const edits: TextChange[] = [];
   tr.changes.iterChanges((fromA, toA, fromB, toB, insert) => {
     edits.push({ from: fromA, to: toA, insert: insert.toString() });
-    if (fromB <= pos && pos < toB && insert.toString().includes('<!--sub ')) held = true;
+    // A replacement that closed a fenced block (format §3.5, #2284) ends past the typed text,
+    // which the caret, found in the file, can then pass: any replacement the key wrote counts.
+    if (insert.toString().includes('<!--sub ')) held = true;
   });
   if (!held) return pos;
   return caretAfterNewestText(tr.startState, edits, from, text) ?? pos;
