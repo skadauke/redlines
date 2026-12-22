@@ -6,6 +6,7 @@ import {
   EditError,
   UNTRUSTED_NOTE,
   accept,
+  acceptMarks,
   applyChanges,
   commentOnQuote,
   describeEdits,
@@ -16,9 +17,11 @@ import {
   originalView,
   parse,
   reject,
+  rejectMarks,
   reply,
   reviewView,
   suggestReplaceAsOne,
+  suggestionOf,
   warningNotes,
 } from '@redlines/format';
 import type { EditContext, LightDocument, Person, TextChange } from '@redlines/format';
@@ -196,14 +199,26 @@ function replyTo(text: string, input: Input): Outcome {
   return { text: applyChanges(text, changes), output: `Replied to ${thread}\n` };
 }
 
-/** A command that accepts or rejects the change with the id it is given. */
+/**
+ * A command that accepts or rejects the change with the id it is given, with the other marks of
+ * its suggestion (format §5.4, `group`): the marks of one edit only read right decided together,
+ * and a person decides them as one card. A mark of no group is decided alone, as before.
+ */
 function decision(
-  decide: (text: string, id: string) => TextChange[],
+  one: (text: string, id: string) => TextChange[],
+  many: (text: string, ids: readonly string[]) => TextChange[],
   done: string,
 ): (text: string, input: Input) => Outcome {
   return (text, input) => {
     const [id = ''] = input.args;
-    return { text: applyChanges(text, decide(text, id)), output: `${done} ${id}\n` };
+    const ids = suggestionOf(parse(text), id);
+    if (ids.length <= 1)
+      return { text: applyChanges(text, one(text, id)), output: `${done} ${id}\n` };
+    const rest = ids.filter((other) => other !== id).join(', ');
+    return {
+      text: applyChanges(text, many(text, ids)),
+      output: `${done} ${id}, with ${rest} of the same suggestion\n`,
+    };
   };
 }
 
@@ -249,7 +264,7 @@ export const COMMANDS: Record<string, Command> = {
     flags: [],
     texts: [],
     switches: [],
-    run: decision(accept, 'Accepted'),
+    run: decision(accept, acceptMarks, 'Accepted'),
   },
   reject: {
     usage: '<file> <id>',
@@ -257,6 +272,6 @@ export const COMMANDS: Record<string, Command> = {
     flags: [],
     texts: [],
     switches: [],
-    run: decision(reject, 'Rejected'),
+    run: decision(reject, rejectMarks, 'Rejected'),
   },
 };
