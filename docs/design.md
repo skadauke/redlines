@@ -2050,8 +2050,9 @@ Export as PDF are built.
   text instead (the items at the caret, what followed as a paragraph of its own under the last
   pasted item); and where any of the pasted text is still missing at the end, the paste is taken
   back and goes in as text. What followed the list always goes in, however far the parse has read
-  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
-  around the caret isn't in the tree by then it is read from its lines.
+  the document (#2091). A paste far down a very large document takes the time a key there takes:
+  it reads the tree parsed through the caret's block, as every key does (#2115), so what it writes
+  is what it writes on a short document, however long the parse (#2109).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way
