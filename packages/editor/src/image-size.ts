@@ -162,7 +162,7 @@ const valueOf = (attributes: readonly Attribute[], name: string) =>
   attributes.find((attribute) => attribute.name === name)?.value ?? null;
 
 /** A width attribute: a number of pixels (`200`, `200px`) or something else, such as `50%`. */
-function readWidth(value: string | null): { width: number | null; text: string | null } {
+export function readWidth(value: string | null): { width: number | null; text: string | null } {
   if (value === null) return { width: null, text: null };
   const pixels = /^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(value);
   if (pixels && Number(pixels[1]) > 0) return { width: Math.round(Number(pixels[1])), text: null };

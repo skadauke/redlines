@@ -70,4 +70,93 @@ test.describe('a moved picture, drawn @images', () => {
     expect(order).toBe(true);
     await j.baseline('picture-moved');
   });
+
+  test('a picture deleted in a list item and in a quote: struck, in its line (#2188)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    const scale = j.options.textSize;
+    await save(j.page, 'square.png', 160 / scale, 100 / scale);
+    // As a deletion with Track Changes on writes them: the item's picture, and the quote's.
+    const doc = [
+      'A list:',
+      '',
+      '- One item.',
+      '- <!--del k3x9 ![A pale blue square](square.png)\\n- -->',
+      '  Another item.',
+      '',
+      '> A quote.',
+      '>',
+      '> <!--del m2b4 ![A pale blue square](square.png)\\n>\\n> -->',
+      '>',
+      '> The quote goes on.',
+      '',
+      'The end.',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  ada: {name: Ada Lovelace}',
+      'marks:',
+      '  k3x9: {by: ada, at: 2026-12-22T09:30Z}',
+      '  m2b4: {by: ada, at: 2026-12-22T09:31Z}',
+      '-->',
+      '',
+    ].join('\n');
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
+    await j.caretAfter('The end');
+    await j.settle();
+    const struck = j.page.locator('.cm-content .rl-struck-blocks');
+    await expect(struck.locator('.rl-image-struck img')).toHaveCount(2);
+    await expect(struck.first()).not.toContainText('![');
+    await j.baseline('picture-struck-item-quote');
+  });
+
+  test('a moved remote picture: the double underline under its description (#2188)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    const doc = DOC.replace('square.png', 'https://example.com/harbor.png');
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
+    await j.page.evaluate(() => window.__redlines!.editor.setTracking(true, { inFile: false }));
+    await j.caretBefore('![A pale');
+    await j.press('Alt+ArrowDown');
+    await j.caretAfter('After the');
+    await j.settle();
+    const moved = j.page.locator('.cm-content > .cm-line.rl-moved-picture .rl-image-missing');
+    await expect(moved).toHaveCount(1);
+    const line = await moved.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.textDecorationLine} ${style.textDecorationStyle}`;
+    });
+    expect(line).toBe('underline double');
+    await j.baseline('picture-moved-remote');
+  });
+
+  test('a click on a struck picture puts the caret where one beside it does (#2188)', async ({
+    start,
+  }) => {
+    const j = await start({ tracking: false, view: 'redlines' });
+    const scale = j.options.textSize;
+    await save(j.page, 'square.png', 160 / scale, 100 / scale);
+    await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), DOC);
+    await j.page.evaluate(() => window.__redlines!.editor.setTracking(true, { inFile: false }));
+    await j.caretBefore('![A pale');
+    await j.press('Alt+ArrowDown');
+    await j.caretAfter('After the');
+    await j.settle();
+    const picture = j.page.locator('.cm-content .rl-struck .rl-image-struck img');
+    await expect(picture).toHaveCount(1);
+    const at = async (x: number, y: number) => {
+      await j.caretAfter('After the');
+      await j.page.mouse.click(x, y);
+      await j.settle();
+      return j.page.evaluate(() => window.__redlines!.editor.view.state.selection.main.head);
+    };
+    const box = (await picture.boundingBox())!;
+    const block = (await j.page.locator('.cm-content .rl-struck').boundingBox())!;
+    for (const y of [box.y + box.height / 2, box.y + box.height * 0.85]) {
+      expect(await at(box.x + box.width / 2, y)).toBe(await at(block.x + block.width - 20, y));
+    }
+  });
 });

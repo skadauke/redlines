@@ -1482,10 +1482,15 @@ class StruckWidget extends WidgetType {
           }
           div.append(mark);
         }
-        // A paragraph that is a picture alone is drawn as the picture, struck (#2188).
+        // A paragraph, an item or a quote that is a picture alone is drawn as the picture, struck
+        // (#2188): a paragraph's as a block of its own, the others' in the line, as live.
         const picture =
-          kind.kind === 'paragraph'
-            ? struckPictureDOM(view, block.runs.map((run) => run.text).join(''))
+          kind.kind === 'paragraph' || kind.kind === 'item' || kind.kind === 'quote'
+            ? struckPictureDOM(
+                view,
+                block.runs.map((run) => run.text).join(''),
+                kind.kind === 'paragraph' && !quoted,
+              )
             : null;
         if (picture) div.append(picture);
         // A block with no text, an empty pair of fences, still stands a line high.

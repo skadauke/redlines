@@ -24,11 +24,11 @@ import { referenceDefinition, referenceLabel } from '../reference-definitions.ts
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
-import { imageResolver, sourceOf } from './image-source.ts';
-
-export { imageResolver, sourceOf };
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
+import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
+
+export { imageResolver, imageSizer, sourceOf };
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -37,20 +37,6 @@ type ImageData = (path: string) => Promise<{ mimeType: string; data: string } | 
 
 /** The host's reader of local image files (`EditorOptions.imageData`). */
 export const imageReader = Facet.define<ImageData, ImageData | null>({
-  combine: (values) => values[0] ?? null,
-});
-
-/** An image's size in px, as its file says: what a page may reserve the room for before it loads. */
-interface ImageSize {
-  width: number;
-  height: number;
-}
-
-/** The host's answer for the size of a local image, as written in the document; null for unknown. */
-type ImageSizer = (src: string) => ImageSize | null | Promise<ImageSize | null>;
-
-/** The host's sizer (`EditorOptions.imageSize`). */
-export const imageSizer = Facet.define<ImageSizer, ImageSizer | null>({
   combine: (values) => values[0] ?? null,
 });
 
@@ -400,24 +386,7 @@ class ImageWidget extends WidgetType {
    * image has loaded, which knows its own size.
    */
   private reserve(view: EditorView, img: HTMLImageElement): void {
-    const sizer = this.path === null ? null : view.state.facet(imageSizer);
-    if (!sizer || this.path === null) return;
-    const apply = (size: ImageSize | null) => {
-      if (!size || !(size.width > 0) || !(size.height > 0) || img.naturalWidth > 0) return;
-      img.setAttribute('width', String(size.width));
-      img.setAttribute('height', String(size.height));
-      if (this.width === null && !img.style.getPropertyValue('width')) {
-        img.style.setProperty('width', textPx(size.width));
-      }
-    };
-    let answer: ReturnType<ImageSizer>;
-    try {
-      answer = sizer(this.path);
-    } catch {
-      return;
-    }
-    if (answer instanceof Promise) answer.then(apply, () => {});
-    else apply(answer);
+    reserveSize(view, this.path, this.width, img);
   }
 
   /** A drag on a handle ends with the widget, whose pointer events then have nowhere to go. */
