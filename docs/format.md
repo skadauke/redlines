@@ -6331,13 +6331,14 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
-  Another person's pending change is never in its old text, where accepting it would decide theirs
-  (#2278). Their insertion, comment or highlight around the table, its opener and closer on lines
+  Another person's pending change is never in its old text, where accepting it would decide theirs,
+  and neither is their comment or highlight unless it stands in the new text too (#2278). Their insertion, comment or highlight around the table, its opener and closer on lines
   of their own above and below it, stays around it, and the replacement is written inside it
   (§3.12); their change in the block beside the table, which a blank line parts from it, stays out,
   and the table alone is replaced where every order of deciding the two reads alike. Where neither
-  holds (the table in a quote or an item inside their mark, or an order that reads otherwise), the
-  edit is refused (`GRID_TRACK`) and the editor asks to make it untracked.
+  holds (the table in a quote or an item inside their mark, their comment or highlight from above
+  the table to the end of the paragraph under it, or an order that reads otherwise), the edit is
+  refused (`GRID_TRACK`) and the editor asks to make it untracked.
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
   another, the last first, each to the table as the ones after it left it, and written as one
   change of the table.
