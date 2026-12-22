@@ -3059,8 +3059,10 @@ Next paragraph.
   was open before the key, after it: a key that opens another fence, or ends the code, is not
   closed for it, and is refused or asked as before. Never a fence at the top level, which runs to
   the end of the file, nor a unit that reaches the ledger. Never over another person's pending
-  change or comment in the unit's old text, which the replacement would fold: the editor asks to
-  make the edit without tracking (as #2202). The replacement is kept only where the block that
+  change or comment in the unit's old text, which the replacement would fold, nor inside their
+  pending change that holds the unit, where the closing fence reads otherwise in some order of
+  decisions: the editor asks to make the edit without tracking (as #2202). A key in the fence's info
+  string closes the same block. The replacement is kept only where the block that
   holds it reads as its newest view, line breaks and all (a closer on a line of its own in a tight
   item is a block of its own there); otherwise the unit around it is tried, the item's list or the
   quote that holds it (#2284). There a following key is written as one more replacement of that
