@@ -340,3 +340,42 @@ describe('no format leaves blocks of its own when a pending change is decided (#
     expect(written).toBeGreaterThan(150);
   }, 60_000);
 });
+
+describe('a block type on a block whose whole text a pending insertion holds, with Track Changes off (#2101)', () => {
+  const PARAGRAPH = (by: string) =>
+    `One.\n\n<!--ins k3x9-->\n\nNew para.<!--/k3x9-->\n\nTwo.${LEDGER(`  k3x9: {by: ${by}, at: 2026-11-30T09:00Z}\n`)}`;
+  const COMMANDS: [string, string][] = [
+    ['block.h1', '# New para.'],
+    ['block.h2', '## New para.'],
+    ['block.ul', '- New para.'],
+    ['block.ol', '1. New para.'],
+    ['block.task', '- [ ] New para.'],
+    ['block.quote', '> New para.'],
+  ];
+  for (const [command, made] of COMMANDS) {
+    it(`${command} on Bo's paragraph asks to accept it, and leaves no empty block`, async () => {
+      const doc = PARAGRAPH('bo');
+      const { editor, asked, refused } = mount(doc, around(doc, 'New para.'), ['make']);
+      expect(editor.commands.run(command)).toBe(true);
+      await settle();
+      expect(refused).toEqual([]);
+      expect(asked.map((one) => one.reason)).toEqual(['accept-pending']);
+      expect(body(editor)).toBe(`One.\n\n${made}\n\nTwo.`);
+    });
+
+    it(`${command} on your own paragraph writes the syntax into your insertion`, async () => {
+      const doc = PARAGRAPH('ada');
+      const { editor, asked, refused } = mount(doc, around(doc, 'New para.'), []);
+      expect(editor.commands.run(command)).toBe(true);
+      await settle();
+      expect(refused).toEqual([]);
+      expect(asked).toEqual([]);
+      const after = editor.getDoc();
+      expect(body(editor)).toBe(`One.\n\n<!--ins k3x9-->\n\n${made}<!--/k3x9-->\n\nTwo.`);
+      const left = applyChanges(after, rejectMarks(after, ['k3x9']));
+      expect(readHtml(left).replace(/\n/g, '')).toBe('<p>One.</p><p>Two.</p>');
+      expect(parse(after).marks.map((mark) => mark.id)).toEqual(['k3x9']);
+      void acceptMarks;
+    });
+  }
+});

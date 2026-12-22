@@ -1,7 +1,7 @@
 // #2106: a list written as one replacement (Numbered List on an empty item, #1601; Body on an item
 // of a tight list, #2082) drew its first new item indented, as if in a sublist, under the struck old
 // text. The old list is drawn struck above the new one, and the first new item stands at its list's
-// column, as the items under it do.
+// column, as the items under it do. The caret stays in the item it was in.
 
 import { expect, type Journey, test } from '../src/journey.ts';
 
@@ -32,7 +32,19 @@ test.describe('a list replaced whole, drawn @lists', () => {
     const read = await bulletLeft(j, 'Read');
     expect(write).not.toBeNull();
     expect(write, 'the first new item stands at its list’s column').toBe(read);
+    // The caret stays in its item, after the new marker, and a letter typed goes in it.
+    const caret = await j.caret();
+    expect({ line: caret.lineText, column: caret.column }, 'the caret in the new item').toEqual({
+      line: '1. ',
+      column: 3,
+    });
     await j.shotWithCaret('list-replacement-numbered');
+    await j.type('x');
+    await j.settle();
+    expect((await j.caret()).lineText).toBe('1. x');
+    expect(await j.text()).toMatch(/\n- Write\n1\. x\n- Read<!--\/[a-z0-9]{4}-->/);
+    expect(await j.text(), 'one mark: the author’s own replacement').not.toMatch(/<!--ins /);
+    await j.shotWithCaret('list-replacement-numbered-typed');
   });
 
   test('Body on a tight item, tracked: the old list struck above the new blocks (#2106)', async ({

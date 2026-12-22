@@ -306,31 +306,49 @@ describe('typing into a cell the row lacks', () => {
 
     it('writes typed text as the table’s replacement, last in the file or not (#1983)', () => {
       // Ada's text in the copy alone would go with the copy if the move were rejected: the table is
-      // replaced, with Bo's move in its old text, at the end of the file as above a paragraph.
-      for (const after of ['', '\n\nAfter.']) {
-        const doc = moved.replace(/(<!--del w8nn row=1 [^\n]*-->)/, `$1${after}`);
-        const at = readTables(doc, parse(doc))[0]?.from ?? 0;
-        for (const who of [ada, bo]) {
-          const label = `${who.handle}${after ? ', a paragraph after' : ', last'}`;
-          const made = tableEdit(
-            doc,
-            { kind: 'fillCells', table: at, row: 2, col: 1, text: 'x' },
-            context(who, ['p5qm']),
-          );
-          const done = applyChanges(doc, made.changes);
-          expect(done, label).toContain('<!--sub p5qm');
-          expect(exact(newestView(done).text), label).toBe(
-            `${HEAD}| 2 | 3 | 4 |\n| 1 | x |${after ? '\n\nAfter.' : ''}`,
-          );
-          expect(exact(originalView(done).text), label).toBe(
-            `${HEAD}| 1 |\n| 2 | 3 | 4 |${after ? '\n\nAfter.' : ''}`,
-          );
-          expectInOrder(label, [], done);
-          expectEveryOrderAlike(label, done);
-          expectNoDecisionRefused(label, done);
+      // replaced, with Bo's move in its old text, at the end of the file as above a block. The
+      // replacement ends at the line that keeps the row's old place: the block after the table is
+      // nobody's change, and stays out of it (#2124).
+      const afters = [
+        '',
+        '\n\nAfter.',
+        '\n\n# After',
+        '\n\n- After',
+        '\n\n> After',
+        '\n\n    After',
+      ];
+      for (const after of afters) {
+        for (const eol of ['\n', '\r\n']) {
+          const lf = moved.replace(/(<!--del w8nn row=1 [^\n]*-->)/, `$1${after}`);
+          const doc = lf.replaceAll('\n', eol);
+          const at = readTables(doc, parse(doc))[0]?.from ?? 0;
+          for (const who of [ada, bo]) {
+            const label = `${who.handle}, ${JSON.stringify(after || 'last')}, ${JSON.stringify(eol)}`;
+            const made = tableEdit(
+              doc,
+              { kind: 'fillCells', table: at, row: 2, col: 1, text: 'x' },
+              context(who, ['p5qm']),
+            );
+            const done = applyChanges(doc, made.changes);
+            const lines = (s: string) => exact(s).replaceAll('\r\n', '\n');
+            expect(done, label).toContain('<!--sub p5qm');
+            // The old text ends at the table, and what follows it is as it was.
+            const old = /<!--sub p5qm ([^]*?)-->/.exec(done)?.[1] ?? '';
+            expect(old, label).not.toContain('After');
+            expect(done, label).toContain(`<!--/p5qm-->${after.slice(1).replaceAll('\n', eol)}`);
+            expect(lines(newestView(done).text), label).toBe(
+              `${HEAD}| 2 | 3 | 4 |\n| 1 | x |${after}`,
+            );
+            expect(lines(originalView(done).text), label).toBe(
+              `${HEAD}| 1 |\n| 2 | 3 | 4 |${after}`,
+            );
+            expectInOrder(label, [], done);
+            expectEveryOrderAlike(label, done);
+            expectNoDecisionRefused(label, done);
+          }
         }
       }
-    });
+    }, 60_000);
 
     it('writes it in another short row of the table, in every order', () => {
       const two = file(`${HEAD}| 1 |\n| 5 |\n| 2 | 3 | 4 |`);

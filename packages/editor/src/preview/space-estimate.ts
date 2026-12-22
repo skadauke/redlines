@@ -34,6 +34,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from '@codemirror/view';
+import { readDelimiterRow, readRowCells } from '@redlines/format';
 import { expectedRows } from '../text-size.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 
@@ -129,12 +130,24 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
       continue;
     }
     const kind = kindOf(text, before, blank);
-    if (kind && !first) starts.push([at, kind]);
+    if (kind && !first && !(line < doc.lines && headsTable(text, doc.line(line + 1).text)))
+      starts.push([at, kind]);
     before = text;
     blank = false;
     first = false;
   }
   return starts;
+}
+
+/**
+ * Whether `text`, with `next` under it, is the header of a table with no pipe at the start of its
+ * rows, which `OTHER` can't tell from a paragraph by its first letter: a table draws its space
+ * another way, and a room above its header would be drawn inside its wrapper, over its rows (#2045).
+ */
+function headsTable(text: string, next: string): boolean {
+  if (!next.includes('|') || !next.includes('-')) return false;
+  const columns = readRowCells(text, 0, text.length).cells.length;
+  return readDelimiterRow(next, 0, next.length, columns) !== null;
 }
 
 /**

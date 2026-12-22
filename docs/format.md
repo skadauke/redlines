@@ -606,7 +606,20 @@ it would without the mark, and each view is that view with the type changed: wit
 `1. Text here.` rejected. What stays refused is a block that a pending change holds whole with its
 syntax (an inserted heading: its `#`s are the insertion's), and a block whose type another person's
 pending change changed, which is decided first ("A pending change or a comment starts this block,
-and would have to move. Decide it first.").
+and would have to move. Decide it first."). Nor is the syntax written in front of an insertion
+that holds the whole text of a paragraph, where rejecting it would then leave a block with no text
+that rejecting it leaves none of now (`# `, `- `, `- [ ] `, `> ` with nothing after them, #2101;
+the lines are counted, not their reading, which a marker left alone can change):
+the syntax would stay as a block nobody wrote. In the author's own insertion the syntax goes in
+as typed text of it, as with Track Changes on (`<!--ins k3x9-->⏎⏎# My paragraph.<!--/k3x9-->`),
+and rejecting it takes the block away whole; where the opener starts the paragraph's line with the
+text after it (the older form of §3.3), the opener gets its line first, with Track Changes on or
+off, as an inline format gives it, and so does the opener of the author's own substitution; so it
+does where the change would be refused otherwise and the block is all the author's own new text. Another person's is decided first ("This
+formatting can't be written next to these pending changes…"), which the editor offers to do with
+the change, §3.13. A block that rejecting leaves with no text already, an item whose marker or a
+heading whose `#`s are not the insertion's, is the block whose type changes, and is left of its new
+type.
 
 The block is the same where the selection starts on the line of the opener, before the carrier
 (the start of the item's line, a selection from there into the text, or the whole list): it changes
@@ -1005,8 +1018,17 @@ away.
   at the start of the file (a quote line above would take it in): its bullet goes, the heading's `#`s
   or the quote's `>` take its place, and the items after it start a list again (#1601). Not where a
   number other than 1 follows a quote, which would go on its text, nor a number other than 1 right
-  under a line that is no item, which is that line's text. Tracked, the list is replaced where a unit
-  holds the change (§3.12).
+  under a line that is no item, which is that line's text. With Track Changes off, such an item is
+  also taken out of its list to be a paragraph (Body, #2082), where another item of its list stands
+  right above or under it. A blank line goes above it where the line above has text, which would
+  otherwise take it in as a lazy line, and one under it where the next item stands, whose list
+  starts again. Each half of the list stays as tight as it was: `- a⏎- b⏎- c`, Body at `b`, is
+  `- a⏎⏎b⏎⏎- c`. The refusal stays for an item with a block under it in the item (a second
+  paragraph, a sublist), which would go with it; for one whose text a lazy line goes on
+  (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
+  Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
+  paragraph between the two halves of the list, or after it, as well as above it, where no other
+  person's change is in the list's lines.
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,
@@ -3806,7 +3828,9 @@ it, one per line:
     of the move as any plain edit there is (Moving columns, above). With Track Changes on the text
     is an insertion in the row alone, which rejecting the move would take away: the table is
     written as a replacement (§3.12), with the move in its old text, for its mover and for anyone
-    else, at the end of the file as above another block (#1983).
+    else, at the end of the file as above another block (#1983). The replacement ends at the
+    table's last deletion line: a block after it, past a blank line, is no part of the table, and
+    stays out of the old text (#2124).
 - The serializer keeps a table's padding style and never re-pads rows it didn't change, so diffs
   stay small.
 - An alignment change is a point mark in the header row (`align=SPEC`, rule 5 below). The block
@@ -4434,7 +4458,10 @@ guard over other people's marks (below). A
 substitution of this kind is written in the forms of §3.3 (a paragraph, a heading, a quote's
 paragraph, a list item, a list) and of §3.5 (a code block, display math, raw-text HTML) and §3.7 (a
 table), and nothing about its markers differs from theirs. In a pandoc file a grid table is a unit
-too, and every tracked edit in one is written this way (§9.7).
+too, and every tracked edit in one is written this way (§9.7). A table's unit is its rows with the
+deletion lines kept below it (§3.7). Below rows kept by a deletion or a move, and no column, it is no
+more: the block after them, past a blank line, is a unit of its own, though a line of markers alone
+goes with the block after it elsewhere (#2124).
 
 A new text that ends in one line break, in a unit inside a quote or an item (an Enter typed at its
 end, next to another person's insertion), is written with the closer before that break: the closer
