@@ -341,7 +341,12 @@ The window, on the desktop:
   pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
-  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
+  with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
+  that what is typed at once goes into that block (#2229; `openingCaret` in
+  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
+  code block's first line of code; at the start of a rule, which takes no text, and in front of a
+  picture; and at the file's start in Plain, which shows the file as it is.
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
@@ -2661,7 +2666,7 @@ without the editor.
 | `@redlines/collab`     | The session authority that orders every edit and decision of a live session, with its hub, the window client, the write-ahead log and the transports (memory, and the app's events). A server that hosts sessions across networks is not built (§7.2) | Anywhere (the authority runs in a window of the app) |
 | `@redlines/collab-sim` | The session simulation harness: seeded live sessions over the real format library, with an oracle that checks every run. Research tooling, not shipped | Node                    |
 | `@redlines/mcp`        | The MCP server, for agents outside Redlines                                                                                                | Node                    |
-| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject, and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
+| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject (`redlines accept` and `reject` by id decide the mark's whole suggestion, all or none, as its card does: format §5.4, #2163), and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
 | `apps/website-embed`   | The editor with the review interface and a scripted agent, built as a bundle for the website; no desktop code, which the lint rule that keeps Tauri out of shared code checks (it covers `apps/embed-smoke`, the smallest embed, which holds the core's size, too) | Browsers                |
 | `apps/desktop`         | The desktop app: a Tauri v2 shell, in Rust, around the editor                                                                               | macOS, Windows, Linux   |
 | `apps/desktop/quicklook` | The Mac app's Quick Look preview of Markdown, R Markdown and Quarto files: the Clean view as HTML, made by a bundle of `@redlines/format`, micromark and the Default theme's CSS, and the Swift extension that runs it in JavaScriptCore (§10) | macOS (the system's JavaScriptCore) |
@@ -3193,8 +3198,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 - **Comments and review:** `comment(path, quote, text)`, where `quote` must match the newest view
   exactly once; `comment(path, mark, text)` to explain one of the agent's own changes; `reply`,
   `like`, `resolve` and `reopen`; `accept` and `reject` by mark, author or group, when the person
-  asks and is allowed to (a mark that is part of a suggestion is decided with the rest of it, all
-  or none, as its card decides it: format §5.4, #2163); and `changes_since(path, version)`.
+  asks and is allowed to; and `changes_since(path, version)`.
 - **Agents that write the file directly,** with their own editing tools or a script, bypass all of
   this. Their changes arrive as a new version of the file, which Redlines turns into tracked
   changes by the agent (§7.3), flagging any damaged markers.

@@ -20,6 +20,7 @@ import {
   stateOf,
   step,
   sizeCheckOf,
+  ALLOWANCE_WARNING,
   wake,
   withList,
 } from './epic-close.mjs';
@@ -645,20 +646,31 @@ async function sizeCheckAt(gh, head) {
   const { body } = await gh.fetch(
     `${api}/commits/${head}/check-runs?check_name=static&filter=all&per_page=100`,
   );
-  /** @type {{ check_runs: { name: string, conclusion: string | null, html_url: string,
-   *   head_sha: string, started_at: string | null, app: { slug: string } | null,
-   *   check_suite: { id: number } }[] }} */
+  /** @type {{ check_runs: { id: number, name: string, conclusion: string | null,
+   *   html_url: string, head_sha: string, started_at: string | null,
+   *   app: { slug: string } | null, check_suite: { id: number } }[] }} */
   const found = /** @type {any} */ (body);
-  const checks = found.check_runs
-    .filter((each) => each.app?.slug === 'github-actions')
-    .map((each) => ({
+  const checks = [];
+  for (const each of found.check_runs.filter((one) => one.app?.slug === 'github-actions')) {
+    // A passing run that measured a bundle over its budget says so in a warning (check-size.ts):
+    // it had the Epic's allowance, whatever its event says.
+    const notes =
+      each.conclusion === 'success'
+        ? await gh.pages(
+            `${api}/check-runs/${each.id}/annotations?per_page=100`,
+            (page) => /** @type {{ message: string | null }[]} */ (page),
+          )
+        : [];
+    checks.push({
       name: each.name,
       conclusion: each.conclusion,
       url: each.html_url,
       sha: each.head_sha,
       startedAt: each.started_at,
       suite: each.check_suite.id,
-    }));
+      allowanceUsed: notes.some((note) => (note.message ?? '').includes(ALLOWANCE_WARNING)),
+    });
+  }
   // The CI workflow's runs at the head: their event and branch say whether they had the allowance.
   const listed = await gh.fetch(
     `${api}/actions/workflows/ci.yml/runs?head_sha=${head}&per_page=100`,
