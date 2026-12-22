@@ -25,3 +25,31 @@ describe('the tint of a deleted row or column', () => {
     expect(rule('.rl-tc.rl-ghost-col')?.['backgroundColor']).toBeUndefined();
   });
 });
+
+describe('where two tinted cells meet (#2193)', () => {
+  it('an inserted column’s tint runs between the dividing lines, as a deleted one’s', () => {
+    expect(rule('.rl-tc.rl-ins-col')?.['background']).toContain(
+      `calc(100% - ${textPx(8)}) 100% no-repeat`,
+    );
+    expect(rule('.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc))')).toEqual({
+      boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
+    });
+  });
+
+  it('a strip of the tint, opaque, over every meeting of tinted cells, under their text', () => {
+    const strips = Object.entries(trackedThemeSpec).find(([selector]) =>
+      selector.includes(
+        '.rl-trow.rl-ghost > .rl-tc:not(:nth-child(1 of .rl-tc)):not(:has(.rl-sel))::before',
+      ),
+    );
+    expect(strips?.[0]).toContain('.rl-trow.rl-ins-row > .rl-tc');
+    expect(strips?.[0]).toContain('.rl-tc.rl-ghost-col');
+    expect(strips?.[0]).toContain('.rl-tc.rl-ins-col');
+    expect(strips?.[1]).toMatchObject({
+      position: 'absolute',
+      left: '-1px',
+      width: '2px',
+      backgroundColor: 'color-mix(in srgb, var(--rl-color) 17%, var(--rl-page))',
+    });
+  });
+});

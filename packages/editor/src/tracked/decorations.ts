@@ -2568,6 +2568,14 @@ function authorLines(): Record<string, { textDecorationColor: string }> {
   return rules;
 }
 
+/** The tinted cells whose meetings with the cell before them are drawn over (`trackedThemeSpec`). */
+const TINT_SEAMS = [
+  '.rl-trow.rl-ghost > .rl-tc',
+  '.rl-trow.rl-ins-row > .rl-tc',
+  '.rl-tc.rl-ghost-col',
+  '.rl-tc.rl-ins-col',
+];
+
 export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   ...struckPictureTheme,
   // CodeMirror pads hidden markers and deleted text with zero-width buffers, where a line may
@@ -2705,10 +2713,12 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-trow.rl-ins-row-plain > .rl-tc': { color: 'var(--rl-color)' },
   // The new place of a moved row: a double underline.
   '.rl-trow.rl-moved-row > .rl-tc': { textDecorationStyle: 'double' },
-  // An inserted table column: the author's tint behind its cells, the text underlined and in the
-  // author's color, as an inserted row's.
+  // An inserted table column: the author's tint, the text underlined and in the author's color, as
+  // an inserted row's. The tint runs between the lines that divide the columns, as a deleted
+  // column's does (below), so that both lines show and a deleted column beside it meets it there
+  // with no strip of two tints (#2193).
   '.rl-tc.rl-ins-col': {
-    backgroundColor: 'var(--rl-color-tint)',
+    background: `linear-gradient(var(--rl-color-tint), var(--rl-color-tint)) left top / calc(100% - ${textPx(8)}) 100% no-repeat`,
     color: 'var(--rl-color)',
     textDecoration: 'underline',
     textDecorationColor: 'var(--rl-color)',
@@ -2748,6 +2758,27 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
   },
   '.rl-tc.rl-ghost-col.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
+  '.rl-tc.rl-ins-col:last-child': { backgroundSize: '100% 100%' },
+  '.rl-tc.rl-ins-col:not(:nth-child(1 of .rl-tc))': {
+    boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
+  },
+  // WebKit paints a tint cell by cell, a row's too, and where two cells meet on a fraction of a
+  // pixel it leaves that pixel lighter: a faint line beside the column's line (#2193). A strip of
+  // the tint, opaque as the tint over the page is (the theme's tints are their color at 17%), is
+  // drawn over each meeting, and the cell's text over the strip.
+  [TINT_SEAMS.map((cell) => `${cell}:not(:nth-child(1 of .rl-tc)):not(:has(.rl-sel))::before`).join(
+    ', ',
+  )]: {
+    content: '""',
+    position: 'absolute',
+    top: '0',
+    bottom: '0',
+    left: '-1px',
+    width: '2px',
+    backgroundColor: 'color-mix(in srgb, var(--rl-color) 17%, var(--rl-page))',
+    pointerEvents: 'none',
+  },
+  [TINT_SEAMS.map((cell) => `${cell} > *`).join(', ')]: { position: 'relative' },
   // Ordinary HTML comments in Redlines: small dimmed notes.
   '.rl-comment': { color: 'var(--rl-ink-2)', fontSize: '0.85em' },
 
