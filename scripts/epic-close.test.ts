@@ -1,6 +1,15 @@
 // The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
 // fixture, finished in every step, and each test takes one proof away.
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +29,14 @@ import {
   journeysOf,
   recordRefusal,
   JOURNEYS_RUN,
+  JOURNEYS_DIR,
+  addedHole,
+  heldChange,
+  journeyKeys,
+  missingJourney,
+  changedWords,
+  unknownSkip,
+  LIST_ENV,
   judge,
   laneOfBranch,
   lanesInBody,
@@ -36,7 +53,10 @@ import {
 import type { Facts, Proof } from './epic-close.mjs';
 import {
   blindFacts,
+  heldToFinished,
   isBundled,
+  laterAt,
+  outsideJourneys,
   readCwds,
   readLedger,
   readWorktrees,
@@ -1925,6 +1945,20 @@ describe('a journeys run with retries (#2210)', () => {
       "1 journey ran more than once and didn't pass: c.spec.ts:40 c.spec.ts › race in light-200",
     );
     expect(refusal).not.toContain('passed only on a retry');
+    // Nothing passed on a retry, so the refusal doesn't say a pass on a retry is no pass.
+    expect(refusal).not.toContain('no pass');
+    expect(refusal).toContain('Each test runs once: run them again with no retries');
+  });
+
+  it('refuses repeat-each above 1 on its own, with no test twice in a look', () => {
+    // A report whose setting says 2 and that has each test once (one repeat of each kept): the
+    // setting alone refuses it (the second look at #2253).
+    const ran = journeysOf(
+      raceReport(LOOKS.map(passedIn), { retries: 0, repeatEach: 2 }),
+      raceList,
+    );
+    expect(ran.repeated).toEqual([]);
+    expect(recordRefusal(ran)).toContain('the run had repeat-each 2: each test must run once');
   });
 
   it('asks for the run with no retries and CI unset', () => {
@@ -2074,5 +2108,492 @@ describe("the size check read without the Epic's allowance (the second look at #
     );
     expect(allowanceFree({ event: 'push', headBranch: 'main', bases: [] })).toBe(false);
     expect(allowanceFree({ event: 'schedule', headBranch: 'main', bases: [] })).toBe(false);
+  });
+});
+
+describe('a journeys run at a later commit of main that changed only the journeys (#2210)', () => {
+  const LATER = 'd'.repeat(40);
+  /** The finished Epic, with the journeys and the look review at LATER, and how LATER stands. */
+  const at = (
+    later: Partial<NonNullable<Facts['later']>[string]> | null,
+    steps = ['journeys', 'look-review'],
+  ) => {
+    const facts = finished();
+    facts.records = facts.records.map((record) =>
+      steps.includes(record.step)
+        ? {
+            ...record,
+            sha: LATER,
+            // The recorder held the run to the merge's own journeys.
+            ...(record.step === 'journeys'
+              ? { finished: { sha: MERGE, listed: 38, skips: 2 } }
+              : {}),
+          }
+        : record,
+    );
+    if (later) {
+      facts.later = {
+        [LATER]: {
+          from: MERGE,
+          ahead: true,
+          onMain: true,
+          outside: null,
+          held: null,
+          changed: ['tests/lists.spec.ts', 'src/journey.ts'],
+          ...later,
+        },
+      };
+    }
+    return facts;
+  };
+
+  it('takes a run at a later commit of main when only the journeys changed since the merge', () => {
+    const verdicts = judge(at({}));
+    expect(verdicts['journeys']).toMatchObject({ state: 'done' });
+    expect(verdicts['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${LATER.slice(0, 9)}; the run is at ` +
+        `${LATER.slice(0, 9)}, which differs from the finished code's merge (${MERGE.slice(0, 9)}) ` +
+        "only in the journeys' folder (2 files changed in it since the merge: 1 spec, " +
+        "src/journey.ts), lists all 38 of the finished code's journeys by title and look, and " +
+        'skips only where its specs skip (2); their bodies, the harness and the scripts are the ' +
+        "fix's own review's to read",
+    );
+    expect(verdicts['look-review']).toMatchObject({ state: 'done' });
+    expect(verdicts['look-review']?.proof).toContain(
+      `it was seen at the journeys' run, at ${LATER.slice(0, 9)}, which differs from the finished ` +
+        `code's merge (${MERGE.slice(0, 9)})`,
+    );
+    expect(notDone(at({}))).toEqual({});
+  });
+
+  it('refuses it when an app file changed between the two, naming it', () => {
+    const verdicts = judge(at({ outside: 'apps/desktop/src/main.ts' }));
+    expect(verdicts['journeys']?.state).toBe('missing');
+    expect(verdicts['journeys']?.missing).toContain(
+      `between the merge ${MERGE.slice(0, 9)} and ${LATER.slice(0, 9)}, \`apps/desktop/src/main.ts\` ` +
+        "changed, which is outside the journeys' folder (`apps/desktop/journeys/`)",
+    );
+    const review = judge(at({ outside: 'apps/desktop/src/main.ts' }));
+    expect(review['look-review']?.state).not.toBe('done');
+  });
+
+  it('refuses a commit that is not on main, or not after the merge', () => {
+    expect(judge(at({ onMain: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't on main`,
+    );
+    expect(judge(at({ ahead: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't after the merge into main`,
+    );
+    expect(judge(at({ onMain: false }))['look-review']?.state).not.toBe('done');
+  });
+
+  it('takes nothing without the comparison, or one with another merge, or before the merge', () => {
+    for (const facts of [at(null), at({ from: 'e'.repeat(40) })]) {
+      expect(judge(facts)['journeys']?.missing).toContain(
+        `the recorded run is of ${LATER.slice(0, 9)}, and the finished code is ${HEAD.slice(0, 9)}: `,
+      );
+    }
+    const open = at({});
+    open.finalPr = { ...open.finalPr!, state: 'OPEN', mergeSha: null, mergedAt: null };
+    expect(judge(open)['journeys']?.state).not.toBe('done');
+  });
+
+  it('keeps the other steps on the finished code: the Quick Look check takes no later commit', () => {
+    const facts = at({});
+    facts.records = facts.records.map((record) =>
+      record.step === 'quicklook' ? { ...record, sha: LATER } : record,
+    );
+    expect(judge(facts)['quicklook']?.state).toBe('missing');
+  });
+
+  it('judges a run at the finished code as before, with no comparison', () => {
+    const facts = finished();
+    expect(facts.later).toBeUndefined();
+    expect(judge(facts)['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${HEAD.slice(0, 9)}`,
+    );
+  });
+
+  it("finds the first file outside the journeys' folder, by either name of a rename", () => {
+    const inside = `${JOURNEYS_DIR}tests/a.spec.ts`;
+    expect(JOURNEYS_DIR).toBe('apps/desktop/journeys/');
+    expect(outsideJourneys([{ filename: inside }])).toBeNull();
+    expect(outsideJourneys([])).toBeNull();
+    expect(outsideJourneys([{ filename: inside }, { filename: 'apps/desktop/src/main.ts' }])).toBe(
+      'apps/desktop/src/main.ts',
+    );
+    expect(
+      outsideJourneys([{ filename: inside, previous_filename: 'apps/desktop/src/sample.md' }]),
+    ).toBe('apps/desktop/src/sample.md');
+    // A folder whose name only starts the same is outside.
+    expect(outsideJourneys([{ filename: 'apps/desktop/journeys-old/x.ts' }])).toBe(
+      'apps/desktop/journeys-old/x.ts',
+    );
+    // 300 files is GitHub's most: one more might hide past them.
+    expect(outsideJourneys(Array.from({ length: 300 }, () => ({ filename: inside })))).toContain(
+      'GitHub lists 300 at most',
+    );
+  });
+
+  // The review of #2264: inside the folder, a later commit could leave the journeys fewer.
+
+  it('refuses a run the recorder did not hold to the merge, or held to another commit', () => {
+    for (const finished of [undefined, { sha: 'e'.repeat(40), listed: 38 }]) {
+      const facts = at({});
+      facts.records = facts.records.map((record) =>
+        record.step === 'journeys' ? { ...record, finished } : record,
+      );
+      expect(judge(facts)['journeys']?.missing).toContain(
+        `the run wasn't held to the journeys the merge ${MERGE.slice(0, 9)} lists: record it again`,
+      );
+    }
+  });
+
+  it("refuses a change to the journeys' config or package, or a spec removed or renamed", () => {
+    const missing = (held: string) => judge(at({ held }))['journeys']?.missing;
+    expect(missing('`apps/desktop/journeys/playwright.config.ts` changed')).toContain(
+      `between the merge ${MERGE.slice(0, 9)} and ${LATER.slice(0, 9)}, ` +
+        "`apps/desktop/journeys/playwright.config.ts` changed: the finished code's journeys are held",
+    );
+    // Facts read before `held` was are no comparison of it.
+    expect(judge(at({ held: undefined }))['journeys']?.state).toBe('missing');
+    const spec = `${JOURNEYS_DIR}tests/lists.spec.ts`;
+    expect(heldChange([{ filename: spec, status: 'modified' }])).toBeNull();
+    expect(heldChange([{ filename: `${JOURNEYS_DIR}tests/new.spec.ts`, status: 'added' }])).toBe(
+      null,
+    );
+    expect(heldChange([{ filename: spec, status: 'removed' }])).toBe(`\`${spec}\` was removed`);
+    expect(
+      heldChange([
+        { filename: `${JOURNEYS_DIR}tests/b.spec.ts`, previous_filename: spec, status: 'renamed' },
+      ]),
+    ).toBe(`\`${spec}\` was renamed`);
+    // The config's testMatch, grep, grepInvert, retries, repeatEach and projects; the package's
+    // dependencies: any change to either.
+    expect(
+      heldChange([{ filename: `${JOURNEYS_DIR}playwright.config.ts`, status: 'modified' }]),
+    ).toBe(`\`${JOURNEYS_DIR}playwright.config.ts\` changed`);
+    expect(heldChange([{ filename: `${JOURNEYS_DIR}package.json`, status: 'modified' }])).toBe(
+      `\`${JOURNEYS_DIR}package.json\` changed`,
+    );
+    // A harness file, or a baseline added for an added journey, is the folder's own to change.
+    const picture = `${JOURNEYS_DIR}baselines/lists.spec.ts/a.png`;
+    expect(
+      heldChange([
+        { filename: `${JOURNEYS_DIR}src/journey.ts`, status: 'modified' },
+        { filename: picture, status: 'added' },
+      ]),
+    ).toBeNull();
+    // A baseline changed, removed or renamed: the look review judged that picture.
+    for (const status of ['modified', 'removed']) {
+      expect(heldChange([{ filename: picture, status }])).toBe(
+        `the baseline \`${picture}\` was ${status}`,
+      );
+    }
+    expect(
+      heldChange([
+        {
+          filename: `${JOURNEYS_DIR}baselines/b.png`,
+          previous_filename: picture,
+          status: 'renamed',
+        },
+      ]),
+    ).toBe(`the baseline \`${picture}\` was renamed`);
+  });
+
+  it('lists the files the fix changed in the folder, the specs counted', () => {
+    expect(changedWords(['tests/a.spec.ts'])).toBe('1 file changed in it since the merge: 1 spec');
+    expect(
+      changedWords([
+        'src/journey.ts',
+        ...['a', 'b', 'c', 'd', 'e'].map((n) => `tests/${n}.spec.ts`),
+        'src/settle-lint.ts',
+        'src/settle-lint.test.ts',
+      ]),
+    ).toBe(
+      '8 files changed in it since the merge: 5 specs, src/journey.ts, src/settle-lint.ts, ' +
+        'src/settle-lint.test.ts',
+    );
+    expect(changedWords(Array.from({ length: 7 }, (_, n) => `src/${n}.ts`))).toBe(
+      '7 files changed in it since the merge: 7 other files',
+    );
+  });
+
+  it('takes no skip the finished code did not make, by what Playwright reported', () => {
+    const skip = { at: 'lists.spec.ts:40', title: 'x', look: 'dark-200', reason: 'drawn at 100%' };
+    const merge = (text: string | null) => (file: string) =>
+      file === 'lists.spec.ts' ? text : null;
+    // The merge's spec has the reason (over two lines): the finished code's skip.
+    expect(unknownSkip([skip], merge("test.skip(zoomed,\n  'drawn at 100%');"))).toBeNull();
+    // However the later commit spells it, a reason the merge's spec lacks is a new skip.
+    expect(unknownSkip([skip], merge("test.skip(zoomed, 'too slow');"))).toBe(skip);
+    expect(unknownSkip([skip], merge(null))).toBe(skip);
+    // A run recorded without the count is no later run.
+    const facts = at({});
+    facts.records = facts.records.map((record) =>
+      record.step === 'journeys' ? { ...record, finished: { sha: MERGE, listed: 38 } } : record,
+    );
+    expect(judge(facts)['journeys']?.missing).toContain("the run wasn't held to the journeys");
+  });
+
+  it('lists the journeys with every variable the config narrows them by set', () => {
+    const config = readFileSync(
+      path.join(import.meta.dirname, '../apps/desktop/journeys/playwright.config.ts'),
+      'utf8',
+    );
+    const read = new Set([...config.matchAll(/process\.env\['(\w+)'\]/g)].map(([, name]) => name!));
+    // The port and the address only say where the page is served, which `--list` never asks.
+    const served = ['JOURNEYS_PORT', 'JOURNEYS_BASE_URL'];
+    expect([...read].filter((name) => !served.includes(name)).sort()).toEqual(
+      Object.keys(LIST_ENV).sort(),
+    );
+    expect(LIST_ENV).toEqual({
+      JOURNEYS_PROJECTS: 'all',
+      JOURNEYS_LONG: '',
+      JOURNEYS_OTHER_GREP: '',
+      CI: '',
+    });
+  });
+
+  /** A `--list` report: the specs' titles, each in the looks given. */
+  const listOf = (specs: { file: string; titles: string[]; looks?: string[] }[]) => ({
+    suites: specs.map(({ file, titles, looks = LOOKS }) => ({
+      title: file,
+      specs: titles.map((title, n) => ({
+        title,
+        file,
+        line: 10 + n,
+        column: 3,
+        tests: looks.map((look) => ({ projectName: look })),
+      })),
+    })),
+  });
+  const finishedList = listOf([
+    { file: 'a.spec.ts', titles: ['one', 'two'] },
+    { file: 'b.spec.ts', titles: ['three'] },
+  ]);
+
+  it('finds a journey of the finished code that a later list lacks, whatever moved its line', () => {
+    const finishedKeys = journeyKeys(finishedList);
+    expect([...finishedKeys.values()].reduce((sum, n) => sum + n, 0)).toBe(12);
+    // A fix that moves lines and adds a journey: none missing.
+    const fixed = listOf([
+      { file: 'a.spec.ts', titles: ['zero', 'one', 'two'] },
+      { file: 'b.spec.ts', titles: ['three'] },
+    ]);
+    expect(missingJourney(finishedKeys, journeyKeys(fixed))).toBeNull();
+    // A spec deleted.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(listOf([{ file: 'a.spec.ts', titles: ['one', 'two'] }])),
+      ),
+    ).toBe('b.spec.ts › three in light');
+    // `@long` added to a title: the config's grepInvert drops it from the list, and a renamed
+    // title is another journey.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(
+          listOf([
+            { file: 'a.spec.ts', titles: ['one'] },
+            { file: 'b.spec.ts', titles: ['three'] },
+          ]),
+        ),
+      ),
+    ).toBe('a.spec.ts › two in light');
+    // A narrower testMatch: a spec, or a look, is no longer listed.
+    expect(
+      missingJourney(
+        finishedKeys,
+        journeyKeys(
+          listOf([
+            { file: 'a.spec.ts', titles: ['one', 'two'] },
+            { file: 'b.spec.ts', titles: ['three'], looks: ['light', 'dark'] },
+          ]),
+        ),
+      ),
+    ).toBe('b.spec.ts › three in light-200');
+  });
+
+  it('finds a skip, a fixme, an only or a `@long` that the folder adds since the merge', () => {
+    const diff = (file: string, added: string) =>
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1,2 @@\n ` +
+      `test('x', async () => {\n+${added}\n`;
+    const spec = `${JOURNEYS_DIR}tests/lists.spec.ts`;
+    expect(addedHole(diff(spec, "  test.skip(look === 'dark', 'not in dark');"))).toBe(
+      `${spec} adds \`test.skip(look === 'dark', 'not in dark');\``,
+    );
+    expect(addedHole(diff(spec, "test('two @long', async () => {"))).toContain('@long');
+    expect(addedHole(diff(spec, 'test.fixme();'))).toContain('test.fixme();');
+    expect(addedHole(diff(`${JOURNEYS_DIR}src/journey.ts`, 'test.only(x);'))).toContain(
+      'test.only(x);',
+    );
+    // The fix itself, and a vitest test of the harness's own: nothing.
+    expect(addedHole(diff(spec, '  await j.settle();'))).toBeNull();
+    expect(addedHole(diff(`${JOURNEYS_DIR}src/settle-lint.test.ts`, "it.skip('x');"))).toBeNull();
+    // A line taken away is no hole.
+    expect(addedHole(`+++ b/${spec}\n-  test.skip(true, 'gone');\n`)).toBeNull();
+  });
+
+  it("reads GitHub's comparisons, and counts one with no list of files as a file outside", async () => {
+    const facts = at(null);
+    /** The comparison of the merge with LATER answers `files` as given; main has LATER. */
+    const gh = (files: unknown) => ({
+      owner: 'o',
+      name: 'r',
+      fetch: (url: string) =>
+        Promise.resolve({
+          body: url.includes(`${MERGE}...${LATER}`)
+            ? { status: 'ahead', files }
+            : { status: 'ahead' },
+        }),
+    });
+    const read = (files: unknown) =>
+      laterAt(gh(files) as never, facts, MERGE, []).then((later) => later[LATER]);
+    expect(
+      await read([{ filename: `${JOURNEYS_DIR}tests/a.spec.ts`, status: 'modified' }]),
+    ).toEqual({
+      from: MERGE,
+      ahead: true,
+      onMain: true,
+      outside: null,
+      held: null,
+      changed: ['tests/a.spec.ts'],
+    });
+    expect((await read(undefined))?.outside).toBe("GitHub's comparison, which listed no files");
+    expect(
+      (await read([{ filename: `${JOURNEYS_DIR}package.json`, status: 'modified' }]))?.held,
+    ).toBe(`\`${JOURNEYS_DIR}package.json\` changed`);
+    // A request that fails gives no entry, and a warning: the run isn't taken.
+    const warnings: string[] = [];
+    const failing = { owner: 'o', name: 'r', fetch: () => Promise.reject(new Error('502')) };
+    expect(await laterAt(failing as never, facts, MERGE, warnings)).toEqual({});
+    expect(warnings[0]).toContain('502');
+  });
+
+  it('takes the look review only at the commit the journeys recorded', () => {
+    const facts = at({});
+    const OTHER = 'f'.repeat(40);
+    facts.records = facts.records.map((record) =>
+      record.step === 'look-review' ? { ...record, sha: OTHER } : record,
+    );
+    facts.later = {
+      ...facts.later,
+      [OTHER]: { from: MERGE, ahead: true, onMain: true, outside: null, held: null },
+    };
+    expect(judge(facts)['journeys']?.state).toBe('done');
+    expect(judge(facts)['look-review']?.missing).toContain(
+      `a later commit counts only as the journeys' own, ${LATER.slice(0, 9)}`,
+    );
+  });
+
+  describe('the recorder, on a throwaway repository', () => {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+        cwd,
+        encoding: 'utf8',
+      }).trim();
+    /** A repository with the journeys' folder, a list of one journey, and a fake Playwright. */
+    const repo = () => {
+      const top = mkdtempSync(path.join(tmpdir(), 'held-repo-'));
+      const journeys = path.join(top, JOURNEYS_DIR);
+      mkdirSync(path.join(journeys, 'tests'), { recursive: true });
+      mkdirSync(path.join(journeys, 'node_modules/.bin'), { recursive: true });
+      mkdirSync(path.join(top, 'docs'));
+      writeFileSync(path.join(top, '.gitignore'), 'node_modules\n');
+      writeFileSync(
+        path.join(journeys, 'tests/a.spec.ts'),
+        "test('one', () => {\n  test.skip(zoomed, 'drawn at 100%');\n});\n",
+      );
+      // The list is the merge's own: the fake Playwright prints the list.json of the folder it
+      // runs in, and fails when asked to.
+      writeFileSync(
+        path.join(journeys, 'list.json'),
+        JSON.stringify({
+          suites: [
+            {
+              title: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'one',
+                  file: 'a.spec.ts',
+                  line: 1,
+                  column: 1,
+                  tests: [{ projectName: 'light' }],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const bin = path.join(journeys, 'node_modules/.bin/playwright');
+      writeFileSync(bin, '#!/bin/sh\n[ -n "$FAKE_LIST_FAILS" ] && exit 1\ncat list.json\n');
+      chmodSync(bin, 0o755);
+      git(top, 'init', '-q');
+      git(top, 'add', '.');
+      git(top, 'commit', '-q', '-m', 'merge');
+      return { top, journeys, merge: git(top, 'rev-parse', 'HEAD') };
+    };
+    const commit = (top: string, file: string, text: string) => {
+      writeFileSync(path.join(top, file), text);
+      git(top, 'add', '.');
+      git(top, 'commit', '-q', '-m', file);
+      return git(top, 'rev-parse', 'HEAD');
+    };
+    const list = (journeys: string) =>
+      JSON.parse(readFileSync(path.join(journeys, 'list.json'), 'utf8')) as unknown;
+    const scratches = () =>
+      readdirSync(tmpdir()).filter((name) => name.startsWith('journeys-finished-')).length;
+    const skip = {
+      at: 'a.spec.ts:1',
+      title: 'a.spec.ts › one',
+      look: 'dark-200',
+      reason: 'drawn at 100%',
+    };
+
+    it('holds a fix inside the folder, and leaves no scratch folder', () => {
+      const { top, journeys, merge } = repo();
+      const before = scratches();
+      const later = commit(
+        top,
+        `${JOURNEYS_DIR}tests/a.spec.ts`,
+        "test('one', () => {\n  await settle();\n  test.skip(zoomed, 'drawn at 100%');\n});\n",
+      );
+      expect(heldToFinished(top, merge, later, list(journeys), [skip])).toEqual({
+        sha: merge,
+        listed: 1,
+        skips: 1,
+      });
+      expect(scratches()).toBe(before);
+      // A commit before the merge has nothing later to hold.
+      expect(heldToFinished(top, later, merge, list(journeys), [])).toBeNull();
+      rmSync(top, { recursive: true, force: true });
+    });
+
+    it('throws for a file outside the folder, a failed list or a new skip, and cleans up', () => {
+      const { top, journeys, merge } = repo();
+      const before = scratches();
+      const docs = commit(top, 'docs/a.md', 'x\n');
+      expect(() => heldToFinished(top, merge, docs, list(journeys), [])).toThrow(
+        "`docs/a.md` changed since the merge, outside the journeys' folder",
+      );
+      const { top: top2, journeys: journeys2, merge: merge2 } = repo();
+      const fix = commit(top2, `${JOURNEYS_DIR}tests/b.ts`, 'x\n');
+      process.env['FAKE_LIST_FAILS'] = '1';
+      try {
+        expect(() => heldToFinished(top2, merge2, fix, list(journeys2), [])).toThrow(
+          `\`playwright test --list\` failed at the merge ${merge2.slice(0, 9)}`,
+        );
+      } finally {
+        delete process.env['FAKE_LIST_FAILS'];
+      }
+      expect(() =>
+        heldToFinished(top2, merge2, fix, list(journeys2), [{ ...skip, reason: 'too slow' }]),
+      ).toThrow("which the finished code's spec");
+      expect(scratches()).toBe(before);
+      rmSync(top, { recursive: true, force: true });
+      rmSync(top2, { recursive: true, force: true });
+    });
   });
 });
