@@ -79,7 +79,7 @@ import {
   type GhostTable,
 } from '../table/ghost-table.ts';
 import { QUOTE_DEPTHS, textPx } from '../preview/theme.ts';
-import { colorClass, colorsOf, colorTheme } from './colors.ts';
+import { authorColor, colorClass, colorsOf, colorTheme } from './colors.ts';
 import { tintRanges } from './tint-ranges.ts';
 import { struckPictureDOM, struckPictureTheme } from './struck-picture.ts';
 import {
@@ -128,6 +128,12 @@ interface Part {
    * starts on the line below, in the same block (design: Part 3).
    */
   whole?: boolean;
+  /**
+   * The marks of the heading a whole substitution replaced (`## `), drawn unseen at the start of
+   * the new text's row while the heading shows its marks, so that the new text starts under the
+   * old (#2153).
+   */
+  hang?: string;
   /** The id of the change this deleted text belongs to, on its element as `data-mark`. */
   mark?: string;
   /**
@@ -786,6 +792,12 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             text !== '' &&
             mark.kind === 'sub' &&
             replacesBlock(state.doc, segment, parsed.ledgerRange?.from ?? state.doc.length);
+          // A heading's marks, which stand before the old text while the caret shows them.
+          const hang = whole
+            ? headingMarks(
+                state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
+              )
+            : null;
           parts.push({
             text,
             className: text ? `rl-del${movedDel(mark)} ${author}` : '',
@@ -793,6 +805,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             change: true,
             mark: mark.id,
             ...(whole ? { whole } : {}),
+            ...(hang ? { hang } : {}),
           });
         }
       }
@@ -1332,6 +1345,16 @@ function bars(
   return new Map([...colors].map(([n, onLine]) => [n, barClass(onLine)]));
 }
 
+/**
+ * The opening marks of an ATX heading and the space after them (`## `), from the text of its line
+ * before a change's opener, with the hidden markers of other changes taken out; null when the text
+ * is anything else.
+ */
+export function headingMarks(before: string): string | null {
+  const shown = before.replace(/<!--[^]*?-->/g, '');
+  return /^ {0,3}#{1,6}[ \t]+$/.test(shown) ? shown : null;
+}
+
 /** Deleted text, pins and pilcrows, drawn in place of hidden markers. */
 class MarkupWidget extends WidgetType {
   readonly parts: readonly Part[];
@@ -1349,6 +1372,7 @@ class MarkupWidget extends WidgetType {
           part.text === this.parts[i]?.text &&
           part.className === this.parts[i]?.className &&
           part.whole === this.parts[i]?.whole &&
+          part.hang === this.parts[i]?.hang &&
           part.mark === this.parts[i]?.mark &&
           part.id === this.parts[i]?.id &&
           part.tint === this.parts[i]?.tint,
@@ -1382,6 +1406,16 @@ class MarkupWidget extends WidgetType {
         box.className = 'rl-splits';
         box.append(span);
         spans.push(box);
+      }
+      if (part.hang) {
+        // The heading's marks again, unseen, before the new text: their room only while the
+        // heading's own marks show (the theme's `.rl-heading-hang`), so that the new text starts
+        // under the old. Drawn by the style, they are no text of the element.
+        const hang = document.createElement('span');
+        hang.className = 'rl-heading-hang';
+        hang.dataset['rlMarks'] = part.hang;
+        hang.setAttribute('aria-hidden', 'true');
+        spans.push(hang);
       }
     }
     if (spans.length === 1) return spans[0]!;
@@ -2486,6 +2520,24 @@ const rawHighlighting = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
+/**
+ * The line an HTML element draws (`text-decoration`) around inserted text, in the color of the
+ * person who inserted it: one rule per element and author color. A theme's selector can't hold a
+ * comma (CodeMirror splits there), so each is a rule of its own.
+ */
+function authorLines(): Record<string, { textDecorationColor: string }> {
+  const rules: Record<string, { textDecorationColor: string }> = {};
+  for (const tag of ['ins', 'del', 's', 'strike']) {
+    for (let n = 0; n <= 8; n++) {
+      // `rl-ins` in Redlines, `rl-ins-plain` in Simple.
+      rules[`.rl-h-${tag}:has([class*="rl-ins"].${colorClass(n)})`] = {
+        textDecorationColor: authorColor(n),
+      };
+    }
+  }
+  return rules;
+}
+
 export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   ...struckPictureTheme,
   // CodeMirror pads hidden markers and deleted text with zero-width buffers, where a line may
@@ -2504,8 +2556,18 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   // The new place of moved blocks: a double underline, after Word's marks for a move.
   '.rl-ins.rl-moved': { textDecorationStyle: 'double' },
+  // The heading's marks before a whole substitution's new text (`Part.hang`): no room unless the
+  // heading shows its own marks (the first thing on its line), then their room, unseen, so that the
+  // new text starts under the old (#2153).
+  '.rl-heading-hang': { display: 'none', visibility: 'hidden', whiteSpace: 'pre' },
+  '.rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
+  '.cm-line:has(> .rl-syntax:first-child) .rl-heading-hang': { display: 'inline' },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
+  // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted
+  // words draws it in that person's color, as their words are: two lines, both theirs (#2028). The
+  // element is drawn around the change's span, so the color is the span's author's, by class.
+  ...authorLines(),
   // Deleted text: struck through, in its author's color.
   '.rl-del': {
     color: 'var(--rl-color)',

@@ -192,6 +192,78 @@ test.describe('a heading’s # marks @blocks', () => {
   });
 });
 
+// #2153: a heading someone replaced shows its old text struck above the new. With the caret at its
+// start the marks show before the old text, and the new text starts under the old, after the marks'
+// room, not at the column's edge; with the caret away both start at the edge. Simple shows the new
+// text alone.
+test.describe('a replaced heading’s new text @blocks', () => {
+  const ledger = [
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  d4d4: {by: bo, at: 2026-10-13T22:30Z}',
+    '-->',
+    '',
+  ].join('\n');
+  const doc = `Intro text.\n\n## <!--sub d4d4 Old heading text-->New heading text<!--/d4d4-->\n\nText below.\n\n${ledger}`;
+
+  /** Where the old text and the new text start, and the marks shown. */
+  const lefts = (j: Journey) =>
+    j.page.evaluate(() => {
+      const line = Array.from(document.querySelectorAll<HTMLElement>('.cm-line')).find((el) =>
+        el.textContent?.includes('New heading text'),
+      )!;
+      const first = (el: Element | null) => {
+        if (!el) return null;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects()[0]?.left ?? null;
+      };
+      return {
+        old: first(line.querySelector('.rl-del')),
+        new: first(line.querySelector('.rl-ins, .rl-ins-plain')),
+        edge: line.getBoundingClientRect().left + parseFloat(getComputedStyle(line).paddingLeft),
+        marks: line.querySelectorAll('.rl-syntax').length,
+      };
+    });
+
+  test('starts under the old text, with the caret at the heading’s start or away (#2153)', async ({
+    start,
+  }) => {
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    const text = await j.cmText();
+    // At the heading's start: the marks show, and the new text starts where the old does.
+    await j.place(text.indexOf('## ') + 3);
+    const at = await lefts(j);
+    expect(at.marks, 'the marks show').toBeGreaterThan(0);
+    expect(at.old!, 'the old text starts after the marks').toBeGreaterThan(at.edge + 4);
+    expect(Math.abs(at.new! - at.old!), `new at ${at.new}, old at ${at.old}`).toBeLessThan(1.5);
+    await j.shotWithCaret('heading-replaced-caret-at-start');
+    // Away from it: no marks, and both start at the column's edge.
+    await j.place(text.indexOf('Text below.'));
+    const away = await lefts(j);
+    expect(away.marks, 'the marks are hidden').toBe(0);
+    expect(Math.abs(away.old! - away.edge), 'the old text at the edge').toBeLessThan(1.5);
+    expect(Math.abs(away.new! - away.old!), `new at ${away.new}, old at ${away.old}`).toBeLessThan(
+      1.5,
+    );
+    await j.shot('heading-replaced-caret-away');
+  });
+
+  test('shows the new text alone in the simple look (#2153)', async ({ start }) => {
+    const j = await start({ doc, tracking: false, view: 'simple' });
+    const text = await j.cmText();
+    await j.place(text.indexOf('## ') + 3);
+    const at = await lefts(j);
+    expect(at.old, 'no old text').toBeNull();
+    expect(at.new, 'the new text is drawn').not.toBeNull();
+    await j.shotWithCaret('heading-replaced-simple-caret-at-start');
+  });
+});
+
 // #1987: a heading's line is as tall with its `#` hidden as with the caret in it, so the text below
 // stays where it is as the caret goes in and out of the marks. CodeMirror's zero-width buffers
 // beside the hidden marks made it taller: 2.8 px at 100% for a first-level heading, 5.6 at 200%.

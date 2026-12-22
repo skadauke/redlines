@@ -2055,8 +2055,9 @@ Export as PDF are built.
   text instead (the items at the caret, what followed as a paragraph of its own under the last
   pasted item); and where any of the pasted text is still missing at the end, the paste is taken
   back and goes in as text. What followed the list always goes in, however far the parse has read
-  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
-  around the caret isn't in the tree by then it is read from its lines.
+  the document (#2091). A paste far down a very large document takes the time a key there takes:
+  it reads the tree parsed through the caret's block, as every key does (#2115), so what it writes
+  is what it writes on a short document, however long the parse (#2109).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way
@@ -2388,6 +2389,10 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
+  Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
+  so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
+  or a quote in a list item, keeps the earlier write.
   At the end of the text of an item that holds a nested list, the new item takes the list, as in
   Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
   blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
