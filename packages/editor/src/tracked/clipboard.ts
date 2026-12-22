@@ -432,6 +432,8 @@ function cellPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): 
   const text = plainText(event.clipboardData?.getData('text/plain') ?? '');
   if (celled.has(event) || !text.includes('\n')) return false;
   const { from, to } = view.state.selection.main;
+  // No cell without a pipe on the caret's line: a long paste elsewhere isn't read again.
+  if (!view.state.doc.lineAt(from).text.includes('|')) return false;
   const placed = place(view.state, text, from, to, clock);
   if (!('cell' in placed) || !placed.cell) return false;
   event.preventDefault();
