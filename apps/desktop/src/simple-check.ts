@@ -360,7 +360,10 @@ const CHECKS: { name: string; run: (editor: Editor) => Promise<Result> }[] = [
         { shiftKey: true },
         { ctrlKey: true },
       ]) {
-        if (click(editor, target.x, target.y, init) || editor.getUiState().view !== 'simple') {
+        // A Control-click on a Mac is the right-click's press: the window's context menu takes it,
+        // and keeps it from moving the selection (`ui/context-menu.ts`, #1575). The bar doesn't.
+        const taken = click(editor, target.x, target.y, init) && !('ctrlKey' in init);
+        if (taken || editor.getUiState().view !== 'simple') {
           problems['modifier'] = Object.keys(init)[0];
         }
       }

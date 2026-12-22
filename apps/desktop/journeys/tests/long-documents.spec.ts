@@ -101,6 +101,8 @@ async function journey(
   await record('page down', async () => {
     const length = await j.page.evaluate(() => window.__redlines!.editor.view.state.doc.length);
     await j.place(Math.floor(length * 0.4));
+    // The scroll to the caret comes in the editor's next measure: read where it starts after it.
+    await j.settle();
     pageDown.before = await scrollTop();
     for (let i = 0; i < 20; i++) await j.press('PageDown');
     await j.settle();
