@@ -705,7 +705,13 @@ function edited(
       }
       // An edit that also takes text beside the table: that part is written as any text is.
       const beside = grid.outside[0];
-      if (!beside) return grid.edits;
+      if (!beside) {
+        // Read back whatever fitting made the edits (the Quarto plugin's, #2237).
+        if (!gridsStand(text, applyChanges(text, grid.edits), grid.tables)) {
+          throw new EditError(GRID_BREAK, 'not-supported');
+        }
+        return grid.edits;
+      }
       inTable = grid.fitted;
       edit = beside;
     } else if (grid) edit = grid.edits[0] ?? edit;
