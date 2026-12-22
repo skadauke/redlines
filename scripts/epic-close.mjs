@@ -87,8 +87,8 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ dir: string, lanes: LedgerLane[], lanePrs: string[], fixes: string[],
  *   needsStephan: string[], reviewed: number[], usage: string | null }} Ledger
  * @typedef {{ file: string, sha: string, date: string, changed: string[] | null,
- *   shrank?: string[] }} Budget
- * `shrank`: those of `changed` that lost more lines than they gained (#2210).
+ *   added?: number, removed?: number }} Budget
+ * `added`, `removed`: the lines `changed` gained and lost in all (#2210).
  * @typedef {{ epic: number, repo: string, now: string, issue: Issue | null, records: Proof[],
  *   milestone: { number: number, title: string, state: 'OPEN' | 'CLOSED', url: string,
  *     issues: Issue[] } | null,
@@ -516,17 +516,18 @@ const mergedIfPr = (facts) => (proof) => {
 function judgeBudgets(facts) {
   if (!facts.budgets) return unseen("GitHub didn't say when the budgets were last set");
   if (!facts.budgets.length) return missing('no size budget file was found at the finished code');
-  // A budget set before a change that only took code out still holds what it protects, when the
-  // final PR's own size steps measured every bundle under it at its head (#2210): a revert put on
-  // a pinned build. A change that can grow the bundle wants the budget set again.
+  // A budget set before changes that took out more code than they put in still holds what it
+  // protects, when the final PR's own size steps measured every bundle under it at its head
+  // (#2210): a revert put on a pinned build. Changes that can grow the bundle (as many lines put
+  // in as taken out, or more) want the budget set again.
   const pr = facts.finalPr;
   const measured = pr?.checks === 'SUCCESS' && pr.headSha === headOf(facts);
   /** @type {string[]} */
   const shrinking = [];
   for (const budget of facts.budgets) {
     if (!budget.changed) return unseen(`GitHub didn't list what changed after ${budget.file}`);
-    const grew = budget.changed.filter((file) => !(budget.shrank ?? []).includes(file));
-    if (budget.changed.length && !grew.length && measured) {
+    const shrank = (budget.removed ?? 0) > (budget.added ?? 0);
+    if (budget.changed.length && shrank && measured) {
       shrinking.push(...budget.changed);
       continue;
     }
@@ -544,7 +545,8 @@ function judgeBudgets(facts) {
     `set at ${facts.budgets.map((budget) => short(budget.sha)).join(' and ')} ` +
       `(${time(newest?.date)}), and ` +
       (files.length
-        ? `after it ${count(files.length, 'file')} of bundled code only lost lines ` +
+        ? `after it ${count(files.length, 'file')} of bundled code lost more lines than they ` +
+          'gained ' +
           `(the first: ${files[0]}), and the checks of #${pr?.number} held every budget at ` +
           `${short(pr?.headSha)}`
         : 'no bundled code changed after'),

@@ -619,8 +619,8 @@ async function budgetsAt(gh, head) {
     if (!commit) continue;
     /** @type {string[] | null} */
     let changed = [];
-    /** @type {string[]} */
-    let shrank = [];
+    let added = 0;
+    let removed = 0;
     if (commit.sha !== head) {
       const compared = await gh.fetch(
         `/repos/${gh.owner}/${gh.name}/compare/${commit.sha}...${head}?per_page=1`,
@@ -631,12 +631,20 @@ async function budgetsAt(gh, head) {
         ).files ?? [];
       // GitHub lists at most 300 files: past that, what changed can't be told.
       changed = files.length >= 300 ? null : files.map((f) => f.filename).filter(isBundled);
-      // Those that only lost lines, as a revert of a fix does (#2210).
-      shrank = files
-        .filter((f) => isBundled(f.filename) && (f.additions ?? 0) < (f.deletions ?? 0))
-        .map((f) => f.filename);
+      // How many lines that code gained and lost: a revert of a fix loses more (#2210).
+      for (const f of files.filter((each) => isBundled(each.filename))) {
+        added += f.additions ?? 0;
+        removed += f.deletions ?? 0;
+      }
     }
-    out.push({ file, sha: commit.sha, date: commit.commit.committer.date, changed, shrank });
+    out.push({
+      file,
+      sha: commit.sha,
+      date: commit.commit.committer.date,
+      changed,
+      added,
+      removed,
+    });
   }
   return out;
 }

@@ -1193,8 +1193,14 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
 });
 
 describe("Epic #1899's closing judges (#2210)", () => {
-  const files = ['packages/format/src/agent.ts', 'packages/format/src/track.ts'];
-  /** #1899: the budget set at the pin, then a revert on top that only took code out. */
+  // #1899's revert of #2162 on top of the budget: +12 and -67 lines in three bundled files
+  // (agent.ts +4 -3, track.ts +4 -43, widen.ts +4 -21; `git diff --numstat c862c1423 84bb86ff4`).
+  const files = [
+    'packages/format/src/agent.ts',
+    'packages/format/src/track.ts',
+    'packages/format/src/widen.ts',
+  ];
+  /** #1899: the budget set at the pin, then a revert on top that took out more than it put in. */
   function reverted(): Facts {
     const facts = finished();
     facts.budgets = [
@@ -1203,30 +1209,31 @@ describe("Epic #1899's closing judges (#2210)", () => {
         sha: 'c'.repeat(40),
         date: '2026-01-10T08:00:00Z',
         changed: files,
-        shrank: files,
+        added: 12,
+        removed: 67,
       },
     ];
     return facts;
   }
 
-  it('ticks the budgets after a change that only took code out, when the final PR measured them', () => {
+  it('ticks the budgets after changes that took out more than they put in, when the final PR measured them', () => {
     const verdicts = judge(reverted());
     expect(verdicts['budgets']).toEqual({
       state: 'done',
       proof:
-        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 2 files of bundled code only ' +
-        'lost lines (the first: packages/format/src/agent.ts), and the checks of #120 held ' +
-        'every budget at aaaaaaaaa',
+        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code lost ' +
+        'more lines than they gained (the first: packages/format/src/agent.ts), and the checks ' +
+        'of #120 held every budget at aaaaaaaaa',
       link: `${URL}/pull/120/checks`,
     });
   });
 
   it('wants the budgets set again after a change that can grow the bundle, whatever was measured', () => {
-    // One file gained lines: the budget is set again, though the checks passed.
+    // As many lines put in as taken out, or more: set again, though the checks passed.
     const grew = reverted();
-    grew.budgets![0]!.shrank = [files[1]!];
+    grew.budgets![0]!.added = 67;
     expect(judge(grew)['budgets']?.missing).toBe(
-      '2 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
+      '3 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
         '(ccccccccc): measure and set it again (the first: packages/format/src/agent.ts)',
     );
     // Past the budget, the final PR's size step fails: nothing is ticked.

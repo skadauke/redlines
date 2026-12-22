@@ -117,12 +117,12 @@ nothing but inert files changed between it and the head. Without the comment, no
   (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
 
 **The size budgets** (`budgets`) are done when no bundled code changed after each budget was last
-set. One exception (#2210): when every bundled file that changed after it only lost lines (more
-deletions than additions, as a revert of a fix put on a pinned build), and the final PR's own
-checks passed at the finished code, which measure every bundle against its budget without the
-Epic's allowance. A change that can grow the bundle (a file with as many additions as deletions,
-or more) still wants the budget measured and set again, whatever the checks say; and checks that
-failed, or were of another commit, tick nothing.
+set. One exception (#2210): when the bundled code that changed after it lost more lines than it
+gained, in all (as a revert of a fix put on a pinned build: #1899's took out 67 lines and put in
+12), and the final PR's own checks passed at the finished code, which measure every bundle
+against its budget without the Epic's allowance. Changes that can grow the bundle (as many lines
+put in as taken out, or more) still want the budget measured and set again, whatever the checks
+say; and checks that failed, or were of another commit, tick nothing.
 
 **The Fixes list** (`epic-fixes.mjs`) reads a lane PR as a person writes it and the final PR as
 GitHub reads it (#2210):
