@@ -14,6 +14,7 @@ import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { bodyOf, everyOrder, exactly } from './test-helpers.ts';
 import { newestView } from './views.ts';
+import { pushAll } from './many.ts';
 
 /** The block-level tags micromark writes, and the names of CommonMark's HTML blocks (§4.6). */
 const BLOCK_TAGS =
@@ -109,7 +110,7 @@ export function expectEveryOrderRead(label: string, text: string, path = ''): st
         refused.push(step);
         continue;
       }
-      refused.push(...expectEveryOrderRead(label, next, step));
+      pushAll(refused, expectEveryOrderRead(label, next, step));
     }
   }
   return refused;

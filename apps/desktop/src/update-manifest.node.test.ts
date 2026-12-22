@@ -1,3 +1,4 @@
+// @whole-tree: its script reads src-tauri's tauri.conf.json
 // The release workflow's update manifest (scripts/update-manifest.ts): it checks the update's
 // signature as the app's updater will, and writes latest.json. The signatures here are minisign's
 // own test vectors, made with the example key from its documentation, over the bytes "test".

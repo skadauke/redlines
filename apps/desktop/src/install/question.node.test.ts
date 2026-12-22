@@ -1,3 +1,4 @@
+// @whole-tree: reads question.css, which it doesn't import
 // The look of the install question is in question.css, which no test renders. These read it as a
 // file, because tests don't process CSS, and check what it keeps to: the theme's tokens for every
 // color (so that the question is right in light and dark, in every theme), no red (the Track

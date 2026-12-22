@@ -32,6 +32,7 @@ import { underDivFence } from './div-ends.ts';
 import { parse } from './parse.ts';
 import { newestView, originalView } from './views.ts';
 import type { DocView, MarkKind, MarkRange, Parsed, Range, Segment, TextChange } from './types.ts';
+import { pushAll } from './many.ts';
 
 /** Where a position of the text went in the changed text, or null when a change took it away or
  * it lies inside text that a change replaced. Text inserted at the position goes in front of it. */
@@ -417,7 +418,7 @@ function scaffolds(
     if (removing && run.every((s) => s.closes && (s.kind === 'cmt' || s.kind === 'hl'))) {
       const moved = movedBack(current, hidden, range.from, last.to);
       if (moved) {
-        repairs.push(...moved);
+        pushAll(repairs, moved);
         continue;
       }
     }
@@ -446,16 +447,17 @@ function scaffolds(
     // space follows it, which its own line would leave at the text's start.)
     if (list) {
       if (above || listReadsOtherwise(current, list, each)) continue;
-      repairs.push(...each);
+      pushAll(repairs, each);
       continue;
     }
     if (above && readsOtherwise(current, each) && !readsOtherwise(current, up)) {
-      repairs.push(...up);
+      pushAll(repairs, up);
     } else {
-      repairs.push(
-        ...(lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
+      pushAll(
+        repairs,
+        lastCarrier && each.length > 1 && onTaskBox(prefix) && readsOtherwise(current, each)
           ? [lastCarrier]
-          : each),
+          : each,
       );
     }
     // Closers at the end of the line keep the text off no opener: they get a line of their own,

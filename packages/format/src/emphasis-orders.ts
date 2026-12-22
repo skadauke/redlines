@@ -15,6 +15,7 @@ import { markerRanges } from './markers.ts';
 import { parse } from './parse.ts';
 import type { MarkRange, Parsed, Range } from './types.ts';
 import { newestView } from './views.ts';
+import { maxOf, minOf } from './many.ts';
 
 /**
  * The text with the delimiters that are no emphasis left out, in the same places: an escaped
@@ -204,8 +205,8 @@ export function hardBreakBesideDeletionReadsOtherwise(
   if (!typed || changes.length === 0) return false;
   const after = applyChanges(text, changes);
   const parsed = parse(after);
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const first = minOf(changes.map((change) => change.from));
+  const last = maxOf(changes.map((change) => change.from + change.insert.length));
   const near = parsed.marks.filter(
     (mark) =>
       mark.kind !== 'cmt' &&

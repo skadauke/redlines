@@ -1,3 +1,4 @@
+// @whole-tree: lists the format's modules and imports each by a name --changed can't follow
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';

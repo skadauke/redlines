@@ -1,3 +1,4 @@
+// @not-whole-tree: its '../up/…' paths are links in a test document; it reads only fixtures
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MAX_CHARS, firstPart, previewImages, renderPreview } from './render.ts';

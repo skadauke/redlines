@@ -1,3 +1,4 @@
+// @whole-tree: reads the agent plugins' sources and src-tauri's agents
 // The providers' command lines, held to the file that the Rust side's whole-line templates are
 // tested against (src-tauri/src/agents/allowed.rs). When this fails, a provider's line has changed:
 // change the template in `allowed.rs` to match, and the copy of the line in `provider-lines.json`.

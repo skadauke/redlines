@@ -1,3 +1,4 @@
+// @whole-tree: its child process imports the format's sources
 // A hang freezes the app, and a test in the same thread can't fail one: this runs the edits that
 // once looped forever (CRLF, the end of a closing fence with text under it) in a process of their
 // own, killed after a time. Every one of them must return, written or refused with words.
