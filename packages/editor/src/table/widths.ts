@@ -25,6 +25,7 @@ import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { viewModeField } from '../tracked/field.ts';
 import { colGhostField, ghostColumnsOf } from './colghosts.ts';
 import { type Cell, type Table, shownCells, tablesOf } from './model.ts';
+import { maxOf } from '../many.ts';
 
 /** The widths of a text, in pixels: of its longest word, and of its longest line. */
 export interface Measured {
@@ -43,7 +44,7 @@ export function columnWidths(
   measure: (text: string, row: number) => Measured,
   available: number,
 ): number[] {
-  const columns = Math.max(0, ...cells.map((row) => row.length));
+  const columns = Math.max(0, maxOf(cells.map((row) => row.length)));
   const min: number[] = new Array<number>(columns).fill(0);
   const max: number[] = new Array<number>(columns).fill(0);
   cells.forEach((row, r) => {

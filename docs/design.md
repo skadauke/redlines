@@ -344,9 +344,14 @@ The window, on the desktop:
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
   with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
   that what is typed at once goes into that block (#2229; `openingCaret` in
-  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
-  code block's first line of code; at the start of a rule, which takes no text, and in front of a
-  picture; and at the file's start in Plain, which shows the file as it is.
+  `packages/editor/src/blocks/opening-caret.ts`): in a table's first cell, at a code block's first
+  line of code, at a callout's text under its `[!NOTE]` or `:::` head, in front of a picture; past
+  the blocks that take no text, for the next block that does (#2257): front matter, a rule, HTML,
+  display math, a definition, an empty fence; and at the file's start in Plain, which shows the
+  file as it is. Opening parses no more of the file than its first blocks, and no more than 40,000
+  characters of them, with no limit of time, so that where the caret opens depends on the file
+  alone: a file that starts with blocks too long for that opens with the caret placed by its first
+  line's markers (a fence's on its code's first line, a rule's at its start).
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
@@ -361,7 +366,10 @@ The window, on the desktop:
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
   notification), Export to Word… (a save panel, then a notification, never a dialog, that says what Word can't hold; in the
-  development page the file downloads), Print and Export as PDF, and Render with Quarto… for a Quarto file. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those two (#1027). A printed page is the document as it reads now, set as a document: every
+  development page the file downloads), Print and Export as PDF, and Render with Quarto… for a
+  Quarto file. The command line has `export-docx <file> [-o out.docx]` and `import-docx`, in a
+  checkout (`pnpm redlines`) and in the program in the app, which loads the Word code only for those
+  two (#1027). A printed page is the document as it reads now, set as a document: every
   pending insertion as plain text and every pending deletion left out (the Original, when the
   window shows that), with no change bar, comment, note or highlight, none of the window around
   it, and nothing of the YAML front matter. It is black on white in every theme, in the theme's own
@@ -429,7 +437,11 @@ The window, on the desktop:
   dots at any width, as in a narrow window. Pictures, tables and math scale with the text. The text column grows with the text until it meets the margins, and only then do
   lines rewrap; at the largest sizes it is the window's width less the margins, long words, links
   and code wrap, a table scrolls in its own box when its cells can't fit, and the margin notes
-  are dots that open on hover wherever the window is too narrow for them beside the column. Both are each window's own: a zoom changes only the window it is made in, and a window opened later starts at the last window zoom set anywhere, kept across launches, and its text at the Default text size of Preferences › Appearance, which no window's own text size changes and which changes no window that is open; neither reaches the file, a print, the clipboard or an export.
+  are dots that open on hover wherever the window is too narrow for them beside the column. Both are
+  each window's own: a zoom changes only the window it is made in, and a window opened later starts
+  at the last window zoom set anywhere, kept across launches, and its text at the Default text size
+  of Preferences › Appearance, which no window's own text size changes and which changes no window
+  that is open; neither reaches the file, a print, the clipboard or an export.
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
@@ -719,8 +731,12 @@ Redlines covers everything in the Markdown Guide's
   to make one. Changing the type is a block format change ([format §2.6](format.md#26-format-changes),
   "Alerts"): in Redlines the title is in the author's color until it is decided. The source shows
   while the caret is in the title line. Two alerts one blank line apart are two boxes with the space
-  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in the same box, with their type and title, in a list item too, at any depth, under the item's text (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it is in, #1538, #1550), and in a block quote, at any depth and in a quote in a list item: the box starts at the quote's text, its bar beside it, as pandoc reads a div in a quote (#1530); Quick Look
-  draws a `.callout-*` div as a quiet labelled box and any other div as its text.
+  between blocks between them, outside the tint. Quarto callouts in `.qmd` and `.Rmd` are drawn in
+  the same box, with their type and title, in a list item too, at any depth, under the item's text
+  (a fence is read as pandoc reads it, indented by up to three columns past the text of the item it
+  is in, #1538, #1550), and in a block quote, at any depth and in a quote in a list item: the box
+  starts at the quote's text, its bar beside it, as pandoc reads a div in a quote (#1530); Quick
+  Look draws a `.callout-*` div as a quiet labelled box and any other div as its text.
 - **Quarto's columns:** a `.columns` div that holds `.column` divs is drawn as Quarto renders it,
   the columns side by side at their widths (`width="40%"`), or sharing what is left evenly where
   none is given, each drawn as the rest of the document is (paragraphs, lists, pictures, math,
@@ -1215,14 +1231,17 @@ mode has no counterpart in the desktop app.
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
   quote with its bar) and its own change bar. A table deleted whole is one of these, drawn as a
   ghost table (§5.8). A paragraph, a list item or a quote that is a Markdown picture alone,
-  deleted whole or moved away, is drawn as the picture, faded, with one line through it in its
-  author's color, never as its source: the paragraph's as a block, placed and sized as the live
-  picture, the item's and the quote's in their line; a remote picture isn't fetched, and its
-  description is drawn in a box, struck (#2188). An `<img>` line is an HTML block, and is drawn as
-  struck source. A moved picture's new place has the move's double underline under the picture,
-  or under its description where no picture is drawn, as a moved paragraph's text has it (format
-  §3.14); the old place of a moved block is struck as a deleted block is. A block rewritten whole,
-  by an agent or by typing over it, is not deleted: the
+  deleted whole or moved away, is drawn as the picture, faded, with a line through it in its
+  author's color (two for a move's old place), never as its source: the paragraph's as a block,
+  placed and sized as the live picture, the item's and the quote's in their line; a remote picture
+  isn't fetched, and its description is drawn in a box, struck (#2188). An `<img>` line is an HTML
+  block, and is drawn as struck source. A moved picture's new place has the move's double underline
+  under the picture, or under its description where no picture is drawn, as a moved paragraph's text
+  has it (format §3.14). The old place of any moved block, written as a move (format §3.14), is
+  struck with two lines, as a moved row's is (#2235): its text, its picture or its ghost table, in
+  Redlines; Simple draws no deleted block. A move written as a widened substitution is a
+  replacement, struck once. A block rewritten whole, by an agent or by typing over it, is not
+  deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
@@ -1450,13 +1469,14 @@ mode has no counterpart in the desktop app.
   typed. The app's menu opens the box with no text. Plain takes no comment, with text too.
 - **Drafts.** A comment is private until it is posted with ⌘↩, as in Word. Several drafts can be
   open at once, and they survive a reload, of the document from disk and of the app.
-  - **What is kept:** each new comment being written, with what it is on; the comment set aside
-    with Escape; and each reply being written, in its box or put away. (An edit of a posted
-    comment, above, is not kept: Escape or a reload leaves the comment as it was.) A draft is
-    kept once typing pauses for half a second, and at the longest two seconds into typing that
-    goes on, never at the keystroke; at once when its
-    window closes; and before the app quits, which asks a window with drafts waiting to be kept, as
-    it asks one with unsaved edits, but with no question when nothing in its document is unsaved.
+  - **What is kept:** each new comment being written, with what it is on; the comment set aside with
+    Escape; and each reply being written, in its box or put away. Escape puts a reply away with its
+    text, which Reply brings back; Cancel lets any reply go, as it does a new comment (#2228). (An
+    edit of a posted comment, above, is not kept: Escape or a reload leaves the comment as it was.)
+    A draft is kept once typing pauses for half a second, and at the longest two seconds into typing
+    that goes on, never at the keystroke; at once when its window closes; and before the app quits,
+    which asks a window with drafts waiting to be kept, as it asks one with unsaved edits, but with
+    no question when nothing in its document is unsaved.
   - **Where:** on this Mac only, in the app's own storage, kept for the document's file, by its real
     path, with any link followed: the review plugin's own document data (§6.4), which no other
     plugin can read. Never in the file, and never sent anywhere. A new comment keeps a copy of the
@@ -2050,8 +2070,9 @@ Export as PDF are built.
   text instead (the items at the caret, what followed as a paragraph of its own under the last
   pasted item); and where any of the pasted text is still missing at the end, the paste is taken
   back and goes in as text. What followed the list always goes in, however far the parse has read
-  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
-  around the caret isn't in the tree by then it is read from its lines.
+  the document (#2091). A paste far down a very large document takes the time a key there takes:
+  it reads the tree parsed through the caret's block, as every key does (#2115), so what it writes
+  is what it writes on a short document, however long the parse (#2109).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way
@@ -2266,17 +2287,18 @@ Then comes the **tour**, which the document window runs when Preferences says th
    Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
    (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
-   line under the menu says only where to change it. With none found it says so and points to Preferences ›
-   Agents.
-3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
-   skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
-   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
-   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
-   Settings and names the two switches; where both are on already the row says "Already on.", its
-   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
-   it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
-   a row that fails says why and where Preferences can try it another way. Each install is the
-   app's own command: the onboarding writes nothing itself.
+   line under the menu says only where to change it. With none found it says so and points to
+   Preferences › Agents.
+3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox
+   and a line on what it does: the Redlines skill for the agents found (what Preferences › Agents
+   installs, for Claude and Codex), the Quick Look preview (the app's two extensions, the preview
+   and Finder's thumbnails: the app turns both on itself, as Preferences' Turn On does, and only
+   where that doesn't take opens System Settings and names the two switches; where both are on
+   already the row says "Already on.", its box checked and greyed, and installs nothing, #1872), and
+   the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs it). Nothing
+   is installed before **Install and Continue**; a row left unchecked is skipped, and a row that
+   fails says why and where Preferences can try it another way. Each install is the app's own
+   command: the onboarding writes nothing itself.
 **The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
 document in the first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
@@ -2383,6 +2405,12 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  At the start of a done task's text the item above is a task not done, with Track Changes on as
+  off: written at the end of the line above, so the done line, its box and anyone's marks on it
+  stay as they are, the new item with one space after its box. Where the item's container has no
+  line of text above it (the file's first line, a blank line alone above it, a quote's first line),
+  where the item above ends in a code fence, or where a pending split is on the line above or made
+  it, the new item takes a copy of the box, as before (#2285).
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
@@ -2394,11 +2422,14 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
-  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
-  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
-  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
-  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
-  another person has a pending change in the list, Return there writes as it did before (#2069).
+  At the end of a quote's text (an alert's too) right above a rule of dashes or a list item, or of
+  a quote in an item right above the next item, the empty paragraph and the blank line under it go
+  in as one insertion, so that the rule doesn't read as the text's underline and the list stays
+  apart; with Track Changes on, in an item, that insertion is written as a replacement of the whole
+  list (format §3.12), so where another person has a pending change in the list, Return there writes
+  as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
+  which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
+  before #2070, which with Track Changes on asks to be made without tracking (#2222).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2461,13 +2492,13 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
-  Inside a paragraph's or a setext heading's text the two lines a line break ends and starts join the same way from either
-  side: Delete at the end of a line, or Backspace at the start of the next line's text, takes the
-  break and the next line's quote markers and indentation with it, and a lazy line's text that
-  only looks like a marker (`2. more`) stays text. At the end of an ATX heading with a closing run
-  of `#`s, Delete (or Backspace at the start of the block under it) takes the run, and the spaces
-  in front of it, with the break, so the joined text doesn't become heading text after a `#`:
-  `# Above. #` and `two` give `# Above.two` (#2128).
+  Inside a paragraph's or a setext heading's text the two lines a line break ends and starts join
+  the same way from either side: Delete at the end of a line, or Backspace at the start of the next
+  line's text, takes the break and the next line's quote markers and indentation with it, and a lazy
+  line's text that only looks like a marker (`2. more`) stays text. At the end of an ATX heading
+  with a closing run of `#`s, Delete (or Backspace at the start of the block under it) takes the
+  run, and the spaces in front of it, with the break, so the joined text doesn't become heading text
+  after a `#`: `# Above. #` and `two` give `# Above.two` (#2128).
 - **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the

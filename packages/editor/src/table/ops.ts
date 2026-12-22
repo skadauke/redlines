@@ -42,6 +42,7 @@ import { rectOf, rectSelection } from './cells.ts';
 import { missingCaret } from './missing.ts';
 import { shownCellAt } from './stops.ts';
 import { tablesField } from './model.ts';
+import { maxOf } from '../many.ts';
 
 /** What `planned` gives: the changes, where the caret goes, and the rows or columns made. */
 type Planned =
@@ -125,7 +126,7 @@ function coalesced(text: string, changes: readonly TextChange[]): TextChange[] {
   if (changes.length < 8) return [...changes];
   const sorted = changes.toSorted((a, b) => a.from - b.from || a.to - b.to);
   const from = sorted[0]?.from ?? 0;
-  const to = Math.max(...sorted.map((change) => change.to));
+  const to = maxOf(sorted.map((change) => change.to));
   let insert = '';
   let at = from;
   for (const change of sorted) {

@@ -1,3 +1,4 @@
+// @whole-tree: reads the journeys' scripts/webkit-checks.ts
 // `pnpm checks` interrupted: the check's server, which runs in a process group of its own, stops
 // with the run, after one Ctrl-C and after two (#2205). It runs the real script, which starts a real
 // `vite`, so it runs only where Playwright's WebKit is installed (the journeys' machines).
@@ -97,7 +98,8 @@ async function gone(pid: number, port: number, ms = 5000): Promise<boolean> {
 const why =
   'Playwright’s WebKit is not installed here: the interrupt tests are skipped ' +
   '(`pnpm exec playwright install webkit` in apps/desktop/journeys runs them)';
-it.skipIf(installed)(why, () => {
+// Where WebKit is there it is skipped, and its name says it is the notice, not a check (#2195).
+it.skipIf(installed)(`notice, where WebKit is missing: ${why}`, () => {
   process.stderr.write(`webkit-checks.node.test.ts: ${why}\n`);
   expect(installed).toBe(false);
 });

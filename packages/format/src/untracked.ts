@@ -72,6 +72,7 @@ import { atDelimiter, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
 import { editsItemOpenerList } from './placement.ts';
 import { unitsOf } from './widen-units.ts';
 import { wrappedLineStart } from './wrapped-line.ts';
+import { maxOf, minOf } from './many.ts';
 
 /**
  * What an untracked edit needs besides the text: the random bytes of the ids of the marks that it
@@ -686,8 +687,8 @@ function edited(
       const read = parse(text);
       // What is changed in the table: the edit, or the part of it that the table's lines take.
       const span = {
-        from: Math.min(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
-        to: Math.max(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
+        from: minOf((grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
+        to: maxOf((grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
       };
       const holder = read.marks.find(
         (mark) =>
@@ -789,7 +790,7 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
   const against = (at: number) => edges.includes(at);
   // Only a marker on the line of the edit is moved: a delimiter typed in the next list item or in a
   // table's separator row pairs with nothing here, and the marker keeps its range.
-  const editLine = lineStart(file, Math.min(...changes.map((change) => change.from)));
+  const editLine = lineStart(file, minOf(changes.map((change) => change.from)));
   for (const span of spans) {
     if (lineStart(file, span.from) !== editLine) continue;
     const marker = file.slice(span.from, span.to);

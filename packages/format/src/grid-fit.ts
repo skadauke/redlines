@@ -22,6 +22,7 @@ import {
 import type { Cell, Grid, GridKept, Made } from './grid-read.ts';
 import type { GridFitting } from './grid-table.ts';
 import type { TextChange } from './types.ts';
+import { maxOf, pushAll, spliceAll } from './many.ts';
 
 /** One edit in the text of `grid`, fitted to it: what `gridEdits` writes for it. */
 export function fitIn(text: string, grid: Grid, edit: TextChange): Made {
@@ -133,7 +134,7 @@ function inCell(
   }
   const more = Math.max(0, held.length - room);
   // A space stays in front of the bar, and what was typed stays, its last spaces too.
-  const needed = 1 + Math.max(...typed.map(textLength), caret);
+  const needed = 1 + Math.max(maxOf(typed.map(textLength)), caret);
   const by = Math.max(0, needed - width);
   // A line more for the row, above the cell's bottom rule: the bars that pass there, and spaces.
   const through = (col: number) =>
@@ -159,7 +160,10 @@ function inCell(
   });
   held.forEach((line, i) => {
     const text = line.slice(0, Math.max(textLength(line), i === typed.length - 1 ? caret : 0));
-    rows[row + i]!.splice(cell.left + 1, width + by, ...text, ...spaces(width + by - text.length));
+    spliceAll(rows[row + i]!, cell.left + 1, width + by, [
+      ...text,
+      ...spaces(width + by - text.length),
+    ]);
   });
   return {
     rows,
@@ -199,13 +203,11 @@ function emptied(
     const line = rows[to.row]!.slice(cell.left + 1, cell.right);
     const now = line.findIndex((c) => c !== ' ');
     if (was >= 0 && now > was) {
-      rows[to.row]!.splice(
-        cell.left + 1,
-        line.length,
+      spliceAll(rows[to.row]!, cell.left + 1, line.length, [
         ...line.slice(0, was),
         ...line.slice(now),
         ...spaces(now - was),
-      );
+      ]);
     }
   }
   return { rows, first, changed };
@@ -331,7 +333,7 @@ export function across(
   const tables: GridKept[] = [];
   const piece = (grid: Grid, part: TextChange) => {
     const fit = checked(grid, fitted(grid, part));
-    changes.push(...changesOf(grid, fit));
+    pushAll(changes, changesOf(grid, fit));
     tables.push({ from: grid.from, text: fit.rows.map((row) => row.join('')).join(grid.eol) });
   };
   let { insert } = edit;
@@ -352,7 +354,10 @@ export function across(
     insert,
   });
   const fittedAt = new Set(tables.map((table) => table.from));
-  tables.push(...rest.tables.filter((table) => !fittedAt.has(table.from)));
+  pushAll(
+    tables,
+    rest.tables.filter((table) => !fittedAt.has(table.from)),
+  );
   const outside = changesNothing(text, [rest.edit]) ? [] : [rest.edit];
   // Nothing of it is left (rules and line ends alone): the edit's own text, which moves the caret.
   const edits =

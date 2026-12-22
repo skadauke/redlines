@@ -106,6 +106,7 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from './field.ts';
+import { pushAll } from '../many.ts';
 
 /**
  * Deleted text, a point comment's pin or an inserted line break's pilcrow, drawn in place of a
@@ -128,6 +129,12 @@ interface Part {
    * starts on the line below, in the same block (design: Part 3).
    */
   whole?: boolean;
+  /**
+   * The marks of the heading a whole substitution replaced (`## `), drawn unseen at the start of
+   * the new text's row while the heading shows its marks, so that the new text starts under the
+   * old (#2153).
+   */
+  hang?: string;
   /** The id of the change this deleted text belongs to, on its element as `data-mark`. */
   mark?: string;
   /**
@@ -201,10 +208,14 @@ interface Model {
   carriedLines: Map<number, number>;
 }
 
-/** A stretch of a struck block's text and the color of whoever deleted it. */
+/**
+ * A stretch of a struck block's text and the color of whoever deleted it; `moved` when the
+ * deletion is the old place of a move (format §3.14), which is struck twice (#2235).
+ */
 interface StruckRun {
   text: string;
   color: number;
+  moved?: boolean;
 }
 
 interface StruckBlock {
@@ -231,7 +242,13 @@ interface Struck {
   blocks: StruckBlock[];
   /** The quotes the blocks were in (#1904): they are drawn in them, inside their bars. */
   quotes: number;
+  /** The old place of a move (format §3.14): struck with two lines, as a moved row is (#2235). */
+  moved: boolean;
 }
+
+/** ` rl-moved` for a deletion that is the old place of a move (format §3.14), struck twice (#2235). */
+const movedDel = (mark: { kind: string; entry: { move?: string } }) =>
+  mark.kind === 'del' && mark.entry.move !== undefined ? ' rl-moved' : '';
 
 /** The span in `spans`, in document order and apart, that holds `pos`, ends included. */
 function spanAt(spans: readonly Span[], pos: number): Span | undefined {
@@ -637,11 +654,11 @@ function struckBlocks(
     // on its line that it is, which the caret rests on (`hideMarkerLines`).
     if (alone && !blocks.every((block) => block.kind.kind === 'table')) continue;
     // Each stretch of the blocks' text in the color of the person who deleted it.
-    const owners: { to: number; color: number }[] = [];
+    const owners: { to: number; color: number; moved: boolean }[] = [];
     let total = 0;
     for (const { segment, mark: owner } of segments) {
       total += plainPayload(segment.payload ?? '').length;
-      owners.push({ to: total, color: colorOf(owner) });
+      owners.push({ to: total, color: colorOf(owner), moved: owner.entry.move !== undefined });
     }
     // The last holds the rest: the text of an empty item that a list replaced reads it with (#2106).
     owners.at(-1)!.to = Infinity;
@@ -654,23 +671,28 @@ function struckBlocks(
         return { kind: { ...block.kind, rows: [] }, runs: [], table };
       }
       const runs: StruckRun[] = [];
-      const add = (text: string, color: number) => {
+      const add = (text: string, color: number, moved: boolean) => {
         const previous = runs.at(-1);
-        if (previous?.color === color) previous.text += text;
-        else runs.push({ text, color });
+        if (previous?.color === color && (previous.moved ?? false) === moved) previous.text += text;
+        else runs.push(moved ? { text, color, moved } : { text, color });
       };
+      const ownMoved = mark.entry.move !== undefined;
       block.pieces.forEach((piece, index) => {
         if (index > 0)
-          add(block.kind.kind === 'code' ? '\n' : ' ', runs.at(-1)?.color ?? colorOf(mark));
+          add(
+            block.kind.kind === 'code' ? '\n' : ' ',
+            runs.at(-1)?.color ?? colorOf(mark),
+            runs.at(-1)?.moved ?? ownMoved,
+          );
         let at = piece.at;
         while (at < piece.at + piece.text.length) {
           const owner = owners.find((candidate) => at < candidate.to) ?? owners.at(-1)!;
           const to = Math.min(piece.at + piece.text.length, owner.to);
-          add(piece.text.slice(at - piece.at, to - piece.at), owner.color);
+          add(piece.text.slice(at - piece.at, to - piece.at), owner.color, owner.moved);
           at = Math.max(to, at + 1);
         }
       });
-      if (marks) add('¶', runs.at(-1)?.color ?? colorOf(mark));
+      if (marks) add('¶', runs.at(-1)?.color ?? colorOf(mark), runs.at(-1)?.moved ?? ownMoved);
       for (const run of runs) drawn.add(run.color);
       return { kind: block.kind, runs };
     });
@@ -682,6 +704,7 @@ function struckBlocks(
       colors: drawn,
       blocks: struckBlock,
       quotes,
+      moved: mark.entry.move !== undefined,
     };
     struck.set(mark, item);
     for (const other of hold) if (other !== mark) absorbed.add(other);
@@ -770,13 +793,20 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             text !== '' &&
             mark.kind === 'sub' &&
             replacesBlock(state.doc, segment, parsed.ledgerRange?.from ?? state.doc.length);
+          // A heading's marks, which stand before the old text while the caret shows them.
+          const hang = whole
+            ? headingMarks(
+                state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
+              )
+            : null;
           parts.push({
             text,
-            className: text ? `rl-del ${author}` : '',
+            className: text ? `rl-del${movedDel(mark)} ${author}` : '',
             color,
             change: true,
             mark: mark.id,
             ...(whole ? { whole } : {}),
+            ...(hang ? { hang } : {}),
           });
         }
       }
@@ -926,7 +956,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   if (redlines) model.comments = comments;
   else {
     const hidden = comments.map((span) => ({ ...span, opener: false, parts: [], comment: true }));
-    model.hidden.push(...hidden);
+    pushAll(model.hidden, hidden);
     model.hidden.sort((a, b) => a.from - b.from);
   }
   const ledger = parsed.ledgerRange;
@@ -936,13 +966,12 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   // Blank lines between blocks are structure, never lines (design: block editing).
   // The empty paragraph Return opened is drawn, wherever the caret is, while it is open.
   const blank = openBlock(state)?.empty ?? null;
-  model.blocks.push(
-    ...(zone
-      ? blankLinesIn(state, zone.from, zone.to, kept, blank)
-      : blankLines(state, kept, blank)),
+  pushAll(
+    model.blocks,
+    zone ? blankLinesIn(state, zone.from, zone.to, kept, blank) : blankLines(state, kept, blank),
   );
   // The tag lines of containers, and what a closed section folds away (blocks/containers.ts).
-  model.blocks.push(...hiddenContainerLines(state));
+  pushAll(model.blocks, hiddenContainerLines(state));
   // The empty paragraph that is open is no blank line that a marker's line takes along.
   const open = openBlock(state)?.empty ?? null;
   const drawn = (line: Line) => open !== null && line.from <= open.to && line.to >= open.from;
@@ -1174,8 +1203,11 @@ function hideMarkerLines(
         if (!more || more.some((marker) => marker.split)) break;
         const rest = markersOutside(doc.line(next), more);
         if (!BLANK.test(rest)) break;
-        all.push(...more);
-        carried.push(...more.flatMap((marker) => marker.parts));
+        pushAll(all, more);
+        pushAll(
+          carried,
+          more.flatMap((marker) => marker.parts),
+        );
         absorbing.push(next);
         next++;
       }
@@ -1218,7 +1250,7 @@ function hideMarkerLines(
   const place = (at: number, side: -1 | 1, parts: Part[]) => {
     const key = `${at} ${side}`;
     const same = placed.get(key);
-    if (same) same.parts.push(...parts);
+    if (same) pushAll(same.parts, parts);
     else placed.set(key, { at, side, parts: [...parts] });
   };
   for (const { line, parts } of moved) {
@@ -1316,6 +1348,16 @@ function bars(
   return new Map([...colors].map(([n, onLine]) => [n, barClass(onLine)]));
 }
 
+/**
+ * The opening marks of an ATX heading and the space after them (`## `), from the text of its line
+ * before a change's opener, with the hidden markers of other changes taken out; null when the text
+ * is anything else.
+ */
+export function headingMarks(before: string): string | null {
+  const shown = before.replace(/<!--[^]*?-->/g, '');
+  return /^ {0,3}#{1,6}[ \t]+$/.test(shown) ? shown : null;
+}
+
 /** Deleted text, pins and pilcrows, drawn in place of hidden markers. */
 class MarkupWidget extends WidgetType {
   readonly parts: readonly Part[];
@@ -1333,6 +1375,7 @@ class MarkupWidget extends WidgetType {
           part.text === this.parts[i]?.text &&
           part.className === this.parts[i]?.className &&
           part.whole === this.parts[i]?.whole &&
+          part.hang === this.parts[i]?.hang &&
           part.mark === this.parts[i]?.mark &&
           part.id === this.parts[i]?.id &&
           part.tint === this.parts[i]?.tint,
@@ -1367,10 +1410,20 @@ class MarkupWidget extends WidgetType {
         box.append(span);
         spans.push(box);
       }
+      if (part.hang) {
+        // The heading's marks again, unseen, before the new text: their room only while the
+        // heading's own marks show (the theme's `.rl-heading-hang`), so that the new text starts
+        // under the old. Drawn by the style, they are no text of the element.
+        const hang = document.createElement('span');
+        hang.className = 'rl-heading-hang';
+        hang.dataset['rlMarks'] = part.hang;
+        hang.setAttribute('aria-hidden', 'true');
+        spans.push(hang);
+      }
     }
     if (spans.length === 1) return spans[0]!;
     const wrap = document.createElement('span');
-    wrap.append(...spans);
+    for (const span of spans) wrap.append(span);
     return wrap;
   }
 
@@ -1404,6 +1457,7 @@ class StruckWidget extends WidgetType {
         (item, i) =>
           item.id === this.deleted[i]!.id &&
           item.quotes === this.deleted[i]!.quotes &&
+          item.moved === this.deleted[i]!.moved &&
           JSON.stringify(item.blocks) === JSON.stringify(this.deleted[i]!.blocks) &&
           [...item.colors].join() === [...this.deleted[i]!.colors].join(),
       )
@@ -1432,7 +1486,10 @@ class StruckWidget extends WidgetType {
       for (const block of deleted.blocks) {
         // A table is its own element, laid out as a table (`table/ghost-table.ts`), and no item.
         if (block.table) {
-          wrap.append(ghostTableDOM(block.table, deleted.id, bar));
+          const table = ghostTableDOM(block.table, deleted.id, bar);
+          // A moved table's old place is struck twice, as a moved row's is (#2235).
+          if (deleted.moved) table.classList.add('rl-ghost-moved');
+          wrap.append(table);
           item = false;
           continue;
         }
@@ -1490,6 +1547,7 @@ class StruckWidget extends WidgetType {
                 view,
                 block.runs.map((run) => run.text).join(''),
                 kind.kind === 'paragraph' && !quoted,
+                block.runs.some((run) => run.moved),
               )
             : null;
         if (picture) div.append(picture);
@@ -1499,7 +1557,7 @@ class StruckWidget extends WidgetType {
         }
         for (const run of picture ? [] : block.runs) {
           const span = document.createElement('span');
-          span.className = `rl-del ${colorClass(run.color)}`;
+          span.className = `rl-del${run.moved ? ' rl-moved' : ''} ${colorClass(run.color)}`;
           span.textContent = run.text;
           div.append(span);
         }
@@ -1690,7 +1748,7 @@ function draw(
   }
   const spans = changeSpans(model).sort((a, b) => a.from - b.from);
   const containerDrawn = containers?.(spans);
-  if (containerDrawn) ranges.push(...containerDrawn.ranges);
+  if (containerDrawn) pushAll(ranges, containerDrawn.ranges);
   for (const [n, className] of bars(doc, spans, model.hidden)) {
     const line = doc.line(n);
     const block = spanAt(model.blocks, line.from);
@@ -1881,7 +1939,10 @@ function advance(value: Display, tr: Transaction): Display | null {
     // What a ledger says of the marks far from the edit: an author, a move, a resolved thread.
     // The marks themselves, too: the scan is textual, so an unclosed `<!--` can swallow a marker far
     // below it, and a mark that stood far from the edit goes, or changes its place.
-    regions.push(...ledgerRegions(before, parsed, (pos) => changes.mapPos(pos, 1)));
+    pushAll(
+      regions,
+      ledgerRegions(before, parsed, (pos) => changes.mapPos(pos, 1)),
+    );
     const colors = colorsOf(state);
     const old = colorsOf(startState);
     if (
@@ -2501,6 +2562,12 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   // The new place of moved blocks: a double underline, after Word's marks for a move.
   '.rl-ins.rl-moved': { textDecorationStyle: 'double' },
+  // The heading's marks before a whole substitution's new text (`Part.hang`): no room unless the
+  // heading shows its own marks (the first thing on its line), then their room, unseen, so that the
+  // new text starts under the old (#2153).
+  '.rl-heading-hang': { display: 'none', visibility: 'hidden', whiteSpace: 'pre' },
+  '.rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
+  '.cm-line:has(> .rl-syntax:first-child) .rl-heading-hang': { display: 'inline' },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
   // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted
@@ -2514,6 +2581,10 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     textDecorationColor: 'var(--rl-color)',
     textDecorationThickness: '1px',
   },
+  // The old place of moved blocks: a double strikethrough, after Word's marks for a move, as a
+  // moved row's old place has (#2235).
+  '.rl-del.rl-moved': { textDecorationStyle: 'double' },
+  '.rl-ghost-table.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // Text whose formatting changed: a quiet dotted underline in its author's color.
   '.rl-fmt': {
     textDecorationLine: 'underline',
