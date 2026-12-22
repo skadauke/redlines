@@ -82,6 +82,7 @@ import {
   widenedFirstEdits,
   newestView,
   pendingInTheWay,
+  theirsInTheWayOf,
   standsWhole,
   tierOfCode,
 } from '@redlines/format';
@@ -1983,9 +1984,10 @@ function trackedSpec(
         if (asked) return asked;
       }
       // Another person's pending change in its way: asked whether to accept it, and the edit is
-      // tracked after (#1601).
+      // tracked after (#1601). So is an edit on a definition's lines that their change is in every
+      // unit of, where it can't be made untracked either (#1997).
       if (
-        pendingInTheWay(error) &&
+        (pendingInTheWay(error) || theirsInTheWayOf(error)) &&
         start.facet(untrackedAskFacet) &&
         !tr.isUserEvent(AUTOCORRECTION) &&
         tr.annotation(probeAnnotation) !== true
