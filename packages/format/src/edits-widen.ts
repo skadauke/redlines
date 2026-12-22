@@ -5,7 +5,7 @@
 
 import { EditError } from './errors.ts';
 import { itemMarkerLine, marksAround } from './fine-crossing.ts';
-import { TAKES_IN } from './format-blocks.ts';
+import { TAKES_IN } from './takes-in.ts';
 import { SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';

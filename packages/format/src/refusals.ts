@@ -688,7 +688,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
-    'packages/format/src/format-blocks.ts',
+    'packages/format/src/takes-in.ts',
     'TAKES_IN',
     'alert',
     'the words of the refusal in table-widen.ts below, where it is thrown',
