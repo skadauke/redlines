@@ -90,3 +90,66 @@ describe("Return twice at the end of an alert's text in a list item", () => {
       expect(html).toMatch(/<\/blockquote>\n<p>x<\/p>\n<\/li>/);
     });
 });
+
+// A quote (an alert too) in a tight list item, right above the next item: one replacement of the
+// list, with Track Changes on as off (#2222's second review).
+describe('Return at the end of a quote in a tight list item, right above the next item', () => {
+  for (const doc of ['- item⏎  > text here‸⏎- next', '- item⏎  > [!NOTE]⏎  > text here‸⏎- next'])
+    for (const keys of [['Enter'], ['Enter', X], ['Enter', 'Enter', X]] as Step[][])
+      it(named(doc, keys), () => {
+        expectAlike(doc, keys);
+      });
+});
+
+/** The file with every mark of Ada's (not Bo's) rejected. */
+function adaRejected(text: string): string {
+  let now = text;
+  for (let n = 0; n < 20; n++) {
+    const mark = parse(now).marks.find((found) => found.kind !== 'cmt' && found.entry.by !== 'bo');
+    if (!mark) break;
+    now = applyChanges(now, reject(now, mark.id));
+  }
+  return now;
+}
+
+// Bo's pending change on the quote's last line, or in the list under it: outside an item the one
+// insertion rewrites nothing of the list, so it is written there too, and Bo's change stays his
+// (#2222's second review).
+describe("Return twice at the end of a quote above a list, another person's change near", () => {
+  for (const doc of [
+    '> [!NOTE]⏎> text <ins>new </ins>here‸⏎- item',
+    '> [!NOTE]⏎> text here‸⏎- <ins>new </ins>item',
+    '> text <ins>new </ins>here‸⏎- item',
+    '> text here‸⏎- <ins>new </ins>item',
+  ])
+    for (const keys of [
+      ['Enter', X],
+      ['Enter', 'Enter', X],
+      ['Mod-Enter', 'Mod-Enter', X],
+    ] as Step[][])
+      it(named(doc, keys), () => {
+        const off = runScript({ name: doc, doc, keys, tc: false, others: 'bo', expect: {} });
+        const on = runScript({ name: doc, doc, keys, tc: true, others: 'bo', expect: {} });
+        expect(on.refusals).toEqual([]);
+        expect(newestView(on.file).text, 'newest view').toBe(newestView(off.file).text);
+        expect(body(adaRejected(on.file)), "Ada's changes rejected").toBe(body(on.start));
+        expect(parse(on.file).marks.filter((m) => m.entry.by === 'bo')).toHaveLength(1);
+        const problems = Object.entries(invariantProblems(on)).filter(([, found]) => found.length);
+        expect(problems, 'every invariant').toEqual([]);
+      });
+});
+
+// Right above a block that ends the paragraph and that no lazy line can be (a rule of `*`, a fence, a
+// heading, an HTML block), the two edits left the blank line untracked: with Track Changes on the
+// Return is asked about, in the words of a line break the format can't place yet, and nothing is
+// written (#2222's second review).
+describe('Return at the end of a quote right above a rule, a fence, a heading or an HTML block', () => {
+  for (const below of ['***', '```⏎code⏎```', '# Head', '<div>x</div>'])
+    for (const head of ['> [!NOTE]⏎', ''])
+      it(named(`${head}> text here‸⏎${below}`, ['Enter']), () => {
+        const doc = `${head}> text here‸⏎${below}`;
+        const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, expect: {} });
+        expect(on.refusals).toEqual(["A line break at the end of this text can't be tracked."]);
+        expect(on.file).toBe(on.start);
+      });
+});

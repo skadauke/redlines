@@ -1106,26 +1106,35 @@ function returnInOpen(state: EditorState, head: number): KeyEdit | null {
 
 /** A rule of `-` (three or more, spaces between allowed), which reads as an underline under text. */
 const DASH_RULE = /^ {0,3}-[ \t]*-[ \t]*-[ \t-]*$/;
+/**
+ * A line that ends the paragraph above it and that no lazy line can be: a rule of `*` or `_`, an
+ * opening fence, an ATX heading, or the start of an HTML block that may interrupt a paragraph (not a
+ * comment, which Redlines' own markers are). With Track Changes on, the format has no place yet for
+ * the one insertion's last line break in front of these (it has one in front of an item and a rule
+ * of `-`), and refuses it, which the editor asks about: the two edits would leave the blank line
+ * untracked, and rejecting wouldn't give the file back (#2222's review).
+ */
+const ENDS_PARAGRAPH =
+  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
 /** The start of a list item. */
 const ITEM_START = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /**
- * Whether the line right under a quote's last line (`last`) is a rule of `-` or a list item (the
- * next item, where the quote is an item's first block), in a list where no one has a pending mark:
- * the shapes of #2069, where Return's empty paragraph and the blank line below it go in as one
- * insertion.
+ * Whether the line right under a quote's last line (`last`) ends the quote's paragraph without a
+ * blank line: a rule, a fence, a heading or an HTML block, or a list item (in a list item, the next
+ * item, in a list where no one has a pending mark): the shapes of #2069, where Return's empty
+ * paragraph and the blank line below it go in as one insertion.
  */
 function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
   if (!block.containers.some((c) => c.kind === 'quote')) return false;
   const { doc } = state;
   if (last.number >= doc.lines) return false;
   const below = doc.line(last.number + 1).text;
-  if (DASH_RULE.test(below)) return true;
+  if (DASH_RULE.test(below) || ENDS_PARAGRAPH.test(below)) return true;
   if (!ITEM_START.test(below)) return false;
-  // In an item, only where the quote is the item's first block, on its marker's line (`- > two`):
-  // a quote further down a loose item is followed by the next item's blank line already.
-  const inItem = block.containers.some((c) => c.kind === 'item');
-  if (inItem && !ITEM_START.test(doc.lineAt(block.lines.from).text)) return false;
+  // Outside an item the one insertion is at the quote's end and rewrites nothing of the list below,
+  // so another person's mark there, or on the quote's last line, stays as it is.
+  if (!block.containers.some((c) => c.kind === 'item')) return true;
   // The list's lines, up and down to the first line out of it (one neither blank, indented nor an
   // item, or below a blank line, one neither indented nor an item): none of them holds a marker.
   const inList = (text: string) => /^[ \t]/.test(text) || ITEM_START.test(text);
@@ -1176,10 +1185,10 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
     // Under code that is one insertion at the end of its closing line (the same text): the
     // format writes it as one break there, where two edits would part a quote or an item. So it is
     // for the shapes where the two edits are refused together, or the blank line goes in untracked,
-    // and the letter typed next went into the text above (#2069, #2222's review): a quote's text
-    // right above a rule of `-`, and a quote (an alert too) right above a list item, where no one
-    // else has a pending change in the list (in an item, the one insertion is written over the whole
-    // list, which would take that change in).
+    // and the letter typed next went into the text above (#2069, #2222's review): a quote's text (an
+    // alert's too) right above a rule, a fence, a heading, an HTML block or a list item, where, in a
+    // list item, no one else has a pending change in the list (there the one insertion is written
+    // over the whole list, which would take that change in).
     if ((block.kind === 'code' || gluedBelow(state, block, last)) && last.to < state.doc.length) {
       changes[0] = { from: at, insert: `${insert}\n${below}` };
       merged = true;
