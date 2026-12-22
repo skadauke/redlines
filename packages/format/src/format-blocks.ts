@@ -1590,8 +1590,9 @@ function hasSibling(text: string, block: Block): boolean {
     }
     at = start;
   }
-  const end = lineEnd(text, block.end);
-  return end < text.length && kind(lineAt(text, end + 1)) === own;
+  // Below: the line after the item's last, past the whole of its line break (`\r\n` too).
+  const next = text.indexOf('\n', lineEnd(text, block.end));
+  return next !== -1 && kind(lineAt(text, next + 1)) === own;
 }
 
 /** The box of a task item on the line at `line`: where its mark goes is the character in it. */
