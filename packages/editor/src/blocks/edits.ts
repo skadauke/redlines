@@ -782,6 +782,56 @@ const NEEDS_BLANK_LINE =
 /** Why Return at the start of a nested list's first item, under a line that ends in a hard break, is refused. */
 const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break can't be tracked.";
 
+/**
+ * Return at the start of a done task's text with Track Changes on (#2285): a task not done above it,
+ * as one insertion at the end of the line above (the item above's last line, the blank line over
+ * a tight list, or the line of text over a loose one), the caret staying with the text. Null
+ * elsewhere.
+ */
+function doneTaskAbove(
+  state: EditorState,
+  item: Item,
+  boxFrom: number,
+  textFrom: number,
+  start: number,
+  between: string,
+): KeyEdit | null {
+  const { doc } = state;
+  const quotes = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
+  const unchecked = state.sliceDoc(boxFrom, textFrom).replace(/^\[[xX]\]/, '[ ]');
+  const line = `\n${item.indent}${item.marker}${item.after}${unchecked}`;
+  const n = item.line.number;
+  if (n === 1) return null;
+  const over = doc.line(n - 1);
+  // The list's first item after a blank line in the same container: a tight list's on that blank
+  // line, a loose list's with the others (the format puts no closer on the blank line under it).
+  const first = BLANK.test(over.text) && n > 2 && quotes(over.text) === quotes(item.line.text);
+  if (!item.node.prevSibling && !first) return null;
+  if (first && !item.loose) {
+    const insert = line;
+    return {
+      changes: [{ from: over.to, insert }],
+      selection: EditorSelection.single(start + insert.length),
+      userEvent: 'input.break',
+      caretAt: start,
+    };
+  }
+  // Under the item above, or the line of text above a loose list: at the end of the last line with
+  // text, with the list's blank line in a loose list.
+  let k = n - 1;
+  while (k > 1 && BLANK.test(doc.line(k).text)) k--;
+  if (BLANK.test(doc.line(k).text)) return null;
+  if (first && quotes(doc.line(k).text) !== quotes(item.line.text)) return null;
+  const at = doc.line(k).to;
+  const insert = `${between}${line}`;
+  return {
+    changes: [{ from: at, insert }],
+    selection: EditorSelection.single(start + insert.length),
+    userEvent: 'input.break',
+    caretAt: start,
+  };
+}
+
 /** Return in a paragraph of a list item. */
 function returnInItem(state: EditorState, block: Block, head: number): KeyEdit | null {
   const items = itemsAround(state, block);
@@ -851,6 +901,17 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // keeps the box as it is, and the item takes a copy of it.
     const box = item.node.getChild('Task');
     const tracking = state.field(trackingField, false);
+    // A done task (`- [x] ‸Book the room`) with Track Changes on: the empty item above is a task not
+    // done, as with Track Changes off (#2285), written at the end of the line above, so that the
+    // done item's line, its box and another person's marks on it stay as they are: as Return at the
+    // end of the item above writes it, or, for a list's first item under a line of text, in the one
+    // insertion above. Where the item's container has no line above it (a list's first item on the
+    // container's first line), the key writes as it does for any task: the new item takes a copy of
+    // the box; and where the format refuses the write, too.
+    const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
+    const done = isDone
+      ? doneTaskAbove(state, item, box.from, block.text.from, start, between)
+      : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
@@ -895,8 +956,11 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       // belongs to the list). A blank line there, after the one that goes over the item, was
       // written as two splits, the second a marker line in column 0, which ended the item above
       // (walk seed 23 of the lists side by side).
-      // A task item's box goes with it, as the other forms of the key keep it.
-      const copy = box ? state.sliceDoc(box.from, block.text.from) : '';
+      // A task item's box goes with it, as the other forms of the key keep it; a done one's as a box
+      // not done.
+      const copy = box
+        ? state.sliceDoc(box.from, block.text.from).replace(isDone ? /^\[[xX]\]/ : /(?!)/, '[ ]')
+        : '';
       const joined = `\n${blankOf(item.indent)}\n${item.indent}${item.marker}${item.after}${copy}`;
       return {
         changes: [{ from: above.to, insert: joined }],
@@ -908,12 +972,13 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     }
     const apart = above && under ? [{ from: above.to, insert: `\n${blankOf(item.indent)}` }] : [];
     const added = apart.reduce((total, change) => total + change.insert.length, 0);
-    return {
+    const edit: KeyEdit = {
       changes: [...apart, { from: at, insert }],
       selection: EditorSelection.single(start + added + insert.length),
       userEvent: 'input.break',
       caretAt: start,
     };
+    return done ? { ...done, fallback: edit } : edit;
   }
   // The start of a later paragraph of the item: an empty paragraph above it, in the item, as in
   // any paragraph (Return, and Shift-Return which is Return here, never a new item; #621).
