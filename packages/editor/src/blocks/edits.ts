@@ -1377,6 +1377,26 @@ export function splitAt(
   };
 }
 
+/** Text after a quote's `> ` that would read as a block of its own, not the paragraph's text. */
+const BLOCK_START =
+  /^(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|#{1,6}(?:[ \t]|$)|```|~~~|<|\||[ \t]*$|=+[ \t]*$|-+[ \t]*$|(?:[*_][ \t]*){3,}$|[ \t])/;
+
+/**
+ * What goes in front of a lazy line's text (`next`, whose leading syntax is `syntax` long) to make it
+ * the start of a new paragraph in the quote whose continuation is `cont`: the rest of the blank
+ * line, a line break and the continuation. Null where the line isn't lazy (it has the quote's `>`),
+ * where its syntax isn't the start of the blank line's, or where its text would read as a block.
+ */
+function lazyStart(next: string, syntax: number, cont: string): string | null {
+  const quotes = (text: string) => (text.match(/>/g) ?? []).length;
+  const own = next.slice(0, syntax);
+  if (quotes(own) >= quotes(cont)) return null;
+  const blank = blankOf(cont);
+  if (!blank.startsWith(own)) return null;
+  if (BLOCK_START.test(next.slice(syntax))) return null;
+  return `${blank.slice(own.length)}\n${cont}`;
+}
+
 /** Return in the middle of a block's text: two blocks of its kind, the caret at the second's start. */
 function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit {
   const cont = continuation(state, block);
@@ -1408,17 +1428,23 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
     // both go in front of it, since rejecting a split of one would take the soft line break too.
     const next = doc.line(line.number + 1);
     const syntax = /^[ \t>]*/.exec(next.text)?.[0].length ?? 0;
-    // A lazy line, without the quote's `>`, after a blank line of the quote is out of it: the line
-    // break and the line's own syntax are written as the new paragraph's start in the quote, so that
-    // the text stays in it (#2092).
-    const quotes = (text: string) => (text.match(/>/g) ?? []).length;
-    if (quotes(next.text.slice(0, syntax)) < quotes(cont)) {
-      insert = `\n${blankOf(cont)}\n${cont}`;
+    // A lazy line, without the quote's `>`, after a blank line of the quote is out of it: the new
+    // paragraph's start in the quote goes in front of the lazy text, after the syntax it shares with
+    // the blank line, so that the text stays in the quote (#2092). It is one insertion there: nothing
+    // is taken out, so another person's mark hidden at the end of the line above stays as it was,
+    // with Track Changes off too. A lazy line that would read as a block of its own in the quote (a
+    // rule, an underline, a table row, a list item, a heading, a fence, HTML) keeps the write below,
+    // and so does a quote in a list item: there the tracked write widens the insertion over the
+    // quote's text, and would take in another person's mark hidden at the end of its line.
+    const inItem = block.containers.some((c) => c.kind === 'item');
+    const lazy = inItem ? null : lazyStart(next.text, syntax, cont);
+    if (lazy !== null) {
+      const from = next.from + syntax;
       return {
-        changes: [{ from: head, to: next.from + syntax, insert }],
-        selection: EditorSelection.single(head + insert.length),
+        changes: [{ from, insert: lazy }],
+        selection: EditorSelection.single(from + lazy.length),
         userEvent: 'input.break',
-        caretAt: next.from + syntax,
+        caretAt: from,
       };
     }
     insert = state.field(trackingField, false)
