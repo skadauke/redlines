@@ -504,11 +504,13 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- two⏎- a⏎⏎more⏎' },
       },
       {
+        // The lines after the first stay in the item, as the same lines pasted as Markdown do
+        // (#2191): the items are the item's own list.
         name: 'a paragraph and then items: the first line is text at the caret',
         doc: '- one⏎- two‸⏎',
         paste: 'more⏎⏎- a',
-        off: { file: '- one⏎- twomore⏎⏎- a⏎' },
-        on: { newest: '- one⏎- twomore⏎⏎- a⏎' },
+        off: { file: '- one⏎- twomore⏎⏎  - a⏎' },
+        on: { newest: '- one⏎- twomore⏎⏎  - a⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',

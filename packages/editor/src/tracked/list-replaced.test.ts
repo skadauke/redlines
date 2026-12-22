@@ -144,13 +144,17 @@ describe('a list replaced whole, its first new item under the opener (#2106)', (
     expect(editor.view.contentDOM.textContent).not.toContain('<!-');
   });
 
-  it('leaves a replacement whose new text starts with a paragraph drawn as before', () => {
+  // A list replaced by a paragraph is a block made another kind of block, drawn as one (#2187):
+  // the struck items above the paragraph, no longer struck source on its line.
+  it('draws a list replaced by a paragraph as its struck items above the paragraph (#2187)', () => {
     const editor = load(
       withLedger('One.\n\n<!--sub k3x9 - a\\n- b-->\nNew text.<!--/k3x9-->\n\nAfter.'),
     );
-    expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
+    expect(
+      [...editor.view.contentDOM.querySelectorAll('.rl-struck')].map((el) => el.textContent),
+    ).toEqual(['•a', '•b']);
     const [line] = linesWith(editor, 'New text.');
-    expect(line?.querySelector('.rl-del')?.textContent).toBe('- a - b');
+    expect(line?.querySelector('.rl-del')).toBeNull();
   });
 
   it('draws no struck list in Simple and Clean', () => {
