@@ -536,12 +536,18 @@ export function allowanceFree(run) {
   return false;
 }
 
+/** The words of the size steps' warning when a bundle was over its budget by the Epic's allowance. */
+export const ALLOWANCE_WARNING = "within the Epic's allowance";
+
 /**
  * The `static` job the budgets step reads (#2210): of the CI `static` check runs at the head,
  * the newest of those whose workflow run measured without the Epic's allowance. A run with the
- * allowance never counts, whatever its result and however new.
+ * allowance never counts, whatever its result and however new; nor does one that warned that a
+ * bundle was over its budget within the allowance (`allowanceUsed`), whatever its event and
+ * branch said: a fork's pull request into `epic/*`, or a pull request retargeted from `epic/*` to
+ * main with no new push, is one whose base the branch's pull requests don't show now.
  * @param {{ name: string, conclusion: string | null, url: string, sha: string,
- *   startedAt: string | null, suite: number }[]} checks
+ *   startedAt: string | null, suite: number, allowanceUsed?: boolean }[]} checks
  * @param {{ id: number, event: string, headBranch: string, suite: number }[]} runs
  * @param {Record<string, string[]>} bases the bases of every pull request from each branch
  * @returns {SizeCheck | null}
@@ -551,7 +557,7 @@ export function sizeCheckOf(checks, runs, bases) {
     .filter((check) => check.name === 'static')
     .flatMap((check) => {
       const run = runs.find((each) => each.suite === check.suite);
-      if (!run) return [];
+      if (!run || check.allowanceUsed) return [];
       const ok = allowanceFree({ ...run, bases: bases[run.headBranch] ?? [] });
       return ok ? [{ check, run }] : [];
     })
@@ -761,10 +767,24 @@ function judgeJourneys(facts) {
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
   const passed = (proof.passed ?? 0) + (proof.flaky ?? 0);
   const excused = proof.excused ?? [];
-  // An excused skip names its place, its look and its reason (the recorder held the rest: the
-  // test's own `test.skip`, and a pass in another look); a proof whose skips don't is none.
-  if (excused.some((skip) => !skip.at || !skip.look || !skip.reason)) {
-    return missing(`the recorded run excuses a skip without its place, look or reason: ${how}`);
+  // An excused skip names its test, its place, its look and its reason (the recorder held the
+  // rest: the test's own `test.skip`, and a pass in another look); a proof whose skips don't is
+  // none, and so is one that excuses a test in every look, which passed in none (a stale or
+  // hand-edited proof).
+  if (excused.some((skip) => !skip.at || !skip.title || !skip.look || !skip.reason)) {
+    return missing(`the recorded run excuses a skip without its test, look or reason: ${how}`);
+  }
+  const everywhere = excused.find((skip) =>
+    LOOKS.every((look) =>
+      excused.some(
+        (other) => other.at === skip.at && other.title === skip.title && other.look === look,
+      ),
+    ),
+  );
+  if (everywhere) {
+    return missing(
+      `the recorded run excuses ${everywhere.at} (${everywhere.title}) in every look: ${how}`,
+    );
   }
   if (
     proof.absent ||
@@ -1856,9 +1876,10 @@ export function readProofs(comments) {
  */
 
 /**
- * @typedef {{ key: string, id: string, at: string, look: string, status: string,
+ * @typedef {{ key: string, id: string, at: string, title: string, look: string, status: string,
  *   skip: { reason: string | null, fixme: boolean } }} ReportedTest
- * `id` names the test in every look (its file, place and titles), `at` is its `file:line`, and
+ * `id` names the test in every look (its file, place and titles), `at` is its `file:line`,
+ * `title` its titles (describe › test), and
  * `skip` is what its annotations say of a skip: the reason of its own `test.skip`, and whether a
  * `test.fixme` marked it.
  */
@@ -1880,7 +1901,8 @@ export function testsOf(report) {
       for (const test of spec.tests ?? []) {
         const look = test.projectName ?? '';
         const where = `${spec.file ?? ''}:${spec.line ?? 0}:${spec.column ?? 0}`;
-        const id = `${where} ${[...here, spec.title ?? ''].join(' › ')}`;
+        const title = [...here, spec.title ?? ''].join(' › ');
+        const id = `${where} ${title}`;
         // A skip made in the test's body is in its result's annotations; one made before it ran,
         // in the test's. Both are read.
         const notes = [
@@ -1895,6 +1917,7 @@ export function testsOf(report) {
           key: `${look} ${id}`,
           id,
           at: `${spec.file ?? ''}:${spec.line ?? 0}`,
+          title,
           look,
           status: test.status ?? 'skipped',
           skip: { reason: reason ?? null, fixme: notes.some((note) => note.type === 'fixme') },
@@ -1908,9 +1931,9 @@ export function testsOf(report) {
 }
 
 /**
- * @typedef {{ at: string, look: string, reason: string }} Excused
- * A skipped journey the run is whole without (#2210): its test skipped itself in this look, with
- * a reason, and passed in another look of the same run.
+ * @typedef {{ at: string, title: string, look: string, reason: string }} Excused
+ * A skipped journey the run is whole without (#2210): its test (at `at`, named `title`) skipped
+ * itself in this look, with a reason, and passed in another of the four looks of the same run.
  */
 
 /**
@@ -1942,9 +1965,12 @@ export function journeysOf(report, list) {
   const listed = testsOf(list);
   const tests = testsOf(report);
   const ran = new Map(tests.map((test) => [test.key, test]));
+  // A pass counts only in one of the four looks: a report with other projects (a hand-made or
+  // foreign one) excuses nothing by them.
   const passedIn = new Set(
     tests
       .filter((test) => test.status === 'expected' || test.status === 'flaky')
+      .filter((test) => LOOKS.includes(test.look))
       .map((test) => test.id),
   );
   const counts = { passed: 0, flaky: 0, failed: 0, skipped: 0, absent: 0 };
@@ -1964,7 +1990,12 @@ export function journeysOf(report, list) {
     else {
       const why = status === 'skipped' ? unexcused(got, passedIn) : `status ${status}`;
       if (why === null) {
-        excused.push({ at: got.at, look: got.look, reason: got.skip.reason ?? '' });
+        excused.push({
+          at: got.at,
+          title: got.title,
+          look: got.look,
+          reason: got.skip.reason ?? '',
+        });
         continue;
       }
       counts.skipped++;

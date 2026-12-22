@@ -199,7 +199,10 @@ jobs:
           elif ! git diff --name-only --no-renames "$base" HEAD > changed.txt 2>/dev/null; then
             all=true
           fi
-          echo "Changed files:"; cat changed.txt
+          # The names go to the log between stop-commands markers, so that none is read as a
+          # workflow command.
+          stop=$(openssl rand -hex 16)
+          echo "Changed files:"; echo "::stop-commands::$stop"; cat changed.txt; echo "::$stop::"
           flag() { # flag <name> <extended regex>
             if [ "$all" = true ] || grep -Eq '^\.github/workflows/' changed.txt \
               || grep -Eq "$2" changed.txt; then
