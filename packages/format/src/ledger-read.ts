@@ -1,7 +1,7 @@
 // Reading the ledger (format §5): finding the comment, parsing its YAML, and turning the result into
 // a `Ledger`. Nothing here throws: a ledger that can't be read becomes an empty one and a warning.
 
-import { isPair, isScalar, parseDocument, visit } from 'yaml';
+import { isScalar, parseDocument, visit } from 'yaml';
 import { isId } from './ids.ts';
 import { decodeText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -109,19 +109,22 @@ export function readSpan(span: LedgerSpan): LedgerRead {
 
 /** Whether the ledger of `span` can be read: `readSpan(span).valid`, without turning its entries
  * into a `Ledger`. Only CRs alone for line breaks, YAML that can't be read (`yamlOf`: not valid, a
- * key twice, too many aliases, or an alias inside the value it names), or YAML that isn't a mapping
- * make a ledger invalid (`readLedger`); a fault in an entry is only a warning. Every tracked edit
- * asks before it writes: reading thousands of entries for it was most of what a letter typed beside
- * them cost (#2194). */
+ * key twice, too many aliases), YAML that isn't a mapping, or a value that holds itself where the
+ * reader reads it (an alias can build one) make a ledger invalid (`readLedger`); any other fault in
+ * an entry is only a warning. Every tracked edit asks before it writes: reading thousands of
+ * entries for it was most of what a letter typed beside them cost (#2194). A ledger with an alias,
+ * which Redlines never writes, is read whole, since only that tells where a value that holds
+ * itself is read (#2224). */
 export function spanReadable(span: LedgerSpan): boolean {
   if (span.crLines) return false;
-  let doc: unknown;
+  let read: YamlRead;
   try {
-    doc = yamlOf(lastOfRepeatedSettings(span.source));
+    read = yamlReadOf(lastOfRepeatedSettings(span.source));
   } catch {
     return false;
   }
-  return doc === null || doc === undefined || isMap(doc);
+  if (read.aliased) return readSpan(span).valid;
+  return read.doc === null || read.doc === undefined || isMap(read.doc);
 }
 
 /** A ledger with nothing in it. */
@@ -197,12 +200,20 @@ function strings(value: unknown): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
-function toYamlValue(value: unknown): YamlValue {
+/** Thrown where a value read for the ledger holds itself, which an alias can build: no reading of
+ * it ends, so the ledger can't be read (format §5.1, #2224). */
+class HoldsItself extends Error {}
+
+function toYamlValue(value: unknown, open = new Set<object>()): YamlValue {
   if (typeof value === 'string') return decodeValue(value);
-  if (Array.isArray(value)) return value.map(toYamlValue);
-  if (isMap(value))
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toYamlValue(v)]));
-  return '';
+  if (!Array.isArray(value) && !isMap(value)) return '';
+  if (open.has(value)) throw new HoldsItself('A value of the ledger holds itself');
+  open.add(value);
+  const read = Array.isArray(value)
+    ? value.map((item) => toYamlValue(item, open))
+    : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toYamlValue(v, open)]));
+  open.delete(value);
+  return read;
 }
 
 /** `handle time`, as in `resolved` and `likes`. */
@@ -216,7 +227,14 @@ function byAt(value: string): { by: string; at: string } {
 /** The YAML of the ledgers read last. A change, and the checks after it, read the same few ledgers
  * again and again, and reading YAML is most of the time a decision takes. What is kept is only read,
  * never changed: `readLedger` copies every value it uses. */
-const yamlRead = new Map<string, { doc: unknown } | { error: unknown }>();
+const yamlRead = new Map<string, YamlRead | { error: unknown }>();
+
+/** The YAML of a ledger, and whether it holds an alias, which can build a value that holds itself
+ * (`&x {self: *x}`, `&x {? &k {v: *x} : 1, other: *k}`). */
+interface YamlRead {
+  doc: unknown;
+  aliased: boolean;
+}
 const YAML_KEPT = 64;
 
 /**
@@ -224,7 +242,7 @@ const YAML_KEPT = 64;
  * twice. The `yaml` package's own check (`uniqueKeys`) compares each key with every key before it,
  * so a ledger of 20,000 marks took 12 s to read, against 1 s with the check made here, with a set.
  */
-function parseYamlUnique(source: string): unknown {
+function parseYamlUnique(source: string): YamlRead {
   const document = parseDocument(source, {
     schema: 'failsafe',
     uniqueKeys: false,
@@ -232,17 +250,10 @@ function parseYamlUnique(source: string): unknown {
   });
   const [error] = document.errors;
   if (error !== undefined) throw error;
+  let aliased = false;
   visit(document, {
-    // An alias inside the value it names (`&x {self: *x}`, `&x [[*x]]`) makes a value that holds
-    // itself, which no reading of the ledger ends on: the ledger can't be read, as YAML that is not
-    // valid (format §5.1). An alias can only name a node before it, so every such value has one
-    // that names a node it stands in. A map that is its own key (`&x {? *x : 1}`) is read, with
-    // the key as text, as before, and so is one whose key holds it (`&x {? [*x] : 1}`).
-    Alias(_, alias, path) {
-      const node = alias.resolve(document);
-      if (node !== undefined && path.includes(node) && !inKey(alias, path)) {
-        throw new Error('An alias refers to a node that holds it');
-      }
+    Alias() {
+      aliased = true;
     },
     Map(_, map) {
       const seen = new Set<unknown>();
@@ -255,19 +266,18 @@ function parseYamlUnique(source: string): unknown {
       }
     },
   });
-  return document.toJS();
-}
-
-/** Whether `node`, reached by `path`, stands in the key of a pair. */
-function inKey(node: unknown, path: readonly unknown[]): boolean {
-  return path.some((step, i) => isPair(step) && step.key === (path[i + 1] ?? node));
+  return { doc: document.toJS(), aliased };
 }
 
 function yamlOf(source: string): unknown {
+  return yamlReadOf(source).doc;
+}
+
+function yamlReadOf(source: string): YamlRead {
   let found = yamlRead.get(source);
   if (found === undefined) {
     try {
-      found = { doc: parseYamlUnique(source) };
+      found = parseYamlUnique(source);
     } catch (error) {
       found = { error };
     }
@@ -275,7 +285,7 @@ function yamlOf(source: string): unknown {
     yamlRead.set(source, found);
   }
   if ('error' in found) throw found.error;
-  return found.doc;
+  return found;
 }
 
 /** A setting that is one word, which keeping both sides of a merge can leave twice (format §7.3). */
@@ -305,6 +315,21 @@ function lastOfRepeatedSettings(source: string): string {
 
 /** Reads the YAML inside a ledger comment. `range` is attached to the warnings. */
 function readLedger(source: string, range: Range): LedgerRead {
+  try {
+    return readLedgerOnce(source, range);
+  } catch (error) {
+    if (!(error instanceof HoldsItself)) throw error;
+    return {
+      ledger: emptyLedger(),
+      warnings: [
+        { code: 'bad-ledger', message: `The ledger is not valid YAML: ${error.message}`, range },
+      ],
+      valid: false,
+    };
+  }
+}
+
+function readLedgerOnce(source: string, range: Range): LedgerRead {
   const warnings: Warning[] = [];
   const warn = (code: WarningCode, message: string, id?: string) =>
     warnings.push(id === undefined ? { code, message, range } : { code, message, range, id });

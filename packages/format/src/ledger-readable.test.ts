@@ -10,6 +10,21 @@ import { file } from './test-helpers.ts';
 const BODY = 'Hello world.\n\n';
 const ledger = (yaml: string) => `${BODY}<!-- redlines\n${yaml}-->\n`;
 
+/** Ledgers whose value holds itself through an anchor set in a key, and named in a value. */
+const HOLDS_ITSELF_THROUGH_A_KEY: [string, string][] = [
+  ['through a key that is a map', 'version: 1\nwobble: &x\n  ? &k {v: *x}\n  : 1\n  other: *k\n'],
+  [
+    'through a key, in a mark entry',
+    'version: 1\nmarks:\n  bcdf: &x\n    by: ada\n    ? &k {v: *x}\n    : 1\n    self: *k\n',
+  ],
+  ['through a key that is a list', 'version: 1\nwobble: &x\n  ? &k [*x]\n  : 1\n  other: *k\n'],
+  ['through a key of the whole ledger', '--- &x\n? &k [*x]\n: 1\nother: *k\n'],
+  [
+    'through a key, further down',
+    'version: 1\nwobble: &x\n  ? {a: {b: &k [*x]}}\n  : 1\n  other: [[*k]]\n',
+  ],
+];
+
 const CASES: [string, string][] = [
   ['a ledger the app writes', file('Hello world.', { bcdf: 'ada' })],
   ['an empty ledger', ledger('')],
@@ -37,6 +52,13 @@ const CASES: [string, string][] = [
     ledger('version: 1\nwobble: &x {? *x : 1}\n'),
   ],
   ['a map whose key holds it', ledger('version: 1\nwobble: &x {? [*x] : 1}\n')],
+  // A value that holds itself through an anchor set in a key (the review of #2224, round 2).
+  ...HOLDS_ITSELF_THROUGH_A_KEY.map(([name, yaml]): [string, string] => [name, ledger(yaml)]),
+  // A value that holds itself where the reader takes only text: it is never read, and the ledger
+  // reads as before.
+  ['a setting that holds itself', ledger('version: 1\ntracking: &x [*x]\n')],
+  ['a version that holds itself', ledger('version: &x [*x]\n')],
+  ['a note that holds itself', ledger('version: 1\nmarks:\n  bcdf: &x {by: ada, note: [*x]}\n')],
   [
     'aliases that expand to a tree too large to read',
     ledger(
@@ -66,6 +88,7 @@ describe('spanReadable', () => {
     for (const yaml of [
       'version: 1\nmarks:\n  bcdf: {by: ada}\n  bcdg: &x {by: ada, self: *x}\n',
       'version: 1\nmarks:\n  bcdf: {by: ada}\nwobble: &x [*x]\n',
+      ...HOLDS_ITSELF_THROUGH_A_KEY.map(([, yaml]) => yaml),
     ]) {
       const text = ledger(yaml);
       const span = findLedger(text)!;
@@ -147,6 +170,15 @@ const LINES = [
   'wobble: &k {? *k : 1}',
   'wobble: {a: &i [x], b: *i}',
   'people: &p [ada]',
+  // An anchor set in a key and named in a value, the value holding itself through it, and values
+  // that hold themselves where the reader takes only text (#2224).
+  'wobble: &a {? &b {v: *a} : 1, other: *b}',
+  '  bcdn: &f {by: ada, ? &g [*f] : 1, self: *g}',
+  'wobble: &d {? {a: {b: &q [*d]}} : 1, other: [[*q]]}',
+  '--- &r {? &t [*r] : 1, other: *t}',
+  'tracking: &u [*u]',
+  'people: &v {ada: {name: A, me: *v}}',
+  '  bcdp: &h {by: ada, note: [*h]}',
   '!tag thing',
   '%YAML 1.2',
   '---',
