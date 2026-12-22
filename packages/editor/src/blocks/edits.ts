@@ -1152,7 +1152,10 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     return after;
   }
   const line = state.doc.lineAt(head);
-  if (head === line.to && line.to < block.text.to && fenceShape(state, line)) {
+  // The end of the line, or in front of the hidden markers that end it: the author's own insertion
+  // typed there ends in its closer, which the caret stays in front of (#2286).
+  const atLineEnd = head === line.to || head === pastHidden(state, line.to, false);
+  if (atLineEnd && line.to < block.text.to && fenceShape(state, line)) {
     // Above a Quarto div's closing fence, which the parse reads as a line of the item's text: the
     // end of the div's text. In a list in the div, the new item goes under the line, the fence
     // staying on its own line below it (#2189), never in the new item.

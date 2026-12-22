@@ -20,6 +20,13 @@ describe('words typed into an empty callout, Return between them', () => {
   for (const [shape, doc] of [
     ['the top level', '::: {.callout-note}⏎‸⏎:::⏎⏎After.'],
     ['a nested div', ':::: {.columns}⏎::: {.callout-note}⏎‸⏎:::⏎::::⏎⏎After.'],
+    // In a list item: the next word stays in the callout, as Track Changes off writes it, never
+    // a new item outside it (#2286, second look). In a tight item Track Changes off writes a new
+    // item there (the fence is a line of the item's first paragraph to the editor), and on does too.
+    ['a loose item', '- Intro.⏎⏎  ::: {.callout-note}⏎  ‸⏎  :::⏎⏎- Next.'],
+    ['a tight item', '- Intro.⏎  ::: {.callout-note}⏎  ‸⏎  :::⏎- Next.'],
+    ['a nested item', '- A⏎⏎  - Intro.⏎⏎    ::: {.callout-note}⏎    ‸⏎    :::⏎⏎- Next.'],
+    ['a task', '- [ ] Intro.⏎⏎  ::: {.callout-note}⏎  ‸⏎  :::⏎⏎- [ ] Next.'],
   ] as const) {
     for (const words of [
       ['Hi', 't'],
@@ -47,7 +54,13 @@ describe('words typed into an empty callout, Return between them', () => {
         expect(on.refusals).toEqual([]);
         // Every word, each a paragraph of its own in the callout.
         const view = newestView(on.file).text;
-        for (const word of words) expect(view).toMatch(new RegExp(`(^|\\n)[> ]*${word}\\n`));
+        for (const word of words) expect(view).toMatch(new RegExp(`(^|\\n)[> -]*${word}\\n`));
+        // In a loose item, a nested one and a task, the words are the callout's, under its fence.
+        if (shape !== 'a tight item') {
+          for (const word of words)
+            expect(view).toMatch(new RegExp(`\\n {2,4}${word}\\n|^${word}\\n|\\n${word}\\n`));
+          expect(view).not.toMatch(/\n *- (?:\[ \] )?(?:t|there|two|three)\n/);
+        }
         expect(view, 'the newest view is the file Track Changes off writes').toBe(off.file);
         // The suite's `render` invariant reads the file with micromark alone, for which a fence is
         // text: a plain preview of a `.qmd` reads these writes otherwise, as docs/hardening.md says.
