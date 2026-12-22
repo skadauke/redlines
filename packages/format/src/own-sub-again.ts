@@ -1,0 +1,288 @@
+// An edit in the new text of the author's own pending substitution (format §3.6, "Editing your own
+// pending change"): a picture aligned, then aligned back, then aligned again (#2031). The new text
+// is the author's, so the edit changes it in place; where it is the old text again, the
+// substitution goes. It never writes a second substitution inside the first, which a reader can't
+// find the picture in.
+
+import { applyChanges } from './changes.ts';
+import { reject } from './decide.ts';
+import { changesBetween } from './edit-support.ts';
+import { parse } from './parse.ts';
+import { payloadMarksOf } from './payload-marks.ts';
+import { readHtmlExactly } from './micromark-read.ts';
+import type { EditContext, MarkRange, TextChange } from './types.ts';
+import { newestView } from './views.ts';
+
+/** A tag alone on its line with a closer right after it. */
+const LONE_TAG_CLOSED = /(?:^|\n)[ \t>]*<[^<>\n]+><!--\/[a-z0-9]{4}-->/;
+/** New text that ends in a tag alone on its line, which its closer would follow on that line. */
+const LONE_TAG_END = /(?:^|\n)[ \t>]*<[^<>\n]+>$/;
+
+/** `text` without the line breaks (and the spaces on those lines) at its start and its end. */
+function trimmed(text: string): string {
+  return text.replace(/^(?:[ \t]*\r?\n)+/, '').replace(/(?:\r?\n[ \t]*)+$/, '');
+}
+
+interface Written {
+  changes: TextChange[];
+  markIds: string[];
+  extendedIds: string[];
+}
+
+/**
+ * `write()`, the edit as the writers make it, or, where `edits` lie in the new text of one pending
+ * substitution of the author's whose new text holds no marker and whose old text holds no mark, and
+ * `write()` would put a substitution of the author's inside it (or can't write it at all), or would
+ * leave its new text the old text again:
+ * - the substitution rejected, where the edit gives its old text back: the bytes before it;
+ * - else the edit written afresh on the file with the substitution rejected (`fresh`), as one
+ *   substitution of the old text by the new.
+ * Another person's substitution is no concern here: an edit in its new text is written inside it.
+ */
+export function againInOwnSub(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  writeWith: (ctx: EditContext) => Written,
+  fresh: (text: string, edits: readonly TextChange[], ctx: EditContext) => Written,
+  readsOther: (text: string, changes: readonly TextChange[]) => boolean,
+): Written {
+  const write = () => writeWith(ctx);
+  // No substitution in the file: nothing to read (the cost of a keystroke stays as it was).
+  if (!text.includes('<!--sub ')) return write();
+  const parsed = parse(text);
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const body = edits.filter((edit) => edit.from < end);
+  if (body.length === 0 || body.length !== edits.length) return write();
+  const from = Math.min(...body.map((edit) => edit.from));
+  const to = Math.max(...body.map((edit) => edit.to));
+  const sub = ownSubHolding(parsed.marks, ctx.author.handle, from, to);
+  // A substitution with more to it than its author and time (a note, a group, a move, the markup it
+  // simplified, fields of another version) is kept as it is: the edit is written in it.
+  const more = (entry: Record<string, unknown>) =>
+    Object.keys(entry).some((key) => key !== 'by' && key !== 'at' && entry[key] !== undefined);
+  if (!sub || more(sub.entry as unknown as Record<string, unknown>)) return write();
+  const segment = sub.segments[0]!;
+  const inside = (mark: MarkRange) =>
+    mark !== sub &&
+    mark.segments.some(
+      (g) => g.open.from < segment.content.to && (g.close?.to ?? g.open.to) > segment.content.from,
+    );
+  if (parsed.marks.some(inside)) return write();
+  // The new text with the edits in it, and the old text, each without the line breaks around it.
+  const raw = applyChanges(
+    text.slice(segment.content.from, segment.content.to),
+    edits.map((edit) => ({
+      ...edit,
+      from: edit.from - segment.content.from,
+      to: edit.to - segment.content.from,
+    })),
+  );
+  const now = trimmed(raw);
+  const old = segment.payload ?? sub.payload ?? '';
+  // Line prefixes (an item's indentation, a quote's markers) aside: the old text has none.
+  const bare = (t: string) => oneBlankLine(t.replaceAll('\r\n', '\n')).replace(/^[ \t>]*/gm, '');
+  const back = bare(now) === bare(trimmed(old));
+  // The ids the first write drew, for the write afresh to draw again.
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const recording: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  // A write the writers refuse stays refused: the refusal is theirs, and nothing here nests.
+  const first = back ? undefined : writeWith(recording);
+  // The edit written in place, with no mark of its own, and no closer left right after a tag alone
+  // on its line: as the writers make it, at the cost they make it.
+  if (first && first.markIds.length === 0 && !LONE_TAG_END.test(raw)) return first;
+  if (payloadMarksOf(parsed).some((found) => found.chain[0]?.owner === sub.id)) {
+    return first ?? write();
+  }
+  const target = newestView(applyChanges(text, edits)).text;
+  let rejected: TextChange[];
+  try {
+    rejected = reject(text, sub.id, ctx.dialect);
+  } catch {
+    return first ?? write();
+  }
+  const dropped = applyChanges(text, rejected);
+  const before = newestView(dropped);
+  // Its old text again: the substitution goes, and the bytes are as they were before it.
+  // Or, its new text being its old text, with its opener and its closer each alone on a line, they
+  // differ only in a line the closer's line leaves blank (in an item, a blank line that would make
+  // the list loose): it goes, as the closer's line does.
+  const unblank = (t: string) => t.replace(/^[ \t]*\r?\n/gm, '');
+  const markersAlone = /^\r?\n/.test(raw) && /\r?\n[ \t>]*$/.test(raw);
+  if (
+    sameText(before.text, target) ||
+    (back && markersAlone && unblank(before.text) === unblank(target))
+  ) {
+    return { changes: changesBetween(text, dropped), markIds: [], extendedIds: [] };
+  }
+  const written = first ?? writeWith(recording);
+  // A write that closes a replacement right after a tag alone on its line, which a reader of the
+  // file reads as an HTML block holding the closer, and the newest view as the tag (format §3.5).
+  const wrong = (from: string, changes: readonly TextChange[]) =>
+    LONE_TAG_CLOSED.test(applyChanges(from, changes)) && readsOther(from, changes);
+  if (
+    !nestsOwn(applyChanges(text, written.changes), sub.id, ctx.author.handle) &&
+    !wrong(text, written.changes)
+  ) {
+    return written;
+  }
+  // Written afresh, as the first edit was: one substitution of the old text by the new.
+  const change = oldTextReplaced(text, edits, sub, rejected, dropped) ?? viewChange(before, target);
+  let again: Written;
+  try {
+    again = fresh(dropped, [change], replaying(ctx, drawn));
+  } catch {
+    return written;
+  }
+  if (wrong(dropped, again.changes)) return written;
+  const result = applyChanges(dropped, again.changes);
+  if (!sameText(newestView(result).text, target)) return written;
+  return { changes: changesBetween(text, result), markIds: again.markIds, extendedIds: [] };
+}
+
+/**
+ * The edit as it is made on the file with the substitution rejected: its old text, where it stands
+ * there, replaced by its new text with the edits in it, each without the line breaks around it,
+ * as a first edit of the old text is (the Image menu's replaces the whole picture). Null where the
+ * old text isn't found where the substitution was.
+ */
+function oldTextReplaced(
+  text: string,
+  edits: readonly TextChange[],
+  sub: MarkRange,
+  rejected: readonly TextChange[],
+  dropped: string,
+): TextChange | null {
+  const segment = sub.segments[0]!;
+  const old = segment.payload ?? sub.payload ?? '';
+  const opener = segment.open.from;
+  let at = opener;
+  let delta = 0;
+  for (const change of rejected.toSorted((a, b) => a.from - b.from)) {
+    if (change.to <= opener && change.from < opener) {
+      delta += change.insert.length - (change.to - change.from);
+    } else break;
+  }
+  at += delta;
+  const written = [old, old.replaceAll('\n', '\r\n')].find((form) => dropped.startsWith(form, at));
+  if (written === undefined) return null;
+  const { content } = segment;
+  const shifted = edits.map((edit) => ({
+    ...edit,
+    from: edit.from - content.from,
+    to: edit.to - content.from,
+  }));
+  const now = applyChanges(text.slice(content.from, content.to), shifted);
+  const lead = (s: string) => /^(?:[ \t]*\r?\n)*/.exec(s)![0].length;
+  const trail = (s: string) => /(?:\r?\n[ \t]*)*$/.exec(s)![0].length;
+  return {
+    from: at + lead(written),
+    to: Math.max(at + lead(written), at + written.length - trail(written)),
+    // The first line's prefix stands before the old text already.
+    insert: now
+      .slice(lead(now), Math.max(lead(now), now.length - trail(now)))
+      .replace(/^[ \t>]*/, ''),
+  };
+}
+
+/** The one change from the view `before` to `target`, at the source of `before`. */
+function viewChange(before: ReturnType<typeof newestView>, target: string): TextChange {
+  let head = 0;
+  while (head < before.text.length && before.text[head] === target[head]) head++;
+  let tail = 0;
+  while (
+    tail < before.text.length - head &&
+    tail < target.length - head &&
+    before.text[before.text.length - 1 - tail] === target[target.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  const from = before.map.toSource(head, 1);
+  return {
+    from,
+    to: Math.max(from, before.map.toSource(before.text.length - tail, -1)),
+    insert: target.slice(head, target.length - tail),
+  };
+}
+
+/** `ctx` drawing the bytes of `drawn` first, each for a draw of its length, then its own. */
+function replaying(ctx: EditContext, drawn: readonly Uint8Array[]): EditContext {
+  const original = ctx.random;
+  if (!original) return ctx;
+  const queue = [...drawn];
+  return {
+    ...ctx,
+    random: (n) => {
+      const next = queue[0];
+      if (next && next.length === n) {
+        queue.shift();
+        return Uint8Array.from(next);
+      }
+      queue.length = 0;
+      return original(n);
+    },
+  };
+}
+
+/**
+ * Whether two views are one text: alike, or alike up to runs of blank lines and the line breaks at
+ * the end, and read alike. A replacement's new text keeps the line break its closer's line needs
+ * after a block, which its view shows as one more blank line, or one at the end: a reader reads
+ * none.
+ */
+function sameText(a: string, b: string): boolean {
+  if (a === b) return true;
+  const end = (s: string) => oneBlankLine(s).replace(/(?:\r?\n)+$/, '');
+  return end(a) === end(b) && readHtmlExactly(a) === readHtmlExactly(b);
+}
+
+/** `text` with each run of blank lines one blank line. */
+function oneBlankLine(text: string): string {
+  return text.replace(/(\r?\n)[ \t]*(\r?\n)(?:[ \t]*\r?\n)+/g, '$1$2');
+}
+
+/** The author's pending substitution of one segment whose new text holds `from`–`to`. */
+function ownSubHolding(
+  marks: readonly MarkRange[],
+  author: string,
+  from: number,
+  to: number,
+): MarkRange | undefined {
+  return marks.find(
+    (mark) =>
+      mark.kind === 'sub' &&
+      mark.entry.by === author &&
+      mark.segments.length === 1 &&
+      mark.segments[0]!.close !== undefined &&
+      mark.segments[0]!.content.from <= from &&
+      to <= mark.segments[0]!.content.to,
+  );
+}
+
+/** Whether a substitution of the author's stands inside the new text of `id` in `text`. */
+function nestsOwn(text: string, id: string, author: string): boolean {
+  const marks = parse(text).marks;
+  const outer = marks.find((mark) => mark.id === id);
+  const segment = outer?.segments[0];
+  if (!segment) return true;
+  return marks.some(
+    (mark) =>
+      mark.id !== id &&
+      mark.kind === 'sub' &&
+      mark.entry.by === author &&
+      mark.segments.some(
+        (g) =>
+          g.open.from >= segment.content.from && (g.close?.to ?? g.open.to) <= segment.content.to,
+      ),
+  );
+}
