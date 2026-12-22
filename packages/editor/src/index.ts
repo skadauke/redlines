@@ -96,6 +96,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -761,6 +762,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
