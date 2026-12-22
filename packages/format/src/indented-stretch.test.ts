@@ -99,6 +99,17 @@ describe('the orders near a write, in an indented stretch', () => {
     });
   }
 
+  // Two blank lines between a paragraph and an indented line under it: the walk up to the
+  // container's line passes over both and ends (it once came back to where it began, and never
+  // ended).
+  it('two blank lines above an indented line: read, and the walk ends', () => {
+    const text = file('Para\n\n\n\n   - x\n\n\n     y <!--ins k3x9-->z<!--/k3x9-->\n', {
+      k3x9: 'bo',
+    });
+    const at = text.indexOf('z<');
+    expect(ordersReadNear(text, at, at)).toBe(ordersReadWhole(text));
+  }, 5_000);
+
   // Return at the start of a two-space paragraph of an item, after a plain one: read alone, the
   // new paragraph would be read at the top level, and the orders falsely alike. In the file the
   // split's sides are read in the item, and otherwise than its newest view in some order.

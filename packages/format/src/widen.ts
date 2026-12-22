@@ -1943,7 +1943,11 @@ function opensBlock(above: string): boolean {
  */
 function containerStart(text: string, from: number): number {
   while (from > 0 && (text[from] === ' ' || text[from] === '\t')) {
-    const before = text.lastIndexOf('\n\n', from - 3);
+    // Back over the blank lines above to the end of the paragraph before them, then to its start:
+    // each pass moves up, past at least one line that is not blank.
+    let end = from;
+    while (end > 0 && text[end - 1] === '\n') end--;
+    const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
     from = before < 0 ? 0 : before + 2;
     while (text[from] === '\n') from++;
   }
