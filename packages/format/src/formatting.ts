@@ -73,6 +73,7 @@ import type { Unit } from './widen-units.ts';
 import { widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
+  HOLDS_OTHERS,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   Untrackable,
@@ -1600,6 +1601,10 @@ const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
   [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
   [SELF_CHECK, "This formatting can't be tracked exactly."],
   [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+  [
+    HOLDS_OTHERS,
+    "This change would take in another person's pending change, so it can't be tracked.",
+  ],
   [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
   [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
   ...BLOCK_UNTRACKED_WHAT,
@@ -2651,6 +2656,10 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
+    // Another person's pending change in the blocks, which the replacement would take in (#2043): in
+    // the words of the outcome chosen for it.
+    if (error instanceof Untrackable && error.reason === 'holds-others')
+      throw refused(error.message);
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
     throw error;
   }

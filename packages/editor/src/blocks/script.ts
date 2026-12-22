@@ -22,6 +22,7 @@ import {
   newestView,
   originalView,
   parse,
+  payloadMarksOf,
   reject,
   rejectAll,
 } from '@redlines/format';
@@ -1200,6 +1201,71 @@ export function invariantProblems(result: ScriptResult): Record<Invariant, strin
     history: result.historyFailures,
     'file-text': result.fileTextFailures,
   };
+}
+
+/** The most decisions of the author's marks in a row that `othersKeptProblems` walks. */
+const OTHERS_KEPT_DEPTH = 3;
+
+/**
+ * What takes another person's pending change from them (#2043): one that `start` holds, as a mark
+ * in its body, found in `file` in the old text of a mark that `start` doesn't have (the author's
+ * replacement took it in, where their text is plain in its new text: accepting the author's change
+ * decides theirs, and a rejected one comes back); or one that is live in `file` and isn't any more
+ * after some order of accepting and rejecting the author's marks, up to three deep. Comments and
+ * highlights are no changes: they stay in a replacement's old text (format §3.12). For any
+ * differential's rows: `start` the file before the edit, `file` after it, `author` the handle of
+ * whoever made it. Not one of every script's invariants until #2043 is decided: a block command
+ * still writes such a replacement (`setOthersHeldOutcome`'s `as-today`).
+ */
+export function othersKeptProblems(start: string, file: string, author = ada.handle): string[] {
+  const before = parse(start);
+  const theirs = before.marks.filter(
+    (mark) => mark.entry.by !== author && mark.kind !== 'cmt' && mark.kind !== 'hl',
+  );
+  if (theirs.length === 0) return [];
+  const known = new Set([
+    ...before.marks.map((mark) => mark.id),
+    ...payloadMarksOf(before).map((found) => found.mark.id),
+  ]);
+  const ids = new Set(theirs.map((mark) => mark.id));
+  const after = parse(file);
+  const problems: string[] = [];
+  for (const found of payloadMarksOf(after)) {
+    const owner = found.chain[0]?.owner;
+    if (!ids.has(found.mark.id) || owner === undefined || known.has(owner)) continue;
+    problems.push(`${found.mark.entry.by}'s ${found.mark.id} is in the old text of ${owner}`);
+  }
+  if (problems.length > 0) return problems;
+  const liveOf = (text: string) => new Set(parse(text).marks.map((mark) => mark.id));
+  const kept = [...ids].filter((id) => liveOf(file).has(id));
+  const seen = new Set<string>();
+  const walk = (text: string, path: string, depth: number) => {
+    if (seen.has(text)) return;
+    seen.add(text);
+    const live = liveOf(text);
+    for (const id of kept) {
+      if (!live.has(id)) problems.push(`${id} is no mark after ${path.trim()}`);
+    }
+    if (depth === 0 || problems.length > 0) return;
+    for (const mark of parse(text).marks) {
+      if (mark.entry.by !== author || known.has(mark.id)) continue;
+      for (const [how, decide] of [
+        ['a', accept],
+        ['r', reject],
+      ] as const) {
+        let next: string;
+        try {
+          next = applyChanges(text, decide(text, mark.id));
+        } catch (error) {
+          if (error instanceof EditError) continue;
+          throw error;
+        }
+        walk(next, `${path} ${how}${mark.id}`, depth - 1);
+      }
+    }
+  };
+  walk(file, '', OTHERS_KEPT_DEPTH);
+  return problems;
 }
 
 /** Registers one test for each script: played, then checked. */

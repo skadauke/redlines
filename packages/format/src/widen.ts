@@ -57,7 +57,51 @@ export type UntrackableReason =
   /** The unit that holds the edit and what it touches is longer than `WIDEN_MOST_BLOCKS`. */
   | 'too-large'
   /** No unit passes the gate, or the end of the file can't hold the marks. */
-  | 'no-unit';
+  | 'no-unit'
+  /** The unit that holds the edit holds another person's pending change, which a replacement would
+   * take in (#2043). */
+  | 'holds-others';
+
+/**
+ * What becomes of an edit whose replacement would take another person's pending change into its old
+ * text (#2043), where their text stands plain in its new text: accepting the author's change decides
+ * theirs, and a change their reviewer rejected comes back once the author's is accepted. Which
+ * question a person is asked there waits for a decision (#2043); until then the replacement is
+ * written as before it (`as-today`). The others are what may be chosen:
+ * - `untracked-ask`: the editor asks to make the edit without tracking (`HOLDS_OTHERS`);
+ * - `accept-pending-ask`: the editor asks to accept their change first, as the keys do (format
+ *   §3.13), and tracks the author's edit after (`HOLDS_OTHERS_ACCEPT`);
+ * - `refuse`: the edit is refused, in words that say to decide their change first
+ *   (`HOLDS_OTHERS_REFUSED`).
+ */
+export type OthersHeldOutcome = 'as-today' | 'untracked-ask' | 'accept-pending-ask' | 'refuse';
+
+let othersHeldOutcome: OthersHeldOutcome = 'as-today';
+
+/** Sets what becomes of an edit whose replacement would take in another person's pending change,
+ * and gives what it was (for the tests of each, until #2043 is decided). Internal. */
+export function setOthersHeldOutcome(outcome: OthersHeldOutcome): OthersHeldOutcome {
+  const was = othersHeldOutcome;
+  othersHeldOutcome = outcome;
+  return was;
+}
+
+/** The words of a format change whose unit holds another person's pending change, for
+ * `untracked-ask`: the editor asks in them to make it without tracking (`UNTRACKED_WHAT`). */
+export const HOLDS_OTHERS =
+  "Another person's pending change is in the text this change would replace. Accept or reject it first.";
+/** For `accept-pending-ask`: the editor asks to accept their change, and tracks the edit after. */
+export const HOLDS_OTHERS_ACCEPT =
+  "Another person's pending change is in the text this change would replace: it would be accepted first.";
+/** For `refuse`. */
+export const HOLDS_OTHERS_REFUSED =
+  "Another person's pending change is in the text this change would replace. Decide it first.";
+
+const HELD_WORDS: Record<Exclude<OthersHeldOutcome, 'as-today'>, string> = {
+  'untracked-ask': HOLDS_OTHERS,
+  'accept-pending-ask': HOLDS_OTHERS_ACCEPT,
+  refuse: HOLDS_OTHERS_REFUSED,
+};
 
 /**
  * An edit that no unit can hold. It is not a refusal: the person is asked, and the edit is made
@@ -457,6 +501,8 @@ function widenIn(
   let touching: Widened | undefined;
   const besides: Rung[] = [];
   let besideTried = false;
+  /** The people whose pending changes the first unit that holds the edit takes in (#2043). */
+  let heldOthers: string[] | undefined;
   for (let index = 0; rung; index++) {
     const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region, halves);
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
@@ -540,6 +586,20 @@ function widenIn(
       whole !== undefined,
     );
     if (!done && gaveUp === 'heading-run') ownLine.add(span);
+    // A replacement that takes in another person's pending change (#2043): their text would be
+    // plain in its new text, so that rejecting their change and then accepting the author's brings
+    // the rejected text back, and accepting the author's decides theirs. Every wider unit holds it
+    // too, so the ladder ends here, but for `as-today`: in the edit that touches it at the edge, if
+    // one was kept, else in the outcome chosen (format §3.12, "Another person's change in the
+    // unit").
+    if (done && othersHeldOutcome !== 'as-today') {
+      const people = othersHeld(parsed, done.held, ctx);
+      if (people.length > 0) {
+        trace?.('holds-others');
+        heldOthers = people;
+        break;
+      }
+    }
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
     // A fence in the unit is read too where an edit starts in a line's indentation: one that leaves
@@ -608,6 +668,9 @@ function widenIn(
     rung = wider ?? spare;
   }
   if (touching) return touching;
+  if (heldOthers && othersHeldOutcome !== 'as-today') {
+    throw new Untrackable('holds-others', HELD_WORDS[othersHeldOutcome], undefined, heldOthers);
+  }
   trace?.('ladder-end');
   throw new Untrackable(
     'no-unit',
@@ -664,6 +727,25 @@ function acrossGap(text: string, from: number, to: number): Range | undefined {
   let b = to;
   if (blank(to)) while (b < text.length && /\s/.test(text[b] ?? '')) b++;
   return a === from && b === to ? undefined : { from: a, to: b };
+}
+
+/**
+ * The people, other than the author, whose pending changes are among `held`, the marks a
+ * replacement's old text holds: insertions, deletions, substitutions, format changes and splits, at
+ * any depth. Comments and highlights are no changes, and stay in the old text (format §3.12).
+ */
+function othersHeld(parsed: Parsed, held: readonly string[], ctx: EditContext): string[] {
+  if (held.length === 0) return [];
+  const ids = new Set(held);
+  const people = new Set<string>();
+  const marks = [...parsed.marks, ...payloadMarksOf(parsed).map((found) => found.mark)];
+  for (const mark of marks) {
+    if (!ids.has(mark.id) || mark.entry.by === ctx.author.handle) continue;
+    if (mark.kind === 'cmt' || mark.kind === 'hl') continue;
+    const person = parsed.ledger.people.find((p) => p.handle === mark.entry.by);
+    people.add(person?.name ?? mark.entry.by);
+  }
+  return [...people];
 }
 
 /** The people, other than the author, who have pending changes in `range`. */

@@ -4669,6 +4669,23 @@ as asked when none does. A change that holds the whole table, another person's r
 of the decisions read. An untracked edit that cuts a delimiter of a pending bold is not widened: it is no
 tracked write.
 
+**Another person's change in the unit (#2043, open).** A replacement written for an edit can take
+another person's pending change (an insertion, a deletion, a substitution, a format change or a
+split, at any depth) into its old text, where it reads alike in every order (below) but their text
+stands plain in the new text: accepting the author's change decides theirs without them, and an
+insertion their reviewer rejected comes back once the author's is accepted. A Checkboxes, a change
+of a list's type, Body, a heading or a quote on a block that holds their change, or on an item of
+a list that does, does this today, silently. No form keeps their mark live inside the replacement
+and reads right in every order: a mark's id stands in one place, and the old text needs it for the
+orders that reject the replacement, the new text for those that accept it. `widen` finds such a
+replacement in one place, the first unit of its ladder that holds their change (every wider unit
+holds it too), and what becomes of the edit there is one choice (`setOthersHeldOutcome`), which
+waits for a decision: written as today (`as-today`, the default), the editor's question to make it
+without tracking (`untracked-ask`, `HOLDS_OTHERS`), the keys' question to accept their change first
+and track the edit after (`accept-pending-ask`, §3.13), or a refusal (`refuse`). Where an earlier
+unit was kept with their mark at its edge, that one is written. Comments and highlights are no
+changes, and stay in the old text as below.
+
 **The old text holds other people's marks.** The old text of a replacement may hold another
 person's pending marks, in a table's cells and elsewhere: they stay in the payload, and every
 order of accepting and rejecting the replacement and the marks in it reads alike (#808). The one

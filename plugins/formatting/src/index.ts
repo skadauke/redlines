@@ -54,6 +54,7 @@ import {
   type BlockType,
   EditError,
   GITHUB_TYPES,
+  HOLDS_OTHERS_ACCEPT,
   type FormatOp,
   idsIn,
   type InlineFormat,
@@ -974,15 +975,20 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const askedAccept = (
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
     userEvent: string,
+    error?: EditError,
   ): boolean => {
     const { state } = view;
-    if (state.field(trackingField)) return false;
+    // With Track Changes on, only where the change's replacement would take in another person's
+    // pending change, and the outcome chosen for it is the keys' question (#2043,
+    // `setOthersHeldOutcome`): Make Edit accepts theirs, and tracks the change after.
+    const tracking = state.field(trackingField);
+    if (tracking && error?.message !== HOLDS_OTHERS_ACCEPT) return false;
     const written = (doc: string, ranges: readonly Range[]) => {
       try {
         const made = writeFormat(doc, {
           ...request,
           ranges,
-          tracking: false,
+          tracking,
           author: personOf(options.author),
           time: ledgerTime(new Date()),
           dialect: view.state.facet(dialectFacet),
@@ -1056,7 +1062,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
-      if (askedAccept({ ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
@@ -1217,7 +1223,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
-      if (askedAccept({ ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
