@@ -19,6 +19,13 @@ interface Row {
 
 const rows: Row[] = [
   {
+    // At the top level the cells' own paste places it; Paste as Plain Text there gave `<br><br>`.
+    name: 'two paragraphs into a cell of a table at the top level',
+    doc: '| a | b |⏎| - | - |⏎| 1‸1 | 2 |⏎',
+    paste: 'x⏎⏎y',
+    off: '| a | b |⏎| - | - |⏎| 1x<br>y‸1 | 2 |⏎',
+  },
+  {
     name: 'two paragraphs into a cell of a table in a quote',
     doc: '> | a | b |⏎> | - | - |⏎> | 1‸1 | 2 |⏎',
     paste: 'x⏎⏎y',

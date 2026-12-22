@@ -359,8 +359,12 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
   if (plainPastes.has(event)) {
     if (!text) return false;
     if (rectOf(state)) return pasteRange(view, [[cellFromPlain(text)]]);
+    // At a caret in a cell, lines are one line, their paragraphs joined by `<br>`, as a paste's are.
+    const { from, to } = state.selection.main;
+    const flat = text.replace(/\t/g, ' ');
+    const placed = flat.includes('\n') ? place(state, flat, from, to, undefined, true) : null;
     view.dispatch({
-      ...state.replaceSelection(text.replace(/\t/g, ' ')),
+      ...state.replaceSelection(placed && 'cell' in placed && placed.cell ? placed.text : flat),
       userEvent: 'input.paste',
       scrollIntoView: true,
     });
@@ -429,12 +433,13 @@ const celled = new WeakSet<Event>();
  * the table's row. False for any other paste, which CodeMirror puts in as it is.
  */
 function cellPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): boolean {
-  const text = plainText(event.clipboardData?.getData('text/plain') ?? '');
-  if (celled.has(event) || !text.includes('\n')) return false;
+  const raw = event.clipboardData?.getData('text/plain') ?? '';
+  if (celled.has(event) || !raw.includes('\n')) return false;
   const { from, to } = view.state.selection.main;
   // No cell without a pipe on the caret's line: a long paste elsewhere isn't read again.
   if (!view.state.doc.lineAt(from).text.includes('|')) return false;
-  const placed = place(view.state, text, from, to, clock);
+  // Whether the caret is in a cell is known before the paste is read as Markdown.
+  const placed = place(view.state, plainText(raw), from, to, clock, true);
   if (!('cell' in placed) || !placed.cell) return false;
   event.preventDefault();
   const converted = new DataTransfer();

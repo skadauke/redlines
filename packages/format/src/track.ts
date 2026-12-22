@@ -1175,6 +1175,9 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   return tokens;
 }
 
+/** A list or quote marker that starts a line after less than four columns, with no tab before it. */
+const TYPED_MARKER = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/;
+
 /**
  * The typed text as text and breaks, before its code and divs are made whole (`tokenize`). With
  * `itemIndent` a break in a list in a quote takes the item's indentation after the quote's markers
@@ -1232,7 +1235,9 @@ function readTokens(
     // The typed text's first line, where it starts the line's text, has the line's prefix and
     // the markers it starts with itself (`- pqa` typed on an empty line is an item's line): the
     // break after it takes the indentation of that item's lines, as the file reads it (#2191).
-    if (at === 0 && lineStarts) {
+    // Only a list or quote marker after less than four columns starts one: white space alone is
+    // no container (`    pqc` is code, a tab too), and its break is the line's as before.
+    if (at === 0 && lineStarts && TYPED_MARKER.test(typed.slice(0, start))) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
     }

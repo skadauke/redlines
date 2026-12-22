@@ -180,6 +180,7 @@ export function place(
   from: number,
   to: number,
   clock: ParseClock = parseClock(),
+  cellOnly = false,
 ): Placement {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
@@ -227,6 +228,8 @@ export function place(
       else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
     }
   }
+  // Asked only about a cell: anything else is the caller's, before the paste is parsed.
+  if (cellOnly && !inCell) return { text };
   const blocks = blocksOf(text);
 
   if (inCell) {
