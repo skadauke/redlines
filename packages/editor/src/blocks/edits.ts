@@ -1405,6 +1405,19 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
     // both go in front of it, since rejecting a split of one would take the soft line break too.
     const next = doc.line(line.number + 1);
     const syntax = /^[ \t>]*/.exec(next.text)?.[0].length ?? 0;
+    // A lazy line, without the quote's `>`, after a blank line of the quote is out of it: the line
+    // break and the line's own syntax are written as the new paragraph's start in the quote, so that
+    // the text stays in it (#2092).
+    const quotes = (text: string) => (text.match(/>/g) ?? []).length;
+    if (quotes(next.text.slice(0, syntax)) < quotes(cont)) {
+      insert = `\n${blankOf(cont)}\n${cont}`;
+      return {
+        changes: [{ from: head, to: next.from + syntax, insert }],
+        selection: EditorSelection.single(head + insert.length),
+        userEvent: 'input.break',
+        caretAt: next.from + syntax,
+      };
+    }
     insert = state.field(trackingField, false)
       ? `\n${blankOf(cont)}\n${cont}`
       : `\n${blankOf(cont)}`;
