@@ -2217,12 +2217,14 @@ export function ordersReadNear(
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
+  // Paragraphs part at a blank line, `\r\n\r\n` in a CRLF file.
+  const blank = file.includes('\r\n') ? '\r\n\r\n' : '\n\n';
   const startOf = (at: number) => {
-    const before = file.lastIndexOf('\n\n', Math.max(0, at - 1));
-    return before < 0 ? 0 : before + 2;
+    const before = file.lastIndexOf(blank, Math.max(0, at - 1));
+    return before < 0 ? 0 : before + blank.length;
   };
   const endOf = (at: number) => {
-    const after = file.indexOf('\n\n', Math.min(at, end));
+    const after = file.indexOf(blank, Math.min(at, end));
     return after < 0 || after > end ? end : after;
   };
   let from = startOf(first);

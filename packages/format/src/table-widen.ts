@@ -217,16 +217,16 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   let delta = 0;
   for (const change of body) delta += change.insert.length - (change.to - change.from);
   const stop = last.to + delta;
-  // The paragraph before the change and the one after it. (`ordersReadNear` parts paragraphs at
-  // `\n\n`: with CRLF it reads the whole body, and so are the marks looked for.)
-  const before = after.lastIndexOf('\n\n', Math.max(0, first.from - 1));
-  const next = after.indexOf('\n\n', stop);
+  // The paragraph before the change and the one after it, parted at blank lines (`\r\n\r\n` in
+  // a CRLF file, as `ordersReadNear` parts them).
+  const blank = after.includes('\r\n') ? '\r\n\r\n' : '\n\n';
+  const before = after.lastIndexOf(blank, Math.max(0, first.from - 1));
+  const next = after.indexOf(blank, stop);
   const from = before > 0 ? before - 1 : 0;
-  const to = next < 0 ? stop : next + 2;
-  const crlf = after.includes('\r\n');
-  const start = crlf || before <= 0 ? 0 : after.lastIndexOf('\n\n', before - 1) + 1;
-  const ending = next < 0 ? -1 : after.indexOf('\n\n', next + 2);
-  const finish = crlf || ending < 0 ? after.length : ending;
+  const to = next < 0 ? stop : next + blank.length;
+  const start = before <= 0 ? 0 : after.lastIndexOf(blank, before - 1) + 1;
+  const ending = next < 0 ? -1 : after.indexOf(blank, next + blank.length);
+  const finish = ending < 0 ? after.length : ending;
   // Only a change with old text there, which a decision brings back or takes away (a deletion, a
   // replacement, a move's): the replacement's own decisions read as Track Changes off's write.
   const own = new Set(parse(text).marks.map((mark) => mark.id));
