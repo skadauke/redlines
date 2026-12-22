@@ -53,9 +53,9 @@
 #
 # The dependencies are installed and the app compiled before any credential is unpacked; the
 # keychain and the API key exist only for the steps that sign and notarize, and go right after
-# them. Third-party actions are pinned to a commit. No caches: an entry written by another run
-# could end up in the published app. Values that someone outside could influence, such as the
-# release's tag, reach `run:` scripts only through `env:`.
+# them. Every action is pinned to a commit (`scripts/workflow-pins.test.ts`). No caches: an entry
+# written by another run could end up in the published app. Values that someone outside could
+# influence, such as the release's tag, reach `run:` scripts only through `env:`.
 name: Release
 
 on:
@@ -91,7 +91,7 @@ jobs:
       UPDATE_ARCHIVE: src-tauri/target/universal-apple-darwin/release/bundle/macos/Redlines.app.tar.gz
       PUBLISH: ${{ github.workspace }}/publish
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -102,7 +102,7 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -553,7 +553,7 @@ jobs:
           } >> "$notes"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'workflow_dispatch'
         with:
           name: redlines-macos-test-${{ github.sha }}${{ steps.credentials.outputs.sign != 'true' && '-UNSIGNED' || steps.credentials.outputs.notarize != 'true' && '-NOT-NOTARIZED' || '' }}
