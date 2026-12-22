@@ -66,7 +66,7 @@ const NOT_A_TYPE =
   "This block can't change type: Markdown writes it in a way a change couldn't give back. Change it in Plain.";
 export const INSIDE =
   "A block inside a list or a quote can't change type. Change the list item or the quote it is in.";
-const ON_ITS_OWN =
+export const ON_ITS_OWN =
   'Only a block with a blank line before and after it (or right under a heading, a thematic break or a closing fence) can change into another kind of block: Markdown would read it into the block next to it.';
 const ONE_LINE = 'A heading is one line. Join the lines of this paragraph first.';
 const BREAK_PENDING = 'A pending change to a line break is in the way. Decide it first.';
@@ -89,6 +89,10 @@ const NARROWER =
   "This item can't get a narrower bullet: lines under it that are not part of it now would be read as part of it.";
 const AT_START =
   'A pending change or a comment starts this block, and would have to move. Decide it first.';
+/** Why a task's box can't be tracked in front of a heading's text in an item (#2027): the change's
+ * own opener would stand after the box, and its carrier's line break in the heading. */
+export const BOX_IN_HEADING =
+  "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.";
 const AT_START_OWN =
   'Your new text starts this block, and would have to move. Accept or reject your new text and its line breaks first.';
 const OWN_FIRST = 'Accept or reject your other change to this block first.';
@@ -131,6 +135,7 @@ export const BLOCK_UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
     "A pending change or comment starts this block, so its type can't be changed with tracking.",
   ],
   [AT_START_OWN, "Your new text starts this block, so its type can't be changed with tracking."],
+  [BOX_IN_HEADING, "A box in front of this item's heading can't be tracked."],
   [ALERT_END, "This alert's type can't be changed with tracking."],
 ]);
 
@@ -1198,6 +1203,10 @@ function planType(
   let shift = 0;
   /** A paragraph's indentation goes with the change, with Track Changes off. */
   let outdented = false;
+  /** An item taken out of its list to be a paragraph, with Track Changes off: the blank lines it
+   * needs above and below it, where its neighbors have text (#2082). */
+  let blankAbove = false;
+  let blankBelow = false;
   if (own) {
     if (!tracked) throw refused(OWN_FIRST);
     const [old] = own.ops;
@@ -1305,9 +1314,11 @@ function planType(
       columnsOf(lineAt(text, below)) >= lead + old;
     if (underline && ((width > old && children) || between))
       throw refused(width > old ? UNDER_IT : NARROWER);
-    // With Track Changes off, a box in front of a mark that starts a heading's text would put the
-    // mark's carrier, a line break, in the heading, which the newest view reads without it.
+    // A box in front of a mark that starts a heading's text would put the mark's carrier, a line
+    // break, in the heading, which the newest view reads without it: with Track Changes off another
+    // mark's, and with it on the change's own (#2027), where no pending change need be.
     if (underline && to === 'task' && block.leads) throw refused(AT_START);
+    if (underline && to === 'task' && tracked) throw refused(BOX_IN_HEADING);
     if (width > old && (children || between)) {
       // A wider marker moves the item's text: the lines under it move with it, as one change, and
       // rejecting moves them back (`was=column=N`, format §2.6).
@@ -1413,7 +1424,9 @@ function planType(
       // indented code, a number other than 1 starts no list, and the items under it are more of
       // that text, which a heading among them would part (#1813 review).
       !indentedAbove(text, block.top) &&
-      (isHeading(to) || (to === 'quote' && above.trim() === '')) &&
+      (isHeading(to) ||
+        (to === 'p' && hasSibling(text, block)) ||
+        (to === 'quote' && above.trim() === '')) &&
       !(
         numberedFromTwo(block.syntax) &&
         above.trim() !== '' &&
@@ -1429,6 +1442,14 @@ function planType(
     // A blank line, the start of the body, or a heading, a thematic break or a closing fence above
     // it, which take no lazy line (the same in every view).
     const stands = standsAfterBlank(text, block.top) || endsBlockAbove(text, block.top);
+    // With Track Changes off, an item of a tight list taken out of it to be a paragraph (Body) gets
+    // a blank line above it and one under it, where the line there has text: one apart from the item
+    // above, which would read it as more of its text, and one from the item below, whose list starts
+    // again. Each half of the list stays as tight as it was (#2082).
+    if (outOfList && to === 'p') {
+      blankAbove = above.trim() !== '';
+      blankBelow = after !== undefined && !isBlank(text, after);
+    }
     if (!outOfList) {
       if (!stands || (after !== undefined && !isBlank(text, after))) throw refused(ON_ITS_OWN);
       const blankOr = (line: string | undefined) => line === undefined || line.trim() === '';
@@ -1505,7 +1526,9 @@ function planType(
     }
     for (const at of moved ?? []) changes.push({ from: at, to: at, insert: ' '.repeat(shift) });
     if (own?.segment.close) changes.push({ ...own.segment.close, insert: '' });
-    changes.push({ from: end, to: end, insert: close });
+    const eol = eolOf(text);
+    changes.push({ from: end, to: end, insert: close + (blankBelow ? eol : '') });
+    if (blankAbove) changes.push({ from: block.line, to: block.line, insert: eol });
     return merged(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
   };
   if (own) {
@@ -1539,6 +1562,36 @@ function planType(
         }
       : {}),
   };
+}
+
+/**
+ * Whether a list item has another item of its list right next to it: the nearest line above it, or
+ * the line under its text, that starts an item at the left edge with the same marker (the bullet,
+ * or the number's delimiter). An item alone in its list keeps the refusal for Body, as it was: a
+ * paragraph right above a list item that can interrupt it needs no blank line, and a key that takes
+ * a one-item list out writes it so (#2082).
+ */
+function hasSibling(text: string, block: Block): boolean {
+  const kind = (line: string) => {
+    const match = /^ {0,3}([-+*]|\d{1,9}([.)]))(?:[ \t]|$)/.exec(line);
+    return match ? (match[2] ?? match[1]) : undefined;
+  };
+  const own = kind(lineAt(text, block.line));
+  if (own === undefined) return false;
+  // Above: past the lines of the item before, up to a blank line.
+  for (let at = block.line; at > 0;) {
+    const start = lineStart(text, at - 1);
+    const line = lineAt(text, start);
+    if (line.trim() === '') break;
+    const above = kind(line);
+    if (above !== undefined) {
+      if (above === own) return true;
+      break;
+    }
+    at = start;
+  }
+  const end = lineEnd(text, block.end);
+  return end < text.length && kind(lineAt(text, end + 1)) === own;
 }
 
 /** The box of a task item on the line at `line`: where its mark goes is the character in it. */

@@ -496,6 +496,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
+    'BOX_IN_HEADING',
+    'alert',
+    "#2027: tracked, a box in front of an item's text that a line under it makes a heading would put the change's carrier in the heading; the list's replacement takes over where it reads alike (no words shown), else the editor asks to make it without tracking",
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'BOX_IN_HEADING',
+    'alert',
+    "#2157 review: the list's replacement for a box over an item's heading would take another person's pending change or comment into its old text, and have it as plain text in its new: refused instead, and the editor asks to make it without tracking",
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
     'AT_START_OWN',
     'widen',
     'inventory #38: tracked only: with Track Changes off the type is written around your new text (#1601)',
@@ -538,6 +550,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/format-blocks.ts', 'NO_ROOM', 'widen', 'inventory #21'],
   ['packages/format/src/format-blocks.ts', 'NUMBERED_CHILD', 'widen', 'inventory #18'],
   ['packages/format/src/format-blocks.ts', 'NUMBERED_UNDER', 'widen', 'inventory #29'],
+  [
+    'packages/format/src/format-blocks.ts',
+    'ON_ITS_OWN',
+    'widen',
+    "#1601's audit kept it; an item of a list at the left edge is taken out of its list to be a paragraph (Body, #2082) as it is to be a heading or a quote: with Track Changes off with the blank lines it needs, tracked the list is replaced (format §3.12); still refused for a block that isn't a list item and has text beside it, an item with a block under it in the item (it would go with it), one whose text a lazy line goes on (a blank line would cut it off), and an item alone in its list",
+  ],
   [
     'packages/format/src/format-blocks.ts',
     'ONE_LINE',
