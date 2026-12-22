@@ -315,13 +315,10 @@ export const SHIFT_RETURN: Row[] = [
   { odd: 'a document of one line', file: 'xapples pears' },
   { odd: 'the end of the document', file: 'First.⏎⏎xapples pears' },
   {
+    // An empty paragraph under the marker, the caret in it, as in front of a block that takes no
+    // text: a backslash after the marker would end the callout (#2018).
     odd: 'the first line of a callout',
-    file: '> [!NOTE]⏎> xapples pears⏎',
-    known: {
-      // The letter goes after the `> ` since #1960; the backslash that ends the alert stays.
-      off: { issue: 2018, file: '> [!NOTE]\\⏎> xapples pears⏎' },
-      on: { issue: 2018, file: '> [!NOTE]\\⏎> xapples pears⏎' },
-    },
+    file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples pears⏎',
   },
   {
     odd: 'the first line of a code block',

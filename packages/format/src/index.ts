@@ -117,6 +117,8 @@ export { mergeLedgers, renameMarkId } from './ledger-merge.ts';
 export type { LedgerMerge, LedgerMergeOptions, LedgerRename, MergeSide } from './ledger-merge.ts';
 export { recordTracking, setView } from './settings.ts';
 export {
+  BREAK_AT_TEXT_END,
+  breakAtTextEnd,
   fineEdit,
   fineEdits,
   pendingInTheWay,

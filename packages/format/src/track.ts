@@ -2325,10 +2325,17 @@ function settleTrail(
   }
   const before = beforeItem(plan, range, tokens);
   if (before) return before;
-  throw new EditError(
-    "A line break at the end of this text can't be tracked.",
-    'no-legal-placement',
-  );
+  throw breakAtTextEnd();
+}
+
+/** The words of a line break at the end of a text that no marker can hold. */
+export const BREAK_AT_TEXT_END = "A line break at the end of this text can't be tracked.";
+
+/** The refusal of a line break at the end of a text that no marker can hold (`BREAK_AT_TEXT_END`):
+ * also what the editor asks about where the break parts a callout's head from text another person
+ * has a pending change in (#2018). */
+export function breakAtTextEnd(): EditError {
+  return new EditError(BREAK_AT_TEXT_END, 'no-legal-placement');
 }
 
 /** A line break of one line, with the container prefix after it and nothing else. */
