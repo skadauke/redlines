@@ -7,8 +7,10 @@
 // that walk taken out.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
+import { looseItemsDocument, seeded } from './random-docs.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { ordersReadNear, readsOtherMicromark } from './widen.ts';
@@ -109,6 +111,23 @@ describe('the orders near a write, in an indented stretch', () => {
     const at = text.indexOf('z<');
     expect(ordersReadNear(text, at, at)).toBe(ordersReadWhole(text));
   }, 5_000);
+
+  // Return inside a word of an item's later paragraph, in a loose list whose next item holds Bo's
+  // italic (#2204's differential, loose 3): written in the paragraph alone, its second half stands
+  // at the first column, which ends the list, and the next item's paragraphs read as code, his
+  // italic's markers as text. Read from the list's first item to its last, that is seen, and the
+  // write is wider; the file reads as its newest view.
+  it('Return that would end a loose list: the next item is read too', () => {
+    const filler = Array.from(
+      { length: 24 },
+      (_, i) => `Filler paragraph ${i} with plain words that pad the file past two kilobytes.`,
+    ).join('\n\n');
+    const text = `${filler}\n\n${looseItemsDocument(seeded(3 * 11 + 3))}`;
+    const at = text.indexOf('    delta beta gamma alpha ship') + 17;
+    expect(text.slice(at - 13, at + 3)).toBe('delta beta gamma');
+    const after = tracked(text, at, at, '\n\n');
+    expect(readsAsNewest(after)).toBe(true);
+  });
 
   // Return at the start of a two-space paragraph of an item, after a plain one: read alone, the
   // new paragraph would be read at the top level, and the orders falsely alike. In the file the
