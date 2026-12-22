@@ -7,6 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
+import { definitionsUsed, endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
   INCLUDE_LINE,
@@ -1070,9 +1071,14 @@ function tryRung(
       /\n[ \t>]*$/.test(now))
   ) {
     giveUp('delimiter');
-    // A heading that ends in its closing run, whose closer would stand on a line of its own inside
-    // the container (#2010): the ladder may try the same lines with another prefix.
-    if (/^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(lastLineOf(now, rung.prefix))) {
+    // A heading that ends in its closing run, or a link reference definition, whose closer would
+    // stand on a line of its own inside the container (#2010, #1997): the ladder may try the same
+    // lines with another prefix.
+    const last = lastLineOf(now, rung.prefix);
+    if (
+      /^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) ||
+      endsInDefinition(`${rung.prefix}${now}`)
+    ) {
       gaveUp = 'heading-run';
     }
     return undefined;
@@ -1119,8 +1125,16 @@ function tryRung(
    * With `keepBlank`, the closer of an atomic unit stands on a line of its own before the blank
    * line after the unit, which stays: text right after it would otherwise go on from the closer's
    * line (a paragraph after a quote that ends in code, #1518). */
+  // A link reference definition right before a line of closers alone (another person's pending
+  // insertion that holds it ends there): its closer joins that line, as it would stand in a blank
+  // line, where its own line would add a line to the newest view (the review of #2165).
+  const closersAfter =
+    atomic &&
+    rung.prefix === '' &&
+    /^\r?\n(?:<!--\/[a-z0-9]+-->)+[ \t]*(?:\r?\n|$)/.test(next) &&
+    endsInDefinition(now);
   const writeAs = (asTight: boolean, keepBlank = false): string | undefined => {
-    const takesBlank = blankAfter && !keepBlank;
+    const takesBlank = (blankAfter || closersAfter) && !keepBlank;
     const payload = takesBlank ? `${old}${eol}` : old;
     const opener = `<!--sub ${id} ${encodePayload(payload, eol)}-->`;
     const lead = scaffold(rung.prefix, eol, asTight);
@@ -1142,11 +1156,20 @@ function tryRung(
   if (!done) return giveUp('ledger');
   // Text right after the blank line that the closer took goes on from the closer's line: the closer
   // stands before the blank line instead, which stays.
-  if (blankAfter && !passes(text, parsed, done, intended, id)) {
+  // A link reference definition's closer takes the blank line after it all the same, where only
+  // the units read from the file say that the text after it goes on from it: micromark reads the
+  // closer's line as an HTML block, which ends the definition's quote or item, and the closer kept
+  // before the blank line would add a blank line to the newest view (the review of #2165).
+  const definitionEnd = closersAfter || (blankAfter && endsInDefinition(`${rung.prefix}${now}`));
+  if (
+    blankAfter &&
+    !passes(text, parsed, done, intended, id) &&
+    !(definitionEnd && passes(text, parsed, done, intended, id, true))
+  ) {
     const kept = writeAs(tight, true);
     if (kept && passes(text, parsed, kept, intended, id)) done = kept;
   }
-  if (!passes(text, parsed, done, intended, id)) {
+  if (!passes(text, parsed, done, intended, id, definitionEnd)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
     // opener's scaffold is tried that way too, and the gate decides.
@@ -1503,7 +1526,8 @@ function riskyByPrefix(text: string, prefix: string, after: string): boolean {
   if (isPandoc() && /^[ \t>]*:{3,}/.test(line)) return !fenceIsText(text, prefix, after);
   // A Quarto include line, alone on its line, takes no marker after it either (#1087).
   if (isPandoc() && INCLUDE_LINE.test(line)) return true;
-  return RISKY_LINES.some((risky) => risky.test(line));
+  // A definition's address or title on a line of its own, as well as its first line (#1997).
+  return RISKY_LINES.some((risky) => risky.test(line)) || endsInDefinition(`${prefix}${text}`);
 }
 
 function giveUp(why: string): undefined {
@@ -1533,18 +1557,22 @@ function passes(
   after: string,
   intended: string,
   id: string,
+  byReading = false,
 ): boolean {
-  const why = failure(text, before, after, intended, id);
+  const why = failure(text, before, after, intended, id, byReading);
   if (why) trace?.(why);
   return why === undefined;
 }
 
+/** With `byReading`, the shapes of the file and its newest view are compared as micromark reads
+ * them only, not as the units read from them say too. */
 function failure(
   text: string,
   before: Parsed,
   after: string,
   intended: string,
   id: string,
+  byReading = false,
 ): string | undefined {
   const read = parse(after);
   if (!read.marks.some((mark) => mark.id === id && mark.kind === 'sub')) return 'not read';
@@ -1576,6 +1604,7 @@ function failure(
     const had = partsOf(text, unitsOf(text, before));
     const was = partsOf(view, unitsOf(view, parse(view)));
     if (
+      !byReading &&
       !noNewDifference(
         shapeDifferences(partsOf(after, afterUnits), partsOf(intended, meantUnits)),
         shapeDifferences(had, was),
@@ -1982,25 +2011,33 @@ function stretchOf(
           (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
       ),
     );
-  return across(from) || across(to) ? undefined : here;
+  if (across(from) || across(to)) return undefined;
+  // The definitions outside it go after it, so that its references read as in the whole body (the
+  // review of #2162).
+  const definitions = definitionsUsed(body, from, to, here);
+  if (definitions === undefined) return undefined;
+  return definitions === '' ? here : `${here}\n\n${definitions}\n`;
 }
 
 /** The HTML that micromark, with GFM, reads `source` as, comments left out, as its tags and the
  * lines of text between them: white space kept, as in code. */
 function readTokens(source: string): string[] {
-  return micromark(source, {
-    allowDangerousHtml: true,
-    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
-    htmlExtensions: [
-      gfmAutolinkLiteralHtml(),
-      gfmStrikethroughHtml(),
-      gfmTableHtml(),
-      gfmTaskListItemHtml(),
-    ],
-  })
-    .replace(/<!--[^]*?-->/g, '')
-    .split(/(<[^>]*>|\n)/)
-    .filter((token) => token !== '' && token !== '\n');
+  return (
+    micromark(source, {
+      allowDangerousHtml: true,
+      extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
+      htmlExtensions: [
+        gfmAutolinkLiteralHtml(),
+        gfmStrikethroughHtml(),
+        gfmTableHtml(),
+        gfmTaskListItemHtml(),
+      ],
+    })
+      .replace(/<!--[^]*?-->/g, '')
+      // (a CRLF file's line breaks are its LF file's: a closer's line leaves no CR behind)
+      .split(/(<[^>]*>|\r?\n)/)
+      .filter((token) => token !== '' && token !== '\n' && token !== '\r\n')
+  );
 }
 
 /** A file's body, before its ledger. */

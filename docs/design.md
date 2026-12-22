@@ -974,7 +974,8 @@ README-style snippets) holds the editor to it.
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
 - **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
-  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  a list, its tags hidden and its items edited in place (#1900), and exported to Word one line per
+  item, after its bullet or number (#2147); an HTML table whose cells hold
   Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
   The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
@@ -1208,7 +1209,15 @@ mode has no counterpart in the desktop app.
   block that was deleted whole is drawn where it was, as a block of its own, its text struck in its
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
   quote with its bar) and its own change bar. A table deleted whole is one of these, drawn as a
-  ghost table (§5.8). A block rewritten whole, by an agent or by typing over it, is not deleted: the
+  ghost table (§5.8). A paragraph, a list item or a quote that is a Markdown picture alone,
+  deleted whole or moved away, is drawn as the picture, faded, with one line through it in its
+  author's color, never as its source: the paragraph's as a block, placed and sized as the live
+  picture, the item's and the quote's in their line; a remote picture isn't fetched, and its
+  description is drawn in a box, struck (#2188). An `<img>` line is an HTML block, and is drawn as
+  struck source. A moved picture's new place has the move's double underline under the picture,
+  or under its description where no picture is drawn, as a moved paragraph's text has it (format
+  §3.14); the old place of a moved block is struck as a deleted block is. A block rewritten whole,
+  by an agent or by typing over it, is not deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
@@ -1973,7 +1982,10 @@ Export as PDF are built.
   GFM tables need one. Images pasted from the web keep their URLs. Lists and paragraphs inside
   pasted table cells are kept. Pasting a URL onto a selection makes it a link, replacing an
   existing link rather than nesting one. ⇧⌘V pastes plain text. Copying cells puts tab-separated
-  text and an HTML table; pasting a range into cells is §5.8.
+  text and an HTML table; pasting a range into cells is §5.8. In a document so long that the parse
+  can't reach the caret within the paste's time, a paste into a table cell or a heading still lands
+  as on a short one: in a cell as one line (`x \| y<br>z`), and in a heading with its first
+  paragraph on the heading's line and the rest after the heading (#2133).
 - **Copying only deleted text.** A selection that holds only pending deleted text, in Simple or
   Redlines, copies what is seen: the struck text, as plain text, with no marks. Clean shows no
   deletion and copies nothing. Any other selection copies its newest text.
@@ -2383,8 +2395,9 @@ syntax Markdown needs, and never shows them.
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
-  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
-  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
+  follows the marker, a tab on the new line, so that every line of the item stands at its text's
+  column (#2145): Return is the key that leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
@@ -2437,7 +2450,10 @@ syntax Markdown needs, and never shows them.
   Inside a paragraph's or a setext heading's text the two lines a line break ends and starts join the same way from either
   side: Delete at the end of a line, or Backspace at the start of the next line's text, takes the
   break and the next line's quote markers and indentation with it, and a lazy line's text that
-  only looks like a marker (`2. more`) stays text.
+  only looks like a marker (`2. more`) stays text. At the end of an ATX heading with a closing run
+  of `#`s, Delete (or Backspace at the start of the block under it) takes the run, and the spaces
+  in front of it, with the break, so the joined text doesn't become heading text after a `#`:
+  `# Above. #` and `two` give `# Above.two` (#2128).
 - **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
@@ -3177,7 +3193,8 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 - **Comments and review:** `comment(path, quote, text)`, where `quote` must match the newest view
   exactly once; `comment(path, mark, text)` to explain one of the agent's own changes; `reply`,
   `like`, `resolve` and `reopen`; `accept` and `reject` by mark, author or group, when the person
-  asks and is allowed to; and `changes_since(path, version)`.
+  asks and is allowed to (a mark that is part of a suggestion is decided with the rest of it, all
+  or none, as its card decides it: format §5.4, #2163); and `changes_since(path, version)`.
 - **Agents that write the file directly,** with their own editing tools or a script, bypass all of
   this. Their changes arrive as a new version of the file, which Redlines turns into tracked
   changes by the agent (§7.3), flagging any damaged markers.

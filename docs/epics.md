@@ -61,12 +61,29 @@ the suite's own list at that commit (`playwright test --list` with every look, a
 without `@long`), journey by journey and look by look. It refuses:
 
 - a checkout with uncommitted changes, or a report older than the commit;
-- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a look left
-  out, a run cut short) or skipped.
+- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a shard, a
+  look left out, a run cut short) or skipped, but for the skips below.
+
+A skipped journey is excused only when both hold:
+
+- the skip is the test's own `test.skip` with a reason: the report's annotation of the test in
+  that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
+  test skipped by a `.only` elsewhere is not;
+- the same test (its file, place and titles) ran and passed, at once or on a second try, in
+  another of the four looks of the same report (a pass in any other project of a report excuses
+  nothing). So a journey skipped in all four looks is never excused, nor one that failed or is
+  absent everywhere else. Two tests at one place, made in a loop, are told apart by their titles.
+
+The journeys that skip themselves in the 200% looks (the window zoom drawn at 100%, a margin the
+wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
+lists each skip it didn't excuse, and why.
 
 The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and the step is done only when every listed journey passed in
-all four looks. A journeys proof without these counts is none.
+failed, were skipped or were absent, and each excused skip with its file and line, its titles, its
+look and its reason. The step is done only when every listed journey passed in all four looks or
+was excused, and its line counts the excused skips and names each. A journeys proof without these
+counts is none, and so is one whose excused skip lacks its titles, look or reason, or that excuses
+one test in all four looks.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 
@@ -81,6 +98,76 @@ issue, between `<!-- epic-close:list -->` and its end mark. `--close` closes the
 the whole list and its proofs as the last comment), its milestone and the postmortem, and does
 nothing while any step isn't done. Nothing else ticks a box or closes the Epic: not the postmortem
 workflow, and not a coordinator. `--dry-run` prints what either would send.
+
+**A pinned build's final PR (#2210):** the final PR is the pull request from `epic/<n>` into main.
+When the build is pinned at one commit of the Epic's branch with fixes on top (Epic #1899's #2177
+merged that from `coord/build-25`), name the branch it merges from `coord/build-<b>` and name the
+pull request on the Epic's issue:
+
+```sh
+node scripts/epic-close.mjs <epic> --final <PR> --dry-run   # what it would write; then without
+node scripts/epic-close.mjs <epic> --assume-final <PR>      # the list, judged as if it were named
+```
+
+`--final` writes a comment of the owner's, in the style of `--prove`, recording the pull request
+and the pinned commit: the newest commit `epic/<n>` and its head share, read before the branch is
+deleted at clean-up. It refuses a pull request that doesn't go into main, was closed unmerged, is
+from a fork, was opened by someone else than the repository's owner, or brings no commit of
+`epic/<n>` that main didn't already have, and says which. The closing check, the scorecard
+(`The final PR`, and main's 24 hours), `epic-fixes.mjs` (its Fixes list) and the postmortem
+workflow all read it in place of a pull request from
+`epic/<n>`, through `scripts/epic-final.mjs`. The finished code is then the named pull request's
+head, and its merge commit after the merge, as `epic/<n>`'s head is otherwise: the full CI and deep
+runs are read on its branch as well as on `epic/<n>`, and a run at the pinned commit counts only if
+nothing but inert files changed between it and the head. Without the comment, nothing changes.
+
+- **Write the comment before the pull request merges.** The postmortem workflow reads it once, at
+  the merge, and opens the postmortem only if the Epic's issue is open and its milestone, titled
+  `Epic #<n>…`, is open too. Named after the merge, the postmortem is opened by hand:
+  `gh workflow run epic-postmortem.yml -f epic=<n>`. If GitHub fails the workflow while it looks
+  (a rate limit), the run fails, red, rather than finding no Epic.
+- `--final` warns when the pinned commit is behind `epic/<n>`'s tip, with how many commits the pull
+  request leaves out (right for a pinned build, wrong for a mistaken number), and writes anyway.
+- Only the comment's own mark is read: a line of its own, not quoted (`> <!-- epic-close …`),
+  indented or in a code block. The same holds for proofs.
+- The clean-up step `remote-branches` asks for the named pull request's branch to be deleted too
+  (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
+
+**The size budgets** (`budgets`) are done when no bundled code changed after each budget was last
+set, or when a `CI / static` job that ran WITHOUT the Epic's allowance passed at the finished code
+(#2210). That job runs both size steps. Only two kinds of run count, as `ci.yml`'s target step
+decides the allowance (`allowanceFree` in `epic-close.mjs` mirrors its lines, and a test fails when
+they change apart): the final PR's own run (`pull_request` from a branch with no pull request into
+`epic/*`), and a manual dispatch of a branch that isn't `epic/*` and has no pull request into one.
+A push to `epic/*` runs `static` with the allowance at the same commit as the final PR's head, and
+never counts, however new and whatever its result. Nor does a passing run that warned a bundle was
+over its budget "within the Epic's allowance" (the size steps' own words, read from the check
+run's annotations): its event and branch can read as free when they weren't (a fork's pull request
+into `epic/*`, or a final PR retargeted from `epic/*` with no new push). Of the runs that count,
+the newest decides:
+failed, skipped, or none at all, and nothing ticks. The step's line names the run it counted (its
+event and id), and says that a budget may then sit up to one KB above what the code measures (on
+Epic #1899, embed-smoke is 704 KB against 703 KB by the rule); the next sweep sets it again.
+
+**The Fixes list** (`epic-fixes.mjs`) reads a lane PR as a person writes it and the final PR as
+GitHub reads it (#2210):
+
+- In a lane PR, a closing word inside double quotes on one line (straight or curly) is an example
+  or a title, not a closing (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word
+  followed by a condition, `until`, `as soon as`, or `after` or `once` before "that", "this", "it"
+  or a number (`Close #1850 after that run`), closes nothing yet. "Fixes #12 when …", "… if …",
+  "… after an undo" or "… once the list is empty" says what a real fix fixes, and counts.
+  Quoted, conditional, and after a negation: each is listed under "Read before the merge", to
+  check by hand, and none is a problem of the list; `final-pr` says how many are left to read.
+  GitHub doesn't close by a lane PR merged into `epic/<n>` either.
+- In the final PR, every closing word counts as GitHub counts it, quotes and all, and one after a
+  negation is still a problem: reword it.
+- With a named final PR, lane PRs merged into `epic/<n>` that its pinned commit doesn't hold
+  aren't in it: those merged after the pin was dated are asked of GitHub one by one (is the merge
+  commit an ancestor of the pin?), since a pin pushed or rebased is dated before it landed. Their
+  issues are listed under "After the pin" for the next Epic, and are neither fixed nor missing.
+  An issue fixed before the pin that the final PR leaves out is still a problem, and so is one the
+  final PR closes that only a later lane PR fixes.
 
 ## The order of the steps
 
@@ -142,7 +229,7 @@ until [ "$(wc -c < "$f" 2>/dev/null || echo 0)" -gt "$n" ]; do sleep 60; done; t
 | `generatedAt` | When the state was read |
 | `head` | The finished code the steps are judged on: the final PR's head, else the branch's |
 | `done`, `stepsDone`, `stepsTotal` | Whether every closing step is done, and how many are |
-| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet |
+| `milestone`, `finalPr`, `postmortem` | Each with its number or title, link and state; null when there is none yet. `finalPr` also says whether the Epic's issue `named` it, and its `pinned` commit (#2210) |
 | `scope` | Every issue of the milestone, but the Epic's and the postmortem: `number`, `title`, `url`, `state`, `lane`, `size` and `risk` (the newest `Size:` line, #1824, of its body or a comment by the owner or a collaborator, and `sizeSource`, `body` or `comment`), `needsStephan`, and the pull requests that name it (`prs`: `number`, `url`, `state`, `draft`, and `fixes`, whether it closes the issue or is only "Part of" it) |
 | `scopeCounts` | How many issues are in each state |
 | `lanes` | Each lane: `id`, `name`, `model`, the scope's `issues` in its row of the Epic's table, its `open` pull requests, how many `merged`, what it does `now`, and `lastActive` |

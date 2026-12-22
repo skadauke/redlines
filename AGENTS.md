@@ -29,7 +29,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | `apps/desktop/redlines` | The `redlines` program in the app: Rust, QuickJS, `packages/cli` bundled  |
 | `apps/desktop/quicklook` | `@redlines/quicklook`: the Quick Look preview in the app: the renderer (TypeScript, run in JavaScriptCore) and the Swift extension (`swift/`) |
 | `apps/desktop/journeys` | `@redlines/journeys`: Playwright journeys in WebKit against the desktop dev page, screenshot baselines, the look review (not shipped) |
-| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size (not shipped) |
+| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size, measured minified as a host ships it (not shipped) |
 | `apps/website-embed`    | `@redlines/website-embed`: the editor, review and a scripted agent, bundled for the website |
 | `plugins/review`        | `@redlines/review`: margin notes, change cards and the review bar         |
 | `plugins/agents`        | `@redlines/agents`: the @ picker, the runs a posted mention starts, and Ask |
@@ -139,7 +139,7 @@ repo root.
   zoom, which needs `pnpm tauri dev`; `src/zoom-check.ts`) runs in the app. `VITE_PRINT_CHECK=1`
   (`src/print-check.ts`) shows that the printed page holds the document and no mark (and, in `pnpm tauri dev` with `REDLINES_EXPORT_PDF=<path>`, writes the PDF there with no panel). They read nothing in a
   release build, and are no part of CI. `pnpm checks` in `apps/desktop` runs the six a plain page can (not zoom)
-  headless in Playwright's WebKit and fails on a red row; its known-red rows and their issues are in `journeys/src/webkit-checks.ts`, and a row whose issue is fixed comes out of the list (the run fails until it does)
+  headless in Playwright's WebKit and fails on a red row; its known-red rows and their issues are in `journeys/src/webkit-checks.ts`, and a row whose issue is fixed comes out of the list (the run fails until it does). A Ctrl-C stops a check's server with the run; after a SIGKILL, stop it by the PID on the run's `served on port N by pid P` line (`kill -- -P`)
 - Crashes (`apps/desktop/src-tauri/src/crash.rs`, `src/crash.ts`): errors in the page, the web content
   process ending, Rust panics, the last run's macOS crash report (the app's or the `redlines`
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
@@ -249,7 +249,7 @@ repo root.
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
-  allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
+  allowance (48 KB for the website's embed, 56 KB for the core's since #2140), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
   Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
   bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails

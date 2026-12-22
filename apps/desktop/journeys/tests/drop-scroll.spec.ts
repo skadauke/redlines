@@ -128,6 +128,8 @@ test.describe('a picture dropped into the document @selection', () => {
         view: tracking ? 'redlines' : 'clean',
       });
       await withPicture(j);
+      // The sidebar the save opens draws in the next frames: the scroll below goes on from them.
+      await j.settle();
       await j.page.evaluate((end) => {
         const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
         scroller.scrollTop = end ? scroller.scrollHeight : 900;
