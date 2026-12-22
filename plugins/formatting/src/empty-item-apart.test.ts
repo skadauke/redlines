@@ -5,7 +5,15 @@
 // to the next rung: asked about without tracking, or refused, as the Epic did; never written so.
 import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor } from '@redlines/editor';
-import { applyChanges, newestView, parse, trackedEdit } from '@redlines/format';
+import {
+  accept,
+  applyChanges,
+  EditError,
+  newestView,
+  parse,
+  reject,
+  trackedEdit,
+} from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFormatting } from './index.ts';
 
@@ -33,6 +41,41 @@ const by = (author: typeof ada, id: string) => {
     random: (n: number) => Uint8Array.from(bytes.slice(at, (at += n))),
   };
 };
+
+/** Every order of accepting and rejecting the marks of `text` ends in one text for each set of
+ * decisions, and none is refused (the format's oracle, which needs Node's types, without them). */
+function expectSound(label: string, text: string): void {
+  const ids = parse(text)
+    .marks.filter((mark) => mark.kind !== 'cmt')
+    .map((mark) => mark.id);
+  expect(ids.length, label).toBeLessThanOrEqual(4);
+  const orders = (list: string[]): string[][] =>
+    list.length <= 1
+      ? [list]
+      : list.flatMap((id, i) =>
+          orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [id, ...rest]),
+        );
+  for (let mask = 0; mask < 1 << ids.length; mask++) {
+    const results = new Set<string>();
+    for (const order of orders(ids)) {
+      let current = text;
+      for (const id of order) {
+        if (!parse(current).marks.some((mark) => mark.id === id)) continue;
+        const decide = (mask >> ids.indexOf(id)) & 1 ? accept : reject;
+        try {
+          current = applyChanges(current, decide(current, id));
+        } catch (error) {
+          if (error instanceof EditError) {
+            throw new Error(`${label}: ${id} refused in ${order.join(' ')}`, { cause: error });
+          }
+          throw error;
+        }
+      }
+      results.add(current);
+    }
+    expect(results.size, `${label}: decisions ${mask}`).toBe(1);
+  }
+}
 
 const LIST = 'Intro.\n\n- alpha\n\n- \n\n- gamma\n\nAfter.\n';
 
@@ -109,8 +152,10 @@ describe('Checkboxes on an empty item after a deletion into the list (#2179, thi
             parse(after).marks.some((m) => m.id === 'k3x9'),
             label,
           ).toBe(true);
-          // (That the format's write reads alike in every order is held in packages/format, by
+          // Whatever is written, tracked or not, reads alike in every order of decisions. (That
+          // each file reads as its newest view in micromark is held in packages/format, by
           // `empty-item-kin.test.ts`: the page's program has no Node's types for its oracle.)
+          expectSound(label, after);
           if (after !== doc) expect(newestView(after).text, label).toMatch(/^- \[ \] /m);
         });
     }
