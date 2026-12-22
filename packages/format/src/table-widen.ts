@@ -203,6 +203,27 @@ function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange
   );
 }
 
+/** Whether the file `changes` make reads otherwise than its newest view in some order of deciding
+ * the marks of the paragraphs from the one before the change to the one after it (and those the
+ * marks there run into): the change's own and those beside it (the third look at #2179). */
+function readsApart(text: string, changes: readonly TextChange[]): boolean {
+  const end = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  const first = body[0];
+  const last = body.at(-1);
+  if (!first || !last) return false;
+  const after = applyChanges(text, changes);
+  let delta = 0;
+  for (const change of body) delta += change.insert.length - (change.to - change.from);
+  const stop = last.to + delta;
+  // The paragraph before the change and the one after it.
+  const before = after.lastIndexOf('\n\n', Math.max(0, first.from - 1));
+  const next = after.indexOf('\n\n', stop);
+  const from = before > 0 ? before - 1 : 0;
+  const to = next < 0 ? stop : next + 2;
+  return ordersReadNear(after, from, to) !== 'alike';
+}
+
 /**
  * A format change in the cells of a table that `trackedFormat` refused (`first`: another person's
  * change is in the cell, a row they inserted holds it, no place for the mark), written as a
@@ -280,12 +301,15 @@ export function widenedCellFormat(
     // the list holds a pending change or a comment, anyone's, which the replacement would take in.
     // Another person's: the refusal stands, and the editor asks to make it without tracking, which
     // keeps them. The person's own: asked about as any block command's (below).
-    const emptyFolds =
-      op.kind === 'block' &&
-      outsideCells &&
-      emptyItems(text, ranges) &&
-      foldsAny(parsed, done.changes);
-    if (!asks && !touching && !emptyFolds) {
+    const empty = op.kind === 'block' && outsideCells && emptyItems(text, ranges);
+    const emptyFolds = empty && foldsAny(parsed, done.changes);
+    // Nor where a mark beside the replacement is decided otherwise than its newest view reads: a
+    // pending deletion that runs into the list, or takes its first item's text, leaves the items
+    // before the replacement in the list or not, as it is rejected or accepted, and the opener's
+    // line parts them from it (the third look at #2179). Held back to the next rung: the editor
+    // asks to make it without tracking, or the first refusal stands.
+    const emptyApart = empty && !asks && !touching && !emptyFolds && readsApart(text, done.changes);
+    if (!asks && !touching && !emptyFolds && !emptyApart) {
       return { changes: done.changes, markIds: [done.id], extendedIds: [] };
     }
     // Not written: the editor is not told of it.
