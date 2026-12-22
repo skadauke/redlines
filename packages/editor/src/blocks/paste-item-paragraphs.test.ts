@@ -20,9 +20,6 @@ const docs = [
   // The empty last line under a list, as the lane of #2141 and #2149 found it.
   '- one⏎- two⏎‸',
   '- one⏎- two⏎‸⏎',
-  // A blank line below the list: the insertion's opener between the list and the new item makes
-  // two lists for another reader, as for any list pasted there (#2215).
-  '- one⏎- two⏎⏎‸⏎⏎para⏎',
   // A blank line between paragraphs.
   'para⏎⏎‸⏎⏎end⏎',
   // In a quote.
@@ -45,9 +42,6 @@ describe('one pasted item with a second paragraph, Track Changes on (#2191)', ()
               keys: [{ paste: paste.replaceAll('⏎', '\n') }],
               tc,
               expect: {},
-              ...(doc.includes('two⏎⏎‸') && paste.startsWith('-')
-                ? { skip: { render: 'the opener between the list and the item (#2215)' } }
-                : {}),
             });
           const off = run(false);
           const on = run(true);
@@ -62,6 +56,41 @@ describe('one pasted item with a second paragraph, Track Changes on (#2191)', ()
           checkInvariants(on);
         });
       }
+    }
+  }
+});
+
+// Where the insertion's markers would make the file read otherwise than its newest view, the paste
+// is refused with Track Changes on, as before (#2215): the opener alone on its line between a list
+// and the items, which another reader takes for two lists; a blank line of a longer run left stray;
+// the items in front of text on their line, or of an item's later lines.
+const refusedDocs = [
+  '- one⏎- two⏎⏎‸⏎⏎para⏎',
+  '- one⏎- two⏎⏎‸para⏎',
+  'para⏎‸⏎⏎⏎end⏎',
+  'para⏎⏎⏎‸⏎end⏎',
+  '- a⏎‸⏎  para⏎⏎b⏎',
+];
+
+describe('one pasted item with a second paragraph where its markers would read otherwise: refused, as before (#2215)', () => {
+  for (const doc of refusedDocs) {
+    for (const paste of ['- pqa⏎⏎  pqd', '- [ ] pqa⏎⏎  pqd']) {
+      it(`${doc} ← ${paste}`, () => {
+        const run = (tc: boolean) =>
+          runScript({
+            name: doc,
+            doc,
+            keys: [{ paste: paste.replaceAll('⏎', '\n') }],
+            tc,
+            expect: {},
+          });
+        expect(plain(run(false).file), 'written with Track Changes off').not.toBe(
+          plain(run(false).start),
+        );
+        const on = run(true);
+        expect(on.refusals.length, 'refused').toBeGreaterThan(0);
+        expect(plain(on.file), 'the file as it was').toBe(plain(on.start));
+      });
     }
   }
 });

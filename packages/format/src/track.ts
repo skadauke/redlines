@@ -1157,6 +1157,10 @@ interface TypedAt {
   before: string;
   /** The line above the one the typed text starts on, without markers, if there is one. */
   above?: string;
+  /** How many blank lines are right above the one the typed text starts on. */
+  blanksAbove?: number;
+  /** The first line with text above those blank lines, without markers, if there is one. */
+  previous?: string;
   /** What follows the typed text on its line, without markers. */
   rest: string;
   /** The line after the one the typed text ends on is blank, or there is none. */
@@ -1191,6 +1195,30 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
   if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
   return tokens;
+}
+
+/**
+ * Whether typed lines that start with a marker go in on their own, where their insertion's markers
+ * keep the file reading as its newest view (#2225): with nothing after them on their line; one
+ * blank line apart from the text above and below them or none, or one each side where no list is
+ * above, which the typed list would go on; and not in front of an item's later lines. Elsewhere
+ * the break is the line's, as before, which is refused: the insertion's opener alone on its line
+ * between a list and the typed items, or a blank line of the run left stray (#2215).
+ */
+function itemTypedAlone(where: TypedAt | undefined): boolean {
+  if (!where || where.rest.trim() !== '') return false;
+  if (where.following !== undefined && /^[ \t]/.test(where.following)) return false;
+  const above = where.blanksAbove ?? 0;
+  const below = where.following === undefined ? 0 : (where.between?.length ?? 0);
+  if (above === 0 && below === 0) return true;
+  return (
+    above === 1 &&
+    below === 1 &&
+    !(
+      where.previous !== undefined &&
+      /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/.test(where.previous)
+    )
+  );
 }
 
 /** A list or quote marker that starts a line after less than four columns, with no tab before it. */
@@ -1255,7 +1283,12 @@ function readTokens(
     // break after it takes the indentation of that item's lines, as the file reads it (#2191).
     // Only a list or quote marker after less than four columns starts one: white space alone is
     // no container (`    pqc` is code, a tab too), and its break is the line's as before.
-    if (at === 0 && lineStarts && TYPED_MARKER.test(typed.slice(0, start))) {
+    if (
+      at === 0 &&
+      lineStarts &&
+      TYPED_MARKER.test(typed.slice(0, start)) &&
+      itemTypedAlone(where)
+    ) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
     }
@@ -4588,10 +4621,24 @@ function typedAt(plan: Plan, from: number, to: number): TypedAt {
     top <= plan.bodyStart
       ? undefined
       : visibleText(text, markers, lineStart(text, top - 1), lineEnd(text, top - 1));
+  // The blank lines right above, and the line with text above them (at most 100 lines up).
+  let blanksAbove = 0;
+  let previous: string | undefined;
+  for (let at = top; at > plan.bodyStart && blanksAbove < 100;) {
+    at = lineStart(text, at - 1);
+    const line = visibleText(text, markers, at, lineEnd(text, at)).replace(/\r$/, '');
+    if (!/^[ \t>]*$/.test(line)) {
+      previous = line;
+      break;
+    }
+    blanksAbove++;
+  }
   return {
     ...(CONTAINER_PREFIX.test(before) ? { prefix: before } : {}),
     before,
     ...(above !== undefined ? { above: above.replace(/\r$/, '') } : {}),
+    blanksAbove,
+    ...(previous !== undefined ? { previous } : {}),
     rest: visibleAfter(plan, to),
     blankAfter: lines.length === 0 || /^[ \t>]*$/.test(lines[0] ?? ''),
     ...(following !== undefined && !/^[ \t>]*$/.test(following)
