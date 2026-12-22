@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
+import { fineFormat, trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { parse } from './parse.ts';
@@ -252,8 +252,15 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
       ]);
       expectSound(`${from}..${to}`, after);
     }
-    const tracked4 = tracked(doc, 'ol', 0, 3);
-    expectSound('tracked', tracked4);
+    // Tracked, the list's replacement would take Bo's insertion in (C3 of #1899's sweep): refused,
+    // in words the editor asks about.
+    let words = '';
+    try {
+      tracked(doc, 'ol', 0, 3);
+    } catch (error) {
+      words = (error as Error).message;
+    }
+    expect(untrackedWhat(words), words).toBeDefined();
   });
 
   it('reads an item nested in one that two marks start as an item, tracked or not (#2026 review)', () => {
@@ -268,7 +275,15 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
     ] as const) {
       const untracked = off(doc, 'task', from, to);
       expectSound(`${from}..${to}, off`, untracked);
-      const on = tracked(doc, 'task', from, to);
+      // Tracked, written where no mark is taken into the list's replacement, else asked about (C3
+      // of #1899's sweep).
+      let on: string;
+      try {
+        on = tracked(doc, 'task', from, to);
+      } catch (error) {
+        expect(untrackedWhat((error as Error).message), `${from}..${to}`).toBeDefined();
+        continue;
+      }
       expect(newestView(untracked).text, `${from}..${to}`).toBe(newestView(on).text);
     }
     expect(newestView(off(doc, 'task', child, child)).text).toBe(

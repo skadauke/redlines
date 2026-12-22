@@ -4,11 +4,12 @@ import { itemStartSpaces } from './item-spaces.ts';
 import { accept, acceptAll, reject, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import type { BlockType, FormatOp } from './format-ops.ts';
-import { formatChange } from './format-blocks.ts';
+import { formatChange, TAKES_IN } from './format-blocks.ts';
 import {
   fineFormat as trackedFormat,
   trackedFormat as trackedFormatOne,
   untrackedFormat,
+  untrackedWhat,
 } from './formatting.ts';
 import { readHtml, readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
@@ -570,7 +571,8 @@ describe('block types (format §2.6)', () => {
     // In a document typed in one go, a line break between the lines that is your own split's can't
     // be joined as typed text: rejecting the split joins them with no space, and the join would take
     // its decision away (own-block-random seed 148). As for any block with a pending line break,
-    // the fine form is refused, and the editor's replaces the unit, your own changes folded in.
+    // the fine form is refused; the unit's replacement would fold your own changes in, and
+    // rejecting it would lose them, so it is refused too (C3 of #1899's sweep).
     const typedDoc = file(
       'Intro<!--ins k3x9--><!--split s3vb-->\n\nA Zq<!--split q4wz-->\nNext words<!--/k3x9-->',
       { k3x9: 'ada', s3vb: 'ada', q4wz: 'ada' },
@@ -579,11 +581,13 @@ describe('block types (format §2.6)', () => {
     expect(message(() => trackedFormat(typedDoc, caret, block('h2'), ctx('n8fx')))).toBe(
       BREAK_PENDING,
     );
-    const wide = trackedFormatOne(typedDoc, caret, block('h2'), ctx('n8fx'));
-    const replaced = applyChanges(typedDoc, wide.changes);
-    expect(wide.markIds).toEqual(['n8fx']);
-    expect(body(accepted(replaced, 'n8fx'))).toBe('Intro\n\n## A Zq Next words\n');
-    expect(body(rejected(replaced, 'n8fx'))).toBe(`${originalView(typedDoc).text.trimEnd()}\n`);
+    expect(message(() => trackedFormatOne(typedDoc, caret, block('h2'), ctx('n8fx')))).toBe(
+      TAKES_IN,
+    );
+    // Without tracking, the split's pending line break is in the way as well: the person decides it.
+    expect(message(() => untrackedFormat(typedDoc, caret, block('h2'), { author: ada }))).toBe(
+      'A pending change to a line break is in the way. Decide it first.',
+    );
   });
 
   it('takes an item at the left edge out of its list to be a heading or a quote (#1601)', () => {
@@ -756,19 +760,33 @@ describe('Body on an item of a tight list (#2082)', () => {
     expect(message(() => typed(doc, rangeOf(doc, 'b'), block('p')))).toContain(ON_ITS_OWN);
   });
 
-  it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {
-    // The list's replacement would fold it in, and rejecting Body alone would lose " mine" (the
-    // review of #2135). Bo's insertion there is no fold: it stays his, beside the replacement.
-    const mine = file('- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma', { p9q8: 'ada' });
-    const range = { from: mine.indexOf('beta'), to: mine.indexOf('beta') };
-    expect(message(() => trackedFormatOne(mine, range, block('p'), ctx('n8fx')))).toContain(
-      ON_ITS_OWN,
-    );
-    const bos = file('- alpha\n- beta<!--ins p9q8--> his<!--/p9q8-->\n- gamma', { p9q8: 'bo' });
-    const { changes, markIds } = trackedFormatOne(bos, range, block('p'), ctx('n8fx'));
-    const on = applyChanges(bos, changes);
-    expectEveryDecision('Body', bos, on, markIds, { structure: block('p') });
-    expect(rejected(on, 'n8fx'), 'his insertion kept').toContain('beta<!--ins p9q8--> his');
+  it('keeps the refusal, tracked, where the list holds a pending change, your own or not', () => {
+    // The list's replacement would fold it in: rejecting Body alone would lose your own " mine"
+    // (the review of #2135), and accepting it would accept Bo's " his" for him (C3 of #1899's
+    // sweep). Refused, in words the editor asks about, and made without tracking either stays.
+    for (const [who, words] of [
+      ['ada', ' mine'],
+      ['bo', ' his'],
+    ] as const) {
+      const doc = file(`- alpha\n- beta<!--ins p9q8-->${words}<!--/p9q8-->\n- gamma`, {
+        p9q8: who,
+      });
+      for (const item of ['alpha', 'beta', 'gamma']) {
+        const range = { from: doc.indexOf(item), to: doc.indexOf(item) };
+        for (const to of ['p', 'h1', 'h2', 'h3'] as const) {
+          expect(
+            message(() => trackedFormatOne(doc, range, block(to), ctx('n8fx'))),
+            who,
+          ).toBe(TAKES_IN);
+        }
+      }
+      expect(untrackedWhat(TAKES_IN)).toBeDefined();
+      const range = { from: doc.indexOf('beta'), to: doc.indexOf('beta') };
+      const made = applyChanges(doc, untrackedFormat(doc, range, block('p'), { author: ada }));
+      expect(body(made), who).toBe(
+        `- alpha\n\nbeta<!--ins p9q8-->${words}<!--/p9q8-->\n\n- gamma\n`,
+      );
+    }
   });
 
   it('still refuses an item whose text a lazy line goes on, or that is alone in its list', () => {

@@ -1035,7 +1035,12 @@ away.
   (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
   Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
   paragraph between the two halves of the list, or after it, as well as above it, where no other
-  person's change is in the list's lines.
+  person's change is in the list's lines. A block command's replacement never takes in a pending
+  change or a comment of the person's own, which rejecting the command alone would lose, nor, in a
+  list, another person's, or one at its edge, which accepting it would decide for them. There it
+  is refused ("This change
+  can't be tracked without taking in the pending changes and comments next to it."), and the
+  editor asks to make it with Track Changes off, which keeps every mark as it is.
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,

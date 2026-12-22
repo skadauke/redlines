@@ -688,6 +688,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'no fine form reads alike in every order: written as a replacement of its unit (format §3.12)',
   ],
   [
+    'packages/format/src/format-blocks.ts',
+    'TAKES_IN',
+    'alert',
+    'the words of the refusal in table-widen.ts below, where it is thrown',
+  ],
+  [
+    'packages/format/src/table-widen.ts',
+    'TAKES_IN',
+    'alert',
+    "C3 of #1899's sweep: a block command's replacement would take in a pending change or a comment of the person's own, which rejecting the command alone would lose (the review of #2135), or, in a list, another person's, which accepting it would decide for them: the editor asks to make it without tracking, which keeps every mark",
+  ],
+  [
     'packages/format/src/table-widen.ts',
     'There is no such table.',
     'keep',

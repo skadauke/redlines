@@ -9,7 +9,7 @@
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
-import { ON_ITS_OWN } from './format-blocks.ts';
+import { TAKES_IN } from './format-blocks.ts';
 import { untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
@@ -126,6 +126,58 @@ function inCell(text: string, parsed: ReturnType<typeof parse>, range: Range): b
 /** The codes of the refusals that a replacement of the table sets right. */
 const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-marks', 'inside-code'];
 
+/** Whether a change replaces text that holds a pending change or a comment of anyone's. */
+function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  return parsed.marks.some((mark) =>
+    mark.segments.some((s) =>
+      changes.some(
+        (change) =>
+          change.from < end && s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
+      ),
+    ),
+  );
+}
+
+/** Whether a pending change or a comment stands in the lines around `range` with no blank line
+ * between them: in the list the range is in, and so in any unit that holds it. */
+function marksNear(text: string, parsed: ReturnType<typeof parse>, range: Range): boolean {
+  let from = 0;
+  let to = parsed.ledgerRange?.from ?? text.length;
+  for (const gap of text.matchAll(/\r?\n[ \t>]*\r?\n/g)) {
+    if (gap.index + gap[0].length <= range.from) from = gap.index + gap[0].length;
+    else if (gap.index >= range.to) {
+      to = Math.min(to, gap.index);
+      break;
+    }
+  }
+  return parsed.marks.some((mark) =>
+    mark.segments.some((s) => s.open.from < to && (s.close?.to ?? s.open.to) > from),
+  );
+}
+
+/** Whether a change replaces text that holds a pending change or a comment of the person's own:
+ * rejecting the change alone would lose it. */
+function foldsOwn(
+  parsed: ReturnType<typeof parse>,
+  changes: readonly TextChange[],
+  ctx: EditContext,
+): boolean {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by === ctx.author.handle &&
+      mark.segments.some((s) =>
+        changes.some(
+          (change) =>
+            change.from < end &&
+            s.open.from < change.to &&
+            (s.close?.to ?? s.open.to) > change.from,
+        ),
+      ),
+  );
+}
+
 /**
  * A format change in the cells of a table that `trackedFormat` refused (`first`: another person's
  * change is in the cell, a row they inserted holds it, no place for the mark), written as a
@@ -135,23 +187,6 @@ const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-mar
  *
  * @throws `first` when a range is not in a cell, or no unit holds the change.
  */
-/** Whether a change replaces text that holds a pending change of the person's own. */
-function foldsOwn(
-  parsed: ReturnType<typeof parse>,
-  changes: readonly TextChange[],
-  ctx: EditContext,
-): boolean {
-  return parsed.marks.some(
-    (mark) =>
-      mark.entry.by === ctx.author.handle &&
-      mark.segments.some((s) =>
-        changes.some(
-          (change) => s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
-        ),
-      ),
-  );
-}
-
 export function widenedCellFormat(
   text: string,
   ranges: readonly Range[],
@@ -197,26 +232,33 @@ export function widenedCellFormat(
     // edge whole, is tried before the unit alone (#107, #265).
     const outsideCells = ranges.some((r) => scopeOf(text, r.from, r.to) !== 'cell');
     const done = widen(text, edits, ctx, outsideCells);
+    // A block command never writes a replacement that a pending change or a comment of the
+    // person's own is folded into: rejecting the command alone would lose it (the review of #2135).
+    // Nor, in a list, one that takes in another person's, or is decided with one at its edge:
+    // accepting it would decide theirs for them (C3 of #1899's sweep). Asked about instead: the
+    // editor offers to make it without tracking, which keeps every mark.
+    const block = op.kind === 'block' && outsideCells;
+    const touching = done.touchingOthers.length > 0 && outsideCells;
+    const inList = ranges.some((r) => scopeOf(text, r.from, r.to) === 'list');
+    const asks =
+      block &&
+      (foldsOwn(parsed, done.changes, ctx) ||
+        (inList && (touching || foldsAny(parsed, done.changes))));
     // Outside a table's cells, another person's mark at the unit's edge keeps the refusal (#107).
-    if (done.touchingOthers.length > 0 && outsideCells) throw first;
-    // Body takes a list's item out as a paragraph by replacing the list (#2082), where the fine form
-    // is refused as standing on no line of its own. The person's own pending change in the list
-    // would fold into the replacement, and rejecting Body alone would lose it (the review of
-    // #2135): the refusal stands there, as it did before.
-    if (
-      op.kind === 'block' &&
-      op.to === 'p' &&
-      first.message === ON_ITS_OWN &&
-      foldsOwn(parsed, done.changes, ctx)
-    ) {
-      throw first;
-    }
-    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    if (!asks && touching) throw first;
+    if (!asks) return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
+    // A block command on an item of a list that no unit holds without a pending change or a
+    // comment beside it: asked about, as above.
+    const listed =
+      error instanceof Untrackable &&
+      op.kind === 'block' &&
+      ranges.some((r) => scopeOf(text, r.from, r.to) === 'list' && marksNear(text, parsed, r));
     // No unit holds it, or the format has no meaning there: the first refusal stands.
-    if (error instanceof Untrackable || error instanceof EditError) throw first;
-    throw error;
+    if (!listed && (error instanceof Untrackable || error instanceof EditError)) throw first;
+    if (!listed) throw error;
   }
+  throw new EditError(TAKES_IN, 'no-legal-placement');
 }
 
 /** A paste over the cells of a table: `range` goes from the cell at row `top`, column `left` of
