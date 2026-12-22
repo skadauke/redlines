@@ -5,7 +5,7 @@
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
-import { type Script, scriptRows, type Step } from './script.ts';
+import { runScript, type Script, scriptRows, type Step } from './script.ts';
 import { parsed } from '../test-editors.ts';
 
 interface Row {
@@ -691,17 +691,20 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
             original: '- outer⏎  First.⏎⏎  > apples pears⏎- after',
           },
         },
+        // In a list in a quote the Return is as it was: its lines in the open paragraph went into the
+        // file untracked at a second Return (#2288's first look). The letter's write is the base's,
+        // which rejects to the start (a follow-up of #2189).
         {
           name: 'in a paragraph in a list in a quote',
           doc: '> - outer⏎>   First.⏎>⏎>   ‸apples pears',
           keys: ['Enter', { type: 'x' }],
           off: { file: '> - outer⏎>   First.⏎>⏎>   xapples pears' },
           on: {
-            file: '> - outer⏎>   First.⏎>⏎>   <ins>⏎>⏎>   x</ins>apples pears',
-            newest: '> - outer⏎>   First.⏎>⏎>   xapples pears',
+            file: '> - outer⏎>   First.⏎>⏎>   <sub apples>⏎>⏎>   x<split>⏎>⏎>   apples</sub> pears',
             original: '> - outer⏎>   First.⏎>⏎>   apples pears',
           },
         },
+
         // The empty paragraph's take-back takes the quote's own blank line with it, not the item's
         // (or the outer quote's) above it, which it left as `  >`, a change no mark holds (#2088's
         // review).
@@ -834,4 +837,42 @@ describe('Return at the start of a block in a container, then a letter (#2003)',
       ]),
     ),
   );
+});
+
+// Return (or ⇧↩), Return, then a letter in a paragraph in a list in a quote, Track Changes on: no
+// line of the Returns stays in the file untracked, so rejecting every mark gives the file before
+// (#2288's first look). Track Changes off writes an empty line there, as in an item (older).
+describe('Return twice in a paragraph in a list in a quote, then a letter', () => {
+  scriptRows(
+    (
+      [
+        ['Enter', 'Enter', { type: 'x' }],
+        ['Shift-Enter', 'Enter', { type: 'x' }],
+      ] as Step[][]
+    ).map((keys) => ({
+      name: `> - a⏎>⏎>   ‸b, ${keys.map((key) => (typeof key === 'string' ? key : 'x')).join(' ')}`,
+      doc: '> - a⏎>⏎>   ‸b',
+      keys,
+      tc: true,
+      expect: { original: '> - a⏎>⏎>   b' },
+    })),
+  );
+});
+
+// The same with Bo's comment at the paragraph's start, Track Changes off: refused, as before #2288,
+// never an empty line written in the file (#2288's first look).
+describe("Return twice in a paragraph in a list in a quote, Bo's comment at its start", () => {
+  const doc =
+    '> - Intro.⏎>⏎>   ‸<!--cmt bkp2-->app<!--/bkp2-->les pears⏎⏎<!-- redlines⏎version: 1⏎comments:⏎  bkp2:⏎    by: bo⏎    at: 2026-11-01T10:00Z⏎    text: |-⏎      Why?⏎-->';
+  for (const keys of [
+    ['Enter', 'Enter', { type: 'x' }],
+    ['Shift-Enter', 'Enter', { type: 'x' }],
+  ] as Step[][])
+    it(keys.map((key) => (typeof key === 'string' ? key : 'x')).join(' '), () => {
+      const off = runScript({ name: doc, doc, keys, tc: false, expect: {} });
+      expect(off.refusals.length).toBeGreaterThan(0);
+      expect(off.file.split('\n\n<!-- redlines')[0]).toBe(
+        '> - Intro.\n>\n>   x<!--cmt bkp2-->app<!--/bkp2-->les pears',
+      );
+    });
 });

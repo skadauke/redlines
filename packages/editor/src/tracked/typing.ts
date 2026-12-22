@@ -1291,8 +1291,8 @@ function throughOpenBlock(state: EditorState, edits: readonly Edit[]): OpenBlock
 }
 
 /**
- * A single edit at the start of the block that Return opened an empty paragraph above, in a quote or
- * a list item: typed (or deleted) right where the paragraph's take-back ends, or deleting across the
+ * A single edit at the start of the block that Return opened an empty paragraph above, in a quote:
+ * typed (or deleted) right where the paragraph's take-back ends, or deleting across the
  * whole of it (a Backspace that joins the block to the one above). The take-back, and the edit in the
  * offsets of the file's text, the text without the paragraph, which the file has: written against
  * the document, the edit's old text took the paragraph's lines in, and a rejection wrote them into
@@ -1310,10 +1310,10 @@ function belowOpenBlock(
     .reduce<ReturnType<OpenBlockOf>>((found, of) => found ?? of(state), null);
   if (!open || open.item) return null;
   const { doc } = state;
-  // Below the open paragraph's line, in a quote or a list item (at the top level the file has the
-  // fine write as it stands).
+  // Below the open paragraph's line, in a quote (at the top level the file has the fine write as it
+  // stands, and in a list item the Return's lines are already out of the file: #2288's first look).
   const line = doc.lineAt(edit.to);
-  if (line.number <= doc.lineAt(open.to).number || !/^(?:[ \t]*>|[ \t]+\S)/.test(line.text)) {
+  if (line.number <= doc.lineAt(open.to).number || !/^[ \t]*>/.test(line.text)) {
     return null;
   }
   const ledger = state.field(parsedField).ledgerRange?.from ?? doc.length;

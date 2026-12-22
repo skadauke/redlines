@@ -1281,6 +1281,24 @@ function aboveAt(state: EditorState, block: Block): number {
   return at;
 }
 
+/** Whether `pos` is inside the text of a pending change (not at its edge). */
+function insideMark(state: EditorState, pos: number): boolean {
+  const marks = state.field(parsedField, false)?.marks ?? [];
+  return marks.some(
+    (mark) =>
+      mark.kind !== 'cmt' &&
+      mark.segments.some((segment) => segment.content.from < pos && pos < segment.content.to),
+  );
+}
+
+/** Whether the block's own container is a list item in a quote (`> - a⏎>⏎>   b`). */
+function listInQuote(block: Block): boolean {
+  return (
+    block.containers.at(-1)?.kind === 'item' &&
+    block.containers.some((container) => container.kind === 'quote')
+  );
+}
+
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
 function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
@@ -1328,10 +1346,16 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
     // Only where the open line is then container syntax alone, which its take-back removes whole: on
     // a marker's line (`> - > ‸a`, `- > ‸a`) nothing could take them back (#2088's second look).
     // A paragraph's only: a heading's line typed on reads as the heading's (`> ## ‸Apples`).
+    // Not in a list in a quote (`> - a⏎>⏎>   ‸b`), where a second Return in the open paragraph
+    // would put the first one's lines in the file as they are, untracked; nor inside a pending
+    // change (after a line break in another person's insertion, `- <ins>\⏎  ‸app</ins>`), where a
+    // letter after them would start a line inside it (#2288's first look).
     ...(!atEnd &&
     !outside &&
     block.kind === 'paragraph' &&
     block.containers.length &&
+    !listInQuote(block) &&
+    !insideMark(state, at) &&
     changes.length === 1 &&
     BLANK.test(doc.sliceString(line.from, at))
       ? { plain: true }

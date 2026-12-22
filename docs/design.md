@@ -2458,9 +2458,13 @@ syntax Markdown needs, and never shows them.
   take-back leaves the letter's insertion, and accepted, the file Track Changes off gives. A
   Backspace or Delete there, or one across the open lines, is written in the file's text too, and
   what any of them writes never reaches back past those lines (into a split of the author's own
-  above), so rejecting gives the file before, byte for byte. The take-back takes the quote's own
-  blank line with the open one, never the item's above the quote. On a list marker's line (`- > a`)
-  nothing could take the lines back, and the Return writes a split there, as it did.
+  above), so rejecting gives the file before: byte for byte, but where another person's change
+  starts the block (`> ‸<ins>app</ins>les`), whose opener the format's rejection leaves on the line
+  above, which reads alike. The take-back takes the quote's own blank line with the open one, never
+  the item's above the quote. Left as they were: a list marker's line (`- > a`), where nothing could
+  take the lines back and the Return writes a split; a paragraph in a list in a quote (`> - a⏎>⏎>
+  ‸b`), where a second Return would put the first one's lines in the file; a place inside a pending
+  change; and a heading in a quote (`> ## ‸Apples`), whose line typed on reads as the heading's.
   Opened in an empty item between two items of its
   list, it is the same text as with Track Changes off, a blank line either side, which the format
   writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
