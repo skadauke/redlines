@@ -12,7 +12,7 @@ name: Website system packages
 
 on:
   push:
-    branches: [main, 'epic/**', e2199-m8-web-apt-2] # TEMPORARY: the PR's proof
+    branches: [main, 'epic/**']
     paths:
       - 'website/package-lock.json'
       - '.github/actions/browser-system-packages/**'
