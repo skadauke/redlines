@@ -690,7 +690,10 @@ function overDeleted(
       }
       // A click on the block puts the caret beside it, never inside.
       if (click) {
-        await place(editor, 0);
+        // The caret at the start of the line above, which keeps the block on the page (a caret at
+        // the top of the document scrolls a block further down out of it, and CodeMirror draws
+        // only what is near the page).
+        await place(editor, aboveFrom);
         const block = blockWith(editor, click);
         if (!block) problems['click'] = 'no block drawn';
         else {
@@ -698,7 +701,7 @@ function overDeleted(
           pressAt(editor, rect.left + Math.min(40, rect.width / 2), rect.top + rect.height / 2);
           await frames();
           if (inside(head(editor))) problems['click'] = head(editor);
-          if (head(editor) === 0) problems['clickMoved'] = false;
+          if (head(editor) === aboveFrom) problems['clickMoved'] = false;
         }
       }
       return problemsOf(problems);
