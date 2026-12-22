@@ -6544,7 +6544,9 @@ function editsWideningAll(
     gridsStand(text, applyChanges(text, done.changes), grid.tables);
   const whole = (): TrackedEdits => {
     // Heard as a table only where the edit is in one: beside it, the unit is the text's own.
-    const write = () => widenedAtOnce(text, grid.edits, ctx);
+    // Another person's pending change stays out of the replacement, and is never reached for in
+    // the block beside the table: where it can't, the editor asks (#2278).
+    const write = () => widenedAtOnce(text, grid.edits, ctx, false, false, true);
     const made = !widening ? undefined : grid.inside ? heardAsTables(write) : write();
     const done = made && closedUnder(made, text);
     if (done && stands(done)) return done;

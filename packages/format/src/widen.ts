@@ -469,7 +469,20 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
-    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region, halves);
+    // Narrowed before the closure too: a mark of theirs around the unit whose closer stands further
+    // down (after the paragraph under a table) does not make the unit grow to it.
+    const start = theirsAround ? inside(text, parsed, rung, ctx.author.handle) : rung;
+    const grown = closure(
+      parsed,
+      units,
+      start,
+      sourceFrom,
+      sourceTo,
+      region,
+      halves,
+      ctx.author.handle,
+    );
+    const closed = theirsAround ? inside(text, parsed, grown, ctx.author.handle) : grown;
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
@@ -862,6 +875,90 @@ function edgeOf(text: string, from: number, to: number): Range {
   return { from: Math.min(a, from - 2), to: Math.max(b, to + 2) };
 }
 
+/**
+ * While set, for a grid table (format §9.7), another person's insertion, comment or highlight
+ * around a unit at the top of the document is no part of it: the unit is written inside it (#2278).
+ */
+let theirsAround = false;
+
+/** `write`, with another person's mark around the unit left around it (`theirsAround`). */
+export function withTheirsAround<T>(write: () => T): T {
+  const before = theirsAround;
+  theirsAround = true;
+  try {
+    return write();
+  } finally {
+    theirsAround = before;
+  }
+}
+
+/**
+ * Whether another person's insertion, comment or highlight holds all of a rung's lines in one
+ * segment's text, its markers outside them: the rung is written inside it (#2278).
+ */
+function around(mark: MarkRange, rung: Rung, author: string): boolean {
+  return (
+    mark.entry.by !== author &&
+    // A mark with no entry in the ledger is no one's to keep around the unit.
+    mark.entry.at !== '' &&
+    (mark.kind === 'ins' || mark.kind === 'cmt' || mark.kind === 'hl') &&
+    encloses(mark, { from: rung.lineFrom, to: rung.to })
+  );
+}
+
+/**
+ * A rung at the top level whose lines of markers alone, above and below its text, hold only the
+ * markers of other people's insertions, comments and highlights around all of that text: the
+ * rung without those lines, so that the replacement is written inside the marks and leaves them
+ * whole and theirs (#2278). Any other rung as it is.
+ */
+function inside(text: string, parsed: Parsed, rung: Rung, author: string): Rung {
+  if (rung.parent || rung.prefix !== '') return rung;
+  const lines: Range[] = [];
+  for (let at = rung.lineFrom; at <= rung.to;) {
+    const end = text.indexOf('\n', at);
+    const to = end === -1 || end > rung.to ? rung.to : end;
+    lines.push({ from: at, to: text[to - 1] === '\r' && to > at ? to - 1 : to });
+    at = to + 1;
+  }
+  const marked = parsed.marks.filter((mark) =>
+    mark.segments.some((s) => {
+      const end = (s.close ?? s.carrier ?? s.open).to;
+      return s.open.from < rung.to && end > rung.lineFrom;
+    }),
+  );
+  const markers = marked
+    .flatMap((mark) => mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]))
+    .sort((a, b) => a.from - b.from);
+  // A line's text without the markers of marks: an HTML comment of the text's own stays.
+  const bare = (line: Range) => {
+    let left = '';
+    let at = line.from;
+    for (const marker of markers) {
+      if (marker.to <= at || marker.from >= line.to) continue;
+      left += text.slice(at, Math.max(at, marker.from));
+      at = Math.max(at, marker.to);
+    }
+    return (left + text.slice(at, line.to)).trim();
+  };
+  const first = lines.findIndex((line) => bare(line) !== '');
+  const last = lines.findLastIndex((line) => bare(line) !== '');
+  const head = lines[first];
+  const tail = lines[last];
+  if (!head || !tail || (first === 0 && last === lines.length - 1)) return rung;
+  const own = { from: head.from, to: tail.to };
+  // Every marker on the lines left out is one of such a mark's, and none in the text is.
+  const outside = (at: number) => at < own.from || at >= own.to;
+  for (const mark of marked) {
+    const ends = mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]);
+    const left = ends.filter((marker) => outside(marker.from));
+    if (left.length === 0) continue;
+    if (left.length !== ends.length) return rung;
+    if (!around(mark, { ...rung, lineFrom: own.from, to: own.to }, author)) return rung;
+  }
+  return { ...rung, from: own.from, lineFrom: own.from, to: own.to };
+}
+
 /** Whether a mark has any marker in `range`. */
 function touches(mark: MarkRange, range: Range): boolean {
   return mark.segments.some((segment) => {
@@ -893,6 +990,7 @@ function closure(
   spanTo: number,
   region: Range | undefined,
   halves: ReadonlyMap<string, Range>,
+  author: string,
 ): Rung {
   let rung = start;
   for (let round = 0; round <= parsed.marks.length; round++) {
@@ -902,6 +1000,10 @@ function closure(
     for (const mark of parsed.marks) {
       if (!touches(mark, { from: rung.lineFrom, to: rung.to })) continue;
       if (encloses(mark, region)) continue;
+      // Another person's insertion, comment or highlight around all of the unit stays around it:
+      // the unit is written inside it, as in a replacement's new text (format §3.6), and never
+      // takes it in (#2278).
+      if (theirsAround && around(mark, rung, author)) continue;
       const extent = halves.get(mark.entry.group ?? '') ?? extentOf(mark);
       if (extent.from < from) {
         from = extent.from;

@@ -322,6 +322,33 @@ describe('change cards', () => {
       expect(tooltip.style.top).toMatch(/px$/);
     });
 
+    it('stands against all the struck items of a replaced list and the new block below (#2287)', async () => {
+      const replaced = file(
+        'Intro.\n\n<!--sub k3x9 - Mooring list\\n- Tide table-->\nThe mooring list and the tide table.<!--/k3x9-->\n\nEnd.',
+        [...PEOPLE, 'marks:', '  k3x9: {by: ada, at: 2026-10-31T09:36Z}'],
+      );
+      const { editor } = mount(replaced);
+      const items = blocks(editor);
+      expect(items.length).toBe(2);
+      const wrap = items[0]!.closest<HTMLElement>('.rl-struck-blocks')!;
+      const asked: string[] = [];
+      const box = (name: string, top: number, bottom: number) => () => {
+        asked.push(name);
+        return { left: 100, right: 500, top, bottom, width: 400, height: bottom - top } as DOMRect;
+      };
+      Object.assign(wrap, { getBoundingClientRect: box('all', 200, 260) });
+      Object.assign(items[0]!, { getBoundingClientRect: box('first', 200, 228) });
+      items[0]!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      activateHover(editor.view, editor.view.posAtDOM(items[0]!), 1);
+      expect(what(editor)).toBe(
+        'Replaced “- Mooring list - Tide table” with “The mooring list and the tide table.”',
+      );
+      editor.view.requestMeasure();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // The card measured all the struck items, not only the one pointed at, and the new block.
+      expect(asked).toContain('all');
+    });
+
     it('keeps the card of a change with several segments from any of its struck parts', () => {
       // Ada's deletion around Bo's insertion: three pieces of one change, in three widgets.
       const spread = file(
