@@ -19,6 +19,7 @@ import { htmlInline, keptAttributes, readTag as readHtmlTag } from '../preview/h
 import { pandocScripts } from '../preview/pandoc-scripts.ts';
 import { scriptTags } from '../preview/script.ts';
 import { splitTableFrom, textSource } from '../preview/split-table.ts';
+import { maxOf } from '../many.ts';
 
 /** The font stacks of a copy. */
 export interface FontStacks {
@@ -967,7 +968,7 @@ export function cellsToHtml(
   altOnly: (href: string) => boolean = () => false,
   emoji?: EmojiLookup,
 ): string {
-  const width = Math.max(1, ...rows.map((row) => row.length));
+  const width = Math.max(1, maxOf(rows.map((row) => row.length)));
   const line = (row: readonly string[]) =>
     `| ${Array.from({ length: width }, (_, i) => (row[i] ?? '').replace(/\r?\n/g, ' ')).join(' | ')} |`;
   const delimiter = `| ${Array.from({ length: width }, (_, i) => {

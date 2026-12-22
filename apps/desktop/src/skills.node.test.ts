@@ -1,3 +1,4 @@
+// @whole-tree: the skill's copies and the command line
 // The Redlines skill (integrations/skill/body.md, scripts/build-skills.ts): its copies for Claude
 // Code, Codex and OpenClaw are what the one source makes, each ends with the version the app reads
 // to tell an older installed copy, the commands and options it shows are ones `redlines` has, and the

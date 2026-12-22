@@ -10,6 +10,7 @@ import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { unitsOf } from './widen-units.ts';
 import type { Unit } from './widen-units.ts';
+import { pushAll } from './many.ts';
 
 /** A quote's marker at the start of what its container holds of a line: up to three spaces, `>`. */
 const MARKER = /^ {0,3}>/;
@@ -199,7 +200,7 @@ function quoted(
   const changes: TextChange[] = [];
   for (const line of lines) {
     if (line.text.trim() === '') {
-      changes.push(...lineChange(line, '>'));
+      pushAll(changes, lineChange(line, '>'));
       continue;
     }
     // A tab that indents the line would reach another column behind `> `: the spaces it stood for.
@@ -266,7 +267,7 @@ function liftedEach(
     // None may touch another: the quotes are apart, with a blank line between.
     const before = changes.at(-1);
     if (before && level.changes[0] && level.changes[0].from <= before.to) return undefined;
-    changes.push(...level.changes);
+    pushAll(changes, level.changes);
     lines = lines ? { from: lines.from, to: level.lines.to } : level.lines;
   }
   return lines ? { changes, lines } : undefined;
@@ -335,7 +336,7 @@ function liftedFrom(
     if (alert && line.from === typeLine.from) {
       // With its line break, where a line of the blocks follows it; else it leaves a blank line.
       const next = Math.min(text.length, nextLineStart(text, line.from));
-      if (line === last) changes.push(...lineChange(line, ''));
+      if (line === last) pushAll(changes, lineChange(line, ''));
       else changes.push({ from: line.from, to: next, insert: '' });
       continue;
     }
@@ -350,7 +351,7 @@ function liftedFrom(
       after = ' '.repeat(Math.max(0, columnsOf(indent, column) - 1)) + after.slice(indent.length);
     }
     const written = found.blank ? before.trimEnd() : before + after;
-    changes.push(...lineChange(line, written));
+    pushAll(changes, lineChange(line, written));
   }
   if (changes.length === 0) return undefined;
   // The container the quote is in, whose lines the blocks are lines of from now on.

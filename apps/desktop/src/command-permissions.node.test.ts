@@ -1,3 +1,4 @@
+// @whole-tree: the windows' sources and capabilities
 // Each window may call the app's own commands (src-tauri/src/lib.rs, `generate_handler!`) that its
 // code calls, and no others. Tauri refuses a command that no capability grants once `build.rs`
 // lists it in the app manifest; what this test keeps in step is the three things a person could

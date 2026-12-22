@@ -1592,25 +1592,29 @@ const NEAR_PENDING =
  * asks "Formatting beside pending changes can't be tracked. Make the edit without tracking?" where
  * `untrackedFormat` makes it. The words are the audit's; the refusals keep theirs.
  */
-const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
-  [IN_PARAGRAPH, "Formatting beside pending changes can't be tracked."],
-  [READS_OTHERWISE, "This formatting can't be tracked here."],
-  [JOINS, "This formatting can't be tracked next to your new paragraph."],
-  [JOINS_MARKED, "This formatting can't be tracked here."],
-  [BOX_START, "This formatting can't be tracked next to a pending change."],
-  [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
-  [SELF_CHECK, "This formatting can't be tracked exactly."],
-  [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
-  [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
-  [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
-  [TAKES_IN, "This change can't be tracked apart from the pending changes next to it."],
-  ...BLOCK_UNTRACKED_WHAT,
-]);
+// Made at its first use, not as the module loads: format-blocks.ts, imported first, reaches this
+// module through its imports before its own constants are set (entry-points.node.test.ts).
+let untrackedWhatMap: ReadonlyMap<string, string> | undefined;
+const untrackedWhatOf = (): ReadonlyMap<string, string> =>
+  (untrackedWhatMap ??= new Map([
+    [IN_PARAGRAPH, "Formatting beside pending changes can't be tracked."],
+    [READS_OTHERWISE, "This formatting can't be tracked here."],
+    [JOINS, "This formatting can't be tracked next to your new paragraph."],
+    [JOINS_MARKED, "This formatting can't be tracked here."],
+    [BOX_START, "This formatting can't be tracked next to a pending change."],
+    [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
+    [SELF_CHECK, "This formatting can't be tracked exactly."],
+    [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+    [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
+    [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
+    [TAKES_IN, "This change can't be tracked apart from the pending changes next to it."],
+    ...BLOCK_UNTRACKED_WHAT,
+  ]));
 
 /** What a tracked format change that was refused with `message` can't be, in the question's
- * words, where the question is asked (`UNTRACKED_WHAT`); undefined where the refusal stays. */
+ * words, where the question is asked (`untrackedWhatOf`); undefined where the refusal stays. */
 export function untrackedWhat(message: string): string | undefined {
-  return UNTRACKED_WHAT.get(message);
+  return untrackedWhatOf().get(message);
 }
 
 /** Why a block change counts marks that a bulleted list would leave apart. */
@@ -3857,7 +3861,8 @@ function formatUntrackedIn(
       } else if (step.kind === 'relink') {
         edits.push({ ...step.url, insert: step.insert });
       } else if (step.kind === 'block') {
-        // Spaces put at the start of a line move the line (under an item whose marker gets wider):
+        // Spaces put at the start of a line, and nothing else, move the line (under an item whose
+        // marker gets wider, or in any other block step: `movesLine`):
         // they are written there as they are, since typed at the start of a mark's carrier they
         // would go where the caret stands, after the opener (#1601).
         edits.push(

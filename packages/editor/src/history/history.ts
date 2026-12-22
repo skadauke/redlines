@@ -58,6 +58,7 @@ import { parsedField } from '../tracked/field.ts';
 import type { AgentStep } from '../api.ts';
 import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import type { StepLabel } from './names.ts';
+import { maxOf } from '../many.ts';
 
 /** The branch a step is popped from: the steps done, or the steps undone. */
 const DONE = 0;
@@ -987,7 +988,7 @@ function writtenAsOwn(
   const fine = write(edits);
   if (fine || edits.length < 2) return fine;
   const from = edits[0]!.from;
-  const to = Math.max(...edits.map((edit) => edit.to));
+  const to = maxOf(edits.map((edit) => edit.to));
   let insert = '';
   let at = from;
   for (const edit of edits) {

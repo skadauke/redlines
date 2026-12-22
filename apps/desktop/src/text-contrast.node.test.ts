@@ -1,3 +1,4 @@
+// @whole-tree: every style source of the app and its plugins
 // Text a person has to read keeps 4.5:1 (#578). --rl-ink-3, the tertiary gray, is under that on the
 // page in every theme, and WCAG exempts only the text of inactive controls: so --rl-ink-3 may color
 // a disabled control's text and a decorative glyph, and nothing else. Hints, placeholders,
