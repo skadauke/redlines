@@ -225,3 +225,23 @@ describe("Above a Quarto div's closing fence in a pending change across it (the 
     }
   }
 });
+
+describe("⇧↩ at the end of an alert's head whose text a comment starts (the review of #2282, M5)", () => {
+  // The comment's marker starts an HTML block, so the head is a paragraph of its own; the key still
+  // opens the empty paragraph under the head, never a backslash that would end the alert.
+  const doc =
+    '> [!NOTE]‸⏎> <!--cmt c7q2-->text<!--/c7q2--> here⏎⏎After.⏎⏎<!-- redlines⏎version: 1⏎comments:⏎  c7q2:⏎    by: bo⏎    at: 2026-11-01T10:00Z⏎    text: |-⏎      Why?⏎-->';
+  it('Track Changes off: a paragraph under the head', () => {
+    const off = runScript({ name: doc, doc, keys: ['Shift-Enter', X], tc: false, expect: {} });
+    expect(off.refusals).toEqual([]);
+    expect(body(off.file)).toBe(
+      '> [!NOTE]\n>\n> x\n>\n> <!--cmt c7q2-->text<!--/c7q2--> here\n\nAfter.',
+    );
+  });
+  it("Track Changes on: no backslash, Bo's comment as it was", () => {
+    const on = runScript({ name: doc, doc, keys: ['Shift-Enter', X], tc: true, expect: {} });
+    expect(on.file).not.toContain('\\');
+    expect(on.file).toContain('> [!NOTE]\n');
+    expect(on.file).toContain('> <!--cmt c7q2-->text<!--/c7q2--> here');
+  });
+});

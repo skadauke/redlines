@@ -2108,7 +2108,24 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     }
     return planReturn(state);
   }
-  if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+  if (head >= end) {
+    // At the end of a callout's head whose text line a marker of a pending change starts
+    // (`> [!NOTE]‸⏎> <!--cmt c7q2-->text…`): the marker starts an HTML block, so the head is a
+    // paragraph of its own, but the empty paragraph still goes under the head, as at the start of
+    // the text (#2018). A backslash after the head would end the callout and make it a quote.
+    const line = state.doc.lineAt(head);
+    const below = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
+    const lead = below ? (/^[ \t>]*/.exec(below.text)?.[0] ?? '') : '';
+    if (
+      below &&
+      head === line.to &&
+      afterAlertMarker(state, block, line) &&
+      MARKER_START.test(below.text.slice(lead.length))
+    ) {
+      return calloutTextStart(state, block, below, lead);
+    }
+    return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+  }
   const { doc } = state;
   const line = doc.lineAt(head);
   // Right before only hidden text that ends the line (the marker of a pending deletion, `alph‸<del
