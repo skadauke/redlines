@@ -4,7 +4,7 @@
 // file's path from the document, which the host works out (`EditorOptions.projectImageLink`).
 // Dropping an image into the middle of another block is not what a person wants (#674).
 
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
@@ -111,11 +111,107 @@ function gapY(view: EditorView, gap: BlockGap, blocks: readonly Span[]): number 
   return below ? topOf(below) - 2 : top;
 }
 
-/** The gap nearest the client height `y`, and where its line is drawn (client y), or null for none. */
-export function nearestGap(view: EditorView, y: number): { gap: BlockGap; y: number } | null {
+/** A gap and where its line is drawn: client y, and the client x it starts at, if not the column's. */
+export interface NearGap {
+  gap: BlockGap;
+  y: number;
+  left?: number;
+}
+
+/** The quote marks and list markers at the start of a line, nested in any order, and the space after. */
+const CONTAINERS = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
+
+/**
+ * The gap in the list item that the client height `y` is over (#2191): under the block of the item
+ * the pointer's line is in (its paragraph, or a picture or table of it), the innermost item where
+ * they nest, where a picture is that item's own paragraph: after a blank line, at the item's
+ * indent (`>` too on the blank line, in a quote). Null where `y` is over no item's line: above a
+ * list's first item and below its last, the gap is the list's own, between blocks.
+ */
+function itemGap(view: EditorView, y: number): NearGap | null {
+  const { state } = view;
+  const height = y - view.documentTop;
+  const block = view.lineBlockAtHeight(height);
+  if (height < block.top || height > block.bottom) return null;
+  const line = state.doc.lineAt(block.from);
+  if (!line.text.trim()) return null;
+  const tree = ensureSyntaxTree(state, line.to, 200) ?? syntaxTree(state);
+  let child = null;
+  let item = null;
+  for (let node = tree.resolveInner(line.to, -1); node.parent; node = node.parent) {
+    if (node.name === 'ListItem') {
+      item = node;
+      break;
+    }
+    child = node;
+  }
+  if (!item) return null;
+  if (!child || child.name === 'ListMark') {
+    // An empty item: the picture is its text, on its marker's line.
+    const pos = state.doc.lineAt(item.from).to;
+    const gap: BlockGap = {
+      pos,
+      before: /[ \t]$/.test(state.sliceDoc(pos - 1, pos)) ? '' : ' ',
+      after: '',
+      above: null,
+      below: null,
+    };
+    return {
+      gap,
+      y: view.documentTop + view.lineBlockAt(pos).bottom + 2,
+      left: view.coordsAtPos(pos)?.left,
+    };
+  }
+  // Above a list's first line, in the room the list keeps above it, is the gap before the list
+  // (between two lists, the gap between them): the item is under the pointer from its text down.
+  let top = item;
+  while (top.parent && top.parent.parent) top = top.parent;
+  if (state.doc.lineAt(top.from).number === line.number) {
+    const text = view.coordsAtPos(line.from + /^[ \t>]*/.exec(line.text)![0].length, 1);
+    if (text && y < text.top) return null;
+  }
+  // The item's text starts after its marker and the spaces after it (one, where more than four
+  // would make the text code); a task's box is its text.
+  const mark = item.firstChild;
+  if (!mark || mark.name !== 'ListMark') return null;
+  const first = state.doc.lineAt(item.from);
+  const spaces = /^[ \t]*/.exec(state.sliceDoc(mark.to, first.to))![0].length;
+  const start = mark.to + (spaces >= 1 && spaces <= 4 ? spaces : 1);
+  const prefix = CONTAINERS.exec(state.sliceDoc(first.from, start))![0]
+    .replace(/[-+*]|\d{1,9}[.)]/g, (m) => ' '.repeat(m.length))
+    .padEnd(start - first.from, ' ');
+  const blank = prefix.trimEnd();
+  // The end of the block the pointer is over; past an empty item's marker, its line.
+  const end = child.name === 'ListMark' ? first.to : state.doc.lineAt(child.to).to;
+  const endLine = state.doc.lineAt(end);
+  const next = endLine.number < state.doc.lines ? state.doc.line(endLine.number + 1) : null;
+  const follows = next !== null && next.text.trim() !== '' && next.text.trim() !== blank;
+  const gap: BlockGap = {
+    pos: end,
+    before: `\n${blank}\n${prefix}`,
+    // What follows on the next line is set apart by a blank line too.
+    after: follows ? `\n${blank}` : '',
+    above: null,
+    below: null,
+  };
+  const at = Math.min(start, first.to);
+  return {
+    gap,
+    y: view.documentTop + view.lineBlockAt(end).bottom + 2,
+    left: view.coordsAtPos(at)?.left ?? undefined,
+  };
+}
+
+/**
+ * The gap nearest the client height `y`, and where its line is drawn: in the list item the pointer
+ * is over (`itemGap`), or else the gap between top-level blocks nearest it. Null for none.
+ */
+export function nearestGap(view: EditorView, y: number): NearGap | null {
+  const inItem = itemGap(view, y);
+  if (inItem) return inItem;
   const gaps = blockGaps(view.state);
   const { blocks } = topBlocks(view.state);
-  let best: { gap: BlockGap; y: number } | null = null;
+  let best: NearGap | null = null;
   for (const gap of gaps) {
     const at = gapY(view, gap, blocks);
     if (best === null || Math.abs(at - y) < Math.abs(best.y - y)) best = { gap, y: at };
@@ -125,12 +221,12 @@ export function nearestGap(view: EditorView, y: number): { gap: BlockGap; y: num
 
 /** The line that shows the gap a drag is over, in the editor, until it is hidden. */
 export function dropLine(view: EditorView): {
-  show(clientY: number): void;
+  show(clientY: number, clientLeft?: number): void;
   hide(): void;
 } {
   let line: HTMLElement | null = null;
   return {
-    show(clientY) {
+    show(clientY, clientLeft) {
       if (!line) {
         line = view.dom.ownerDocument.createElement('div');
         line.className = 'rl-drop-line';
@@ -140,8 +236,10 @@ export function dropLine(view: EditorView): {
       const host = view.dom.getBoundingClientRect();
       const content = view.contentDOM.getBoundingClientRect();
       line.style.top = `${Math.round(clientY - host.top - 1)}px`;
-      line.style.left = `${Math.round(content.left - host.left)}px`;
-      line.style.width = `${Math.round(content.width)}px`;
+      // In a list item, from the item's text: the line shows the picture goes in the item.
+      const left = Math.max(content.left, Math.min(clientLeft ?? content.left, content.right));
+      line.style.left = `${Math.round(left - host.left)}px`;
+      line.style.width = `${Math.round(content.right - left)}px`;
     },
     hide() {
       line?.remove();

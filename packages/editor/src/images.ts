@@ -697,7 +697,7 @@ function fileDragLine(): Extension {
       const near = textAt(view, { x: event.clientX, y: event.clientY })
         ? nearestGap(view, event.clientY)
         : null;
-      if (near) lineOf(view).show(near.y);
+      if (near) lineOf(view).show(near.y, near.left);
       else lineOf(view).hide();
       return false;
     },
@@ -749,7 +749,7 @@ export function overProjectImage(view: EditorView, y: number): boolean {
   // A document with no folder takes no such drag either: no line, and the drop is not allowed.
   if (!drops || rawIsReadOnly(view.state) || drops.hasFolder?.() === false) return false;
   const near = nearestGap(view, y);
-  if (near) dropLineOf(view).show(near.y);
+  if (near) dropLineOf(view).show(near.y, near.left);
   else dropLineOf(view).hide();
   return true;
 }
