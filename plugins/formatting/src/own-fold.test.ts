@@ -135,21 +135,130 @@ describe('a block command on an item of a list that holds a pending change (C3)'
   }
 });
 
-describe('Body on an item typed whole in the middle of a tight list (C3)', () => {
-  // Open (in the PR): the list's replacement would take the item's insertion into its old text,
-  // and without tracking the pending line break before it is in the way, so nothing is asked and
-  // nothing changes. A write inside the insertion would say it; none is made yet.
-  for (const eol of ['\n', '\r\n']) {
-    it(`changes nothing, and says so ${JSON.stringify(eol)}`, async () => {
-      const doc =
-        ['- one<!--ins p9q8--><!--split m7w2-->', '- new words<!--/p9q8-->', '- two'].join(eol) +
-        ledger('ada', eol).replace(
-          `  p9q8: {by: ada, at: 2026-10-31T09:00Z}`,
-          `  p9q8: {by: ada, at: 2026-10-31T09:00Z}${eol}  m7w2: {by: ada, at: 2026-10-31T09:00Z}`,
-        );
-      const made = await run(doc, doc.indexOf('new words') + 1, 'block.body', 'make');
-      expect(made.after).toBe(doc);
-      expect(made.notices).toHaveLength(1);
+describe('Body, Bullets off and Numbers off on an item of your own typing in a tight list (#2170 review)', () => {
+  // The item and the line break before it are the person's own pending insertion: the command
+  // writes it again as typing the paragraph in one go writes it, tracked and unasked, and Bo's
+  // words beside it stay his. Bullets off, Numbers off and Tasks off are Body on such an item.
+  const ledgerOf = (eol: string, marks: string[]) =>
+    [
+      '',
+      '',
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  ada: {name: Ada Lovelace}',
+      '  bo: {name: Bo Chen}',
+      'marks:',
+      ...marks.map((id) => `  ${id}: {by: ${id === 'qbx9' ? 'bo' : 'ada'}, at: 2026-10-31T09:00Z}`),
+      '-->',
+      '',
+    ].join(eol);
+  const his = '<!--ins qbx9--> his<!--/qbx9-->';
+  for (const eol of ['\n', '\r\n'])
+    for (const [marker, off] of [
+      ['- ', 'block.ul'],
+      ['1. ', 'block.ol'],
+      ['- [ ] ', 'block.task'],
+    ] as const)
+      for (const command of ['block.body', off])
+        for (const where of ['middle', 'last'])
+          for (const near of ['none', 'above', 'below']) {
+            const [m1, m2] = marker === '1. ' ? ['1. ', '2. '] : [marker, marker];
+            const one = `${m1}one${near === 'above' ? his : ''}`;
+            const two = `${m2}two${near === 'below' ? his : ''}`;
+            const lines =
+              where === 'middle'
+                ? [`${one}<!--ins mbx9--><!--split mcx9-->`, `${m2}fresh<!--/mbx9-->`, two]
+                : [one, `${two}<!--ins mbx9--><!--split mcx9-->`, `${m2}fresh<!--/mbx9-->`];
+            const doc =
+              lines.join(eol) +
+              ledgerOf(eol, ['mbx9', 'mcx9', ...(near === 'none' ? [] : ['qbx9'])]);
+            // A numbered item in the middle beside Bo's words has no write, nor one without tracking.
+            const refused = marker === '1. ' && where === 'middle' && near !== 'none';
+            it(`${command} ${JSON.stringify(eol)} ${where}, Bo's words ${near}`, async () => {
+              const made = await run(doc, doc.indexOf('fresh') + 1, command, 'make');
+              expect(made.asked).toEqual([]);
+              if (refused) {
+                expect(made.after).toBe(doc);
+                expect(made.notices).toHaveLength(1);
+                return;
+              }
+              // A numbered item in the middle is written as a replacement of the list (its old
+              // text the list before the item was typed), and the notice says so.
+              expect(made.notices, made.after).toEqual(
+                marker === '1. ' && where === 'middle'
+                  ? [
+                      'Tracked as a replacement of the whole list, so that the file and the document read alike.',
+                    ]
+                  : [],
+              );
+              expect(made.after).not.toBe(doc);
+              expect(made.after).not.toContain('<!-\\-');
+              const marks = parse(made.after).marks;
+              expect(marks.some((mark) => mark.entry.by === 'ada')).toBe(true);
+              if (near !== 'none') expect(marks.some((mark) => mark.id === 'qbx9')).toBe(true);
+              if (where === 'middle' && marker !== '1. ') {
+                expect(made.after).toMatch(
+                  new RegExp(
+                    `<!--ins (\\w+)--><!--split \\w+-->${eol}${eol}fresh<!--/\\1-->${eol}`,
+                  ),
+                );
+              }
+            });
+          }
+});
+
+describe('an answer of Make Edit holds for the same list only (#2170 review)', () => {
+  it('asks again on another list, and not on the same list again', async () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const asked: string[] = [];
+    const answers = ['make', 'cancel'];
+    const doc =
+      '- a\n- b<!--ins p9q8--> mine<!--/p9q8-->\n- c\n\nBetween.\n\n- d\n- e<!--ins q4wz--> more<!--/q4wz-->\n- f' +
+      ledger('ada', '\n').replace(
+        '  p9q8: {by: ada, at: 2026-10-31T09:00Z}',
+        '  p9q8: {by: ada, at: 2026-10-31T09:00Z}\n  q4wz: {by: ada, at: 2026-10-31T09:00Z}',
+      );
+    const editor = createEditor(parent, {
+      doc,
+      author,
+      tracking: true,
+      onNotice: () => {},
+      askUntracked: {
+        ask: (_reason, words) => {
+          asked.push(words.title);
+          return Promise.resolve((answers.shift() ?? 'cancel') as 'make' | 'cancel');
+        },
+        skip: () => false,
+      },
     });
-  }
+    open.push({ editor, remove: createFormatting(editor, { author, notice: () => {} }) });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const at = (text: string) => editor.getDoc().indexOf(text) + 1;
+    // List A: asked, Make Edit.
+    editor.view.dispatch({ selection: { anchor: at('a\n') } });
+    editor.commands.run('block.h2');
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(editor.getDoc()).toMatch(/^## a\n/);
+    // List B at once: asked again (Cancel), nothing changes there.
+    const beforeB = editor.getDoc();
+    editor.view.dispatch({ selection: { anchor: at('d\n') } });
+    editor.commands.run('block.h2');
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(editor.getDoc()).toBe(beforeB);
+    // List A again: the answer holds, made without asking.
+    editor.view.dispatch({ selection: { anchor: at('c\n') } });
+    editor.commands.run('block.h2');
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(editor.getDoc()).toMatch(/\n## c\n/);
+    expect(
+      parse(editor.getDoc())
+        .marks.map((mark) => mark.id)
+        .toSorted(),
+    ).toEqual(['p9q8', 'q4wz']);
+  });
 });

@@ -90,6 +90,7 @@ import {
   untrackedAnswerAnnotation,
   untrackedAskFacet,
   untrackedAsking,
+  untrackedPlaceField,
   untrackedRunField,
   untrackedTitle,
   type UntrackedReason,
@@ -2439,6 +2440,7 @@ export function trackedTyping(): Extension {
     rawWhileTracking,
     rawEditsRefused,
     untrackedRunField,
+    untrackedPlaceField,
     untrackedAsking,
     systemCorrections(),
   ];

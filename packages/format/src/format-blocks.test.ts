@@ -12,6 +12,7 @@ import {
   untrackedWhat,
 } from './formatting.ts';
 import { readHtml, readHtmlExactly } from './micromark-read.ts';
+import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -38,6 +39,14 @@ const indent = (by: 1 | -1): FormatOp => ({ kind: 'indent', by });
 const body = (text: string) => `${bodyOf(text).replace(/[\r\n]+$/, '')}\n`;
 
 const rejected = (text: string, id: string) => applyChanges(text, reject(text, id));
+/** Every change rejected, one after another. */
+function rejectEvery(text: string): string {
+  let current = text;
+  for (let mark = parse(current).marks[0]; mark; mark = parse(current).marks[0]) {
+    current = rejected(current, mark.id);
+  }
+  return current;
+}
 const accepted = (text: string, id: string) => applyChanges(text, accept(text, id));
 
 /** The range of `word` in `text`, the first place it stands. */
@@ -572,7 +581,9 @@ describe('block types (format §2.6)', () => {
     // be joined as typed text: rejecting the split joins them with no space, and the join would take
     // its decision away (own-block-random seed 148). As for any block with a pending line break,
     // the fine form is refused; the unit's replacement would fold your own changes in, and
-    // rejecting it would lose them, so it is refused too (C3 of #1899's sweep).
+    // rejecting it would lose them (C3 of #1899's sweep). The paragraph is all your own typing, so
+    // it is typed again as a heading, in one go (#2170 review): rejected, it is gone, as before you
+    // typed it; accepted, the heading.
     const typedDoc = file(
       'Intro<!--ins k3x9--><!--split s3vb-->\n\nA Zq<!--split q4wz-->\nNext words<!--/k3x9-->',
       { k3x9: 'ada', s3vb: 'ada', q4wz: 'ada' },
@@ -581,9 +592,17 @@ describe('block types (format §2.6)', () => {
     expect(message(() => trackedFormat(typedDoc, caret, block('h2'), ctx('n8fx')))).toBe(
       BREAK_PENDING,
     );
-    expect(message(() => trackedFormatOne(typedDoc, caret, block('h2'), ctx('n8fx')))).toBe(
-      TAKES_IN,
+    const retyped = trackedFormatOne(
+      typedDoc,
+      caret,
+      block('h2'),
+      ctx('n8fx', 'g3rp', 'h4kz', 'q6r4', 't8v3', 'w2c4', 'x5d6', 'y7f8'),
     );
+    const retypedOn = applyChanges(typedDoc, retyped.changes);
+    expectSound('h2 typed again', retypedOn);
+    expect(retypedOn).not.toContain('<!-\\-');
+    expect(body(rejectEvery(retypedOn))).toBe('Intro\n');
+    expect(body(newestView(retypedOn).text)).toBe('Intro\n\n## A Zq Next words\n');
     // Without tracking, the split's pending line break is in the way as well: the person decides it.
     expect(message(() => untrackedFormat(typedDoc, caret, block('h2'), { author: ada }))).toBe(
       'A pending change to a line break is in the way. Decide it first.',
@@ -812,12 +831,11 @@ describe('Body on an item of a tight list (#2082)', () => {
   });
 
   it('asks about a change of kind that takes your own typing out of a tight list', () => {
-    // A heading or Body on an item with your words in it, or Body on an item typed whole in the
-    // middle of a list: the list's replacement would take your insertion into its old text, and
-    // rejecting the change of kind would lose it. No kind mark can say it in a tight list.
+    // A heading or Body on an item with your words in it: the list's replacement would take your
+    // insertion into its old text, and rejecting the change of kind would lose it. No kind mark
+    // can say it in a tight list. An item typed whole is written again (the next test).
     for (const [base, after, typed, caret, tos] of [
       ['- one\n- old words\n- three\n', 'old', ' and more', 'words', ['h1', 'h2', 'h3', 'p']],
-      ['- one\n- two\n- three\n', 'one', '\n- new words', 'new words', ['p']],
     ] as const) {
       const at = base.indexOf(after) + after.length;
       const doc = applyChanges(
@@ -839,6 +857,103 @@ describe('Body on an item of a tight list (#2082)', () => {
         ).toBe(TAKES_IN);
       }
     }
+  });
+
+  it('writes Body on an item of your own typing in a tight list as typing it would (#2170 review)', () => {
+    // The new item and the line break before it are one insertion of yours: Body (Bullets off)
+    // writes it again as typing the paragraph in one go writes it, `- a<!--ins--><!--split-->⏎⏎fresh
+    // <!--/ins-->⏎- b`, with Bo's words beside it left his. Accepted, it reads as the Track Changes
+    // off bytes; rejected, it is the list as it was before the item was typed; alike in every order.
+    // A numbered item in the middle has no such write (the test before), nor one without tracking:
+    // the pending line break before it is in the way.
+    for (const eol of ['\n', '\r\n'])
+      for (const marker of ['- ', '1. ', '- [ ] '])
+        for (const where of ['first', 'middle', 'last'])
+          for (const near of ['none', 'above', 'below']) {
+            const [m1, m2] = marker === '1. ' ? ['1. ', '2. '] : [marker, marker];
+            // Bo's words on the item next to where Ada types hers (the first item's is below it
+            // either way), then Ada's item, typed.
+            let doc = `${m1}one${eol}${m2}two${eol}`;
+            if (near !== 'none') {
+              const word = {
+                first: { above: 'one', below: 'two' },
+                middle: { above: 'one', below: 'two' },
+                last: { above: 'two', below: 'one' },
+              }[where]![near as 'above' | 'below'];
+              const end = doc.indexOf(word) + word.length;
+              doc = applyChanges(
+                doc,
+                trackedEdit(doc, { from: end, to: end, insert: ' his' }, context(bo, ['qbx9'])),
+              );
+            }
+            // The first is typed at the start of `one`'s text: "fresh" and Return.
+            const at =
+              where === 'first'
+                ? m1.length
+                : doc.indexOf(eol, doc.indexOf(where === 'middle' ? 'one' : 'two'));
+            const insert = where === 'first' ? `fresh${eol}${m2}` : `${eol}${m2}fresh`;
+            doc = applyChanges(
+              doc,
+              trackedEdit(doc, { from: at, to: at, insert }, ctx('mbx9', 'mcx9', 'mdx9')),
+            );
+            const label = `${JSON.stringify(doc)} Body`;
+            const c = doc.indexOf('fresh') + 1;
+            const write = () =>
+              trackedFormatOne(
+                doc,
+                { from: c, to: c },
+                block('p'),
+                ctx(
+                  ...'n8fx g3rp h4kz q6r4 t8v3 w2c4 x5d6 y7f8 b2c3 d4f5 g6h7 j8k9 m2n3 p4q5 r6s7 t8u9'.split(
+                    ' ',
+                  ),
+                ),
+              );
+            // Not written, nor without tracking (the pending line break of the person's own is in
+            // the way, and they decide it first): the first item, with Bo's words in the list,
+            // which a replacement of the list would take in and no insertion can say before it;
+            // with CRLF, the first item at all, whose Body is refused with Track Changes off too
+            // (#2171's CRLF fix); a numbered item in the middle beside Bo's words.
+            const refused =
+              (where === 'first' && (near !== 'none' || eol === '\r\n')) ||
+              (marker === '1. ' && where === 'middle' && near !== 'none');
+            if (refused) {
+              expect(() => write(), label).toThrow(EditError);
+              expect(
+                message(() =>
+                  untrackedFormat(doc, { from: c, to: c }, block('p'), { author: ada }),
+                ),
+                label,
+              ).toBe('A pending change to a line break is in the way. Decide it first.');
+              continue;
+            }
+            const made = write();
+            const { changes } = made;
+            const on = applyChanges(doc, changes);
+            // No mark taken into a replacement's old text.
+            expect(on, label).not.toContain('<!-\\-');
+            if (near !== 'none') {
+              expect(
+                parse(on).marks.some((mark) => mark.id === 'qbx9'),
+                label,
+              ).toBe(true);
+            }
+            expectSound(label, on);
+            if (where === 'middle' && marker !== '1. ') {
+              expect(on, label).toMatch(
+                new RegExp(`<!--ins (\\w+)--><!--split \\w+-->${eol}${eol}fresh<!--/\\1-->${eol}`),
+              );
+            }
+            // Accepted, as the command with Track Changes off; rejected, as before the item.
+            const view = newestView(doc);
+            const vc = view.text.indexOf('fresh') + 1;
+            const off = applyChanges(
+              view.text,
+              untrackedFormat(view.text, { from: vc, to: vc }, block('p')),
+            );
+            expect(readHtml(newestView(on).text), label).toBe(readHtml(off));
+            expect(body(rejectEvery(on)), label).toBe(body(rejectEvery(doc)));
+          }
   });
 
   it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {

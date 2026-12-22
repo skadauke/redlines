@@ -1035,11 +1035,17 @@ away.
   (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
   Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
   paragraph between the two halves of the list, or after it, as well as above it, where no other
-  person's change is in the list's lines. A block command's replacement never takes in a pending
-  change or a comment of the person's own, which rejecting the command alone would lose. There it
-  is refused ("This change
-  can't be tracked without taking in the pending changes and comments next to it."), and the
-  editor asks to make it with Track Changes off, which keeps every mark as it is.
+  person's change is in the list's lines. A block command's replacement never folds a pending
+  change or a comment of the person's own into its new text's old text, which rejecting the
+  command alone would lose. A block the person typed whole, its text all their own pending
+  insertions, is typed again in its new kind instead: their insertions and line breaks there are
+  taken back and the block written as typing it in one go writes it, accepted the Track Changes
+  off bytes, rejected the text before they typed it, and every other person's mark beside it left
+  live and theirs (`- a<!--ins--><!--split-->⏎⏎fresh<!--/ins-->⏎- b` for Body on an item typed in
+  the middle of a tight list; a replacement of the list, its old text the list before the item was
+  typed, where no insertion reads alike, as for a numbered item there). Elsewhere it is refused
+  ("This change can't be tracked without taking in the pending changes and comments next to
+  it."), and the editor asks to make it with Track Changes off, which keeps every mark as it is.
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,
