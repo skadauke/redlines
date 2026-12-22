@@ -73,10 +73,11 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ step: string, at: string, url: string, link?: string, note?: string,
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
  *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
- *   listed?: number }} Proof
+ *   listed?: number, excused?: Excused[] }} Proof
  * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
  * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
- * `absent` (listed, but not in the report).
+ * `absent` (listed, but not in the report), and the skips the run is whole without, `excused`
+ * (each its test's own `test.skip` with a reason, the test passed in another look).
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -759,7 +760,17 @@ function judgeJourneys(facts) {
   }
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
   const passed = (proof.passed ?? 0) + (proof.flaky ?? 0);
-  if (proof.absent || proof.skipped || passed + (proof.failed ?? 0) < proof.listed) {
+  const excused = proof.excused ?? [];
+  // An excused skip names its place, its look and its reason (the recorder held the rest: the
+  // test's own `test.skip`, and a pass in another look); a proof whose skips don't is none.
+  if (excused.some((skip) => !skip.at || !skip.look || !skip.reason)) {
+    return missing(`the recorded run excuses a skip without its place, look or reason: ${how}`);
+  }
+  if (
+    proof.absent ||
+    proof.skipped ||
+    passed + (proof.failed ?? 0) + excused.length < proof.listed
+  ) {
     return missing(
       `the recorded run is partial: of ${proof.listed} journeys in the four looks, ` +
         `${passed} passed, ${proof.absent} didn't run and ${proof.skipped} were skipped: ${how}`,
@@ -773,7 +784,8 @@ function judgeJourneys(facts) {
   }
   return done(
     `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
-      (proof.flaky ? `, ${proof.flaky} passed on a second try` : ''),
+      (proof.flaky ? `, ${proof.flaky} passed on a second try` : '') +
+      (excused.length ? `, but ${excusedWords(excused)}` : ''),
     proof.url,
   );
 }
@@ -1774,6 +1786,7 @@ export function formatProof(proof) {
       `**Closing step \`journeys\` (${title}): recorded.** At ${short(proof.sha)}, in ` +
         `${(proof.looks ?? []).join(', ')}: ${proof.passed ?? 0} passed, ${proof.failed ?? 0} failed` +
         (proof.flaky ? `, ${proof.flaky} passed on a second try` : '') +
+        (proof.excused?.length ? `; ${excusedWords(proof.excused)}` : '') +
         '.',
     );
   } else {
@@ -1833,21 +1846,32 @@ export function readProofs(comments) {
 }
 
 /**
+ * @typedef {{ type?: string, description?: string | null }} ReportAnnotation
+ * @typedef {{ projectName?: string, status?: string, annotations?: ReportAnnotation[],
+ *   results?: { annotations?: ReportAnnotation[] }[] }} ReportTest
  * @typedef {{ title?: string, file?: string, line?: number, column?: number,
- *   tests?: { projectName?: string, status?: string }[] }} ReportSpec
+ *   tests?: ReportTest[] }} ReportSpec
  * @typedef {{ title?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
  * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string } }} Report
  */
 
 /**
+ * @typedef {{ key: string, id: string, at: string, look: string, status: string,
+ *   skip: { reason: string | null, fixme: boolean } }} ReportedTest
+ * `id` names the test in every look (its file, place and titles), `at` is its `file:line`, and
+ * `skip` is what its annotations say of a skip: the reason of its own `test.skip`, and whether a
+ * `test.fixme` marked it.
+ */
+
+/**
  * Every test of a Playwright JSON report (or of `playwright test --list --reporter=json`): a key
  * that names it the same in both, its look and its status.
- * @param {unknown} report @returns {{ key: string, look: string, status: string }[]}
+ * @param {unknown} report @returns {ReportedTest[]}
  */
 export function testsOf(report) {
   const r = /** @type {Report} */ (report);
   if (!Array.isArray(r.suites)) throw new Error("this isn't Playwright's JSON report");
-  /** @type {{ key: string, look: string, status: string }[]} */
+  /** @type {ReportedTest[]} */
   const out = [];
   /** @param {ReportSuite} suite @param {string[]} path */
   const walk = (suite, path) => {
@@ -1856,10 +1880,24 @@ export function testsOf(report) {
       for (const test of spec.tests ?? []) {
         const look = test.projectName ?? '';
         const where = `${spec.file ?? ''}:${spec.line ?? 0}:${spec.column ?? 0}`;
+        const id = `${where} ${[...here, spec.title ?? ''].join(' › ')}`;
+        // A skip made in the test's body is in its result's annotations; one made before it ran,
+        // in the test's. Both are read.
+        const notes = [
+          ...(test.annotations ?? []),
+          ...(test.results ?? []).flatMap((result) => result.annotations ?? []),
+        ];
+        const reason = notes
+          .filter((note) => note.type === 'skip')
+          .map((note) => (note.description ?? '').replace(/\s+/g, ' ').trim())
+          .find(Boolean);
         out.push({
-          key: `${look} ${where} ${[...here, spec.title ?? ''].join(' › ')}`,
+          key: `${look} ${id}`,
+          id,
+          at: `${spec.file ?? ''}:${spec.line ?? 0}`,
           look,
           status: test.status ?? 'skipped',
+          skip: { reason: reason ?? null, fixme: notes.some((note) => note.type === 'fixme') },
         });
       }
     }
@@ -1870,26 +1908,68 @@ export function testsOf(report) {
 }
 
 /**
+ * @typedef {{ at: string, look: string, reason: string }} Excused
+ * A skipped journey the run is whole without (#2210): its test skipped itself in this look, with
+ * a reason, and passed in another look of the same run.
+ */
+
+/**
+ * Why a skipped journey isn't one the run is whole without, or null when it is: the skip must be
+ * the test's own `test.skip` with a reason (not a `test.fixme`, nor a skip with none), and the
+ * same test must have passed in another look of the same report, so a skip in every look is never
+ * taken.
+ * @param {ReportedTest} test @param {Set<string>} passed the ids of tests that passed in a look
+ * @returns {string | null}
+ */
+function unexcused(test, passed) {
+  if (test.skip.fixme) return 'a `test.fixme`';
+  if (!test.skip.reason) return 'skipped with no reason';
+  if (!passed.has(test.id)) return 'passed in no other look';
+  return null;
+}
+
+/**
  * What a journeys run did, held against the suite's own list at the same commit (`--list` with
  * every look): each listed journey passed, passed on a second try (flaky), failed, was skipped, or
  * is absent from the report (a `--grep`, a spec file or a look left out, or a run cut short). A
- * look counts only when every one of its listed journeys passed. Journeys the report has beyond
- * the list (`@long` ones) are not counted.
+ * skip is `excused` when its test skipped itself with a reason and passed in another look; any
+ * other is `skipped`, and `refused` says why. A look counts only when every one of its listed
+ * journeys passed or is excused. Journeys the report has beyond the list (`@long` ones) are not
+ * counted.
  * @param {unknown} report @param {unknown} list
  */
 export function journeysOf(report, list) {
   const listed = testsOf(list);
-  const ran = new Map(testsOf(report).map((test) => [test.key, test.status]));
+  const tests = testsOf(report);
+  const ran = new Map(tests.map((test) => [test.key, test]));
+  const passedIn = new Set(
+    tests
+      .filter((test) => test.status === 'expected' || test.status === 'flaky')
+      .map((test) => test.id),
+  );
   const counts = { passed: 0, flaky: 0, failed: 0, skipped: 0, absent: 0 };
+  /** @type {Excused[]} */
+  const excused = [];
+  /** @type {{ at: string, look: string, why: string }[]} */
+  const refused = [];
   /** @type {Set<string>} */
   const short = new Set();
   for (const test of listed) {
-    const status = ran.get(test.key);
+    const got = ran.get(test.key);
+    const status = got?.status;
     if (status === 'expected') counts.passed++;
     else if (status === 'flaky') counts.flaky++;
     else if (status === 'unexpected') counts.failed++;
-    else if (status === undefined) counts.absent++;
-    else counts.skipped++;
+    else if (!got) counts.absent++;
+    else {
+      const why = status === 'skipped' ? unexcused(got, passedIn) : `status ${status}`;
+      if (why === null) {
+        excused.push({ at: got.at, look: got.look, reason: got.skip.reason ?? '' });
+        continue;
+      }
+      counts.skipped++;
+      refused.push({ at: got.at, look: got.look, why });
+    }
     if (status !== 'expected' && status !== 'flaky') short.add(test.look);
   }
   const looks = [...new Set(listed.map((test) => test.look))].filter((look) => !short.has(look));
@@ -1897,8 +1977,21 @@ export function journeysOf(report, list) {
     looks: LOOKS.filter((look) => looks.includes(look)),
     listed: listed.length,
     ...counts,
+    excused,
+    refused,
     startedAt: /** @type {Report} */ (report).stats?.startTime ?? null,
   };
+}
+
+/**
+ * The excused skips of a journeys run, as its proof and its step's line name them.
+ * @param {Excused[]} excused
+ */
+export function excusedWords(excused) {
+  return (
+    `${count(excused.length, 'skip')} by the test's own \`test.skip\`, passed in another look: ` +
+    excused.map((skip) => `${skip.at} in ${skip.look} (${skip.reason})`).join('; ')
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

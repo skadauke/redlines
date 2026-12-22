@@ -491,6 +491,27 @@ describe('thin evidence ticks nothing (the review of #1917)', () => {
     expect(journeys({ passed: 38, failed: 2 })?.missing).toContain('2 journeys failed');
   });
 
+  it("takes a journeys run's excused skips, and names each in its line (#2210)", () => {
+    const excused = [
+      { at: 'agents-list.spec.ts:232', look: 'light-200', reason: 'drawn in the 100% looks' },
+      { at: 'agents-list.spec.ts:232', look: 'dark-200', reason: 'drawn in the 100% looks' },
+    ];
+    expect(journeys({ passed: 38, excused })).toEqual({
+      state: 'done',
+      proof:
+        `all 40 journeys of the four looks passed at ${HEAD.slice(0, 9)}, but 2 skips by the ` +
+        "test's own `test.skip`, passed in another look: agents-list.spec.ts:232 in light-200 " +
+        '(drawn in the 100% looks); agents-list.spec.ts:232 in dark-200 (drawn in the 100% looks)',
+      link: expect.any(String) as string,
+    });
+    // The skips are counted, not taken for passes: one more missing is a partial run.
+    expect(journeys({ passed: 37, excused })?.missing).toContain('the recorded run is partial');
+    // An excused skip says its place, look and reason, or the proof is none.
+    expect(journeys({ passed: 39, excused: [{ ...excused[0]!, reason: '' }] })?.missing).toContain(
+      'excuses a skip without its place, look or reason',
+    );
+  });
+
   it('takes a test build only if it was signed, notarized and checked', () => {
     const facts = finished();
     facts.releaseRuns![0]!.unsigned = [
@@ -846,6 +867,8 @@ describe('proofs', () => {
       failed: 0,
       skipped: 0,
       absent: 0,
+      excused: [],
+      refused: [],
       startedAt: '2026-01-10T10:00:00Z',
     });
     // One journey flaky, one failed in the dark look.
@@ -881,6 +904,194 @@ describe('proofs', () => {
       ),
     ).toMatchObject({ looks: [], skipped: 12 });
     expect(() => journeysOf({}, list)).toThrow("Playwright's JSON report");
+  });
+
+  describe('a skipped journey (#2210)', () => {
+    type Note = { type: string; description?: string | null };
+    type Ran = { status: string; notes?: Note[]; before?: Note[] };
+    // One file with two journeys in the four looks; `at` says what each did in a look, and a
+    // journey it leaves out is absent from the report.
+    const report = (at: (look: string, n: number) => Ran | null) => ({
+      suites: [
+        {
+          title: 'b.spec.ts',
+          specs: [0, 1].map((n) => ({
+            title: `journey ${n}`,
+            file: 'b.spec.ts',
+            line: 20 + n,
+            column: 3,
+            tests: LOOKS.flatMap((look) => {
+              const ran = at(look, n);
+              if (!ran) return [];
+              return [
+                {
+                  projectName: look,
+                  status: ran.status,
+                  annotations: ran.before ?? [],
+                  results: [{ annotations: ran.notes ?? [] }],
+                },
+              ];
+            }),
+          })),
+        },
+      ],
+      stats: { startTime: '2026-01-10T10:00:00Z' },
+    });
+    const list = report(() => ({ status: 'skipped' }));
+    const passed = { status: 'expected' };
+    const zoomed = (look: string) => look.endsWith('-200');
+    // Journey 1 skips itself in the given looks, as `skip` says; journey 0 passes everywhere.
+    const skipping = (looks: (look: string) => boolean, skip: Ran) =>
+      report((look, n) => (n === 1 && looks(look) ? skip : passed));
+    const reasoned = {
+      status: 'skipped',
+      notes: [{ type: 'skip', description: 'At 200% the text column fills the window.' }],
+    };
+
+    it('is excused when its test skipped itself with a reason and passed in another look', () => {
+      expect(journeysOf(skipping(zoomed, reasoned), list)).toEqual({
+        looks: LOOKS,
+        listed: 8,
+        passed: 6,
+        flaky: 0,
+        failed: 0,
+        skipped: 0,
+        absent: 0,
+        excused: [
+          {
+            at: 'b.spec.ts:21',
+            look: 'light-200',
+            reason: 'At 200% the text column fills the window.',
+          },
+          {
+            at: 'b.spec.ts:21',
+            look: 'dark-200',
+            reason: 'At 200% the text column fills the window.',
+          },
+        ],
+        refused: [],
+        startedAt: '2026-01-10T10:00:00Z',
+      });
+      // A skip made before the test ran is in the test's own annotations, and is read too; a pass
+      // on a second try is a pass.
+      const before = report((look, n) =>
+        n === 1 && look === 'dark'
+          ? { status: 'skipped', before: [{ type: 'skip', description: 'no dark here' }] }
+          : n === 1 && look === 'light'
+            ? { status: 'flaky' }
+            : passed,
+      );
+      expect(journeysOf(before, list)).toMatchObject({
+        looks: LOOKS,
+        skipped: 0,
+        excused: [{ at: 'b.spec.ts:21', look: 'dark', reason: 'no dark here' }],
+      });
+    });
+
+    it('is a partial run when the skip has no reason, or is a `test.fixme`', () => {
+      for (const description of [undefined, null, '', '  ']) {
+        expect(
+          journeysOf(
+            skipping(zoomed, { status: 'skipped', notes: [{ type: 'skip', description }] }),
+            list,
+          ),
+        ).toMatchObject({
+          looks: ['light', 'dark'],
+          skipped: 2,
+          excused: [],
+          refused: [
+            { at: 'b.spec.ts:21', look: 'light-200', why: 'skipped with no reason' },
+            { at: 'b.spec.ts:21', look: 'dark-200', why: 'skipped with no reason' },
+          ],
+        });
+      }
+      // A `test.fixme`, with a reason or not, or a skip with none of its own (a `.only` elsewhere).
+      const fixme = { status: 'skipped', notes: [{ type: 'fixme', description: 'later' }] };
+      expect(journeysOf(skipping(zoomed, fixme), list)).toMatchObject({
+        looks: ['light', 'dark'],
+        skipped: 2,
+        refused: [{ why: 'a `test.fixme`' }, { why: 'a `test.fixme`' }],
+      });
+      expect(journeysOf(skipping(zoomed, { status: 'skipped' }), list)).toMatchObject({
+        skipped: 2,
+        excused: [],
+      });
+    });
+
+    it('is a partial run when the test passed in no other look', () => {
+      // Skipped in all four looks, with its reason: never excused.
+      expect(
+        journeysOf(
+          skipping(() => true, reasoned),
+          list,
+        ),
+      ).toMatchObject({
+        looks: [],
+        passed: 4,
+        skipped: 4,
+        excused: [],
+        refused: LOOKS.map((look) => ({
+          at: 'b.spec.ts:21',
+          look,
+          why: 'passed in no other look',
+        })),
+      });
+      // Skipped in two looks and failed in the others: it passed nowhere.
+      const failedElsewhere = report((look, n) =>
+        n === 1 ? (zoomed(look) ? reasoned : { status: 'unexpected' }) : passed,
+      );
+      expect(journeysOf(failedElsewhere, list)).toMatchObject({
+        failed: 2,
+        skipped: 2,
+        excused: [],
+      });
+      // Skipped in two looks, absent from the others (a run of the 200% looks alone): the other
+      // looks' journeys are absent, and the skips are not excused.
+      const absentElsewhere = report((look, n) =>
+        zoomed(look) ? (n === 1 ? reasoned : passed) : null,
+      );
+      expect(journeysOf(absentElsewhere, list)).toMatchObject({
+        looks: [],
+        absent: 4,
+        skipped: 2,
+        excused: [],
+      });
+    });
+
+    it('never excuses an absent journey (a grep, a file, a shard)', () => {
+      const grep = report((look, n) => (n === 0 ? passed : null));
+      expect(journeysOf(grep, list)).toMatchObject({
+        looks: [],
+        passed: 4,
+        absent: 4,
+        excused: [],
+      });
+    });
+
+    it('is written in the proof and its line, each skip with its place, look and reason', () => {
+      const ran = journeysOf(skipping(zoomed, reasoned), list);
+      const body = formatProof({
+        step: 'journeys',
+        sha: 'a'.repeat(40),
+        looks: ran.looks,
+        listed: ran.listed,
+        passed: ran.passed,
+        failed: ran.failed,
+        flaky: ran.flaky,
+        skipped: ran.skipped,
+        absent: ran.absent,
+        excused: ran.excused,
+      });
+      expect(body).toContain(
+        "6 passed, 0 failed; 2 skips by the test's own `test.skip`, passed in another look: " +
+          'b.spec.ts:21 in light-200 (At 200% the text column fills the window.); ' +
+          'b.spec.ts:21 in dark-200 (At 200% the text column fills the window.).',
+      );
+      const [read] = readProofs([
+        { body, authorAssociation: 'OWNER', createdAt: '2026-01-10T11:00:00Z', url: 'u' },
+      ]);
+      expect(read?.excused).toEqual(ran.excused);
+    });
   });
 
   it('are taken only for a step a person judges, and only as a link', () => {
