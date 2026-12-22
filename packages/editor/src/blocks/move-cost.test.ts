@@ -11,8 +11,11 @@
 //   it no longer finds, counts more though it reads no more new texts.
 // A change that makes moves read the file 1.3 or 1.5 times as often, or read 1.3 times the text,
 // fails here every time. Not counted: a parse found among the last four (a lookup, which costs
-// little), work outside `parse` (a scan of the text of its own), and each character read more
-// slowly. That last is only the timing test's to catch, against a plain key typed in the same
+// little); work outside `parse` (a scan of the text of its own); a parse that scans the whole text
+// where it scanned only near an edit (`chars` is what a parse is given, not what it scans: every
+// parse a move makes scans the whole text, a count of the full scans' characters read the same as
+// `chars` in every move, so that case is the typing path's, not a move's); and each character read
+// more slowly. That last is only the timing test's to catch, against a plain key typed in the same
 // document, with REDLINES_COST=check: its ratio stood at 13 keys here and 16 to 31 on CI's
 // runners, so its bound of 48 fails every time only at about 2.4 times and more; 1.3 to 2 times
 // slower with the same reads and characters passes it. It is there for a move gone quadratic.
@@ -109,17 +112,21 @@ describe('a block move in 2,000 blocks with 200 pending changes', () => {
       reads.push(parseStats.long);
       chars.push(parseStats.chars);
     }
+    // What a failure says: the readings, and how a bound is raised on purpose.
+    const said = (counts: number[]) =>
+      `${counts.join(' ')}: a change that adds reads on purpose raises this bound in the same ` +
+      'commit, to what it reads, and says why';
     // And the characters those parses were given: at most 5,985,641 a move (27 times the
     // document's 222 KB) and 42,921,091 in all, the same in every run.
-    expect(Math.max(...chars), chars.join(' ')).toBeLessThanOrEqual(5_985_641);
+    expect(Math.max(...chars), said(chars)).toBeLessThanOrEqual(5_985_641);
     expect(
       chars.reduce((sum, n) => sum + n, 0),
-      chars.join(' '),
+      said(chars),
     ).toBeLessThanOrEqual(42_921_091);
-    expect(Math.max(...reads), JSON.stringify(reads)).toBeLessThanOrEqual(25);
+    expect(Math.max(...reads), said(reads)).toBeLessThanOrEqual(25);
     expect(
       reads.reduce((sum, n) => sum + n, 0),
-      JSON.stringify(reads),
+      said(reads),
     ).toBeLessThanOrEqual(210);
   });
 

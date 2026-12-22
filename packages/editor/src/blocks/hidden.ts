@@ -182,6 +182,7 @@ function keepLines(doc: Text, runs: Span[], kept: number | null, open: Span | nu
       const parts: Span[] = [];
       if (run.from < from) parts.push({ from: run.from, to: from - 1 });
       if (run.to > to) parts.push({ from: to + 1, to: run.to });
+      // eslint-disable-next-line no-restricted-syntax -- bounded: at most two parts, a run's two ends.
       runs.splice(i, 1, ...parts);
       i += parts.length - 1;
     }
