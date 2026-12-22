@@ -12,6 +12,7 @@ import { GRID_TRACK } from './grid-table.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { ada, bodyOf, context, expectEveryOrderAlike, file, thread } from './test-helpers.ts';
+import { trackedFormat } from './formatting.ts';
 import { trackedEdits } from './track.ts';
 
 const FRUIT = [
@@ -140,6 +141,25 @@ describe('a tracked edit in a grid table leaves other people’s marks theirs (#
     expectEveryOrderAlike('code', out);
     expect(parse(applyChanges(out, accept(out, 'kmr5'))).marks.map((mark) => mark.id)).toEqual([
       'qbrb',
+    ]);
+  });
+
+  it('tracked Bold in a cell, with Bo’s replacement under the table: the table alone', () => {
+    const from = BESIDE.indexOf('Pears');
+    const out = applyChanges(
+      BESIDE,
+      trackedFormat(
+        BESIDE,
+        { from, to: from + 'Pears'.length },
+        { kind: 'inline', format: 'bold', on: true },
+        pandoc(),
+      ).changes,
+    );
+    expect(held(out)).toEqual([]);
+    expect(bodyOf(out)).toContain('<!--sub ck53 After-->\n\nLater<!--/ck53-->.');
+    expect(parse(decided(out, 'kmr5', accept)).marks.map((mark) => mark.id)).toEqual([
+      'xnvb',
+      'ck53',
     ]);
   });
 });
