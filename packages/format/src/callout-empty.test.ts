@@ -11,6 +11,8 @@ import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
+import { EditError } from './errors.ts';
 import { newestView, originalView } from './views.ts';
 
 /** A callout whose body is one empty line, `blank`, its fences behind `prefix`. */
@@ -115,6 +117,54 @@ describe('the first word typed into an empty callout (#2268)', () => {
           expect(bodyOf(back).trimEnd(), label).toBe(
             bodyOf(applyChanges(before, rejectAll(before, undefined, 'pandoc'))).trimEnd(),
           );
+        });
+      }
+    }
+  }
+});
+
+// Bo's first word in a callout, as this writes it, and then an edit of the fence above it with Track
+// Changes off: typing or deleting in the fence can make it text, and Bo's opener alone under it
+// would go on a paragraph. The edit is made soundly or refused, never written unsound (#2268).
+describe('an untracked edit of the fence above a first word', () => {
+  const bob = { b2cd: 'bo' };
+  for (const [shape, prefix] of [
+    ['the top level', ''],
+    ['a quote', '> '],
+    ['a list item', '  '],
+  ] as const) {
+    const lead = prefix === '' ? 'Intro.\n\n' : prefix === '> ' ? '> Intro.\n>\n' : '- Intro.\n\n';
+    // Where the writer puts the opener's line, and the blank line under it.
+    const open = prefix === '  ' ? prefix : prefix.trimEnd();
+    const blank = prefix.trimEnd();
+    const before = file(
+      `${lead}${prefix}::: {.callout-note}\n${open}<!--ins b2cd-->\n${blank}\n${prefix}Hi<!--/b2cd--> there.\n${prefix}:::\n\nAfter.`,
+      bob,
+    );
+    it(`${shape}: the file as this writes it is sound`, () => {
+      withDialect('pandoc', () => expectSound('before', before));
+    });
+    it(`${shape}: the file as this writes it is sound`, () => {
+      withDialect('pandoc', () => expectSound('before', before));
+    });
+    const fence = before.indexOf(':::');
+    for (let at = fence; at <= fence + 4; at++) {
+      for (const [what, edit] of [
+        ['typed', { from: at, to: at, insert: 'Q' }],
+        ['deleted', { from: at, to: at + 1, insert: '' }],
+      ] as const) {
+        it(`${shape}, ${what} at ${at - fence} in the fence`, () => {
+          withDialect('pandoc', () => {
+            let changes;
+            try {
+              changes = untrackedEdit(before, edit, { author: ada, dialect: 'pandoc' });
+            } catch (error) {
+              expect(error, 'refused with a reason').toBeInstanceOf(EditError);
+              return;
+            }
+            const after = applyChanges(before, changes);
+            expectSound(JSON.stringify(bodyOf(after)), after);
+          });
         });
       }
     }
