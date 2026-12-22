@@ -103,12 +103,13 @@ test.describe('the tints of table changes @views', () => {
           expect(found.length, 'tinted cells meet another cell').toBeGreaterThan(0);
           for (const { edge, y, rule, both } of found) {
             const at = Math.floor(edge);
-            const [tint, before, on, after, line] = await pixels(j, [
+            const [tint, before, on, after, lineFloor, lineCeil] = await pixels(j, [
               [at + 4, y],
               [at - 1, y],
               [at, y],
               [at + 1, y],
               [Math.floor(rule), y],
+              [Math.ceil(rule), y],
             ]);
             const where = `${name} at ${width} px, edge ${edge.toFixed(2)}`;
             // The pixels across the meeting are the tint, as inside the cell.
@@ -116,7 +117,11 @@ test.describe('the tints of table changes @views', () => {
               expect(near(pixel, tint!, 3), `${where}: ${pixel} against ${tint}`).toBe(true);
             }
             // And the line that divides the columns is drawn, not tint.
-            expect(near(line!, tint!, 2), `${where}: the line at ${rule.toFixed(2)}`).toBe(false);
+            // (on the pixel it falls in, or the next: a line at a fraction is drawn on the nearer).
+            expect(
+              near(lineFloor!, tint!, 2) && near(lineCeil!, tint!, 2),
+              `${where}: the line at ${rule.toFixed(2)}`,
+            ).toBe(false);
           }
         }
         if (textSize === 1) await j.shot(name.replace(/ /g, '-'));
