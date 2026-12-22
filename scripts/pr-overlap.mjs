@@ -401,6 +401,12 @@ export function report(pairs, prs, base) {
 const parseJson = (text) => JSON.parse(text);
 
 /**
+ * Waits `ms` milliseconds, holding the thread: the script asks one thing at a time.
+ * @param {number} ms
+ */
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
  * Reads the open pull requests against `base`, their files and their distance from the base,
  * through `gh`. Throws when the base is no branch.
  * @param {Gh} gh
@@ -457,10 +463,16 @@ export function readPulls(gh, repo, base) {
       )
     );
     // The list's `mergeable` is UNKNOWN until GitHub works it out; asking for the one pull
-    // request starts that, and says null while it works.
-    const one = /** @type {{ mergeable: boolean | null }} */ (
-      parseJson(gh(['api', `repos/${repo}/pulls/${pr.number}`, '--jq', '{mergeable}']))
-    );
+    // request starts that, and says null while it works: asked again after a pause, twice.
+    const ask = () =>
+      /** @type {{ mergeable: boolean | null }} */ (
+        parseJson(gh(['api', `repos/${repo}/pulls/${pr.number}`, '--jq', '{mergeable}']))
+      );
+    let one = ask();
+    for (let tries = 0; one.mergeable === null && tries < 2; tries++) {
+      pause(3000);
+      one = ask();
+    }
     return {
       number: pr.number,
       title: pr.title,
