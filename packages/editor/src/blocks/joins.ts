@@ -518,6 +518,9 @@ function join(
   }
   const changes: ChangeSpec[] = [];
   let from = above.lines.to;
+  // Where a setext heading's underline goes under the first line of a quote's text joined up out of
+  // its quote (#2127): the end of that line.
+  let underQuoteLine: number | null = null;
   // The underline written again after the text joined to it would end in a closer: a reader of the
   // file reads that line as text, and the newest view as a heading. A replacement of the block
   // holds it (format §3.12).
@@ -532,7 +535,22 @@ function join(
     from = above.text.to;
     const underline = state.sliceDoc(above.text.to, above.lines.to);
     changes.push({ from, to: below.text.from });
-    changes.push({ from: below.lines.to, insert: underline });
+    // A quote's paragraph joined up out of its quote brings its first line alone: the rest stays in
+    // the quote, or, lazy, is a paragraph of its own after the heading. The underline goes right
+    // under that line, where it stays the heading's (#2127).
+    const quotes = (b: Block) =>
+      (state.sliceDoc(doc.lineAt(b.text.from).from, b.text.from).match(/>/g) ?? []).length;
+    // (A line that holds a split keeps the underline where it was: the split is a line break in
+    // some readings and not in others.)
+    const first = doc.lineAt(below.text.from);
+    if (
+      below.kind === 'paragraph' &&
+      quotes(below) > quotes(above) &&
+      !/<!--split /.test(first.text)
+    ) {
+      underQuoteLine = first.to;
+    }
+    changes.push({ from: underQuoteLine ?? below.lines.to, insert: underline });
   } else {
     changes.push({ from, to: below.text.from });
   }
@@ -581,12 +599,37 @@ function join(
   // kept as they read, by the rule Backspace at a quote's start keeps them by (#2056, #1979).
   // (A heading's one line is the same: the lines joined after it are a paragraph of their own, which
   // `--` would underline; review of #2085.)
+  // (Under a setext heading too: its underline goes right under the joined line, above.)
   const kept =
-    above.kind === 'paragraph' || (above.kind === 'heading' && !above.setext)
+    above.kind === 'paragraph' ||
+    (above.kind === 'heading' && (!above.setext || underQuoteLine !== null))
       ? keptOutOfQuote(state, above, below)
       : null;
-  if (kept) {
-    changes.push(...kept.changes);
+  if (kept) changes.push(...kept.changes);
+  // Under a setext heading, Track Changes on, a mark in the lines the join writes (anyone's) would
+  // be taken into the author's replacement as text, and decided with it: the key asks to make the
+  // edit without tracking instead (the review of #2156).
+  if (underQuoteLine !== null && state.field(trackingField, false)) {
+    const end = doc.line(Math.min(doc.lineAt(below.lines.to).number + 2, doc.lines)).to;
+    const lines = state.sliceDoc(doc.lineAt(above.text.from).from, end);
+    if (lines.replace(MARKER, '') !== lines) {
+      return {
+        ...nothing(state),
+        refusal: SETEXT_JOIN,
+        untracked: { ...edit(state, changes, from, userEvent) },
+      };
+    }
+  }
+  // Under a setext heading with nothing kept, the format's own write may put its closer on a rule
+  // under the underline, which makes the underline text: the same replacements are tried then.
+  const widenTo =
+    kept?.to ??
+    (underQuoteLine !== null &&
+    state.field(trackingField, false) &&
+    !readsAsWritten(state, changes, userEvent)
+      ? underQuoteLine
+      : null);
+  if (widenTo !== null) {
     if (state.field(trackingField, false)) {
       // A backslash or a blank line beside the break's deletion is written as one replacement of
       // the lines, as the newest view reads them; where the format would write it otherwise, the
@@ -596,8 +639,8 @@ function join(
       const after = mapped.apply(doc);
       // The replacement ends with the lines it touches, or, where its closer would then stand on a
       // rule in a quote or an item and make it text, with the line or two after them.
-      const last = doc.lineAt(kept.to).number;
-      const ends = [kept.to];
+      const last = doc.lineAt(widenTo).number;
+      const ends = [widenTo];
       for (let n = last + 1; n <= Math.min(doc.lines, last + 2); n++) ends.push(doc.line(n).to);
       for (const end of ends) {
         const text = after
@@ -1893,6 +1936,25 @@ function outOfListPlan(
 }
 
 /**
+ * Delete at the end of a line of a paragraph's text, above another line of it (a soft or a hard
+ * line break): the line break goes with the next line's container prefix, its quote markers and the
+ * indentation in front of its text, which would otherwise stand in the text (`> - one‸⏎>   two`
+ * gives `> - onetwo`, as `one‸⏎two` gives `onetwo`, #2079). Null where the next line has no prefix:
+ * the plain Delete of the line break is right.
+ */
+function deleteSoftBreak(state: EditorState, block: Block, head: number): KeyEdit | null {
+  if (block.kind !== 'paragraph' && !(block.kind === 'heading' && block.setext)) return null;
+  const { doc } = state;
+  const line = doc.lineAt(head);
+  if (head !== line.to || line.number >= doc.lines) return null;
+  const below = doc.line(line.number + 1);
+  if (below.from > block.text.to) return null;
+  const prefix = /^(?:[ \t]*>)*[ \t]*/.exec(below.text)![0].length;
+  if (prefix === 0 || prefix === below.length) return null;
+  return edit(state, [{ from: head, to: below.from + prefix }], head, 'delete.forward.block', head);
+}
+
+/**
  * What a later paragraph of an item, its last block, needs once the item leaves its list with its
  * first paragraph (#2062): the offsets of its lazy `--` or `===` lines, which would underline it,
  * where a backslash keeps them text; and the end of its last line where a rule stands right under
@@ -2307,7 +2369,9 @@ export function planDelete(state: EditorState): KeyEdit | null {
   const end = textEnd(state, block);
   if (head < end || head < block.text.from) {
     return (
-      onlyCharOfItem(state, block, head, true) ?? onlyCharOfFirstLine(state, block, head, true)
+      onlyCharOfItem(state, block, head, true) ??
+      onlyCharOfFirstLine(state, block, head, true) ??
+      deleteSoftBreak(state, block, head)
     );
   }
   const { next } = neighbours(state, block);
