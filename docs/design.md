@@ -2448,7 +2448,10 @@ syntax Markdown needs, and never shows them.
   does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
   after it) or a Quarto div's opening fence, it opens an empty paragraph between the two, the caret
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
-  (#2018). Markdown reads the marker and the text as one paragraph, so with Track Changes on what
+  (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a
+  Quarto div's closing fence (`:::`), Markdown reads the fence as a line of the text, but the div
+  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189).
+  Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
   space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
   follows the marker, a tab on the new line, so that every line of the item stands at its text's
