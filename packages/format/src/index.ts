@@ -185,4 +185,4 @@ export {
 export type { HtmlHandling } from './github-html.ts';
 export { htmlTwin, NO_TWIN } from './html-twin.ts';
 export type { Twin, TwinKind, TwinPlace, TwinRead } from './html-twin.ts';
-export { maxOf, minOf, pushAll } from './many.ts';
+export { maxOf, minOf, pushAll, spliceAll } from './many.ts';
