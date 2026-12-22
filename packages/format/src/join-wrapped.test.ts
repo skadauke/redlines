@@ -1,3 +1,4 @@
+// @whole-tree: reads docs/design.md
 // A wrapped paragraph, list item or quote rewritten by an agent is one suggestion (format §3.11,
 // design §8.3): the marks of its new line breaks share the substitution's group, which the review
 // bar decides as one, and a line's prefix that comes back as it was is no reason to refuse it.

@@ -9,6 +9,7 @@ import { parse } from './parse.ts';
 import { besideDelimiter, marksOfTablesAt, refusalsOf } from './table-settle.ts';
 import { readTables } from './table.ts';
 import type { TextChange } from './types.ts';
+import { maxOf, minOf } from './many.ts';
 
 /** The decisions after which Markdown reads the table's file otherwise than its newest view, by the same key. */
 function misreadsOf(text: string, from: number, to: number): Set<string> {
@@ -41,8 +42,8 @@ export function readsOtherInDecisions(
   changes: readonly TextChange[],
 ): boolean {
   if (edits.length === 0 || changes.length === 0) return false;
-  const from = Math.min(...edits.map((edit) => edit.from));
-  const to = Math.max(...edits.map((edit) => edit.to));
+  const from = minOf(edits.map((edit) => edit.from));
+  const to = maxOf(edits.map((edit) => edit.to));
   // The cheap checks first, so that a keystroke in a paragraph, or in a file with no table, costs nothing: a
   // table's row has a pipe on its own line or on one next to it, and the edit stands against a delimiter.
   // The text typed holds a delimiter, or the edit stands against one: the first can pair with a run beside a marker

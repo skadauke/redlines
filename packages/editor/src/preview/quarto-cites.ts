@@ -47,6 +47,7 @@ import { includeFacet, includeTextsField } from './include-texts.ts';
 import { outerDoc, outerFacet, rootState } from './reading.ts';
 import { revealsLines, revealsSource } from './reveal.ts';
 import { type LinkCard, linkCards } from './quarto-hover.ts';
+import { pushAll } from '../many.ts';
 
 /** The kinds of label that Quarto numbers: a key that starts with one is a cross-reference. */
 const XREF = /^(?:fig|tbl|sec|eq|lst|thm|lem|cor|prp|cnj|def|exm|exr|nte|tip|wrn|cau|imp)-/;
@@ -95,7 +96,7 @@ function bracketText(bracket: string): { keys: string[]; text: string; items: It
     const last = found.at(-1);
     if (!last) continue;
     const named = found.map((each) => each[1] ?? '');
-    keys.push(...named);
+    pushAll(keys, named);
     const locator = part.slice((last.index ?? 0) + last[0].length).trim();
     const said = named.join(', ');
     parts.push(locator === '' ? said : `${said} ${locator.replace(/^,\s*/, '')}`);

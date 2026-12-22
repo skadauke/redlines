@@ -19,6 +19,7 @@ import { EditError } from './errors.ts';
 import { encodePayload } from './payload.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
+import { maxOf, pushAll } from './many.ts';
 
 /** The words for text typed in a rule of the grid: no cell is there to take it. */
 export const GRID_RULE =
@@ -356,7 +357,7 @@ function inCell(
   }
   const more = Math.max(0, held.length - room);
   // A space stays in front of the bar, and what was typed stays, its last spaces too.
-  const needed = 1 + Math.max(...typed.map(textLength), caret);
+  const needed = 1 + Math.max(maxOf(typed.map(textLength)), caret);
   const by = Math.max(0, needed - width);
   // A line more for the row, above the cell's bottom rule: the bars that pass there, and spaces.
   const through = (col: number) =>
@@ -812,7 +813,7 @@ function across(
   const tables: GridKept[] = [];
   const piece = (grid: Grid, part: TextChange) => {
     const fit = checked(grid, fitted(grid, part));
-    changes.push(...changesOf(grid, fit));
+    pushAll(changes, changesOf(grid, fit));
     tables.push({ from: grid.from, text: fit.rows.map((row) => row.join('')).join(grid.eol) });
   };
   let { insert } = edit;
@@ -833,7 +834,10 @@ function across(
     insert,
   });
   const fittedAt = new Set(tables.map((table) => table.from));
-  tables.push(...rest.tables.filter((table) => !fittedAt.has(table.from)));
+  pushAll(
+    tables,
+    rest.tables.filter((table) => !fittedAt.has(table.from)),
+  );
   const outside = changesNothing(text, [rest.edit]) ? [] : [rest.edit];
   // Nothing of it is left (rules and line ends alone): the edit's own text, which moves the caret.
   const edits =

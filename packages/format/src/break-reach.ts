@@ -18,6 +18,7 @@ import {
 import { eolOf, markerRanges, nameOf, restoredPayload } from './edit-support.ts';
 import type { MarkerRange } from './edit-support.ts';
 import type { Ledger, MarkKind, Parsed, Person } from './types.ts';
+import { pushAll } from './many.ts';
 
 /** A marker of a mark, as the reading of a break needs it. */
 interface MarkerAt {
@@ -120,7 +121,7 @@ function readings(
     }
     const after = readings(text, from, id, markerAt, budget, ahead + restored, join);
     if (!after) return false;
-    found.push(...after);
+    pushAll(found, after);
     return true;
   };
   let known = then(marker.end);

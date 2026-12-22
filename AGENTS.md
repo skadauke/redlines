@@ -63,9 +63,18 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in `packages/format/src` and `markdown-linear.test.ts` in `plugins/agents/src` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
-  `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
-  `@vitest-environment happy-dom` comment.
+- `pnpm test`: `vitest run`. The timing tests run only with `REDLINES_COST=check`, since a busy
+  machine can't time them. They are every test file that reads `REDLINES_COST`, such as
+  `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in
+  `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is
+  checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in
+  `packages/format/src`, and `markdown-linear.test.ts` in `plugins/agents/src`. CI's `timing` job
+  sets it, on a runner of its own, in the full runs (the schedule's and a dispatch's, which test the
+  open Epic's branch every two hours) and in every pull request, which runs those its change
+  reaches, all of them in the Epic-to-main one. A push skips them (#1346, #432). Tests are
+  `src/**/*.test.ts` files under `apps/*`, `packages/*` and `plugins/*`, and `scripts/*.test.ts` for
+  the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM
+  starts with a `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
 - `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
   nothing imports, and dependencies no file of their package names, from the workspace's own
@@ -309,6 +318,16 @@ repo root.
 - The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
   Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
   [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
+- The tests that hold the whole tree run on every change (#2195): a test that finds the files it
+  holds by listing the repository's folders (every style source, every journey spec, every
+  workflow), or reads a file outside its own sources (a Rust file, `docs/format.md`, another
+  package's code), starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file
+  with that line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml`
+  leaves out (docs, the website, Markdown). A test that needn't starts with
+  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders or
+  reads outside its sources, by itself or through a file it imports, has neither line. An import
+  (`?raw` too) needs no mark, nor a read of a `fixtures/` folder, a change to which reruns every
+  test (`forceRerunTriggers`); `ci.yml` runs for the Markdown under `src/` and `fixtures/`.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
