@@ -688,7 +688,10 @@ export async function gather(epic, final, repo, pinned = null) {
     finalPr = finals.find((pr) => pr.state === 'OPEN') ?? finals[0] ?? null;
   }
   // Every number a closing word names, asked of GitHub: a pull request is not an issue (#1534).
-  const named = new Set(lanePrs.flatMap((pr) => laneCloses(pr.body, repo)));
+  // A quoted one too: a pull request quoted as an example is no note to read (#2210).
+  const named = new Set(
+    lanePrs.flatMap((pr) => [...laneCloses(pr.body, repo), ...quotedIn(pr.body, repo)]),
+  );
   for (const issue of finalPr ? closedBy(finalPr.body, repo) : []) named.add(issue);
   /** @type {Facts} */
   const facts = {

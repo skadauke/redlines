@@ -323,7 +323,10 @@ describe("the final PR the Epic's issue names (#2210)", () => {
           status: url.endsWith(`...${'e'.repeat(40)}?per_page=1`) ? 'diverged' : 'ahead',
         });
       }
-      if (url.includes('/issues/')) return json({ number: Number(url.split('/').at(-1)) });
+      if (url.includes('/issues/')) {
+        asked.push(`issue ${url.split('/').at(-1)}`);
+        return json({ number: Number(url.split('/').at(-1)) });
+      }
       // The pinned commit: the merge of #2169 into epic/1899.
       if (url.includes('/commits/')) {
         return json({ commit: { committer: { date: '2026-12-22T02:31:00Z' } } });
@@ -340,7 +343,7 @@ describe("the final PR the Epic's issue names (#2210)", () => {
             ? [
                 {
                   number: 2150,
-                  body: 'Fixes #101',
+                  body: 'Fixes #101, not "and closes #7"',
                   state: 'MERGED',
                   mergedAt: '2026-12-21T00:00:00Z',
                 },
@@ -395,6 +398,8 @@ describe("the final PR the Epic's issue names (#2210)", () => {
       mergedAt: '2026-12-22T04:47:02Z',
     });
     expect(check(facts, REPO)).toMatchObject({ fixed: [101], inFinal: [101], problems: [] });
+    // A quoted number is asked of GitHub too, so that a quoted pull request is no note.
+    expect(asked.filter((each) => each.startsWith('issue '))).toEqual(['issue 7', 'issue 101']);
     // The pin the comment records holds every lane PR merged before it.
     expect(facts.pastPin).toEqual([]);
     // It never looked for a pull request from epic/1899 into main.
