@@ -200,4 +200,13 @@ describe('the look of the inline tags (#687)', () => {
     expect(found?.[2]).toMatch(/^rgba\(187, 128, 9, /);
     expect(style['color']).toBe('inherit');
   });
+
+  it('the chip of a dropped element grows with the text size, as the margin notes do (#2029)', () => {
+    const chip = rule('.rl-html-chip');
+    // The theme's caption size times the text size held at 1 or more: 13 px at 100%, 26 at 200%.
+    expect(chip['fontSize']).toBe('var(--rl-size-ui-small-scaled)');
+    expect(chip['borderRadius']).toBe('calc(5px * var(--rl-note-scale, 1))');
+    // Its room grows with its own size, never a fixed one.
+    expect(chip['padding']).toBe('0 0.4em');
+  });
 });
