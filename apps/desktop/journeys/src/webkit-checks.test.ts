@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKS, KNOWN_RED, judge, readLine, type Line } from './webkit-checks.ts';
+import {
+  CHECKS,
+  DETAIL_MAX,
+  KNOWN_RED,
+  capped,
+  judge,
+  readLine,
+  type Line,
+} from './webkit-checks.ts';
 
 const lines = (prefix: string, texts: string[]): Line[] =>
   texts.flatMap((text) => readLine(prefix, text) ?? []);
@@ -86,5 +94,17 @@ describe('pnpm checks reads a check’s console lines', () => {
 
     const gone = judge('struck', lines('STRUCK-CHECK', ['STRUCK-CHECK done 0 passed, 0 failed']));
     expect(gone.stale).toEqual([{ row, issue, seen: 'not run' }]);
+  });
+});
+
+describe('a red row’s detail (#2195)', () => {
+  it('prints whole up to its cap, and past it the start and how much is left', () => {
+    expect(capped('short')).toBe('short');
+    const whole = 'x'.repeat(DETAIL_MAX);
+    expect(capped(whole)).toBe(whole);
+    const long = 'y'.repeat(20_000);
+    expect(capped(long)).toBe(
+      `${'y'.repeat(DETAIL_MAX)}… (${20_000 - DETAIL_MAX} more characters)`,
+    );
   });
 });

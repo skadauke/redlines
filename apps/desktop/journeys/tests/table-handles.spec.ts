@@ -186,6 +186,7 @@ test.describe('table handles @tables', () => {
       await j.press('Escape');
       if (await j.page.locator('.rl-toolbar').isVisible()) await j.press('Escape');
       await expect(j.page.locator('.rl-toolbar')).toBeHidden();
+      await j.settle();
       await j.hover('1');
       await j.page.locator('.rl-grip').first().click({ button: 'right' });
       await menu.locator('[data-command="table.insertRowBelow"]').click();
