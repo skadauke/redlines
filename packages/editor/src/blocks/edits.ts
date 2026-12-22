@@ -260,6 +260,18 @@ function fenceUnder(state: EditorState, line: Line): boolean {
   return !!state.field(trackingField, false) && changes.every((mark) => mark.entry.by === me);
 }
 
+/** Return above a Quarto div's closing fence: an empty paragraph under the text, above the fence. */
+function emptyAboveFence(block: Block, line: Line, cont: string): KeyEdit {
+  const at = line.to;
+  const empty = `\n${blankOf(cont)}\n${cont}`;
+  return {
+    changes: [{ from: at, insert: empty }],
+    selection: EditorSelection.single(at + empty.length),
+    userEvent: 'input.break',
+    open: { at, assoc: 1, pressedIn: { from: block.lines.from, to: line.to } },
+  };
+}
+
 /** `fenceUnder`'s shape, whatever pending changes are there. */
 function fenceShape(state: EditorState, line: Line): boolean {
   if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
@@ -1055,10 +1067,14 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
   const line = state.doc.lineAt(head);
   if (head === line.to && line.to < block.text.to && fenceShape(state, line)) {
     // Above a Quarto div's closing fence, which the parse reads as a line of the item's text: the
-    // end of the div's text, where the new item goes under the line, the fence staying on its own
-    // line below it (#2189), never in the new item.
+    // end of the div's text. In a list in the div, the new item goes under the line, the fence
+    // staying on its own line below it (#2189), never in the new item.
     const accept = fenceAccept(state, line, planReturn);
     if (accept) return accept;
+    // A later paragraph of the item, in a div in the item: an empty paragraph in the div.
+    if (fenceUnder(state, line) && !first) {
+      return emptyAboveFence(block, line, continuation(state, block));
+    }
     if (fenceUnder(state, line)) {
       const insert = `${between}\n${sibling}`;
       return {
@@ -1571,16 +1587,7 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
     // text, as at the end of any text, above the fence (#2189).
     const accept = fenceAccept(state, line, planReturn);
     if (accept) return accept;
-    if (fenceUnder(state, line)) {
-      const at = line.to;
-      const empty = `\n${blankOf(cont)}\n${cont}`;
-      return {
-        changes: [{ from: at, insert: empty }],
-        selection: EditorSelection.single(at + empty.length),
-        userEvent: 'input.break',
-        open: { at, assoc: 1, pressedIn: { from: block.lines.from, to: line.to } },
-      };
-    }
+    if (fenceUnder(state, line)) return emptyAboveFence(block, line, cont);
     // At a soft line break, the end of a source line inside the paragraph (text that is deleted and
     // hidden after the caret is no text; walk seed 146): the paragraph break is
     // written there, and the caret goes to the start of the line below, which begins the new

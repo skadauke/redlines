@@ -4,8 +4,11 @@
 // nothing is refused, the newest view is the file Track Changes off writes, accepting every change
 // gives that file, rejecting every change gives the start back byte for byte, and every invariant of
 // the script suite holds.
+import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
 import { accept, applyChanges, newestView, parse, reject } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
+import { createEditor } from '../index.ts';
 import { invariantProblems, runScript, type Step } from './script.ts';
 
 const X: Step = { type: 'x' };
@@ -86,4 +89,139 @@ describe("Over a selection at the end of a Quarto div's text, Shift-Return write
     const file = alike('::: {.callout-note}⏎text [here]⏎:::', ['Shift-Enter', X], 'pandoc');
     expect(file).toBe('::: {.callout-note}\ntext \n\nx\n:::');
   });
+});
+
+describe("Above a Quarto div's closing fence in a list, a quote, or a div in an item (the review of #2282)", () => {
+  for (const [doc, keys, file] of [
+    // The list in the div: a new item, the fence on its own line under it (I4, C1).
+    [
+      '::: {.callout-note}⏎- text here‸⏎:::',
+      ['Enter', X],
+      '::: {.callout-note}\n- text here\n- x\n:::',
+    ],
+    [
+      '::: {.callout-note}⏎- text ‸⏎:::⏎⏎After.',
+      ['Shift-Enter', X],
+      '::: {.callout-note}\n- text \n- x\n:::\n\nAfter.',
+    ],
+    [
+      '::: {.callout-note}⏎- text [here]⏎:::⏎⏎After.',
+      ['Shift-Enter', X],
+      '::: {.callout-note}\n- text \n- x\n:::\n\nAfter.',
+    ],
+    // The div in an item: an empty paragraph in the div, never a new item (I4, C1).
+    [
+      '- item⏎⏎  ::: {.callout-note}⏎  text here‸⏎  :::',
+      ['Enter', X],
+      '- item\n\n  ::: {.callout-note}\n  text here\n\n  x\n  :::',
+    ],
+    [
+      '- item⏎⏎  ::: {.callout-note}⏎  text [here]⏎  :::⏎⏎After.',
+      ['Shift-Enter', X],
+      '- item\n\n  ::: {.callout-note}\n  text \n\n  x\n  :::\n\nAfter.',
+    ],
+    // A quote in the div, the fence a lazy line of its text (I4).
+    [
+      '::: {.callout-note}⏎> text here‸⏎:::',
+      ['Enter', X],
+      '::: {.callout-note}\n> text here\n>\n> x\n:::',
+    ],
+  ] as const) {
+    it(named(doc, [...keys]), () => {
+      expect(alike(doc, [...keys], 'pandoc')).toBe(file);
+    });
+  }
+});
+
+describe("Above a Quarto div's closing fence in a pending change across it (the review of #2282)", () => {
+  const ledger = (by: string, ...ids: string[]) =>
+    `⏎⏎<!-- redlines⏎version: 1⏎people:⏎  ada: {name: Ada}⏎  bo: {name: Bo}⏎marks:⏎${ids
+      .map((id) => `  ${id}: {by: ${by}, at: 2026-11-01T10:00Z}`)
+      .join('⏎')}⏎-->⏎`;
+  // Ada's own pasted callout, still her pending insertion.
+  const pasted =
+    'Before.<!--ins kbbm--><!--split kcbm-->⏎⏎::: {.callout-note}⏎text here‸⏎:::⏎<!--/kbbm-->⏎⏎After.' +
+    ledger('ada', 'kbbm', 'kcbm');
+
+  it('Track Changes off: refused as before, the file unchanged (C2)', () => {
+    const off = runScript({
+      name: pasted,
+      doc: pasted,
+      keys: ['Enter', X],
+      tc: false,
+      dialect: 'pandoc',
+      expect: {},
+    });
+    expect(off.refusals.join(' ')).toMatch(/^Text can't be typed here with Track Changes off/);
+    expect(newestView(off.file).text).not.toMatch(/x:::/);
+  });
+
+  it("Track Changes on, the author's own change: an empty paragraph above the fence", () => {
+    const on = runScript({
+      name: pasted,
+      doc: pasted,
+      keys: ['Enter', X],
+      tc: true,
+      dialect: 'pandoc',
+      expect: {},
+    });
+    expect(on.refusals).toEqual([]);
+    expect(newestView(on.file).text).toContain('text here\n\nx\n:::\n');
+    const problems = Object.entries(invariantProblems(on)).filter(([, found]) => found.length > 0);
+    expect(problems).toEqual([]);
+  });
+
+  // Bo's replacement of the whole callout: the key never writes into it; it asks to accept it first
+  // (I3). Make Edit accepts it and makes the key; Cancel leaves the file as it was.
+  const theirs =
+    '<!--sub kbbm ::: {.callout-note}\\ntext here\\n:::\\n-->⏎⏎::: {.callout-note}⏎word here⏎:::⏎<!--/kbbm-->⏎After.' +
+    ledger('bo', 'kbbm');
+  for (const answer of ['make', 'cancel'] as const) {
+    for (const shift of [false, true]) {
+      it(`Track Changes on, another person's change: asked, ${answer} (${shift ? '⇧↩' : '↩'})`, async () => {
+        const text = theirs.replaceAll('⏎', '\n');
+        const asked: string[] = [];
+        const parent = document.createElement('div');
+        document.body.append(parent);
+        const editor = createEditor(parent, {
+          doc: text,
+          author: { handle: 'ada', name: 'Ada' },
+          tracking: true,
+          dialect: 'pandoc',
+          askUntracked: {
+            ask: (reason: string) => {
+              asked.push(reason);
+              return Promise.resolve(answer);
+            },
+            skip: () => false,
+          },
+        } as never);
+        try {
+          forceParsing(editor.view, text.length, 5000);
+          editor.view.dispatch({
+            selection: { anchor: text.indexOf('word here') + 'word here'.length },
+          });
+          const key = new KeyboardEvent('keydown', {
+            key: 'Enter',
+            shiftKey: shift,
+            cancelable: true,
+          });
+          runScopeHandlers(editor.view, key, 'editor');
+          for (let n = 0; n < 10; n++) await new Promise((done) => setTimeout(done, 20));
+          expect(asked).toEqual(['accept-pending']);
+          const file = editor.getDoc();
+          if (answer === 'cancel') {
+            expect(file).toBe(text);
+          } else {
+            // Bo's replacement accepted whole, the fence on its own line.
+            expect(file).not.toContain('kbbm');
+            expect(file).toContain('word here\n:::');
+          }
+        } finally {
+          editor.destroy();
+          parent.remove();
+        }
+      });
+    }
+  }
 });
