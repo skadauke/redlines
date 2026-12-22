@@ -49,8 +49,6 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {'done' | 'missing' | 'running' | 'waiting' | 'unseen' | 'later'} State
  * @typedef {{ state: State, proof?: string, link?: string | null, missing?: string,
  *   waitsOn?: 'time' | 'stephan' }} Verdict
- * @typedef {{ id: string, phase: Phase, title: string, kind: 'looks' | 'seen', wants: string,
- *   after: string[], onHead?: boolean, judge: (facts: Facts) => Verdict }} Step
  *
  * @typedef {{ number: number, title: string, state: 'OPEN' | 'CLOSED', url: string,
  *   labels: string[], body: string, stateReason?: string | null,
@@ -103,10 +101,21 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   postmortem: { number: number, url: string, state: 'OPEN' | 'CLOSED', body: string,
  *     author: string | null } | null,
  *   remoteBranches: string[] | null, openHeads: string[] | null, budgets: Budget[] | null,
- *   inert: Record<string, boolean>,
+ *   inert: Record<string, boolean>, later?: Record<string, Later>,
  *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null,
  *   finalNamed?: { number: number, refused: string | null, url: string | null } | null,
  *   sizeCheck?: SizeCheck | null }} Facts
+ * `later`: for the newest journeys and look-review proofs at a commit that isn't the finished
+ * code, how that commit stands to the final PR's merge into main (`laterOf`, #2210).
+ * @typedef {{ from: string, ahead: boolean, onMain: boolean, outside: string | null }} Later
+ * `from`: the merge commit compared with; `ahead`: the commit is after it, in its history;
+ * `onMain`: main has the commit; `outside`: the first file changed between the two that isn't
+ * under `apps/desktop/journeys/` (a rename counts both its names), or null when none is.
+ * @typedef {{ id: string, phase: Phase, title: string, kind: 'looks' | 'seen', wants: string,
+ *   after: string[], onHead?: boolean, testsLater?: boolean,
+ *   judge: (facts: Facts) => Verdict }} Step
+ * `testsLater`: the step also takes a proof at a later commit of main that changed only the
+ * journeys' tests (`laterOf`).
  * `sizeCheck`: the newest `static` job of the CI workflow at the finished code that ran without
  * the Epic's allowance (`sizeCheckOf`, #2210); null when none did.
  * @typedef {{ conclusion: string | null, url: string, sha: string, event: string,
@@ -209,6 +218,44 @@ const isHead = (facts, sha) =>
     (!!facts.finalPr?.mergeSha && sha === facts.finalPr.mergeSha) ||
     facts.inert[sha] === true);
 
+/** Where the journeys' tests and their baselines are: nothing under it ships in the app. */
+export const JOURNEYS_DIR = 'apps/desktop/journeys/';
+
+/**
+ * Whether a proof at `sha`, which isn't the finished code, counts for it as a later commit of main
+ * that changed only the journeys' tests (#2210): `sha` is after the final PR's merge into main and
+ * on main, and every file changed between the two is under `JOURNEYS_DIR`. A run there tested the
+ * app the merge shipped, with its tests fixed. The facts come from GitHub's comparisons
+ * (`facts.later`); without them, or before the merge, nothing counts.
+ * @param {Facts} facts @param {string | undefined} sha
+ * @returns {{ from: string } | { why: string } | null} null: not asked (no merge, or no comparison)
+ */
+export function laterOf(facts, sha) {
+  const merge = facts.finalPr?.mergeSha;
+  const later = sha ? facts.later?.[sha] : undefined;
+  if (!sha || !merge || !later || later.from !== merge) return null;
+  if (!later.ahead) {
+    return { why: `${short(sha)} isn't after the merge into main, ${short(merge)}` };
+  }
+  if (!later.onMain) return { why: `${short(sha)} isn't on main` };
+  if (later.outside) {
+    return {
+      why:
+        `between the merge ${short(merge)} and ${short(sha)}, \`${later.outside}\` changed, ` +
+        `which is outside the journeys' tests (\`${JOURNEYS_DIR}\`)`,
+    };
+  }
+  return { from: merge };
+}
+
+/**
+ * The words a step's line adds for a proof at a later, tests-only commit.
+ * @param {string} what "the run is", "it was seen" @param {string} sha @param {string} from
+ */
+const laterWords = (what, sha, from) =>
+  `${what} at ${short(sha)}, which differs from the finished code (${short(from)}) only in the ` +
+  "journeys' tests";
+
 /** The newest proof written for a step, or null. @param {Facts} facts @param {string} step */
 export function proofOf(facts, step) {
   const all = facts.records.filter((record) => record.step === step);
@@ -230,15 +277,27 @@ export function seen(step, facts, also) {
     return waiting(proof.needs ?? 'Stephan is asked, and has not answered', 'stephan');
   }
   if (!proof.link) return missing(`${step.wants}: ${how}`);
+  /** @type {{ from: string } | null} */
+  let later = null;
   if (step.onHead && !isHead(facts, proof.sha)) {
-    return missing(
-      `it was seen at ${short(proof.sha) || 'no commit'}, and the finished code is ` +
-        `${short(headOf(facts)) || 'not there yet'}: look again, then ${how}`,
-    );
+    const after = step.testsLater ? laterOf(facts, proof.sha) : null;
+    if (!after || 'why' in after) {
+      return missing(
+        `it was seen at ${short(proof.sha) || 'no commit'}, and the finished code is ` +
+          `${short(headOf(facts)) || 'not there yet'}` +
+          (after ? ` (${after.why})` : '') +
+          `: look again, then ${how}`,
+      );
+    }
+    later = after;
   }
   const refused = also?.(proof);
   if (refused) return refused;
-  return done(proof.note ? proof.note : `seen on ${time(proof.at)}`, proof.link);
+  const note = proof.note ? proof.note : `seen on ${time(proof.at)}`;
+  return done(
+    later && proof.sha ? `${note}; ${laterWords('it was seen', proof.sha, later.from)}` : note,
+    proof.link,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -759,8 +818,11 @@ function judgeDeep(facts) {
 function judgeJourneys(facts) {
   const head = headOf(facts);
   const how =
-    `\`${JOURNEYS_RUN}\` in a checkout of ${short(head) || 'the finished code'}, ` +
-    `then \`node scripts/epic-close.mjs ${facts.epic} --record journeys\` there`;
+    `\`${JOURNEYS_RUN}\` in a checkout of ${short(head) || 'the finished code'}` +
+    (facts.finalPr?.mergeSha
+      ? ` (or of a later commit of main that changed only \`${JOURNEYS_DIR}\`)`
+      : '') +
+    `, then \`node scripts/epic-close.mjs ${facts.epic} --record journeys\` there`;
   const proof = proofOf(facts, 'journeys');
   if (!proof) return missing(`no run is recorded: ${how}`);
   // A run counts only against the suite's own list at its commit, which `--record` makes.
@@ -768,10 +830,20 @@ function judgeJourneys(facts) {
     return missing(`the recorded run wasn't held against the suite's list: ${how}`);
   }
   const looks = LOOKS.filter((look) => !(proof.looks ?? []).includes(look));
+  // A run at a later commit of main counts when only the journeys' tests changed since the merge
+  // (#2210): the script reads that from GitHub, and says both commits.
+  /** @type {{ from: string } | null} */
+  let later = null;
   if (!isHead(facts, proof.sha)) {
-    return missing(
-      `the recorded run is of ${short(proof.sha)}, and the finished code is ${short(head)}: ${how}`,
-    );
+    const after = laterOf(facts, proof.sha);
+    if (!after || 'why' in after) {
+      return missing(
+        `the recorded run is of ${short(proof.sha)}, and the finished code is ${short(head)}` +
+          (after ? ` (${after.why})` : '') +
+          `: ${how}`,
+      );
+    }
+    later = after;
   }
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
   // A pass is a pass on the first try (#2210): the proof says the run's retries setting, and a
@@ -828,7 +900,8 @@ function judgeJourneys(facts) {
   return done(
     `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
       (proof.retries ? `, each on its first try (retries ${proof.retries})` : '') +
-      (excused.length ? `, but ${excusedWords(excused)}` : ''),
+      (excused.length ? `, but ${excusedWords(excused)}` : '') +
+      (later && proof.sha ? `; ${laterWords('the run is', proof.sha, later.from)}` : ''),
     proof.url,
   );
 }
@@ -1291,6 +1364,7 @@ export const STEPS = [
       'with what it found',
     after: ['journeys'],
     onHead: true,
+    testsLater: true,
     judge: (facts) => seen(step('look-review'), facts),
   },
   {
@@ -2169,7 +2243,12 @@ export function recordRefusal(ran) {
     return (
       `the run had retries ${ran.retries}, and ` +
       (ran.retried.length ? retriedWords(ran.retried) : 'a test ran more than once') +
-      `. A pass on a retry is no pass: run them again with no retries, \`${JOURNEYS_RUN}\` ` +
+      // "No pass" only when a test did pass on a retry; one that failed or skipped on its retry
+      // is named as that, and the run is still refused (the second look at #2253).
+      (ran.retried.some((test) => test.passed !== false)
+        ? '. A pass on a retry is no pass: run them'
+        : '. Each test runs once: run them') +
+      ` again with no retries, \`${JOURNEYS_RUN}\` ` +
       '(`CI` set gives one retry)'
     );
   }

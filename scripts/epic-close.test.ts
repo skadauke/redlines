@@ -20,6 +20,7 @@ import {
   journeysOf,
   recordRefusal,
   JOURNEYS_RUN,
+  JOURNEYS_DIR,
   judge,
   laneOfBranch,
   lanesInBody,
@@ -37,6 +38,7 @@ import type { Facts, Proof } from './epic-close.mjs';
 import {
   blindFacts,
   isBundled,
+  outsideJourneys,
   readCwds,
   readLedger,
   readWorktrees,
@@ -1925,6 +1927,20 @@ describe('a journeys run with retries (#2210)', () => {
       "1 journey ran more than once and didn't pass: c.spec.ts:40 c.spec.ts › race in light-200",
     );
     expect(refusal).not.toContain('passed only on a retry');
+    // Nothing passed on a retry, so the refusal doesn't say a pass on a retry is no pass.
+    expect(refusal).not.toContain('no pass');
+    expect(refusal).toContain('Each test runs once: run them again with no retries');
+  });
+
+  it('refuses repeat-each above 1 on its own, with no test twice in a look', () => {
+    // A report whose setting says 2 and that has each test once (one repeat of each kept): the
+    // setting alone refuses it (the second look at #2253).
+    const ran = journeysOf(
+      raceReport(LOOKS.map(passedIn), { retries: 0, repeatEach: 2 }),
+      raceList,
+    );
+    expect(ran.repeated).toEqual([]);
+    expect(recordRefusal(ran)).toContain('the run had repeat-each 2: each test must run once');
   });
 
   it('asks for the run with no retries and CI unset', () => {
@@ -2074,5 +2090,112 @@ describe("the size check read without the Epic's allowance (the second look at #
     );
     expect(allowanceFree({ event: 'push', headBranch: 'main', bases: [] })).toBe(false);
     expect(allowanceFree({ event: 'schedule', headBranch: 'main', bases: [] })).toBe(false);
+  });
+});
+
+describe('a journeys run at a later commit of main that changed only the tests (#2210)', () => {
+  const LATER = 'd'.repeat(40);
+  /** The finished Epic, with the journeys and the look review at LATER, and how LATER stands. */
+  const at = (
+    later: Partial<NonNullable<Facts['later']>[string]> | null,
+    steps = ['journeys', 'look-review'],
+  ) => {
+    const facts = finished();
+    facts.records = facts.records.map((record) =>
+      steps.includes(record.step) ? { ...record, sha: LATER } : record,
+    );
+    if (later) {
+      facts.later = {
+        [LATER]: { from: MERGE, ahead: true, onMain: true, outside: null, ...later },
+      };
+    }
+    return facts;
+  };
+
+  it('takes a run at a later commit of main when only the journeys changed since the merge', () => {
+    const verdicts = judge(at({}));
+    expect(verdicts['journeys']).toMatchObject({ state: 'done' });
+    expect(verdicts['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${LATER.slice(0, 9)}; the run is at ` +
+        `${LATER.slice(0, 9)}, which differs from the finished code (${MERGE.slice(0, 9)}) only in ` +
+        "the journeys' tests",
+    );
+    expect(verdicts['look-review']).toMatchObject({ state: 'done' });
+    expect(verdicts['look-review']?.proof).toContain(
+      `it was seen at ${LATER.slice(0, 9)}, which differs from the finished code (${MERGE.slice(0, 9)})`,
+    );
+    expect(notDone(at({}))).toEqual({});
+  });
+
+  it('refuses it when an app file changed between the two, naming it', () => {
+    const verdicts = judge(at({ outside: 'apps/desktop/src/main.ts' }));
+    expect(verdicts['journeys']?.state).toBe('missing');
+    expect(verdicts['journeys']?.missing).toContain(
+      `between the merge ${MERGE.slice(0, 9)} and ${LATER.slice(0, 9)}, \`apps/desktop/src/main.ts\` ` +
+        "changed, which is outside the journeys' tests (`apps/desktop/journeys/`)",
+    );
+    // The look review on its own, after a run at the finished code.
+    const review = judge(at({ outside: 'apps/desktop/src/main.ts' }, ['look-review']));
+    expect(review['look-review']?.missing).toContain('`apps/desktop/src/main.ts` changed');
+  });
+
+  it('refuses a commit that is not on main, or not after the merge', () => {
+    expect(judge(at({ onMain: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't on main`,
+    );
+    expect(judge(at({ ahead: false }))['journeys']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't after the merge into main`,
+    );
+    expect(judge(at({ onMain: false }, ['look-review']))['look-review']?.missing).toContain(
+      `${LATER.slice(0, 9)} isn't on main`,
+    );
+  });
+
+  it('takes nothing without the comparison, or one with another merge, or before the merge', () => {
+    for (const facts of [at(null), at({ from: 'e'.repeat(40) })]) {
+      expect(judge(facts)['journeys']?.missing).toContain(
+        `the recorded run is of ${LATER.slice(0, 9)}, and the finished code is ${HEAD.slice(0, 9)}: `,
+      );
+    }
+    const open = at({});
+    open.finalPr = { ...open.finalPr!, state: 'OPEN', mergeSha: null, mergedAt: null };
+    expect(judge(open)['journeys']?.state).not.toBe('done');
+  });
+
+  it('keeps the other steps on the finished code: the Quick Look check takes no later commit', () => {
+    const facts = at({});
+    facts.records = facts.records.map((record) =>
+      record.step === 'quicklook' ? { ...record, sha: LATER } : record,
+    );
+    expect(judge(facts)['quicklook']?.state).toBe('missing');
+  });
+
+  it('judges a run at the finished code as before, with no comparison', () => {
+    const facts = finished();
+    expect(facts.later).toBeUndefined();
+    expect(judge(facts)['journeys']?.proof).toBe(
+      `all 40 journeys of the four looks passed at ${HEAD.slice(0, 9)}`,
+    );
+  });
+
+  it("finds the first file outside the journeys' folder, by either name of a rename", () => {
+    const inside = `${JOURNEYS_DIR}tests/a.spec.ts`;
+    expect(JOURNEYS_DIR).toBe('apps/desktop/journeys/');
+    expect(outsideJourneys([{ filename: inside }])).toBeNull();
+    expect(outsideJourneys([])).toBeNull();
+    expect(outsideJourneys([{ filename: inside }, { filename: 'apps/desktop/src/main.ts' }])).toBe(
+      'apps/desktop/src/main.ts',
+    );
+    expect(
+      outsideJourneys([{ filename: inside, previous_filename: 'apps/desktop/src/sample.md' }]),
+    ).toBe('apps/desktop/src/sample.md');
+    // A folder whose name only starts the same is outside.
+    expect(outsideJourneys([{ filename: 'apps/desktop/journeys-old/x.ts' }])).toBe(
+      'apps/desktop/journeys-old/x.ts',
+    );
+    // 300 files is GitHub's most: one more might hide past them.
+    expect(outsideJourneys(Array.from({ length: 300 }, () => ({ filename: inside })))).toContain(
+      'GitHub lists 300 at most',
+    );
   });
 });

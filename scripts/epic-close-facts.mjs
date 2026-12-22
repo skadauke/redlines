@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   STEPS,
   isInert,
+  JOURNEYS_DIR,
   formatProof,
   formatReport,
   journeysOf,
@@ -761,6 +762,70 @@ async function inertSince(gh, head, shas, warnings) {
 }
 
 /**
+ * How the commits of the newest journeys and look-review proofs stand to the final PR's merge into
+ * main, for those that aren't the finished code (`laterOf` in epic-close.mjs, #2210). Two
+ * comparisons each: the merge with the commit (after it, and the files between), and the commit
+ * with main (main has it). A comparison that fails, or lists 300 files (GitHub's most, so the rest
+ * can't be seen), counts as a file outside.
+ * @param {GitHub} gh @param {Facts} facts @param {string} merge @param {string[]} warnings
+ * @returns {Promise<Record<string, import('./epic-close.mjs').Later>>}
+ */
+async function laterAt(gh, facts, merge, warnings) {
+  const head = facts.finalPr?.headSha ?? facts.branchSha;
+  /** @type {Set<string>} */
+  const shas = new Set();
+  for (const id of ['journeys', 'look-review']) {
+    const newest = facts.records
+      .filter((record) => record.step === id)
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .at(-1);
+    const sha = newest?.sha;
+    if (sha && sha !== head && sha !== merge && facts.inert[sha] !== true) shas.add(sha);
+  }
+  /** @type {Record<string, import('./epic-close.mjs').Later>} */
+  const out = {};
+  for (const sha of shas) {
+    try {
+      const after = /** @type {{ status: string, files?: CompareFile[] }} */ (
+        (await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${merge}...${sha}`)).body
+      );
+      const onMain = /** @type {{ status: string }} */ (
+        (await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${sha}...main?per_page=1`)).body
+      );
+      out[sha] = {
+        from: merge,
+        ahead: after.status === 'ahead',
+        onMain: onMain.status === 'ahead' || onMain.status === 'identical',
+        outside: outsideJourneys(after.files ?? []),
+      };
+    } catch (error) {
+      warnings.push(
+        `the comparison of ${sha.slice(0, 9)} with main: ${String(error).split('\n')[0]}`,
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * @typedef {{ filename: string, previous_filename?: string }} CompareFile
+ */
+
+/**
+ * The first file of a comparison that isn't under the journeys' folder, by either of a rename's
+ * names, or null when there is none. GitHub lists at most 300 files: a list that long may hide one.
+ * @param {CompareFile[]} files @returns {string | null}
+ */
+export function outsideJourneys(files) {
+  for (const file of files) {
+    for (const name of [file.filename, file.previous_filename]) {
+      if (name !== undefined && !name.startsWith(JOURNEYS_DIR)) return name;
+    }
+  }
+  return files.length >= 300 ? `${files.length} files or more (GitHub lists 300 at most)` : null;
+}
+
+/**
  * One line for a failed request, with a rate limit told apart from the rest.
  * @param {unknown} error
  */
@@ -1025,6 +1090,8 @@ export async function gather(epic, args) {
     warnings,
   };
   if (head) facts.inert = await inertSince(gh, head, candidates(facts), warnings);
+  const merge = facts.finalPr?.mergeSha;
+  if (merge) facts.later = await laterAt(gh, facts, merge, warnings);
   if (merged) {
     const until = new Date(Date.parse(merged) + 24 * HOUR).toISOString();
     if (until <= facts.now) {
