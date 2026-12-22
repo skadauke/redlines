@@ -355,6 +355,7 @@ test.describe('lists @lists', () => {
         });
       for (const keys of [['Tab'], ['Shift+Tab'], ['Tab', 'Shift+Tab'], ['Shift+Tab', 'Tab']]) {
         for (const key of keys) await j.press(key);
+        // settle: read in the same frame on purpose, before any measure (#1158).
         const now = await seated();
         const what = `after ${keys.join(', ')}`;
         expect(now.exact, `${what}: the browser's selection is CodeMirror's`).toBe(true);

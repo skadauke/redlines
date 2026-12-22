@@ -14,10 +14,18 @@
 //   node scripts/epic-close.mjs <epic> --write             ticks the postmortem issue's list
 //   node scripts/epic-close.mjs <epic> --close             closes the Epic, when every step is done
 //   node scripts/epic-close.mjs <epic> --hourly            --write, --close, the page's data and what to wake for
+//   node scripts/epic-close.mjs <epic> --final <PR>        names the final PR, when its head isn't epic/<n>
 //
 // Options: `--repo <owner/name>`, `--ledger <folder>` (the coordinator's ledger of the Epic; found
 // by itself under the main checkout's `.superpowers/sdd/`), `--no-local` (don't look at this
-// machine), `--dry-run` (print what a writing command would send, and send nothing).
+// machine), `--dry-run` (print what a writing command would send, and send nothing),
+// `--assume-final <PR>` (judge as if the issue named <PR> as the final PR: a look before
+// `--final` is written; with --write, --close or --hourly only under --dry-run).
+//
+// The final PR is the pull request from `epic/<n>` into main, unless the Epic's issue names
+// another (`--final`, epic-final.mjs, #2210): a build pinned at one commit of the Epic's branch,
+// with fixes on top, merges from a branch of its own. Then that pull request's head, and its merge
+// commit after the merge, is the finished code, as `epic/<n>`'s head is otherwise.
 //
 // A step is one of two kinds. Where a script can look, it looks ("looks"): GitHub, and the Mac it
 // runs on for what is only there (worktrees, branches, processes). Where only a person or an agent
@@ -32,7 +40,8 @@
 
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { closedBy, proseOf } from './epic-fixes.mjs';
+import { machineLine } from './epic-final.mjs';
+import { laneCloses, proseOf } from './epic-fixes.mjs';
 import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
 /**
@@ -53,7 +62,9 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   mergedAt: string | null, labels: string[], author: string, crossRepository: boolean }} LanePr
  * @typedef {{ number: number, url: string, state: 'OPEN' | 'MERGED' | 'CLOSED', isDraft: boolean,
  *   headSha: string, mergeSha: string | null, mergedAt: string | null,
- *   checks: string | null }} FinalPr
+ *   checks: string | null, headRefName?: string, pinned?: string | null }} FinalPr
+ * `pinned`: for a final PR named on the Epic's issue (#2210), the commit of `epic/<n>` it brings;
+ * absent for the pull request from `epic/<n>` itself.
  * @typedef {{ id: number, status: string, conclusion: string | null, createdAt: string,
  *   headSha: string, url: string, event: string, unsigned?: string[] | null }} WorkflowRun
  * `unsigned`, for a test build: the steps that sign, notarize and check it that didn't succeed
@@ -90,7 +101,15 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *     author: string | null } | null,
  *   remoteBranches: string[] | null, openHeads: string[] | null, budgets: Budget[] | null,
  *   inert: Record<string, boolean>,
- *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null }} Facts
+ *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null,
+ *   finalNamed?: { number: number, refused: string | null, url: string | null } | null,
+ *   sizeCheck?: SizeCheck | null }} Facts
+ * `sizeCheck`: the newest `static` job of the CI workflow at the finished code that ran without
+ * the Epic's allowance (`sizeCheckOf`, #2210); null when none did.
+ * @typedef {{ conclusion: string | null, url: string, sha: string, event: string,
+ *   runId: number }} SizeCheck
+ * `finalNamed`: the final PR the Epic's issue names (#2210), and why it doesn't count, if it
+ * doesn't; then `finalPr` is null.
  * `blind`: why GitHub didn't give the check's ground (the Epic's issue, its milestone, its pull
  * requests); then nothing is judged, and every step is "not seen".
  */
@@ -148,6 +167,10 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The commit the closing steps are judged on: the final PR's head, else the Epic's branch.
  * @param {Facts} facts */
 export const headOf = (facts) => facts.finalPr?.headSha ?? facts.branchSha ?? null;
+
+/** The branch the finished code is on: the named final PR's, else the Epic's. @param {Facts} facts */
+export const finalBranch = (facts) =>
+  (facts.finalPr?.pinned && facts.finalPr.headRefName) || `epic/${facts.epic}`;
 
 /**
  * Files whose change leaves the code a run tested as it was: the docs, the website, the size
@@ -292,7 +315,7 @@ export function scopeOf(facts) {
         .filter((pr) => pr.state !== 'CLOSED')
         .map((pr) => ({
           pr,
-          fixes: closedBy(pr.body, facts.repo).includes(issue.number),
+          fixes: laneCloses(pr.body, facts.repo).includes(issue.number),
           names: partOf(pr.body).includes(issue.number),
         }))
         .filter((row) => row.fixes || row.names);
@@ -492,32 +515,111 @@ const mergedIfPr = (facts) => (proof) => {
   return pr && pr.state !== 'MERGED' ? missing(`its pull request #${number} isn't merged`) : null;
 };
 
+/**
+ * Whether a CI run measured the bundles WITHOUT the Epic's allowance (#2210). It mirrors the
+ * "epic" lines of `.github/workflows/ci.yml`'s target step (`epic=false` … `fi`, which set
+ * `REDLINES_SIZE=epic` for the size steps), and `epic-close.test.ts` holds those lines to it:
+ * - `pull_request`: free unless its base is `epic/*` (`[[ "$BASE_REF" == epic/* ]] && epic=true`).
+ *   A finished run's own pull request isn't always listed, so the bases are those of every pull
+ *   request from its branch: any into `epic/*` and it doesn't count.
+ * - `workflow_dispatch`: free unless the branch is `epic/*` (`elif [[ "$REF_NAME" == epic/* ]]`)
+ *   or has a pull request into `epic/*` (`grep -q '^epic/' <<< "$bases"`; here open or not).
+ * - a push or a schedule never counts: on `epic/*` it has the allowance, and the final PR's head
+ *   is measured by its own pull request.
+ * @param {{ event: string, headBranch: string, bases: string[] }} run
+ */
+export function allowanceFree(run) {
+  if (run.bases.some((base) => base.startsWith('epic/'))) return false;
+  if (run.event === 'pull_request') return true;
+  if (run.event === 'workflow_dispatch') return !run.headBranch.startsWith('epic/');
+  return false;
+}
+
+/**
+ * The `static` job the budgets step reads (#2210): of the CI `static` check runs at the head,
+ * the newest of those whose workflow run measured without the Epic's allowance. A run with the
+ * allowance never counts, whatever its result and however new.
+ * @param {{ name: string, conclusion: string | null, url: string, sha: string,
+ *   startedAt: string | null, suite: number }[]} checks
+ * @param {{ id: number, event: string, headBranch: string, suite: number }[]} runs
+ * @param {Record<string, string[]>} bases the bases of every pull request from each branch
+ * @returns {SizeCheck | null}
+ */
+export function sizeCheckOf(checks, runs, bases) {
+  const free = checks
+    .filter((check) => check.name === 'static')
+    .flatMap((check) => {
+      const run = runs.find((each) => each.suite === check.suite);
+      if (!run) return [];
+      const ok = allowanceFree({ ...run, bases: bases[run.headBranch] ?? [] });
+      return ok ? [{ check, run }] : [];
+    })
+    .sort((a, b) => (b.check.startedAt ?? '').localeCompare(a.check.startedAt ?? ''));
+  const newest = free[0];
+  if (!newest) return null;
+  return {
+    conclusion: newest.check.conclusion,
+    url: newest.check.url,
+    sha: newest.check.sha,
+    event: newest.run.event,
+    runId: newest.run.id,
+  };
+}
+
 /** @param {Facts} facts @returns {Verdict} */
 function judgeBudgets(facts) {
   if (!facts.budgets) return unseen("GitHub didn't say when the budgets were last set");
   if (!facts.budgets.length) return missing('no size budget file was found at the finished code');
+  // After bundled code changed, a budget is still held when a `CI / static` job that ran without
+  // the Epic's allowance (`sizeCheckOf`) passed at the finished code (#2210): the job read by its
+  // name, never the whole rollup, and a run with the allowance never counts.
+  const head = headOf(facts);
+  const size = facts.sizeCheck;
+  const measured = !!size && size.conclusion === 'success' && !!head && size.sha === head;
+  /** @type {string[]} */
+  const changed = [];
   for (const budget of facts.budgets) {
     if (!budget.changed) return unseen(`GitHub didn't list what changed after ${budget.file}`);
+    if (budget.changed.length && measured) {
+      changed.push(...budget.changed);
+      continue;
+    }
     if (budget.changed.length) {
       return missing(
         `${count(budget.changed.length, 'file')} of bundled code changed after ${budget.file} ` +
-          `was last set (${short(budget.sha)}): measure and set it again ` +
-          `(the first: ${budget.changed[0]})`,
+          `was last set (${short(budget.sha)}): measure and set it again, or let \`CI / static\` ` +
+          "pass at the finished code without the Epic's allowance (the final PR's own run, or " +
+          `a dispatch) (the first: ${budget.changed[0]})`,
       );
     }
   }
   const newest = [...facts.budgets].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  const shas = [...new Set(facts.budgets.map((budget) => short(budget.sha)))];
+  const files = [...new Set(changed)];
   return done(
-    `set at ${facts.budgets.map((budget) => short(budget.sha)).join(' and ')} ` +
-      `(${time(newest?.date)}), and no bundled code changed after`,
+    `set at ${shas.join(' and ')} (${time(newest?.date)}), and ` +
+      (files.length && size
+        ? `after it ${count(files.length, 'file')} of bundled code changed (the first: ` +
+          `${files[0]}), and \`CI / static\` held every budget at ${short(head)} with no Epic ` +
+          `allowance (${size.event} run ${size.runId}); a budget may sit up to one KB above ` +
+          'what the code now measures'
+        : 'no bundled code changed after'),
+    files.length && size ? size.url : null,
   );
 }
 
 /** @param {Facts} facts @returns {Verdict} */
 function judgeFinalPr(facts) {
   if (!facts.finalPr) {
+    if (facts.finalNamed?.refused) {
+      return missing(
+        `the Epic's issue names #${facts.finalNamed.number} as the final PR, and it doesn't ` +
+          `count: ${facts.finalNamed.refused}`,
+      );
+    }
     return missing(
-      `there is no pull request from \`epic/${facts.epic}\` into main: open it as a draft`,
+      `there is no pull request from \`epic/${facts.epic}\` into main: open it as a draft ` +
+        `(or, for a pinned build, name its own: \`--final <PR>\`)`,
     );
   }
   if (!facts.fixes) return unseen("GitHub didn't give the lane PRs' Fixes lines");
@@ -531,8 +633,8 @@ function judgeFinalPr(facts) {
     `#${facts.finalPr.number} closes ${count(facts.fixes.fixed.length, 'issue')}, each fixed by ` +
       'a lane PR' +
       (facts.fixes.toRead.length
-        ? `; ${facts.fixes.toRead.length} to read before the merge, whose newest comment says ` +
-          'it is not done'
+        ? `; ${facts.fixes.toRead.length} to read before the merge (\`node scripts/epic-fixes.mjs ` +
+          `${facts.epic}\` lists them)`
         : ''),
     facts.finalPr.url,
   );
@@ -586,7 +688,7 @@ function judgeFullCi(facts) {
   }
   return missing(
     `no full run has tested ${short(head)}: ` +
-      `\`gh workflow run ci.yml --ref epic/${facts.epic}\``,
+      `\`gh workflow run ci.yml --ref ${finalBranch(facts)}\``,
   );
 }
 
@@ -596,7 +698,7 @@ function judgeDeep(facts) {
   if (!head) return missing('there is no finished code yet');
   if (!facts.deepRuns) return unseen(`GitHub didn't give the Deep runs of ${short(head)}`);
   const runs = facts.deepRuns.filter((run) => isHead(facts, run.headSha));
-  const how = `\`gh workflow run deep.yml --ref epic/${facts.epic} -f fuzz=300\``;
+  const how = `\`gh workflow run deep.yml --ref ${finalBranch(facts)} -f fuzz=300\``;
   if (!runs.length) return missing(`no deep run has tested ${short(head)}: ${how}`);
   const busy = runs.find(inProgress);
   const whole = runs.find((run) => run.conclusion === 'success');
@@ -876,17 +978,36 @@ function judgeRemoteBranches(facts) {
         `${lanes.length > 4 ? ', …' : ''}`,
     );
   }
-  if (facts.remoteBranches.includes(`epic/${facts.epic}`)) {
+  // A pinned build's final PR merged from a branch of its own (#2210): it goes too, before the
+  // Epic's branch, which goes last.
+  const own = finalBranch(facts);
+  const finals = [...(own !== `epic/${facts.epic}` ? [own] : []), `epic/${facts.epic}`];
+  const left = finals.filter((branch) => facts.remoteBranches?.includes(branch));
+  if (left.length) {
+    const epicOnly = left.length === 1 && left[0] === `epic/${facts.epic}`;
+    // Once `epic/<n>` is gone, nothing is left to go last.
+    const epicGone = !left.includes(`epic/${facts.epic}`);
+    const named = left.map((branch) => `\`${branch}\``).join(' and ');
     if (judgeMainGreen(facts).state !== 'done') {
       return waiting(
-        `\`epic/${facts.epic}\` stays until main's 24 hours have passed, and goes last`,
+        epicOnly
+          ? `${named} stays until main's 24 hours have passed, and goes last`
+          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed` +
+              (epicGone ? '' : `; \`epic/${facts.epic}\` goes last`),
         'time',
       );
     }
-    return missing(`\`epic/${facts.epic}\` is still on GitHub: delete it, last`);
+    return missing(
+      epicOnly
+        ? `${named} is still on GitHub: delete it, last`
+        : `${named} ${left.length > 1 ? 'are' : 'is'} still on GitHub: delete ` +
+            `${left.length > 1 ? 'them' : 'it'}` +
+            (epicGone ? '' : `, \`epic/${facts.epic}\` last`),
+    );
   }
   return done(
-    `no branch of the Epic's is left on GitHub, and \`epic/${facts.epic}\` is gone${keptWords}`,
+    `no branch of the Epic's is left on GitHub, and ${finals.map((b) => `\`${b}\``).join(' and ')} ` +
+      `${finals.length > 1 ? 'are' : 'is'} gone${keptWords}`,
   );
 }
 
@@ -1541,6 +1662,8 @@ export function stateOf(facts, verdicts) {
       url: facts.finalPr.url,
       state: facts.finalPr.state,
       mergedAt: facts.finalPr.mergedAt,
+      named: !!facts.finalPr.pinned,
+      pinned: facts.finalPr.pinned ?? null,
     },
     postmortem: facts.postmortem && {
       number: facts.postmortem.number,
@@ -1669,7 +1792,12 @@ export function formatProof(proof) {
     '',
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
   );
-  return lines.join('\n');
+  const body = lines.join('\n');
+  // A proof that wouldn't be read back is never written.
+  if (machineLine(body) === null) {
+    throw new Error("the proof's words hide its own mark (a code fence line?): write them plainly");
+  }
+  return body;
 }
 
 /**
@@ -1686,13 +1814,11 @@ export function readProofs(comments) {
   const out = [];
   for (const comment of comments) {
     if (comment.authorAssociation !== 'OWNER') continue;
-    const at = comment.body.lastIndexOf(PROOF_START);
-    const end = at < 0 ? -1 : comment.body.indexOf(' -->', at);
-    if (end < 0) continue;
+    // The comment's own mark: a line of its own, not one quoted or in a code block (#2210).
+    const data = machineLine(comment.body);
+    if (data === null) continue;
     try {
-      const raw = /** @type {unknown} */ (
-        JSON.parse(comment.body.slice(at + PROOF_START.length, end))
-      );
+      const raw = /** @type {unknown} */ (JSON.parse(data));
       const parsed = /** @type {Partial<Proof>} */ (raw);
       if (typeof parsed.step !== 'string' || !STEPS.some((each) => each.id === parsed.step))
         continue;
@@ -1782,9 +1908,10 @@ export function journeysOf(report, list) {
 export function parseArgs(argv) {
   /**
    * @type {{ epic: number | null, repo: string, mode: 'report' | 'json' | 'checklist' | 'prove' |
-   *   'waits' | 'record' | 'hourly', write: boolean, close: boolean, dryRun: boolean,
+   *   'waits' | 'record' | 'hourly' | 'final', write: boolean, close: boolean, dryRun: boolean,
    *   local: boolean, ledger: string | null, step: string | null, words: string[],
-   *   note: string | null, file: string | null, report: string | null, sha: string | null }}
+   *   note: string | null, file: string | null, report: string | null, sha: string | null,
+   *   final: number | null, assumeFinal: number | null }}
    */
   const args = {
     epic: null,
@@ -1801,11 +1928,14 @@ export function parseArgs(argv) {
     file: null,
     report: null,
     sha: null,
+    final: null,
+    assumeFinal: null,
   };
   const usage =
     'usage: epic-close.mjs <epic> [--json | --checklist | --prove <step> <link> [--note <words>] ' +
-    '[--file <page>] | --waits <step> <words> | --record journeys [--report <file>] | --hourly] ' +
-    '[--write] [--close] [--dry-run] [--no-local] [--ledger <folder>] [--repo owner/name]';
+    '[--file <page>] | --waits <step> <words> | --record journeys [--report <file>] | --hourly | ' +
+    '--final <PR>] [--write] [--close] [--dry-run] [--assume-final <PR>] [--no-local] ' +
+    '[--ledger <folder>] [--repo owner/name]';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
     const value = () => {
@@ -1829,7 +1959,14 @@ export function parseArgs(argv) {
     else if (arg === '--file') args.file = value();
     else if (arg === '--report') args.report = value();
     else if (arg === '--sha') args.sha = value();
-    else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${usage}`);
+    else if (arg === '--final' || arg === '--assume-final') {
+      const number = /^#?\d+$/.test(argv[i + 1] ?? '') ? Number(value().replace(/^#/, '')) : 0;
+      if (!number) throw new Error(`${arg} takes a pull request's number\n${usage}`);
+      if (arg === '--final') {
+        args.mode = 'final';
+        args.final = number;
+      } else args.assumeFinal = number;
+    } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${usage}`);
     else if (args.epic === null && /^#?\d+$/.test(arg)) args.epic = Number(arg.replace(/^#/, ''));
     else args.words.push(arg);
   }
@@ -1849,11 +1986,37 @@ export function parseArgs(argv) {
     if (args.mode === 'prove' && !/^https:\/\/\S+$/.test(args.words[0] ?? '')) {
       throw new Error(`--prove ${found.id} takes a link (https://…) to what was seen\n${usage}`);
     }
+    // A fence line in the words would run to the comment's end and hide the proof's own mark.
+    const fenced = [args.note ?? '', ...args.words].find((words) =>
+      /^ {0,3}(`{3,}|~{3,})/m.test(words),
+    );
+    if (fenced !== undefined && (args.mode === 'prove' || args.mode === 'waits')) {
+      throw new Error(
+        `--${args.mode === 'prove' ? 'note' : 'waits'}'s words can't hold a code fence line ` +
+          "(``` or ~~~ at a line's start): it would hide the proof's own mark",
+      );
+    }
     if (args.mode === 'waits' && !args.words.length) {
       throw new Error(`--waits ${found.id} takes what Stephan is asked for\n${usage}`);
     }
   }
   if (args.mode === 'hourly') args.write = args.close = true;
+  if (args.assumeFinal !== null && (args.write || args.close) && !args.dryRun) {
+    throw new Error('--assume-final is a look: with --write, --close or --hourly, add --dry-run');
+  }
+  if (args.assumeFinal !== null && args.mode === 'final') {
+    throw new Error('--final names the final PR; --assume-final only looks as if it were named');
+  }
+  if (args.assumeFinal !== null && ['prove', 'waits', 'record'].includes(args.mode)) {
+    throw new Error(
+      `--assume-final changes only what is judged, and --${args.mode} judges nothing: leave it out`,
+    );
+  }
+  if (args.mode === 'final' && (args.write || args.close)) {
+    throw new Error(
+      '--final only writes its comment: run --write or --close after it, on their own',
+    );
+  }
   return args;
 }
 
@@ -1868,6 +2031,10 @@ async function main() {
   const io = await import('./epic-close-facts.mjs');
   if (args.mode === 'prove' || args.mode === 'waits' || args.mode === 'record') {
     await io.prove(args);
+    return;
+  }
+  if (args.mode === 'final') {
+    await io.nameFinal(args);
     return;
   }
   const facts = await io.gather(epic, args);

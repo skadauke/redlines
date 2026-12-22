@@ -7,6 +7,11 @@
 # closed. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
 # hand: it opens the issue, or adds the scorecard to it as a comment when there is one already.
 #
+# A pinned build's final PR merges from a branch of its own, not `epic/<n>` (#2210): when a pull
+# request from this repository merges into main from any other branch, the postmortem opens if an
+# open Epic's issue names that pull request as its final PR (`epic-close.mjs <n> --final <PR>`,
+# read by `scripts/epic-final.mjs --naming`), and it counts there.
+#
 # Every hour, a second job looks at each open postmortem whose Epic merged more than a day ago, and
 # comments once with every run on main in that day and whether main stayed green
 # (`epic-scorecard.mjs <n> --main-check`). The list's `main-green` step is ticked by the closing
@@ -39,7 +44,8 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.epic != '') ||
       (github.event.pull_request.merged == true &&
-      startsWith(github.event.pull_request.head.ref, 'epic/'))
+      (startsWith(github.event.pull_request.head.ref, 'epic/') ||
+      github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -48,30 +54,44 @@ jobs:
       pull-requests: read
       actions: read
     steps:
+      # Main as the merge left it (or the dispatched branch); only the scripts are needed.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
       - name: Which Epic
         id: epic
         env:
           INPUT: ${{ inputs.epic }}
           HEAD: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          n="${INPUT:-${HEAD#epic/}}"
+          if [ -n "$INPUT" ]; then
+            n="$INPUT"
+          elif [[ "$HEAD" == epic/* ]]; then
+            n="${HEAD#epic/}"
+          else
+            # Another branch: the open Epic whose issue names this pull request as its final PR.
+            # A failure (a rate limit, GitHub down) fails the step: never read as "none" (#2210).
+            out=$(node scripts/epic-final.mjs --naming "$PR") || exit 1
+            n=$(printf '%s\n' "$out" | head -n 1)
+            if [ -z "$n" ]; then
+              echo "::notice::#$PR is no open Epic's final PR: no postmortem"
+              echo "n=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           n="${n#\#}"
           if ! [[ "$n" =~ ^[0-9]+$ ]]; then
             echo "::notice::'${INPUT:-$HEAD}' isn't an Epic (epic/<number>): no postmortem"
             n=''
           fi
           echo "n=$n" >> "$GITHUB_OUTPUT"
-      # Main as the merge left it (or the dispatched branch); only the script is needed.
-      - if: steps.epic.outputs.n != ''
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-          sparse-checkout: scripts
-          persist-credentials: false
-      - if: steps.epic.outputs.n != ''
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
       - name: Scorecard
         if: steps.epic.outputs.n != ''
         env:

@@ -16,6 +16,7 @@ import {
   randomDocument,
   seeded,
 } from '../../../format/src/random-docs.ts';
+import { openBlock } from './open.ts';
 import { runScript, settle } from './script.ts';
 
 const ITEM = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
@@ -56,17 +57,29 @@ function leaving(seed: number): { failures: string[]; opened: number } {
     for (const tc of [false, true]) {
       const name = `seed ${seed}, at ${at}, Track Changes ${tc ? 'on' : 'off'}`;
       const script = { name, doc: marked, keys: [], tc, expect: {} };
-      const start = runScript(script).file;
-      const tab = runScript({ ...script, keys: ['Enter', 'Tab'] });
+      // Light: this reads the file and the open item, not the Undo replays, which cost most of a
+      // script's time (document 124 took 2.1 s with them, against 5 s on a slower runner, #2195).
+      const start = runScript(script, { light: true }).file;
+      // Return, Tab and ↑ in one play: the file and the open item read after Tab, then after ↑.
+      let tab: { file: string; open: boolean } | undefined;
+      const left = runScript(
+        { ...script, keys: ['Enter', 'Tab', 'ArrowUp'] },
+        {
+          light: true,
+          onStep: (editor, i) => {
+            if (i === 1)
+              tab = { file: editor.getDoc(), open: openBlock(editor.view.state)?.item === true };
+          },
+        },
+      );
       // Where Tab left an item open, the file is the one it started from, while it is open and
       // after leaving it.
-      if (!tab.openItem) continue;
+      if (!tab?.open) continue;
       opened++;
       if (tab.file !== start) {
         failures.push(`${name}: open, the file is ${JSON.stringify(tab.file.slice(0, 300))}`);
         continue;
       }
-      const left = runScript({ ...script, keys: ['Enter', 'Tab', 'ArrowUp'] });
       if (left.file !== start) {
         failures.push(`${name}: leaving gave ${JSON.stringify(left.file.slice(0, 300))}`);
       }
