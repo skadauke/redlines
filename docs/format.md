@@ -1807,14 +1807,14 @@ nowhere, and it stays as typed.
 spaces, fewer than four, at the start of a block's first line after a quote's markers or a task's
 box, or at the start of a paragraph outside any list, in front of text that starts no other block.
 With Track Changes on such spaces are written as typed, as the author's replacement of the block
-where no fine form holds them, except where that write would take any pending mark of another
-person (an insertion, a deletion, a substitution, a line break, a comment or a highlight) into the
+where no fine form holds them, except where that write would take any pending mark of another person
+(an insertion, a deletion, a substitution, a line break, a comment or a highlight) into the
 replacement, or where the edit is refused and such a mark stands in the block: there they are
-written as nothing, typed or pasted, as at the start of an item's or a heading's text (#2302). A
-block with no such mark keeps the write as typed, so spaces typed one at a time still reach indented
-code. A tab, four columns, spaces in front of a list's, a quote's or a heading's marker, and a
-paragraph under a list, where the spaces could take it into an item, are written as before. With
-Track Changes off every space stays as typed.
+written as nothing, typed or pasted, as at the start of an item's or a heading's text (#2302); a
+word with them is written as before. A block with no such mark keeps the write as typed, so spaces
+typed one at a time still reach indented code. A tab, four columns, spaces in front of a list's, a
+quote's or a heading's marker, and a paragraph under a list, where the spaces could take it into an
+item, are written as before. With Track Changes off every space stays as typed.
 
 A word typed against such a deletion, after it or in front of it, gets the space back at its end:
 `## <!--del k3x9 gamma --><!--ins m2bd-->del <!--/m2bd-->42` reads `## del 42`, as the same keys

@@ -6249,7 +6249,8 @@ function leadWrittenAsNothing(
 ): TrackedEdits | undefined {
   if (edits.length !== 1) return undefined;
   const [edit] = edits;
-  if (!edit || edit.from !== edit.to || !edit.insert.startsWith(' ')) return undefined;
+  // Spaces alone: a word after them is written as the edit's own write writes it.
+  if (!edit || edit.from !== edit.to || !/^ +$/.test(edit.insert)) return undefined;
   const others = parse(text).marks.filter((mark) => mark.entry.by !== ctx.author.handle);
   if (others.length === 0) return undefined;
   // Cheap first: another person's mark in what the write replaces, or where it was refused, in
@@ -6278,7 +6279,7 @@ function leadWrittenAsNothing(
       after.marks.some((m) => m.id === mark.id && m.kind === mark.kind);
     if (others.every(live)) return undefined;
   }
-  return bare.insert === '' ? { ...NO_EDITS } : editsWidening(text, [bare], ctx, true);
+  return { ...NO_EDITS };
 }
 
 /**
