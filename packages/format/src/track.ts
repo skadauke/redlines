@@ -6739,8 +6739,8 @@ function editsWideningIn(
             whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
             // Items written below a list, past its blank lines, where no block follows to hold
             // them: the list's unit holds the same edit made from the list's end (#2215).
-            const fromList = whole ? undefined : itemsFromListAbove(text, list);
-            if (fromList) whole = widenedAtOnce(text, fromList, again(), false, true);
+            const below = whole ? undefined : itemsFromListAbove(text, list);
+            if (below) whole = widenedAtOnce(text, below, again(), false, true);
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.

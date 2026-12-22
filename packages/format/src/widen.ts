@@ -1797,7 +1797,20 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
   const blank = lineStart(text, start - 1);
   if (/[^ \t>\r\n]/.test(text.slice(blank, start)) || blank < 1) return false;
   const line = text.slice(lineStart(text, blank - 1), blank - 1).replace(/\r$/, '');
-  return LIST_LINE.test(line) || /^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line);
+  if (!LIST_LINE.test(line) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line)) return false;
+  // A change's marker in the list keeps the write it had: the list's replacement would hold that
+  // change in its old text. Only the list's lines are read, up to its first.
+  for (let end = blank - 1; end > 0;) {
+    const from = lineStart(text, end);
+    const here = text.slice(from, end);
+    if (here.includes('<!--')) return false;
+    if (/^[ \t>]*\r?$/.test(here)) {
+      const above = from > 0 ? text.slice(lineStart(text, from - 1), from - 1) : '';
+      if (!LIST_LINE.test(above) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(above)) break;
+    }
+    end = from - 1;
+  }
+  return true;
 }
 
 /**

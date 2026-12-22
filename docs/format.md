@@ -4546,7 +4546,8 @@ Items written on an empty line one blank line below a list, which the newest vie
 that list, are a replacement of the list (#2215): an insertion's opener alone on its line between
 the two would be an HTML block that ends the list for a reader that doesn't know the markers. At the
 end of the body, where no block follows, the list's unit takes in the blank lines the items are
-written on. Items that end in a line break, or that stand past two blank lines, are not this case.
+written on. Items that end in a line break, or that stand past two blank lines, are not this case,
+nor is a list that holds a change's marker, whose replacement would hold that change in its old text.
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

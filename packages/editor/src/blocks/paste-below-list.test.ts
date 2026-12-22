@@ -4,7 +4,7 @@
 // where a reader that doesn't know the markers reads an HTML block that ends the list (#2215):
 // the paste is written so that the file reads as its newest view, or refused, never split.
 import { describe, expect, it } from 'vitest';
-import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
+import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
 import { checkInvariants, runScript } from './script.ts';
 
 const docs = [
@@ -52,6 +52,40 @@ describe('items pasted a blank line below a list, Track Changes on (#2215)', () 
           text(on.start),
         );
         checkInvariants(on);
+      });
+    }
+  }
+});
+
+// Bo's change in the list: the list's replacement would hold it in its old text, so the paste is
+// written as at the Epic, his marks as they were. The opener's line there still parts the items
+// from the list for another reader: #2308.
+describe("items pasted a blank line below a list that holds another person's change", () => {
+  for (const doc of [
+    '- one <ins>bo</ins>⏎- two⏎⏎‸⏎⏎para⏎',
+    '- one⏎- <del>bo </del>two⏎⏎‸⏎',
+    '- one <ins>bo</ins>⏎- two⏎⏎‸⏎⏎- three⏎',
+  ]) {
+    for (const paste of ['- pqa\n- pqb', '- [ ] pqa\n- [x] pqb']) {
+      it(`${doc} ← ${JSON.stringify(paste)}`, () => {
+        const on = runScript({
+          name: doc,
+          doc,
+          keys: [{ paste }],
+          tc: true,
+          expect: {},
+          others: 'bo',
+          ...(doc.includes('<ins>') ? { skip: { render: '#2308' } } : {}),
+        });
+        const theirs = (file: string) =>
+          JSON.stringify(
+            parse(file)
+              .marks.filter((m) => m.entry.by === 'bo')
+              .map((m) => m.id),
+          );
+        expect(theirs(on.file), 'Bo’s marks as they were').toBe(theirs(on.start));
+        if (on.refusals.length > 0) expect(on.file).toBe(on.start);
+        else checkInvariants(on);
       });
     }
   }
