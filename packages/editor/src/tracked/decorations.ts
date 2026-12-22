@@ -100,6 +100,7 @@ import {
   isColInsertion,
   isTableDeletion,
   lineBreakMarksFacet,
+  moveLink,
   parsedField,
   peopleFacet,
   setViewModeEffect,
@@ -802,7 +803,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
         parts.push({ text: '', className: '', color, change: true });
         // Simple draws the text of the row in the author's color, with no tint and no underline.
         if (redlines) {
-          const moved = mark.entry.move === undefined ? '' : ' rl-moved-row';
+          const moved = moveLink(mark, parsed.marks) === undefined ? '' : ' rl-moved-row';
           model.rows.push({ at: segment.open.from, className: `rl-ins-row${moved} ${author}` });
         } else {
           model.rows.push({ at: segment.open.from, className: `rl-ins-row-plain ${author}` });
@@ -820,7 +821,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
       // bar is on the row that stands where it was, the row below it or else the last row, as the
       // bar of a block deleted whole is on the block below (#1877: a deleted row left no sign). The
       // kept copy of a moved row is no change of its own: the row at its new place has the bar.
-      if (mode === 'simple' && isRowDeletion(mark) && mark.entry.move === undefined) {
+      if (mode === 'simple' && isRowDeletion(mark) && moveLink(mark, parsed.marks) === undefined) {
         const table = tableAbove(state, segment.open.from);
         const position = Number(/^row=(\d+)/.exec(mark.payload ?? '')?.[1] ?? 0);
         const row = table?.rows[position] ?? table?.rows.at(-1);
@@ -892,7 +893,8 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
         if (change && mark.kind !== 'del') {
           // Simple: the author's color, without the underline.
           // The new place of moved blocks (format §3.14): a double underline, as a moved row has.
-          const moved = mark.kind === 'ins' && mark.entry.move !== undefined ? ' rl-moved' : '';
+          const moved =
+            mark.kind === 'ins' && moveLink(mark, parsed.marks) !== undefined ? ' rl-moved' : '';
           const className = quoteLevel
             ? redlines
               ? `rl-fmt ${author}`
