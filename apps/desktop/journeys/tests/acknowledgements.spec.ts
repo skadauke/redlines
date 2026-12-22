@@ -62,6 +62,8 @@ test.describe('acknowledgements @views', () => {
     // The dictionary's README, which is not plain paragraphs, is kept as written, in a block.
     await expect(page.locator('.rl-notice')).toBeHidden({ timeout: 10_000 });
     await j.caretAfter('The following dictionaries are available:');
+    // The scroll to the caret comes in the editor's next measure: the scroll below goes on from it.
+    await j.settle();
     await page.evaluate(() => {
       document.querySelector<HTMLElement>('.rl-scroller')!.scrollTop += 330;
     });

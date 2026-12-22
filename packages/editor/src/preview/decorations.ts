@@ -838,10 +838,11 @@ export function previewDecorations(state: EditorState, window?: Window): Decorat
   // paragraph open, as if it held a character.
   const read = readTree(state);
   const live = read.tree === syntaxTree(state);
-  // A window is read only from a live tree (the field draws all of it again while a block is open).
-  const bounds = window && live ? { from: window.context, to: window.reach } : {};
+  // A window is read from the reading's tree in its own places, while a block is open (#2176).
+  const bounds = window ? { from: window.context, to: window.reach } : {};
   if (!live) {
     read.tree.iterate({
+      ...(window ? { from: read.forth(window.context), to: read.forth(window.reach) } : {}),
       enter: (ref) => {
         if (leafKind(ref.name)) leaves.push(ref.node);
         else if (ref.name === 'ListItem') {
@@ -1046,10 +1047,8 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
   const state = tr.state;
   const everything =
     tr.effects.some((effect) => effect.is(refreshImagesEffect)) ||
-    openBlock(state) !== null ||
     // The HTML blocks whose source is open, or held open by a match of Find.
     state.field(openedField, false) !== tr.startState.field(openedField, false) ||
-    openBlock(tr.startState) !== null ||
     state.field(viewModeField, false) !== tr.startState.field(viewModeField, false) ||
     // The names of emoji that a host gave, or took away, after the text was drawn.
     state.facet(emojiLookup) !== tr.startState.facet(emojiLookup) ||
@@ -1058,7 +1057,19 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
   const tree = syntaxTree(state);
   // A selection set, even to where it was, ends what a paste has just added (`freshlyAdded`).
   const moved = selectionMoved(tr) || tr.selection !== undefined;
-  if (!everything && !tr.docChanged && !moved && tree === syntaxTree(tr.startState)) return value;
+  // An open empty paragraph is read as if it held a character, which changes the blocks round it
+  // (a list it is in, read loose or tight, or as two lists): where one is open, or was, its blocks
+  // are drawn again, in the window round it, which holds the list or quote it is in (#2176).
+  const open = openBlock(state);
+  const wasOpen = openBlock(tr.startState);
+  if (
+    !everything &&
+    !tr.docChanged &&
+    !moved &&
+    open === wasOpen &&
+    tree === syntaxTree(tr.startState)
+  )
+    return value;
   // Another tree of the same length (a language set again) has no window to name.
   const replaced =
     !tr.docChanged &&
@@ -1080,6 +1091,9 @@ function updatePreview(value: Preview, tr: Transaction): Preview {
     // past a tree cut short is kept as a stretch that the next edit can't map.
     if (was) extra.push([tr.changes.mapPos(was.from, -1), tr.changes.mapPos(was.to, 1)]);
   }
+  if (open) extra.push([open.empty.from, open.empty.to]);
+  if (wasOpen)
+    extra.push([tr.changes.mapPos(wasOpen.empty.from, -1), tr.changes.mapPos(wasOpen.empty.to, 1)]);
   if (everything || replaced) return wholePreview(state);
   // Up to where the preview is drawn from a current tree, and how it was drawn past it: by the old
   // tree to where it reached, when the new one stops short of that, and after it as before (#1650).

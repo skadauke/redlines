@@ -16,9 +16,23 @@ export const links = {
   designSpec: `${product.repository}/blob/main/docs/design.md`,
   format: `${product.repository}/blob/main/docs/format.md`,
   license: `${product.repository}/blob/main/LICENSE`,
+  soundness: `${product.repository}/blob/main/docs/soundness.md`,
+  hardening: `${product.repository}/blob/main/docs/hardening.md`,
 };
 
 const lede = `${name} is a free, open-source Markdown editor for the Mac. What you see is the document: Markdown syntax appears only where the caret is. When a colleague or an AI edits it, every change shows who made it, for you to accept or reject, and all of it stays in the plain Markdown file.`;
+
+/**
+ * The social image, for link previews (public/opengraph-image.png, drawn by `npm run make-social`).
+ * Named by every page's metadata, as a path that metadataBase (SITE_URL, base path included)
+ * completes: Next's file convention would put the base path in twice when SITE_URL holds it.
+ */
+export const socialImage = {
+  url: '/opengraph-image.png',
+  width: 1200,
+  height: 630,
+  type: 'image/png',
+};
 
 export const meta = {
   title: `${name}: the most beautiful Markdown editor. See every change.`,
@@ -184,9 +198,138 @@ export const download = {
 };
 
 export const footer = {
+  sound: 'How the file is kept sound',
   license: 'MIT license',
   github: 'GitHub',
   /** Until there is a release; then the footer shows the version. */
   preview: 'November 2026 · preview',
   released: (version: string) => `Version ${version}`,
+};
+
+/** The page at /sound/: what keeping the file sound means, how it is done, and what doesn't hold yet. */
+export const sound = {
+  title: `How ${name} keeps the file sound`,
+  description: `How ${name} writes an edit into a Markdown file with tracked changes, what each step checks, how the checks are tested, and what doesn’t hold yet.`,
+  home: `${name} home`,
+  heading: 'How the file is kept sound',
+  lede: `A ${name} document is a Markdown file, with its tracked changes and comments written inside it. One character in the wrong place can change how Markdown reads a line: a marker at the start of a line, or a blank line in a list. So edits are written by rules that keep markers out of those places, each write is checked again before it goes into the file, and the rules are tested on random documents.`,
+  means: {
+    title: 'What sound means',
+    body: `Three things are meant to be true of every file ${name} writes.`,
+    cards: [
+      {
+        title: 'Their changes stay theirs',
+        body: 'When you edit next to a co-author’s pending change, their change keeps its words and their name, and it stays a change that can be accepted or rejected. If your edit is written as a replacement of a whole paragraph or list, their change is kept inside it.',
+      },
+      {
+        title: 'The order of decisions doesn’t matter',
+        body: 'Accept and reject the pending changes in any order the editor allows. Some can only be decided once the change next to them is, and the editor says which comes first. The same decisions are meant to end in the same words, read by Markdown as the editor showed them.',
+      },
+      {
+        title: 'It stays plain Markdown',
+        body: 'Changes and comments are HTML comments, which most Markdown tools hide. One more comment at the end lists who made each change and when. Most other tools show the newest text, and there is no second file.',
+      },
+    ],
+  },
+  held: {
+    title: 'How each edit is checked',
+    body: 'An edit goes through up to three steps. Each one checks something different.',
+    steps: [
+      {
+        title: 'Marks around the words',
+        body: 'Most edits are written as marks around just the words you changed, placed by the format’s rules. The written file is checked again: its newest text is compared with your edit, and its old text with the file’s. Beside emphasis and other people’s changes, the paragraph is also read in each order of decisions, for up to four changes; past four, the edit is widened.',
+        outcome: 'Passes: written.',
+      },
+      {
+        title: 'A replacement of the whole piece',
+        body: 'Where the rules have no sound place for the marks, or the check finds that the file reads otherwise, the edit is widened. The smallest whole piece that holds it, such as a paragraph, a list item, a list or a table, is written as one replacement, with other people’s changes kept inside. Before it is written, accepting it must give your edit, the old text must read as it was, and rejecting it must work.',
+        outcome: 'Passes: written.',
+      },
+      {
+        title: 'Ask first',
+        body: 'If no piece can be written soundly, you are asked whether to make the edit without tracking. Nothing changes until you answer.',
+        outcome: 'You decide.',
+      },
+    ],
+    otherwise: 'Otherwise',
+    /** The small picture under the steps, of step 2. */
+    example: {
+      label: 'Step 2: a paragraph replaced, with Bo’s change inside it',
+      old: 'Old text',
+      new: 'New text',
+      theirs: 'Bo’s pending change, kept',
+    },
+  },
+  tested: {
+    title: 'How the checks are tested',
+    points: [
+      'A second reader. Most checks judge the file with a Markdown reader written by other people, not with the editor’s own reading.',
+      'Every order, within bounds. The tests accept and reject the changes in every order the editor allows in small files, and in sampled orders in larger ones, and hold each result to what the editor shows.',
+      'Random documents. The tests draw documents with other people’s insertions, deletions, replacements and comments, and edit them with random keys. Each draw starts from a saved number, so a failure can be repeated.',
+      'Before and after. A change to how edits are written is run against the version before it on the same random documents, and every case where the two disagree is looked at.',
+      'A second review. Each such change gets a second review, separate from whoever wrote it, whose job is to break it.',
+    ],
+    proved:
+      'Two of the rules have a written proof in the format’s specification. The rest are tested, not proved.',
+  },
+  gaps: {
+    title: 'What doesn’t hold yet',
+    body: 'These are the limits and the bugs found so far that a reader is most likely to meet. Smaller ones are in the contributors’ list, below. The list is what has been found, not a count of what is there.',
+    items: [
+      {
+        title: 'Link definitions',
+        body: 'A letter typed inside the brackets of a reference link, such as `[foo]` with its address given elsewhere in the file, can make the file read no link where the editor shows one. Typing beside another person’s pending text just above or below the line that gives a link its address can split their change, or read differently in some order of decisions. Return inside an address or a label, in a quote or a list, in or beside another person’s change, is refused or asked about.',
+      },
+      {
+        title: 'Your own change, in rare orders',
+        body: 'A key typed inside your own pending change, beside another change at the end of the paragraph, can read differently in some order of decisions.',
+      },
+      {
+        title: 'Emphasis beside a co-author’s italic',
+        body: 'Typing inside another person’s pending italic, or right after it, is refused. A paste of a closing tag and a `*`, such as `</sub>*`, just before its closing `_` is written, and can read differently in some order of decisions.',
+      },
+      {
+        title: 'Raw text in quotes and lists',
+        body: 'Inside a quote or a list item, the text of a `pre` or `title` tag is not kept apart, so a marker can land in it.',
+      },
+      {
+        title: 'Grid tables',
+        body: 'In `.qmd` and `.Rmd` files, a few shapes of grid table in a list item or a quote are not recognized, and an edit in one can break the table.',
+      },
+      {
+        title: 'Large edits',
+        body: 'An edit whose smallest whole piece is more than eight blocks long is not written as one replacement. You are asked, and the edit is made without tracking.',
+      },
+      {
+        title: 'One refusal on purpose',
+        body: 'Where another person’s change ends exactly at the edge of the piece, and the piece with the block beside it can’t hold the change either, no replacement is written. You are asked whether to make the edit without tracking, and an agent is told no.',
+      },
+      {
+        title: 'Merging with git',
+        body: 'Copies merged with plain git often conflict in the list at the end of the file, since every new change adds a line to it. Keeping both sides resolves it.',
+      },
+      {
+        title: 'Other editors',
+        body: 'A tool that re-wraps lines, or rewrites the whole file when it opens it, can move markers to the start of lines. A renderer that passes HTML through shows the hidden text.',
+      },
+      {
+        title: 'Converting the file',
+        body: 'Converting the file into some other apps’ document formats drops every marker: every change is accepted and every comment is lost.',
+      },
+      {
+        title: 'What only the app shows',
+        body: 'Layout, selection and typing methods for other languages are only partly checked, by hand in the app, and not by the automatic tests.',
+      },
+      {
+        title: 'Live editing between people',
+        body: 'Several people editing one file at the same moment is not built yet. Two windows of one Mac stay in sync today.',
+      },
+    ],
+  },
+  more: {
+    title: 'For contributors',
+    body: 'The walk of one edit through these checks, with the commands to run them, and the full list of what holds and what doesn’t, with the tests and issues behind each.',
+    soundness: 'How an edit is checked',
+    hardening: 'What holds, and what doesn’t',
+  },
 };

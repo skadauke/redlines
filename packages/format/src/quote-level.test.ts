@@ -13,7 +13,9 @@ import type { FormatOp } from './formatting.ts';
 import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
+import { indentedCodeBlocks } from './indented-code.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
+import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
@@ -182,14 +184,23 @@ const LIFTED: Shape[] = [
   ],
 ];
 
+/** Whether `at` lies in code: a fenced block or raw text (`scan`'s verbatim ranges), or indented
+ * code, where a line of spaces is the code's own. */
+const inCode = (text: string): ((at: number) => boolean) => {
+  const code: Range[] = [...scan(text).verbatim, ...indentedCodeBlocks(text)];
+  return (at) => code.some((range) => range.from <= at && at < range.to);
+};
+
 /** A text without the line breaks that show nowhere: those at its end, and the one after a closer
  * that stands alone under code or a table (on a line of its own, its container's indent before it,
- * a line of spaces: a blank line, as a line of white space is). */
-const shown = (text: string): string =>
-  text
-    .replace(/^[ \t]+$/gm, '')
+ * a line of spaces outside code: a blank line, as a line of white space is). */
+const shown = (text: string): string => {
+  const code = inCode(text);
+  return text
+    .replace(/^[ \t]+$/gm, (spaces, at: number) => (code(at) ? spaces : ''))
     .replace(/\n{3,}/g, '\n\n')
     .trimEnd();
+};
 
 /**
  * A tracked change of `before` holds: the file reads as its newest view in every order of decisions
@@ -554,18 +565,20 @@ function* quoteDraws(
 }
 
 /** The first line of a plain paragraph at the top level: no indent of code, and no marker of a
- * quote, a list, a heading, a fence or a table. */
-const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))\S/;
+ * quote, a list, a heading, a fence, a table or HTML. */
+const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~<]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))\S/;
 
 /**
  * Where Track Changes on writes a quote over plain paragraphs as a change of kind on each (format
  * §2.6, "Tracked, a change of kind wherever one can say it"), each paragraph is a quote of its own,
  * where Track Changes off makes one quote of them: the newest view the spec asks for, which is
  * Track Changes off's text without the `>` lines it writes between the paragraphs. Undefined for
- * every other write, which reads as Track Changes off's text itself. Narrow on purpose: every mark
- * the write adds is a change of kind from a paragraph (`was=p`), there are two or more, and every
- * block Track Changes off quoted is a plain paragraph at the top level. `doc` is the text the
- * changes `untracked` are made in: `source` itself, or its newest view where it holds marks.
+ * every other write, which reads as Track Changes off's text itself. Narrow on purpose: the write
+ * is a change of kind from a paragraph (`was=p`) on each block, or, where another person's change
+ * leaves no place for one, the one replacement that Paragraph › Quote writes in its place (the
+ * spec's "byte for byte"); every block Track Changes off quoted is a plain paragraph at the top
+ * level, and there are two or more. `doc` is the text the changes `untracked` are made in: `source`
+ * itself, or its newest view where it holds marks.
  */
 function quotesApart(
   source: string,
@@ -575,14 +588,17 @@ function quotesApart(
 ): string | undefined {
   const before = new Set(parse(source).marks.map((mark) => mark.id));
   const added = parse(written).marks.filter((mark) => !before.has(mark.id));
-  if (added.length < 2) return undefined;
   const fromParagraph = (id: string) => written.includes(`<!--fmt ${id} was=p-->`);
-  if (!added.every((mark) => mark.kind === 'fmt' && fromParagraph(mark.id))) return undefined;
+  const kinds = added.length >= 2 && added.every((m) => m.kind === 'fmt' && fromParagraph(m.id));
+  // The replacement only where another person's change was there to leave no place for the kinds.
+  const replaced = before.size > 0 && added.length === 1 && added[0]?.kind === 'sub';
+  if (!kinds && !replaced) return undefined;
   const lineAt = (at: number) =>
     doc.slice(at, doc.indexOf('\n', at) < 0 ? doc.length : doc.indexOf('\n', at));
   const blank = (change: TextChange) => lineAt(change.from).trim() === '';
   // Every quoted line is put a `>` at its start (its indent kept after the marker's space), and the
   // first line of each block is plain.
+  let blocks = 0;
   for (const [i, change] of untracked.entries()) {
     const indent = doc.slice(change.from, change.to);
     if (indent.trim() !== '' || !/^>[ \t]*$/.test(change.insert)) return undefined;
@@ -590,7 +606,9 @@ function quotesApart(
     const previous = untracked[i - 1];
     const first = !blank(change) && (!previous || blank(previous));
     if (first && !PLAIN_FIRST_LINE.test(lineAt(change.from))) return undefined;
+    if (first) blocks++;
   }
+  if (blocks < 2) return undefined;
   return applyChanges(
     doc,
     untracked.filter((change) => !blank(change)),
@@ -672,6 +690,40 @@ describe('a quote level over random documents', () => {
     expect(newestView(after).text).toContain('>   alpha note note review\n\n> alpha alpha text');
     expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['fmt', 'fmt']);
     expect(quotesApart(doc, doc, untracked, after)).toBe(newestView(after).text);
+  });
+
+  // Seed 987 of the second random test at 1,000 draws: another person's insertion leaves no place
+  // for a change of kind, and the replacement Paragraph › Quote writes in its place is a quote of
+  // each paragraph too (format §2.6).
+  it("another person's insertion: the replacement is a quote each, as the spec writes it", () => {
+    const doc = file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' });
+    const view = newestView(doc).text;
+    const range = { from: 0, to: bodyOf(doc).trimEnd().length };
+    const seen = { from: 0, to: view.indexOf('Three.') + 'Three.'.length };
+    const edits = quoteLevelEdits(view, parse(view), seen, true);
+    const after = applyChanges(doc, trackedFormat(doc, range, ON, context(ada, IDS)).changes);
+    expect(
+      parse(after)
+        .marks.filter((mark) => mark.id !== 'm2bd')
+        .map((m) => m.kind),
+    ).toEqual(['sub']);
+    expect(applyChanges(view, edits)).toContain('> One new two.\n>\n> Three.');
+    expect(newestView(after).text).toContain('> One new two.\n\n> Three.');
+    expect(quotesApart(doc, view, edits, after)).toBe(newestView(after).text);
+    expectHolds(
+      'another person’s insertion',
+      doc,
+      trackedFormat(doc, range, ON, context(ada, IDS)).changes,
+    );
+  });
+
+  // Seed 843 at 1,000 draws (#2175): Quote at a caret deep in a list right under indented code with
+  // a blank line in it writes the replacement's opener between the code's two parts, so the file
+  // reads the code as two blocks where its newest view has one. It fails until #2175 is fixed.
+  it.fails('seed 843: the opener between two parts of indented code (#2175)', () => {
+    const draw = [...quoteDraws(843)][2]!;
+    expect(draw.range).toEqual({ from: 809, to: 809 });
+    quoteDraw(draw);
   });
 
   it(
