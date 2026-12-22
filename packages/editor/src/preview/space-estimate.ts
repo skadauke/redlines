@@ -103,6 +103,9 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
   let first = true;
   /** The last line of text before this one. */
   let before = '';
+  /** Whether that line is a list's: an item's, or one that goes on an item's text with no blank
+   * line between (indented under it, or not). */
+  let listed = false;
   let pos = 0;
   // Front matter, a `---` line first and the next `---` or `...` closing it, is one box.
   let front = doc.lines > 1 && /^---[ \t]*$/.test(doc.line(1).text);
@@ -122,6 +125,7 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
       blank = false;
       first = false;
       before = text;
+      listed = false;
       continue;
     }
     if (fenced) continue;
@@ -129,9 +133,10 @@ export function blockStarts(doc: Text, end = doc.length): [number, SpaceKind][] 
       blank = true;
       continue;
     }
-    const kind = kindOf(text, before, blank);
+    const kind = kindOf(text, before, blank, listed);
     if (kind && !first && !(line < doc.lines && headsTable(text, doc.line(line + 1).text)))
       starts.push([at, kind]);
+    listed = ITEM.test(text) || (listed && !blank && !HEADING.test(text) && !OTHER.test(text));
     before = text;
     blank = false;
     first = false;
@@ -152,16 +157,24 @@ function headsTable(text: string, next: string): boolean {
 
 /**
  * The kind of space above a line of `text`, under the line of text `before` it, with a blank line
- * between them or not; null for a line that starts no block, or one counted as it is.
+ * between them or not; null for a line that starts no block, or one counted as it is. `listed`:
+ * `before` is a list's line, an item's or one that goes on an item's text, so that an item under
+ * it is the next of a tight list, whose space it keeps as one under an item's first line does
+ * (an item whose text wrapped onto lines of its own was counted without it, #1972).
  */
-export function kindOf(text: string, before: string, afterBlank: boolean): SpaceKind | null {
+export function kindOf(
+  text: string,
+  before: string,
+  afterBlank: boolean,
+  listed = ITEM.test(before),
+): SpaceKind | null {
   if (OTHER.test(text)) return null;
   const level = HEADING.exec(text)?.[0].trim().length;
   if (level) return `h${level}` as SpaceKind;
   const item = ITEM.test(text);
-  if (!afterBlank && !(item && ITEM.test(before))) return null;
+  if (!afterBlank && !(item && listed)) return null;
   if (HEADING.test(before)) return before.startsWith('# ') ? 'after-h1' : 'after-heading';
-  return item && ITEM.test(before) && !afterBlank ? 'item' : 'block';
+  return item && listed && !afterBlank ? 'item' : 'block';
 }
 
 /** A list's marker, with the indentation before it and the spaces after it, and a task's box. */
