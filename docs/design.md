@@ -341,7 +341,12 @@ The window, on the desktop:
   pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
-  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
+  with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
+  that what is typed at once goes into that block (#2229; `openingCaret` in
+  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
+  code block's first line of code; at the start of a rule, which takes no text, and in front of a
+  picture; and at the file's start in Plain, which shows the file as it is.
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
@@ -974,7 +979,8 @@ README-style snippets) holds the editor to it.
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
 - **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
-  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  a list, its tags hidden and its items edited in place (#1900), and exported to Word one line per
+  item, after its bullet or number (#2147); an HTML table whose cells hold
   Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
   The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
@@ -1208,7 +1214,15 @@ mode has no counterpart in the desktop app.
   block that was deleted whole is drawn where it was, as a block of its own, its text struck in its
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
   quote with its bar) and its own change bar. A table deleted whole is one of these, drawn as a
-  ghost table (§5.8). A block rewritten whole, by an agent or by typing over it, is not deleted: the
+  ghost table (§5.8). A paragraph, a list item or a quote that is a Markdown picture alone,
+  deleted whole or moved away, is drawn as the picture, faded, with one line through it in its
+  author's color, never as its source: the paragraph's as a block, placed and sized as the live
+  picture, the item's and the quote's in their line; a remote picture isn't fetched, and its
+  description is drawn in a box, struck (#2188). An `<img>` line is an HTML block, and is drawn as
+  struck source. A moved picture's new place has the move's double underline under the picture,
+  or under its description where no picture is drawn, as a moved paragraph's text has it (format
+  §3.14); the old place of a moved block is struck as a deleted block is. A block rewritten whole,
+  by an agent or by typing over it, is not deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
@@ -1973,7 +1987,10 @@ Export as PDF are built.
   GFM tables need one. Images pasted from the web keep their URLs. Lists and paragraphs inside
   pasted table cells are kept. Pasting a URL onto a selection makes it a link, replacing an
   existing link rather than nesting one. ⇧⌘V pastes plain text. Copying cells puts tab-separated
-  text and an HTML table; pasting a range into cells is §5.8.
+  text and an HTML table; pasting a range into cells is §5.8. In a document so long that the parse
+  can't reach the caret within the paste's time, a paste into a table cell or a heading still lands
+  as on a short one: in a cell as one line (`x \| y<br>z`), and in a heading with its first
+  paragraph on the heading's line and the rest after the heading (#2133).
 - **Copying only deleted text.** A selection that holds only pending deleted text, in Simple or
   Redlines, copies what is seen: the struck text, as plain text, with no marks. Clean shows no
   deletion and copies nothing. Any other selection copies its newest text.
@@ -2366,6 +2383,10 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
+  Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
+  so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
+  or a quote in a list item, keeps the earlier write.
   At the end of the text of an item that holds a nested list, the new item takes the list, as in
   Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
   blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
@@ -2373,6 +2394,11 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
+  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
+  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
+  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
+  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
+  another person has a pending change in the list, Return there writes as it did before (#2069).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2383,8 +2409,9 @@ syntax Markdown needs, and never shows them.
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
-  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
-  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
+  follows the marker, a tab on the new line, so that every line of the item stands at its text's
+  column (#2145): Return is the key that leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
@@ -2437,7 +2464,10 @@ syntax Markdown needs, and never shows them.
   Inside a paragraph's or a setext heading's text the two lines a line break ends and starts join the same way from either
   side: Delete at the end of a line, or Backspace at the start of the next line's text, takes the
   break and the next line's quote markers and indentation with it, and a lazy line's text that
-  only looks like a marker (`2. more`) stays text.
+  only looks like a marker (`2. more`) stays text. At the end of an ATX heading with a closing run
+  of `#`s, Delete (or Backspace at the start of the block under it) takes the run, and the spaces
+  in front of it, with the break, so the joined text doesn't become heading text after a `#`:
+  `# Above. #` and `two` give `# Above.two` (#2128).
 - **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
@@ -2645,7 +2675,7 @@ without the editor.
 | `@redlines/collab`     | The session authority that orders every edit and decision of a live session, with its hub, the window client, the write-ahead log and the transports (memory, and the app's events). A server that hosts sessions across networks is not built (§7.2) | Anywhere (the authority runs in a window of the app) |
 | `@redlines/collab-sim` | The session simulation harness: seeded live sessions over the real format library, with an oracle that checks every run. Research tooling, not shipped | Node                    |
 | `@redlines/mcp`        | The MCP server, for agents outside Redlines                                                                                                | Node                    |
-| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject, and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
+| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject (`redlines accept` and `reject` by id decide the mark's whole suggestion, all or none, as its card does: format §5.4, #2163), and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
 | `apps/website-embed`   | The editor with the review interface and a scripted agent, built as a bundle for the website; no desktop code, which the lint rule that keeps Tauri out of shared code checks (it covers `apps/embed-smoke`, the smallest embed, which holds the core's size, too) | Browsers                |
 | `apps/desktop`         | The desktop app: a Tauri v2 shell, in Rust, around the editor                                                                               | macOS, Windows, Linux   |
 | `apps/desktop/quicklook` | The Mac app's Quick Look preview of Markdown, R Markdown and Quarto files: the Clean view as HTML, made by a bundle of `@redlines/format`, micromark and the Default theme's CSS, and the Swift extension that runs it in JavaScriptCore (§10) | macOS (the system's JavaScriptCore) |

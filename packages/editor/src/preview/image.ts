@@ -26,36 +26,17 @@ import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
+import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
+
+export { imageResolver, imageSizer, sourceOf };
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
-
-/** Turns a local image path, as written in the document, into a URL the page can load, or null. */
-type ImageResolver = (src: string) => string | null;
-
-/** The host's resolver (`EditorOptions.resolveImage`). */
-export const imageResolver = Facet.define<ImageResolver, ImageResolver | null>({
-  combine: (values) => values[0] ?? null,
-});
 
 /** A local image's bytes, base64, with its type, for a copy to embed; null when it can't be read. */
 type ImageData = (path: string) => Promise<{ mimeType: string; data: string } | null>;
 
 /** The host's reader of local image files (`EditorOptions.imageData`). */
 export const imageReader = Facet.define<ImageData, ImageData | null>({
-  combine: (values) => values[0] ?? null,
-});
-
-/** An image's size in px, as its file says: what a page may reserve the room for before it loads. */
-interface ImageSize {
-  width: number;
-  height: number;
-}
-
-/** The host's answer for the size of a local image, as written in the document; null for unknown. */
-type ImageSizer = (src: string) => ImageSize | null | Promise<ImageSize | null>;
-
-/** The host's sizer (`EditorOptions.imageSize`). */
-export const imageSizer = Facet.define<ImageSizer, ImageSizer | null>({
   combine: (values) => values[0] ?? null,
 });
 
@@ -114,45 +95,6 @@ export function pictureFinding(find: (() => void) | undefined): Extension {
 
 /** The host's resolver would answer differently now: images are drawn again. */
 export const refreshImagesEffect = StateEffect.define<null>();
-
-const REMOTE = /^https?:\/\//i;
-/** Embedded image data: nothing is fetched, so a pending change doesn't hold it back. */
-const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)[;,]/i;
-const SCHEME = /^[a-z][a-z0-9+.-]*:|^\/\//i;
-
-/** Where an image's file is, as a URL or a path written in the document. */
-type Source =
-  | { kind: 'remote'; url: string }
-  | { kind: 'data'; url: string }
-  | { kind: 'local'; path: string }
-  | { kind: 'none' };
-
-export function sourceOf(written: string): Source {
-  let url = written.trim();
-  if (url.startsWith('<') && url.endsWith('>')) url = url.slice(1, -1);
-  if (REMOTE.test(url)) return { kind: 'remote', url };
-  if (DATA_IMAGE.test(url)) return { kind: 'data', url };
-  if (!url || SCHEME.test(url)) return { kind: 'none' };
-  return { kind: 'local', path: decodePath(url) };
-}
-
-/**
- * A path written as a link destination, with every percent code decoded, those of `#` and `?`
- * included, which a path in a document is never a fragment or a query of: `Photo%20%232.png` is
- * `Photo #2.png`. A name whose codes are broken, such as a lone `%`, stays as it is written.
- */
-function decodePath(url: string): string {
-  return url
-    .split('/')
-    .map((name) => {
-      try {
-        return decodeURIComponent(name);
-      } catch {
-        return name;
-      }
-    })
-    .join('/');
-}
 
 /** Whether a pending change covers any of `from`–`to`: its markers or what they hold. */
 function pending(state: EditorState, from: number, to: number): boolean {
@@ -444,24 +386,7 @@ class ImageWidget extends WidgetType {
    * image has loaded, which knows its own size.
    */
   private reserve(view: EditorView, img: HTMLImageElement): void {
-    const sizer = this.path === null ? null : view.state.facet(imageSizer);
-    if (!sizer || this.path === null) return;
-    const apply = (size: ImageSize | null) => {
-      if (!size || !(size.width > 0) || !(size.height > 0) || img.naturalWidth > 0) return;
-      img.setAttribute('width', String(size.width));
-      img.setAttribute('height', String(size.height));
-      if (this.width === null && !img.style.getPropertyValue('width')) {
-        img.style.setProperty('width', textPx(size.width));
-      }
-    };
-    let answer: ReturnType<ImageSizer>;
-    try {
-      answer = sizer(this.path);
-    } catch {
-      return;
-    }
-    if (answer instanceof Promise) answer.then(apply, () => {});
-    else apply(answer);
+    reserveSize(view, this.path, this.width, img);
   }
 
   /** A drag on a handle ends with the widget, whose pointer events then have nowhere to go. */

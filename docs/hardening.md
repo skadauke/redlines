@@ -454,11 +454,18 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is written inside the brackets, where the file reads no link and the newest view reads one: the
   narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
   Typing beside another person's pending text right above or under a definition can still split
-  their insertion, or leave a newest view a line off: 229 of the 8,627 edits that #2165's
-  differential draws on and beside definitions read otherwise, at the Epic and since.
+  their insertion, or leave a newest view a line off: the review of #2165 drew 42,282 edits on and
+  beside definitions, and 2,530 of them read otherwise, at the Epic and since.
   `definitionLines` (`definitions.ts`) misses a definition right after indented code, and takes
-  definition-like lines in an HTML comment or `<pre>` that spans blank lines for definitions; no
-  write was seen to change by it.
+  definition-like lines in an HTML comment or `<pre>` that spans blank lines for definitions: the
+  review of #2165 found 12 of 4,228 narrowed reads that disagree with the whole body's, 4 of them
+  wrongly safe, all after indented code. Return inside a definition's address, in a quote that is
+  another person's pending insertion, is refused with "A change at the start of this line can't be
+  tracked" (14 rows in that review; a broken file before #2165), where asking to accept their
+  change first would do; Return in the middle of a label, in a quote or an item with another
+  person's change in it, is asked about (16 rows). In 1 MB with 5,000 definitions a key beside
+  another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
+  a key that took 2.3 s); at 100 definitions the difference is within noise.
 
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert

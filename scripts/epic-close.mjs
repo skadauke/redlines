@@ -73,10 +73,13 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ step: string, at: string, url: string, link?: string, note?: string,
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
  *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
- *   listed?: number }} Proof
+ *   listed?: number, excused?: Excused[], retries?: number, retried?: Retried[] }} Proof
  * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
  * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
- * `absent` (listed, but not in the report).
+ * `absent` (listed, but not in the report), and the skips the run is whole without, `excused`
+ * (each its test's own `test.skip` with a reason, the test passed in another look). `retries` is
+ * the run's retries setting (the most of its looks'), and `retried` the journeys that passed only
+ * on a retry (`flaky`), by name: none of them is a pass (#2210).
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -126,6 +129,13 @@ export const SCHEMA_VERSION = 1;
 
 /** The four looks a journey is drawn in (apps/desktop/journeys/playwright.config.ts). */
 export const LOOKS = ['light', 'dark', 'light-200', 'dark-200'];
+
+/**
+ * The run the journeys step takes: every look, no retries. Playwright's config gives one retry
+ * when `CI` is set (apps/desktop/journeys/playwright.config.ts), so it is unset, and `--retries=0`
+ * says it whatever the config says (#2210).
+ */
+export const JOURNEYS_RUN = 'env -u CI JOURNEYS_PROJECTS=all pnpm journeys --retries=0';
 
 /** @type {[Phase, string][]} */
 export const PHASES = [
@@ -535,12 +545,18 @@ export function allowanceFree(run) {
   return false;
 }
 
+/** The words of the size steps' warning when a bundle was over its budget by the Epic's allowance. */
+export const ALLOWANCE_WARNING = "within the Epic's allowance";
+
 /**
  * The `static` job the budgets step reads (#2210): of the CI `static` check runs at the head,
  * the newest of those whose workflow run measured without the Epic's allowance. A run with the
- * allowance never counts, whatever its result and however new.
+ * allowance never counts, whatever its result and however new; nor does one that warned that a
+ * bundle was over its budget within the allowance (`allowanceUsed`), whatever its event and
+ * branch said: a fork's pull request into `epic/*`, or a pull request retargeted from `epic/*` to
+ * main with no new push, is one whose base the branch's pull requests don't show now.
  * @param {{ name: string, conclusion: string | null, url: string, sha: string,
- *   startedAt: string | null, suite: number }[]} checks
+ *   startedAt: string | null, suite: number, allowanceUsed?: boolean }[]} checks
  * @param {{ id: number, event: string, headBranch: string, suite: number }[]} runs
  * @param {Record<string, string[]>} bases the bases of every pull request from each branch
  * @returns {SizeCheck | null}
@@ -550,7 +566,7 @@ export function sizeCheckOf(checks, runs, bases) {
     .filter((check) => check.name === 'static')
     .flatMap((check) => {
       const run = runs.find((each) => each.suite === check.suite);
-      if (!run) return [];
+      if (!run || check.allowanceUsed) return [];
       const ok = allowanceFree({ ...run, bases: bases[run.headBranch] ?? [] });
       return ok ? [{ check, run }] : [];
     })
@@ -743,7 +759,7 @@ function judgeDeep(facts) {
 function judgeJourneys(facts) {
   const head = headOf(facts);
   const how =
-    `\`JOURNEYS_PROJECTS=all pnpm journeys\` in a checkout of ${short(head) || 'the finished code'}, ` +
+    `\`${JOURNEYS_RUN}\` in a checkout of ${short(head) || 'the finished code'}, ` +
     `then \`node scripts/epic-close.mjs ${facts.epic} --record journeys\` there`;
   const proof = proofOf(facts, 'journeys');
   if (!proof) return missing(`no run is recorded: ${how}`);
@@ -758,8 +774,46 @@ function judgeJourneys(facts) {
     );
   }
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
-  const passed = (proof.passed ?? 0) + (proof.flaky ?? 0);
-  if (proof.absent || proof.skipped || passed + (proof.failed ?? 0) < proof.listed) {
+  // A pass is a pass on the first try (#2210): the proof says the run's retries setting, and a
+  // journey that passed only on a retry keeps the step open, by name.
+  if (proof.retries === undefined) {
+    return missing(`the recorded run doesn't say its retries setting: ${how}`);
+  }
+  if (proof.flaky || proof.retried?.length) {
+    const retried = proof.retried ?? [];
+    return missing(
+      (retried.length
+        ? retriedWords(retried)
+        : `${count(proof.flaky ?? 0, 'journey')} passed only on a retry, which is no pass`) +
+        `: ${how}`,
+    );
+  }
+  const passed = proof.passed ?? 0;
+  const excused = proof.excused ?? [];
+  // An excused skip names its test, its place, its look and its reason (the recorder held the
+  // rest: the test's own `test.skip`, and a pass in another look); a proof whose skips don't is
+  // none, and so is one that excuses a test in every look, which passed in none (a stale or
+  // hand-edited proof).
+  if (excused.some((skip) => !skip.at || !skip.title || !skip.look || !skip.reason)) {
+    return missing(`the recorded run excuses a skip without its test, look or reason: ${how}`);
+  }
+  const everywhere = excused.find((skip) =>
+    LOOKS.every((look) =>
+      excused.some(
+        (other) => other.at === skip.at && other.title === skip.title && other.look === look,
+      ),
+    ),
+  );
+  if (everywhere) {
+    return missing(
+      `the recorded run excuses ${everywhere.at} (${everywhere.title}) in every look: ${how}`,
+    );
+  }
+  if (
+    proof.absent ||
+    proof.skipped ||
+    passed + (proof.failed ?? 0) + excused.length < proof.listed
+  ) {
     return missing(
       `the recorded run is partial: of ${proof.listed} journeys in the four looks, ` +
         `${passed} passed, ${proof.absent} didn't run and ${proof.skipped} were skipped: ${how}`,
@@ -773,7 +827,8 @@ function judgeJourneys(facts) {
   }
   return done(
     `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
-      (proof.flaky ? `, ${proof.flaky} passed on a second try` : ''),
+      (proof.retries ? `, each on its first try (retries ${proof.retries})` : '') +
+      (excused.length ? `, but ${excusedWords(excused)}` : ''),
     proof.url,
   );
 }
@@ -1773,7 +1828,11 @@ export function formatProof(proof) {
     lines.push(
       `**Closing step \`journeys\` (${title}): recorded.** At ${short(proof.sha)}, in ` +
         `${(proof.looks ?? []).join(', ')}: ${proof.passed ?? 0} passed, ${proof.failed ?? 0} failed` +
-        (proof.flaky ? `, ${proof.flaky} passed on a second try` : '') +
+        (proof.retried?.length ? `; ${retriedWords(proof.retried)}` : '') +
+        (proof.retries
+          ? `; with retries ${proof.retries}, every journey passed on its first try`
+          : '') +
+        (proof.excused?.length ? `; ${excusedWords(proof.excused)}` : '') +
         '.',
     );
   } else {
@@ -1833,21 +1892,36 @@ export function readProofs(comments) {
 }
 
 /**
+ * @typedef {{ type?: string, description?: string | null }} ReportAnnotation
+ * @typedef {{ projectName?: string, status?: string, annotations?: ReportAnnotation[],
+ *   results?: { annotations?: ReportAnnotation[], retry?: number, status?: string }[] }} ReportTest
  * @typedef {{ title?: string, file?: string, line?: number, column?: number,
- *   tests?: { projectName?: string, status?: string }[] }} ReportSpec
+ *   tests?: ReportTest[] }} ReportSpec
  * @typedef {{ title?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
- * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string } }} Report
+ * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string },
+ *   config?: { projects?: { name?: string, retries?: number, repeatEach?: number }[] } }} Report
+ */
+
+/**
+ * @typedef {{ key: string, id: string, at: string, title: string, look: string, status: string,
+ *   retried: boolean, last: string | null, skip: { reason: string | null, fixme: boolean } }}
+ *   ReportedTest
+ * `id` names the test in every look (its file, place and titles), `at` is its `file:line`,
+ * `title` its titles (describe › test), `retried` whether it ran more than once (a retry), `last`
+ * the status of its last try, and
+ * `skip` is what its annotations say of a skip: the reason of its own `test.skip`, and whether a
+ * `test.fixme` marked it.
  */
 
 /**
  * Every test of a Playwright JSON report (or of `playwright test --list --reporter=json`): a key
  * that names it the same in both, its look and its status.
- * @param {unknown} report @returns {{ key: string, look: string, status: string }[]}
+ * @param {unknown} report @returns {ReportedTest[]}
  */
 export function testsOf(report) {
   const r = /** @type {Report} */ (report);
   if (!Array.isArray(r.suites)) throw new Error("this isn't Playwright's JSON report");
-  /** @type {{ key: string, look: string, status: string }[]} */
+  /** @type {ReportedTest[]} */
   const out = [];
   /** @param {ReportSuite} suite @param {string[]} path */
   const walk = (suite, path) => {
@@ -1856,10 +1930,30 @@ export function testsOf(report) {
       for (const test of spec.tests ?? []) {
         const look = test.projectName ?? '';
         const where = `${spec.file ?? ''}:${spec.line ?? 0}:${spec.column ?? 0}`;
+        const title = [...here, spec.title ?? ''].join(' › ');
+        const id = `${where} ${title}`;
+        // A skip made in the test's body is in its result's annotations; one made before it ran,
+        // in the test's. Both are read.
+        const notes = [
+          ...(test.annotations ?? []),
+          ...(test.results ?? []).flatMap((result) => result.annotations ?? []),
+        ];
+        const reason = notes
+          .filter((note) => note.type === 'skip')
+          .map((note) => (note.description ?? '').replace(/\s+/g, ' ').trim())
+          .find(Boolean);
         out.push({
-          key: `${look} ${where} ${[...here, spec.title ?? ''].join(' › ')}`,
+          key: `${look} ${id}`,
+          id,
+          at: `${spec.file ?? ''}:${spec.line ?? 0}`,
+          title,
           look,
           status: test.status ?? 'skipped',
+          retried:
+            (test.results ?? []).length > 1 ||
+            (test.results ?? []).some((result) => (result.retry ?? 0) > 0),
+          last: (test.results ?? []).at(-1)?.status ?? null,
+          skip: { reason: reason ?? null, fixme: notes.some((note) => note.type === 'fixme') },
         });
       }
     }
@@ -1870,35 +1964,238 @@ export function testsOf(report) {
 }
 
 /**
+ * @typedef {{ at: string, title: string, look: string, passed: boolean }} Retried
+ * A journey that ran more than once (#2210): failed, then passed on a retry (`passed`), or failed
+ * and then failed or skipped itself on it. No pass either way.
+ * @typedef {{ at: string, title: string, look: string, reason: string }} Excused
+ * A skipped journey the run is whole without (#2210): its test (at `at`, named `title`) skipped
+ * itself in this look, with a reason, and passed in another of the four looks of the same run.
+ */
+
+/**
+ * Why a skipped journey isn't one the run is whole without, or null when it is: the skip must be
+ * the test's own `test.skip` with a reason (not a `test.fixme`, nor a skip with none), and the
+ * same test must have passed in another look of the same report, so a skip in every look is never
+ * taken.
+ * @param {ReportedTest} test @param {Set<string>} passed the ids of tests that passed in a look
+ * @returns {string | null}
+ */
+function unexcused(test, passed) {
+  if (test.skip.fixme) return 'a `test.fixme`';
+  if (!test.skip.reason) return 'skipped with no reason';
+  if (!passed.has(test.id)) return 'passed in no other look';
+  return null;
+}
+
+/**
  * What a journeys run did, held against the suite's own list at the same commit (`--list` with
  * every look): each listed journey passed, passed on a second try (flaky), failed, was skipped, or
  * is absent from the report (a `--grep`, a spec file or a look left out, or a run cut short). A
- * look counts only when every one of its listed journeys passed. Journeys the report has beyond
- * the list (`@long` ones) are not counted.
+ * skip is `excused` when its test skipped itself with a reason and passed in another look; any
+ * other is `skipped`, and `refused` says why. A look counts only when every one of its listed
+ * journeys passed or is excused. Journeys the report has beyond the list (`@long` ones) are not
+ * counted.
  * @param {unknown} report @param {unknown} list
  */
 export function journeysOf(report, list) {
   const listed = testsOf(list);
-  const ran = new Map(testsOf(report).map((test) => [test.key, test.status]));
+  const tests = testsOf(report);
+  // One entry per look and test. A test the report has twice in a look (`--repeat-each`, or a
+  // test listed twice) is `repeated`, and the worst of its entries is the one counted: a failure
+  // in one repeat is never hidden by a pass in another (#2210).
+  /** @param {ReportedTest} test */
+  const badness = (test) =>
+    test.status === 'unexpected'
+      ? 4
+      : test.status === 'flaky' || test.retried
+        ? 3
+        : test.status === 'expected'
+          ? 1
+          : 2;
+  /** @type {Map<string, ReportedTest>} */
+  const ran = new Map();
+  /** @type {Retried[]} */
+  const repeated = [];
+  for (const test of tests) {
+    const before = ran.get(test.key);
+    if (before) {
+      if (
+        !repeated.some(
+          (each) => each.at === test.at && each.title === test.title && each.look === test.look,
+        )
+      ) {
+        repeated.push({ at: test.at, title: test.title, look: test.look, passed: false });
+      }
+      if (badness(test) <= badness(before)) continue;
+    }
+    ran.set(test.key, test);
+  }
+  // A pass counts only in one of the four looks: a report with other projects (a hand-made or
+  // foreign one) excuses nothing by them.
+  const passedIn = new Set(
+    tests
+      .filter((test) => test.status === 'expected' && !test.retried)
+      .filter((test) => LOOKS.includes(test.look))
+      .map((test) => test.id),
+  );
   const counts = { passed: 0, flaky: 0, failed: 0, skipped: 0, absent: 0 };
+  /** @type {Excused[]} */
+  const excused = [];
+  /** @type {Retried[]} */
+  const retried = [];
+  /** @type {{ at: string, look: string, why: string }[]} */
+  const refused = [];
   /** @type {Set<string>} */
   const short = new Set();
   for (const test of listed) {
-    const status = ran.get(test.key);
-    if (status === 'expected') counts.passed++;
-    else if (status === 'flaky') counts.flaky++;
-    else if (status === 'unexpected') counts.failed++;
-    else if (status === undefined) counts.absent++;
-    else counts.skipped++;
-    if (status !== 'expected' && status !== 'flaky') short.add(test.look);
+    const got = ran.get(test.key);
+    const status = got?.status;
+    // A pass is a pass on the first try: a journey that failed and then passed on a retry is a
+    // race, named, and no pass (#2210).
+    if (status === 'expected' && !got?.retried) counts.passed++;
+    else if (status === 'flaky' || status === 'expected') {
+      counts.flaky++;
+      retried.push({
+        at: got?.at ?? '',
+        title: got?.title ?? '',
+        look: got?.look ?? '',
+        passed: got?.last === 'passed',
+      });
+    } else if (status === 'unexpected') counts.failed++;
+    else if (!got) counts.absent++;
+    else {
+      const why = status === 'skipped' ? unexcused(got, passedIn) : `status ${status}`;
+      if (why === null) {
+        excused.push({
+          at: got.at,
+          title: got.title,
+          look: got.look,
+          reason: got.skip.reason ?? '',
+        });
+        continue;
+      }
+      counts.skipped++;
+      refused.push({ at: got.at, look: got.look, why });
+    }
+    if (status !== 'expected' || got?.retried) short.add(test.look);
   }
+  // The run's retries setting: the most of its looks' (a `--retries` on the command line, or the
+  // config's, which `CI` sets to one). Null when the report doesn't say.
+  const projects = /** @type {Report} */ (report).config?.projects ?? [];
+  const looksOf = projects.filter((project) => LOOKS.includes(project.name ?? ''));
+  /** @param {(number | undefined)[]} settings @returns {number | null} */
+  const most = (settings) =>
+    settings.length && settings.every((n) => typeof n === 'number')
+      ? Math.max(.../** @type {number[]} */ (settings))
+      : null;
+  const retries = most(looksOf.map((project) => project.retries));
+  // `--repeat-each`: how many times each test ran in a look, by design.
+  const repeatEach = most(looksOf.map((project) => project.repeatEach));
   const looks = [...new Set(listed.map((test) => test.look))].filter((look) => !short.has(look));
   return {
     looks: LOOKS.filter((look) => looks.includes(look)),
     listed: listed.length,
     ...counts,
+    excused,
+    refused,
+    retried,
+    retries,
+    repeatEach,
+    repeated,
+    firstTry: !tests.some((test) => test.retried),
     startedAt: /** @type {Report} */ (report).stats?.startTime ?? null,
   };
+}
+
+/**
+ * The excused skips of a journeys run, as its proof and its step's line name them.
+ * @param {Excused[]} excused
+ */
+export function excusedWords(excused) {
+  return (
+    `${count(excused.length, 'skip')} by the test's own \`test.skip\`, passed in another look: ` +
+    excused.map((skip) => `${skip.at} in ${skip.look} (${skip.reason})`).join('; ')
+  );
+}
+
+/**
+ * Why `--record journeys` writes no proof of a run, or null when it writes one (#2210):
+ * - a partial run: a listed journey absent from the report, or a skip that isn't excused;
+ * - a report that doesn't say its retries setting;
+ * - a run with retries above 0 in which any test ran more than once: rerun with none. With
+ *   retries above 0 and every test passed on its first try, the run is recorded, and says so.
+ * A journey that passed only on a retry is recorded by name, and keeps the step open.
+ * @param {ReturnType<typeof journeysOf>} ran
+ * @returns {string | null}
+ */
+export function recordRefusal(ran) {
+  const passed = ran.passed + ran.flaky;
+  if (ran.absent || ran.skipped || passed + ran.failed + ran.excused.length < ran.listed) {
+    const refused = ran.refused
+      .slice(0, 10)
+      .map((skip) => `\n- ${skip.at} in ${skip.look}: ${skip.why}`);
+    return (
+      `the run is partial: of ${ran.listed} journeys in the four looks, ${ran.passed} passed, ` +
+      `${ran.flaky} passed only on a retry, ${ran.failed} failed, ${ran.absent} aren't in the ` +
+      `report and ${ran.skipped} were skipped. Run them all: \`${JOURNEYS_RUN}\`, with no -g and ` +
+      "no file. A skip counts only when it is the test's own `test.skip` with a reason and the " +
+      `test passed in another look${refused.join('')}` +
+      (ran.refused.length > refused.length
+        ? `\n- and ${ran.refused.length - refused.length} more`
+        : '')
+    );
+  }
+  if (ran.repeatEach === null) {
+    return `the report doesn't say how many times each test ran (its repeat-each): run the journeys again, \`${JOURNEYS_RUN}\``;
+  }
+  if (ran.repeatEach > 1 || ran.repeated.length) {
+    const named = ran.repeated
+      .slice(0, 10)
+      .map((test) => `${test.at} ${test.title} in ${test.look}`)
+      .join('; ');
+    return (
+      (ran.repeatEach > 1
+        ? `the run had repeat-each ${ran.repeatEach}`
+        : `the report has ${count(ran.repeated.length, 'test')} more than once in a look`) +
+      (named ? ` (${named}${ran.repeated.length > 10 ? '; and more' : ''})` : '') +
+      `: each test must run once, and a pass in one repeat hides a failure in another. Run them ` +
+      `again, \`${JOURNEYS_RUN}\`, with no --repeat-each`
+    );
+  }
+  if (ran.retries === null) {
+    return `the report doesn't say its retries setting: run the journeys again, \`${JOURNEYS_RUN}\``;
+  }
+  if (ran.retries > 0 && !ran.firstTry) {
+    return (
+      `the run had retries ${ran.retries}, and ` +
+      (ran.retried.length ? retriedWords(ran.retried) : 'a test ran more than once') +
+      `. A pass on a retry is no pass: run them again with no retries, \`${JOURNEYS_RUN}\` ` +
+      '(`CI` set gives one retry)'
+    );
+  }
+  return null;
+}
+
+/**
+ * The journeys that passed only on a retry, as the step's line names them.
+ * @param {Retried[]} retried
+ */
+export function retriedWords(retried) {
+  /** @param {Retried[]} tests */
+  const named = (tests) =>
+    tests.map((test) => `${test.at} ${test.title} in ${test.look}`).join('; ');
+  const passed = retried.filter((test) => test.passed !== false);
+  const not = retried.filter((test) => test.passed === false);
+  return [
+    passed.length
+      ? `${count(passed.length, 'journey')} passed only on a retry, which is no pass: ${named(passed)}`
+      : '',
+    not.length
+      ? `${count(not.length, 'journey')} ran more than once and didn't pass: ${named(not)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 }
 
 // ---------------------------------------------------------------------------------------------

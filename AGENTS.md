@@ -29,7 +29,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | `apps/desktop/redlines` | The `redlines` program in the app: Rust, QuickJS, `packages/cli` bundled  |
 | `apps/desktop/quicklook` | `@redlines/quicklook`: the Quick Look preview in the app: the renderer (TypeScript, run in JavaScriptCore) and the Swift extension (`swift/`) |
 | `apps/desktop/journeys` | `@redlines/journeys`: Playwright journeys in WebKit against the desktop dev page, screenshot baselines, the look review (not shipped) |
-| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size (not shipped) |
+| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size, measured minified as a host ships it (not shipped) |
 | `apps/website-embed`    | `@redlines/website-embed`: the editor, review and a scripted agent, bundled for the website |
 | `plugins/review`        | `@redlines/review`: margin notes, change cards and the review bar         |
 | `plugins/agents`        | `@redlines/agents`: the @ picker, the runs a posted mention starts, and Ask |
@@ -249,7 +249,7 @@ repo root.
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
-  allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
+  allowance (48 KB for the website's embed, 56 KB for the core's since #2140), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
   Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
   bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
@@ -335,6 +335,16 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- Before a lane starts, `node scripts/pr-overlap.mjs --base epic/<n>` (Node, `gh`, no install;
+  #2238) lists each pair of open pull requests against the branch that change the same file: the
+  hot files first (where Epic #1899's re-merges conflicted: `design.md`, the export lists,
+  `decorations.ts`, `formatting.ts`, `widen.ts`, `main.ts`, and `track.ts` and `edits.ts`), each
+  one's branch and draft or ready, and how close their changed lines come (not the diffs' context):
+  `overlap` where git's merge conflicts, `near` within three lines, or `apart`. It says how far
+  behind the base each one is and whether it conflicts with it now, and marks the pairs whose file
+  the base changed since, whose numbers may not line up. `--verify` asks `git merge-tree` of the
+  two heads for each pair; `--json` for data; it exits 0 unless `--fail-on-hot` and a hot file is
+  changed near or over by two.
 - An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
   24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close
