@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+// Items pasted a blank line below a list of the same kind join it: Markdown reads one loose list.
+// With Track Changes on, the insertion's opener can't stand alone on its line between the two,
+// where a reader that doesn't know the markers reads an HTML block that ends the list (#2215):
+// the paste is written so that the file reads as its newest view, or refused, never split.
+import { describe, expect, it } from 'vitest';
+import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
+import { checkInvariants, runScript } from './script.ts';
+
+const docs = [
+  '- one⏎- two⏎⏎‸⏎⏎para⏎',
+  '- one⏎- two⏎⏎‸⏎',
+  '1. one⏎2. two⏎⏎‸⏎⏎para⏎',
+  '> - one⏎> - two⏎>⏎> ‸⏎>⏎> para⏎',
+  '- one⏎  - two⏎⏎‸⏎⏎para⏎',
+  '- one⏎- two⏎⏎‸',
+  '- one⏎- two⏎⏎‸⏎⏎- three⏎',
+  '- one⏎- two⏎⏎⏎‸⏎⏎para⏎',
+];
+const pastes = [
+  '- pqa\n- pqb',
+  '1. pqa\n2. pqb',
+  '* pqa\n* pqb',
+  '- pqa\n\n  pqd',
+  'pqa\n\npqb',
+  '- pqa\n- pqb\n',
+  '- [ ] pqa\n- [x] pqb',
+];
+// (Blank lines at the end of the body are in no reading.)
+// Rows that fail at the Epic in other ways, which this change leaves as they were: two blank lines
+// above the paste, or items that end in a line break (#2308).
+const older = (doc: string, paste: string) =>
+  doc.includes('⏎⏎⏎‸') || (paste.endsWith('\n') && (doc.startsWith('>') || !doc.includes('para')));
+const text = (file: string) => newestView(file).text.replace(/\s+$/, '');
+
+describe('items pasted a blank line below a list, Track Changes on (#2215)', () => {
+  for (const doc of docs) {
+    for (const paste of pastes) {
+      (older(doc, paste) ? it.skip : it)(`${doc} ← ${JSON.stringify(paste)}`, () => {
+        const off = runScript({ name: doc, doc, keys: [{ paste }], tc: false, expect: {} });
+        const on = runScript({ name: doc, doc, keys: [{ paste }], tc: true, expect: {} });
+        if (on.refusals.length > 0) {
+          // Refused: the file as it was.
+          expect(on.file).toBe(on.start);
+          return;
+        }
+        expect(text(on.file), 'reads as off').toBe(text(off.file));
+        expect(text(applyChanges(on.file, acceptAll(on.file))), 'accepted, the off file').toBe(
+          text(off.file),
+        );
+        expect(text(applyChanges(on.file, rejectAll(on.file))), 'rejected, the start').toBe(
+          text(on.start),
+        );
+        checkInvariants(on);
+      });
+    }
+  }
+});

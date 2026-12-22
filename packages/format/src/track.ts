@@ -158,6 +158,7 @@ import {
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
+  itemsFromListAbove,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -1204,7 +1205,9 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
  * blank line apart from the text above and below them or none, or one each side where no list is
  * above, which the typed list would go on; and not in front of an item's later lines. Elsewhere
  * the break is the line's, as before, which is refused: the insertion's opener alone on its line
- * between a list and the typed items, or a blank line of the run left stray (#2215).
+ * between a list and the typed items, or a blank line of the run left stray. Items a blank line
+ * below a list, which that opener would part from it, are written as the list's replacement
+ * (`itemsBelowList`, #2215).
  */
 function itemTypedAlone(where: TypedAt | undefined): boolean {
   if (!where || where.rest.trim() !== '') return false;
@@ -6734,6 +6737,10 @@ function editsWideningIn(
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
             whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            // Items written below a list, past its blank lines, where no block follows to hold
+            // them: the list's unit holds the same edit made from the list's end (#2215).
+            const fromList = whole ? undefined : itemsFromListAbove(text, list);
+            if (fromList) whole = widenedAtOnce(text, fromList, again(), false, true);
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.

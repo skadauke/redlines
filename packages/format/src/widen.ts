@@ -950,6 +950,12 @@ function tryRung(
   const bodyEnd = parsed.ledgerRange?.from ?? text.length;
   if (text.slice(rung.to, bodyEnd).trim() === '') {
     viewTo = Math.max(viewTo, view.text.replace(/\s+$/, '').length);
+    // Items written past a list's blank lines at the end of the body, made from the list's end
+    // (`itemsFromListAbove`, #2215): the unit takes in the blank lines the edit replaces.
+    for (const edit of edits) {
+      if (edit.from <= viewTo && edit.to > viewTo && view.text.slice(viewTo, edit.to).trim() === '')
+        viewTo = edit.to;
+    }
   }
   if (edits.some((edit) => edit.from < viewFrom || edit.to > viewTo)) return giveUp('span');
   let now = applyChanges(
@@ -1730,6 +1736,9 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
       .slice(start, edit.from)
       .replace(/<!--[^]*?-->/g, '')
       .replace(/^[ \t]*(?:>[ \t]*)*/, '');
+    // Items written on an empty line below a list, past a blank line (#2215): the insertion's opener
+    // alone on its line between them would end the list, which the newest view goes on.
+    if (itemsBelowList(text, edit, start)) return true;
     // A key typed into an empty line (a block start typed into an empty paragraph or item) is the
     // typed-syntax code's, not this check's.
     const typed =
@@ -1769,6 +1778,47 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
     }
     return false;
   });
+}
+
+/**
+ * Whether `edit` writes lines that start with a list marker on an empty line (quote markers aside)
+ * whose nearest line with text above it, past blank lines, is a list's line: an item, or an item's
+ * indented later line. Only the blank lines between are read.
+ */
+function itemsBelowList(text: string, edit: TextChange, start: number): boolean {
+  if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
+    return false;
+  }
+  // (Items that end in a line break, or a run of blank lines above them, keep what they had.)
+  if (/\n$/.test(edit.insert)) return false;
+  if (!/^[ \t>]*$/.test(text.slice(start, edit.from))) return false;
+  if (!/^[ \t>]*(?:\r?\n|$)/.test(text.slice(edit.from))) return false;
+  if (start < 2) return false;
+  const blank = lineStart(text, start - 1);
+  if (/[^ \t>\r\n]/.test(text.slice(blank, start)) || blank < 1) return false;
+  const line = text.slice(lineStart(text, blank - 1), blank - 1).replace(/\r$/, '');
+  return LIST_LINE.test(line) || /^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line);
+}
+
+/**
+ * `edits` with each that writes items below a list (`itemsBelowList`) starting at the end of the
+ * list's last line, the blank lines between taken into its text: the same edit, which the list's
+ * unit holds where no block follows it (the end of the file). Undefined where none does.
+ */
+export function itemsFromListAbove(
+  text: string,
+  edits: readonly TextChange[],
+): TextChange[] | undefined {
+  let any = false;
+  const out = edits.map((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return edit;
+    const from = lineStart(text, start - 1);
+    const end = from - (text[from - 2] === '\r' ? 2 : 1);
+    any = true;
+    return { from: end, to: edit.to, insert: text.slice(end, edit.from) + edit.insert };
+  });
+  return any ? out : undefined;
 }
 
 /**

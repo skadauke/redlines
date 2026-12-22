@@ -4542,6 +4542,12 @@ already, so that no blank line is added to the file. A text that ends in two or 
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
 
+Items written on an empty line one blank line below a list, which the newest view reads as items of
+that list, are a replacement of the list (#2215): an insertion's opener alone on its line between
+the two would be an HTML block that ends the list for a reader that doesn't know the markers. At the
+end of the body, where no block follows, the list's unit takes in the blank lines the items are
+written on. Items that end in a line break, or that stand past two blank lines, are not this case.
+
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
 unit's container: its last line is code when it stands four columns or more past the content of
