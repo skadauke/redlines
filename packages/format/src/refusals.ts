@@ -954,12 +954,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'widen',
     "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
-  [
-    'packages/format/src/track.ts',
-    "A line break at the end of this text can't be tr",
-    'widen',
-    'inventory #51',
-  ],
+  ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
   ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',

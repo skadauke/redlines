@@ -2018,7 +2018,13 @@ an alert or an HTML block (but a tag alone on its line that is no block tag, bel
 at the end of that block's last line, the break first as a split of the author's own:
 `> quoted words<!--ins k3x9--><!--split m2b4-->\n\nx<!--/k3x9-->` (#1826). Rejecting it gives the
 file back byte for byte; rejecting only the split joins the text to the line above, as any rejected
-split does. A tag alone is a block tag when its name starts an HTML block whatever follows it
+split does. Under a callout's marker (`> [!NOTE]`) or a Quarto div's opening fence, with the
+callout's text right under it, the editor opens the empty paragraph between them (#2018); Markdown
+reads the marker and that text as one paragraph, which a split would leave in the old text of the
+change, so what is typed there is the author's replacement of that paragraph, a blank line either
+side of the new one: accepted, it is the file Track Changes off writes, rejected, the file as it
+was. Where that paragraph holds another person's pending change or comment, which the replacement
+would take into its old text, the editor asks to make the edit without tracking instead. A tag alone is a block tag when its name starts an HTML block whatever follows it
 (CommonMark's sixth kind: `<div>`, `</div>`, `<details>`, `<table>` and the like), so a marker after
 it changes nothing. Below a table, an image alone in its paragraph (with pandoc's attributes or not),
 a tag alone that is no block tag (`<img …>`, `<br>`) or a rule, no split goes on the block's last
