@@ -153,7 +153,8 @@ describe('keys in a row, the picture staying selected (#1884)', () => {
         expect(editor.view.state.sliceDoc(main.from, main.to), key).toBe(last(editor));
       }
       expect(notices).toEqual([]);
-      if (tracking) expect(text(editor).match(/<!--sub /g)).toHaveLength(1);
+      // Aligned back to where it was, it is as it was: no substitution of the picture by itself (#2031).
+      expect(text(editor)).toBe(PICTURE);
     });
 
     it(`⇧⌘. three times and ⇧⌘, once, with no selecting between, Track Changes ${named}`, () => {
@@ -173,6 +174,46 @@ describe('keys in a row, the picture staying selected (#1884)', () => {
       }
     });
   }
+});
+
+describe('a picture aligned, aligned back and aligned again, Track Changes on (#2031)', () => {
+  const selectedText = (editor: Editor) => {
+    const { main } = editor.view.state.selection;
+    return editor.view.state.sliceDoc(main.from, main.to);
+  };
+  it('is one substitution of the picture, never one inside another, and stays selected', () => {
+    const notices: string[] = [];
+    const editor = load(PICTURE, 0, PICTURE.length, notices);
+    editor.setTracking(true, { inFile: false });
+    for (const [key, shown] of [
+      ['Mod-r', '<img src="cat.png" align="right">'],
+      ['Mod-e', '<img src="cat.png" align="center">'],
+      ['Mod-l', PICTURE],
+      ['Mod-r', '<img src="cat.png" align="right">'],
+      ['Mod-e', '<img src="cat.png" align="center">'],
+    ] as const) {
+      expect(press(editor, key).defaultPrevented, key).toBe(true);
+      expect(text(editor).match(/<!--sub /g) ?? [], key).toHaveLength(shown === PICTURE ? 0 : 1);
+      expect(selectedText(editor), key).toBe(shown);
+    }
+    expect(text(editor)).toMatch(
+      /^<!--sub (\w{4}) !\[\]\(cat\.png\)-->\n\n<img src="cat\.png" align="center">\n<!--\/\1-->/,
+    );
+    expect(notices).toEqual([]);
+  });
+
+  it('in a file with the person’s own pending alignment, writes that one again', () => {
+    const doc =
+      'Above.\n\n<!--sub k3x9 ![](cat.png)-->\n\n![](cat.png)\n<!--/k3x9-->\n\nBelow.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\nmarks:\n  k3x9: {by: ada, at: 2026-10-31T09:00Z}\n-->\n';
+    const from = doc.lastIndexOf(PICTURE);
+    const editor = load(doc, from, from + PICTURE.length);
+    editor.setTracking(true, { inFile: false });
+    press(editor, 'Mod-r');
+    const body = editor.getDoc().split('<!-- redlines')[0]!;
+    expect(body.match(/<!--sub /g)).toHaveLength(1);
+    expect(body).toContain('<img src="cat.png" align="right">');
+    expect(selectedText(editor)).toBe('<img src="cat.png" align="right">');
+  });
 });
 
 describe('a picture alone in a list item’s second paragraph (#1884)', () => {

@@ -11,6 +11,7 @@ interface Row {
   doc: string;
   keys: Step[];
   others?: string;
+  dialect?: Script['dialect'];
   off: Script['expect'];
   on: Script['expect'];
   skipOff?: Script['skip'];
@@ -27,6 +28,7 @@ const both = (rows: Row[]): Script[] =>
       tc: false,
       expect: row.off,
       ...(row.others ? { others: row.others } : {}),
+      ...(row.dialect ? { dialect: row.dialect } : {}),
       ...(row.skipOff ? { skip: row.skipOff } : {}),
     },
     {
@@ -36,6 +38,7 @@ const both = (rows: Row[]): Script[] =>
       tc: true,
       expect: row.on,
       ...(row.others ? { others: row.others } : {}),
+      ...(row.dialect ? { dialect: row.dialect } : {}),
       ...(row.skipOn ? { skip: row.skipOn } : {}),
     },
   ]);
@@ -327,6 +330,142 @@ describe('Shift-Return', () => {
           original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
         },
       },
+      // At the start of a callout's first line of text: an empty paragraph under the marker, the
+      // caret in it, and the callout stays one; a backslash after `[!NOTE]` ended it (#2018). The
+      // marker and the text are one paragraph for Markdown: with Track Changes on, what is typed in
+      // the empty paragraph is the author's replacement of that paragraph, which reads alike in
+      // every order (the script's invariants), and the file is as it was until something is. All of
+      // it deleted again, the replacement stays: accepted, the text is a paragraph of its own under
+      // the marker, as Track Changes off leaves it, in the same callout.
+      ...(
+        [
+          ['> ', '>', '[!NOTE]'],
+          ['> ', '>', '[!note]'],
+          ['> ', '>', '[!TIP]'],
+          ['> ', '>', '[!IMPORTANT]'],
+          ['> ', '>', '[!WARNING]'],
+          ['> ', '>', '[!CAUTION]'],
+          ['> ', '>', '[!NOTE] A title'],
+          ['>', '>', '[!NOTE]'],
+          ['> > ', '> >', '[!WARNING]'],
+          ['  > ', '  >', '[!TIP]', '- one⏎⏎'],
+          ['>   > ', '>   >', '[!NOTE]', '> - one⏎>⏎'],
+        ] as const
+      ).flatMap(([lead, blank, marker, before = '']) => {
+        const start = `${before}${lead}${marker}⏎${lead}`;
+        const doc = `${start}‸apples pears`;
+        const original = `${start}apples pears`;
+        // Emptied, the text stays a paragraph of its own, a blank line under the marker.
+        const parted = `${before}${lead}${marker}⏎${blank}⏎${lead}apples pears`;
+        const typed = (x: string) =>
+          `${before}${lead}${marker}⏎${blank}⏎${lead}${x}⏎${blank}⏎${lead}apples pears`;
+        const eols = ['⏎', '␍⏎'] as const;
+        return eols.flatMap((eol) => {
+          const crlf = (text: string) => text.replaceAll('⏎', eol);
+          const name = (what: string) =>
+            `${what} at the start of a callout's first line, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'} (#2018)`;
+          const at = { doc: crlf(doc).replaceAll('␍', '\r') };
+          return [
+            {
+              name: name('⇧↩ x'),
+              ...at,
+              keys: ['Shift-Enter', { type: 'x' }] as Step[],
+              off: { file: crlf(typed('x')) },
+              on: { newest: crlf(typed('x')), original: crlf(original) },
+            },
+            {
+              name: name('⇧↩, several letters, Backspace back to empty'),
+              ...at,
+              keys: [
+                'Shift-Enter',
+                { type: 'xyz' },
+                'Backspace',
+                'Backspace',
+                'Backspace',
+              ] as Step[],
+              off: { file: crlf(parted) },
+              on: { newest: crlf(parted), original: crlf(original) },
+            },
+          ];
+        });
+      }),
+      // Leaving the empty paragraph without typing in it gives the file back byte for byte, and the
+      // caret goes on from there: ↓ then x wrote `> x[!NOTE]` in a replacement of the paragraph.
+      ...(
+        [
+          [['ArrowDown', { type: 'x' }], '> [!NOTE]⏎> apples pearsx'],
+          [['ArrowUp'], '> [!NOTE]⏎> apples pears'],
+          [['Escape'], '> [!NOTE]⏎> apples pears'],
+          [['ArrowDown'], '> [!NOTE]⏎> apples pears'],
+        ] as const
+      ).flatMap(([keys, file]) =>
+        (['⏎', '␍⏎'] as const).map((eol) => ({
+          name: `⇧↩ at the start of a callout's first line, then ${keys.map((k) => (typeof k === 'string' ? k : `typing ${k.type}`)).join(', ')}${eol === '⏎' ? '' : ', CRLF'} (#2018)`,
+          doc: '> [!NOTE]⏎> ‸apples pears'.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['Shift-Enter', ...keys] as Step[],
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: '> [!NOTE]⏎> apples pears'.replaceAll('⏎', eol),
+          },
+        })),
+      ),
+      {
+        // Another person's pending change in the marker's paragraph: the replacement would fold it
+        // in, so the edit is asked about, to be made without tracking, which keeps their mark.
+        name: "⇧↩ x at the start of a callout's first line, another person's insertion in it (#2018)",
+        doc: '> [!NOTE]⏎> ‸apples <ins>pears</ins>',
+        others: 'bob',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples <ins>pears</ins>' },
+        on: {
+          file: '> [!NOTE]⏎> apples <ins>pears</ins>',
+          refusal: "A line break at the end of this text can't be tracked.",
+        },
+      },
+      {
+        // The author's own insertion in it: taken into the replacement, whose old text is without it.
+        name: "⇧↩ x at the start of a callout's first line, the author's own insertion in it (#2018)",
+        doc: '> [!NOTE]⏎> ‸apples <ins>pears</ins>',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '> [!NOTE]⏎>⏎> x⏎>⏎> apples <ins>pears</ins>' },
+        on: { newest: '> [!NOTE]⏎>⏎> x⏎>⏎> apples pears', original: '> [!NOTE]⏎> apples ' },
+      },
+      // A Quarto callout: Markdown reads its fence and its text as one paragraph, as it reads an
+      // alert's marker and its text, and a backslash after the fence would end the div. With Track
+      // Changes on, Markdown reads the closing fence in the paragraph too, and the div's replacement
+      // ends in a line break of its own for its closer, under the fence: at the end of the file,
+      // accepted, the file has one more line break than with Track Changes off.
+      ...(
+        [
+          ['', '⏎', '⏎⏎'],
+          ['⏎⏎More.', '⏎⏎More.', '⏎⏎More.'],
+          ['', '', '⏎'],
+        ] as const
+      ).flatMap(([after, off, on]) => {
+        const doc = `::: {.callout-note}⏎‸apples pears⏎:::${after || (off ? '⏎' : '')}`;
+        const original = doc.replace('‸', '');
+        const typed = (x: string) => `::: {.callout-note}⏎⏎${x}⏎⏎apples pears⏎:::`;
+        const parted = '::: {.callout-note}⏎⏎apples pears⏎:::';
+        return [
+          {
+            name: `⇧↩ x at the start of a Quarto callout's first line, ${JSON.stringify(doc)} (#2018)`,
+            doc,
+            dialect: 'pandoc' as const,
+            keys: ['Shift-Enter', { type: 'x' }] as Step[],
+            off: { file: `${typed('x')}${off}` },
+            on: { newest: `${typed('x')}${on}`, original },
+          },
+          {
+            name: `⇧↩, typing, Backspace back to empty at the start of a Quarto callout's first line, ${JSON.stringify(doc)} (#2018)`,
+            doc,
+            dialect: 'pandoc' as const,
+            keys: ['Shift-Enter', { type: 'xy' }, 'Backspace', 'Backspace'] as Step[],
+            off: { file: `${parted}${off}` },
+            on: { newest: `${parted}${on}`, original },
+          },
+        ];
+      }),
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',

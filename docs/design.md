@@ -2377,7 +2377,11 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
+  after it) or a Quarto div's opening fence, it opens an empty paragraph between the two, the caret
+  in it, which is taken back when the caret leaves it: a backslash there would end the callout
+  (#2018). Markdown reads the marker and the text as one paragraph, so with Track Changes on what
+  is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
   space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
   leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
@@ -2429,6 +2433,10 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
+  Inside a block's text the two lines a line break ends and starts join the same way from either
+  side: Delete at the end of a line, or Backspace at the start of the next line's text, takes the
+  break and the next line's quote markers and indentation with it, and a lazy line's text that
+  only looks like a marker (`2. more`) stays text.
 - **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
