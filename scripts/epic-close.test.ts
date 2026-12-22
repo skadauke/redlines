@@ -1130,3 +1130,63 @@ describe('a final PR named on the Epic’s issue (#2210)', () => {
     );
   });
 });
+
+describe('the follow-ups of #2213 (Part of #2210)', () => {
+  it('refuses --assume-final where nothing is judged, and --write or --close with --final', () => {
+    for (const mode of [
+      ['--prove', 'walk', 'https://x/y'],
+      ['--waits', 'walk', 'the screen'],
+      ['--record', 'journeys'],
+    ]) {
+      expect(() => parseArgs(['100', ...mode, '--assume-final', '2177'])).toThrow(
+        'judges nothing: leave it out',
+      );
+    }
+    expect(() => parseArgs(['100', '--final', '2177', '--write'])).toThrow(
+      '--final only writes its comment',
+    );
+    expect(() => parseArgs(['100', '--final', '2177', '--close', '--dry-run'])).toThrow(
+      '--final only writes its comment',
+    );
+  });
+
+  it("asks for a pinned build's own branch to go at clean-up, before the Epic's", () => {
+    const facts = finished();
+    facts.finalPr = { ...facts.finalPr!, headRefName: 'coord/build-25', pinned: 'c'.repeat(40) };
+    facts.remoteBranches = ['main', 'epic/100', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` and `epic/100` are still on GitHub: delete them, `epic/100` last',
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    expect(judge(facts)['remote-branches']?.missing).toBe(
+      '`coord/build-25` is still on GitHub: delete it, `epic/100` last',
+    );
+    facts.remoteBranches = ['main'];
+    expect(judge(facts)['remote-branches']?.proof).toBe(
+      "no branch of the Epic's is left on GitHub, and `coord/build-25` and `epic/100` are gone",
+    );
+    facts.remoteBranches = ['main', 'coord/build-25'];
+    facts.now = '2026-01-11T00:00:00Z';
+    facts.mainRuns = null;
+    expect(judge(facts)['remote-branches']).toMatchObject({
+      state: 'waiting',
+      missing: "`coord/build-25` stays until main's 24 hours have passed; `epic/100` goes last",
+    });
+  });
+
+  it('judges a squash-merged final PR by the squash commit, and says so plainly', () => {
+    const facts = finished();
+    const squash = 'b'.repeat(40);
+    facts.finalPr = {
+      ...facts.finalPr!,
+      number: 2177,
+      url: `${URL}/pull/2177`,
+      mergeSha: squash,
+      headRefName: 'coord/build-25',
+      pinned: 'c'.repeat(40),
+    };
+    const verdicts = judge(facts);
+    expect(verdicts['merged']?.proof).toBe('#2177 merged on 2026-01-10 12:00 UTC, as bbbbbbbbb');
+    expect(notDone(facts)).toEqual({});
+  });
+});

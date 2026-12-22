@@ -40,6 +40,7 @@
 
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { machineLine } from './epic-final.mjs';
 import { closedBy, proseOf } from './epic-fixes.mjs';
 import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
@@ -900,17 +901,33 @@ function judgeRemoteBranches(facts) {
         `${lanes.length > 4 ? ', …' : ''}`,
     );
   }
-  if (facts.remoteBranches.includes(`epic/${facts.epic}`)) {
+  // A pinned build's final PR merged from a branch of its own (#2210): it goes too, before the
+  // Epic's branch, which goes last.
+  const own = finalBranch(facts);
+  const finals = [...(own !== `epic/${facts.epic}` ? [own] : []), `epic/${facts.epic}`];
+  const left = finals.filter((branch) => facts.remoteBranches?.includes(branch));
+  if (left.length) {
+    const epicOnly = left.length === 1 && left[0] === `epic/${facts.epic}`;
+    const named = left.map((branch) => `\`${branch}\``).join(' and ');
     if (judgeMainGreen(facts).state !== 'done') {
       return waiting(
-        `\`epic/${facts.epic}\` stays until main's 24 hours have passed, and goes last`,
+        epicOnly
+          ? `${named} stays until main's 24 hours have passed, and goes last`
+          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed; ` +
+              `\`epic/${facts.epic}\` goes last`,
         'time',
       );
     }
-    return missing(`\`epic/${facts.epic}\` is still on GitHub: delete it, last`);
+    return missing(
+      epicOnly
+        ? `${named} is still on GitHub: delete it, last`
+        : `${named} ${left.length > 1 ? 'are' : 'is'} still on GitHub: delete ` +
+            `${left.length > 1 ? 'them' : 'it'}, \`epic/${facts.epic}\` last`,
+    );
   }
   return done(
-    `no branch of the Epic's is left on GitHub, and \`epic/${facts.epic}\` is gone${keptWords}`,
+    `no branch of the Epic's is left on GitHub, and ${finals.map((b) => `\`${b}\``).join(' and ')} ` +
+      `${finals.length > 1 ? 'are' : 'is'} gone${keptWords}`,
   );
 }
 
@@ -1712,13 +1729,11 @@ export function readProofs(comments) {
   const out = [];
   for (const comment of comments) {
     if (comment.authorAssociation !== 'OWNER') continue;
-    const at = comment.body.lastIndexOf(PROOF_START);
-    const end = at < 0 ? -1 : comment.body.indexOf(' -->', at);
-    if (end < 0) continue;
+    // The comment's own mark: a line of its own, not one quoted or in a code block (#2210).
+    const data = machineLine(comment.body);
+    if (data === null) continue;
     try {
-      const raw = /** @type {unknown} */ (
-        JSON.parse(comment.body.slice(at + PROOF_START.length, end))
-      );
+      const raw = /** @type {unknown} */ (JSON.parse(data));
       const parsed = /** @type {Partial<Proof>} */ (raw);
       if (typeof parsed.step !== 'string' || !STEPS.some((each) => each.id === parsed.step))
         continue;
@@ -1896,6 +1911,16 @@ export function parseArgs(argv) {
   }
   if (args.assumeFinal !== null && args.mode === 'final') {
     throw new Error('--final names the final PR; --assume-final only looks as if it were named');
+  }
+  if (args.assumeFinal !== null && ['prove', 'waits', 'record'].includes(args.mode)) {
+    throw new Error(
+      `--assume-final changes only what is judged, and --${args.mode} judges nothing: leave it out`,
+    );
+  }
+  if (args.mode === 'final' && (args.write || args.close)) {
+    throw new Error(
+      '--final only writes its comment: run --write or --close after it, on their own',
+    );
   }
   return args;
 }

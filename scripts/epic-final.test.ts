@@ -1,6 +1,8 @@
 // A final PR named on the Epic's issue (#2210): Epic #1899's #2177 merged a pinned build from
 // `coord/build-25`, not from `epic/1899`. No network: GitHub is a stub that answers by query.
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,12 +10,14 @@ import {
   epicsNaming,
   formatFinal,
   judgeNamed,
+  machineLine,
   namedFinal,
   namedFinalIn,
   parseArgs,
   refusalOf,
 } from './epic-final.mjs';
-import { readProofs } from './epic-close.mjs';
+import { formatProof, readProofs } from './epic-close.mjs';
+import { behindWords } from './epic-close-facts.mjs';
 
 const PINNED = 'c'.repeat(40);
 const HEAD = 'd'.repeat(40);
@@ -57,6 +61,7 @@ function stub(opts: {
   compare?: Record<string, string>;
   issues?: Record<number, { state: string; comments: ReturnType<typeof ownerSays>[] }>;
   milestones?: string[];
+  behind?: number;
 }) {
   const asked: string[] = [];
   const gh = {
@@ -99,7 +104,11 @@ function stub(opts: {
       if (status === undefined) return Promise.reject(new Error(`404 Not Found: ${url}`));
       if (pair.startsWith('epic/')) {
         return Promise.resolve({
-          body: { status: 'diverged', merge_base_commit: { sha: status } },
+          body: {
+            status: 'diverged',
+            merge_base_commit: { sha: status },
+            ...(opts.behind === undefined ? {} : { behind_by: opts.behind }),
+          },
         });
       }
       return Promise.resolve({ body: { status } });
@@ -319,5 +328,115 @@ describe('the postmortem workflow', () => {
     const runs = [...job.matchAll(/run: \|\n((?: {10}.*\n|\n)+)/g)].map((m) => m[1] ?? '');
     expect(runs.length).toBeGreaterThan(2);
     for (const script of runs) expect(script).not.toContain('${{');
+  });
+});
+
+describe('the follow-ups of #2213 (Part of #2210)', () => {
+  const mine = formatFinal(100, 2177, PINNED);
+  const theirs = '<!-- epic-close {"step":"final-pr","final":666,"pinned":"' + PINNED + '"} -->';
+
+  it("reads only the comment's own mark: never one quoted, indented or in a code block", () => {
+    for (const body of [
+      `Someone wrote:\n\n> ${theirs}`,
+      `Look:\n\n\`\`\`\n${theirs}\n\`\`\``,
+      `Look:\n\n~~~md\n${theirs}\n~~~\n`,
+      `Look:\n\n    ${theirs}`,
+      `Inline: ${theirs}`,
+    ]) {
+      expect(machineLine(body)).toBeNull();
+      expect(namedFinalIn([ownerSays(body)])).toBeNull();
+    }
+    // Its own line after a quoted one: its own wins, the quote is never read.
+    expect(namedFinalIn([ownerSays(`> ${theirs}\n\n${mine}`)])?.number).toBe(2177);
+    expect(namedFinalIn([ownerSays(`${mine}\n\n\`\`\`\n${theirs}\n\`\`\`\n`)])?.number).toBe(2177);
+    // A closed fence lets the mark after it be read; CRLF line ends too.
+    expect(machineLine(`\`\`\`\nx\n\`\`\`\r\n${theirs}\r\n`)).toContain('"final":666');
+  });
+
+  it('reads proofs the same way', () => {
+    const proof = formatProof({ step: 'walk', link: 'https://x/y' });
+    const quoted = proof.replace('<!-- epic-close', '> <!-- epic-close');
+    expect(readProofs([ownerSays(proof)])).toHaveLength(1);
+    expect(readProofs([ownerSays(quoted)])).toEqual([]);
+    expect(readProofs([ownerSays('```\n' + proof + '\n```')])).toEqual([]);
+  });
+
+  it('says how far the pinned commit is behind epic/<n>, and only then', async () => {
+    const { gh } = stub({ compare: HOLDS });
+    const plain = await judgeNamed(gh, 100, 2177, null);
+    expect(plain.behind).toBeNull();
+    expect(behindWords(100, 2177, plain)).toBeNull();
+    const ahead = stub({ compare: HOLDS, behind: 3 });
+    const judged = await judgeNamed(ahead.gh, 100, 2177, null);
+    expect(judged).toMatchObject({ refused: null, behind: 3 });
+    expect(behindWords(100, 2177, judged)).toBe(
+      "Note: 3 commits of `epic/100` after ccccccccc aren't in #2177: right for a pinned build, " +
+        'wrong if another pull request was meant',
+    );
+    expect(behindWords(100, 2177, { ...judged, behind: 1 })).toContain(
+      "1 commit of `epic/100` after ccccccccc isn't",
+    );
+  });
+
+  it('counts a squash-merged final PR, by its head and the squash commit main got', async () => {
+    // A squash makes one commit on main whose parent is main before it; the head keeps the pin.
+    const squash = 'b'.repeat(40);
+    const { gh } = stub({
+      pr: pullRequest({ mergeCommit: { oid: squash, parents: { nodes: [{ oid: BEFORE }] } } }),
+      compare: HOLDS,
+    });
+    const judged = await judgeNamed(gh, 100, 2177, PINNED);
+    expect(judged.refused).toBeNull();
+    expect(judged.pr).toMatchObject({ headSha: HEAD, mergeSha: squash, mainBefore: BEFORE });
+    // Squashed onto a main that already had the pin: it brings nothing of the Epic, said plainly.
+    const stale = stub({
+      pr: pullRequest({ mergeCommit: { oid: squash, parents: { nodes: [{ oid: BEFORE }] } } }),
+      compare: { ...HOLDS, [`${PINNED}...${BEFORE}`]: 'ahead' },
+    });
+    expect((await judgeNamed(stale.gh, 100, 2177, PINNED)).refused).toBe(
+      '#2177 brings no commit of `epic/100`: ccccccccc was on main before it',
+    );
+  });
+});
+
+describe("the workflow's Which Epic step, run", () => {
+  const file = readFileSync(
+    path.join(import.meta.dirname, '../.github/workflows/epic-postmortem.yml'),
+    'utf8',
+  );
+  const from = file.indexOf('      - name: Which Epic');
+  const script = (/run: \|\n((?: {10}.*\n|\n)+)/.exec(file.slice(from))?.[1] ?? '')
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n');
+
+  /** The step under GitHub's default shell (`bash -e`, no pipefail), with `node` stubbed. */
+  const run = (node: string) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'which-epic-'));
+    writeFileSync(path.join(dir, 'node'), `#!/bin/sh\n${node}\n`);
+    chmodSync(path.join(dir, 'node'), 0o755);
+    const output = path.join(dir, 'output');
+    writeFileSync(output, '');
+    const done = spawnSync('bash', ['-e', '-c', script], {
+      env: {
+        PATH: `${dir}:${process.env['PATH'] ?? ''}`,
+        INPUT: '',
+        HEAD: 'coord/build-25',
+        PR: '2177',
+        GITHUB_OUTPUT: output,
+      },
+      encoding: 'utf8',
+    });
+    return { status: done.status, output: readFileSync(output, 'utf8') };
+  };
+
+  it('fails when the script fails, as on a rate limit, and never reads that as no Epic', () => {
+    expect(script).toContain('node scripts/epic-final.mjs --naming "$PR"');
+    expect(run('echo "403 rate limit" >&2; exit 1')).toEqual({ status: 1, output: '' });
+  });
+
+  it('takes the Epic the script names, or none, and passes', () => {
+    expect(run('echo 1899')).toEqual({ status: 0, output: 'n=1899\n' });
+    expect(run('exit 0')).toEqual({ status: 0, output: 'n=\n' });
   });
 });

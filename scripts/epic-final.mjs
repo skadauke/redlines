@@ -50,8 +50,40 @@ const MARK = '<!-- epic-close ';
  * @typedef {{ pinned: string | null, onEpic: boolean | null, inHead: boolean,
  *   onMainBefore: boolean }} Holds
  * `onEpic` is null when `epic/<n>` is no longer on GitHub to ask (deleted at clean-up).
- * @typedef {{ pr: NamedPr | null, pinned: string | null, refused: string | null }} Judged
+ * @typedef {{ pr: NamedPr | null, pinned: string | null, refused: string | null,
+ *   behind?: number | null }} Judged
+ * `behind`: when the pinned commit was just found, how many commits of `epic/<n>` came after it
+ * that the pull request doesn't have.
  */
+
+/**
+ * The data of a comment's own machine line, `<!-- epic-close {…} -->`, or null: the last line
+ * that is that mark alone, outside fenced code. A mark quoted (`> <!-- …`), indented or inside a
+ * code block is someone else's text the owner shows, and is not read.
+ * @param {string} body
+ */
+export function machineLine(body) {
+  /** @type {string | null} */
+  let found = null;
+  /** @type {string | null} */
+  let fence = null;
+  for (const line of body.split(/\r?\n/)) {
+    const opens = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence !== null) {
+      if (opens && opens[0] === fence[0] && opens.length >= fence.length) fence = null;
+      continue;
+    }
+    if (opens) {
+      fence = opens;
+      continue;
+    }
+    const end = line.trimEnd();
+    if (line.startsWith(MARK) && end.endsWith(' -->')) {
+      found = end.slice(MARK.length, -' -->'.length);
+    }
+  }
+  return found;
+}
 
 /**
  * The newest final PR the repository owner names among an Epic issue's comments, or null. Only
@@ -64,13 +96,12 @@ export function namedFinalIn(comments) {
   let newest = null;
   for (const comment of comments) {
     if (comment.authorAssociation !== 'OWNER') continue;
-    const at = comment.body.lastIndexOf(MARK);
-    const end = at < 0 ? -1 : comment.body.indexOf(' -->', at);
-    if (end < 0) continue;
+    const line = machineLine(comment.body);
+    if (line === null) continue;
     /** @type {{ step?: unknown, final?: unknown, pinned?: unknown }} */
     let data;
     try {
-      const raw = /** @type {unknown} */ (JSON.parse(comment.body.slice(at + MARK.length, end)));
+      const raw = /** @type {unknown} */ (JSON.parse(line));
       if (!raw || typeof raw !== 'object') continue;
       data = raw;
     } catch {
@@ -211,12 +242,16 @@ export async function judgeNamed(gh, epic, number, pinned) {
   if (before) return { pr, pinned, refused: before };
   /** @type {Holds} */
   const holds = { pinned, onEpic: null, inHead: false, onMainBefore: false };
+  /** @type {number | null} */
+  let behind = null;
   if (!pinned) {
     try {
       const { body } = await gh.fetch(`${api}/${branch}...${pr.headSha}?per_page=1`);
-      holds.pinned =
-        /** @type {{ merge_base_commit?: { sha?: string } }} */ (body).merge_base_commit?.sha ??
-        null;
+      const compared = /** @type {{ merge_base_commit?: { sha?: string }, behind_by?: number }} */ (
+        body
+      );
+      holds.pinned = compared.merge_base_commit?.sha ?? null;
+      behind = typeof compared.behind_by === 'number' ? compared.behind_by : null;
       holds.onEpic = true;
       holds.inHead = true;
     } catch (error) {
@@ -239,7 +274,7 @@ export async function judgeNamed(gh, epic, number, pinned) {
       (await gh.fetch(`${api}/${holds.pinned}...${pr.mainBefore}?per_page=1`)).body,
     );
   }
-  return { pr, pinned: holds.pinned, refused: refusalOf(pr, epic, gh.owner, holds) };
+  return { pr, pinned: holds.pinned, refused: refusalOf(pr, epic, gh.owner, holds), behind };
 }
 
 /**
