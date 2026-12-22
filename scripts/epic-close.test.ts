@@ -16,6 +16,7 @@ import {
   allowanceFree,
   isInert,
   sizeCheckOf,
+  ALLOWANCE_WARNING,
   journeysOf,
   judge,
   laneOfBranch,
@@ -492,9 +493,14 @@ describe('thin evidence ticks nothing (the review of #1917)', () => {
   });
 
   it("takes a journeys run's excused skips, and names each in its line (#2210)", () => {
+    const one = {
+      at: 'agents-list.spec.ts:232',
+      title: 'agents-list.spec.ts › at 200% window zoom',
+      reason: 'drawn in the 100% looks',
+    };
     const excused = [
-      { at: 'agents-list.spec.ts:232', look: 'light-200', reason: 'drawn in the 100% looks' },
-      { at: 'agents-list.spec.ts:232', look: 'dark-200', reason: 'drawn in the 100% looks' },
+      { ...one, look: 'light-200' },
+      { ...one, look: 'dark-200' },
     ];
     expect(journeys({ passed: 38, excused })).toEqual({
       state: 'done',
@@ -506,10 +512,31 @@ describe('thin evidence ticks nothing (the review of #1917)', () => {
     });
     // The skips are counted, not taken for passes: one more missing is a partial run.
     expect(journeys({ passed: 37, excused })?.missing).toContain('the recorded run is partial');
-    // An excused skip says its place, look and reason, or the proof is none.
-    expect(journeys({ passed: 39, excused: [{ ...excused[0]!, reason: '' }] })?.missing).toContain(
-      'excuses a skip without its place, look or reason',
+    // An excused skip says its test, look and reason, or the proof is none.
+    for (const blank of [{ reason: '' }, { title: '' }]) {
+      expect(journeys({ passed: 39, excused: [{ ...excused[0]!, ...blank }] })?.missing).toContain(
+        'excuses a skip without its test, look or reason',
+      );
+    }
+    // A proof that excuses one test in every look (stale, or edited by hand) is none: the test
+    // passed nowhere.
+    const everywhere = LOOKS.map((look) => ({ ...one, look }));
+    expect(journeys({ passed: 36, excused: everywhere })?.missing).toContain(
+      'excuses agents-list.spec.ts:232 (agents-list.spec.ts › at 200% window zoom) in every look',
     );
+    // Two tests at one place (made in a loop) are two tests: each skipped in two looks is fine.
+    const other = { ...one, title: 'agents-list.spec.ts › at 200% window zoom, dark' };
+    expect(
+      journeys({
+        passed: 36,
+        excused: [
+          { ...one, look: 'light-200' },
+          { ...one, look: 'dark-200' },
+          { ...other, look: 'light' },
+          { ...other, look: 'dark' },
+        ],
+      })?.state,
+    ).toBe('done');
   });
 
   it('takes a test build only if it was signed, notarized and checked', () => {
@@ -960,11 +987,13 @@ describe('proofs', () => {
         excused: [
           {
             at: 'b.spec.ts:21',
+            title: 'b.spec.ts › journey 1',
             look: 'light-200',
             reason: 'At 200% the text column fills the window.',
           },
           {
             at: 'b.spec.ts:21',
+            title: 'b.spec.ts › journey 1',
             look: 'dark-200',
             reason: 'At 200% the text column fills the window.',
           },
@@ -1055,6 +1084,66 @@ describe('proofs', () => {
         absent: 4,
         skipped: 2,
         excused: [],
+      });
+    });
+
+    it('counts a pass only in one of the four looks (the review of #2227)', () => {
+      // Skipped in every look, and passed in a project of the report that is no look.
+      const foreign = skipping(() => true, reasoned);
+      const spec = foreign.suites[0]!.specs[1]!;
+      spec.tests.push({
+        projectName: 'chromium',
+        status: 'expected',
+        annotations: [],
+        results: [{ annotations: [] }],
+      });
+      expect(journeysOf(foreign, list)).toMatchObject({ skipped: 4, excused: [] });
+    });
+
+    it('tells apart two tests at one place, made in a loop, by their titles', () => {
+      // Two journeys at b.spec.ts:30: "zoomed" skips itself in the 200% looks and passes nowhere
+      // else; "plain" passes in every look. The skips are not excused by the other's passes.
+      const loop = (zoomedRan: (look: string) => Ran) => ({
+        suites: [
+          {
+            title: 'b.spec.ts',
+            specs: ['zoomed', 'plain'].map((title) => ({
+              title,
+              file: 'b.spec.ts',
+              line: 30,
+              column: 5,
+              tests: LOOKS.map((look) => {
+                const ran: Ran = title === 'zoomed' ? zoomedRan(look) : passed;
+                return {
+                  projectName: look,
+                  status: ran.status,
+                  annotations: [],
+                  results: [{ annotations: ran.notes ?? [] }],
+                };
+              }),
+            })),
+          },
+        ],
+      });
+      const loopList = loop(() => ({ status: 'skipped' }));
+      const failedElsewhere = loop((look) => (zoomed(look) ? reasoned : { status: 'unexpected' }));
+      expect(journeysOf(failedElsewhere, loopList)).toMatchObject({
+        failed: 2,
+        skipped: 2,
+        excused: [],
+        refused: [
+          { at: 'b.spec.ts:30', look: 'light-200', why: 'passed in no other look' },
+          { at: 'b.spec.ts:30', look: 'dark-200', why: 'passed in no other look' },
+        ],
+      });
+      // Passed itself in the 100% looks: excused, under its own title.
+      const passedElsewhere = loop((look) => (zoomed(look) ? reasoned : passed));
+      expect(journeysOf(passedElsewhere, loopList)).toMatchObject({
+        skipped: 0,
+        excused: [
+          { at: 'b.spec.ts:30', title: 'b.spec.ts › zoomed', look: 'light-200' },
+          { at: 'b.spec.ts:30', title: 'b.spec.ts › zoomed', look: 'dark-200' },
+        ],
       });
     });
 
@@ -1614,6 +1703,30 @@ describe("the size check read without the Epic's allowance (the second look at #
       ),
     ).toBeNull();
     expect(sizeCheckOf([check(8, 'success', 'x')], [], bases)).toBeNull();
+  });
+
+  it('never counts a run that warned it was within the allowance, whatever its event (#2210)', () => {
+    // A fork's pull request into epic/* at the same commit, or a final PR retargeted from epic/*:
+    // its event and branch read as free, but its warning says it measured with the allowance.
+    const warned = { ...check(9, 'success', '2026-01-10T12:00:00Z'), allowanceUsed: true };
+    expect(sizeCheckOf([warned], [run(9, 'pull_request', 'coord/build-25')], bases)).toBeNull();
+    // An older run without the warning is the one read.
+    expect(
+      sizeCheckOf(
+        [check(3, 'success', '2026-01-10T11:00:00Z'), warned],
+        [run(3, 'workflow_dispatch', 'coord/build-25'), run(9, 'pull_request', 'coord/build-25')],
+        bases,
+      ),
+    ).toMatchObject({ runId: 30, event: 'workflow_dispatch' });
+    // The words are the size steps' own: a change to them fails here first.
+    for (const script of ['embed-smoke', 'website-embed']) {
+      const source = readFileSync(
+        path.join(import.meta.dirname, `../apps/${script}/scripts/check-size.ts`),
+        'utf8',
+      );
+      expect(source, script).toContain(`::warning title=`);
+      expect(source, script).toContain(ALLOWANCE_WARNING);
+    }
   });
 
   it("mirrors ci.yml's allowance: a change to the workflow's lines fails here first", () => {
