@@ -59,7 +59,7 @@ describe('items pasted a blank line below a list, Track Changes on (#2215)', () 
 
 // Bo's change in the list: the list's replacement would hold it in its old text, so the paste is
 // written as at the Epic, his marks as they were. The opener's line there still parts the items
-// from the list for another reader: #2308.
+// from the list for another reader: #2320.
 describe("items pasted a blank line below a list that holds another person's change", () => {
   for (const doc of [
     '- one <ins>bo</ins>⏎- two⏎⏎‸⏎⏎para⏎',
@@ -75,7 +75,7 @@ describe("items pasted a blank line below a list that holds another person's cha
           tc: true,
           expect: {},
           others: 'bo',
-          ...(doc.includes('<ins>') ? { skip: { render: '#2308' } } : {}),
+          ...(doc.includes('<ins>') ? { skip: { render: '#2320' } } : {}),
         });
         const theirs = (file: string) =>
           JSON.stringify(
