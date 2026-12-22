@@ -1110,9 +1110,10 @@ const DASH_RULE = /^ {0,3}-[ \t]*-[ \t]*-[ \t-]*$/;
 const ITEM_START = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /**
- * Whether the line right under a quote's last line (`last`) is a rule of `-` or, in a list item,
- * the next item, in a list where no one has a pending mark: the two shapes of #2069, where Return's
- * empty paragraph and the blank line below it go in as one insertion.
+ * Whether the line right under a quote's last line (`last`) is a rule of `-` or a list item (the
+ * next item, where the quote is an item's first block), in a list where no one has a pending mark:
+ * the shapes of #2069, where Return's empty paragraph and the blank line below it go in as one
+ * insertion.
  */
 function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
   if (!block.containers.some((c) => c.kind === 'quote')) return false;
@@ -1120,7 +1121,11 @@ function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
   if (last.number >= doc.lines) return false;
   const below = doc.line(last.number + 1).text;
   if (DASH_RULE.test(below)) return true;
-  if (!block.containers.some((c) => c.kind === 'item') || !ITEM_START.test(below)) return false;
+  if (!ITEM_START.test(below)) return false;
+  // In an item, only where the quote is the item's first block, on its marker's line (`- > two`):
+  // a quote further down a loose item is followed by the next item's blank line already.
+  const inItem = block.containers.some((c) => c.kind === 'item');
+  if (inItem && !ITEM_START.test(doc.lineAt(block.lines.from).text)) return false;
   // The list's lines, up and down to the first line out of it (one neither blank, indented nor an
   // item, or below a blank line, one neither indented nor an item): none of them holds a marker.
   const inList = (text: string) => /^[ \t]/.test(text) || ITEM_START.test(text);
@@ -1170,10 +1175,11 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
     const below = next ? blankOf(continuation(state, next)) : '';
     // Under code that is one insertion at the end of its closing line (the same text): the
     // format writes it as one break there, where two edits would part a quote or an item. So it is
-    // for the two shapes where the two edits are refused together, and the letter typed next went
-    // into the text above (#2069): a quote's text right above a rule of `-`, and a quote in an item
-    // right above the next item, where no one else has a pending change in the list (the one
-    // insertion is written over the whole list, which would take that change in).
+    // for the shapes where the two edits are refused together, or the blank line goes in untracked,
+    // and the letter typed next went into the text above (#2069, #2222's review): a quote's text
+    // right above a rule of `-`, and a quote (an alert too) right above a list item, where no one
+    // else has a pending change in the list (in an item, the one insertion is written over the whole
+    // list, which would take that change in).
     if ((block.kind === 'code' || gluedBelow(state, block, last)) && last.to < state.doc.length) {
       changes[0] = { from: at, insert: `${insert}\n${below}` };
       merged = true;
