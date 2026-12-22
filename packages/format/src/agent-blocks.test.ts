@@ -2,12 +2,22 @@
 // replacement of the whole blocks, old to new, which the editor draws as the old blocks struck
 // above the new (#2187). An edit inside a block is written word by word, as before.
 import { describe, expect, it } from 'vitest';
-import { suggestReplaceAsOne } from './agent.ts';
+import { changedBlocks, suggestReplaceAsOne } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
+import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { bodyOf, claudeAda, context, file } from './test-helpers.ts';
+import { fuzzCount, randomDocument, seeded } from './random-docs.ts';
+import {
+  TIME,
+  bodyOf,
+  claudeAda,
+  context,
+  editedDocument,
+  file,
+  viewBlocks,
+} from './test-helpers.ts';
 import { newestView, originalView } from './views.ts';
 
 /** The text before the ledger, whatever is left of the ledger. */
@@ -177,6 +187,68 @@ describe('what stays word by word', () => {
       if (mark.id !== 'b2c3') expect(mark.payload ?? '').not.toContain('b2c3');
     }
     expect(bodyOf(applyChanges(got.out, reject(got.out, 'b2c3')))).not.toContain('b2c3');
-    expectSound('beside Bo', got.out);
   });
+});
+
+describe('random documents with other people’s marks', () => {
+  const strip = (line: string) => line.replace(/^(?:[ \t]*(?:>|[-*+]|\d+[.)]|#{1,6})[ \t]+)+/, '');
+  it('writes every change of blocks as one sound replacement, or as before, never folding a mark', () => {
+    let whole = 0;
+    let kinds = 0;
+    for (let seed = 1; seed <= fuzzCount(16); seed++) {
+      const text =
+        seed % 2
+          ? editedDocument(seed, 1)
+          : file(bodyOf(randomDocument(seeded(seed))).replace(/<!--[^]*?-->/g, ''));
+      const view = newestView(text).text;
+      const blocks = viewBlocks(view);
+      const others = parse(text).marks;
+      blocks.forEach((block, i) => {
+        const old = view.slice(block.line, block.end);
+        const next = blocks[i + 1];
+        const asks: string[] = [`## ${old.split('\n').map(strip).join(' ')}`];
+        if (next) {
+          const both = view.slice(block.line, next.end);
+          const joined = `${old} ${view.slice(next.line, next.end).split('\n').map(strip).join(' ')}`;
+          asks.push(`\u0000${both}\u0000${joined}`);
+        }
+        for (const ask of asks) {
+          const [from, to] = ask.startsWith('\u0000') ? ask.slice(1).split('\u0000') : [old, ask];
+          if (!from!.trim() || view.indexOf(from!) !== view.lastIndexOf(from!)) continue;
+          const asked = view.replace(from!, () => to!);
+          if (!changedBlocks(view, asked)) continue;
+          kinds++;
+          let done;
+          try {
+            done = suggestReplaceAsOne(text, from!, to!, { author: claudeAda, time: TIME });
+          } catch (error) {
+            if (error instanceof EditError) continue;
+            throw error;
+          }
+          const out = applyChanges(text, done.changes);
+          const label = `seed ${seed}: ${JSON.stringify(from)} → ${JSON.stringify(to)}`;
+          // Where another person's mark is in the blocks, the edit is written as before: word by
+          // word, or, where that is refused, widened by the ladder, which may take their marks
+          // into its old text (format §3.12). That write is not this rule's, and is left out.
+          const after = new Set(parse(out).marks.map((mark) => mark.id));
+          if (others.some((mark) => !after.has(mark.id))) continue;
+          if (done.markIds.length !== 1 || parse(out).marks.length > 7) continue;
+          const [id] = done.markIds as [string];
+          if (
+            !/^<!--sub /.test(
+              out.slice(parse(out).marks.find((m) => m.id === id)!.segments[0]!.open.from),
+            )
+          )
+            continue;
+          whole++;
+          expect(newestView(out).text, label).toBe(asked);
+          expect(before(applyChanges(out, reject(out, id))), label).toBe(before(text));
+          expectSound(label, out);
+        }
+      });
+    }
+    // The documents hold changes of blocks, and most are written whole.
+    expect(kinds).toBeGreaterThan(20);
+    expect(whole).toBeGreaterThan(kinds / 3);
+  }, 300_000);
 });

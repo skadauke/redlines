@@ -1254,8 +1254,9 @@ mode has no counterpart in the desktop app.
   ends inside a paragraph of the original, as an agent's rewrite of several paragraphs does, or a
   selection that ends at a line's end in a hard-wrapped paragraph, is no whole block, and old text
   that leaves the opener's quote or an item's own paragraph would be drawn as blocks it never was;
-  each stays struck in the line. An agent's block change, whose old text starts at the end of the
-  line above, is still struck in the line (its drawing comes next, #2187); and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
+  each stays struck in the line. An agent's change of a block's kind, or its join or split of
+  blocks, is written as one replacement of the whole blocks (format §3.11, #2187), so it is drawn
+  the same way: the old blocks struck above the new; and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
   runs from one block into another stay inline. The caret steps over a struck block, as over deleted
   text, and its card opens on hover and pins on a click; a click on its bar switches to the simple
   look, which doesn't draw it, and the block below keeps the place. The simple look and Clean show
@@ -3259,6 +3260,10 @@ chat panel; and Ask, a question about a selection (§8.5).
 - A rewrite reads as one change: a paragraph that keeps fewer than half of its words is the old
   paragraph replaced by the new, decided with one Accept, and a light edit keeps a mark for each
   word or phrase it changed.
+- A change of blocks reads as one change: an item made a heading, a list made a paragraph, or two
+  paragraphs joined is one replacement of the whole blocks, drawn as the old blocks struck above the
+  new, unless another person's pending change is in them, when it is written word by word (format
+  §3.11, #2187).
 - If someone edits the text under a pending suggestion, its marks stay valid, and the thread says
   "Text changed since this suggestion".
 - Each edit can carry its reason in the mark's `note`.

@@ -512,7 +512,10 @@ const sameBlock = (a: BlockRead, b: BlockRead) => shapeOf(a) === shapeOf(b) && a
  * containers they are in. Undefined where the edit changes text in blocks that keep their kinds,
  * where it only adds blocks or only takes them away, or where the blocks can't be read.
  */
-function changedBlocks(before: string, after: string): { first: number; last: number } | undefined {
+export function changedBlocks(
+  before: string,
+  after: string,
+): { first: number; last: number } | undefined {
   const read = (text: string) => readBlocks(text.replace(/\r\n/g, '\n'));
   const old = read(before);
   const made = read(after);
@@ -591,6 +594,9 @@ function blocksAsOne(
     if (done.held.length > 0 || done.touchingOthers.length > 0 || done.folded.length > 0) {
       return undefined;
     }
+    // No mark or comment of the file, anyone's, is taken into the old text, escaped as text of it.
+    const kept = new Set(parse(applyChanges(text, done.changes)).marks.map((mark) => mark.id));
+    if (parse(text).marks.some((mark) => !kept.has(mark.id))) return undefined;
     return loneReplacement(
       text,
       { changes: done.changes, markIds: [done.id], extendedIds: [] },
