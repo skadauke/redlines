@@ -1389,13 +1389,29 @@ function readsOtherAround(done: string, rung: Rung, text: string, parsed: Parsed
     }),
   );
   if (crosses || from > rung.lineFrom || to < rung.to) return readsOtherExactly(done);
-  // The file after the block is as it was, but for the ledger: the block ends as far from it.
-  const ledger = parsed.ledgerRange;
-  const tail = (ledger ? ledger.from : text.length) - to;
+  // The text after the block is as it was, up to the white space before the ledger, which the
+  // write may change (a closer that took a line break, the ledger the first mark writes).
+  const bodyEnd = parsed.ledgerRange?.from ?? text.length;
   const written = parse(done).ledgerRange;
-  const doneEnd = (written ? written.from : done.length) - tail;
+  const doneBodyEnd = written?.from ?? done.length;
+  const textEnd = endOfText(text, bodyEnd);
+  let rest = to;
+  while (rest < textEnd && /\s/.test(text[rest] ?? '')) rest++;
+  let blockEnd = endOfText(done, doneBodyEnd);
+  if (rest < textEnd) {
+    blockEnd = rest + blockEnd - textEnd;
+    const next = text.slice(rest, Math.min(textEnd, rest + 200));
+    if (blockEnd < from || !done.startsWith(next, blockEnd)) return readsOtherExactly(done);
+  }
+  const eol = eolOf(text, parsed.ledgerRange);
   const ledgerText = written ? done.slice(written.from) : '';
-  return readsOtherExactly(`${done.slice(from, doneEnd)}\n\n${ledgerText}`);
+  return readsOtherExactly(`${done.slice(from, blockEnd)}${eol}${eol}${ledgerText}`);
+}
+
+/** Where a text's last character that is not white space ends, before `end`. */
+function endOfText(text: string, end: number): number {
+  while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--;
+  return end;
 }
 
 /**

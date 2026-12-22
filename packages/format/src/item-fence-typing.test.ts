@@ -48,6 +48,14 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     });
   }
 
+  it('a nested item in a file with no ledger yet: the closer is not a block of the item', () => {
+    const text = 'Intro that.\n\n- a\n  - ```\n    let a = 1;\n    let b = 2;\n';
+    const after = typed('nested, no ledger', text);
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(newestView(after).text).toContain('    lxet a = 1;\n    let b = 2;\n    ```');
+    expect(back(after)).toBe(text.replace(/\s+$/, ''));
+  });
+
   it('in a CRLF file, with CRLF line breaks', () => {
     const text = file('- ```\n  let a = 1;\n').replace(/\n/g, '\r\n');
     const after = typed('crlf', text);
