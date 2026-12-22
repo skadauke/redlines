@@ -107,6 +107,21 @@ export function readSpan(span: LedgerSpan): LedgerRead {
   };
 }
 
+/** Whether the ledger of `span` can be read: `readSpan(span).valid`, without turning its entries
+ * into a `Ledger`. Only YAML that can't be read, or that isn't a mapping, makes a ledger invalid
+ * (`readLedger`), and every tracked edit asks before it writes: reading thousands of entries for it
+ * was most of what a letter typed beside them cost (#2194). */
+export function spanReadable(span: LedgerSpan): boolean {
+  if (span.crLines) return false;
+  let doc: unknown;
+  try {
+    doc = yamlOf(lastOfRepeatedSettings(span.source));
+  } catch {
+    return false;
+  }
+  return doc === null || doc === undefined || isMap(doc);
+}
+
 /** A ledger with nothing in it. */
 export function emptyLedger(): Ledger {
   return { version: 1, people: [], marks: {}, comments: [] };
