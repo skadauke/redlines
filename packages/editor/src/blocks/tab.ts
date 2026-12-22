@@ -26,6 +26,7 @@ import { type Item, itemsAround, type KeyEdit, nothing } from './edits.ts';
 import { openBlock, recordField } from './open.ts';
 import { readsWorse } from './read-check.ts';
 import { type Block, blockAt } from './structure.ts';
+import { pushAll } from '../many.ts';
 
 /** The innermost list item that a paragraph block is in, with the text position that stands for it. */
 function itemOf(state: EditorState, block: Block, pos: number) {
@@ -145,7 +146,7 @@ function planEmptyItem(state: EditorState, item: Item, outdent: boolean): KeyEdi
     // (Where no tracked form reads right, the marker's line alone, as before.)
     const tracked = under?.replace ? trackedMove(state, changes[0]!, under.replace, more) : null;
     if (tracked) return tracked;
-    changes.push(...(under?.changes ?? []));
+    pushAll(changes, under?.changes ?? []);
     return planned(state, changes, more, item);
   }
   let before = item.node.prevSibling;
