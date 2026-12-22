@@ -9,7 +9,7 @@ import { bodyStart } from './blocks.ts';
 import { scan } from './scan.ts';
 import { tablesOfText } from './table.ts';
 import type { Parsed, Range } from './types.ts';
-import { maxOf } from './many.ts';
+import { maxOf, spliceAll } from './many.ts';
 
 export type UnitKind = 'block' | 'code' | 'table' | 'item' | 'list' | 'quote';
 
@@ -152,7 +152,7 @@ function markTables(
         units.splice(i + 1, 1);
         if (reread && apart && next.to > table.to) {
           unit.to = table.to;
-          units.splice(i + 1, 0, ...reread(table.to + 1, next.to));
+          spliceAll(units, i + 1, 0, reread(table.to + 1, next.to));
         }
       }
     }

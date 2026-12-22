@@ -813,15 +813,14 @@ const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break
 function doneTaskAbove(
   state: EditorState,
   item: Item,
-  boxFrom: number,
-  textFrom: number,
   start: number,
   between: string,
 ): KeyEdit | null {
   const { doc } = state;
   const quotes = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
-  const unchecked = state.sliceDoc(boxFrom, textFrom).replace(/^\[[xX]\]/, '[ ]');
-  const line = `\n${item.indent}${item.marker}${item.after}${unchecked}`;
+  // A box not done and one space, as Track Changes off writes a new item (`newItem`), whatever
+  // spacing the done item has after its box.
+  const line = `\n${item.indent}${item.marker}${item.after}[ ] `;
   const n = item.line.number;
   if (n === 1) return null;
   const over = doc.line(n - 1);
@@ -936,9 +935,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // container's first line), the key writes as it does for any task: the new item takes a copy of
     // the box; and where the format refuses the write, too.
     const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
-    const done = isDone
-      ? doneTaskAbove(state, item, box.from, block.text.from, start, between)
-      : null;
+    const done = isDone ? doneTaskAbove(state, item, start, between) : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
@@ -985,9 +982,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       // (walk seed 23 of the lists side by side).
       // A task item's box goes with it, as the other forms of the key keep it; a done one's as a box
       // not done.
-      const copy = box
-        ? state.sliceDoc(box.from, block.text.from).replace(isDone ? /^\[[xX]\]/ : /(?!)/, '[ ]')
-        : '';
+      const copy = !box ? '' : isDone ? '[ ] ' : state.sliceDoc(box.from, block.text.from);
       const joined = `\n${blankOf(item.indent)}\n${item.indent}${item.marker}${item.after}${copy}`;
       return {
         changes: [{ from: above.to, insert: joined }],
