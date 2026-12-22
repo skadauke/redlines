@@ -633,7 +633,14 @@ would go after the opener and leave the text short of its item. A task's box is 
 starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
 its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
 reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
-the change is written).
+the change is written). Nor, with Track Changes on, in front of the change's own opener, whose
+carrier would stand in the heading the same way: the list is replaced as a unit (§3.12), with the
+list after it where the new task joins it (`1. a⏎   - ⏎- d`, both lists), but not where the list
+holds another person's pending change or comment, which the replacement's old text would take in
+and its new text have as plain text. There, and where no replacement reads alike, the change is
+refused ("This item's text is a heading, read so from the line under it: a box in front of it can't
+be tracked."), and the editor offers to make it with Track Changes off, which writes the box as the
+heading's text (#2027).
 
 An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
 list (#1601): its marker is all there is to change, and it is written as the list's other items are
