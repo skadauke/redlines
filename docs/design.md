@@ -1215,14 +1215,17 @@ mode has no counterpart in the desktop app.
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
   quote with its bar) and its own change bar. A table deleted whole is one of these, drawn as a
   ghost table (§5.8). A paragraph, a list item or a quote that is a Markdown picture alone,
-  deleted whole or moved away, is drawn as the picture, faded, with one line through it in its
-  author's color, never as its source: the paragraph's as a block, placed and sized as the live
-  picture, the item's and the quote's in their line; a remote picture isn't fetched, and its
-  description is drawn in a box, struck (#2188). An `<img>` line is an HTML block, and is drawn as
-  struck source. A moved picture's new place has the move's double underline under the picture,
-  or under its description where no picture is drawn, as a moved paragraph's text has it (format
-  §3.14); the old place of a moved block is struck as a deleted block is. A block rewritten whole,
-  by an agent or by typing over it, is not deleted: the
+  deleted whole or moved away, is drawn as the picture, faded, with a line through it in its
+  author's color (two for a move's old place), never as its source: the paragraph's as a block,
+  placed and sized as the live picture, the item's and the quote's in their line; a remote picture
+  isn't fetched, and its description is drawn in a box, struck (#2188). An `<img>` line is an HTML
+  block, and is drawn as struck source. A moved picture's new place has the move's double underline
+  under the picture, or under its description where no picture is drawn, as a moved paragraph's text
+  has it (format §3.14). The old place of any moved block, written as a move (format §3.14), is
+  struck with two lines, as a moved row's is (#2235): its text, its picture or its ghost table, in
+  Redlines; Simple draws no deleted block. A move written as a widened substitution is a
+  replacement, struck once. A block rewritten whole, by an agent or by typing over it, is not
+  deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
@@ -1451,7 +1454,9 @@ mode has no counterpart in the desktop app.
 - **Drafts.** A comment is private until it is posted with ⌘↩, as in Word. Several drafts can be
   open at once, and they survive a reload, of the document from disk and of the app.
   - **What is kept:** each new comment being written, with what it is on; the comment set aside
-    with Escape; and each reply being written, in its box or put away. (An edit of a posted
+    with Escape; and each reply being written, in its box or put away. Escape puts a reply away
+    with its text, which Reply brings back; Cancel lets any reply go, as it does a new comment
+    (#2228). (An edit of a posted
     comment, above, is not kept: Escape or a reload leaves the comment as it was.) A draft is
     kept once typing pauses for half a second, and at the longest two seconds into typing that
     goes on, never at the keystroke; at once when its
@@ -2050,8 +2055,9 @@ Export as PDF are built.
   text instead (the items at the caret, what followed as a paragraph of its own under the last
   pasted item); and where any of the pasted text is still missing at the end, the paste is taken
   back and goes in as text. What followed the list always goes in, however far the parse has read
-  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
-  around the caret isn't in the tree by then it is read from its lines.
+  the document (#2091). A paste far down a very large document takes the time a key there takes:
+  it reads the tree parsed through the caret's block, as every key does (#2115), so what it writes
+  is what it writes on a short document, however long the parse (#2109).
   Pasting list items into a paragraph outside any list, a paste that starts with anything but a
   list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
   in an item), a selection over a marker, and places where Return itself works another way

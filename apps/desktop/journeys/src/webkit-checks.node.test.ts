@@ -98,7 +98,8 @@ async function gone(pid: number, port: number, ms = 5000): Promise<boolean> {
 const why =
   'Playwright’s WebKit is not installed here: the interrupt tests are skipped ' +
   '(`pnpm exec playwright install webkit` in apps/desktop/journeys runs them)';
-it.skipIf(installed)(why, () => {
+// Where WebKit is there it is skipped, and its name says it is the notice, not a check (#2195).
+it.skipIf(installed)(`notice, where WebKit is missing: ${why}`, () => {
   process.stderr.write(`webkit-checks.node.test.ts: ${why}\n`);
   expect(installed).toBe(false);
 });
