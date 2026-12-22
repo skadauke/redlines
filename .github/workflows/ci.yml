@@ -116,7 +116,9 @@ jobs:
             # A dispatch of a lane's branch is measured as its pull request is, when it has one open
             # into an Epic's branch (#1120): otherwise a full run of it fails at the Epic's growth,
             # which the pull request's own runs allow.
-            bases=$(gh api "repos/$REPO/pulls?state=open&head=$OWNER:$REF_NAME" --jq '.[].base.ref' || true)
+            # The query's values go as fields, which gh encodes.
+            bases=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$OWNER:$REF_NAME" \
+              --jq '.[].base.ref' || true)
             if grep -q '^epic/' <<< "$bases"; then
               epic=true
               echo "A pull request of $REF_NAME goes into $(grep '^epic/' <<< "$bases" | head -n 1): the Epic's allowance applies."
@@ -133,7 +135,9 @@ jobs:
                 | sed 's#^refs/heads/##' | grep -v '^epic/collab$' | sort -V | tail -n 1 || true)
             fi
             if [ -n "$branch" ]; then
-              found=$(gh api "repos/$REPO/git/ref/heads/$branch" --jq '.object.sha' || true)
+              # Each part of the branch's name encoded, its slashes kept.
+              encoded=$(jq -rn --arg b "$branch" '$b | split("/") | map(@uri) | join("/")')
+              found=$(gh api "repos/$REPO/git/ref/heads/$encoded" --jq '.object.sha' || true)
               if [ -n "$found" ]; then
                 ref="$found"
                 [[ "$branch" == epic/* ]] && epic=true

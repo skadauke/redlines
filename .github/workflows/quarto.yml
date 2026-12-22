@@ -48,7 +48,9 @@ jobs:
                 | sed 's#^refs/heads/##' | grep -v '^epic/collab$' | sort -V | tail -n 1 || true)
             fi
             if [ -n "$branch" ]; then
-              found=$(gh api "repos/$REPO/git/ref/heads/$branch" --jq '.object.sha' || true)
+              # Each part of the branch's name encoded, its slashes kept.
+              encoded=$(jq -rn --arg b "$branch" '$b | split("/") | map(@uri) | join("/")')
+              found=$(gh api "repos/$REPO/git/ref/heads/$encoded" --jq '.object.sha' || true)
               [ -n "$found" ] && ref="$found"
             fi
             echo "The scheduled run tests: ${branch:-main} at $ref"
