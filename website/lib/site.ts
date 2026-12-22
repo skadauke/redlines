@@ -22,6 +22,18 @@ export const links = {
 
 const lede = `${name} is a free, open-source Markdown editor for the Mac. What you see is the document: Markdown syntax appears only where the caret is. When a colleague or an AI edits it, every change shows who made it, for you to accept or reject, and all of it stays in the plain Markdown file.`;
 
+/**
+ * The social image, for link previews (public/opengraph-image.png, drawn by `npm run make-social`).
+ * Named by every page's metadata, as a path that metadataBase (SITE_URL, base path included)
+ * completes: Next's file convention would put the base path in twice when SITE_URL holds it.
+ */
+export const socialImage = {
+  url: '/opengraph-image.png',
+  width: 1200,
+  height: 630,
+  type: 'image/png',
+};
+
 export const meta = {
   title: `${name}: the most beautiful Markdown editor. See every change.`,
   description: lede,
@@ -262,11 +274,11 @@ export const sound = {
   },
   gaps: {
     title: 'What doesn’t hold yet',
-    body: 'These are the limits and the bugs found so far. The list is what has been found, not a count of what is there.',
+    body: 'These are the limits and the bugs found so far that a reader is most likely to meet. Smaller ones are in the contributors’ list, below. The list is what has been found, not a count of what is there.',
     items: [
       {
         title: 'Link definitions',
-        body: 'An edit on the line that gives a link its address can write a marker on that line. The link then loses its address.',
+        body: 'A letter typed inside the brackets of a reference link, such as `[foo]` with its address given elsewhere in the file, can make the file read no link where the editor shows one. Typing beside another person’s pending text just above or below the line that gives a link its address can split their change, or read differently in some order of decisions. Return inside an address or a label, in a quote or a list, in or beside another person’s change, is refused or asked about.',
       },
       {
         title: 'Your own change, in rare orders',
@@ -274,7 +286,7 @@ export const sound = {
       },
       {
         title: 'Emphasis beside a co-author’s italic',
-        body: 'Typing inside another person’s pending italic, or right after it, is refused. A paste that ends in `*` just before its closing `_` is written, and can read differently in some order of decisions.',
+        body: 'Typing inside another person’s pending italic, or right after it, is refused. A paste of a closing tag and a `*`, such as `</sub>*`, just before its closing `_` is written, and can read differently in some order of decisions.',
       },
       {
         title: 'Raw text in quotes and lists',
@@ -294,7 +306,7 @@ export const sound = {
       },
       {
         title: 'Merging with git',
-        body: 'Copies merged with plain git often conflict in the list at the end of the file, since every new change adds a line to it. Keeping both sides resolves it, by hand or by an agent.',
+        body: 'Copies merged with plain git often conflict in the list at the end of the file, since every new change adds a line to it. Keeping both sides resolves it.',
       },
       {
         title: 'Other editors',

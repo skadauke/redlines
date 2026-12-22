@@ -3,7 +3,7 @@ import localFont from 'next/font/local';
 import type { ReactNode } from 'react';
 import { FaviconRotation } from '../../components/favicon-rotation';
 import { platforms } from '../../lib/release';
-import { meta } from '../../lib/site';
+import { meta, socialImage } from '../../lib/site';
 import { product } from '../../site.config.mjs';
 import './globals.css';
 
@@ -58,8 +58,9 @@ export const metadata: Metadata = {
     title: meta.title,
     description: meta.description,
     ...(siteUrl ? { url: '/' } : {}),
+    images: [socialImage],
   },
-  // The large card shows the social image (src/app/opengraph-image.png) at full size.
+  // The large card shows the social image (public/opengraph-image.png) at full size.
   twitter: { card: 'summary_large_image' },
 };
 

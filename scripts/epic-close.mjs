@@ -41,7 +41,7 @@
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { machineLine } from './epic-final.mjs';
-import { closedBy, proseOf } from './epic-fixes.mjs';
+import { laneCloses, proseOf } from './epic-fixes.mjs';
 import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
 /**
@@ -73,10 +73,11 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * @typedef {{ step: string, at: string, url: string, link?: string, note?: string,
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
  *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
- *   listed?: number }} Proof
+ *   listed?: number, excused?: Excused[] }} Proof
  * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
  * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
- * `absent` (listed, but not in the report).
+ * `absent` (listed, but not in the report), and the skips the run is whole without, `excused`
+ * (each its test's own `test.skip` with a reason, the test passed in another look).
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -102,7 +103,12 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   remoteBranches: string[] | null, openHeads: string[] | null, budgets: Budget[] | null,
  *   inert: Record<string, boolean>,
  *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null,
- *   finalNamed?: { number: number, refused: string | null, url: string | null } | null }} Facts
+ *   finalNamed?: { number: number, refused: string | null, url: string | null } | null,
+ *   sizeCheck?: SizeCheck | null }} Facts
+ * `sizeCheck`: the newest `static` job of the CI workflow at the finished code that ran without
+ * the Epic's allowance (`sizeCheckOf`, #2210); null when none did.
+ * @typedef {{ conclusion: string | null, url: string, sha: string, event: string,
+ *   runId: number }} SizeCheck
  * `finalNamed`: the final PR the Epic's issue names (#2210), and why it doesn't count, if it
  * doesn't; then `finalPr` is null.
  * `blind`: why GitHub didn't give the check's ground (the Epic's issue, its milestone, its pull
@@ -310,7 +316,7 @@ export function scopeOf(facts) {
         .filter((pr) => pr.state !== 'CLOSED')
         .map((pr) => ({
           pr,
-          fixes: closedBy(pr.body, facts.repo).includes(issue.number),
+          fixes: laneCloses(pr.body, facts.repo).includes(issue.number),
           names: partOf(pr.body).includes(issue.number),
         }))
         .filter((row) => row.fixes || row.names);
@@ -510,24 +516,96 @@ const mergedIfPr = (facts) => (proof) => {
   return pr && pr.state !== 'MERGED' ? missing(`its pull request #${number} isn't merged`) : null;
 };
 
+/**
+ * Whether a CI run measured the bundles WITHOUT the Epic's allowance (#2210). It mirrors the
+ * "epic" lines of `.github/workflows/ci.yml`'s target step (`epic=false` … `fi`, which set
+ * `REDLINES_SIZE=epic` for the size steps), and `epic-close.test.ts` holds those lines to it:
+ * - `pull_request`: free unless its base is `epic/*` (`[[ "$BASE_REF" == epic/* ]] && epic=true`).
+ *   A finished run's own pull request isn't always listed, so the bases are those of every pull
+ *   request from its branch: any into `epic/*` and it doesn't count.
+ * - `workflow_dispatch`: free unless the branch is `epic/*` (`elif [[ "$REF_NAME" == epic/* ]]`)
+ *   or has a pull request into `epic/*` (`grep -q '^epic/' <<< "$bases"`; here open or not).
+ * - a push or a schedule never counts: on `epic/*` it has the allowance, and the final PR's head
+ *   is measured by its own pull request.
+ * @param {{ event: string, headBranch: string, bases: string[] }} run
+ */
+export function allowanceFree(run) {
+  if (run.bases.some((base) => base.startsWith('epic/'))) return false;
+  if (run.event === 'pull_request') return true;
+  if (run.event === 'workflow_dispatch') return !run.headBranch.startsWith('epic/');
+  return false;
+}
+
+/**
+ * The `static` job the budgets step reads (#2210): of the CI `static` check runs at the head,
+ * the newest of those whose workflow run measured without the Epic's allowance. A run with the
+ * allowance never counts, whatever its result and however new.
+ * @param {{ name: string, conclusion: string | null, url: string, sha: string,
+ *   startedAt: string | null, suite: number }[]} checks
+ * @param {{ id: number, event: string, headBranch: string, suite: number }[]} runs
+ * @param {Record<string, string[]>} bases the bases of every pull request from each branch
+ * @returns {SizeCheck | null}
+ */
+export function sizeCheckOf(checks, runs, bases) {
+  const free = checks
+    .filter((check) => check.name === 'static')
+    .flatMap((check) => {
+      const run = runs.find((each) => each.suite === check.suite);
+      if (!run) return [];
+      const ok = allowanceFree({ ...run, bases: bases[run.headBranch] ?? [] });
+      return ok ? [{ check, run }] : [];
+    })
+    .sort((a, b) => (b.check.startedAt ?? '').localeCompare(a.check.startedAt ?? ''));
+  const newest = free[0];
+  if (!newest) return null;
+  return {
+    conclusion: newest.check.conclusion,
+    url: newest.check.url,
+    sha: newest.check.sha,
+    event: newest.run.event,
+    runId: newest.run.id,
+  };
+}
+
 /** @param {Facts} facts @returns {Verdict} */
 function judgeBudgets(facts) {
   if (!facts.budgets) return unseen("GitHub didn't say when the budgets were last set");
   if (!facts.budgets.length) return missing('no size budget file was found at the finished code');
+  // After bundled code changed, a budget is still held when a `CI / static` job that ran without
+  // the Epic's allowance (`sizeCheckOf`) passed at the finished code (#2210): the job read by its
+  // name, never the whole rollup, and a run with the allowance never counts.
+  const head = headOf(facts);
+  const size = facts.sizeCheck;
+  const measured = !!size && size.conclusion === 'success' && !!head && size.sha === head;
+  /** @type {string[]} */
+  const changed = [];
   for (const budget of facts.budgets) {
     if (!budget.changed) return unseen(`GitHub didn't list what changed after ${budget.file}`);
+    if (budget.changed.length && measured) {
+      changed.push(...budget.changed);
+      continue;
+    }
     if (budget.changed.length) {
       return missing(
         `${count(budget.changed.length, 'file')} of bundled code changed after ${budget.file} ` +
-          `was last set (${short(budget.sha)}): measure and set it again ` +
-          `(the first: ${budget.changed[0]})`,
+          `was last set (${short(budget.sha)}): measure and set it again, or let \`CI / static\` ` +
+          "pass at the finished code without the Epic's allowance (the final PR's own run, or " +
+          `a dispatch) (the first: ${budget.changed[0]})`,
       );
     }
   }
   const newest = [...facts.budgets].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  const shas = [...new Set(facts.budgets.map((budget) => short(budget.sha)))];
+  const files = [...new Set(changed)];
   return done(
-    `set at ${facts.budgets.map((budget) => short(budget.sha)).join(' and ')} ` +
-      `(${time(newest?.date)}), and no bundled code changed after`,
+    `set at ${shas.join(' and ')} (${time(newest?.date)}), and ` +
+      (files.length && size
+        ? `after it ${count(files.length, 'file')} of bundled code changed (the first: ` +
+          `${files[0]}), and \`CI / static\` held every budget at ${short(head)} with no Epic ` +
+          `allowance (${size.event} run ${size.runId}); a budget may sit up to one KB above ` +
+          'what the code now measures'
+        : 'no bundled code changed after'),
+    files.length && size ? size.url : null,
   );
 }
 
@@ -556,8 +634,8 @@ function judgeFinalPr(facts) {
     `#${facts.finalPr.number} closes ${count(facts.fixes.fixed.length, 'issue')}, each fixed by ` +
       'a lane PR' +
       (facts.fixes.toRead.length
-        ? `; ${facts.fixes.toRead.length} to read before the merge, whose newest comment says ` +
-          'it is not done'
+        ? `; ${facts.fixes.toRead.length} to read before the merge (\`node scripts/epic-fixes.mjs ` +
+          `${facts.epic}\` lists them)`
         : ''),
     facts.finalPr.url,
   );
@@ -682,7 +760,17 @@ function judgeJourneys(facts) {
   }
   if (looks.length) return missing(`the recorded run left out ${looks.join(', ')}: ${how}`);
   const passed = (proof.passed ?? 0) + (proof.flaky ?? 0);
-  if (proof.absent || proof.skipped || passed + (proof.failed ?? 0) < proof.listed) {
+  const excused = proof.excused ?? [];
+  // An excused skip names its place, its look and its reason (the recorder held the rest: the
+  // test's own `test.skip`, and a pass in another look); a proof whose skips don't is none.
+  if (excused.some((skip) => !skip.at || !skip.look || !skip.reason)) {
+    return missing(`the recorded run excuses a skip without its place, look or reason: ${how}`);
+  }
+  if (
+    proof.absent ||
+    proof.skipped ||
+    passed + (proof.failed ?? 0) + excused.length < proof.listed
+  ) {
     return missing(
       `the recorded run is partial: of ${proof.listed} journeys in the four looks, ` +
         `${passed} passed, ${proof.absent} didn't run and ${proof.skipped} were skipped: ${how}`,
@@ -696,7 +784,8 @@ function judgeJourneys(facts) {
   }
   return done(
     `all ${proof.listed} journeys of the four looks passed at ${short(proof.sha)}` +
-      (proof.flaky ? `, ${proof.flaky} passed on a second try` : ''),
+      (proof.flaky ? `, ${proof.flaky} passed on a second try` : '') +
+      (excused.length ? `, but ${excusedWords(excused)}` : ''),
     proof.url,
   );
 }
@@ -908,13 +997,15 @@ function judgeRemoteBranches(facts) {
   const left = finals.filter((branch) => facts.remoteBranches?.includes(branch));
   if (left.length) {
     const epicOnly = left.length === 1 && left[0] === `epic/${facts.epic}`;
+    // Once `epic/<n>` is gone, nothing is left to go last.
+    const epicGone = !left.includes(`epic/${facts.epic}`);
     const named = left.map((branch) => `\`${branch}\``).join(' and ');
     if (judgeMainGreen(facts).state !== 'done') {
       return waiting(
         epicOnly
           ? `${named} stays until main's 24 hours have passed, and goes last`
-          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed; ` +
-              `\`epic/${facts.epic}\` goes last`,
+          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed` +
+              (epicGone ? '' : `; \`epic/${facts.epic}\` goes last`),
         'time',
       );
     }
@@ -922,7 +1013,8 @@ function judgeRemoteBranches(facts) {
       epicOnly
         ? `${named} is still on GitHub: delete it, last`
         : `${named} ${left.length > 1 ? 'are' : 'is'} still on GitHub: delete ` +
-            `${left.length > 1 ? 'them' : 'it'}, \`epic/${facts.epic}\` last`,
+            `${left.length > 1 ? 'them' : 'it'}` +
+            (epicGone ? '' : `, \`epic/${facts.epic}\` last`),
     );
   }
   return done(
@@ -1694,6 +1786,7 @@ export function formatProof(proof) {
       `**Closing step \`journeys\` (${title}): recorded.** At ${short(proof.sha)}, in ` +
         `${(proof.looks ?? []).join(', ')}: ${proof.passed ?? 0} passed, ${proof.failed ?? 0} failed` +
         (proof.flaky ? `, ${proof.flaky} passed on a second try` : '') +
+        (proof.excused?.length ? `; ${excusedWords(proof.excused)}` : '') +
         '.',
     );
   } else {
@@ -1712,7 +1805,12 @@ export function formatProof(proof) {
     '',
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
   );
-  return lines.join('\n');
+  const body = lines.join('\n');
+  // A proof that wouldn't be read back is never written.
+  if (machineLine(body) === null) {
+    throw new Error("the proof's words hide its own mark (a code fence line?): write them plainly");
+  }
+  return body;
 }
 
 /**
@@ -1748,21 +1846,32 @@ export function readProofs(comments) {
 }
 
 /**
+ * @typedef {{ type?: string, description?: string | null }} ReportAnnotation
+ * @typedef {{ projectName?: string, status?: string, annotations?: ReportAnnotation[],
+ *   results?: { annotations?: ReportAnnotation[] }[] }} ReportTest
  * @typedef {{ title?: string, file?: string, line?: number, column?: number,
- *   tests?: { projectName?: string, status?: string }[] }} ReportSpec
+ *   tests?: ReportTest[] }} ReportSpec
  * @typedef {{ title?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
  * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string } }} Report
  */
 
 /**
+ * @typedef {{ key: string, id: string, at: string, look: string, status: string,
+ *   skip: { reason: string | null, fixme: boolean } }} ReportedTest
+ * `id` names the test in every look (its file, place and titles), `at` is its `file:line`, and
+ * `skip` is what its annotations say of a skip: the reason of its own `test.skip`, and whether a
+ * `test.fixme` marked it.
+ */
+
+/**
  * Every test of a Playwright JSON report (or of `playwright test --list --reporter=json`): a key
  * that names it the same in both, its look and its status.
- * @param {unknown} report @returns {{ key: string, look: string, status: string }[]}
+ * @param {unknown} report @returns {ReportedTest[]}
  */
 export function testsOf(report) {
   const r = /** @type {Report} */ (report);
   if (!Array.isArray(r.suites)) throw new Error("this isn't Playwright's JSON report");
-  /** @type {{ key: string, look: string, status: string }[]} */
+  /** @type {ReportedTest[]} */
   const out = [];
   /** @param {ReportSuite} suite @param {string[]} path */
   const walk = (suite, path) => {
@@ -1771,10 +1880,24 @@ export function testsOf(report) {
       for (const test of spec.tests ?? []) {
         const look = test.projectName ?? '';
         const where = `${spec.file ?? ''}:${spec.line ?? 0}:${spec.column ?? 0}`;
+        const id = `${where} ${[...here, spec.title ?? ''].join(' › ')}`;
+        // A skip made in the test's body is in its result's annotations; one made before it ran,
+        // in the test's. Both are read.
+        const notes = [
+          ...(test.annotations ?? []),
+          ...(test.results ?? []).flatMap((result) => result.annotations ?? []),
+        ];
+        const reason = notes
+          .filter((note) => note.type === 'skip')
+          .map((note) => (note.description ?? '').replace(/\s+/g, ' ').trim())
+          .find(Boolean);
         out.push({
-          key: `${look} ${where} ${[...here, spec.title ?? ''].join(' › ')}`,
+          key: `${look} ${id}`,
+          id,
+          at: `${spec.file ?? ''}:${spec.line ?? 0}`,
           look,
           status: test.status ?? 'skipped',
+          skip: { reason: reason ?? null, fixme: notes.some((note) => note.type === 'fixme') },
         });
       }
     }
@@ -1785,26 +1908,68 @@ export function testsOf(report) {
 }
 
 /**
+ * @typedef {{ at: string, look: string, reason: string }} Excused
+ * A skipped journey the run is whole without (#2210): its test skipped itself in this look, with
+ * a reason, and passed in another look of the same run.
+ */
+
+/**
+ * Why a skipped journey isn't one the run is whole without, or null when it is: the skip must be
+ * the test's own `test.skip` with a reason (not a `test.fixme`, nor a skip with none), and the
+ * same test must have passed in another look of the same report, so a skip in every look is never
+ * taken.
+ * @param {ReportedTest} test @param {Set<string>} passed the ids of tests that passed in a look
+ * @returns {string | null}
+ */
+function unexcused(test, passed) {
+  if (test.skip.fixme) return 'a `test.fixme`';
+  if (!test.skip.reason) return 'skipped with no reason';
+  if (!passed.has(test.id)) return 'passed in no other look';
+  return null;
+}
+
+/**
  * What a journeys run did, held against the suite's own list at the same commit (`--list` with
  * every look): each listed journey passed, passed on a second try (flaky), failed, was skipped, or
  * is absent from the report (a `--grep`, a spec file or a look left out, or a run cut short). A
- * look counts only when every one of its listed journeys passed. Journeys the report has beyond
- * the list (`@long` ones) are not counted.
+ * skip is `excused` when its test skipped itself with a reason and passed in another look; any
+ * other is `skipped`, and `refused` says why. A look counts only when every one of its listed
+ * journeys passed or is excused. Journeys the report has beyond the list (`@long` ones) are not
+ * counted.
  * @param {unknown} report @param {unknown} list
  */
 export function journeysOf(report, list) {
   const listed = testsOf(list);
-  const ran = new Map(testsOf(report).map((test) => [test.key, test.status]));
+  const tests = testsOf(report);
+  const ran = new Map(tests.map((test) => [test.key, test]));
+  const passedIn = new Set(
+    tests
+      .filter((test) => test.status === 'expected' || test.status === 'flaky')
+      .map((test) => test.id),
+  );
   const counts = { passed: 0, flaky: 0, failed: 0, skipped: 0, absent: 0 };
+  /** @type {Excused[]} */
+  const excused = [];
+  /** @type {{ at: string, look: string, why: string }[]} */
+  const refused = [];
   /** @type {Set<string>} */
   const short = new Set();
   for (const test of listed) {
-    const status = ran.get(test.key);
+    const got = ran.get(test.key);
+    const status = got?.status;
     if (status === 'expected') counts.passed++;
     else if (status === 'flaky') counts.flaky++;
     else if (status === 'unexpected') counts.failed++;
-    else if (status === undefined) counts.absent++;
-    else counts.skipped++;
+    else if (!got) counts.absent++;
+    else {
+      const why = status === 'skipped' ? unexcused(got, passedIn) : `status ${status}`;
+      if (why === null) {
+        excused.push({ at: got.at, look: got.look, reason: got.skip.reason ?? '' });
+        continue;
+      }
+      counts.skipped++;
+      refused.push({ at: got.at, look: got.look, why });
+    }
     if (status !== 'expected' && status !== 'flaky') short.add(test.look);
   }
   const looks = [...new Set(listed.map((test) => test.look))].filter((look) => !short.has(look));
@@ -1812,8 +1977,21 @@ export function journeysOf(report, list) {
     looks: LOOKS.filter((look) => looks.includes(look)),
     listed: listed.length,
     ...counts,
+    excused,
+    refused,
     startedAt: /** @type {Report} */ (report).stats?.startTime ?? null,
   };
+}
+
+/**
+ * The excused skips of a journeys run, as its proof and its step's line name them.
+ * @param {Excused[]} excused
+ */
+export function excusedWords(excused) {
+  return (
+    `${count(excused.length, 'skip')} by the test's own \`test.skip\`, passed in another look: ` +
+    excused.map((skip) => `${skip.at} in ${skip.look} (${skip.reason})`).join('; ')
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1900,6 +2078,16 @@ export function parseArgs(argv) {
     }
     if (args.mode === 'prove' && !/^https:\/\/\S+$/.test(args.words[0] ?? '')) {
       throw new Error(`--prove ${found.id} takes a link (https://…) to what was seen\n${usage}`);
+    }
+    // A fence line in the words would run to the comment's end and hide the proof's own mark.
+    const fenced = [args.note ?? '', ...args.words].find((words) =>
+      /^ {0,3}(`{3,}|~{3,})/m.test(words),
+    );
+    if (fenced !== undefined && (args.mode === 'prove' || args.mode === 'waits')) {
+      throw new Error(
+        `--${args.mode === 'prove' ? 'note' : 'waits'}'s words can't hold a code fence line ` +
+          "(``` or ~~~ at a line's start): it would hide the proof's own mark",
+      );
     }
     if (args.mode === 'waits' && !args.words.length) {
       throw new Error(`--waits ${found.id} takes what Stephan is asked for\n${usage}`);

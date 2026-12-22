@@ -27,7 +27,9 @@ isn't held*, and a gap is a bug.
    not by eye.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
-   with other people's pending changes in its old text, or, where no unit can be written, made
+   with other people's pending changes in its old text (except on a link reference definition's
+   lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
+   or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
@@ -135,6 +137,11 @@ failure repeats from its seed. To try more:
 REDLINES_FUZZ=300 pnpm exec vitest run packages/format/src/<suite>.test.ts   # more documents
 REDLINES_SEED=<n> pnpm exec vitest run packages/format/src/table-cols-random.test.ts   # from one seed
 ```
+
+`definitions.test.ts` draws edits on the lines of link reference definitions (a title, an address
+in angle brackets or on a line of its own, in a quote and a list item, LF and CRLF, another person's
+insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
+that micromark reads the file as its newest view and every order of decisions alike (#1997).
 
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
@@ -443,11 +450,23 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
-- An edit on a link reference definition's own line (Backspace at the end of its address, Return
-  at the end of a definition whose address is on a line of its own) writes its marker on that line,
-  which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
-  loses its address (#1997). Text typed on the line under the definitions opens on a line of its
-  own since #1849 (format §3.2).
+- A tracked letter typed inside a reference link's label (`See [foo] here.`, `[food]: …` elsewhere)
+  is written inside the brackets, where the file reads no link and the newest view reads one: the
+  narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
+  Typing beside another person's pending text right above or under a definition can still split
+  their insertion, or leave a newest view a line off: 229 of the 8,627 edits that #2165's
+  differential draws on and beside definitions read otherwise, at the Epic and since.
+  `definitionLines` (`definitions.ts`) misses a definition right after indented code, and takes
+  definition-like lines in an HTML comment or `<pre>` that spans blank lines for definitions: the
+  review of #2165 found 12 of 4,228 narrowed reads that disagree with the whole body's, 4 of them
+  wrongly safe, all after indented code. Return inside a definition's address, in a quote that is
+  another person's pending insertion, is refused with "A change at the start of this line can't be
+  tracked" (14 rows in that review; a broken file before #2165), where asking to accept their
+  change first would do; Return in the middle of a label, in a quote or an item with another
+  person's change in it, is asked about (16 rows). In 1 MB with 5,000 definitions a key beside
+  another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
+  a key that took 2.3 s); at 100 definitions the difference is within noise.
+
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
