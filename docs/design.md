@@ -2433,6 +2433,13 @@ syntax Markdown needs, and never shows them.
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
+- **⌘↩ opens a paragraph after the block** (Return at its end, wherever the caret is in it). At
+  the end of a list item's paragraph, its last too, the new paragraph is the item's, never a new
+  item, in Redlines and in Plain alike, so a picture pasted next is the item's (#2230): a tight
+  list turns loose, and with Track Changes on it is written as a replacement of the list where it
+  can't be written as it is (format §3.12). Where another person has a pending change in the list,
+  the list is never replaced: if the paragraph can't be written as it is, ⌘↩ makes a new item, as
+  Return does. Over a nested list right under the paragraph it makes a new item too.
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
