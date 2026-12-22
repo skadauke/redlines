@@ -1,0 +1,196 @@
+// @vitest-environment happy-dom
+// Lines pasted as plain text at a caret in a quote or a list item stay in it (#2191): the lines after
+// the first take the quote's `>` or the item's indent, `>` alone on a blank line of a quote, as the
+// same lines pasted as Markdown do (`place`). A line that already starts with a quote mark, in a
+// quote, or is indented at all, in an item, is left as it is: a quote copied from elsewhere isn't
+// quoted twice (#1964). Before, the later lines went in at the line's start, outside. Each row
+// three ways (plain text, Paste as Plain Text, Redlines' own copy), LF and CRLF, Track Changes off
+// and on: on is one insertion that reads as off once accepted, and rejecting it gives the file back.
+import { describe, expect, it } from 'vitest';
+import {
+  acceptAll,
+  applyChanges,
+  newestView,
+  parse,
+  rejectAll,
+  type MarkRange,
+} from '@redlines/format';
+import { checkInvariants, notation, runScript, type Step } from './script.ts';
+
+interface Row {
+  name: string;
+  doc: string;
+  paste: string;
+  /** The file with Track Changes off. */
+  off: string;
+  /** Why accepting Track Changes on doesn't yet give the file with it off, which still holds. */
+  known?: string;
+}
+
+const rows: Row[] = [
+  {
+    name: 'two paragraphs at the end of a quote',
+    doc: '> quote‸⏎⏎after⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '> quotepqa⏎>⏎> pqb‸⏎⏎after⏎',
+  },
+  {
+    name: 'two lines in the middle of a quote’s line',
+    doc: '> quo‸te⏎',
+    paste: 'pqa⏎pqb',
+    off: '> quopqa⏎> pqb‸te⏎',
+  },
+  {
+    name: 'two paragraphs at the end of an item',
+    doc: '- item‸⏎- next⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '- itempqa⏎⏎  pqb‸⏎- next⏎',
+  },
+  {
+    name: 'two paragraphs at the end of an item’s second paragraph',
+    doc: '- item⏎⏎  para‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '- item⏎⏎  parapqa⏎⏎  pqb‸⏎',
+  },
+  {
+    name: 'two paragraphs at the end of a numbered item',
+    doc: '1. one‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '1. onepqa⏎⏎   pqb‸⏎',
+  },
+  {
+    name: 'two paragraphs at the end of a task (the box is the item’s text)',
+    doc: '- [ ] task‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '- [ ] taskpqa⏎⏎  pqb‸⏎',
+  },
+  {
+    name: 'two paragraphs in a quote in an item',
+    doc: '- > quote‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '- > quotepqa⏎  >⏎  > pqb‸⏎',
+  },
+  {
+    name: 'two paragraphs in an item in a quote',
+    doc: '> - item‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '> - itempqa⏎>⏎>   pqb‸⏎',
+  },
+  {
+    name: 'two paragraphs in a callout',
+    doc: '> [!NOTE]⏎> text‸⏎',
+    paste: 'pqa⏎⏎pqb',
+    off: '> [!NOTE]⏎> textpqa⏎>⏎> pqb‸⏎',
+  },
+  {
+    name: 'a quote’s lines, already quoted, into a quote: not quoted twice',
+    doc: '> quote‸⏎',
+    paste: 'pqa⏎>⏎> pqb',
+    off: '> quotepqa⏎>⏎> pqb‸⏎',
+  },
+  {
+    name: 'lines already indented for the item: left as they are (#1964)',
+    doc: '- item‸⏎',
+    paste: 'pqa⏎⏎  pqb',
+    off: '- itempqa⏎⏎  pqb‸⏎',
+  },
+  {
+    name: 'a paragraph and a list of its own into a quote',
+    doc: '> quote‸⏎',
+    paste: 'pqa⏎⏎- x⏎- y',
+    off: '> quotepqa⏎>⏎> - x⏎> - y‸⏎',
+  },
+  {
+    name: 'a paragraph and a fence into an item',
+    doc: '- item‸⏎',
+    paste: 'pqa⏎⏎```⏎code⏎```',
+    off: '- itempqa⏎⏎  ```⏎  code⏎  ```‸⏎',
+    known:
+      'a paste that ends in a fence in an item gains a blank line with Track Changes on (#2191)',
+  },
+];
+
+/** The ways a paste comes as plain text. */
+const ways: { name: string; step: (text: string) => Step }[] = [
+  { name: 'plain text', step: (text) => ({ paste: text }) },
+  { name: 'Paste as Plain Text', step: (text) => ({ paste: text, plain: true }) },
+  {
+    name: 'Redlines’ own copy',
+    step: (text) => ({ paste: text, html: '<div data-redlines="1"><p>x</p></div>' }),
+  },
+];
+
+const plain = (file: string) => notation(file.replace(/\r\n/g, '\n'));
+
+describe('lines pasted as plain text into a quote or a list item stay in it (#2191)', () => {
+  for (const row of rows) {
+    for (const way of ways) {
+      for (const eol of ['LF', 'CRLF']) {
+        it(`${row.name}, as ${way.name} (${eol})`, () => {
+          const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
+          const keys = [way.step(crlf(row.paste).replaceAll('⏎', '\n'))];
+          const run = (tc: boolean) =>
+            runScript({ name: row.name, doc: crlf(row.doc), keys, tc, expect: {} });
+          const off = run(false);
+          expect(off.caret.replaceAll('\r', ''), 'Track Changes off').toBe(row.off);
+          const on = run(true);
+          expect(on.refusals, 'no refusal').toEqual([]);
+          // One insertion, its line breaks splits in it.
+          const kinds = parse(on.file).marks.map((m) => m.kind);
+          expect(
+            kinds.filter((k) => k !== 'split'),
+            'one insertion',
+          ).toEqual(['ins']);
+          const accepted = plain(applyChanges(on.file, acceptAll(on.file)));
+          if (row.known) expect(accepted, `still: ${row.known}`).not.toBe(plain(off.file));
+          else expect(accepted, 'accepted, as off').toBe(plain(off.file));
+          expect(plain(applyChanges(on.file, rejectAll(on.file))), 'rejected, the file').toBe(
+            plain(on.start),
+          );
+          checkInvariants(on);
+        });
+      }
+    }
+  }
+});
+
+/** Another person's pending changes beside the paste. */
+const beside: { name: string; doc: string }[] = [
+  { name: 'after another person’s insertion in a quote', doc: '> quote <ins>bo</ins>‸⏎' },
+  { name: 'before another person’s insertion in a quote', doc: '> quote ‸<ins>bo</ins>⏎' },
+  { name: 'after another person’s insertion in an item', doc: '- item <ins>bo</ins>‸⏎- next⏎' },
+  { name: 'in a quote above another person’s line', doc: '> quote‸⏎> a <ins>bo</ins> line⏎' },
+  { name: 'in an item above another person’s item', doc: '- item‸⏎- <ins>bo item</ins>⏎' },
+];
+
+describe('lines pasted into a quote or an item beside another person’s change (#2191)', () => {
+  for (const row of beside) {
+    for (const eol of ['LF', 'CRLF']) {
+      it(`${row.name} (${eol})`, () => {
+        const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
+        const on = runScript({
+          name: row.name,
+          doc: crlf(row.doc),
+          keys: [{ paste: crlf('pqa⏎⏎pqb').replaceAll('⏎', '\n') }],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals, 'no refusal').toEqual([]);
+        const bo = (file: string) =>
+          parse(file)
+            .marks.filter((m) => m.entry.by === 'bo')
+            .map((m) => `${m.id} ${m.kind}`);
+        expect(bo(on.file), 'the other person’s change, never folded').toEqual(bo(on.start));
+        const mine = (m: MarkRange) => m.entry.by !== 'bo';
+        const text = (file: string) => newestView(file).text.replace(/\r\n/g, '\n');
+        expect(
+          text(applyChanges(on.file, rejectAll(on.file, mine))),
+          'my paste rejected, the file',
+        ).toBe(text(on.start));
+        expect(text(applyChanges(on.file, acceptAll(on.file, mine)))).toMatch(/pqa[\s\S]*pqb/);
+        checkInvariants(on);
+      });
+    }
+  }
+});
