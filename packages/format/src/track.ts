@@ -159,6 +159,7 @@ import {
   readsOtherMicromark,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
+import { againInOwnSub } from './own-sub-again.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -6268,7 +6269,15 @@ export function widenedFirstEdits(
     // Nor is white space at the start of a heading's text, after the marker (#1608).
     const spaced = headingStartSpacesAll(text, itemStartSpacesAll(text, cellEdits(text, edits)));
     if (spaced.length === 0) return { ...NO_EDITS };
-    return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
+    return againInOwnSub(
+      text,
+      spaced,
+      ctx,
+      (made) => widenedAtOnce(text, spaced, made) ?? editsWideningOnce(text, spaced, made, true),
+      (again, more, made) =>
+        widenedAtOnce(again, more, made) ?? editsWideningOnce(again, more, made, true),
+      readsOtherOnce,
+    );
   });
 }
 
@@ -6338,6 +6347,28 @@ function lineBreakBehind(
 }
 
 function editsWidening(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  // An edit in the new text of the author's own substitution changes it in place, or takes it away
+  // where it gives its old text back; it never writes one inside it (#2031). A grid table is fitted
+  // to its grid first (format §9.7), and keeps its own writes.
+  if (text.includes('<!--sub ') && gridEdits(text, edits)) {
+    return editsWideningOnce(text, edits, ctx, widening);
+  }
+  return againInOwnSub(
+    text,
+    edits,
+    ctx,
+    (made) => editsWideningOnce(text, edits, made, widening),
+    (again, more, made) => editsWideningOnce(again, more, made, true),
+    readsOtherOnce,
+  );
+}
+
+function editsWideningOnce(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,
