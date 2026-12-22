@@ -34,6 +34,7 @@ import { plainPastes } from '../tracked/clipboard.ts';
 import { isWidenedNotice } from '../tracked/intent.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { openBlock, textWithoutOpen } from './open.ts';
+import { pushAll } from '../many.ts';
 
 /**
  * Lets the event loop turn, which a loop of scripts must do now and then (`await settle()`, once a
@@ -997,7 +998,7 @@ function sampleDecisions(
         else {
           text = next;
           progress = true;
-          later.push(...freed());
+          pushAll(later, freed());
         }
       }
       pending = later.filter(present);
@@ -1120,7 +1121,7 @@ export function decisionProblems(
     const found: string[] = [];
     for (const [set, results] of outcomes) {
       const tokens = set.split(' ').filter(Boolean);
-      if (tokens.every((token) => token.startsWith(how))) found.push(...results);
+      if (tokens.every((token) => token.startsWith(how))) pushAll(found, results);
     }
     return found;
   };

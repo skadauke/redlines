@@ -66,6 +66,7 @@ import { acceptEdge, carriedMoves, rejectCarried, resyncCarried } from './moved-
 import type { CarriedMove } from './moved-blocks.ts';
 import type { MarkRange, Parsed, PayloadMarks, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalView, syntaxOnly } from './views.ts';
+import { maxOf, minOf, pushAll } from './many.ts';
 
 type Action = 'accept' | 'reject';
 
@@ -222,7 +223,7 @@ function decisionChanges(
   const remove = (range: Range) => changes.push({ from: range.from, to: range.to, insert: '' });
   for (const [index, segment] of mark.segments.entries()) {
     if (mark.kind === 'fmt' && reader) {
-      changes.push(...formatDecision(reader, mark, segment, action));
+      pushAll(changes, formatDecision(reader, mark, segment, action));
       continue;
     }
     // The opener goes with its carrier, if it has one.
@@ -235,7 +236,7 @@ function decisionChanges(
       const to = action === 'accept' ? open.to : splitEnd(text, segment.open, deletions, limit);
       changes.push({ from: open.from, to, insert: '' });
     } else if (mark.kind === 'del') {
-      if (action === 'accept') changes.push(...acceptedOpener(parsed, mark, index, segment));
+      if (action === 'accept') pushAll(changes, acceptedOpener(parsed, mark, index, segment));
       else changes.push({ from: open.from, to: open.to, insert: restored });
     } else if (action === 'reject' && mark.kind === 'ins') {
       changes.push({ ...whole, insert: '' });
@@ -245,7 +246,7 @@ function decisionChanges(
       // Accepting keeps the new text and drops the markers, the old text and the marks in it, but a
       // comment in it stays: on its text, where the new text has it unchanged, and else as a point
       // comment where the new text starts (format §3.12, #1313).
-      changes.push(...acceptedOpener(parsed, mark, index, segment, comments));
+      pushAll(changes, acceptedOpener(parsed, mark, index, segment, comments));
       if (close) remove(closerRange(text, close));
     } else {
       // Accepting keeps the text and drops the markers; a highlight is dismissed either way.
@@ -1035,12 +1036,12 @@ function decideNow(
     .flatMap((mark) =>
       decisionChanges(text, limit, deletions, mark, action, eol, reader, parsed, comments),
     );
-  for (const { move, edge } of edges) raw.push(...acceptEdge(text, move, edge));
+  for (const { move, edge } of edges) pushAll(raw, acceptEdge(text, move, edge));
   for (const move of carried) {
-    raw.push(...rejectCarried(text, move));
+    pushAll(raw, rejectCarried(text, move));
     for (const mark of move.inner) travelling.add(mark.id);
   }
-  raw.push(...piecesJoined(text, parsed, marks));
+  pushAll(raw, piecesJoined(text, parsed, marks));
   // Accepting the deletion of a pending split's whole break cancels the split (format §3.4, #1811):
   // it stands for nothing then, and its marker would take the next line break written after it for
   // its own.
@@ -1067,7 +1068,7 @@ function decideNow(
       const mine = new Set([...wanted].filter((id) => here.has(id)));
       if (mine.size === 0) continue;
       const done = decideRows(text, parsed, table, mine, action, eol);
-      raw.push(...done.changes);
+      pushAll(raw, done.changes);
       for (const id of done.decided) {
         found.add(id);
         decidedIds.add(id);
@@ -1088,7 +1089,7 @@ function decideNow(
       const mine = new Set([...wanted].filter((id) => here.has(id)));
       if (mine.size === 0) continue;
       const done = decideCols(text, parsed, table, mine, action);
-      raw.push(...done.changes);
+      pushAll(raw, done.changes);
       for (const id of done.decided) {
         found.add(id);
         decidedIds.add(id);
@@ -1227,6 +1228,9 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
  * Accepts a change: the markers go and the new text stays, so a deleted text is gone for good. An
  * insertion that holds other people's changes leaves them pending. A highlight is dismissed.
  *
+ * Decides the one mark `id` names. A decision by id that format §5.4 means takes the mark's whole
+ * suggestion: pass `suggestionOf(parse(text), id)` to `acceptMarks`, as the command line does.
+ *
  * @throws EditError when there is no such change, when it is a comment, when its kind is not decided
  *   yet (`not supported in v0.1`), or when the ledger can't be read.
  */
@@ -1238,6 +1242,8 @@ export function accept(text: string, id: string, dialect?: MarkdownDialect): Tex
  * Rejects a change: an insertion goes with everything inside it, a deletion's text comes back as
  * plain text, a substitution gives the old text back and a format change undoes its operations. A
  * comment on text that goes becomes a point comment where the text was.
+ *
+ * Decides the one mark `id` names; for its whole suggestion, as `accept` says, use `rejectMarks`.
  *
  * @throws EditError as `accept` does, and when the text of a format change no longer has the
  *   formatting that rejecting takes away (`no-legal-placement`).
@@ -1322,8 +1328,8 @@ function selected(parsed: Parsed, filter?: (mark: MarkRange) => boolean): MarkRa
 /** Where a mark is: from its first opener to the end of its last segment. */
 function extentOf(mark: MarkRange): Range {
   return {
-    from: Math.min(...mark.segments.map((segment) => segment.open.from)),
-    to: Math.max(...mark.segments.map((segment) => (segment.close ?? segment.content).to)),
+    from: minOf(mark.segments.map((segment) => segment.open.from)),
+    to: maxOf(mark.segments.map((segment) => (segment.close ?? segment.content).to)),
   };
 }
 
@@ -1343,7 +1349,7 @@ export function changesIn(parsed: Parsed, range?: Range): MarkRange[] {
     for (const table of tablesOfText(parsed.text, parsed)) {
       const whole = {
         from: table.from,
-        to: Math.max(table.to, ...table.deletions.map(({ mark }) => extentOf(mark).to)),
+        to: Math.max(table.to, maxOf(table.deletions.map(({ mark }) => extentOf(mark).to))),
       };
       for (const id of rowMarkIds(table)) extents.set(id, whole);
       for (const id of colMarkIds(table)) extents.set(id, whole);

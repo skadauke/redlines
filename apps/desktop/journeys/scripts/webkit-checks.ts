@@ -17,6 +17,7 @@ import { webkit, type Browser } from '@playwright/test';
 import {
   CHECKS,
   NOT_RUN_HERE,
+  capped,
   judge,
   readLine,
   type Check,
@@ -175,7 +176,7 @@ function print(outcome: Outcome): void {
     ? `${outcome.done.passed} passed, ${outcome.done.failed} failed`
     : `no done line within ${limit / 1000} s`;
   console.log(`${outcome.failures.length ? 'FAIL' : 'ok  '} ${prefix} ${counts}`);
-  for (const { row, detail } of outcome.red) console.log(`       red: ${row} ${detail}`);
+  for (const { row, detail } of outcome.red) console.log(`       red: ${row} ${capped(detail)}`);
   for (const { row, issue } of outcome.knownRed) console.log(`       known red (${issue}): ${row}`);
   for (const { row, issue, seen } of outcome.stale) {
     console.log(`       known red (${issue}) but ${seen}: ${row}; remove it from the list`);

@@ -5,6 +5,7 @@
 // the file holds around them comes in through `JoinGuards`.
 
 import { LINE_PREFIX } from './track.ts';
+import { pushAll } from './many.ts';
 
 /** A word, a run of whitespace, or one other character (punctuation, an emoji): the pieces a
  * replacement is compared in. A word keeps its accents, digits and underscores. */
@@ -524,11 +525,11 @@ export function joinedHunks(before: string, after: string, guards: JoinGuards): 
   const out: Run[] = [];
   for (const part of blocksOf(runs, before, guards.lead)) {
     if (part.kind !== 'block') {
-      out.push(...part.runs);
+      pushAll(out, part.runs);
       continue;
     }
     const joined = joinRuns(part.runs, before, guards, part.at, spans);
-    out.push(...(part.besideBarrier ? joined : wholeBlock(joined, guards, part.at, spans)));
+    pushAll(out, part.besideBarrier ? joined : wholeBlock(joined, guards, part.at, spans));
   }
   return hunksOf(out);
 }

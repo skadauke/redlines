@@ -1,3 +1,4 @@
+// @not-whole-tree: the script it imports lists Quarto's output folders
 // The Quarto check (scripts/quarto-check.ts, docs/research/quarto-check.md) needs Quarto to render,
 // which CI's ordinary jobs don't have. What it feeds Quarto is built by the format library, and that
 // part is held here: the marked-up probe holds changes at the hazardous places, no marker stands on a

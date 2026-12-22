@@ -13,6 +13,7 @@ import type { Hit } from './inline.ts';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
 import type { Parsed, Range } from './types.ts';
+import { pushAll } from './many.ts';
 
 export { isOlderPunctuation, isPunctuation, isSpace };
 
@@ -464,11 +465,11 @@ export function readLayout(
   const spans: Span[] = [];
   let cell = 0;
   for (const wall of [...walls, v.length]) {
-    spans.push(...readEmphasis(outer, cell, wall, joints, punctuation));
+    pushAll(spans, readEmphasis(outer, cell, wall, joints, punctuation));
     cell = wall + 1;
   }
   for (const link of links) {
-    spans.push(...readEmphasis(inner, link.text.from, link.text.to, joints, punctuation));
+    pushAll(spans, readEmphasis(inner, link.text.from, link.text.to, joints, punctuation));
   }
   for (const code of found.code) {
     const run = /^`+/.exec(v.slice(code.from, code.to))?.[0].length ?? 1;
@@ -481,7 +482,7 @@ export function readLayout(
       close: { from: code.to - run - pad, to: code.to },
     });
   }
-  spans.push(...readTagSpans(v, hits, links, walls, spans));
+  pushAll(spans, readTagSpans(v, hits, links, walls, spans));
   for (const { open, close } of spans) {
     roles.fill(SYNTAX, open.from, open.to);
     roles.fill(SYNTAX, close.from, close.to);

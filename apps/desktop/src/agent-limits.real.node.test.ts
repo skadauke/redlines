@@ -1,3 +1,4 @@
+// @not-whole-tree: it lists a scratch home folder
 // What an agent can really read at "This folder and my home folder", with the real programs: the
 // command lines the providers write (`claudeArgs`, `codexArgs`), run against a scratch home folder
 // that has what a real one has: visible folders, a `~/Documents` that is a link into a cloud folder,

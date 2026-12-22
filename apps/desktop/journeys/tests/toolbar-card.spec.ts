@@ -69,6 +69,7 @@ test.describe('the bar and the review card of a place @views', () => {
     await expect(bubble(j).getByRole('button', { name: 'Reply' })).toBeVisible();
     await j.shot('right-click-comment');
     await j.press('Escape');
+    await j.settle();
     await j.click('highlight', { button: 'right' });
     await expect(bubble(j)).toContainText('Highlighted');
     await j.shot('right-click-highlight');

@@ -35,7 +35,10 @@ isn't held*, and a gap is a bug.
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
    whether to make the edit without tracking, as for any edit that no unit holds, and an agent is
-   refused (#1601). A key that
+   refused (#1601). So too where a replacement would take another person's change or comment into
+   its old text, as Backspace taking a heading item out of its list under a fence would (#2202):
+   the question is to make the edit without tracking, which keeps their marks, never to accept
+   theirs so that the replacement can be written. A key that
    does nothing and says nothing is a bug. `refusals.node.test.ts` holds it: every place in the sources that refuses an
    edit has a tier in `refusals.ts`, and a new one is a red test.
    Typing a reference or a citation next to another person's insertion in a `.qmd`, with Track Changes
@@ -474,6 +477,13 @@ its case; each is a bug. The list is what has been found, not a count of what is
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
 
+- Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
+  written as a replacement of the item only where it is its list's first, outside a quote, with no
+  marker in the list and the block above and 600 characters at most (#2202, format §3.12).
+  Anywhere else it keeps the fine write, whose old text is the break, the marker and a word: every
+  order of decisions reads right, but the old item is not drawn as a struck block above the new
+  heading.
+
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
@@ -544,7 +554,7 @@ its case; each is a bug. The list is what has been found, not a count of what is
   words that say whose change to decide first (such a file is still accepted and rejected byte for
   byte); and files that already hold an opener at the left edge between two items, or another
   person's widened replacement with an empty item under the text, which new edits no longer write,
-  are not checked.
+  are not checked (both #2277).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks

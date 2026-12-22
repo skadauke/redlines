@@ -39,6 +39,7 @@ import { citationsStamp } from './quarto-cites.ts';
 import { targetsOf } from './quarto-refs.ts';
 import { mountReading, outerDoc, readingImages, rootState } from './reading.ts';
 import { selectionIn } from './reveal.ts';
+import { maxOf } from '../many.ts';
 
 /** A column: where its body is in the document, its text, and its share of the width. */
 interface Column {
@@ -293,7 +294,7 @@ class ColumnsWidget extends WidgetType {
   }
 
   override get estimatedHeight(): number {
-    return Math.max(...this.texts.map((text) => text.split('\n').length)) * 28;
+    return maxOf(this.texts.map((text) => text.split('\n').length)) * 28;
   }
 
   override toDOM(view: EditorView): HTMLElement {

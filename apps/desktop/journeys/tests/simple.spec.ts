@@ -134,6 +134,7 @@ test.describe('the simple look @views', () => {
       await check(`after Shift+→${i + 1}`);
     }
     // A click at the end of the line that ends in a deletion, and on the line of a deleted block.
+    await j.settle();
     const end = await j.pointOf('for the team');
     await j.page.mouse.click(end.x + 600, end.y);
     await check('after a click past the end of a line');
