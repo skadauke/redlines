@@ -5,7 +5,7 @@
 // gives the file back, a tight list tight again. ⌘↩ in a paragraph outside a list is unchanged.
 import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkInvariants, runScript } from './script.ts';
+import { checkInvariants, runScript, type Step } from './script.ts';
 
 /** The document with the caret, and the body after ⌘↩ and `x` with Track Changes off. */
 const rows: [name: string, doc: string, off: string][] = [
@@ -70,7 +70,7 @@ describe('⌘↩ where a paragraph in the item can’t be written as it is: what
   ];
   for (const [name, doc, n, off] of cases) {
     it(name, () => {
-      const keys = [...Array<string>(n).fill('Mod-Enter'), { type: 'x' }];
+      const keys: Step[] = [...Array<Step>(n).fill('Mod-Enter'), { type: 'x' }];
       const plain = runScript({ name, doc, keys, tc: false, expect: {} });
       expect(plain.refusals).toEqual([]);
       expect(plain.caret).toBe(off);
