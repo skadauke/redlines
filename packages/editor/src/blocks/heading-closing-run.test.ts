@@ -4,73 +4,10 @@
 // (`# Above. #two`). The run goes with the break, with the spaces in front of it (`# Above.two`):
 // Track Changes off writes that file, and Track Changes on reads alike in every order of decisions,
 // LF and CRLF, with no heading made.
-import {
-  acceptMarks,
-  applyChanges,
-  EditError,
-  newestView,
-  originalView,
-  parse,
-  rejectMarks,
-} from '@redlines/format';
-import { micromark } from 'micromark';
+import { newestView, parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
+import { headingsMadeByDecisions } from './decision-headings.ts';
 import { runScript, scriptRows } from './script.ts';
-
-// headingsMadeByDecisions, as in decision-headings.ts, which comes in with #2156: when it is in,
-// this copy goes.
-/** The headings micromark reads in a file's text, front matter left out. */
-const headings = (markdown: string): string[] =>
-  [
-    ...micromark(markdown.replace(/^---\r?\ntitle: T\r?\n---\r?\n/, '')).matchAll(
-      /<h\d>([^]*?)<\/h\d>/g,
-    ),
-  ].map((m) => m[1]!.replace(/\s+/g, ' '));
-
-/**
- * The headings that some order of up to three decisions (a group decided as one, as people decide
- * it) makes in the newest or the original view, and that neither `before` (the file before the key,
- * either view) nor `off` (the file Track Changes off writes) has.
- */
-function headingsMadeByDecisions(before: string, off: string, file: string): string[] {
-  const known = new Set([
-    ...headings(newestView(before).text),
-    ...headings(originalView(before).text),
-    ...headings(off),
-  ]);
-  const found = new Set<string>();
-  const look = (text: string) => {
-    for (const view of [newestView(text).text, originalView(text).text]) {
-      for (const h of headings(view)) if (!known.has(h)) found.add(h);
-    }
-  };
-  const units = (text: string): string[][] => {
-    const byGroup = new Map<string, string[]>();
-    for (const mark of parse(text).marks) {
-      const key = mark.entry.group ?? `#${mark.id}`;
-      byGroup.set(key, [...(byGroup.get(key) ?? []), mark.id]);
-    }
-    return [...byGroup.values()];
-  };
-  const walk = (text: string, depth: number) => {
-    look(text);
-    if (depth === 0) return;
-    for (const ids of units(text)) {
-      for (const decide of [acceptMarks, rejectMarks]) {
-        let next: string;
-        try {
-          next = applyChanges(text, decide(text, ids));
-        } catch (error) {
-          if (error instanceof EditError) continue;
-          throw error;
-        }
-        walk(next, depth - 1);
-      }
-    }
-  };
-  walk(file, 3);
-  return [...found];
-}
 
 const ROWS: [string, string, 'Delete' | 'Backspace'][] = [
   ['# Above. #‸⏎⏎> two', '# Above.two', 'Delete'],
