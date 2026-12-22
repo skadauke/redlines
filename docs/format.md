@@ -1607,8 +1607,11 @@ No line of a paragraph, heading, list item, block quote, footnote, table row or 
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
 checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
 a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
-carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
-lines. In CommonMark, a line
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). A file written before in the other
+shape, `- [ ] - <!--ins k3x9-->⏎  New <!--/k3x9-->Text here.`, is read by this rule with no edit:
+the line break is the insertion's own text, so its newest view is `- [ ] - ⏎  New Text here.`,
+which the file reads as, accepting writes that break, and rejecting gives `- [ ] - Text here.` as
+before (#2116). This includes continuation and lazy lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
@@ -2564,15 +2567,19 @@ and the break stays, plain: a blank line there changes nothing that is rendered,
 its white space and its line break out plain too, leaving the blocks as far apart as the original
 has them. Where the next block follows with no blank line and the blocks would read otherwise, the
 split is cancelled as before.
-Taking the last line break out of the break cancels the split. In another person's break, the text
-is refused until that change is decided, white space too: it would part the break, and rejecting the
-split would then take one of its line breaks away and leave the other. Deleting the text again gives
-the blank line back: where a deletion brings two of your splits together, the second right behind
-the first's break, the first's break takes the second's in, as far as it reads, and the second's
-marker goes, or moves behind it with the rest of its break, as Enter makes them. Deleting such a
-line together with a line break of it leaves the other line break, as in plain text: a deletion of
-nothing but your own pending text and splits writes no marker, wherever it starts. Where the marker
-of a comment stands in it, which stays, the deletion is placed as any change is.
+Taking the last line break out of the break cancels the split. In another person's break, text
+(white space too) can't stand as an insertion of its own: it would part the break, and rejecting
+the split would then take one of its line breaks away and leave the other. It is written as a
+replacement of the unit that holds the break, their split in its old text (§3.12). With
+`One two <!--split k3x9-->⏎⏎three four.`, an `x` typed on the blank line is
+`<!--sub w8nn One two <!-\-split k3x9-\->\n\nthree four.-->⏎⏎One two ⏎x⏎three four.<!--/w8nn-->`.
+The same holds for lines and blocks typed in another person's break in a list item. Deleting the
+text again gives the blank line back: where a deletion brings two of your splits together, the
+second right behind the first's break, the first's break takes the second's in, as far as it reads,
+and the second's marker goes, or moves behind it with the rest of its break, as Enter makes them.
+Deleting such a line together with a line break of it leaves the other line break, as in plain text:
+a deletion of nothing but your own pending text and splits writes no marker, wherever it starts.
+Where the marker of a comment stands in it, which stays, the deletion is placed as any change is.
 
 **Typing under a bullet that the view reads as an underline.** A line break typed at the start of
 the text of a bullet item that stands under a line of text, or under the line of the item it is in,
@@ -3278,14 +3285,16 @@ text where it is, line breaks and prefixes too, and nothing around it is widened
 of it stays and its closer stays behind text; where that leaves it reading as its old text with a
 run of a quote's blank lines read as one line, which renders the same, it goes too, and its new
 text stays, plain.
-Any other edit in the new text of your own substitution (one segment, no other marker in it or
-mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
-change of yours inside it. Where text it writes gives the old text back, up to the line breaks
-around it and the blank line its closer's own line leaves, the substitution and its ledger entry
-go, and the bytes are as they were before it (text deleted back to it is the rule above).
-Otherwise, where it would be written as a mark of its own, it is written as the one substitution
-of the old text by the text it now reads, as the first edit was, with a new id; only where that
-write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Any other edit in the new text of your own substitution (one segment, no other marker in it or mark
+in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
+substitution of yours inside it. (Return there still writes a split of yours inside it, as in an
+insertion: `<!--sub k3x9 old words-->new <!--split w8nn-->⏎⏎nice words<!--/k3x9-->`.) Where text it
+writes gives the old text back, up to the line breaks around it and the blank line its closer's own
+line leaves, the substitution and its ledger entry go, and the bytes are as they were before it
+(text deleted back to it is the rule above). Otherwise, where it would be written as a mark of its
+own, it is written as the one substitution of the old text by the text it now reads, as the first
+edit was, with a new id; only where that write would read otherwise is the mark of its own kept. An
+edit that is refused stays refused.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
@@ -5390,7 +5399,9 @@ front matter in R Markdown and Quarto.
   set in a key and named in a value (`wobble: &x {? &k {v: *x} : 1, other: *k}`). Redlines changes
   nothing in it, as above, and reading it says the ledger is damaged. A map that is a key is read
   as text, so a key that names the map it stands in (`&x {? *x : 1}`) is read as before, and so is
-  such a value where the reader takes only text, in a setting, a version or a mark's note.
+  such a value where the reader takes only text: in a setting, a version, a mark's `at` or note, and
+  a reply's text or `likes`. A mark's `by` and a person's name are no such places: a value there
+  that is not text is a damaged ledger, whether it holds itself or not.
 - Text after the ledger is tolerated, though the editor never puts any there. It stays where it
   is: the ledger is written again in place, and removing the ledger leaves that text after the
   body. A change that another tool makes there stays there, and has its entry in the ledger in
