@@ -59,16 +59,34 @@ export function proseOf(body) {
 const NEGATION =
   /(?:\bnot|\bcannot|\bnever|\bno longer|\bwithout|n['’]t)(?:\s*(?:,[^,\n]{1,40},|\([^()\n]{1,40}\)))?\s*$/i;
 
+/**
+ * A quoted example in a lane PR's prose, on one line: `"does not close #5"`, `**"Fixes #1926" not
+ * earned**` (#2210). A lane PR quotes the words it is about; it doesn't close by them.
+ */
+const QUOTED = /"[^"\n]{0,200}"|“[^”\n]{0,200}”/g;
+
+/**
+ * A closing word that waits for something: "Close #1850 after that run", "… once #2177 merges"
+ * (#2210). Narrow on purpose: "Fixes #12 when the list is empty", "… if a cell holds a pipe",
+ * "… after an undo" or "… once the list is empty" says what a real fix fixes. `after` and `once`
+ * wait only on something named: "that", "this", "it" or a number.
+ */
+const CONDITION = /^[\s,]*(?:until|as soon as|(?:after|once) (?:that|this|it|#\d+))\b/i;
+
 /** What joins a second closing word, a bare verb, to a negated first: "does not close #5 or fix #6". */
 const JOINED = /^\s*,?\s*(?:or|and|nor)\s*$/i;
 
 /**
  * Every number a body names with GitHub's closing keywords and an optional colon (`#N`,
- * `owner/name#N` of this repository, or a link to one of its issues), and whether a negation
- * comes right before the keyword.
- * @param {string} body @param {string} repo @returns {{ number: number, negated: boolean }[]}
+ * `owner/name#N` of this repository, or a link to one of its issues), whether a negation
+ * comes right before the keyword, and whether a condition comes right after it. A lane PR's body
+ * (`lane`) is read as a person writes it: a closing word in quotes is an example, `quoted`, to be
+ * read by hand (#2210). The final PR's is read as GitHub reads it, quotes and all, since GitHub
+ * closes by it.
+ * @param {string} body @param {string} repo @param {boolean} [lane]
+ * @returns {{ number: number, negated: boolean, conditional: boolean, quoted: boolean }[]}
  */
-function closingWords(body, repo) {
+function closingWords(body, repo, lane = false) {
   const name = repo.replace(/[.\\/]/g, '\\$&');
   const ref = `(?:#|${name}#|https://github\\.com/${name}/(?:issues|pull)/)(\\d+)`;
   const keyword = new RegExp(
@@ -76,7 +94,10 @@ function closingWords(body, repo) {
     'gi',
   );
   const prose = proseOf(body);
-  /** @type {{ number: number, negated: boolean }[]} */
+  const quotes = lane
+    ? [...prose.matchAll(QUOTED)].map((m) => [m.index, m.index + m[0].length])
+    : [];
+  /** @type {{ number: number, negated: boolean, conditional: boolean, quoted: boolean }[]} */
   const out = [];
   let previousEnd = -1;
   /** @type {boolean} */
@@ -95,7 +116,14 @@ function closingWords(body, repo) {
       JOINED.test(prose.slice(previousEnd, match.index).replace(/[*_~]/g, ''));
     /** @type {boolean} */
     const negated = joined || NEGATION.test(before);
-    out.push({ number: Number(match[1]), negated });
+    const after = prose.slice(match.index + match[0].length, match.index + match[0].length + 40);
+    const quoted = quotes.some(([from = 0, to = 0]) => match.index > from && match.index < to);
+    out.push({
+      number: Number(match[1]),
+      negated,
+      conditional: lane && CONDITION.test(after),
+      quoted,
+    });
     previousEnd = match.index + match[0].length;
     previousNegated = negated;
   }
@@ -116,14 +144,53 @@ export function closedBy(body, repo) {
 }
 
 /**
- * The issues a body names with a closing word right after a negation, and closes nowhere else in
- * it (#1841). Sorted, without repeats.
+ * The issues a lane PR closes (#2210): as `closedBy`, but a quoted closing word is an example and
+ * one that waits for something ("Close #1850 after that run") closes nothing yet; both are read by
+ * hand (`quotedIn`, `laterIn`). Sorted, without repeats.
  * @param {string} body @param {string} repo
  */
-export function negatedIn(body, repo) {
-  const closes = new Set(closedBy(body, repo));
-  const found = closingWords(body, repo)
-    .filter((word) => word.negated && !closes.has(word.number))
+export function laneCloses(body, repo) {
+  const found = closingWords(body, repo, true)
+    .filter((word) => !word.negated && !word.conditional && !word.quoted)
+    .map((word) => word.number);
+  return [...new Set(found)].sort((a, b) => a - b);
+}
+
+/**
+ * The issues a lane PR names with a closing word that waits for something, and closes nowhere
+ * else in it (#2210). Sorted, without repeats.
+ * @param {string} body @param {string} repo
+ */
+export function laterIn(body, repo) {
+  const closes = new Set(laneCloses(body, repo));
+  const found = closingWords(body, repo, true)
+    .filter((word) => word.conditional && !word.negated && !word.quoted && !closes.has(word.number))
+    .map((word) => word.number);
+  return [...new Set(found)].sort((a, b) => a - b);
+}
+
+/**
+ * The issues a lane PR names with a closing word in quotes, and closes nowhere else in it (#2210):
+ * an example, or a quoted title, which a person reads. Sorted, without repeats.
+ * @param {string} body @param {string} repo
+ */
+export function quotedIn(body, repo) {
+  const closes = new Set(laneCloses(body, repo));
+  const found = closingWords(body, repo, true)
+    .filter((word) => word.quoted && !closes.has(word.number))
+    .map((word) => word.number);
+  return [...new Set(found)].sort((a, b) => a - b);
+}
+
+/**
+ * The issues a body names with a closing word right after a negation, and closes nowhere else in
+ * it (#1841). Sorted, without repeats. `lane`: read as a lane PR's (`laneCloses`).
+ * @param {string} body @param {string} repo @param {boolean} [lane]
+ */
+export function negatedIn(body, repo, lane = false) {
+  const closes = new Set(lane ? laneCloses(body, repo) : closedBy(body, repo));
+  const found = closingWords(body, repo, lane)
+    .filter((word) => word.negated && !word.quoted && !closes.has(word.number))
     .map((word) => word.number);
   return [...new Set(found)].sort((a, b) => a - b);
 }
@@ -154,10 +221,14 @@ export function notDone(body) {
 }
 
 /**
- * @typedef {{ number: number, body: string }} LanePr
+ * @typedef {{ number: number, body: string, mergedAt?: string | null,
+ *   mergeCommit?: { oid: string } | null }} LanePr
  * @typedef {{ number: number, comment: { body: string, createdAt: string } | null }} IssueNote
  * @typedef {{ epic: number, lanePrs: LanePr[], labelled: number[],
- *   finalPr: { number: number, body: string } | null, notes: IssueNote[], pulls?: number[] }} Facts
+ *   finalPr: { number: number, body: string } | null, notes: IssueNote[], pulls?: number[],
+ *   pastPin?: number[] }} Facts
+ * `pastPin`: for a named final PR (#2210), the lane PRs merged into `epic/<n>` that its pinned
+ * commit doesn't hold: their issues belong to the next Epic.
  * `pulls` are the numbers, among those that the lane PRs and the final PR name with a closing
  * word, that GitHub says are pull requests (#1534); none, when it wasn't asked.
  */
@@ -178,12 +249,22 @@ export function check(facts, repo) {
   /** @param {number} number @param {string} who */
   const namedPull = (number, who) =>
     pullNamedBy.set(number, [...(pullNamedBy.get(number) ?? []), who]);
+  /** Issues fixed only by lane PRs merged after a named final PR's pin (#2210): the next Epic's.
+   * @type {Map<number, number[]>} */
+  const afterPin = new Map();
+  const after = new Set(facts.pastPin ?? []);
+  /** @param {LanePr} pr */
+  const pastPin = (pr) => after.has(pr.number);
+  const inPin = facts.lanePrs.filter((pr) => !pastPin(pr));
   for (const pr of facts.lanePrs) {
-    for (const issue of closedBy(pr.body, repo)) {
+    const past = pastPin(pr);
+    for (const issue of laneCloses(pr.body, repo)) {
       if (pulls.has(issue)) namedPull(issue, `lane PR #${pr.number}`);
+      else if (past) afterPin.set(issue, [...(afterPin.get(issue) ?? []), pr.number]);
       else fixedBy.set(issue, [...(fixedBy.get(issue) ?? []), pr.number]);
     }
   }
+  for (const issue of fixedBy.keys()) afterPin.delete(issue);
   const fixed = [...fixedBy.keys()].sort((a, b) => a - b);
   const closing = facts.finalPr ? closedBy(facts.finalPr.body, repo) : null;
   for (const issue of closing ?? []) {
@@ -199,12 +280,30 @@ export function check(facts, repo) {
         `${who.length > 1 ? 'name' : 'names'} it with a closing word, so it is not on the list.`,
     );
   }
-  // "Does not close #N" closes nothing here, but GitHub would close it: read by hand (#1841).
-  for (const pr of facts.lanePrs) {
-    for (const issue of negatedIn(pr.body, repo)) {
-      problems.push(
-        `#${pr.number} names #${issue} after a negation, so it is left off the list (into ` +
-          "the Epic's branch it closes nothing on GitHub either): check by hand that it isn't done.",
+  /** @type {string[]} */
+  const toRead = [];
+  // "Does not close #N" and "Close #N after that run" close nothing here, nor on GitHub (into the
+  // Epic's branch): read by hand, not a problem of the list (#1841, #2210).
+  for (const pr of inPin) {
+    for (const issue of negatedIn(pr.body, repo, true)) {
+      if (fixedBy.has(issue)) continue;
+      toRead.push(
+        `#${pr.number} names #${issue} after a negation, so it is left off the list: check by ` +
+          "hand that it isn't done.",
+      );
+    }
+    for (const issue of quotedIn(pr.body, repo)) {
+      if (fixedBy.has(issue) || pulls.has(issue)) continue;
+      toRead.push(
+        `#${pr.number} names #${issue} with a closing word in quotes, as an example or a title, ` +
+          'so it is left off the list: check by hand whether it fixes it.',
+      );
+    }
+    for (const issue of laterIn(pr.body, repo)) {
+      if (fixedBy.has(issue)) continue;
+      toRead.push(
+        `#${pr.number} says to close #${issue} only once something else is done, so it is left ` +
+          'off the list: check by hand whether it is.',
       );
     }
   }
@@ -215,7 +314,7 @@ export function check(facts, repo) {
     );
   }
   for (const issue of facts.labelled) {
-    if (!fixedBy.has(issue)) {
+    if (!fixedBy.has(issue) && !afterPin.has(issue)) {
       problems.push(
         `#${issue} is labelled \`fixed-on-epic\`, but no lane PR merged into ` +
           `\`epic/${facts.epic}\` fixes it.`,
@@ -243,8 +342,6 @@ export function check(facts, repo) {
     }
   }
 
-  /** @type {string[]} */
-  const toRead = [];
   for (const note of facts.notes) {
     if (!fixedBy.has(note.number) || !note.comment) continue;
     const words = notDone(note.comment.body);
@@ -258,7 +355,7 @@ export function check(facts, repo) {
       );
     }
   }
-  return { fixed, fixedBy, inFinal, problems, toRead };
+  return { fixed, fixedBy, inFinal, problems, toRead, afterPin };
 }
 
 /** @param {Facts} facts @param {ReturnType<typeof check>} result */
@@ -274,6 +371,19 @@ export function format(facts, result) {
     '',
     ...result.fixed.map((issue) => `Fixes #${issue}`),
     '',
+    ...(result.afterPin.size
+      ? [
+          '### After the pin',
+          '',
+          `Fixed by lane PRs merged into \`epic/${facts.epic}\` after the final PR's pinned ` +
+            "commit: not in it, and left for the next Epic's final PR.",
+          '',
+          ...[...result.afterPin]
+            .sort(([a], [b]) => a - b)
+            .map(([issue, prs]) => `- #${issue} (${prs.map((n) => `#${n}`).join(', ')})`),
+          '',
+        ]
+      : []),
     '### Problems',
     '',
     ...(result.problems.length ? result.problems.map((p) => `- ${p}`) : ['None.']),
@@ -378,6 +488,41 @@ function client(owner, name) {
 }
 
 /**
+ * When a commit was made (its committer's date): for a merge into the Epic's branch, when it
+ * merged. @param {string} owner @param {string} name @param {string} sha
+ */
+async function committedAt(owner, name, sha) {
+  const { body } = await client(owner, name).fetch(`/repos/${owner}/${name}/commits/${sha}`);
+  return /** @type {{ commit: { committer: { date: string } } }} */ (body).commit.committer.date;
+}
+
+/**
+ * The lane PRs that a pinned commit doesn't hold (#2210). Those merged before the pin was made
+ * are in it; each merged after is asked of GitHub, since a pin pushed or rebased onto the Epic's
+ * branch is dated before it landed: its merge commit is in the pin when comparing it with the pin
+ * finds the pin ahead or the same. One without a merge commit is taken as in the pin, so that its
+ * issue, if the final PR leaves it out, is a problem rather than hidden.
+ * @param {string} owner @param {string} name @param {LanePr[]} lanePrs @param {string} pinned
+ * @returns {Promise<number[]>}
+ */
+export async function pastPinOf(owner, name, lanePrs, pinned) {
+  const at = await committedAt(owner, name, pinned);
+  const gh = client(owner, name);
+  /** @type {number[]} */
+  const out = [];
+  for (const pr of lanePrs) {
+    const merge = pr.mergeCommit?.oid;
+    if (!pr.mergedAt || pr.mergedAt <= at || !merge) continue;
+    const { body } = await gh.fetch(
+      `/repos/${owner}/${name}/compare/${merge}...${pinned}?per_page=1`,
+    );
+    const status = /** @type {{ status?: string }} */ (body).status;
+    if (status !== 'ahead' && status !== 'identical') out.push(pr.number);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
  * @typedef {{ pageInfo: { hasNextPage: boolean, endCursor: string | null },
  *   nodes: { number: number, body: string, state: string, mergedAt: string | null }[] }} PrPage
  */
@@ -392,7 +537,7 @@ async function prs(owner, name, refs, states) {
     $states: [PullRequestState!], $after: String) {
     repository(owner: $owner, name: $name) {
       pullRequests(baseRefName: $base, headRefName: $head, states: $states, first: 100,
-        after: $after) { pageInfo { hasNextPage endCursor } nodes { number body state mergedAt } } } }`;
+        after: $after) { pageInfo { hasNextPage endCursor } nodes { number body state mergedAt mergeCommit { oid } } } } }`;
   /** @type {PrPage['nodes']} */
   const out = [];
   /** @type {string | null} */
@@ -494,9 +639,12 @@ export function parseArgs(argv) {
  * What GitHub says of an Epic's Fixes list: its lane PRs, its final PR, the issues labelled
  * `fixed-on-epic`, the numbers that are pull requests and each fixed issue's newest comment.
  * The closing check (`epic-close.mjs`) reads it too.
- * @param {number} epic @param {number | null} final @param {string} repo @returns {Promise<Facts>}
+ * `pinned`: a named final PR's pinned commit (#2210), when `final` is given; with no `final`, the
+ * one the Epic's issue records. Lane PRs merged after it aren't in the final PR.
+ * @param {number} epic @param {number | null} final @param {string} repo
+ * @param {string | null} [pinned] @returns {Promise<Facts>}
  */
-export async function gather(epic, final, repo) {
+export async function gather(epic, final, repo, pinned = null) {
   const [owner = '', name = ''] = repo.split('/');
   const lanePrs = await prs(owner, name, { base: `epic/${epic}` }, ['MERGED']);
   /** @type {{ number: number, body: string, mergedAt: string | null } | null} */
@@ -532,6 +680,7 @@ export async function gather(epic, final, repo) {
       );
     }
     finalPr = { number: pr.number, body: pr.body, mergedAt: pr.mergedAt };
+    pinned = namedOnIssue.pinned;
   } else {
     const finals = await prs(owner, name, { base: 'main', head: `epic/${epic}` }, [
       'OPEN',
@@ -540,7 +689,10 @@ export async function gather(epic, final, repo) {
     finalPr = finals.find((pr) => pr.state === 'OPEN') ?? finals[0] ?? null;
   }
   // Every number a closing word names, asked of GitHub: a pull request is not an issue (#1534).
-  const named = new Set(lanePrs.flatMap((pr) => closedBy(pr.body, repo)));
+  // A quoted one too: a pull request quoted as an example is no note to read (#2210).
+  const named = new Set(
+    lanePrs.flatMap((pr) => [...laneCloses(pr.body, repo), ...quotedIn(pr.body, repo)]),
+  );
   for (const issue of finalPr ? closedBy(finalPr.body, repo) : []) named.add(issue);
   /** @type {Facts} */
   const facts = {
@@ -549,6 +701,7 @@ export async function gather(epic, final, repo) {
     labelled: await labelled(owner, name, epic),
     finalPr,
     notes: [],
+    pastPin: pinned ? await pastPinOf(owner, name, lanePrs, pinned) : [],
     pulls: await pullRequestsAmong(
       owner,
       name,

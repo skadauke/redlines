@@ -81,6 +81,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
 import {
@@ -159,6 +160,7 @@ import {
   readsOtherMicromark,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
@@ -971,6 +973,22 @@ const THEIR_BREAK_TAKEN =
  * that line break is pending. */
 const THEIR_BREAK_CHANGED =
   'This edit changes a line break that someone else inserted. Accept or reject that line break first.';
+
+/**
+ * The refusals of edits on a definition's lines where every unit that holds the edit holds another
+ * person's pending change, which is never folded into the author's (#1997): their change is in the
+ * edit's way (`theirsInTheWayOf`). The refusal is the one the edit had.
+ */
+const theirsInTheWay = new WeakSet<EditError>();
+
+/**
+ * Whether `error` refused an edit on a definition's lines because another person's pending change is
+ * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
+ * can't be made either (it would split their change), it asks whether to accept their change.
+ */
+export function theirsInTheWayOf(error: EditError): boolean {
+  return theirsInTheWay.has(error);
+}
 
 /**
  * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
@@ -6641,6 +6659,13 @@ function editsWideningIn(
         ) {
           throw new ReadsOtherwise();
         }
+        // A marker on a definition's lines, which leaves every link that uses it with no address
+        // (#1997): the unit is replaced, holding no other person's mark, or the edit is asked about.
+        if (widening && definitionReadsOtherwise(text, list, written.changes)) {
+          const whole = definitionUnit(text, list, ctx.author.handle, again);
+          if (whole) return whole;
+          throw new ReadsOtherwise();
+        }
         if (widening && (escapedOther || readsOtherAtBoundary(text, asked, written.changes))) {
           // A write the format accepts that a reader of the file reads otherwise than the newest
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
@@ -6787,7 +6812,19 @@ function editsWideningIn(
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
-    return widenedEdits(text, edits, again(), error);
+    const whole = widenedEdits(text, edits, again(), error);
+    // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
+    // a definition's line (#1997).
+    if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
+      return whole;
+    }
+    const narrow = definitionUnit(text, edits, ctx.author.handle, again);
+    if (narrow) return narrow;
+    // Every unit that holds it holds another person's change: theirs is in the edit's way.
+    if (error instanceof EditError && holdsTheirs(text, whole.changes, ctx.author.handle)) {
+      theirsInTheWay.add(error);
+    }
+    throw error;
   }
   // A split's marker on a bullet that reads two ways (#443): the unit is replaced where that reads
   // alike in the file and the newest view, and the person is told where it can't.
@@ -7290,6 +7327,8 @@ export function readsOtherAtBoundary(
   // A write right after a deletion that rejecting would leave a bare marker before reads alike as it
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
+  // An edit on a link reference definition's lines whose markers leave it no definition (#1997).
+  if (definitionReadsOtherwise(text, edits, changes)) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
   // A deletion from the block before a moved block's copy into it (#1517): the unit that holds the
   // whole move is replaced, as for one across the copy's end.
@@ -7344,6 +7383,81 @@ export function readsOtherAtBoundary(
     // asks here, as `trackedEdits` does, so that both replace the unit.
     delimiterOrdersDiffer(text, edits, changes)
   );
+}
+
+/**
+ * Whether `changes`, the fine write of `edits` on a link reference definition's lines, puts a
+ * marker on the lines of one (format §3.2, rule 9, #1997), where the file reads it as text and what
+ * uses its label has no address, or reads otherwise than its newest view another way (an opener
+ * alone on its line under definitions in a tight item, which makes it loose), in the file or in
+ * some order of its decisions.
+ */
+function definitionReadsOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  if (!onDefinitionLines(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  if (markedDefinitionLines(after) > markedDefinitionLines(text)) return true;
+  if (readsOtherMicromark(text, changes, true)) return true;
+  // (or in some order of decisions: rejecting a split right above an item's definition joins its
+  // marker line to the definition's, a closer and all)
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  return ordersReadOtherwiseNear(after, first, last);
+}
+
+/** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
+ * deciding the author's change would decide theirs. */
+function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.entry.by !== author)
+      .map((mark) => mark.id),
+  );
+  if (theirs.size === 0) return false;
+  return payloadMarksOf(parse(applyChanges(text, changes))).some(({ mark }) => theirs.has(mark.id));
+}
+
+/**
+ * The replacement of the unit that holds `edits` on a definition's lines (#1997), where it reads as
+ * its newest view and alike in every order of decisions, and holds no other person's mark in its
+ * old text: their change stays theirs to decide, never folded into the author's. The unit the
+ * ladder takes first, and where that holds their mark, the narrower one without the block beside
+ * it. Undefined where neither is written.
+ */
+function definitionUnit(
+  text: string,
+  edits: readonly TextChange[],
+  author: string,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  for (const narrow of [false, true]) {
+    let whole: TrackedEdits | undefined;
+    try {
+      whole = widenedAtOnce(text, edits, again(), narrow, true);
+    } catch {
+      // no unit holds it
+    }
+    if (whole && definitionWrites(text, whole, author)) return whole;
+  }
+  return undefined;
+}
+
+/**
+ * Whether `whole`, a replacement of the unit that holds an edit on a definition's lines, is
+ * written (#1997): it holds no other person's mark in its old text, puts no marker on a
+ * definition's line, and reads as its newest view and alike in every order of decisions.
+ */
+function definitionWrites(text: string, whole: TrackedEdits, author: string): boolean {
+  if (holdsTheirs(text, whole.changes, author)) return false;
+  const after = applyChanges(text, whole.changes);
+  if (markedDefinitionLines(after) > markedDefinitionLines(text)) return false;
+  if (readsOtherMicromark(text, whole.changes)) return false;
+  const first = Math.min(...whole.changes.map((change) => change.from));
+  const last = Math.max(...whole.changes.map((change) => change.from + change.insert.length));
+  return !ordersReadOtherwiseNear(after, first, last);
 }
 
 /**

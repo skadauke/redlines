@@ -25,6 +25,7 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
@@ -95,7 +96,7 @@ const HIDES =
 /** The error of an edit at a delimiter that another person's pending change leaves reading otherwise
  * than the newest view (#265): the editor asks to accept those changes, then makes the edit (design
  * §3.4); a caller that can't ask has nothing to offer but the words. */
-const ACCEPT_FIRST =
+export const ACCEPT_FIRST =
   "This edit can't be made with Track Changes off without accepting the pending changes next to it, which would make the file read otherwise than it does now. Accept or reject them first, or turn on Track Changes.";
 
 /** The way around a refusal next to a mark: decide it, or for a comment, which has nothing to
@@ -721,12 +722,16 @@ function edited(
     // a reader of the file reads otherwise than the newest view, where the same edit in the plain text
     // would not (a marker between a `*` and its neighbor, #265). The format has no fine write then,
     // and the unit's rewrite takes the other person's changes in (design §3.4), which the person is
-    // asked about: the error is the editor's cue. Read only where an edit touches a delimiter.
+    // asked about: the error is the editor's cue. Read only where an edit touches a delimiter. So is
+    // an edit on a link reference definition's lines in another person's change, which their marks
+    // around the untracked text would leave no definition (#1997).
     if (
       !half &&
       changes.length > 0 &&
       ((atDelimiter(text, changes) && readsOtherMicromark(text, changes)) ||
-        readsOtherInDecisions(text, changes)) &&
+        readsOtherInDecisions(text, changes) ||
+        (onDefinitionLines(text, [edit]) &&
+          markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text))) &&
       // Only where the editor has something to accept (`acceptPlan`): a paragraph with only comments
       // and highlights has no change to decide, and the edit is written as it was.
       changesIn(parse(text), unitRange(text, edit)).length > 0

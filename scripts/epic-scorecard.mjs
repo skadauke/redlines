@@ -30,7 +30,7 @@ import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { namedFinal } from './epic-final.mjs';
-import { closedBy } from './epic-fixes.mjs';
+import { laneCloses } from './epic-fixes.mjs';
 
 /**
  * @typedef {{ number: number, headRefName: string, createdAt: string, mergedAt: string,
@@ -232,7 +232,7 @@ export function leadTimes(facts) {
   /** @type {Map<number, string[]>} */
   const merges = new Map();
   for (const pr of facts.prs) {
-    for (const issue of closedBy(pr.body ?? '', repo)) {
+    for (const issue of laneCloses(pr.body ?? '', repo)) {
       merges.set(issue, [...(merges.get(issue) ?? []), pr.mergedAt]);
     }
   }
