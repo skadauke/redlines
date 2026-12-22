@@ -234,6 +234,7 @@ test.describe('a misspelled word in a text field @views', () => {
       el.focus();
       el.setSelectionRange(el.value.indexOf('redy'), el.value.indexOf('for') + 3);
     });
+    // settle: a word of the reply's own field, which the editor doesn't draw.
     const at = await pointOfWord(box, 'redy');
     await j.page.mouse.click(at.x, at.y, { button: 'right' });
     await expect(rows(j)).toHaveText(['Cut', 'Copy', 'Paste', 'Select All']);
