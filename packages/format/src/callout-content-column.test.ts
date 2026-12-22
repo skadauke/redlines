@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
+import { divFenceLines } from './div-ends.ts';
 import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
@@ -100,4 +101,21 @@ describe('text typed under a callout’s fence, not at its content column or at 
       });
     });
   }
+});
+
+describe('the fences the judge reads (#2286)', () => {
+  it('are no lines inside a marker’s payload, the ledger or an HTML comment', () => {
+    withDialect('pandoc', () => {
+      const text = file(
+        '<!--sub fb37 ::::: {.outer}\n::: {.panel-tabset}\nx\n:::\n-->\n\nb\n<!--/fb37-->\n' +
+          'a-b\n:::::\n\n<!--\n::: {.note}\n-->\n\n::::: {.outer}\nBody.\n:::::',
+        { fb37: 'ada' },
+      );
+      const lines = divFenceLines(text).map((range) => text.slice(range.from, range.to));
+      expect(lines.toSorted()).toEqual([':::::', '::::: {.outer}']);
+      expect(divFenceLines(text).every((range) => range.from > text.indexOf('Body.') - 20)).toBe(
+        true,
+      );
+    });
+  });
 });

@@ -7,6 +7,7 @@
 
 import { isPandoc } from './dialect.ts';
 import { frontMatterEnd, lineEnd, lineStart } from './blocks.ts';
+import { scan } from './scan.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
 
@@ -53,10 +54,27 @@ function quoteOf(line: string, most = Infinity): { depth: number; at: number } {
   return { depth, at };
 }
 
+/** The comments of a text that run over more than one line, in order: markers with their payloads,
+ * ledgers and HTML comments that are not markers. */
+function commentLines(text: string): Range[] {
+  if (!text.includes('<!--')) return [];
+  const scanned = scan(text);
+  const ranges: Range[] = [
+    ...scanned.markers.map(({ from, to }) => ({ from, to })),
+    ...scanned.ledgers.map(({ start, end }) => ({ from: start, to: end })),
+    ...scanned.verbatim.filter((v) => v.kind === 'comment'),
+  ].filter(({ from, to }) => text.indexOf('\n', from) !== -1 && text.indexOf('\n', from) < to);
+  return ranges.sort((a, b) => a.from - b.from);
+}
+
 /** The closed divs of a text, in the order of their closing fences; code and front matter hold none.
  * A div is in the quotes and the list items its fences are in, at any depth. */
 function divsOf(text: string): Div[] {
   const divs: Div[] = [];
+  // The comments that hold lines: a marker's payload, the ledger, an HTML comment. A line that starts
+  // in one is no fence, for pandoc as for the editor (#2286).
+  const held = commentLines(text);
+  let heldAt = 0;
   const open: { line: Range; quote: number }[] = [];
   /** The fence that opened the code block the line is in, and how many quotes it is in. */
   let code: { fence: string; quote: number } | null = null;
@@ -68,6 +86,8 @@ function divsOf(text: string): Div[] {
     const at = next;
     const end = lineEnd(text, at);
     next = end >= text.length ? text.length + 1 : text.indexOf('\n', end) + 1;
+    while (heldAt < held.length && held[heldAt]!.to <= at) heldAt++;
+    if (heldAt < held.length && held[heldAt]!.from < at) continue;
     const line = text.slice(at, end).replace(/\r$/, '');
     const lead = line.length - line.trimStart().length;
     if (code === null && lead < line.length) {
