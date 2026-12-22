@@ -107,7 +107,8 @@ describe('indented lines pasted beside another person’s change, Track Changes 
               .marks.filter((m) => m.entry.by === 'bo')
               .map((m) => `${m.id} ${m.kind}`);
           if (known.includes(paste)) {
-            const kept = on.refusals.length === 0 && `${theirs(on.file)}` === `${theirs(on.start)}`;
+            const kept =
+              on.refusals.length === 0 && theirs(on.file).join() === theirs(on.start).join();
             expect(kept, 'still refused or folded (a line of its own)').toBe(false);
             return;
           }
