@@ -1742,6 +1742,25 @@ function outOfList(
   return done;
 }
 
+/**
+ * Delete at the end of a line of a paragraph's text, above another line of it (a soft or a hard
+ * line break): the line break goes with the next line's container prefix, its quote markers and the
+ * indentation in front of its text, which would otherwise stand in the text (`> - one‸⏎>   two`
+ * gives `> - onetwo`, as `one‸⏎two` gives `onetwo`, #2079). Null where the next line has no prefix:
+ * the plain Delete of the line break is right.
+ */
+function deleteSoftBreak(state: EditorState, block: Block, head: number): KeyEdit | null {
+  if (block.kind !== 'paragraph' && !(block.kind === 'heading' && block.setext)) return null;
+  const { doc } = state;
+  const line = doc.lineAt(head);
+  if (head !== line.to || line.number >= doc.lines) return null;
+  const below = doc.line(line.number + 1);
+  if (below.from > block.text.to) return null;
+  const prefix = /^(?:[ \t]*>)*[ \t]*/.exec(below.text)![0].length;
+  if (prefix === 0 || prefix === below.length) return null;
+  return edit(state, [{ from: head, to: below.from + prefix }], head, 'delete.forward.block', head);
+}
+
 /** Joins `block` onto the block above, or moves the caret into a block above that takes no text. */
 function joinOrMove(
   state: EditorState,
@@ -2117,7 +2136,9 @@ export function planDelete(state: EditorState): KeyEdit | null {
   const end = textEnd(state, block);
   if (head < end || head < block.text.from) {
     return (
-      onlyCharOfItem(state, block, head, true) ?? onlyCharOfFirstLine(state, block, head, true)
+      onlyCharOfItem(state, block, head, true) ??
+      onlyCharOfFirstLine(state, block, head, true) ??
+      deleteSoftBreak(state, block, head)
     );
   }
   const { next } = neighbours(state, block);
