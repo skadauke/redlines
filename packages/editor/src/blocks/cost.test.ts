@@ -1321,3 +1321,74 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     }, 600_000);
   },
 );
+
+// A letter typed in a paragraph of a 1 MB file with a callout elsewhere in it (#2018): the callout's
+// own path (⇧↩ at the start of its text opens a paragraph whose first letter with Track Changes on
+// is written as a replacement of the head's paragraph, which reads the whole file) is no part of
+// typing anywhere else. Held to the same letter in the same file without the callout, Track Changes
+// on and off: at most 1.2 times it, plus 1 ms. A timing test: it runs with REDLINES_COST set, and a
+// run over the bound is timed twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of a keystroke in a 1 MB file with a callout elsewhere',
+  () => {
+    const CALLOUT = '> [!NOTE]\n> A callout, with its text under its head.';
+    const PLAIN = 'A paragraph, as long as the callout is, and no callout of any kind';
+
+    function calloutFile(callout: boolean): string {
+      const doc = documentOf(1_000_000, 200);
+      const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
+      return `${doc.slice(0, middle)}${callout ? CALLOUT : PLAIN}\n\n${doc.slice(middle)}`;
+    }
+
+    function editorOf(callout: boolean, tracking: boolean): Editor {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc: calloutFile(callout), author: ada, tracking });
+      open.push(editor);
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+      return editor;
+    }
+
+    /** Milliseconds per typed letter and Backspace, in a paragraph near the file's start. */
+    function letterTime(editor: Editor): number {
+      const { view } = editor;
+      const at = view.state.doc.toString().indexOf(' 25, with') + 1;
+      let total = 0;
+      for (let i = 0; i < ROUNDS; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        const start = performance.now();
+        view.dispatch({
+          changes: { from: at, insert: 'x' },
+          selection: EditorSelection.cursor(at + 1),
+          userEvent: 'input.type',
+        });
+        press(view, 'Backspace');
+        total += performance.now() - start;
+      }
+      return total / ROUNDS;
+    }
+
+    for (const tracking of [true, false]) {
+      it(`is at most 1.2 times the same file's without it, plus 1 ms, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+        const withIt = editorOf(true, tracking);
+        const without = editorOf(false, tracking);
+        letterTime(withIt);
+        letterTime(without);
+        const attempt = (): Held => {
+          const ours: number[] = [];
+          const theirs: number[] = [];
+          for (let turn = 0; turn < 5; turn++) {
+            ours.push(letterTime(withIt));
+            theirs.push(letterTime(without));
+          }
+          return { ours: median(ours), limit: 1.2 * median(theirs) + 1 };
+        };
+        const result = held(attempt(), attempt);
+        console.log(
+          `cost: a key in 1 MB with a callout elsewhere, Track Changes ${tracking ? 'on' : 'off'}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+        );
+        expect(result.ours).toBeLessThan(result.limit);
+      }, 600_000);
+    }
+  },
+);
