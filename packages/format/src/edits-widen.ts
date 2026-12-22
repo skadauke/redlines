@@ -81,7 +81,7 @@ export function widenedAtOnce(
     const done = theirsApart
       ? withTheirsAround(() => widen(text, made, ctx, false))
       : widen(text, made, ctx, !cells);
-    if (theirsApart) return apart(done);
+    if (theirsApart) return apart(done, ctx.author.handle);
     // Another person's pending marks in the old text stay in it, as in a table's cells: every order
     // of decisions reads alike (format §3.12, #808). A mark of theirs that ends at the unit's edge
     // does not read alike in every order (#107), and keeps the refusal.
@@ -115,7 +115,7 @@ export function widenedAtOnce(
  * from it: undefined where its old text holds one of them (accepting it would decide theirs), or
  * where one ends at its edge and some order of deciding them and it reads otherwise (#107).
  */
-function apart(done: ReturnType<typeof widen>): TrackedEdits | undefined {
+function apart(done: ReturnType<typeof widen>, author: string): TrackedEdits | undefined {
   const read = parse(done.text);
   const held = payloadMarksOf(read).map((found) => found.mark);
   // A comment or highlight in the old text is let be only where it stands in the new text too
@@ -125,6 +125,7 @@ function apart(done: ReturnType<typeof widen>): TrackedEdits | undefined {
     held.some(
       (mark) =>
         done.held.includes(mark.id) &&
+        mark.entry.by !== author &&
         ((mark.kind !== 'cmt' && mark.kind !== 'hl') || !outside.has(mark.id)),
     )
   ) {

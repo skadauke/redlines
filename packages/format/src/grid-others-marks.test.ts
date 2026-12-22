@@ -72,14 +72,16 @@ describe('a tracked edit in a grid table leaves other people’s marks theirs (#
       const body = bodyOf(out);
       expect(body.startsWith(`Before.\n\n<!--${kind} ${id}-->\n\n<!--sub kmr5 `)).toBe(true);
       expect(body).toContain('| Applesx | - red   |');
-      expect(body.endsWith(`+---------+---------+\n<!--/kmr5-->\n<!--/${id}-->\nAfter.`)).toBe(
-        true,
-      );
+      // Ada's closer joins the line of Bo's, so that deciding hers leaves no line behind.
+      expect(body.endsWith(`+---------+---------+\n<!--/kmr5--><!--/${id}-->\nAfter.`)).toBe(true);
       expectEveryOrderAlike(name, out);
       // Accepting Ada's change leaves Bo's mark where it was.
       const accepted = decided(out, 'kmr5', accept);
       expect(parse(accepted).marks.map((mark) => mark.id)).toEqual([id]);
       expect(bodyOf(decided(out, 'kmr5', reject))).toBe(bodyOf(text));
+      // And is the file with the edit made, byte for byte, as Track Changes off makes it where it
+      // can (in Bo's insertion it can't: it would split his insertion).
+      expect(bodyOf(accepted)).toBe(bodyOf(text).replace('| Apples  |', '| Applesx |'));
     });
   }
 

@@ -6328,7 +6328,10 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   (§3.3). A closer after the blank line would leave its own line as a second blank line when the
   change is decided, one more under the table with every change accepted; in its place, accepting
   gives the file that the edit makes with Track Changes off, byte for byte. pandoc ends a grid table
-  at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
+  at its last rule, and the line of closers is an HTML block of its own. Where a line of closers
+  alone stands right under the table already (another person's mark around it), the closer goes at
+  the start of that line, and the line break above it into the old text, so that deciding the
+  replacement leaves no line of its own (#2278). A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
   Another person's pending change is never in its old text, where accepting it would decide theirs,
