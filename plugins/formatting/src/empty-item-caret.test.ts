@@ -3,7 +3,6 @@
 // with Track Changes on (the list replaced whole) and off, and a letter typed then goes in the item,
 // as part of the author's own replacement.
 import { forceParsing } from '@codemirror/language';
-import { runScopeHandlers } from '@codemirror/view';
 import { createEditor, type Editor, editSourceFacet } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
