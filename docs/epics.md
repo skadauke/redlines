@@ -70,18 +70,20 @@ A skipped journey is excused only when both hold:
   that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
   test skipped by a `.only` elsewhere is not;
 - the same test (its file, place and titles) ran and passed, at once or on a second try, in
-  another look of the same report. So a journey skipped in all four looks is never excused, nor
-  one that failed or is absent everywhere else.
+  another of the four looks of the same report (a pass in any other project of a report excuses
+  nothing). So a journey skipped in all four looks is never excused, nor one that failed or is
+  absent everywhere else. Two tests at one place, made in a loop, are told apart by their titles.
 
 The journeys that skip themselves in the 200% looks (the window zoom drawn at 100%, a margin the
 wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
 lists each skip it didn't excuse, and why.
 
 The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and each excused skip with its file and line, its look and its
-reason. The step is done only when every listed journey passed in all four looks or was excused,
-and its line counts the excused skips and names each. A journeys proof without these counts is
-none.
+failed, were skipped or were absent, and each excused skip with its file and line, its titles, its
+look and its reason. The step is done only when every listed journey passed in all four looks or
+was excused, and its line counts the excused skips and names each. A journeys proof without these
+counts is none, and so is one whose excused skip lacks its titles, look or reason, or that excuses
+one test in all four looks.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 
@@ -138,7 +140,11 @@ decides the allowance (`allowanceFree` in `epic-close.mjs` mirrors its lines, an
 they change apart): the final PR's own run (`pull_request` from a branch with no pull request into
 `epic/*`), and a manual dispatch of a branch that isn't `epic/*` and has no pull request into one.
 A push to `epic/*` runs `static` with the allowance at the same commit as the final PR's head, and
-never counts, however new and whatever its result. Of the runs that count, the newest decides:
+never counts, however new and whatever its result. Nor does a passing run that warned a bundle was
+over its budget "within the Epic's allowance" (the size steps' own words, read from the check
+run's annotations): its event and branch can read as free when they weren't (a fork's pull request
+into `epic/*`, or a final PR retargeted from `epic/*` with no new push). Of the runs that count,
+the newest decides:
 failed, skipped, or none at all, and nothing ticks. The step's line names the run it counted (its
 event and id), and says that a budget may then sit up to one KB above what the code measures (on
 Epic #1899, embed-smoke is 704 KB against 703 KB by the rule); the next sweep sets it again.
@@ -150,16 +156,18 @@ GitHub reads it (#2210):
   or a title, not a closing (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word
   followed by a condition, `until`, `as soon as`, or `after` or `once` before "that", "this", "it"
   or a number (`Close #1850 after that run`), closes nothing yet. "Fixes #12 when …", "… if …",
-  "… after an undo" or "… once the list is empty" says what a real fix fixes, and counts. Quoted, conditional, and after a negation: each is listed under "Read
-  before the merge", to check by hand, and none is a problem of the list; `final-pr` says how many
-  are left to read. GitHub doesn't close by a lane PR merged into `epic/<n>` either.
+  "… after an undo" or "… once the list is empty" says what a real fix fixes, and counts.
+  Quoted, conditional, and after a negation: each is listed under "Read before the merge", to
+  check by hand, and none is a problem of the list; `final-pr` says how many are left to read.
+  GitHub doesn't close by a lane PR merged into `epic/<n>` either.
 - In the final PR, every closing word counts as GitHub counts it, quotes and all, and one after a
   negation is still a problem: reword it.
 - With a named final PR, lane PRs merged into `epic/<n>` that its pinned commit doesn't hold
   aren't in it: those merged after the pin was dated are asked of GitHub one by one (is the merge
-  commit an ancestor of the pin?), since a pin pushed or rebased is dated before it landed. Their issues are listed under "After the pin" for the next Epic, and
-  are neither fixed nor missing. An issue fixed before the pin that the final PR leaves out is
-  still a problem, and so is one the final PR closes that only a later lane PR fixes.
+  commit an ancestor of the pin?), since a pin pushed or rebased is dated before it landed. Their
+  issues are listed under "After the pin" for the next Epic, and are neither fixed nor missing.
+  An issue fixed before the pin that the final PR leaves out is still a problem, and so is one the
+  final PR closes that only a later lane PR fixes.
 
 ## The order of the steps
 
