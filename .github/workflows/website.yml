@@ -116,10 +116,13 @@ jobs:
         working-directory: website
         run: npm run compare:check
 
+      # SITE_URL as the deploy sets it, at the smoke test's own address, so that the test reads
+      # each page's canonical link and Open Graph URL as they are published.
       - name: Build static site
         working-directory: website
         env:
           REQUIRE_EMBED: '1'
+          SITE_URL: http://127.0.0.1:4173
         run: npm run build
 
       # The install of the browsers once sat 19 minutes in one step until the job's limit (#1152),
@@ -166,4 +169,6 @@ jobs:
 
       - name: Smoke-test the built page
         working-directory: website
+        env:
+          SITE_URL: http://127.0.0.1:4173
         run: npm run test:e2e

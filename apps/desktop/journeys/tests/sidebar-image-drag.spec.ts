@@ -151,6 +151,8 @@ test.describe('an image dragged from the sidebar', () => {
     await j.press('Control+Meta+s');
     const image = j.page.locator('.rl-sidebar-image', { hasText: 'red.png' });
     await expect(image).toBeVisible();
+    // The sidebar's opening is measured in the next frames: the scroll below is read after them.
+    await j.settle();
     const row = (await image.boundingBox())!;
     const text = (await j.page.locator('.cm-content').boundingBox())!;
     const height = await j.page.evaluate(() => window.innerHeight);

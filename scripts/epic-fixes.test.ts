@@ -5,7 +5,12 @@ import {
   check,
   closedBy,
   format,
+  gather,
+  laneCloses,
+  laterIn,
   negatedIn,
+  pastPinOf,
+  quotedIn,
   notDone,
   parseArgs,
   pullRequestsAmong,
@@ -104,7 +109,7 @@ describe('a closing word after a negation (#1841)', () => {
     expect(closedBy(body, REPO)).toEqual([42, 43]);
   });
 
-  it('is named among the problems, for a lane PR and for the final PR', () => {
+  it('is a problem in the final PR, and in a lane PR one to read by hand (#2210)', () => {
     const facts = {
       epic: 1563,
       lanePrs: [
@@ -118,10 +123,13 @@ describe('a closing word after a negation (#1841)', () => {
     const result = check(facts, REPO);
     expect(result.fixed).toEqual([1690, 1691]);
     expect(result.problems).toEqual([
-      "#1702 names #401 after a negation, so it is left off the list (into the Epic's branch " +
-        "it closes nothing on GitHub either): check by hand that it isn't done.",
       'The final PR #1839 names #1692 after a negation, which GitHub reads as closing it: ' +
         'reword it.',
+    ]);
+    // Into the Epic's branch it closes nothing, on GitHub either: a note, not a problem.
+    expect(result.toRead).toEqual([
+      '#1702 names #401 after a negation, so it is left off the list: check by hand that it ' +
+        "isn't done.",
     ]);
     expect(format(facts, result)).not.toContain('Fixes #401');
   });
@@ -291,5 +299,352 @@ describe('arguments', () => {
       repo: 'o/r',
     });
     expect(() => parseArgs([])).toThrow(/usage/);
+  });
+});
+
+describe("the final PR the Epic's issue names (#2210)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const PINNED = 'c'.repeat(40);
+  const mark = `<!-- epic-close {"step":"final-pr","final":2177,"pinned":"${PINNED}"} -->`;
+
+  /** GitHub for Epic #1899: one lane PR, and #2177, from `coord/build-25`, named by the owner. */
+  function github(more: Record<string, unknown> = {}) {
+    vi.stubEnv('GITHUB_TOKEN', 'test-token');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string, init: { body?: string }) => {
+      const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+      if (url.includes('/compare/')) {
+        asked.push('compare');
+        return json({
+          status: url.endsWith(`...${'e'.repeat(40)}?per_page=1`) ? 'diverged' : 'ahead',
+        });
+      }
+      if (url.includes('/issues/')) {
+        asked.push(`issue ${url.split('/').at(-1)}`);
+        return json({ number: Number(url.split('/').at(-1)) });
+      }
+      // The pinned commit: the merge of #2169 into epic/1899.
+      if (url.includes('/commits/')) {
+        return json({ commit: { committer: { date: '2026-12-22T02:31:00Z' } } });
+      }
+      const { query, variables } = JSON.parse(init.body ?? '{}') as {
+        query: string;
+        variables: Record<string, unknown>;
+      };
+      const page = { pageInfo: { hasNextPage: false, endCursor: null } };
+      if (query.includes('pullRequests(')) {
+        asked.push(`prs ${String(variables['base'])} ${String(variables['head'])}`);
+        const nodes =
+          variables['base'] === 'epic/1899'
+            ? [
+                {
+                  number: 2150,
+                  body: 'Fixes #101, not "and closes #7"',
+                  state: 'MERGED',
+                  mergedAt: '2026-12-21T00:00:00Z',
+                },
+              ]
+            : [];
+        return json({ data: { repository: { pullRequests: { ...page, nodes } } } });
+      }
+      if (query.includes('issueOrPullRequest(number: $n)')) {
+        asked.push('pr 2177');
+        return json({
+          data: {
+            repository: {
+              issueOrPullRequest: {
+                number: 2177,
+                url: 'https://github.com/skadauke/redlines/pull/2177',
+                state: 'MERGED',
+                baseRefName: 'main',
+                headRefName: 'coord/build-25',
+                headRefOid: 'd'.repeat(40),
+                mergedAt: '2026-12-22T04:47:02Z',
+                isCrossRepository: false,
+                author: { login: 'skadauke' },
+                body: 'Fixes #101',
+                mergeCommit: { oid: 'f'.repeat(40), parents: { nodes: [{ oid: 'e'.repeat(40) }] } },
+                ...more,
+              },
+            },
+          },
+        });
+      }
+      if (query.includes('issue(number')) {
+        const nodes = [
+          { body: mark, createdAt: '2026-12-22T05:00:00Z', authorAssociation: 'OWNER' },
+        ];
+        return json({
+          data: { repository: { issue: { state: 'OPEN', comments: { ...page, nodes } } } },
+        });
+      }
+      if (query.includes('milestones'))
+        return json({ data: { repository: { milestones: { nodes: [] } } } });
+      return json({ data: { repository: {} } });
+    });
+    return asked;
+  }
+
+  it('reads its Fixes list where the final PR from epic/<n> would be', async () => {
+    const asked = github();
+    const facts = await gather(1899, null, REPO);
+    expect(facts.finalPr).toEqual({
+      number: 2177,
+      body: 'Fixes #101',
+      mergedAt: '2026-12-22T04:47:02Z',
+    });
+    expect(check(facts, REPO)).toMatchObject({ fixed: [101], inFinal: [101], problems: [] });
+    // A quoted number is asked of GitHub too, so that a quoted pull request is no note.
+    expect(asked.filter((each) => each.startsWith('issue '))).toEqual(['issue 7', 'issue 101']);
+    // The pin the comment records holds every lane PR merged before it.
+    expect(facts.pastPin).toEqual([]);
+    // It never looked for a pull request from epic/1899 into main.
+    expect(asked.filter((each) => each.startsWith('prs'))).toEqual(['prs epic/1899 undefined']);
+  });
+
+  it("stops on a named pull request that doesn't count, and never reads it as none", async () => {
+    github({ isCrossRepository: true });
+    await expect(gather(1899, null, REPO)).rejects.toThrow(
+      "Epic #1899's issue names #2177 as its final PR, which doesn't count: #2177 is from a fork",
+    );
+  });
+});
+
+describe("Epic #1899's Fixes list, read as its lane PRs were written (#2210)", () => {
+  // #1919's own lines: examples of the parser it fixed, in quotes.
+  const pr1919 = [
+    '`scripts/epic-fixes.mjs` read "So this does **not** close #401" in #1702\'s body as a ' +
+      'closing word.',
+    '  - **What carries it on:** a bare closing verb joined by "or", "and" or "nor" ("does not ' +
+      'close #5 or fix #6"). A conjugated one doesn\'t ("…and closes #7").',
+    '  - also finds #1699\'s "It does not close #382." (#382 stays on the list through #1771).',
+    '',
+    'Fixes #1841',
+  ].join('\n');
+  const pr2053 =
+    '2. **"Fixes #1926" not earned:** the footer now says **Part of #1926**.\n\nFixes #2050';
+  const pr2068 =
+    "**Left of #1850:** one green run of `image-resize.spec.ts` on GitHub's macOS runner (a " +
+    '`journeys.yml` dispatch), in all four looks. Close #1850 after that run.\n\nFixes #2061';
+  const pr1989 =
+    '  - *Why it may matter for #1850:* the image-resize failures there were at 200%. It does ' +
+    'not fix #1850 (below).\n\nFixes #1884';
+
+  it('lists a quoted closing word to read by hand, never as a fix or a negation', () => {
+    expect(laneCloses(pr1919, REPO)).toEqual([1841]);
+    expect(quotedIn(pr1919, REPO)).toEqual([5, 6, 7, 382, 401]);
+    expect(negatedIn(pr1919, REPO, true)).toEqual([]);
+    expect(laneCloses(pr2053, REPO)).toEqual([2050]);
+    expect(quotedIn(pr2053, REPO)).toEqual([1926]);
+    // GitHub reads the quotes as closing: the final PR is read as GitHub reads it.
+    expect(closedBy(pr2053, REPO)).toEqual([1926, 2050]);
+    expect(closedBy(pr1919, REPO)).toContain(7);
+  });
+
+  it("lists the review's quoted cases (#2221): a quoted title, curly quotes, an inch mark", () => {
+    for (const body of [
+      'Fixes the bug "Fixes #12: caret jumps"',
+      '"Fixes #12"',
+      '“Fixes #12”',
+      'A 5" screen. Fixes #12. See "x" too',
+    ]) {
+      expect(laneCloses(body, REPO)).toEqual([]);
+      expect(quotedIn(body, REPO)).toEqual([12]);
+    }
+    // Not quotes: a blockquote, single quotes, a quote that never closes on its line.
+    for (const body of ['> Fixes #12', "'Fixes #12'", '‘Fixes #12’', 'He said "this. Fixes #12']) {
+      expect(laneCloses(body, REPO)).toEqual([12]);
+    }
+    // A note under "Read before the merge", and so `final-pr` counts it.
+    const result = check(
+      {
+        epic: 1,
+        lanePrs: [{ number: 10, body: 'Fixes the bug "Fixes #12: caret jumps"' }],
+        labelled: [],
+        finalPr: { number: 20, body: '' },
+        notes: [],
+      },
+      REPO,
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.toRead).toEqual([
+      '#10 names #12 with a closing word in quotes, as an example or a title, so it is left ' +
+        'off the list: check by hand whether it fixes it.',
+    ]);
+  });
+
+  it('takes "Close #N after that run" as closing nothing yet, and "Fixes #N when …" as a fix', () => {
+    expect(laneCloses(pr2068, REPO)).toEqual([2061]);
+    expect(laterIn(pr2068, REPO)).toEqual([1850]);
+    for (const words of [
+      'after that run',
+      'until then',
+      'as soon as it runs',
+      'once that ran',
+      'after #2177 merges',
+      'once it is green',
+    ]) {
+      expect(laneCloses(`Close #9 ${words}.`, REPO)).toEqual([]);
+      expect(laterIn(`Close #9 ${words}.`, REPO)).toEqual([9]);
+    }
+    // A real fix says what it fixes: these close (the review of #2221).
+    for (const body of [
+      'Fixes #12 when the list is empty',
+      'Fixes #12 if a table cell holds a pipe',
+      'Fixes #12 once and for all',
+      'Fixes #12 after an undo',
+      'Fixes #12 once the list is empty',
+      'Fixes #12 after the first keystroke',
+      'Fixes #9. After that, nothing.',
+    ]) {
+      expect(laneCloses(body, REPO)).toHaveLength(1);
+    }
+    // And one the final PR leaves out is a problem, as before.
+    expect(
+      check(
+        {
+          epic: 1,
+          lanePrs: [{ number: 10, body: 'Fixes #12 when the list is empty' }],
+          labelled: [],
+          finalPr: { number: 20, body: '' },
+          notes: [],
+        },
+        REPO,
+      ).problems,
+    ).toEqual(['#12: lane PR #10 fixes it, but the final PR #20 leaves it out.']);
+  });
+
+  /** #1899's lane PRs as they merged: #2148 and #2178 after the pin at 02:31 UTC. */
+  const facts = () => ({
+    epic: 1899,
+    lanePrs: [
+      { number: 1919, body: pr1919, mergedAt: '2026-12-20T21:39:29Z' },
+      { number: 2053, body: pr2053, mergedAt: '2026-12-21T18:09:05Z' },
+      { number: 2068, body: pr2068, mergedAt: '2026-12-21T17:55:18Z' },
+      { number: 1989, body: pr1989, mergedAt: '2026-12-21T02:41:33Z' },
+      { number: 2067, body: 'Fixes #2060', mergedAt: '2026-12-21T20:00:00Z' },
+      { number: 2148, body: 'Fixes #2018', mergedAt: '2026-12-22T03:09:00Z' },
+      { number: 2178, body: 'Fixes #2031', mergedAt: '2026-12-22T04:04:00Z' },
+    ],
+    labelled: [2018],
+    finalPr: {
+      number: 2177,
+      body: 'Fixes #1841\nFixes #2050\nFixes #2061\nFixes #1884\nFixes #2060',
+    },
+    notes: [],
+    pulls: [5, 6, 7],
+    pastPin: [2148, 2178],
+  });
+
+  it('leaves out what merged after the pin, and lists it for the next Epic', () => {
+    const result = check(facts(), REPO);
+    expect(result.fixed).toEqual([1841, 1884, 2050, 2060, 2061]);
+    expect(result.problems).toEqual([]);
+    expect([...result.afterPin]).toEqual([
+      [2018, [2148]],
+      [2031, [2178]],
+    ]);
+    // #1919's quoted examples: #5, #6 and #7 are pull requests, and are no note.
+    expect(result.toRead).toEqual([
+      '#1919 names #382 with a closing word in quotes, as an example or a title, so it is left ' +
+        'off the list: check by hand whether it fixes it.',
+      '#1919 names #401 with a closing word in quotes, as an example or a title, so it is left ' +
+        'off the list: check by hand whether it fixes it.',
+      '#2053 names #1926 with a closing word in quotes, as an example or a title, so it is left ' +
+        'off the list: check by hand whether it fixes it.',
+      '#2068 says to close #1850 only once something else is done, so it is left off the list: ' +
+        'check by hand whether it is.',
+      '#1989 names #1850 after a negation, so it is left off the list: check by hand that it ' +
+        "isn't done.",
+    ]);
+    const md = format(facts(), result);
+    expect(md).toContain('### After the pin');
+    expect(md).toContain('- #2018 (#2148)');
+    expect(md).not.toContain('Fixes #2018');
+  });
+
+  it('still flags an issue fixed before the pin that the final PR leaves out, and one past it that it closes', () => {
+    const left = facts();
+    left.finalPr.body = 'Fixes #1841\nFixes #2050\nFixes #2061\nFixes #1884';
+    expect(check(left, REPO).problems).toEqual([
+      '#2060: lane PR #2067 fixes it, but the final PR #2177 leaves it out.',
+    ]);
+    const past = facts();
+    past.finalPr.body += '\nFixes #2018';
+    expect(check(past, REPO).problems).toEqual([
+      '#2018: the final PR #2177 closes it, but no lane PR merged into the Epic fixes it.',
+    ]);
+    // Without a pin, every lane PR counts, as before.
+    const plain = { ...facts(), pastPin: [] };
+    expect(check(plain, REPO).problems).toEqual([
+      '#2018: lane PR #2148 fixes it, but the final PR #2177 leaves it out.',
+      '#2031: lane PR #2178 fixes it, but the final PR #2177 leaves it out.',
+    ]);
+  });
+});
+
+describe('the lane PRs past a pin, by ancestry (the review of #2221)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const PIN = 'c'.repeat(40);
+  /** GitHub: the pin dated 02:31, and which merge commits it holds. */
+  function github(holds: string[]) {
+    vi.stubEnv('GITHUB_TOKEN', 'test-token');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
+      if (url.endsWith(`/commits/${PIN}`)) {
+        return json({ commit: { committer: { date: '2026-12-22T02:31:00Z' } } });
+      }
+      const merge = /compare\/([0-9a-f]+)\.\.\./.exec(url)?.[1] ?? '';
+      asked.push(merge.slice(0, 1));
+      return json({ status: holds.includes(merge) ? 'ahead' : 'diverged' });
+    });
+    return asked;
+  }
+  const lane = (number: number, mergedAt: string, sha: string) => ({
+    number,
+    body: `Fixes #${number - 100}`,
+    mergedAt,
+    mergeCommit: { oid: sha.repeat(40) },
+  });
+
+  it('asks only of the lane PRs merged after the pin was dated, and keeps those it holds', async () => {
+    // A pin pushed onto the branch is dated before it landed: #301 merged in that window is in it.
+    const asked = github(['d'.repeat(40)]);
+    const past = await pastPinOf(
+      'skadauke',
+      'redlines',
+      [
+        lane(300, '2026-12-22T01:00:00Z', 'a'),
+        lane(301, '2026-12-22T02:40:00Z', 'd'),
+        lane(302, '2026-12-22T03:09:00Z', 'e'),
+        { number: 303, body: 'Fixes #203', mergedAt: '2026-12-22T04:00:00Z' },
+      ],
+      PIN,
+    );
+    expect(past).toEqual([302]);
+    expect(asked).toEqual(['d', 'e']);
+    // So #301's issue, left out of the final PR, stays a problem.
+    expect(
+      check(
+        {
+          epic: 1,
+          lanePrs: [lane(301, '2026-12-22T02:40:00Z', 'd'), lane(302, '2026-12-22T03:09:00Z', 'e')],
+          labelled: [],
+          finalPr: { number: 20, body: '' },
+          notes: [],
+          pastPin: past,
+        },
+        REPO,
+      ).problems,
+    ).toEqual(['#201: lane PR #301 fixes it, but the final PR #20 leaves it out.']);
   });
 });
