@@ -101,7 +101,7 @@ test.describe('the toolbar @views', () => {
     await j.settle();
     const gutter = await j.page
       .locator('.rl-scroller')
-      .evaluate((scroller) => scroller.offsetWidth - scroller.clientWidth);
+      .evaluate((scroller: HTMLElement) => scroller.offsetWidth - scroller.clientWidth);
     expect(gutter, 'the scrollbar takes room').toBe(15);
     const middle = async (selector: string) => {
       const box = (await j.page.locator(selector).first().boundingBox())!;
