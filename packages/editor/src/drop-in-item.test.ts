@@ -303,11 +303,10 @@ describe('a file’s links come once it is saved: the item is asked again then (
       const written = spot!.insert(['/p/shot.png']);
       const text = editor.getDoc();
       expect(bos(text), 'Bo’s change as it was').toBe(bos(withBo));
-      if (!written) {
-        expect(text).toBe(withBo);
-        expect(notices.length).toBeGreaterThan(0);
-        return;
-      }
+      // Where the item no longer takes it, the picture goes to the list's own gap: it keeps its link.
+      expect(written, 'the picture is written').toBe(true);
+      expect(newestView(text).text).toContain('![](/p/shot.png)');
+      expect(notices).toEqual([]);
       const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
       expect(bos(applyChanges(text, rejectAll(text, mine)))).toBe(bos(withBo));
       expect(bos(applyChanges(text, acceptAll(text, mine)))).toBe(bos(withBo));

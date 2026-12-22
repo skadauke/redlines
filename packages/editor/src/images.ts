@@ -430,9 +430,20 @@ function othersNear(state: EditorState, pos: number): boolean {
 }
 
 /**
+ * The list's own gap under the top-level block that holds `pos`: the picture as a block of its own
+ * right after the block's last line, a blank line before it. Null outside a block.
+ */
+function listGap(state: EditorState, pos: number): (Wrap & { pos: number }) | null {
+  let top = syntaxTree(state).resolveInner(pos, -1);
+  while (top.parent && top.parent.parent) top = top.parent;
+  if (!top.parent) return null;
+  return { pos: state.doc.lineAt(top.to).to, before: '\n\n', after: '' };
+}
+
+/**
  * Whether a picture written at `gap` leaves every other person's pending change as it was: not
  * refused, and not folded into the author's change, split around it or rewritten, once the picture
- * is written, accepted or rejected (#2260). Two trial edits and the file parsed three times.
+ * is written, accepted or rejected (#2260). Two trial edits, and the file parsed twelve times in all.
  */
 function keepsOthers(state: EditorState, gap: BlockGap): boolean {
   if (refusal(state, gap.pos, gap.pos, gap) !== null) return false;
@@ -641,14 +652,22 @@ function holdSpot(
       const { selection } = view.state;
       // A list item's gap was found writable in the state it was dropped in. The links of a file
       // come once it is saved, and the list may have changed meanwhile: it is asked again (#2260).
+      // Where it no longer is, the picture goes to the list's own gap, as a drag there would have
+      // put it, so that the saved picture keeps its link.
       if (
         wrap?.item &&
         view.state !== state &&
         !writable(view.state)({ pos: spot.to, ...wrap, above: null, below: null, item: true })
       ) {
-        letGo();
-        notice?.(DOCUMENT_CHANGED);
-        return false;
+        const own = listGap(view.state, spot.to);
+        if (!own) {
+          letGo();
+          notice?.(DOCUMENT_CHANGED);
+          return false;
+        }
+        spot.from = spot.to = own.pos;
+        spot.text = '';
+        wrap = { before: own.before, after: own.after };
       }
       // The text the spot covers is replaced only while it is all there: what was typed or written
       // in it since stays, and the links go after it.
