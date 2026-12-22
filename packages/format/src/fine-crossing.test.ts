@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crossesIntoBlockAbove } from './fine-crossing.ts';
+import { crossesIntoBlockAbove, itemMarkerLine, marksAround } from './fine-crossing.ts';
 import type { TextChange } from './types.ts';
 
 // Backspace at `- ‸Harbor log` under `Intro.`: the key takes `- ` out, and the fine write's
@@ -104,5 +104,39 @@ describe('crossesIntoBlockAbove (#2202)', () => {
         [{ from: 0, to: 8, insert: '<!--sub k3x9 - Harbor-->Harbor<!--/k3x9-->' }],
       ),
     ).toBe(false);
+  });
+});
+
+describe('itemMarkerLine and marksAround, where the fine write is refused under a fence (#2202)', () => {
+  const FENCED = '```\ncode\n```\n\n- [ ] Harbor log\n';
+  const TIGHT = '```\ncode\n```\n- Harbor log\n';
+
+  it('takes a task item’s box as a marker only where the fine write is refused', () => {
+    const box: TextChange = { from: 14, to: 20, insert: '' };
+    expect(itemMarkerLine(FENCED, box)).toBe(null);
+    expect(itemMarkerLine(FENCED, box, true)).toBe(14);
+  });
+
+  it('takes the break above an item with its marker only where the fine write is refused', () => {
+    const joined: TextChange = { from: 12, to: 15, insert: '\n\n' };
+    expect(itemMarkerLine(TIGHT, joined)).toBe(null);
+    expect(itemMarkerLine(TIGHT, joined, true)).toBe(13);
+    expect(itemMarkerLine(TIGHT, { ...joined, insert: '\nx' }, true)).toBe(null);
+  });
+
+  it('is no item line for text that is not a marker, typed text or the first line', () => {
+    expect(itemMarkerLine(FENCED, { from: 20, to: 26, insert: '' }, true)).toBe(null);
+    expect(itemMarkerLine(FENCED, { from: 14, to: 16, insert: 'x' }, true)).toBe(null);
+    expect(itemMarkerLine('- Harbor\n', { from: 0, to: 2, insert: '' }, true)).toBe(null);
+  });
+
+  it('sees a mark from the block above to the end of the list', () => {
+    expect(marksAround(FENCED, 14)).toBe(false);
+    expect(marksAround('```\ncode\n```\n\n- Harbor <!--ins bcd2-->log<!--/bcd2-->\n', 14)).toBe(
+      true,
+    );
+    expect(marksAround('Intro.\n\n- Harbor\n\nAfter <!--ins bcd2-->x<!--/bcd2-->\n', 8)).toBe(
+      false,
+    );
   });
 });

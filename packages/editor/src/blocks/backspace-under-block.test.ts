@@ -82,6 +82,56 @@ describe('#2202: Backspace before an item under another block, its text a headin
       expect: { file: 'Intro.<sub ⏎⏎- Harbor>⏎⏎Harbor</sub> <ins>log</ins>⏎  ---⏎⏎After.' },
     },
     {
+      // Under a code fence the fine write is refused (its marker would stand on the closing
+      // fence's line): the item is replaced, as at the file's first block.
+      name: 'under a code fence',
+      doc: '```⏎code⏎```⏎⏎- ‸Harbor log⏎  ---⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      expect: { caret: '```⏎code⏎```⏎⏎<sub - Harbor log⏎  ---⏎>⏎‸Harbor log⏎  ---⏎</sub>⏎After.' },
+    },
+    {
+      name: 'a plain item under a code fence, with an item after it',
+      doc: '```⏎code⏎```⏎⏎- ‸Harbor log⏎- Next⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      expect: { file: '```⏎code⏎```⏎⏎<sub - Harbor log⏎- Next>⏎Harbor log⏎- Next</sub>⏎⏎After.' },
+    },
+    {
+      // Right under the fence, and a task item: the replacement the ladder finds holds the fence.
+      name: 'an item right under a code fence',
+      doc: '```⏎code⏎```⏎- ‸Harbor log⏎  ---⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      expect: {
+        file: '<sub ```⏎code⏎```⏎- Harbor log⏎  ---⏎>⏎⏎```⏎code⏎```⏎⏎Harbor log⏎  ---⏎</sub>⏎After.',
+      },
+    },
+    {
+      name: 'a task item under a code fence',
+      doc: '```⏎code⏎```⏎⏎- [ ] ‸Harbor log⏎      ---⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      expect: {
+        file: '<sub ```⏎code⏎```⏎⏎- [ ] Harbor log⏎      ---⏎>⏎⏎```⏎code⏎```⏎⏎Harbor log⏎      ---⏎</sub>⏎After.',
+      },
+    },
+    {
+      // Another person's insertion in the item under a fence: the replacement would fold it into
+      // its old text, which no write does. The editor asks to make the edit without tracking, which
+      // keeps their mark, in words that say so.
+      name: 'another person’s insertion in an item under a code fence',
+      doc: '```⏎code⏎```⏎⏎- ‸Harbor <ins>log</ins>⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      others: 'bo',
+      expect: {
+        file: '```⏎code⏎```⏎⏎- Harbor <ins>log</ins>⏎⏎After.',
+        refusal:
+          "This change can't be tracked without taking in the pending changes and comments next to it.",
+      },
+    },
+    {
       name: 'Track Changes off',
       doc: 'Intro.⏎⏎- ‸Harbor log⏎  ---⏎⏎After.',
       keys: ['Backspace'],

@@ -4,6 +4,8 @@
 // writing is refused, in the places whose lane has been built (`widen-scope.ts`).
 
 import { EditError } from './errors.ts';
+import { itemMarkerLine, marksAround } from './fine-crossing.ts';
+import { TAKES_IN } from './format-blocks.ts';
 import { SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -28,8 +30,18 @@ export function widenedEdits(
   first: unknown,
 ): TrackedEdits {
   if (!(first instanceof EditError) || tierOfCode(first.code) !== 'widen') throw first;
-  // An edit on a line that is only syntax is the editor's to answer (a key takes another form).
-  if (first.message === SYNTAX_ONLY) throw first;
+  // An edit on a line that is only syntax is the editor's to answer (a key takes another form), but
+  // for Backspace at an item's start under a code fence, where the fine write's marker would stand
+  // on the closing fence's line: the item is replaced instead, as at the file's first block (#2202).
+  // With a mark in what the replacement would take in, it would fold that mark into its old text,
+  // which no write does: the editor asks to make the edit without tracking, which keeps every mark.
+  if (first.message === SYNTAX_ONLY) {
+    const lines = edits.map((edit) => itemMarkerLine(text, edit, true));
+    if (lines.some((line) => line === null)) throw first;
+    if (lines.some((line) => line !== null && marksAround(text, line))) {
+      throw new EditError(TAKES_IN, 'no-legal-placement');
+    }
+  }
   // A key that would rewrite a pipe of a row next to a pending change is written as a replacement
   // of the table, which holds the row (format §3.7, §3.12).
   const done = widenedAtOnce(text, edits, ctx, first.message === PENDING_PIPE);

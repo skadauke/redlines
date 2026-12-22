@@ -20,8 +20,15 @@ const LINE_LEAD = /^(?:[ \t>]|<!--[^]*?-->)*$/;
  * above as well. Its fine write stays, as before. */
 const MARKER_TEXT = /^(?:[-+*]|\d{1,9}[.)]|[.)])?[ \t]*$/;
 
+/** The same, with a task item's box: where the fine write is refused under a code fence, the
+ * replacement the ladder finds starts after the fence and holds the item (#2202). */
+const TASK_MARKER_TEXT = /^(?:[-+*]|\d{1,9}[.)]|[.)])?[ \t]*(?:\[[ xX]\][ \t]*)?$/;
+
 /** A line that goes on a list after a blank line: indented, or a list item of its own. */
 const LIST_GOES_ON = /^(?:[ \t]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/;
+
+/** The opener of a replacement or a deletion, which holds old text in the file. */
+const OLD_TEXT_OPENER = /<!--(?:sub|del) /;
 
 /**
  * The stretch a replacement of the item's unit may take in: from the start of the block above the
@@ -43,14 +50,47 @@ function stretchAround(text: string, line: number): string {
   }
 }
 
-/** The opener of a replacement or a deletion, which holds old text in the file. */
-const OLD_TEXT_OPENER = /<!--(?:sub|del) /;
+/**
+ * Whether a mark stands in the stretch a replacement of the item on `line` may take in
+ * (`stretchAround`).
+ */
+export function marksAround(text: string, line: number): boolean {
+  return stretchAround(text, line).includes('<!--');
+}
 
 /**
- * Whether an edit takes out (or blanks) the list marker of a line, at the start of its text, and the
- * fine write `changes` of it puts a replacement or a deletion that starts before that line, across
- * its line break, into the block above. Each edit is looked at on its own line: an edit that
- * starts a line's text or takes text from its middle is never one.
+ * The line an edit takes the list marker out of, at the start of its text, with only white space
+ * going in its place (an item that becomes its parent's paragraph keeps the columns of its text).
+ * Null for any other edit, and for an item on the file's first line.
+ *
+ * `refused`: the fine write of the edit is refused, as on a code fence's closing line, where its
+ * marker would stand. Then a task item's box counts as a marker too, and so does the break above
+ * the item where the key takes it with the marker (the item right under the fence), in place of a
+ * blank line: the replacement of the item is all that writes it.
+ */
+export function itemMarkerLine(text: string, edit: TextChange, refused = false): number | null {
+  if (edit.from === edit.to) return null;
+  let from = edit.from;
+  let insert = edit.insert;
+  const nl = refused ? /^\r?\n/.exec(text.slice(from, edit.to))?.[0] : undefined;
+  if (nl) {
+    if (!/^\r?\n[ \t>]*(?:\r?\n[ \t>]*)?$/.test(insert)) return null;
+    from += nl.length;
+    insert = '';
+  }
+  const line = lineStart(text, from);
+  if (line === 0) return null;
+  if (!LINE_LEAD.test(text.slice(line, from))) return null;
+  if (!(refused ? TASK_MARKER_TEXT : MARKER_TEXT).test(text.slice(from, edit.to))) return null;
+  if (!/^[ \t]*$/.test(insert)) return null;
+  return line;
+}
+
+/**
+ * Whether an edit takes out (or blanks) the list marker of a line, at the start of its text
+ * (`itemMarkerLine`), with no mark in the stretch a replacement would take in (`marksAround`), and
+ * the fine write `changes` of it puts a replacement or a deletion that starts before that line,
+ * across its line break, into the block above.
  */
 export function crossesIntoBlockAbove(
   text: string,
@@ -58,21 +98,14 @@ export function crossesIntoBlockAbove(
   changes: readonly TextChange[],
 ): boolean {
   return edits.some((edit) => {
-    if (edit.from === edit.to) return false;
-    const line = lineStart(text, edit.from);
-    if (line === 0) return false;
-    if (!LINE_LEAD.test(text.slice(line, edit.from))) return false;
-    if (!MARKER_TEXT.test(text.slice(edit.from, edit.to))) return false;
-    // Only white space goes in the marker's place (an item that becomes its parent's paragraph
-    // keeps the columns of its text).
-    if (!/^[ \t]*$/.test(edit.insert)) return false;
-    const crosses = changes.some(
+    const line = itemMarkerLine(text, edit);
+    if (line === null || marksAround(text, line)) return false;
+    return changes.some(
       (change) =>
         change.from < line &&
         change.to > line &&
         OLD_TEXT_OPENER.test(change.insert) &&
         /[\r\n]/.test(text.slice(change.from, line)),
     );
-    return crosses && !stretchAround(text, line).includes('<!--');
   });
 }
