@@ -95,34 +95,61 @@ const SCHEME: &str = "asset";
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("preview-images")
         .register_asynchronous_uri_scheme_protocol(SCHEME, serve)
-        .on_navigation(|_, url| may_go_to(url))
+        .on_navigation(|webview, url| may_go_to(webview, url))
         .build()
 }
 
 /// Whether a window may go to `url`: only to one of the app's own pages, whatever a page asks
 /// (`own_page`). Tauri asks for the window and for each frame in it.
-fn may_go_to(url: &Url) -> bool {
-    own_page(url, cfg!(debug_assertions))
+fn may_go_to<R: Runtime>(webview: &tauri::Webview<R>, url: &Url) -> bool {
+    let dev = dev_server(
+        webview.config().build.dev_url.as_ref(),
+        cfg!(debug_assertions),
+    );
+    own_page(url, dev)
 }
 
-/// Whether `url` is one of the app's own pages: `tauri://localhost` (the Mac and Linux),
-/// `http(s)://tauri.localhost` (Windows), a blank page, and in a build that isn't a release the
-/// dev server on this machine (`pnpm tauri dev`, `dev`). Never an `asset:` URL, by either way of
-/// writing one: images load from those, and a page opened at one would be the app's own, with all
-/// its commands (`POLICY`). Nor any other place: text an agent or a document wrote can ask for one
-/// (a link's middle click, Open Link), and the app opens a web address only in the default
-/// browser, through `open_link` (#1957).
-fn own_page(url: &Url, dev: bool) -> bool {
-    match url.scheme() {
-        "tauri" => url.host_str() == Some("localhost"),
-        "about" => matches!(url.path(), "blank" | "srcdoc"),
-        "http" | "https" => match url.host_str() {
-            Some("tauri.localhost") => true,
-            Some("localhost" | "127.0.0.1" | "[::1]") => dev,
-            _ => false,
-        },
-        _ => false,
+/// The scheme and host the app serves its own pages from, with no port: `tauri://localhost` on
+/// the Mac and Linux, and `http://tauri.localhost` on Windows and Android, since no window sets
+/// `useHttpsScheme` (`the_config_s_dev_server_and_page_scheme_are_the_ones_own_page_knows` holds that).
+#[cfg(not(any(windows, target_os = "android")))]
+const APP_ORIGIN: (&str, &str) = ("tauri", "localhost");
+#[cfg(any(windows, target_os = "android"))]
+const APP_ORIGIN: (&str, &str) = ("http", "tauri.localhost");
+
+/// The dev server whose pages are the app's own: `build.devUrl` (`pnpm tauri dev`, which may set
+/// another with `--config`), in a build that isn't a release, and none in a release.
+fn dev_server(dev_url: Option<&Url>, debug: bool) -> Option<&Url> {
+    dev_url.filter(|_| debug)
+}
+
+/// Whether `url` is one of the app's own pages: the app's origin (`APP_ORIGIN`), exactly, a blank
+/// page, and the dev server's origin (`dev`, as `dev_server` gives it), exactly. The whole origin
+/// is compared, as the URL parser gives it: the scheme, the host as written (no other case, no
+/// trailing dot), the port (none for the app's) and no user name or password. Never an `asset:`
+/// URL, by either way of writing one: images load from those, and a page opened at one would be
+/// the app's own, with all its commands (`POLICY`). Nor any other place: text an agent or a
+/// document wrote can ask for one (a link's middle click, Open Link), and the app opens a web
+/// address only in the default browser, through `open_link` (#1957).
+fn own_page(url: &Url, dev: Option<&Url>) -> bool {
+    if url.scheme() == "about" {
+        return matches!(url.path(), "blank" | "srcdoc");
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let (scheme, host) = APP_ORIGIN;
+    let app = url.scheme() == scheme && url.host_str() == Some(host) && url.port().is_none();
+    app || dev.is_some_and(|dev| same_web_origin(url, dev))
+}
+
+/// Whether `url` has the origin of `server`, an `http(s)` address: the same scheme, host and port.
+fn same_web_origin(url: &Url, server: &Url) -> bool {
+    matches!(server.scheme(), "http" | "https")
+        && url.scheme() == server.scheme()
+        && url.host().is_some()
+        && url.host() == server.host()
+        && url.port_or_known_default() == server.port_or_known_default()
 }
 
 /// Answers the page's request for an `asset:` URL (`response_from`), away from the main thread,
@@ -1292,40 +1319,111 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 
+    /// The app's own page on this platform, as `APP_ORIGIN` writes it.
+    fn app_page(path: &str) -> String {
+        let (scheme, host) = APP_ORIGIN;
+        format!("{scheme}://{host}/{path}")
+    }
+
     #[test]
     fn a_window_goes_only_to_the_app_s_own_pages() {
-        // The app's own, in a build, on Windows and blank; the dev server only in a dev build.
-        for url in [
-            "tauri://localhost/index.html",
-            "http://tauri.localhost/preferences.html",
-            "https://tauri.localhost/about.html",
-            "about:blank",
-        ] {
-            assert!(own_page(&url.parse().unwrap(), false), "{url}");
+        // Each URL, and whether it is the app's own in a release and in a dev build, whose dev
+        // server is `build.devUrl` (`http://localhost:1420`). The app's origin is `APP_ORIGIN`:
+        // the rows for the other platform's are refused here.
+        let app = app_page("index.html");
+        let mac = cfg!(not(any(windows, target_os = "android")));
+        let dev: Url = "http://localhost:1420".parse().unwrap();
+        let rows: &[(&str, bool, bool)] = &[
+            (&app, true, true),
+            ("tauri://localhost/", mac, mac),
+            ("tauri://localhost/preferences.html?x=1#y", mac, mac),
+            ("http://tauri.localhost/preferences.html", !mac, !mac),
+            ("http://tauri.localhost:80/about.html", !mac, !mac),
+            ("about:blank", true, true),
+            ("about:srcdoc", true, true),
+            // The dev server, in a dev build only, and only at its own port.
+            ("http://localhost:1420/install.html", false, true),
+            ("http://LOCALHOST:1420/", false, true),
+            ("http://localhost:1421/", false, false),
+            ("http://localhost/", false, false),
+            ("https://localhost:1420/", false, false),
+            ("http://127.0.0.1:1420/", false, false),
+            ("http://[::1]:1420/", false, false),
+            ("ws://localhost:1420/", false, false),
+            ("http://localhost.:1420/", false, false),
+            ("http://ada@localhost:1420/", false, false),
+            ("http://localhost:1420@evil.example/", false, false),
+            // The app's origin with something more or other.
+            ("tauri://ada@localhost/", false, false),
+            ("tauri://ada:pw@localhost/", false, false),
+            ("tauri://localhost:1420/", false, false),
+            ("tauri://localhost./", false, false),
+            ("tauri://LOCALHOST/", false, false),
+            ("tauri://localhost.evil.example/", false, false),
+            ("tauri://evillocalhost/", false, false),
+            ("tauri://evil.example/", false, false),
+            ("tauri://xn--lcalhost-xfg/", false, false),
+            ("tauri://l%D0%BEcalhost/", false, false),
+            ("http://ada@tauri.localhost/", false, false),
+            ("http://tauri.localhost:8080/", false, false),
+            ("http://tauri.localhost./", false, false),
+            ("https://tauri.localhost/about.html", false, false),
+            ("http://tauri.localhost.evil.example/", false, false),
+            ("http://evil-tauri.localhost/", false, false),
+            ("http://xn--tauri-lcalhost-2ng/", false, false),
+            ("http://tauri.lоcalhost/", false, false),
+            // Any other place, however a page asks for it (#1957): a web address opens in the
+            // default browser, through `open_link`, never in the window.
+            ("https://www.redlines.md/", false, false),
+            ("https://evil.example/p", false, false),
+            ("http://good.example@evil.example/", false, false),
+            ("https://localhost.evil.example/", false, false),
+            ("file:///etc/passwd", false, false),
+            ("javascript:alert(1)", false, false),
+            ("data:text/html,hi", false, false),
+            ("blob:tauri://localhost/1", false, false),
+            ("mailto:ada@example.com", false, false),
+            ("redlines://open", false, false),
+            ("asset://localhost/%2Fetc%2Fpasswd", false, false),
+            ("about:config", false, false),
+        ];
+        assert!(rows.len() >= 25);
+        for &(url, in_release, in_dev) in rows {
+            let url: Url = url.parse().unwrap();
+            assert_eq!(own_page(&url, None), in_release, "{url} in a release");
+            assert_eq!(own_page(&url, Some(&dev)), in_dev, "{url} in a dev build");
         }
-        for url in [
-            "http://localhost:1420/install.html",
-            "http://127.0.0.1:1420/",
-        ] {
-            assert!(own_page(&url.parse().unwrap(), true), "{url}");
-            assert!(!own_page(&url.parse().unwrap(), false), "{url}");
+        // An origin that is empty or "null" isn't a URL at all, and goes nowhere.
+        for origin in ["", "null"] {
+            assert!(origin.parse::<Url>().is_err(), "{origin:?}");
         }
-        // Any other place, however a page asks for it (#1957): a web address opens in the default
-        // browser, through `open_link`, never in the window.
-        for url in [
-            "https://www.redlines.md/",
-            "https://evil.example/p",
-            "http://good.example@evil.example/",
-            "https://localhost.evil.example/",
-            "http://tauri.localhost.evil.example/",
-            "tauri://evil.example/",
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "data:text/html,hi",
-            "mailto:ada@example.com",
-            "redlines://open",
-        ] {
-            assert!(!own_page(&url.parse().unwrap(), true), "{url}");
+    }
+
+    #[test]
+    fn the_dev_server_is_the_app_s_own_in_a_dev_build_only() {
+        let dev: Url = "http://localhost:1431".parse().unwrap();
+        assert_eq!(dev_server(Some(&dev), true), Some(&dev));
+        assert_eq!(dev_server(Some(&dev), false), None);
+        assert_eq!(dev_server(None, true), None);
+        // `pnpm tauri dev --config` may name another port: that one, and not 1420.
+        let page: Url = "http://localhost:1431/index.html".parse().unwrap();
+        assert!(own_page(&page, dev_server(Some(&dev), true)));
+        assert!(!own_page(&page, dev_server(Some(&dev), false)));
+        let other: Url = "http://localhost:1420/index.html".parse().unwrap();
+        assert!(!own_page(&other, dev_server(Some(&dev), true)));
+    }
+
+    #[test]
+    fn the_config_s_dev_server_and_page_scheme_are_the_ones_own_page_knows() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        // The dev server `pnpm tauri dev` serves the pages from, which `vite.config.ts` names too.
+        let dev: Url = config["build"]["devUrl"].as_str().unwrap().parse().unwrap();
+        assert_eq!(dev.as_str(), "http://localhost:1420/");
+        assert!(own_page(&dev.join("install.html").unwrap(), Some(&dev)));
+        // No window serves its page over https on Windows, where `APP_ORIGIN` says http.
+        for window in config["app"]["windows"].as_array().unwrap() {
+            assert_eq!(window.get("useHttpsScheme"), None, "{window}");
         }
     }
 
@@ -1333,7 +1431,10 @@ mod tests {
     fn no_window_goes_to_an_asset_url_and_no_other_place_than_the_app_s_own() {
         use tauri::plugin::Plugin;
 
-        let app = tauri::test::mock_app();
+        // As `pnpm tauri dev` builds it: a dev build, with the config's dev server.
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().build.dev_url = Some("http://localhost:1420".parse().unwrap());
+        let app = tauri::test::mock_builder().build(context).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
             .build()
             .unwrap();
@@ -1350,15 +1451,21 @@ mod tests {
         }
         // The app's own pages, in a build and with `pnpm tauri dev` (a test is a dev build).
         for url in [
-            "tauri://localhost/index.html",
-            "http://tauri.localhost/preferences.html",
+            app_page("index.html").as_str(),
             "http://localhost:1420/install.html",
             "about:blank",
         ] {
             assert!(goes(url), "{url}");
         }
-        // Not the web, which opens in the default browser (#1957).
-        assert!(!goes("https://www.redlines.md/"));
+        // Not the dev server's host at another port, nor the web, which opens in the default
+        // browser (#1957).
+        for url in [
+            "http://localhost:5173/",
+            "http://ada@localhost:1420/",
+            "https://www.redlines.md/",
+        ] {
+            assert!(!goes(url), "{url}");
+        }
     }
 
     #[test]

@@ -2956,9 +2956,9 @@ class NoteView {
       'Reply',
       (text) => rail.reply(this.id, text),
       (kept) => {
-        // A reply keeps its text when closed, but one whose thread is gone has nothing to go back
-        // to: Cancel lets it go.
-        if (this.orphan && !kept) this.box?.setDraft('');
+        // Escape puts a reply away with its text, for Reply to bring back. Cancel lets it go, and
+        // so does a post (#2228): nothing is left to ask about when another document opens.
+        if (!kept) this.box?.setDraft('');
         rail.view.focus();
       },
       focus,

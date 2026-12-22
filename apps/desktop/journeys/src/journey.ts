@@ -281,6 +281,9 @@ export class Journey {
       },
       [pos, head],
     );
+    // The scroll to the caret comes in the editor's next measure: a scroll read or set before it
+    // is of the page before it, or undone by it (#2185, #2195).
+    await this.settle();
   }
 
   /** The offset just after the first `needle` at or after `from`; fails the journey when absent. */
