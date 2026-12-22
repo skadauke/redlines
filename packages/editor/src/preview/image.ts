@@ -24,18 +24,13 @@ import { referenceDefinition, referenceLabel } from '../reference-definitions.ts
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
+import { imageResolver, sourceOf } from './image-source.ts';
+
+export { imageResolver, sourceOf };
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
-
-/** Turns a local image path, as written in the document, into a URL the page can load, or null. */
-type ImageResolver = (src: string) => string | null;
-
-/** The host's resolver (`EditorOptions.resolveImage`). */
-export const imageResolver = Facet.define<ImageResolver, ImageResolver | null>({
-  combine: (values) => values[0] ?? null,
-});
 
 /** A local image's bytes, base64, with its type, for a copy to embed; null when it can't be read. */
 type ImageData = (path: string) => Promise<{ mimeType: string; data: string } | null>;
@@ -114,45 +109,6 @@ export function pictureFinding(find: (() => void) | undefined): Extension {
 
 /** The host's resolver would answer differently now: images are drawn again. */
 export const refreshImagesEffect = StateEffect.define<null>();
-
-const REMOTE = /^https?:\/\//i;
-/** Embedded image data: nothing is fetched, so a pending change doesn't hold it back. */
-const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|svg\+xml)[;,]/i;
-const SCHEME = /^[a-z][a-z0-9+.-]*:|^\/\//i;
-
-/** Where an image's file is, as a URL or a path written in the document. */
-type Source =
-  | { kind: 'remote'; url: string }
-  | { kind: 'data'; url: string }
-  | { kind: 'local'; path: string }
-  | { kind: 'none' };
-
-export function sourceOf(written: string): Source {
-  let url = written.trim();
-  if (url.startsWith('<') && url.endsWith('>')) url = url.slice(1, -1);
-  if (REMOTE.test(url)) return { kind: 'remote', url };
-  if (DATA_IMAGE.test(url)) return { kind: 'data', url };
-  if (!url || SCHEME.test(url)) return { kind: 'none' };
-  return { kind: 'local', path: decodePath(url) };
-}
-
-/**
- * A path written as a link destination, with every percent code decoded, those of `#` and `?`
- * included, which a path in a document is never a fragment or a query of: `Photo%20%232.png` is
- * `Photo #2.png`. A name whose codes are broken, such as a lone `%`, stays as it is written.
- */
-function decodePath(url: string): string {
-  return url
-    .split('/')
-    .map((name) => {
-      try {
-        return decodeURIComponent(name);
-      } catch {
-        return name;
-      }
-    })
-    .join('/');
-}
 
 /** Whether a pending change covers any of `from`–`to`: its markers or what they hold. */
 function pending(state: EditorState, from: number, to: number): boolean {

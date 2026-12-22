@@ -1208,7 +1208,11 @@ mode has no counterpart in the desktop app.
   block that was deleted whole is drawn where it was, as a block of its own, its text struck in its
   author's color, with the look of what it was (a heading at its level, an item with its bullet, a
   quote with its bar) and its own change bar. A table deleted whole is one of these, drawn as a
-  ghost table (§5.8). A block rewritten whole, by an agent or by typing over it, is not deleted: the
+  ghost table (§5.8). A picture on a line of its own deleted whole, or moved away, is drawn as
+  the picture, faded, with one line through it in its author's color, never as its source; a remote
+  picture isn't fetched, and its description is drawn in a box, struck (#2188). A moved picture's
+  new place has the move's double underline under the picture, as a moved paragraph's text has it
+  (format §3.14); the old place of a moved block is struck as a deleted block is. A block rewritten whole, by an agent or by typing over it, is not deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
