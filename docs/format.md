@@ -3259,6 +3259,16 @@ text where it is, line breaks and prefixes too, and nothing around it is widened
 of it stays and its closer stays behind text; where that leaves it reading as its old text with a
 run of a quote's blank lines read as one line, which renders the same, it goes too, and its new
 text stays, plain.
+Any other edit in the new text of your own substitution (one segment, no other marker in it or
+mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
+change of yours inside it. Where text it writes gives the old text back, up to the line breaks
+around it and the blank line its closer's own line leaves, the substitution and its ledger entry
+go, and the bytes are as they were before it (text deleted back to it is the rule above).
+Otherwise, where it would be written as a mark of its own, it is written as the one substitution
+of the old text by the text it now reads, as the first edit was, with a new id; only where that
+write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Another person's substitution is not yours: an edit in its new text is a change of yours inside
+it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
 deletion inside it. With Track Changes off,
 typed text joins no pending change, your own included (§3.10).
