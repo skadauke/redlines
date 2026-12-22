@@ -1240,17 +1240,36 @@ describe('docked, by the wrench or the preference', () => {
   });
 
   it('is centered on the text, not on a classic scrollbar’s room beside it (#2193)', () => {
+    // As in the app: the container holds the page's scroller, which holds the editor.
+    const container = document.createElement('div');
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    container.append(scroller);
+    document.body.append(container);
+    container.getBoundingClientRect = () =>
+      ({ left: 240, right: window.innerWidth, top: 0, bottom: 800 }) as DOMRect;
+    // 15 px of the scroller's width is the scrollbar's; the container itself doesn't scroll.
+    Object.defineProperty(scroller, 'offsetWidth', { value: 800 });
+    Object.defineProperty(scroller, 'clientWidth', { value: 785 });
+    const { editor, toolbar } = mount('Hello', { container });
+    scroller.append(editor.view.dom.parentElement!);
+    toolbar.setAtBottom(true);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('240px');
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('15px');
+  });
+
+  it('counts no room of an element that doesn’t scroll', () => {
     const container = document.createElement('div');
     document.body.append(container);
     container.getBoundingClientRect = () =>
       ({ left: 240, right: window.innerWidth, top: 0, bottom: 800 }) as DOMRect;
-    // A scroller 15 px of whose width is the scrollbar's.
+    // A border makes the same difference; it is no scrollbar.
     Object.defineProperty(container, 'offsetWidth', { value: 800 });
     Object.defineProperty(container, 'clientWidth', { value: 785 });
-    const { toolbar } = mount('Hello', { container });
+    const { editor, toolbar } = mount('Hello', { container });
+    container.append(editor.view.dom.parentElement!);
     toolbar.setAtBottom(true);
-    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('240px');
-    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('15px');
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('0px');
   });
 
   it('follows the preference, and goes with it', () => {

@@ -81,19 +81,27 @@ test.describe('the toolbar @views', () => {
   test('docked, it is centered on the text beside a classic scrollbar (#2193)', async ({
     start,
   }) => {
-    const j = await start({ doc: DOC, tracking: false, view: 'clean' });
+    // Long enough to scroll, so that the bar is drawn.
+    const j = await start({ doc: DOC.repeat(60), tracking: false, view: 'clean' });
     // A mouse attached: the page's scrollbar takes 15 px at its right.
     await j.page.addStyleTag({
       content:
         '::-webkit-scrollbar { width: 15px; height: 15px; background: #eee; }' +
         '::-webkit-scrollbar-thumb { background: #999; border-radius: 7px; }',
     });
+    // WebKit makes a scroller's bars when it first scrolls: made again, they take the style.
+    await j.page.locator('.rl-scroller').evaluate(async (scroller) => {
+      scroller.style.overflow = 'hidden';
+      scroller.getBoundingClientRect();
+      scroller.style.removeProperty('overflow');
+      await new Promise(requestAnimationFrame);
+    });
     await j.page.setViewportSize({ width: 900, height: 800 });
     await j.dockToolbar();
     await j.settle();
     const gutter = await j.page
-      .locator('.rl-main')
-      .evaluate((main) => main.offsetWidth - main.clientWidth);
+      .locator('.rl-scroller')
+      .evaluate((scroller) => scroller.offsetWidth - scroller.clientWidth);
     expect(gutter, 'the scrollbar takes room').toBe(15);
     const middle = async (selector: string) => {
       const box = (await j.page.locator(selector).first().boundingBox())!;
