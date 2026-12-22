@@ -12,24 +12,32 @@ import { describe, expect, it } from 'vitest';
 
 const github = path.join(import.meta.dirname, '../.github');
 
+/** Whether a file's name is a YAML file's, whatever the extension's case. */
+const isYaml = (name: string): boolean => /\.ya?ml$/i.test(name);
+
 /** Every YAML file under `folder`, by its path from `folder`. */
 function yamlFiles(folder: string): string[] {
-  return readdirSync(folder, { recursive: true, encoding: 'utf8' })
-    .filter((name) => /\.ya?ml$/.test(name))
-    .sort();
+  return readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(isYaml).sort();
 }
 
-/** A `uses:`: its line, its value, what follows the value, and whether the value is below the key. */
-type Use = { line: number; ref: string; rest: string; below: boolean };
+/**
+ * A `uses:`: its line, its value, what follows the value, and how it is written: on its key's line,
+ * below it, or as a key this reading doesn't take apart (an explicit `? ` key, an escape in a
+ * quoted key), which could be `uses` and so fails.
+ */
+type Use = { line: number; ref: string; rest: string; shape: 'line' | 'below' | 'key' };
 
 /**
  * Each `uses:` of a YAML text, quoted key or not: its line number, the value as written (the next
  * lines' too, when the value starts on them or is a block scalar) and what follows it on its line.
  */
 function usesOf(text: string): Use[] {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   return lines.flatMap((line, index): Use[] => {
     if (/^\s*#/.test(line)) return [];
+    const explicit = /^\s*(?:-\s+)?\?(?:\s|$)/.test(line);
+    const escaped = /(?:^|[\s{,[-])"(?:[^"\\]|\\.)*\\(?:[^"\\]|\\.)*"\s*:(?=\s|$)/.test(line);
+    if (explicit || escaped) return [{ line: index + 1, ref: line.trim(), rest: '', shape: 'key' }];
     const match = /(?:^|[\s{,[-])(["']?)uses\1\s*:(?=\s|$)(.*)$/.exec(line);
     if (!match) return [];
     const after = (match[2] ?? '').trim();
@@ -44,19 +52,20 @@ function usesOf(text: string): Use[] {
         below.push(next.trim());
       }
       return [
-        { line: index + 1, ref: `${after} ${below.join(' ')}`.trim(), rest: '', below: true },
+        { line: index + 1, ref: `${after} ${below.join(' ')}`.trim(), rest: '', shape: 'below' },
       ];
     }
     const quoted = /^(["'])(.*?)\1(.*)$/.exec(after);
     const value = quoted ? (quoted[2] ?? '') : (/^[^\s,}\]]*/.exec(after)?.[0] ?? '');
     const rest = quoted ? (quoted[3] ?? '') : after.slice(value.length);
-    return [{ line: index + 1, ref: value, rest, below: false }];
+    return [{ line: index + 1, ref: value, rest, shape: 'line' }];
   });
 }
 
 /** Why a `uses:` isn't pinned, or null when it is: local, or a commit with its version beside it. */
-function unpinned({ ref, rest, below }: Use): string | null {
-  if (below) return 'not on the line of its key';
+function unpinned({ ref, rest, shape }: Use): string | null {
+  if (shape === 'below') return 'not on the line of its key';
+  if (shape === 'key') return 'a key this reading does not take apart';
   if (ref.startsWith('./')) return null;
   if (!/^[\w.-]+\/[\w.-]+(\/[\w./-]+)?@[0-9a-f]{40}$/.test(ref)) return 'not pinned to a commit';
   if (!/(^|\s)#\s*\S/.test(rest)) return 'no comment naming the version it is';
@@ -68,6 +77,7 @@ describe('workflow pins', () => {
     const sha = '3d3c42e5aac5ba805825da76410c181273ba90b1';
     const pin = 'not pinned to a commit';
     const below = 'not on the line of its key';
+    const key = 'a key this reading does not take apart';
     const rows: [string, string | null][] = [
       [`      - uses: actions/checkout@${sha} # v7.0.1`, null],
       [`        uses: actions/deploy-pages@${sha} # v5.0.1`, null],
@@ -99,6 +109,15 @@ describe('workflow pins', () => {
       [`      - uses: |\n          actions/checkout@${sha}\n      - run: x`, below],
       [`      - "uses":\n          "actions/checkout@${sha}"`, below],
       [`      - uses: actions/checkout@${sha}`, 'no comment naming the version it is'],
+      // Lines that end in a carriage return, as a file saved with CRLF has them.
+      [`      - uses: actions/checkout@${sha} # v7.0.1\r\n      - run: x\r`, null],
+      ['      - uses: actions/checkout@v7\r\n', pin],
+      ['      - uses:\r\n          actions/checkout@v7\r\n', below],
+      // A key written with an escape, or as an explicit `? ` key: it could be `uses`.
+      ['      - "u\\x73es": actions/checkout@v7', key],
+      [`      - "\\u0075ses": actions/checkout@${sha} # v7.0.1`, key],
+      ['      - ? uses\n        : actions/checkout@v7', key],
+      ['      ? uses', key],
     ];
     for (const [text, why] of rows) {
       const found = usesOf(text);
@@ -115,6 +134,12 @@ describe('workflow pins', () => {
     const files = yamlFiles(github);
     expect(files).toContain(path.join('workflows', 'ci.yml'));
     expect(files).toContain(path.join('drafts', 'outside-posts.yml'));
+    // Whatever the extension's case.
+    expect(['a.yml', 'b.YML', 'c.Yaml', 'd.json', 'e.yml.txt'].filter(isYaml)).toEqual([
+      'a.yml',
+      'b.YML',
+      'c.Yaml',
+    ]);
   });
 
   it('pins every action of every workflow to a commit', () => {
