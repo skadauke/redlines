@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "scripts/build-redlines && scripts/build-quicklook && pnpm run typecheck && vite build",
     "tauri": "tauri",
+    "checks": "node --experimental-strip-types --disable-warning=ExperimentalWarning journeys/scripts/webkit-checks.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
