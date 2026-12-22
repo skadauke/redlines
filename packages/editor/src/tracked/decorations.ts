@@ -217,6 +217,8 @@ interface StruckRun {
 interface StruckBlock {
   kind: DeletedBlockKind;
   runs: StruckRun[];
+  /** A paragraph's columns in front of it, which put it in the item above it (#2193). */
+  indent?: number;
   /** A deleted table, drawn as a ghost table (`table/ghost-table.ts`), not as runs of its source. */
   table?: GhostTable;
 }
@@ -385,7 +387,7 @@ function replacesBlock(doc: Text, segment: Segment, bodyEnd: number): boolean {
   const cell = /^[ \t]*\|/.test(before) && /(?:^|[^\\])(?:\\\\)*\|[ \t]*$/.test(before);
   if (cell) return /^[ \t]*(?:\||$)/.test(after);
   if (!/^[ \t]*$/.test(after)) return false;
-  const heading = /^[ \t>]*#{1,6}[ \t]+$/.test(before);
+  const heading = headingMarks(before) !== null;
   if (!heading) {
     // The first line of a block: an item or a quote line, or one under a blank line.
     const gap = line.number === 1 || BLANK.test(doc.line(line.number - 1).text.replace(MARKER, ''));
@@ -682,7 +684,8 @@ function struckBlocks(
       });
       if (marks) add('¶', runs.at(-1)?.color ?? colorOf(mark));
       for (const run of runs) drawn.add(run.color);
-      return { kind: block.kind, runs };
+      const indent = 'indent' in block ? (block as DeletedBlock).indent : undefined;
+      return { kind: block.kind, runs, ...(indent ? { indent } : {}) };
     });
     drawn.add(colorOf(mark));
     const item: Struck = {
@@ -1340,9 +1343,13 @@ function bars(
  * is anything else.
  */
 export function headingMarks(before: string): string | null {
-  const shown = before.replace(/<!--[^]*?-->/g, '');
+  // After a quote's or an item's markers, which the old text's row and the new one share (#2193).
+  const shown = before.replace(/<!--[^]*?-->/g, '').replace(HEADING_CONTAINER, '');
   return /^ {0,3}#{1,6}[ \t]+$/.test(shown) ? shown : null;
 }
+
+/** The markers of the quotes and items a heading's line starts with, each with its space. */
+const HEADING_CONTAINER = /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))*/;
 
 /** Deleted text, pins and pilcrows, drawn in place of hidden markers. */
 class MarkupWidget extends WidgetType {
@@ -1403,6 +1410,8 @@ class MarkupWidget extends WidgetType {
         const hang = document.createElement('span');
         hang.className = 'rl-heading-hang';
         hang.dataset['rlMarks'] = part.hang;
+        // An indented heading's spaces before its marks show whether its marks do or not.
+        hang.dataset['rlIndent'] = /^[ \t]*/.exec(part.hang)![0];
         hang.setAttribute('aria-hidden', 'true');
         spans.push(hang);
       }
@@ -1476,6 +1485,8 @@ class StruckWidget extends WidgetType {
           continue;
         }
         const { kind } = block;
+        // The items this run drew before a paragraph, which it may be indented under.
+        const itemsAbove = [...indents];
         if (kind.kind !== 'item') indents.length = 0;
         const div = document.createElement('div');
         div.dataset['mark'] = deleted.id;
@@ -1490,6 +1501,15 @@ class StruckWidget extends WidgetType {
           classes.push('rl-codeblock', 'rl-codeblock-first', 'rl-codeblock-last');
           div.style.whiteSpace = 'pre-wrap';
         } else if (kind.kind === 'item') classes.push('rl-hang', 'rl-li');
+        // A paragraph indented under an item (one deleted above, or the live one this follows) is
+        // the item's: it starts at the item's text, as it did (#2193).
+        if (kind.kind === 'paragraph' && block.indent && (item || itemsAbove.length)) {
+          let level = itemsAbove.filter((at) => at < block.indent!).length;
+          if (!level) level = 1;
+          classes.push('rl-hang');
+          div.style.setProperty('--rl-hang', String(level * LEVEL_COLS));
+          div.style.textIndent = '0';
+        }
         const space = kind.kind === 'item' && item ? 'rl-space-item' : 'rl-space-block';
         // Code takes the space above it inside its tint, as it does outside a quote.
         const spaced = !quoted || kind.kind === 'code';
@@ -2543,9 +2563,17 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // The heading's marks before a whole substitution's new text (`Part.hang`): no room unless the
   // heading shows its own marks (the first thing on its line), then their room, unseen, so that the
   // new text starts under the old (#2153).
-  '.rl-heading-hang': { display: 'none', visibility: 'hidden', whiteSpace: 'pre' },
-  '.rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
-  '.cm-line:has(> .rl-syntax:first-child) .rl-heading-hang': { display: 'inline' },
+  // An indented heading's spaces show either way, so they are always the hang's (#2193). In a
+  // quote the quote's markers are hidden and the heading's come first; in an item they come after
+  // its marker.
+  '.rl-heading-hang': { visibility: 'hidden', whiteSpace: 'pre' },
+  '.rl-heading-hang::before': { content: 'attr(data-rl-indent)' },
+  '.cm-line:has(> .rl-syntax:first-child) .rl-heading-hang::before': {
+    content: 'attr(data-rl-marks)',
+  },
+  '.cm-line:has(> .rl-list-mark:first-child + .rl-syntax) .rl-heading-hang::before': {
+    content: 'attr(data-rl-marks)',
+  },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
   // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted

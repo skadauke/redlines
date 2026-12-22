@@ -70,6 +70,11 @@ export interface DeletedBlock {
   text: string;
   /** The text as the stretches of the payloads it is made of, so that a view can color each. */
   pieces: DeletedPiece[];
+  /**
+   * A paragraph's columns in front of its first line, when it has any: a paragraph of a list item
+   * is indented under the item's text (#2193). A tab is four columns.
+   */
+  indent?: number;
 }
 
 /** What the file around a deletion says. */
@@ -118,6 +123,7 @@ interface Open {
   /** Lines of code, a table or HTML, which continue by their own rules. */
   other?: 'fence' | 'table' | 'html';
   fence?: string;
+  indent?: number;
 }
 
 /** The lines of a text with where each starts. */
@@ -205,7 +211,12 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const code = open.kind.kind === 'code';
       const pieces = code ? open.pieces : open.pieces.filter((piece) => piece.text !== '');
       const text = pieces.map((piece) => piece.text).join(code ? '\n' : ' ');
-      blocks.push({ kind: open.kind, text, pieces });
+      blocks.push({
+        kind: open.kind,
+        text,
+        pieces,
+        ...(open.indent ? { indent: open.indent } : {}),
+      });
     }
     open = null;
   };
@@ -339,7 +350,8 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       continue;
     }
     close();
-    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)] };
+    const indent = /^[ \t]*/.exec(text)![0].replace(/\t/g, '    ').length;
+    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)], ...(indent ? { indent } : {}) };
   }
   close();
   return blocks;
