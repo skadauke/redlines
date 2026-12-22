@@ -2597,17 +2597,13 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // The heading's marks before a whole substitution's new text (`Part.hang`): no room unless the
   // heading shows its own marks (the first thing on its line), then their room, unseen, so that the
   // new text starts under the old (#2153).
-  // An indented heading's spaces show either way, so they are always the hang's (#2193). In a
-  // quote the quote's markers are hidden and the heading's come first; in an item they come after
-  // its marker.
+  // An indented heading's spaces show either way, so they are always the hang's (#2193).
   '.rl-heading-hang': { visibility: 'hidden', whiteSpace: 'pre' },
   '.rl-heading-hang::before': { content: 'attr(data-rl-indent)' },
-  '.cm-line:has(> .rl-syntax:first-child) .rl-heading-hang::before': {
-    content: 'attr(data-rl-marks)',
-  },
-  '.cm-line:has(> .rl-list-mark:first-child + .rl-syntax) .rl-heading-hang::before': {
-    content: 'attr(data-rl-marks)',
-  },
+  // The marks show as a child of the line ahead of the old text, whatever stands before them: a
+  // quote's hidden markers, an item's marker, the editor's widget buffers (#2193). Hidden, they are
+  // not drawn at all.
+  '.cm-line > .rl-syntax ~ * .rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
   // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted
