@@ -41,6 +41,7 @@ async function picture(j: Journey) {
 async function open(j: Journey) {
   await j.press('Meta+s');
   await j.press('Control+Meta+s');
+  await j.settle();
 }
 
 /** Drags the picture to `at`: where the drop line is then, from its left and top. */
