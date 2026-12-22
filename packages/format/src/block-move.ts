@@ -21,6 +21,7 @@ import { unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import { carriedMoves } from './moved-blocks.ts';
 import { newestView, originalChanges, originalView } from './views.ts';
+import { maxOf, minOf } from './many.ts';
 
 /** A place between two siblings where a run can land. Offsets are in the source of the file. */
 export interface BlockGap {
@@ -822,8 +823,8 @@ function moveAgain(
     const reach = [insertion, deletion].flatMap((mark) =>
       mark.segments.flatMap((s) => [s.open.from, (s.close ?? s.open).to]),
     );
-    const lo = Math.min(run.from, gap.at, ...reach);
-    const hi = Math.max(end, gap.at, ...reach);
+    const lo = Math.min(run.from, gap.at, minOf(reach));
+    const hi = Math.max(end, gap.at, maxOf(reach));
     const among = parsed.marks.some(
       (mark) =>
         mark.entry.group !== group &&
@@ -945,9 +946,7 @@ function carriedWrite(
   // From a mark's first marker to the end of its last, in document order.
   const markExtent = (mark: MarkRange): Range => ({
     from: mark.segments[0]!.open.from,
-    to: Math.max(
-      ...mark.segments.map((s) => Math.max(s.open.to, s.carrier?.to ?? 0, s.close?.to ?? 0)),
-    ),
+    to: maxOf(mark.segments.map((s) => Math.max(s.open.to, s.carrier?.to ?? 0, s.close?.to ?? 0))),
   });
   const end = runEnd(text, run);
   const touching = parsed.marks.filter((mark) => {

@@ -1,3 +1,4 @@
+import { pushAll } from './many.ts';
 // Link reference definitions as CommonMark reads them: what ends one, for the rules that keep every
 // marker off a definition's lines (format §3.2) and keep formatting from touching them (§2.6).
 
@@ -207,6 +208,9 @@ function blockAround(
   return [start, stop];
 }
 
+/** @internal How many bodies `definitionPlaces` read whole, for the cost tests. */
+export const definitionStats = { scans: 0 };
+
 /** The last bodies `definitionIndex` read, with what it found: each body is read once, for the key
  * that writes it, and again as the text the next key starts from. */
 /** The places of `]:` in the last body read whole, with the key of the label before each. */
@@ -242,6 +246,7 @@ function definitionPlaces(
   }
   const places: number[] = [];
   const keys: string[] = [];
+  definitionStats.scans++;
   for (let at = body.indexOf(']:'); at !== -1; at = body.indexOf(']:', at + 2)) {
     const open = body.lastIndexOf('[', at);
     if (open === -1 || at - open > 1000) continue;
@@ -299,7 +304,7 @@ export function definitionsUsed(
     const own = lines.slice(first, first + joined.slice(0, end).split('\n').length - 1);
     if (own.some((line) => line.includes('<!--'))) continue;
     const shown = own.map((line) => contentOf(line).trimStart());
-    found.push(...shown);
+    pushAll(found, shown);
     if (at < from) before.add(labelKey(raw));
   }
   if (found.length === 0) return '';

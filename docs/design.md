@@ -344,9 +344,14 @@ The window, on the desktop:
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
   with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
   that what is typed at once goes into that block (#2229; `openingCaret` in
-  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
-  code block's first line of code; at the start of a rule, which takes no text, and in front of a
-  picture; and at the file's start in Plain, which shows the file as it is.
+  `packages/editor/src/blocks/opening-caret.ts`): in a table's first cell, at a code block's first
+  line of code, at a callout's text under its `[!NOTE]` or `:::` head, in front of a picture; past
+  the blocks that take no text, for the next block that does (#2257): front matter, a rule, HTML,
+  display math, a definition, an empty fence; and at the file's start in Plain, which shows the
+  file as it is. Opening parses no more of the file than its first blocks, and no more than 40,000
+  characters of them, with no limit of time, so that where the caret opens depends on the file
+  alone: a file that starts with blocks too long for that opens with the caret placed by its first
+  line's markers (a fence's on its code's first line, a rule's at its start).
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
@@ -2401,6 +2406,11 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  At the start of a done task's text the item above is a task not done, with Track Changes on as
+  off: written at the end of the line above, so the done line, its box and anyone's marks on it
+  stay as they are; where the item's container has no line above it (the file's first line, a
+  quote's first line), or a pending split is on the line above or made it, the new item takes a
+  copy of the box, as before (#2285).
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,

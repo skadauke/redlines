@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @whole-tree: reads tokens.css, which it doesn't import
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

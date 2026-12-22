@@ -19,7 +19,8 @@ import { parseClock, type ParseClock } from '../blocks/paste.ts';
 const markdown = parser.configure(GFM);
 
 /** A paste as one text for the caret, or as a part for the caret and a part for the line's end. */
-type Placement = { text: string } | { text: string; rest: string; at: number };
+/** `cell`: the paste is in a table cell, where its text is one line. */
+type Placement = { text: string; cell?: boolean } | { text: string; rest: string; at: number };
 
 /** The blocks of Markdown, each as written and whether it is a paragraph. */
 function blocksOf(text: string): { text: string; paragraph: boolean; to: number }[] {
@@ -179,6 +180,7 @@ export function place(
   from: number,
   to: number,
   clock: ParseClock = parseClock(),
+  cellOnly = false,
 ): Placement {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
@@ -227,6 +229,8 @@ export function place(
       else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
     }
   }
+  // Asked only about a cell: anything else is the caller's, before the paste is parsed.
+  if (cellOnly && !inCell) return { text };
   const blocks = blocksOf(text);
 
   if (inCell) {
@@ -234,7 +238,7 @@ export function place(
       .map((block) => block.text.replace(/\\?\n/g, '<br>'))
       .join('<br>')
       .replace(/(?<!\\)\|/g, '\\|');
-    return { text: cell };
+    return { text: cell, cell: true };
   }
 
   const prefix = inContainer && leading ? leading[1]! + ' '.repeat(leading[2]?.length ?? 0) : '';

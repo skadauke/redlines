@@ -1,0 +1,122 @@
+# Installs the system packages Playwright's Chromium and WebKit need, with apt's archives cached
+# (#2195). Used by website.yml, which only restores them, and by website-system-packages.yml, which
+# keeps the one shared copy that pull requests restore.
+#
+# The packages are 140 MB from the runner's Ubuntu mirror, which some runners reach at 50 kB/s:
+# runs missed a two-minute try, while their reruns fetched the same in 2 to 5 seconds. So:
+#
+# - apt's archives are cached by the runner's image and Playwright's version, and apt fetches only
+#   what the restored archives lack (from an older image's, through the restore keys);
+# - each try is cut off whole after two minutes (`sudo timeout`: the runner's own `timeout` can't
+#   stop apt, which is root's, and the second try then failed at once on apt's lock);
+# - the second try asks Ubuntu's own archive first;
+# - when both tries fail, the archives fetched so far, which are whole files that apt checks before
+#   it uses them, are kept under a key of their own, never under the full copy's key, and the run's
+#   rerun restores them.
+name: Browsers' system packages
+description: Install Playwright's system packages for Chromium and WebKit, with apt's archives cached
+
+inputs:
+  playwright:
+    description: The `playwright` command line to run `install-deps` with
+    required: true
+  version:
+    description: Playwright's version, part of the cache's key
+    required: true
+  save:
+    description: "'true' to save the archives when the full copy is missing (the shared copy's job only)"
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Name the runner's image
+      id: image
+      shell: bash
+      # The runner sets these; they are not in the expressions' `env`.
+      run: |
+        {
+          echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}"
+          echo "os=${ImageOS:-unknown}"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore the archives
+      id: apt-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: apt-${{ runner.os }}-${{ steps.image.outputs.image }}-playwright-${{ inputs.version }}
+        # The archives a failed run kept, then an older image's: apt fetches only what they lack.
+        restore-keys: |
+          apt-${{ runner.os }}-${{ steps.image.outputs.image }}-playwright-${{ inputs.version }}-
+          apt-${{ runner.os }}-${{ steps.image.outputs.os }}-
+
+    - name: Install the packages
+      id: install
+      # The shared copy's job has nothing to do when the full copy is there.
+      if: ${{ !(inputs.save == 'true' && steps.apt-cache.outputs.cache-hit == 'true') }}
+      shell: bash
+      env:
+        PLAYWRIGHT_CLI: ${{ inputs.playwright }}
+      run: |
+        # apt keeps what it fetches in ~/apt-archives, which the cache restores and saves.
+        mkdir -p ~/apt-archives/partial
+        printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' ~/apt-archives \
+          | sudo tee /etc/apt/apt.conf.d/90-redlines-archives > /dev/null
+        echo "$(find ~/apt-archives -name '*.deb' | wc -l) archives restored"
+        for attempt in 1 2; do
+          if [ "$attempt" = 2 ]; then
+            # apt tries the mirrors with the lowest priority first (apt-transport-mirror(1)), and the
+            # runner's list gives its own mirror priority:1: so Ubuntu's archive is written in as the
+            # only priority:1, and the others follow it in their order.
+            {
+              printf 'https://archive.ubuntu.com/ubuntu/\tpriority:1\n'
+              awk '$1 !~ /^https?:\/\/archive\.ubuntu\.com\// { n++; print $1 "\tpriority:" n + 1 }' \
+                /etc/apt/apt-mirrors.txt 2> /dev/null
+            } | sudo tee /etc/apt/apt-mirrors.txt.next > /dev/null
+            sudo mv /etc/apt/apt-mirrors.txt.next /etc/apt/apt-mirrors.txt
+          fi
+          echo "Mirrors (try $attempt): $(paste -sd ' ' /etc/apt/apt-mirrors.txt 2> /dev/null)"
+          # As root, so that the cut-off stops apt with it and frees apt's lock for the next try.
+          if sudo env "PATH=$PATH" timeout -k 10 120 "$PLAYWRIGHT_CLI" install-deps chromium webkit; then
+            echo 'installed=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Installing the system packages stalled or failed (try $attempt of 2)"
+        done
+        echo 'installed=false' >> "$GITHUB_OUTPUT"
+
+    - name: Keep the archives
+      id: keep
+      if: ${{ steps.install.outcome == 'success' && (steps.install.outputs.installed != 'true' || (inputs.save == 'true' && steps.apt-cache.outputs.cache-hit != 'true')) }}
+      shell: bash
+      run: |
+        # Only this image's archives, whole and readable by the cache.
+        sudo apt-get autoclean -qq
+        sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
+        rm -rf ~/apt-archives/partial ~/apt-archives/lock
+        count=$(find ~/apt-archives -name '*.deb' | wc -l)
+        echo "$count archives to keep"
+        echo "count=$count" >> "$GITHUB_OUTPUT"
+
+    - name: Save the full copy
+      if: ${{ steps.install.outputs.installed == 'true' && inputs.save == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+
+    # Under a key of its own, which the rerun's restore keys find and no full copy's key matches.
+    - name: Save the archives fetched so far
+      if: ${{ steps.install.outputs.installed == 'false' && steps.keep.outputs.count != '0' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/apt-archives
+        key: ${{ steps.apt-cache.outputs.cache-primary-key }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Fail loudly
+      if: ${{ steps.install.outputs.installed == 'false' }}
+      shell: bash
+      run: |
+        echo "::error::The browsers' system packages did not install in two tries of two minutes: apt or its mirror is stalled, not the site"
+        exit 1

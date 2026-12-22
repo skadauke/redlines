@@ -1,3 +1,4 @@
+// @whole-tree: reads the installed dictionary, which changes with the lockfile
 import { readFileSync } from 'node:fs';
 import nspell from 'nspell';
 import { describe, expect, it } from 'vitest';
