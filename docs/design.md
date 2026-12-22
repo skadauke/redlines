@@ -344,9 +344,13 @@ The window, on the desktop:
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
   with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
   that what is typed at once goes into that block (#2229; `openingCaret` in
-  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
-  code block's first line of code; at the start of a rule, which takes no text, and in front of a
-  picture; and at the file's start in Plain, which shows the file as it is.
+  `packages/editor/src/blocks/opening-caret.ts`): in a table's first cell, at a code block's first
+  line of code, at a callout's text under its `[!NOTE]` or `:::` head, in front of a picture; past
+  the blocks that take no text, for the next block that does (#2257): front matter, a rule, HTML,
+  display math, a definition, an empty fence; and at the file's start in Plain, which shows the
+  file as it is. Opening reads no more of the file than its first blocks, and no more of them than
+  50 ms of parsing: a file that starts with a block too long for that opens with the caret placed
+  by its first line's markers.
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
