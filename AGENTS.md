@@ -335,6 +335,16 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- Before a lane starts, `node scripts/pr-overlap.mjs --base epic/<n>` (Node, `gh`, no install;
+  #2238) lists each pair of open pull requests against the branch that change the same file: the
+  hot files first (where Epic #1899's re-merges conflicted: `design.md`, the export lists,
+  `decorations.ts`, `formatting.ts`, `widen.ts`, `main.ts`, and `track.ts` and `edits.ts`), each
+  one's branch and draft or ready, and how close their changed lines come (not the diffs' context):
+  `overlap` where git's merge conflicts, `near` within three lines, or `apart`. It says how far
+  behind the base each one is and whether it conflicts with it now, and marks the pairs whose file
+  the base changed since, whose numbers may not line up. `--verify` asks `git merge-tree` of the
+  two heads for each pair; `--json` for data; it exits 0 unless `--fail-on-hot` and a hot file is
+  changed near or over by two.
 - An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
   24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close

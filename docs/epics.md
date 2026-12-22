@@ -305,7 +305,7 @@ There is one sweep per Epic: it replaced the one at the close. Its proof is the 
 
 **It covers:**
 
-- every open issue, oldest first, with old backlog among them;
+- every open issue, oldest first, with the whole `Backlog` milestone among them;
 - the issues, comments and pull requests that anyone but the owner wrote since the last sweep, on
   closed issues too;
 - the app's problem reports.
@@ -323,9 +323,39 @@ listed on #1856):
 | A bug we can reproduce | An issue of our own, sized, into the Epic |
 | A bug we can't reproduce | One question, for the log or the file's shape; closed after two weeks without an answer |
 | An idea that fits the design | A question for Stephan, with its mock |
-| Old backlog | Done in this Epic, folded into another issue, or closed. What two sweeps kept isn't kept a third time without a reason |
+| Old backlog | Taken into the Epic, kept in `Backlog`, merged with another issue, or closed. What two sweeps kept isn't kept a third time without a reason |
 
 The project owes no one a feature: not every contribution helps it, and some would harm it.
+
+### The milestone is the scope
+
+The Epic's milestone is the Epic's scope, and nothing else. It holds what the Epic sets out to
+finish: fixes for lanes, issues that need a design, and what the coordinator or the owner do in it.
+
+- An issue that is put off (`class:defer`) leaves the milestone the moment it is put off, and goes
+  to the milestone named `Backlog`.
+- So does a study nobody will do in this Epic, and a new finding the Epic will not fix.
+- The opening sweep of every Epic reads the whole `Backlog` again. For each issue it takes it into
+  the Epic, keeps it in `Backlog`, merges it with another or closes it.
+- Numbers reported for an Epic are its milestone's numbers.
+
+### Needs a design is a queue
+
+`class:needs-design` is a queue, not a parking place. An issue with the label gets a written
+proposal within a day:
+
+- what happens today;
+- two or three real options;
+- a recommendation;
+- the picture, drawn wherever something is looked at.
+
+Where the options differ in what a person sees, in what the format promises or in scope, the owner
+decides, on the Decisions page. Where a person could not tell the options apart, the coordinator
+decides, and writes the decision on the issue. Either way the issue then becomes `class:fix-now`.
+
+No issue is left out of an Epic only because it carries this label. The same holds for what a pull
+request closed after three review rounds leaves behind: it is an issue that needs a design, and it
+joins the queue.
 
 ### The reader of other people's text
 
