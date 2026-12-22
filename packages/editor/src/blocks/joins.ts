@@ -1938,23 +1938,76 @@ function outOfListPlan(
   return done;
 }
 
+/** Text at a line's start that reads as a block's marker after a line break. */
+const MARKER_LIKE = /^(?:\d{1,9}[.)]|[-+*]|#{1,6}|>)(?:[ \t]|$)/;
+
 /**
- * Delete at the end of a line of a paragraph's text, above another line of it (a soft or a hard
- * line break): the line break goes with the next line's container prefix, its quote markers and the
- * indentation in front of its text, which would otherwise stand in the text (`> - one‸⏎>   two`
- * gives `> - onetwo`, as `one‸⏎two` gives `onetwo`, #2079). Null where the next line has no prefix:
- * the plain Delete of the line break is right.
+ * Delete at the end of a line of a paragraph's text (or a setext heading's), above another line of
+ * it, a soft or a hard line break: the line break goes with the next line's container prefix, its
+ * quote markers and the indentation in front of its text, which would otherwise stand in the text
+ * (`> - one‸⏎>   two` gives `> - onetwo`, as `one‸⏎two` gives `onetwo`, #2079). Null where the next
+ * line has no prefix: the plain Delete of the line break is right (`softBreakJoin`).
  */
 function deleteSoftBreak(state: EditorState, block: Block, head: number): KeyEdit | null {
+  const line = state.doc.lineAt(head);
+  if (head !== line.to) return null;
+  return softBreakJoin(state, block, line.number, 'delete.forward.block');
+}
+
+/**
+ * Backspace at the start of a line's text after its prefix, a line of a paragraph's text (or a
+ * setext heading's) below another line of it: the mirror of Delete at the end of the line above
+ * (`deleteSoftBreak`), which joins the two lines. CodeMirror's Markdown Backspace took the prefix
+ * off and left a lazy line that reads the same, a press with nothing to see (the review of #2164).
+ * Null on a line with no prefix, where the plain Backspace is right, or on the text's first line.
+ */
+function backspaceSoftBreak(state: EditorState, block: Block, head: number): KeyEdit | null {
+  const line = state.doc.lineAt(head);
+  if (line.from <= block.text.from || line.number < 2) return null;
+  if (head !== line.from + /^(?:[ \t]*>)*[ \t]*/.exec(line.text)![0].length) return null;
+  return softBreakJoin(state, block, line.number - 1, 'delete.backward.block');
+}
+
+/**
+ * The join of the line `number` of `block`'s text with the line after it, the break and the next
+ * line's prefix deleted, the caret where the two meet. Where the next line has no prefix and its
+ * text starts as a marker would (`2. more`, a lazy line), the break alone goes: the format reads a
+ * break as taking the next line's marker with it (format §3.4), which this text only looks like,
+ * so with Track Changes on the deletion is written as a replacement that keeps it (the review of
+ * #2164). Null elsewhere where the next line has no prefix, or nothing but its prefix.
+ */
+function softBreakJoin(
+  state: EditorState,
+  block: Block,
+  number: number,
+  userEvent: 'delete.forward.block' | 'delete.backward.block',
+): KeyEdit | null {
   if (block.kind !== 'paragraph' && !(block.kind === 'heading' && block.setext)) return null;
   const { doc } = state;
-  const line = doc.lineAt(head);
-  if (head !== line.to || line.number >= doc.lines) return null;
-  const below = doc.line(line.number + 1);
-  if (below.from > block.text.to) return null;
+  if (number >= doc.lines) return null;
+  const at = doc.line(number).to;
+  const below = doc.line(number + 1);
+  if (below.from > block.text.to || at < block.text.from) return null;
   const prefix = /^(?:[ \t]*>)*[ \t]*/.exec(below.text)![0].length;
-  if (prefix === 0 || prefix === below.length) return null;
-  return edit(state, [{ from: head, to: below.from + prefix }], head, 'delete.forward.block', head);
+  if (prefix === below.length) return null;
+  const tracking = state.field(trackingField, false);
+  const marker = prefix > 0 ? '' : MARKER_LIKE.exec(below.text)?.[0];
+  if (marker === undefined) return null;
+  const change =
+    prefix > 0
+      ? { from: at, to: below.from + prefix }
+      : tracking
+        ? { from: at, to: below.from + marker.length, insert: marker }
+        : { from: at, to: below.from };
+  // The caret is placed after the tracked layer's write (`caretAt`) only where that write can put
+  // hidden text beside it: with Track Changes on, or a marker on the two lines. Elsewhere the plain
+  // deletion leaves it where the selection maps, and the key costs no second look at the state
+  // (the review of #2164: 8 ms more on a 1 MB file with Track Changes off).
+  const line = doc.line(number);
+  const hidden =
+    tracking ||
+    state.sliceDoc(line.from, below.to).replace(MARKER, '') !== state.sliceDoc(line.from, below.to);
+  return hidden ? edit(state, [change], at, userEvent, at) : edit(state, [change], at, userEvent);
 }
 
 /**
@@ -2325,7 +2378,8 @@ export function planBackspace(state: EditorState): KeyEdit | null {
       onlyCharOfItem(state, block, head, false) ??
       onlyCharOfFirstLine(state, block, head, false) ??
       lastCharOfLine(state, block, head) ??
-      afterHardBreak(state, block, head)
+      afterHardBreak(state, block, head) ??
+      backspaceSoftBreak(state, block, head)
     );
   }
   const nodes = containerNodes(state, block);
