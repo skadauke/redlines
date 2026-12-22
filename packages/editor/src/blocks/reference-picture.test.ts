@@ -262,7 +262,7 @@ scriptRows([
     keys: [{ type: 'X' }],
     tc: true,
     expect: {
-      file: '![a][pic]⏎⏎<sub [pic]: old.png>⏎⏎<sub [pic]: picture.png>⏎⏎[pic]: pictXure.png⏎</sub>⏎</sub>',
+      file: '![a][pic]⏎⏎<sub [pic]: old.png>⏎⏎<sub [pic]: picture.png⏎>⏎⏎[pic]: pictXure.png⏎</sub></sub>',
     },
   },
   {
