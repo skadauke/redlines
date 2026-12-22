@@ -4947,9 +4947,10 @@ the first deletion of the group in `move`, and each deletion's names the first i
 changes no reading and no decision: every order of deciding reads as it did, and the group still
 decides the marks together, so that a half of a move that has a group (unlike a half with none, §3.7)
 is decided like any mark. What it adds is that a reader can tell a move from an insertion and a
-deletion that happen to share text: Redlines names it `Moved block` on one card, and draws the new
-place with a double underline, as the new place of a moved row, after Word's marks for a move. A
-move written as a widened substitution is a replacement, and is drawn as one.
+deletion that happen to share text: Redlines names it `Moved block` on one card, draws the new
+place with a double underline and strikes the old place's text (or picture, or ghost table) with
+two lines, as the two places of a moved row, after Word's marks for a move. A move written as a
+widened substitution is a replacement, and is drawn as one: one line through its old text.
 
 A link whose partner is gone is ignored, and dropped when the ledger is next written: the block moved
 again, or deleted at its new place, leaves the first deletion's `move` naming a mark that no longer

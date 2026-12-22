@@ -31,7 +31,12 @@ const BLOCK = /\)(\{[^{}<>\r\n]*\})$/;
  * when the text is anything else. `own` is a picture that is a block of its own, a paragraph;
  * otherwise it is in the line of its item or quote.
  */
-export function struckPictureDOM(view: EditorView, text: string, own: boolean): HTMLElement | null {
+export function struckPictureDOM(
+  view: EditorView,
+  text: string,
+  own: boolean,
+  moved = false,
+): HTMLElement | null {
   const written = text.trim();
   if (!written.startsWith('![')) return null;
   const picture = pictureOf(written);
@@ -57,10 +62,12 @@ export function struckPictureDOM(view: EditorView, text: string, own: boolean): 
   const wrap = document.createElement('span');
   wrap.className = own ? 'rl-image rl-image-own rl-image-struck' : 'rl-image rl-image-struck';
   if (center) wrap.classList.add('rl-image-center');
+  // The old place of a move (format §3.14): two lines through it, as a moved row's (#2235).
+  if (moved) wrap.classList.add('rl-image-moved');
   const box = () => {
     wrap.classList.add('rl-image-missing');
     const name = document.createElement('span');
-    name.className = 'rl-del';
+    name.className = moved ? 'rl-del rl-moved' : 'rl-del';
     name.textContent = alt || 'image';
     wrap.replaceChildren(name);
     view.requestMeasure();
@@ -109,6 +116,15 @@ export const struckPictureTheme = {
     top: '50%',
     borderTop: '2px solid var(--rl-color)',
     pointerEvents: 'none',
+  },
+  // A moved picture's old place: two lines through its middle, as through a moved row's old text
+  // (#2235), drawn as the double underline at its new place is.
+  '.rl-image-struck.rl-image-moved .rl-image-frame::after': {
+    top: 'calc(50% - 2px)',
+    height: '4px',
+    borderTop: '1.5px solid var(--rl-color)',
+    borderBottom: '1.5px solid var(--rl-color)',
+    boxSizing: 'border-box',
   },
   // A moved picture's new place: the move's double underline, under the picture, as under a moved
   // paragraph's text (format §3.14).
