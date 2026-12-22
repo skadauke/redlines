@@ -521,12 +521,108 @@ describe('a quote level off over quotes side by side (#1958)', () => {
   });
 });
 
+/** The starts of the first words of the lines of a view. */
+const starts = (view: string) =>
+  [...view.matchAll(/^[ \t>#*+\-0-9.)]*(?=\S)/gm)].map((found) => found.index + found[0].length);
+
+/** The six draws of one seed of the random test: a document of lists, quotes and code, and a quote
+ * put on or taken off at a caret or over a selection in it. */
+function* quoteDraws(
+  seed: number,
+): Generator<{ doc: string; range: Range; op: FormatOp; label: string }> {
+  const random = seeded(seed * 17 + 3);
+  const doc = listDocument(random);
+  const below = (n: number) => Math.floor(random() * n);
+  const places = starts(doc);
+  for (let step = 0; step < 6; step++) {
+    const a = places[below(places.length)] ?? 0;
+    const b = below(3) === 0 ? (places[below(places.length)] ?? a) : a;
+    const range = { from: Math.min(a, b), to: Math.max(a, b) };
+    const op = below(2) === 0 ? ON : OFF;
+    const label = `seed ${seed} step ${step} ${JSON.stringify(range)} ${op === ON ? 'on' : 'off'}`;
+    yield { doc, range, op, label };
+  }
+}
+
+/** The first line of a plain paragraph at the top level: no indent of code, and no marker of a
+ * quote, a list, a heading, a fence or a table. */
+const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))\S/;
+
+/**
+ * Where Track Changes on writes a quote over plain paragraphs as a change of kind on each (format
+ * §2.6, "Tracked, a change of kind wherever one can say it"), each paragraph is a quote of its own,
+ * where Track Changes off makes one quote of them: the newest view the spec asks for, which is
+ * Track Changes off's text without the `>` lines it writes between the paragraphs. Undefined for
+ * every other write, which reads as Track Changes off's text itself. Narrow on purpose: every mark
+ * the write adds is a change of kind from a paragraph (`was=p`), there are two or more, and every
+ * block Track Changes off quoted is a plain paragraph at the top level.
+ */
+function quotesApart(
+  doc: string,
+  untracked: readonly TextChange[],
+  written: string,
+): string | undefined {
+  const before = new Set(parse(doc).marks.map((mark) => mark.id));
+  const added = parse(written).marks.filter((mark) => !before.has(mark.id));
+  if (added.length < 2) return undefined;
+  const fromParagraph = (id: string) => written.includes(`<!--fmt ${id} was=p-->`);
+  if (!added.every((mark) => mark.kind === 'fmt' && fromParagraph(mark.id))) return undefined;
+  const lineAt = (at: number) =>
+    doc.slice(at, doc.indexOf('\n', at) < 0 ? doc.length : doc.indexOf('\n', at));
+  const blank = (change: TextChange) => lineAt(change.from).trim() === '';
+  // Every quoted line is put a `>` at its start (its indent kept after the marker's space), and the
+  // first line of each block is plain.
+  for (const [i, change] of untracked.entries()) {
+    const indent = doc.slice(change.from, change.to);
+    if (indent.trim() !== '' || !/^>[ \t]*$/.test(change.insert)) return undefined;
+    if (change.from > 0 && doc[change.from - 1] !== '\n') return undefined;
+    const previous = untracked[i - 1];
+    const first = !blank(change) && (!previous || blank(previous));
+    if (first && !PLAIN_FIRST_LINE.test(lineAt(change.from))) return undefined;
+  }
+  return applyChanges(
+    doc,
+    untracked.filter((change) => !blank(change)),
+  );
+}
+
+/** One draw of the random test, written both ways: Track Changes off's text is the quote level's,
+ * and Track Changes on's newest view reads as it (or as `quotesApart` says), and holds. */
+function quoteDraw({
+  doc,
+  range,
+  op,
+  label,
+}: {
+  doc: string;
+  range: Range;
+  op: FormatOp;
+  label: string;
+}): 'none' | 'written' | 'asked' {
+  if (op.kind !== 'quote') throw new TypeError('A quote level is drawn.');
+  const wanted = applyChanges(doc, quoteLevelEdits(doc, parse(doc), range, op.on));
+  // Track Changes off writes the lines.
+  const untracked = untrackedFormat(doc, range, op, { author: ada });
+  expect(applyChanges(doc, untracked), label).toBe(wanted);
+  if (wanted === doc) return 'none';
+  // The blocks stay what they were: taken off again, the quote leaves the words as they read.
+  let changes;
+  try {
+    changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
+    return 'asked';
+  }
+  const after = applyChanges(doc, changes);
+  const apart = op.on ? quotesApart(doc, untracked, after) : undefined;
+  expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
+  expectHolds(label, doc, changes);
+  return 'written';
+}
+
 describe('a quote level over random documents', () => {
   const runs = fuzzCount(60);
-
-  /** The starts of the first words of the lines of a view. */
-  const starts = (view: string) =>
-    [...view.matchAll(/^[ \t>#*+\-0-9.)]*(?=\S)/gm)].map((found) => found.index + found[0].length);
 
   it(
     'plain documents of lists, quotes and code: written both ways, and the two agree',
@@ -534,35 +630,10 @@ describe('a quote level over random documents', () => {
       let written = 0;
       let asked = 0;
       for (let seed = 1; seed <= runs; seed++) {
-        const random = seeded(seed * 17 + 3);
-        const doc = listDocument(random);
-        const below = (n: number) => Math.floor(random() * n);
-        const places = starts(doc);
-        for (let step = 0; step < 6; step++) {
-          const a = places[below(places.length)] ?? 0;
-          const b = below(3) === 0 ? (places[below(places.length)] ?? a) : a;
-          const range = { from: Math.min(a, b), to: Math.max(a, b) };
-          const op = below(2) === 0 ? ON : OFF;
-          const label = `seed ${seed} step ${step} ${JSON.stringify(range)} ${op === ON ? 'on' : 'off'}`;
-          const wanted = applyChanges(doc, quoteLevelEdits(doc, parse(doc), range, op === ON));
-          // Track Changes off writes the lines.
-          expect(applyChanges(doc, untrackedFormat(doc, range, op, { author: ada })), label).toBe(
-            wanted,
-          );
-          if (wanted === doc) continue;
-          // The blocks stay what they were: taken off again, the quote leaves the words as they read.
-          let changes;
-          try {
-            changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
-          } catch (error) {
-            if (!(error instanceof EditError)) throw error;
-            expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
-            asked++;
-            continue;
-          }
-          written++;
-          expect(shown(newestView(applyChanges(doc, changes)).text), label).toBe(shown(wanted));
-          expectHolds(label, doc, changes);
+        for (const draw of quoteDraws(seed)) {
+          const done = quoteDraw(draw);
+          if (done === 'written') written++;
+          if (done === 'asked') asked++;
         }
       }
       expect(written, 'tracked changes written').toBeGreaterThan(runs);
@@ -571,6 +642,26 @@ describe('a quote level over random documents', () => {
     },
     fuzzTimeout(600_000, 60),
   );
+
+  // Seed 208 of the deep run (REDLINES_FUZZ=300), at its step 2: Quote over two plain paragraphs,
+  // the second with lines indented under it, is a change of kind on each with Track Changes on, and
+  // so two quotes where Track Changes off writes one (format §2.6). The oracle reads it as the spec
+  // says, and nothing else as that.
+  it('seed 208: two plain paragraphs, tracked, are a quote each, and untracked one quote', () => {
+    const draws = [...quoteDraws(208)];
+    for (const draw of draws) quoteDraw(draw);
+    const { doc, range, op } = draws[2]!;
+    expect(range).toEqual({ from: 250, to: 361 });
+    expect(op).toBe(ON);
+    const untracked = untrackedFormat(doc, range, op, { author: ada });
+    const after = applyChanges(doc, trackedFormat(doc, range, op, context(ada, IDS)).changes);
+    expect(applyChanges(doc, untracked)).toContain(
+      '>   alpha note note review\n>\n> alpha alpha text',
+    );
+    expect(newestView(after).text).toContain('>   alpha note note review\n\n> alpha alpha text');
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['fmt', 'fmt']);
+    expect(quotesApart(doc, untracked, after)).toBe(newestView(after).text);
+  });
 
   it(
     "documents with other people's changes: written, every order alike, rejects back",
