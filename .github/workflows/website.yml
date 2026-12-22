@@ -155,7 +155,8 @@ jobs:
           playwright: ${{ github.workspace }}/website/node_modules/.bin/playwright
           version: ${{ steps.playwright.outputs.version }}
         env:
-          REDLINES_PROOF_CUT: '8' # TEMPORARY: the PR's proof
+          REDLINES_PROOF_CUT: '15' # TEMPORARY: the PR's proof
+          REDLINES_PROOF_BOTH: '1' # TEMPORARY: both tries fail
 
       - name: Install the browsers
         working-directory: website

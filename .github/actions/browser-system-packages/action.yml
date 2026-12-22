@@ -80,7 +80,7 @@ runs:
           # As root, so that the cut-off stops apt with it and frees apt's lock for the next try.
           limit=120
           # TEMPORARY: the PR's proof cuts the first try short, to show the second try's mirror.
-          if [ "$attempt" = 1 ] && [ -n "${REDLINES_PROOF_CUT:-}" ]; then limit=$REDLINES_PROOF_CUT; fi
+          if [ -n "${REDLINES_PROOF_CUT:-}" ] && { [ "$attempt" = 1 ] || [ -n "${REDLINES_PROOF_BOTH:-}" ]; }; then limit=$REDLINES_PROOF_CUT; fi
           if sudo env "PATH=$PATH" timeout -k 10 "$limit" "$PLAYWRIGHT_CLI" install-deps chromium webkit; then
             echo 'installed=true' >> "$GITHUB_OUTPUT"
             exit 0
