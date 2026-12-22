@@ -135,6 +135,35 @@ const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-mar
  *
  * @throws `first` when a range is not in a cell, or no unit holds the change.
  */
+/** Whether every line the ranges touch is a list item with no text that shows, only its marker
+ * (and box). */
+function emptyItems(text: string, ranges: readonly Range[]): boolean {
+  return ranges.every((range) => {
+    const from = text.lastIndexOf('\n', range.from - 1) + 1;
+    const next = text.indexOf('\n', range.to);
+    const lines = text.slice(from, next === -1 ? text.length : next).split('\n');
+    // The markers of changes are no text.
+    return lines.every((line) =>
+      /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?\r?$/.test(
+        line.replace(/<!--[\s\S]*?-->/g, ''),
+      ),
+    );
+  });
+}
+
+/** Whether a change replaces text that holds a pending change or a comment of anyone's. */
+function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  return parsed.marks.some((mark) =>
+    mark.segments.some((s) =>
+      changes.some(
+        (change) =>
+          change.from < end && s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
+      ),
+    ),
+  );
+}
+
 /** Whether a change replaces text that holds a pending change of the person's own. */
 function foldsOwn(
   parsed: ReturnType<typeof parse>,
@@ -208,6 +237,17 @@ export function widenedCellFormat(
       op.to === 'p' &&
       first.message === ON_ITS_OWN &&
       foldsOwn(parsed, done.changes, ctx)
+    ) {
+      throw first;
+    }
+    // An item with no text changes type by its list's replacement (C3 of #1899's sweep): not where
+    // the list holds a pending change or a comment, anyone's, which the replacement would take in.
+    // The refusal stands, and the editor asks to make it without tracking, which keeps them.
+    if (
+      op.kind === 'block' &&
+      outsideCells &&
+      emptyItems(text, ranges) &&
+      foldsAny(parsed, done.changes)
     ) {
       throw first;
     }

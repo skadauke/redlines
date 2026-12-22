@@ -618,10 +618,10 @@ function readBlock(
  */
 function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
   const { text } = reader;
-  if (to !== 'ul' && to !== 'ol') return false;
-  if (!isList(block.type) || block.type === 'task') return false;
+  if (to !== 'ul' && to !== 'ol' && to !== 'task') return false;
+  if (!isList(block.type)) return false;
   const line = lineAt(text, block.line);
-  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*$/.exec(line);
+  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?$/.exec(line);
   if (line.includes('<!--') || !own) return false;
   const prefix = own[1] ?? '';
   if (block.line === 0 || isBodyStart(text, block.line)) return true;
@@ -1360,8 +1360,10 @@ function planType(
       }
     }
     // The next item of its list, past the lines under it: numbered, and not from 1, it can't
-    // start a list of its own right after text, so it would be read into the text above it.
-    const following = nextLine(reader, subtreeEnd(reader, block));
+    // start a list of its own right after text, so it would be read into the text above it. After
+    // an item with no text it starts a list of its own (C3 of #1899's sweep).
+    const textless = block.lines.length === 0 && lineAt(text, block.first).trim() === '';
+    const following = textless ? undefined : nextLine(reader, subtreeEnd(reader, block));
     if (following !== undefined && to !== 'ol') {
       const next = lineAt(text, following);
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
@@ -1372,7 +1374,7 @@ function planType(
       if (numbered && nextLead === lead && !together) throw refused(NEXT_ITEM);
     }
     // And with every pending change rejected, which can bring the next item back.
-    const next = before?.next;
+    const next = textless ? undefined : before?.next;
     if (next !== undefined && to !== 'ol') {
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
       const sibling = ITEM.exec(next.slice(nextLead));

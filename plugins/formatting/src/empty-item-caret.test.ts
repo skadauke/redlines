@@ -89,11 +89,40 @@ describe('Numbered List on an item with no text (#2106)', () => {
   }
 });
 
+// C3 of #1899's sweep: on an item with no text, Bulleted List, Numbered List and Checkboxes write
+// the item's new marker, between every two of the three kinds, with the caret after it.
+describe('a list command on an item with no text, to another kind', () => {
+  for (const eol of ['\n', '\r\n']) {
+    for (const tracking of [false, true]) {
+      const label = `Track Changes ${tracking ? 'on' : 'off'}, ${eol === '\n' ? 'LF' : 'CRLF'}`;
+      it.each([
+        ['block.task', 'a bullet', '- a⏎- ‸⏎- b⏎', '- [ ] ', '- a\n- [ ] x\n- b\n'],
+        ['block.task', 'the first bullet', '- ‸⏎- b⏎', '- [ ] ', '- [ ] x\n- b\n'],
+        ['block.task', 'a number', '1. a⏎2. ‸⏎3. b⏎', '- [ ] ', '1. a\n- [ ] x\n3. b\n'],
+        ['block.ul', 'a number', '1. a⏎2. ‸⏎3. b⏎', '- ', '1. a\n- x\n3. b\n'],
+        ['block.ul', 'the last number', '1. a⏎2. ‸⏎', '- ', '1. a\n- x\n'],
+        ['block.ul', 'a box', '- [ ] a⏎- [ ] ‸⏎- [ ] b⏎', '- ', '- [ ] a\n- x\n- [ ] b\n'],
+        ['block.ol', 'a box', '- [ ] a⏎- [ ] ‸⏎- [ ] b⏎', '1. ', '- [ ] a\n1. x\n- [ ] b\n'],
+      ])(`%s on %s (${label})`, (command, _, doc, line, after) => {
+        const editor = mount(doc, tracking, eol);
+        expect(editor.getUiState().disabledReasons[command]).toBeUndefined();
+        expect(editor.commands.run(command)).toBe(true);
+        expect(caret(editor)).toEqual({ line, column: line.length });
+        typed(editor, 'x');
+        expect(newest(editor)).toBe(after);
+        if (tracking) {
+          const { marks } = parse(editor.getDoc());
+          expect(marks.map((mark) => mark.kind)).toEqual(['sub']);
+        } else expect(editor.getDoc().replace(/\r\n/g, '\n')).toBe(after);
+      });
+    }
+  }
+});
+
 describe('the list commands an item with no text refuses leave the caret in it', () => {
   for (const tracking of [false, true]) {
     it.each([
       ['block.ul', '- a⏎- ‸⏎- b⏎', '- '],
-      ['block.task', '- a⏎- ‸⏎- b⏎', '- '],
       ['block.p', '- a⏎- ‸⏎- b⏎', '- '],
       ['block.ol', '> - a⏎> - ‸⏎> - b⏎', '> - '],
       ['block.p', '> - a⏎> - ‸⏎> - b⏎', '> - '],

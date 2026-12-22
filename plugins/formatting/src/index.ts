@@ -436,13 +436,35 @@ function onlyEmptyItems(state: EditorState): boolean {
   return true;
 }
 
+/**
+ * The list type of the items with no text at the selection, read from their markers: an empty
+ * `- [ ]` is a task item to a person, whom the editor shows its box, though Markdown reads `[ ]` as
+ * its text (C3 of #1899's sweep). Undefined where they differ or a line is no such item.
+ */
+function emptyItemsType(state: EditorState): BlockType | undefined {
+  const { from, to } = state.selection.main;
+  let type: BlockType | undefined;
+  for (let n = state.doc.lineAt(from).number; n <= state.doc.lineAt(to).number; n++) {
+    const line = state.doc.line(n).text;
+    if (!EMPTY_ITEM.test(line)) return undefined;
+    const kind: BlockType = /\[[ xX]\][ \t]*$/.test(line)
+      ? 'task'
+      : /\d[.)][ \t]*(?:\[[ xX]\][ \t]*)?$/.test(line)
+        ? 'ol'
+        : 'ul';
+    if (type !== undefined && type !== kind) return undefined;
+    type = kind;
+  }
+  return type;
+}
+
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
  * the format what it says of the block type at the selection. */
 function blockReason(
   state: EditorState,
   to: BlockType,
   id: string,
-  formatSays: (state: EditorState, to: BlockType) => string | undefined,
+  formatSays: (state: EditorState, to: BlockType, tracking?: boolean) => string | undefined,
 ): string | undefined {
   const { from, to: end, empty } = state.selection.main;
   // On an empty paragraph the menu writes the block's syntax there; Body does nothing.
@@ -451,11 +473,24 @@ function blockReason(
   // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
   // is taken out of its list where the format can (#1601), and the click says why where it can't.
   // A bulleted or a numbered list is made of them where the format makes it (#1601).
+  // On items with no text a list type writes the new marker, the box too (C3 of #1899's sweep).
   if (onlyEmptyItems(state)) {
-    if (toggledOff || (to !== 'ul' && to !== 'ol')) return ITEM_NEEDS_TEXT_HINT;
+    const already = emptyItemsType(state);
+    if (already === undefined || already === to || (to !== 'ul' && to !== 'ol' && to !== 'task')) {
+      return ITEM_NEEDS_TEXT_HINT;
+    }
     const said = formatSays(state, to);
     if (said === PENDING) return PENDING;
-    return said === undefined ? undefined : ITEM_NEEDS_TEXT_HINT;
+    if (said === undefined) return undefined;
+    if (CONTAINER_REASONS.has(said)) return said;
+    // Tracked, a refusal the click asks about is the click's, where the format writes it without
+    // tracking: the click asks, and Make Edit writes it so.
+    if (state.field(trackingField) && untrackedWhat(said) !== undefined) {
+      const off = formatSays(state, to, false);
+      if (off === PENDING) return PENDING;
+      if (off === undefined) return undefined;
+    }
+    return ITEM_NEEDS_TEXT_HINT;
   }
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
@@ -1096,32 +1131,36 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * (`settleBlockTypes`): the format's answer can take a second in a list with others' changes,
    * which no keystroke may pay for. */
   /** The block types asked ahead of time whose answers aren't known yet. */
-  const unasked = new Set<BlockType>();
+  const unasked = new Map<string, [BlockType, boolean]>();
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   /** The plugin was removed: nothing is asked any more. */
   let gone = false;
-  const blockRefusals = new WeakMap<EditorState, Map<BlockType, string | undefined>>();
+  const blockRefusals = new WeakMap<EditorState, Map<string, string | undefined>>();
   const contexts = new WeakMap<EditorState, ReturnType<typeof blockContext>>();
   const answers = new Map<string, string | undefined>();
-  const blockRefusal = (state: EditorState, to: BlockType): string | undefined => {
+  const blockRefusal = (
+    state: EditorState,
+    to: BlockType,
+    tracking = state.field(trackingField),
+  ): string | undefined => {
     let known = blockRefusals.get(state);
-    if (!known) blockRefusals.set(state, (known = new Map<BlockType, string | undefined>()));
-    if (known.has(to)) return known.get(to);
+    if (!known) blockRefusals.set(state, (known = new Map<string, string | undefined>()));
+    const key = `${to}${tracking === state.field(trackingField) ? '' : ' off'}`;
+    if (known.has(key)) return known.get(key);
     if (!contexts.has(state)) contexts.set(state, blockContext(state));
     const context = contexts.get(state);
     if (!context) return UNKNOWN;
     const { text, range } = context;
     const author = personOf(options.author);
-    const tracking = state.field(trackingField);
     const dialect = state.facet(dialectFacet);
     const question = JSON.stringify([to, range.from, range.to, tracking, dialect, author, text]);
     if (answers.has(question)) {
       const kept = answers.get(question);
-      known.set(to, kept);
+      known.set(key, kept);
       return kept;
     }
     if (isAskingAhead()) {
-      unasked.add(to);
+      unasked.set(key, [to, tracking]);
       clearTimeout(settleTimer);
       if (!gone) settleTimer = setTimeout(settleBlockTypes, SETTLE_AFTER);
       return PENDING;
@@ -1148,7 +1187,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     }
     answers.set(question, said);
     if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
-    known.set(to, said);
+    known.set(key, said);
     return said;
   };
 
@@ -1162,8 +1201,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (gone) return;
     const [next] = unasked;
     if (next === undefined) return;
-    unasked.delete(next);
-    blockRefusal(view.state, next);
+    unasked.delete(next[0]);
+    blockRefusal(view.state, ...next[1]);
     if (unasked.size > 0) {
       settleTimer = setTimeout(settleBlockTypes, 0);
       return;
@@ -1284,7 +1323,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const syntax = EMPTY_SYNTAX[to];
         return syntax === undefined ? to === 'p' : putOnEmptyLine(syntax, syntax, syntax.length);
       }
-      const toggledOff = to !== 'p' && activeBlocks(view.state).has(id);
+      // On items with no text the type is read from their markers (`emptyItemsType`).
+      const already = emptyItemsType(view.state);
+      const toggledOff =
+        to !== 'p' && (already === undefined ? activeBlocks(view.state).has(id) : already === to);
       const what = /^h[1-6]$/.test(to) ? 'a heading' : to === 'quote' ? 'a quote' : null;
       // A list item is taken out of its list to be a heading or a quote, where the format can write
       // it (#1601); where it can't, the old words say how to do it by hand.

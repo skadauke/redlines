@@ -106,15 +106,62 @@ describe('an item with no text in a list that changes type (#1601)', () => {
     expectSound('beside a replacement', after);
   });
 
-  it('stays refused where an empty item is no item, or no task', () => {
-    // An empty `- [ ]` is no task box: micromark reads it as the text `[ ]`.
-    expect(refusal(() => off('- a\n- \n- c\n', 'task'))).toBe(NOT_A_TYPE);
+  it('writes the box of an empty item, and takes it away (C3 of #1899’s sweep)', () => {
+    // Micromark reads an empty `- [ ]` as the text `[ ]`, and the editor draws a box: Checkboxes
+    // writes it as typing would, and the item is a task once it has text. Bulleted List and
+    // Numbered List take it away. The item alone, and the whole list.
+    expect(off('- a\n- \n- c\n', 'task', 4, 5)).toBe('- a\n- [ ] \n- c\n');
+    expect(off('- a\n- \n- c\n', 'task')).toBe('- [ ] a\n- [ ] \n- [ ] c\n');
+    expect(off('1. a\n2. \n', 'task', 5, 8)).toBe('1. a\n- [ ] \n');
+    expect(off('- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13)).toBe('- [ ] a\n- \n- [ ] c\n');
+    expect(off('- [ ] a\n- [ ] \n- [ ] c\n', 'ol', 8, 13)).toBe('- [ ] a\n1. \n- [ ] c\n');
+    // A numbered item after an empty one starts a list of its own: it can't be read into text.
+    expect(off('1. a\n2. \n3. c\n', 'ul', 5, 8)).toBe('1. a\n- \n3. c\n');
+  });
+
+  it('writes the new marker tracked as the list’s replacement, LF and CRLF (C3)', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [doc, to, from, end, newest] of [
+        ['- a\n- \n- c\n', 'task', 4, 5, '- a\n- [ ] \n- c'],
+        ['1. a\n2. \n3. c\n', 'ul', 5, 8, '1. a\n- \n3. c'],
+        ['- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13, '- [ ] a\n- \n- [ ] c'],
+        ['- [ ] a\n- [ ] \n- [ ] c\n', 'ol', 8, 13, '- [ ] a\n1. \n- [ ] c'],
+      ] as const) {
+        const text = doc.replaceAll('\n', eol);
+        const shift = eol === '\n' ? 0 : 1;
+        const on = tracked(text, to, from + shift, end + shift);
+        expect(on, `${doc} ${to}`).toMatch(/<!--sub p4q8 /);
+        expectSound(`${doc} ${to}`, on);
+        expect(newestView(on).text.replace(/\r\n/g, '\n').trimEnd(), `${doc} ${to}`).toBe(newest);
+      }
+    }
+  });
+
+  it('keeps the refusal, tracked, where the list holds a pending change (C3)', () => {
+    // The replacement would take Bo's insertion, or your own, into its old text: the editor asks
+    // to make it without tracking instead.
+    for (const who of [bo, ada]) {
+      const base = '- ab\n- \n- cd\n';
+      const doc = applyChanges(
+        base,
+        trackedEdit(base, { from: 3, to: 4, insert: 'x' }, context(who, ['k3x9'])),
+      );
+      const at = doc.indexOf('\n- \n') + 3;
+      for (const to of ['task', 'ol'] as const) {
+        expect(
+          refusal(() => tracked(doc, to, at, at)),
+          `${who.handle} ${to}`,
+        ).toBe(NOT_A_TYPE);
+        expectSound(`${who.handle} ${to}, off`, off(doc, to, at, at));
+      }
+    }
+  });
+
+  it('stays refused where an empty item is no item', () => {
     // An empty item can't interrupt a paragraph: `- a⏎  - ` is a setext heading in the item.
     expect(refusal(() => off('- a\n  - \n  - c\n- d\n', 'ol', 6, 15))).toBe(NOT_A_TYPE);
     // Nor under a paragraph, which would take it as its underline.
     expect(refusal(() => off('Text\n- \n- c\n', 'ol', 5, 6))).toBe(NOT_A_TYPE);
-    // An empty task box goes to no list either: `- [ ]` is its text.
-    expect(refusal(() => off('- [ ] a\n- [ ] \n- [ ] c\n', 'ul', 8, 13))).toBe(NOT_A_TYPE);
     // Nor go to a paragraph, a heading or a quote: there is no text to be one.
     for (const to of ['p', 'h2', 'quote'] as const) {
       expect(

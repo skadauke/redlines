@@ -649,12 +649,18 @@ both before and after: the first line of the body, after a blank line, or under 
 same container in front of it, past that item's own lines (its text on more lines, a lazy line,
 the carriers of the marks that start it, the items nested in it); under an item with another kind
 of marker it starts a list of its own, and is an item still. Under a paragraph's line an empty item
-can't interrupt the paragraph, and is its setext underline or its text. It changes to no other
-type: `- [ ]` with nothing after it is no task to a Markdown reader, and a paragraph, a heading or a
-quote would have no text; nor does a task's empty box, `- [ ] `, change to a bulleted or numbered
-list, since the box is the item's text. Those stay refused ("This block can't change type…").
-Tracked, the marker holds no text for a mark to stand against: the list is replaced as a unit
-(§3.12), the empty item alone, a part of the list or the whole list selected. An item already of the
+can't interrupt the paragraph, and is its setext underline or its text. It changes to a task list
+too, and an empty task item, `- [ ] `, to a bulleted or numbered list (C3 of #1899's sweep): to a
+Markdown reader `- [ ]` with nothing after it is an item whose text is `[ ]`, and the editor draws
+its box, so the box is written and taken away as the marker is, as typing writes it; the item is a
+task once it has text. A numbered item after an empty one starts a list of its own (there is no
+text to read it into), so an empty item between two numbered ones changes type too
+(`1. a⏎- ⏎3. c`). It changes to no other type: a paragraph, a heading or a quote would have no
+text ("This block can't change type…"). Tracked, the marker holds no text for a mark to stand
+against: the list is replaced as a unit (§3.12), the empty item alone, a part of the list or the
+whole list selected, but not where the list holds a pending change or a comment, which the
+replacement would take in: there the change is refused, and the editor asks to make it without
+tracking. An item already of the
 type asked for changes in nothing, also where the marks that start its text keep its block from
 being read.
 
