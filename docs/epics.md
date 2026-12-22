@@ -117,25 +117,28 @@ nothing but inert files changed between it and the head. Without the comment, no
   (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
 
 **The size budgets** (`budgets`) are done when no bundled code changed after each budget was last
-set. One exception (#2210): when the bundled code that changed after it lost more lines than it
-gained, in all (as a revert of a fix put on a pinned build: #1899's took out 67 lines and put in
-12), and the final PR's own checks passed at the finished code, which measure every bundle
-against its budget without the Epic's allowance. Changes that can grow the bundle (as many lines
-put in as taken out, or more) still want the budget measured and set again, whatever the checks
-say; and checks that failed, or were of another commit, tick nothing.
+set, or when the final PR's own `CI / static` job passed at the finished code (#2210). That job
+runs both size steps, and on a pull request into main it gives no Epic allowance, so its passing
+is the proof that no budget is exceeded. It is read by its name from the head's check runs, never
+from the whole rollup: failed, skipped, absent, or of another commit, it ticks nothing. A budget
+may then sit up to one KB above what the code measures, as the step's line says (on Epic #1899,
+embed-smoke is 704 KB against 703 KB by the rule); the next sweep sets it again.
 
 **The Fixes list** (`epic-fixes.mjs`) reads a lane PR as a person writes it and the final PR as
 GitHub reads it (#2210):
 
-- In a lane PR, a closing word inside double quotes on one line is an example, not a closing
-  (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word followed by a condition
-  (`Close #1850 after that run`; also `once`, `when`, `if`, `until`) closes nothing yet. Both, and a
-  closing word after a negation, are listed under "Read before the merge", to check by hand; none
-  is a problem of the list. GitHub doesn't close by a lane PR merged into `epic/<n>` either.
+- In a lane PR, a closing word inside double quotes on one line (straight or curly) is an example
+  or a title, not a closing (`"does not close #5"`, `**"Fixes #1926" not earned**`). A closing word
+  followed by a condition, `after`, `until`, `as soon as`, or `once` before "that", "it" or "the"
+  (`Close #1850 after that run`), closes nothing yet. "Fixes #12 when …" or "… if …" says what a
+  real fix fixes, and counts. Quoted, conditional, and after a negation: each is listed under "Read
+  before the merge", to check by hand, and none is a problem of the list; `final-pr` says how many
+  are left to read. GitHub doesn't close by a lane PR merged into `epic/<n>` either.
 - In the final PR, every closing word counts as GitHub counts it, quotes and all, and one after a
   negation is still a problem: reword it.
-- With a named final PR, lane PRs merged into `epic/<n>` after its pinned commit (by the time the
-  pin merged) aren't in it. Their issues are listed under "After the pin" for the next Epic, and
+- With a named final PR, lane PRs merged into `epic/<n>` that its pinned commit doesn't hold
+  aren't in it: those merged after the pin was dated are asked of GitHub one by one (is the merge
+  commit an ancestor of the pin?), since a pin pushed or rebased is dated before it landed. Their issues are listed under "After the pin" for the next Epic, and
   are neither fixed nor missing. An issue fixed before the pin that the final PR leaves out is
   still a problem, and so is one the final PR closes that only a later lane PR fixes.
 

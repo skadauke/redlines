@@ -1193,14 +1193,13 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
 });
 
 describe("Epic #1899's closing judges (#2210)", () => {
-  // #1899's revert of #2162 on top of the budget: +12 and -67 lines in three bundled files
-  // (agent.ts +4 -3, track.ts +4 -43, widen.ts +4 -21; `git diff --numstat c862c1423 84bb86ff4`).
+  // #1899: the budget set at c862c1423, then the revert of #2162 on top, in three bundled files.
   const files = [
     'packages/format/src/agent.ts',
     'packages/format/src/track.ts',
     'packages/format/src/widen.ts',
   ];
-  /** #1899: the budget set at the pin, then a revert on top that took out more than it put in. */
+  const STATIC = `${URL}/actions/runs/9/job/7`;
   function reverted(): Facts {
     const facts = finished();
     facts.budgets = [
@@ -1209,42 +1208,66 @@ describe("Epic #1899's closing judges (#2210)", () => {
         sha: 'c'.repeat(40),
         date: '2026-01-10T08:00:00Z',
         changed: files,
-        added: 12,
-        removed: 67,
+      },
+      {
+        file: 'apps/embed-smoke/size-budget.json',
+        sha: 'c'.repeat(40),
+        date: '2026-01-10T08:00:00Z',
+        changed: files,
       },
     ];
+    facts.sizeCheck = { conclusion: 'success', url: STATIC, sha: HEAD };
     return facts;
   }
 
-  it('ticks the budgets after changes that took out more than they put in, when the final PR measured them', () => {
-    const verdicts = judge(reverted());
-    expect(verdicts['budgets']).toEqual({
+  it("ticks the budgets after bundled code changed when the final PR's CI / static job passed at the head", () => {
+    expect(judge(reverted())['budgets']).toEqual({
       state: 'done',
       proof:
-        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code lost ' +
-        'more lines than they gained (the first: packages/format/src/agent.ts), and the checks ' +
-        'of #120 held every budget at aaaaaaaaa',
-      link: `${URL}/pull/120/checks`,
+        'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code changed ' +
+        "(the first: packages/format/src/agent.ts), and the final PR's `CI / static` job held " +
+        'every budget at aaaaaaaaa with no Epic allowance; a budget may sit up to one KB above ' +
+        'what the code now measures',
+      link: STATIC,
     });
   });
 
-  it('wants the budgets set again after a change that can grow the bundle, whatever was measured', () => {
-    // As many lines put in as taken out, or more: set again, though the checks passed.
-    const grew = reverted();
-    grew.budgets![0]!.added = 67;
-    expect(judge(grew)['budgets']?.missing).toBe(
+  it('wants the budgets set again when CI / static failed, is missing, or ran at another commit', () => {
+    const want =
       '3 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
-        '(ccccccccc): measure and set it again (the first: packages/format/src/agent.ts)',
-    );
-    // Past the budget, the final PR's size step fails: nothing is ticked.
-    const over = reverted();
-    over.finalPr!.checks = 'FAILURE';
-    expect(judge(over)['budgets']?.state).toBe('missing');
-    // Checks of another commit than the finished code's measure nothing of it.
+      "(ccccccccc): measure and set it again, or let the final PR's `CI / static` job pass at " +
+      'the finished code (the first: packages/format/src/agent.ts)';
+    const failed = reverted();
+    failed.sizeCheck = { conclusion: 'failure', url: STATIC, sha: HEAD };
+    expect(judge(failed)['budgets']?.missing).toBe(want);
+    // Another check passed, the whole rollup even, but no `static` job ran there.
+    const absent = reverted();
+    absent.sizeCheck = null;
+    expect(absent.finalPr?.checks).toBe('SUCCESS');
+    expect(judge(absent)['budgets']?.missing).toBe(want);
     const elsewhere = reverted();
-    elsewhere.finalPr = null;
-    elsewhere.branchSha = HEAD;
-    expect(judge(elsewhere)['budgets']?.state).not.toBe('done');
+    elsewhere.sizeCheck = { conclusion: 'success', url: STATIC, sha: 'c'.repeat(40) };
+    expect(judge(elsewhere)['budgets']?.missing).toBe(want);
+    const skipped = reverted();
+    skipped.sizeCheck = { conclusion: 'skipped', url: STATIC, sha: HEAD };
+    expect(judge(skipped)['budgets']?.state).toBe('missing');
+  });
+
+  it('counts the notes the Fixes list leaves to read, and calls them that', () => {
+    const facts = finished();
+    facts.fixes = { fixed: [101, 102, 103], problems: [], toRead: ['a', 'b'] };
+    expect(judge(facts)['final-pr']?.proof).toBe(
+      '#120 closes 3 issues, each fixed by a lane PR; 2 to read before the merge ' +
+        '(`node scripts/epic-fixes.mjs 100` lists them)',
+    );
+  });
+
+  it('names a commit that set both budgets once', () => {
+    const facts = reverted();
+    facts.budgets!.forEach((budget) => (budget.changed = []));
+    expect(judge(facts)['budgets']?.proof).toBe(
+      'set at ccccccccc (2026-01-10 08:00 UTC), and no bundled code changed after',
+    );
   });
 
   it("keeps the Epic's branch last while both stay", () => {

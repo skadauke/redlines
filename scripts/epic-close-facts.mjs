@@ -619,34 +619,37 @@ async function budgetsAt(gh, head) {
     if (!commit) continue;
     /** @type {string[] | null} */
     let changed = [];
-    let added = 0;
-    let removed = 0;
     if (commit.sha !== head) {
       const compared = await gh.fetch(
         `/repos/${gh.owner}/${gh.name}/compare/${commit.sha}...${head}?per_page=1`,
       );
-      const files =
-        /** @type {{ files?: { filename: string, additions?: number, deletions?: number }[] }} */ (
-          compared.body
-        ).files ?? [];
+      const files = /** @type {{ files?: { filename: string }[] }} */ (compared.body).files ?? [];
       // GitHub lists at most 300 files: past that, what changed can't be told.
       changed = files.length >= 300 ? null : files.map((f) => f.filename).filter(isBundled);
-      // How many lines that code gained and lost: a revert of a fix loses more (#2210).
-      for (const f of files.filter((each) => isBundled(each.filename))) {
-        added += f.additions ?? 0;
-        removed += f.deletions ?? 0;
-      }
     }
-    out.push({
-      file,
-      sha: commit.sha,
-      date: commit.commit.committer.date,
-      changed,
-      added,
-      removed,
-    });
+    out.push({ file, sha: commit.sha, date: commit.commit.committer.date, changed });
   }
   return out;
+}
+
+/**
+ * The CI workflow's `static` job at a commit, by its name: it runs both size steps, with no Epic
+ * allowance on a pull request into main (#2210). The newest of GitHub Actions' runs of it; null
+ * when none ran there.
+ * @param {GitHub} gh @param {string} head
+ * @returns {Promise<Facts['sizeCheck']>}
+ */
+async function sizeCheckAt(gh, head) {
+  const { body } = await gh.fetch(
+    `/repos/${gh.owner}/${gh.name}/commits/${head}/check-runs?check_name=static&per_page=100`,
+  );
+  /** @type {{ check_runs: { name: string, conclusion: string | null, html_url: string,
+   *   head_sha: string, started_at: string | null, app: { slug: string } | null }[] }} */
+  const found = /** @type {any} */ (body);
+  const run = found.check_runs
+    .filter((each) => each.name === 'static' && each.app?.slug === 'github-actions')
+    .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))[0];
+  return run ? { conclusion: run.conclusion, url: run.html_url, sha: run.head_sha } : null;
 }
 
 /**
@@ -971,6 +974,7 @@ export async function gather(epic, args) {
     ),
     inert: {},
     budgets: head ? await attempt('the size budgets', () => budgetsAt(gh, head)) : null,
+    sizeCheck: head ? await attempt('the size check', () => sizeCheckAt(gh, head)) : null,
     local,
     ledger,
     warnings,
