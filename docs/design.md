@@ -1469,15 +1469,14 @@ mode has no counterpart in the desktop app.
   typed. The app's menu opens the box with no text. Plain takes no comment, with text too.
 - **Drafts.** A comment is private until it is posted with ⌘↩, as in Word. Several drafts can be
   open at once, and they survive a reload, of the document from disk and of the app.
-  - **What is kept:** each new comment being written, with what it is on; the comment set aside
-    with Escape; and each reply being written, in its box or put away. Escape puts a reply away
-    with its text, which Reply brings back; Cancel lets any reply go, as it does a new comment
-    (#2228). (An edit of a posted
-    comment, above, is not kept: Escape or a reload leaves the comment as it was.) A draft is
-    kept once typing pauses for half a second, and at the longest two seconds into typing that
-    goes on, never at the keystroke; at once when its
-    window closes; and before the app quits, which asks a window with drafts waiting to be kept, as
-    it asks one with unsaved edits, but with no question when nothing in its document is unsaved.
+  - **What is kept:** each new comment being written, with what it is on; the comment set aside with
+    Escape; and each reply being written, in its box or put away. Escape puts a reply away with its
+    text, which Reply brings back; Cancel lets any reply go, as it does a new comment (#2228). (An
+    edit of a posted comment, above, is not kept: Escape or a reload leaves the comment as it was.)
+    A draft is kept once typing pauses for half a second, and at the longest two seconds into typing
+    that goes on, never at the keystroke; at once when its window closes; and before the app quits,
+    which asks a window with drafts waiting to be kept, as it asks one with unsaved edits, but with
+    no question when nothing in its document is unsaved.
   - **Where:** on this Mac only, in the app's own storage, kept for the document's file, by its real
     path, with any link followed: the review plugin's own document data (§6.4), which no other
     plugin can read. Never in the file, and never sent anywhere. A new comment keeps a copy of the
