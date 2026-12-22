@@ -460,6 +460,7 @@ const EMPTY_ITEM = /^([ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?)[ \t]*$/g
  * inside its quotes, and `raw` as it was written, its later lines with their own quote marks.
  */
 function replacedAboveBlock(
+  state: EditorState,
   doc: Text,
   segment: Segment,
   old: string,
@@ -502,15 +503,35 @@ function replacedAboveBlock(
   // above as written, the opener's lead and the old text as it was written (`raw`, each of its
   // lines with its own quote marks), and the lines after the closer, each without markers.
   const plain = (n: number) => doc.line(n).text.replace(MARKER, '');
-  let top = 0;
-  for (let n = line.number; n >= Math.max(1, line.number - AROUND); n--) {
-    const text = plain(n);
-    if (n === 1 || (/^[^ \t>]/.test(text) && BLANK.test(plain(n - 1)))) {
-      top = n;
-      break;
-    }
+  // The window starts where the top-level block that holds the opener's line starts, by the parse
+  // (#2287's review: a line at the left edge after a blank line may be inside an HTML block, or be
+  // the next item of a loose list); too far up, or not yet parsed, the old text stays in the line.
+  // The parse reads a marker as HTML, which may part a block of the original in two: a block that
+  // ends on the line above, with no blank line between, is taken in too.
+  const tree = syntaxTree(state);
+  const blockAt = (pos: number) => {
+    let node: SyntaxNode | null = tree.resolveInner(pos, 1);
+    while (node?.parent?.parent) node = node.parent;
+    return node?.parent && node.to >= pos ? node : null;
+  };
+  let top = line.number;
+  for (let at = line.from; ;) {
+    const block = blockAt(at);
+    if (!block) return null;
+    top = Math.min(top, doc.lineAt(block.from).number);
+    if (top === 1 || line.number - top > AROUND || BLANK.test(plain(top - 1))) break;
+    at = doc.line(top - 1).from;
   }
-  if (!top) return null;
+  // Old text that starts with an item goes on with a list above it, across blank lines, in the
+  // original (a loose list), which the parse parts at the marker: that list is taken in too.
+  const firstLine = raw.split('\n', 1)[0] ?? '';
+  if (ITEM_LINE.test(firstLine.slice(quoteMarks(firstLine, depth)))) {
+    let above = top - 1;
+    while (above >= 1 && BLANK.test(plain(above))) above--;
+    const list = above >= 1 ? blockAt(doc.line(above).from) : null;
+    if (list && /List/.test(list.name)) top = Math.min(top, doc.lineAt(list.from).number);
+  }
+  if (line.number - top > AROUND) return null;
   let before = '';
   for (let n = top; n < line.number; n++) before += `${plain(n)}\n`;
   const closeLine = doc.lineAt(segment.close.to);
@@ -639,7 +660,7 @@ function struckBlocks(
     const blocksReplaced = replaced
       ? [replaced]
       : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
-        ? replacedAboveBlock(doc, sub.segment, oldText, rawText!)
+        ? replacedAboveBlock(state, doc, sub.segment, oldText, rawText!)
         : null;
     if (
       (mark.kind !== 'del' && !blocksReplaced) ||

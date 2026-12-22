@@ -283,6 +283,45 @@ describe('a block made another kind of block, its old block struck above (#2187)
     expect(struckTexts(editor)).toEqual(['1.a', '2.b', '3.c']);
   });
 
+  // The window the original is read in starts where the parse's top-level block does (#2287's
+  // review): a line at the left edge after a blank line may be inside an HTML block that runs across
+  // blank lines, or be the next item of a loose list. Neither is a block's start.
+  const HTML_KINDS = [
+    ['<pre>', '</pre>'],
+    ['<script>', '</script>'],
+    ['<style>', '</style>'],
+    ['<textarea>', '</textarea>'],
+    ['<?php', '?>'],
+    ['<!DOCTYPE html', '>'],
+    ['<![CDATA[', ']]>'],
+  ];
+  for (const [eol, name] of [
+    ['\n', 'LF'],
+    ['\r\n', 'CRLF'],
+  ] as const) {
+    it.each(HTML_KINDS)(
+      `a list replaced inside %s … %s stays in the line (${name})`,
+      (open, close) => {
+        const doc = withLedger(
+          `${open}\n\nTop\n\n<!--sub k3x9 - a\\n- b-->\nPara<!--/k3x9-->\n\n${close}\n\nAfter.`,
+          eol,
+        );
+        const editor = load(doc, doc.indexOf('After'));
+        expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
+      },
+    );
+  }
+  it('a list replaced after 30 items of a loose list is no guess at its numbers', () => {
+    const doc = withLedger(
+      `${'1. i\n\n'.repeat(30)}<!--sub k3x9 1. a\\n1. b-->\nPara<!--/k3x9-->\n\nAfter.`,
+    );
+    const editor = load(doc, doc.indexOf('After'));
+    expect(struckTexts(editor)).not.toContain('2.a');
+    expect(struckTexts(editor).filter((text) => /^\d/.test(text ?? ''))).toEqual(
+      struckTexts(editor).length ? ['31.a', '32.b'] : [],
+    );
+  });
+
   // The files above are what the keys write: if a writer changes, the rows above say what they draw.
   it.each([
     ['- ‸Harbor log⏎  ---⏎⏎After the log.', SETEXT_ITEM],
