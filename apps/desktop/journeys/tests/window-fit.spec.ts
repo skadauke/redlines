@@ -17,6 +17,37 @@ function windowSize(label: string): { width: number; height: number } {
   return { width: window.width, height: window.height };
 }
 
+/**
+ * Scroll bars as a Mac draws them when it shows them always (a mouse, a remote session): bars that
+ * take their width in the box, where headless WebKit draws overlay bars that take none. For tests
+ * only: the page's own style never sets them.
+ */
+async function classicScrollBars(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent =
+        '::-webkit-scrollbar { width: 15px; height: 15px; background: #eee; }' +
+        '::-webkit-scrollbar-thumb { background: #999; border-radius: 7px; }';
+      document.head.append(style);
+    });
+  });
+}
+
+/** Every element of the page that scrolls, with how far. */
+async function scrolling(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('*')]
+      .filter((each) => {
+        const style = getComputedStyle(each);
+        return /auto|scroll/.test(style.overflowY) && each.scrollHeight > each.clientHeight;
+      })
+      .map(
+        (each) => `${each.className || each.tagName}: ${each.scrollHeight - each.clientHeight}px`,
+      ),
+  );
+}
+
 /** The page in the look of the run: its scheme, with no motion. */
 async function look(page: Page): Promise<void> {
   const scheme = test.info().project.name.startsWith('dark') ? 'dark' : 'light';
@@ -48,6 +79,8 @@ for (const [kind, about, lines] of [
   }) => {
     await page.setViewportSize(windowSize('about'));
     await look(page);
+    // Nothing in About scrolls, even where the Mac shows scroll bars always.
+    await classicScrollBars(page);
     // The app's side of the page: its name, version and build, and the mark its icon shows.
     await page.addInitScript((answer) => {
       let callbacks = 0;
@@ -85,6 +118,26 @@ for (const [kind, about, lines] of [
       ratio: 1,
     });
     expect(await outside(page.locator('main'))).toEqual([]);
+    expect(await scrolling(page)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
+      windowSize('about').height,
+    );
+  });
+}
+
+/**
+ * What of a card's words and fields runs under its scroll bar, or past it: what is past the inner
+ * edge of the box that scrolls.
+ */
+async function underTheBar(sheet: Locator): Promise<string[]> {
+  return sheet.locator('.rl-onb-content').evaluate((box) => {
+    const inner = box.getBoundingClientRect().left + box.clientLeft + box.clientWidth;
+    return [...box.querySelectorAll('*')]
+      .filter((each) => {
+        const rect = each.getBoundingClientRect();
+        return rect.width && rect.height && rect.right > inner + 0.5;
+      })
+      .map((each) => `${each.className || each.tagName}: ${(each.textContent ?? '').slice(0, 40)}`);
   });
 }
 
@@ -93,21 +146,52 @@ test("setup's cards fit the Preferences window they are shown in, at its own siz
 }) => {
   await page.setViewportSize(windowSize('preferences'));
   await look(page);
-  // The first start's guess, with the line that says where it came from.
+  // As the walk of build 25 saw it: a Mac that shows scroll bars always, and the first start's
+  // guess with the line that says where it came from, a row more.
+  await classicScrollBars(page);
+  await page.goto('/preferences.html?welcome&identity-from=account');
+  const sheet = page.locator('.rl-onb');
+  // Each card is whole in the window, scrolls not at all, and nothing of it is under a bar.
+  const fits = async (card: string) => {
+    expect(await outside(sheet), card).toEqual([]);
+    expect(await scrolling(page), card).not.toContainEqual(
+      expect.stringMatching(/^rl-onb-content/),
+    );
+    expect(await underTheBar(sheet), card).toEqual([]);
+  };
+  await expect(sheet).toContainText('Filled in from this Mac’s account.');
+  await fits('Who are you?');
+  // A name longer than the field: the field keeps its width, and the card stays in the window.
+  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
+  await fits('a long name');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await fits('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  await fits('Extras');
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await fits('Extras, installed');
+});
+
+test('a card that does scroll keeps its words and fields out from under a classic bar (#2232)', async ({
+  page,
+}) => {
+  // A window shorter than Preferences ever is, so that the first card must scroll.
+  await page.setViewportSize({ width: windowSize('preferences').width, height: 300 });
+  await look(page);
+  await classicScrollBars(page);
   await page.goto('/preferences.html?welcome&identity-from=mixed');
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toContainText('Who are you?');
-  expect(await outside(sheet), 'Who are you?').toEqual([]);
-  // A name and handle longer than the field shrink to it, and the card stays in the window.
-  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
-  expect(await outside(sheet), 'a long name').toEqual([]);
-  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet).toContainText('Your agent');
-  expect(await outside(sheet), 'Your agent').toEqual([]);
-  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
-  expect(await outside(sheet), 'Extras').toEqual([]);
-  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
-  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
-  expect(await outside(sheet), 'Extras, installed').toEqual([]);
+  expect(await scrolling(page)).toContainEqual(expect.stringMatching(/^rl-onb-content/));
+  // The bar has its own room: the box inside it is narrower than the box, by the bar.
+  const room = await sheet
+    .locator('.rl-onb-content')
+    .evaluate((box) => box.getBoundingClientRect().width - box.clientWidth);
+  expect(room).toBeGreaterThanOrEqual(15);
+  expect(await underTheBar(sheet)).toEqual([]);
+  // The card itself is in the window; what it scrolls is below it until scrolled to.
+  await expect(sheet).toBeInViewport({ ratio: 1 });
 });

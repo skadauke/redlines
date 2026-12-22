@@ -7,15 +7,18 @@
 /* Higher than the alert's, and never taller than the Preferences window it is in: its words scroll
    when they must, and the buttons stay in view (#1323). Never wider than the window either, at the
    window's own size (#2232): the width is taken from the window, not from whatever box holds the
-   sheet, and what is in it shrinks to it. */
+   sheet, and what is in it shrinks to it. Its top stays under the window buttons; its spacing is a
+   little tighter than the alert's, so that the first card, with the line that says where its name
+   came from, fits the 560 by 440 point Preferences window without scrolling (#2232). */
 .rl-sheet.rl-onb {
   display: flex;
   flex-direction: column;
   width: min(460px, calc(100% - 32px), calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   min-width: 0;
-  max-height: calc(100vh - 36px - 12px);
+  max-height: calc(100vh - 36px - 8px);
   margin-top: 36px;
+  padding-top: 14px;
 }
 
 /* What scrolls is clipped at its edge, and a field is as wide as it is: the room around it, taken
@@ -28,11 +31,15 @@
   padding: 6px;
   overflow-y: auto;
   scroll-padding: 6px;
+  /* Where a Mac shows scroll bars always (a mouse, a remote session), the bar takes its width from
+     the start, and the words and fields are laid out in what is left: never under the bar (#2232). */
+  scrollbar-gutter: stable;
 }
 
 .rl-onb .rl-sheet-buttons {
   flex: none;
   flex-wrap: wrap;
+  margin-top: 12px;
 }
 
 .rl-onb-step {
@@ -46,11 +53,11 @@
 }
 
 .rl-onb-fields {
-  --rl-onb-fields-gap: 10px;
+  --rl-onb-fields-gap: 8px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--rl-onb-fields-gap);
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .rl-onb-label {
@@ -70,6 +77,11 @@
 
 .rl-onb-label .rl-sheet-field {
   margin-top: 0;
+}
+
+/* The sample of your color sits close under the swatches it shows. */
+.rl-onb .rl-color-sample {
+  margin-top: 2px;
 }
 
 .rl-onb-note {
