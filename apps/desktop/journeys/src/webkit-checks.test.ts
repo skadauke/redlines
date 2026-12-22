@@ -65,14 +65,16 @@ describe('pnpm checks reads a check’s console lines', () => {
   });
 
   it('reports a known-red row without failing, and fails when it passes or is gone', () => {
-    const [row, issue] = Object.entries(KNOWN_RED['struck'] ?? {})[0] ?? [];
-    expect(row && issue).toBeTruthy();
+    // A list of the test's own: the real one is empty while no row is known to be red.
+    const [row, issue] = ['a-row-of-the-check', '#1'];
+    const known = { struck: { [row]: issue } };
     const red = judge(
       'struck',
       lines('STRUCK-CHECK', [
         `STRUCK-CHECK ${row} FAIL {}`,
         'STRUCK-CHECK done 0 passed, 1 failed',
       ]),
+      known,
     );
     expect(red.knownRed).toEqual([{ row, issue }]);
     expect(red.failures).toEqual([]);
@@ -80,11 +82,20 @@ describe('pnpm checks reads a check’s console lines', () => {
     const passed = judge(
       'struck',
       lines('STRUCK-CHECK', [`STRUCK-CHECK ${row} pass`, 'STRUCK-CHECK done 1 passed, 0 failed']),
+      known,
     );
     expect(passed.stale).toEqual([{ row, issue, seen: 'passed' }]);
     expect(passed.failures).toEqual(['1 known-red row not red']);
 
-    const gone = judge('struck', lines('STRUCK-CHECK', ['STRUCK-CHECK done 0 passed, 0 failed']));
+    const gone = judge(
+      'struck',
+      lines('STRUCK-CHECK', ['STRUCK-CHECK done 0 passed, 0 failed']),
+      known,
+    );
     expect(gone.stale).toEqual([{ row, issue, seen: 'not run' }]);
+  });
+
+  it('knows no red row now: the struck check’s heading row is green since #2153', () => {
+    expect(KNOWN_RED).toEqual({});
   });
 });
