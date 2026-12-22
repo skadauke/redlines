@@ -292,6 +292,9 @@ describe('createEditor with a record of people', () => {
       people: [{ handle: 'bo', color: 6 }],
       extensions: [EditorView.updateListener.of(() => updates++)],
     });
+    // Counted from here: making the editor may update it, as the parse to the end does where the
+    // parse that making it ran stopped short (a runner's stall, or a clock that jumps, #2121).
+    updates = 0;
     editor.setPeople([{ handle: 'bo', color: 6 }]);
     expect(updates).toBe(0);
     editor.setPeople([{ handle: 'bo', color: 5 }]);

@@ -13,7 +13,7 @@
 // the empty paragraph then goes as an ordinary edit of its own, which ⌘Z brings back.
 
 import { isolateHistory } from '@codemirror/commands';
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import {
   Annotation,
   type ChangeDesc,
@@ -46,7 +46,7 @@ import {
 import { openBlockFacet, refusedEditEffect, trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem, unsoundEmptyLine } from './empty-item.ts';
 import { BLANK } from './hidden.ts';
-import { blockAt, isGapLine, loose, type Span } from './structure.ts';
+import { blockAt, isGapLine, loose, type Span, treeThrough } from './structure.ts';
 
 /** The empty paragraph, or the empty line, that Return opened, while it is open. */
 interface OpenBlock {
@@ -268,10 +268,10 @@ type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 function inHolder(state: EditorState, pos: number): boolean {
   for (
-    let node: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(
+    let node: ReturnType<typeof syntaxTree>['topNode'] | null = treeThrough(
+      state,
       pos,
-      1,
-    );
+    ).resolveInner(pos, 1);
     node;
     node = node.parent
   ) {
@@ -864,7 +864,7 @@ function splitRejection(state: EditorState, line: Line, id: string): ChangeSet {
   const text = doc.toString();
   const marker = /^[ \t>]*(?=(?:[-*+]|\d{1,9}[.)])[ \t]*$)/.exec(line.text)?.[0].length ?? 0;
   // The item's parent, and what stands in front of its marker: from a tree that reaches the item.
-  const tree = ensureSyntaxTree(state, line.to, 50) ?? syntaxTree(state);
+  const tree = treeThrough(state, line.to);
   let node: SyntaxNode | null = tree.resolveInner(line.from + marker, 1);
   while (node && node.name !== 'ListItem') node = node.parent;
   let parent: SyntaxNode | null = node?.parent ?? null;
@@ -972,7 +972,11 @@ function tightListAround(state: EditorState, line: Line): { from: number; to: nu
   // The line below starts an item of a list that the text above is in.
   const marker = /^[ \t>]*(?=(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$))/.exec(below.text);
   if (!marker) return null;
-  let item: SyntaxNode | null = syntaxTree(state).resolveInner(below.from + marker[0].length, 1);
+  // The tree through the item below: on the state after a decision it can stop short (#2172).
+  let item: SyntaxNode | null = treeThrough(state, below.from).resolveInner(
+    below.from + marker[0].length,
+    1,
+  );
   while (item && item.name !== 'ListItem') item = item.parent;
   const list = item?.parent;
   if (!item || !list || item.from !== below.from + marker[0].length) return null;

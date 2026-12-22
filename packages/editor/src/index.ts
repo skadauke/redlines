@@ -119,6 +119,7 @@ import { tableLayout } from './table/layout.ts';
 import { tableStops } from './table/stops.ts';
 import { tableFill } from './table/fill.ts';
 import { imageSizeCommands } from './image-commands.ts';
+import { parseAhead } from './blocks/parse-ahead.ts';
 import { IMAGE_IN_DEFINITION, imageInSelection, selectedImage } from './image-size.ts';
 import { CROP_NO_IMAGE, CROP_RAW, CROP_REMOTE, startCrop } from './image-crop.ts';
 import { dialectFacet } from './dialect.ts';
@@ -678,6 +679,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     const state = EditorState.create({
       doc: loaded.doc,
       extensions: [
+        // First of all: every key, typed text and command meets a tree through its block (#2115).
+        parseAhead(),
         commandKeysCompartment.of(commandKeymap),
         loaded.extension,
         plainOnlyCompartment.of(plainOnlyFacet.of(kind === 'plain-only')),

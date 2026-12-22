@@ -54,6 +54,9 @@ test.describe('back and forward between files @files', () => {
 
     await open(j, 'second.md', TWO);
     await j.caretAfter('paragraph 3 of');
+    // Read once the place's scroll is drawn, a frame later: read before it, the scroll it left was
+    // 1,151 px from where the file came back (once, under load).
+    await j.settle();
     const leftSecond = await place(j);
     expect(await enabled(j, 'Back')).toBe(true);
     expect(await enabled(j, 'Forward')).toBe(false);
@@ -128,5 +131,67 @@ test.describe('back and forward between files @files', () => {
     await expect(name(/^Ask about/)).toHaveCount(1);
     await expect(name(/^Back$/)).toHaveCount(0);
     await j.shot('palette-no-back');
+  });
+
+  test('a file opened anew starts at its top, whatever the one before was scrolled to (#2185)', async ({
+    start,
+    page,
+  }) => {
+    const j = await start({ tracking: false, view: 'clean' });
+    await open(j, 'first.md', ONE);
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 1200);
+    await j.settle();
+    expect((await place(j)).scroll).toBeGreaterThan(1000);
+
+    // The second file took the first one's scroll, and showed its paragraph 29 with the caret
+    // above, out of sight, until a key moved it.
+    await open(j, 'second.md', TWO);
+    await j.settle();
+    expect((await place(j)).scroll).toBe(0);
+    await expect(page.getByText('Second file, paragraph 1 of its text.')).toBeInViewport();
+    await j.shot('opened-anew-at-top');
+
+    // From the middle of the history too, where the step ahead is dropped.
+    await j.press('Control+Meta+ArrowLeft');
+    await expect.poll(() => j.text()).toBe(ONE);
+    await open(j, 'third.md', long('Third'));
+    await j.settle();
+    expect((await place(j)).scroll).toBe(0);
+  });
+
+  test('Back and Forward put a file far down back where it was left, within 2 px (#2185)', async ({
+    start,
+    page,
+  }) => {
+    const j = await start({ tracking: false, view: 'clean' });
+    await open(j, 'first.md', ONE);
+    await j.caretAfter('paragraph 40 of');
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 260);
+    await j.settle();
+    const leftFirst = await place(j);
+    await open(j, 'second.md', TWO);
+    await j.caretAfter('paragraph 3 of');
+    await j.settle();
+    await page.mouse.wheel(0, 2000);
+    await j.settle();
+    const leftSecond = await place(j);
+    expect(leftSecond.scroll).toBeGreaterThan(1500);
+
+    // Put back from the other file's scroll, CodeMirror reached the line through the estimated
+    // heights of lines it hadn't drawn: 176 px off going Back, 448 px going Forward.
+    for (let i = 0; i < 3; i++) {
+      await j.press('Control+Meta+ArrowLeft');
+      await expect.poll(() => j.text()).toBe(ONE);
+      await j.settle();
+      expect(Math.abs((await place(j)).scroll - leftFirst.scroll), 'Back').toBeLessThanOrEqual(2);
+      await j.press('Control+Meta+ArrowRight');
+      await expect.poll(() => j.text()).toBe(TWO);
+      await j.settle();
+      expect(Math.abs((await place(j)).scroll - leftSecond.scroll), 'Forward').toBeLessThanOrEqual(
+        2,
+      );
+    }
   });
 });

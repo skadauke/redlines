@@ -17,7 +17,6 @@
 // - A `#` in a heading's `#`s with Track Changes on: the heading's level, not a letter of its text
 //   (#1861).
 
-import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import {
   EditorSelection,
@@ -34,7 +33,7 @@ import {
 } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { textStart } from './edits.ts';
-import { blockAt, isGapLine } from './structure.ts';
+import { blockAt, isGapLine, treeThrough } from './structure.ts';
 
 /** A transaction's annotations (CodeMirror reads them by type only; a transaction keeps a list). */
 function annotationsOf(tr: Transaction): Annotation<unknown>[] {
@@ -65,7 +64,7 @@ function aloneAt(state: EditorState, lineNumber: number): boolean {
   if (!blankAt(lineNumber - 1) || !blankAt(lineNumber + 1)) return false;
   if (!line.text.length || /^[ \t]/.test(line.text)) return false;
   for (
-    let node = syntaxTree(state).resolveInner(line.from, 1) as SyntaxNode | null;
+    let node = treeThrough(state, line.to).resolveInner(line.from, 1) as SyntaxNode | null;
     node;
     node = node.parent
   ) {

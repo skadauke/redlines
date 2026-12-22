@@ -31,6 +31,16 @@ function viewOf(restMs = 60): EditorView {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Whether `holds` comes true within `deadline` ms, looked at every few ms. */
+async function until(holds: () => boolean, deadline: number): Promise<boolean> {
+  const end = performance.now() + deadline;
+  while (!holds()) {
+    if (performance.now() > end) return false;
+    await wait(5);
+  }
+  return true;
+}
+
 /** Whether the tree has styled nodes (an emphasis) between `from` and `to`. */
 function styled(tree: Tree, from: number, to: number): boolean {
   let found = false;
@@ -56,9 +66,10 @@ describe('a far jump in a view', () => {
     await jumpTo(view, Math.floor(text.length / 2));
     const { from, to } = view.viewport;
     expect(from).toBeGreaterThan(100_000);
-    // Before CodeMirror's own worker would start (it waits 100 to 500 ms).
-    await wait(30);
-    expect(styled(syntaxTree(view.state), from, to)).toBe(true);
+    // Waited for, not timed: a busy machine can take longer than the 30 ms it takes on an idle one
+    // (a fixed wait flaked under load). The likely parse is what gets there first: nothing before
+    // the viewport is parsed, which CodeMirror's own worker, parsing from the start, would have done.
+    expect(await until(() => styled(syntaxTree(view.state), from, to), 5000)).toBe(true);
     // Nothing before it is parsed.
     expect(styled(syntaxTree(view.state), 0, 2000)).toBe(false);
   });
