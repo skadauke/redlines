@@ -200,6 +200,8 @@ test.describe('the toolbar @views', () => {
     await j.dockToolbar();
     await j.page.keyboard.press('Meta+ArrowDown');
     await j.caretAtEnd();
+    // The scroll to the caret comes in the editor's next measure, and would come after the one below.
+    await j.settle();
     await j.page.evaluate(() => {
       const scroller = document.querySelector('.rl-scroller')!;
       scroller.scrollTop = scroller.scrollHeight;

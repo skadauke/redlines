@@ -17,8 +17,19 @@ import { type Extension, EditorSelection, EditorState, Prec } from '@codemirror/
 import { EditorView, RectangleMarker, ViewPlugin, layer } from '@codemirror/view';
 import { pastHidden } from '../tracked/decorations.ts';
 
-/** Where the caret's row starts, for a state in which Backspace was pressed with the caret on a wrapped row. */
-const rowStarts = new WeakMap<EditorState, number>();
+/**
+ * Where the caret's row starts, for a document in which Backspace was pressed with the caret on a
+ * wrapped row, with the selection it was pressed with. By the document and the selection, not the
+ * state: a key can meet a new state with both the same, as when the parse before it (`parseAhead`)
+ * puts a longer tree in the view (#2115).
+ */
+const rowStarts = new WeakMap<EditorState['doc'], { selection: EditorSelection; start: number }>();
+
+/** The row start noted for `state`, if its document and selection are the ones it was noted for. */
+function rowStartOf(state: EditorState): number | undefined {
+  const noted = rowStarts.get(state.doc);
+  return noted && noted.selection.eq(state.selection, true) ? noted.start : undefined;
+}
 
 /** Backspace, with or without a modifier, and Ctrl-H, the Mac's. */
 const deletesBackward = (event: KeyboardEvent) =>
@@ -27,6 +38,8 @@ const deletesBackward = (event: KeyboardEvent) =>
 const noteRow = EditorView.domEventObservers({
   keydown(event, view) {
     if (!deletesBackward(event)) return;
+    // A note from an earlier key on the same document and selection is no answer for this one.
+    rowStarts.delete(view.state.doc);
     const { selection } = view.state;
     if (selection.ranges.length !== 1 || !selection.main.empty) return;
     const { state } = view;
@@ -40,7 +53,9 @@ const noteRow = EditorView.domEventObservers({
     // Asking can flush a measure that changes the state: what was read is of another one.
     if (view.state !== state) return;
     // The start of a line is no wrap: there is no side to keep.
-    if (start > state.doc.lineAt(selection.main.head).from) rowStarts.set(state, start);
+    if (start > state.doc.lineAt(selection.main.head).from) {
+      rowStarts.set(state.doc, { selection, start });
+    }
   },
 });
 
@@ -49,7 +64,7 @@ const keepRow = Prec.highest(
     if (!tr.docChanged || !tr.isUserEvent('delete.backward')) return tr;
     // The block keys' own deletions place the caret themselves (`keyCaret`).
     if (tr.isUserEvent('delete.backward.block')) return tr;
-    const start = rowStarts.get(tr.startState);
+    const start = rowStartOf(tr.startState);
     if (start === undefined) return tr;
     const { main, ranges } = tr.newSelection;
     if (ranges.length !== 1 || !main.empty || main.head !== start || main.assoc > 0) return tr;

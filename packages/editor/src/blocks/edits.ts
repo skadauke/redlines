@@ -6,7 +6,7 @@
 // A new block always gets a blank line above and below it, whatever the file's habit, so that no
 // new block is read into its neighbour. The blocks around it keep their spacing.
 
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import {
   type ChangeSet,
   type ChangeSpec,
@@ -30,6 +30,7 @@ import {
   listItems,
   neighbours,
   openConstructs,
+  treeThrough,
 } from './structure.ts';
 
 /** A key's edit: plain changes, where the caret goes, and what it is, for the history. */
@@ -291,7 +292,7 @@ export interface Item {
 
 /** The list items a block is in, innermost first. */
 export function itemsAround(state: EditorState, block: Block): Item[] {
-  const tree = ensureSyntaxTree(state, block.lines.to, 50) ?? syntaxTree(state);
+  const tree = treeThrough(state, block.lines.to);
   const empty = block.text.from >= block.text.to;
   let node: SyntaxNode | null = empty
     ? tree.resolveInner(block.lines.to, -1)
@@ -376,9 +377,10 @@ function textLineAbove(state: EditorState, line: Line): Line | null {
 
 /** Whether a block of an item is its last one, but for lists nested in it. */
 export function lastInItem(state: EditorState, block: Block, item: Item): boolean {
-  let child: SyntaxNode | null = (
-    ensureSyntaxTree(state, block.lines.to, 50) ?? syntaxTree(state)
-  ).resolveInner(block.text.from, 1);
+  let child: SyntaxNode | null = treeThrough(state, block.lines.to).resolveInner(
+    block.text.from,
+    1,
+  );
   while (child && child.parent && child.parent.from !== item.node.from) child = child.parent;
   for (let next = child?.nextSibling ?? null; next; next = next.nextSibling) {
     // In a quote, the marks of its later lines are nodes between the blocks.
@@ -420,9 +422,10 @@ function blankThenList(state: EditorState, block: Block, item: Item): number | n
   const { doc } = state;
   const last = doc.lineAt(block.lines.to);
   if (last.number >= doc.lines || !BLANK.test(doc.line(last.number + 1).text)) return null;
-  let child: SyntaxNode | null = (
-    ensureSyntaxTree(state, block.lines.to, 50) ?? syntaxTree(state)
-  ).resolveInner(block.text.from, 1);
+  let child: SyntaxNode | null = treeThrough(state, block.lines.to).resolveInner(
+    block.text.from,
+    1,
+  );
   while (child && child.parent && child.parent.from !== item.node.from) child = child.parent;
   let list = child?.nextSibling ?? null;
   while (list && list.name === 'QuoteMark') list = list.nextSibling;
@@ -1281,7 +1284,7 @@ const EDGED = new Set([
  * them: a break there goes outside the construct (`**‸bold**` breaks in front of the `**`).
  */
 function outsideEdges(state: EditorState, head: number): number {
-  const tree = ensureSyntaxTree(state, head, 50) ?? syntaxTree(state);
+  const tree = treeThrough(state, head);
   let at = head;
   for (let moved = true; moved;) {
     moved = false;
