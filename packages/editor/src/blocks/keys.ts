@@ -77,7 +77,7 @@ import {
   planParagraphMotion,
   transposeCrosses,
 } from './motion.ts';
-import { blockAt, neighbours } from './structure.ts';
+import { blockAt, neighbours, type Block } from './structure.ts';
 import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.ts';
 import { blockDrag } from './drag.ts';
 import { moveBlocks } from './move.ts';
@@ -1127,7 +1127,35 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
   return planOpenAround(state, where) !== null || onBlankLine(state);
 }
 
-/** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
+/**
+ * A new paragraph at the end of a list item's paragraph (`returnAtEnd`), its blank lines one
+ * insertion at the end of the paragraph's line: the paragraph below, the item's or the next item's,
+ * set apart with it. With Track Changes on a tight list turning loose is written as a replacement
+ * of the list, as a new item over a list is (format §3.12).
+ */
+function paragraphInItem(state: EditorState, block: Block): KeyEdit {
+  const opened = returnAtEnd(state, block);
+  const [first, second] = opened.changes as { from: number; insert: string }[];
+  const edit: KeyEdit =
+    first && second
+      ? {
+          ...opened,
+          changes: [{ from: first.from, insert: `${first.insert}\n${second.insert.slice(0, -1)}` }],
+          caretAfterText: { from: first.from, text: first.insert },
+          open: opened.open && { ...opened.open, up: 1 },
+        }
+      : opened;
+  // Written as it is where the format can (a loose list stays a list of insertions); else the list
+  // is replaced whole.
+  return state.field(trackingField, false)
+    ? { ...edit, fallback: { ...edit, widenFirst: true } }
+    : edit;
+}
+
+/**
+ * ⌘Return: Return at the end of the block (Word's page break has no Markdown form), and in a list
+ * item a new paragraph of the item.
+ */
 const returnAtEndKey = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
   // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
@@ -1145,7 +1173,12 @@ const returnAtEndKey = blockKey((view) => {
     return returnKey(view);
   }
   const atEnd = atBlockEnd(view.state);
-  const edit = atEnd && planReturn(atEnd);
+  // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
+  // item, which Return makes (#2230). A picture pasted next is the item's.
+  const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
+  const inItem = block && block.kind === 'paragraph' && block.containers.at(-1)?.kind === 'item';
+  // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
+  const edit = atEnd && (inItem ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
