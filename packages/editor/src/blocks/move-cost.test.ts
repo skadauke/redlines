@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 // What a block move (⌥↑, ⌥↓) costs (#1062): the move reads the file for the run, writes the move,
 // and reads the file again for the new selection, and each read is the size of the file. Measured in
-// a document of 2,000 blocks with 200 pending changes, against a plain key typed in the same
-// document, which is what an edit costs there. The timing tests run with REDLINES_COST=check, as
-// the other cost tests do, since a busy machine can't time them: the bounds are ratios. A move is
-// the format's own work (the widened write checks its replacement by reading and deciding it), which
-// a CI runner does 2.5 times slower than this machine, where a key is 1.6 times slower: the same move
-// stood at 13 keys here and 21.6 there (a push run of main, #1114), so the bound is 24.
+// a document of 2,000 blocks with 200 pending changes.
+//
+// What holds it is a count, not a clock (#2195): how many times a move reads the whole file
+// (`parseStats.long`), which is the move's cost and is the same on any machine, however busy. A
+// change that makes moves read the file 1.3 or 1.5 times as often fails here every time. A slowdown
+// that reads no more often (each read slower) is only the timing test's to catch, against a plain key
+// typed in the same document, with REDLINES_COST=check: its ratio stood at 13 keys here and 16 to 31
+// on CI's runners, so its bound, 48, holds only against a slowdown of about twice and more, and
+// catches neither 1.3 nor 1.5 times reliably. It is there for a move gone quadratic.
 import { forceParsing } from '@codemirror/language';
 import { parseStats } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -80,8 +83,29 @@ describe('a block move in 2,000 blocks with 200 pending changes', () => {
     expect(parseStats.long).toBeLessThanOrEqual(8);
   });
 
+  it('after an edit, reads the file in full at most 25 times a move, and 210 times in twelve', () => {
+    // A letter at the top before each move, so that each is made on a text no memo has seen, as a
+    // move after typing is. The counts were [2, 15, 9, 9, 9, 9, 9, 24, 25, 24, 25, 24], 208 in all.
+    const editor = editorFor(doc, caret);
+    const { view } = editor;
+    const reads: number[] = [];
+    let down = true;
+    for (let turn = 0; turn < 12; turn++) {
+      view.dispatch({ changes: { from: 0, insert: 'y' } });
+      parseStats.long = 0;
+      moveBlocks(view, down);
+      down = !down;
+      reads.push(parseStats.long);
+    }
+    expect(Math.max(...reads), JSON.stringify(reads)).toBeLessThanOrEqual(25);
+    expect(
+      reads.reduce((sum, n) => sum + n, 0),
+      JSON.stringify(reads),
+    ).toBeLessThanOrEqual(210);
+  });
+
   timed(
-    'costs at most 24 times a plain key typed in the same document (13 where it is measured, 21 on CI)',
+    'costs at most 48 times a plain key typed in the same document (13 where it is measured, 16 to 31 on CI)',
     () => {
       const editor = editorFor(doc, caret);
       const { view } = editor;
@@ -107,8 +131,7 @@ describe('a block move in 2,000 blocks with 200 pending changes', () => {
         moved.push(best(move, 5));
       }
       const middle = (xs: number[]) => [...xs].sort((x, y) => x - y)[xs.length >> 1]!;
-      console.log(`MOVE plain ${middle(plain).toFixed(2)} moved ${middle(moved).toFixed(2)}`);
-      expect(middle(moved)).toBeLessThan(middle(plain) * 24 + 5);
+      expect(middle(moved)).toBeLessThan(middle(plain) * 48 + 5);
     },
     // Twenty-five moves at about 115 ms each on a CI runner, with their keys: more than the 5 s default.
     60_000,

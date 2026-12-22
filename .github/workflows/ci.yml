@@ -361,14 +361,10 @@ jobs:
   # doesn't slow what they time passes them. All of them take 6 to 9 minutes, less than a shard of
   # `tests`. A push (to main, to an Epic's branch) skips them, its pull request having run them.
   #
-  # A test that misses its bound runs again, up to twice (`--retry=2`), and fails only when all
-  # three miss (#2195): a slow runner put a block move at 30 keys against 24 and the first key of a
-  # read at 11.69 ms against 10.94 on two pull requests that change neither, while the same tests
-  # passed on eight other pull requests in the same hours. A change that makes a step slower misses
-  # every time; the log says "(retry x1)" beside a test that needed one, so a bound read close to
-  # its limit shows.
-  # The files are given by their whole paths, since vitest runs every file whose path contains a
-  # filter, and a later path that contained one of these would run too.
+  # Every reading is written to the run's summary with its bound (#2195), passed or failed: each
+  # `toBeLessThan` and `toBeLessThanOrEqual` of these files is recorded (scripts/cost-readings.ts)
+  # and tabled, the closest to its bound first, with a warning for each at 85% of it or more
+  # (scripts/cost-summary.mjs). A test creeping toward its bound shows before it fails.
   timing:
     needs: changes
     if: ${{ needs.changes.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') }}
@@ -394,24 +390,31 @@ jobs:
 
       - name: Timing tests
         run: |
-          files=$(git grep -l REDLINES_COST -- '*.test.ts' | sed "s|^|$PWD/|")
+          files=$(git grep -l REDLINES_COST -- '*.test.ts')
           echo "$files"
           if [ "$THIN" != true ]; then
             # shellcheck disable=SC2086 # one argument a file; no path has a space
-            pnpm exec vitest run --retry=2 $files
+            pnpm exec vitest run $files
           elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             # shellcheck disable=SC2086
-            pnpm exec vitest run --retry=2 --changed "$BASE" --passWithNoTests $files
+            pnpm exec vitest run --changed "$BASE" --passWithNoTests $files
           else
             # As in `tests`: with no base to ask what changed since, every timing test runs.
             echo "::notice::No base commit to compare with ($BASE): every timing test runs"
             # shellcheck disable=SC2086
-            pnpm exec vitest run --retry=2 $files
+            pnpm exec vitest run $files
           fi
         env:
           REDLINES_COST: check
+          REDLINES_COST_REPORT: ${{ runner.temp }}/readings.jsonl
           THIN: ${{ needs.changes.outputs.thin }}
           BASE: ${{ github.event.pull_request.base.sha }}
+
+      - name: The readings and their bounds
+        if: ${{ always() }}
+        run: node scripts/cost-summary.mjs "$READINGS" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          READINGS: ${{ runner.temp }}/readings.jsonl
 
   # The one result of the workspace's checks, which a pull request's merge reads (#1120). It passes
   # only when `changes`, `static` and every shard of `tests` succeeded, and `timing` succeeded too,

@@ -19,5 +19,8 @@ export default defineConfig({
     // A change to CI's workflows runs every test in a pull request's run (`--changed`), as it sets
     // every flag of the run's other jobs (ci.yml, `changes`).
     forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/.github/workflows/**'],
+    // The timing job records every reading of a test with its bound (scripts/cost-readings.ts),
+    // for the summary of its run.
+    setupFiles: process.env['REDLINES_COST_REPORT'] ? ['scripts/cost-readings.ts'] : [],
   },
 });
