@@ -1035,11 +1035,15 @@ function tryRung(
   ) {
     const ending = /(?:\r?\n)*$/.exec(now)![0];
     const closed = `${now.slice(0, now.length - ending.length)}${eol}${unclosed.inner}${unclosed.fence}${ending}`;
-    if (sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`)) {
-      // Another person's pending change in the old text would be folded into it, its text the
-      // author's in the new text: the editor asks to make the edit without tracking instead, which
-      // keeps every mark (#2202).
-      if (theirsInUnit(parsed, ctx, rung)) return giveUp('their mark');
+    // Not where another person's pending change is in the unit or around it: the block stays open,
+    // and the rung is written or given up as without this close (the gate decides). In the old
+    // text the replacement would fold their change, and the gate gives up: the editor asks to make
+    // the edit without tracking, which keeps every mark (#2202). Around it, the closed fence read
+    // otherwise in some order of decisions; the write without it is the one the base makes.
+    if (
+      sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`) &&
+      !theirsInUnit(parsed, ctx, rung)
+    ) {
       // The newest view the write is held to has the closing fence too.
       const at = meant.indexOf(now, viewFrom);
       if (at !== viewFrom) return giveUp('unclosed fence');

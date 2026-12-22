@@ -158,6 +158,29 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     expect(refused(text, text.indexOf('let') + 1, 'x')).not.toBe('');
   });
 
+  for (const eol of ['\n', '\r\n']) {
+    it(`a nested item inside another person's pending change: written in it, the block left open (${JSON.stringify(eol)})`, () => {
+      const text = file(
+        'Intro that.\n\n<!--sub k3x9 After that.-->\n\n- a\n  - ```\n    let a = 1;\n    let b = 2;\n    let c = 3;\n\nAfter that.<!--/k3x9-->\n',
+        { k3x9: 'bo' },
+      ).replace(/\n/g, eol);
+      const at = text.indexOf('```') + 3;
+      const result = trackedEdits(
+        text,
+        [{ from: at, to: at, insert: 'x' }],
+        context(ada, ['n8fx']),
+      );
+      const after = expectWidened('nested, theirs around', text, result.changes);
+      const marks = parse(after).marks;
+      expect(marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
+      expect(marks.find((mark) => mark.id === 'n8fx')?.entry.by).toBe('ada');
+      const view = newestView(after).text.replace(/\r\n/g, '\n');
+      expect(view).toContain('  - ```x\n    let a = 1;');
+      // Their change holds the list: the fence is left as it was, open.
+      expect(view.match(/```/g)).toHaveLength(1);
+    });
+  }
+
   it("a key in the fence's info string closes the same block", () => {
     const text = file('- ```js\n  let a = 1;\n');
     const at = text.indexOf('js') + 2;

@@ -3080,10 +3080,13 @@ Next paragraph.
   `` - ``` ``, `` >   ``` `` under `` > - ``` ``), as the last line of the code. Only the fence that
   was open before the key, after it: a key that opens another fence, or ends the code, is not
   closed for it, and is refused or asked as before. Never a fence at the top level, which runs to
-  the end of the file, nor a unit that reaches the ledger. Never over another person's pending
-  change or comment in the unit's old text, which the replacement would fold, nor inside their
-  pending change that holds the unit, where the closing fence reads otherwise in some order of
-  decisions: the editor asks to make the edit without tracking (as #2202). A key in the fence's info
+  the end of the file, nor a unit that reaches the ledger. Never where another person's pending
+  change or comment is in the unit or around it: the block is left open, and the rung is written
+  or given up as it would be without the close. In the unit's old text, the replacement would fold
+  their change, so the rung is given up and the editor asks to make the edit without tracking (as
+  #2202). Around it (their pending change holds the unit in its new text), the replacement is
+  written in their change with the block open, as before #2284, or the key is refused as before;
+  a fence closed there read otherwise in some order of decisions. A key in the fence's info
   string closes the same block. The replacement is kept only where the block that
   holds it reads as its newest view, line breaks and all (a closer on a line of its own in a tight
   item is a block of its own there); otherwise the unit around it is tried, the item's list or the
