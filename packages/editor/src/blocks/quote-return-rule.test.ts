@@ -3,7 +3,6 @@
 // paragraph under the quote that Track Changes off writes, as a tracked insertion, not the letter
 // typed into the quote's line.
 import { newestView, parse, reject, applyChanges } from '@redlines/format';
-import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { invariantProblems, runScript, type Step } from './script.ts';
 
