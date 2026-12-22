@@ -1,8 +1,8 @@
 {
-  "jsGzipBytes": 605596,
-  "lazyGzipBytes": 45223,
+  "jsGzipBytes": 647168,
+  "lazyGzipBytes": 47104,
   "cssGzipBytes": 10240,
   "fontBytes": 107520,
   "jsEpicAllowanceBytes": 49152,
-  "note": "Lowered from 646,144 (631 KB) with #315's further cuts. The first load, the entry, is 652,525 bytes gzipped at epic/1899 00d405fce and 603,548 with the cuts merged into it; the file the demo with an agent fetches is 43,175. Set on 2026-12-20 to what this branch measures merged with epic/1899 at 00d405fce, plus 2,048 bytes each: other lanes' changes land on the Epic branch while a pull request waits, and a budget with no room breaks on every merge. The Epic's closing sweep sets the Epic's final budget to what it measures, rounded up to a KB, as Epic #1563's final sweep rounded its 712,202. jsGzipBytes is the entry's (first load), lazyGzipBytes the agent panel's file (the panel, the tools' toolbox and the scripted Claude): a byte moved from the first to the second is no cut of a page that loads both, so each has its own budget. On an Epic's branch each PR may go jsEpicAllowanceBytes over either (48 KB since Epic #1563). The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
+  "note": "Set by Epic #1899's final sweep to what its finished code measures (epic/1899 at e6398e238, build 25's pin), each rounded up to a KB: the first load, the entry, is 646,784 bytes gzipped (632 KB; the budget was 605,596, set on 2026-12-20 with #315's cuts, before the Epic's later fixes landed), and the file the demo with an agent fetches is 46,732 (46 KB; was 45,223). The stylesheet measures 2,023 against 10,240 and the fonts 107,324 against 107,520: neither budget changes. jsGzipBytes is the entry's (first load), lazyGzipBytes the agent panel's file (the panel, the tools' toolbox and the scripted Claude): a byte moved from the first to the second is no cut of a page that loads both, so each has its own budget. On an Epic's branch each PR may go jsEpicAllowanceBytes over either (48 KB since Epic #1563); the Epic's final sweep sets the budget to what it measures. The history of earlier raises is in git: git log -p apps/website-embed/size-budget.json."
 }
