@@ -181,7 +181,7 @@ export function withoutFenceStarts<T>(run: () => T): T {
  */
 export function offFenceColumn(text: string, edit: TextChange): boolean {
   if (!isPandoc() || !text.includes(':::')) return false;
-  if (inOpenerRunUnderFence(text, edit.from) || onFenceOfOpenerRun(text, edit)) return true;
+  if (besideOpenerRun(text, edit)) return true;
   const start = lineStart(text, edit.from);
   if (start === 0) return false;
   const above = lineStart(text, start - 1);
@@ -193,6 +193,16 @@ export function offFenceColumn(text: string, edit: TextChange): boolean {
   const typed = `${text.slice(start + lead, edit.from)}${edit.insert}${text.slice(edit.to, lineEnd(text, edit.to))}`;
   const leading = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$)|^>|^#{1,6}(?:[ \t]|\r?$)/;
   return leading.test(line.slice(lead)) || leading.test(typed);
+}
+
+/**
+ * Whether an edit of a pandoc file is in the run of an opener alone on the first line of a div's
+ * body, or takes in a line of that div's fences: written as before #2286, with Track Changes on or
+ * off (`inOpenerRunUnderFence`, `onFenceOfOpenerRun`).
+ */
+export function besideOpenerRun(text: string, edit: TextChange): boolean {
+  if (!isPandoc() || !text.includes(':::')) return false;
+  return inOpenerRunUnderFence(text, edit.from) || onFenceOfOpenerRun(text, edit);
 }
 
 /** A line with a marker's opener alone on it, behind its container's white space and quote markers. */

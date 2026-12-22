@@ -15,6 +15,7 @@ import { withoutFenceStarts } from './div-ends.ts';
 import { EditError } from './errors.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import { untrackedEdit } from './untracked.ts';
 import type { TextChange } from './types.ts';
 
 /** Each place, with the line under the fence: Bo's opener alone, a blank line, his text. */
@@ -52,6 +53,16 @@ const write = (doc: string, edit: TextChange): string =>
 /** The same, as it was written before #2286 (and #2268): the line under a fence no block's start. */
 const before = (doc: string, edit: TextChange) => withoutFenceStarts(() => write(doc, edit));
 
+/** The file the edit writes with Track Changes off, or the words it is refused with. */
+const writeOff = (doc: string, edit: TextChange): string => {
+  try {
+    return applyChanges(doc, untrackedEdit(doc, edit, { author: ada, dialect: 'pandoc' }));
+  } catch (error) {
+    if (error instanceof EditError) return `refused: ${error.message}`;
+    throw error;
+  }
+};
+
 describe('an edit beside another person’s opener alone under a fence', () => {
   for (const [shape, body] of SHAPES) {
     const doc = file(body, { b2cd: 'bo' });
@@ -69,6 +80,20 @@ describe('an edit beside another person’s opener alone under a fence', () => {
         );
         // Never Ada's own opener alone under the fence, in front of Bo's text.
         expect(written).not.toContain('<!--ins k3x9-->\n');
+      }
+    });
+
+    it(`${shape}: with Track Changes off, an edit in the opener's run is written as before`, () => {
+      for (let at = run; at <= text; at++) {
+        if (at > opener && at < opener + '<!--ins b2cd-->'.length) continue;
+        for (const edit of [
+          { from: at, to: at, insert: 'Q' },
+          { from: at, to: at + 1, insert: '' },
+        ]) {
+          expect(writeOff(doc, edit), `${shape}, ${JSON.stringify(edit)}`).toBe(
+            withoutFenceStarts(() => writeOff(doc, edit)),
+          );
+        }
       }
     });
 

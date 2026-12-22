@@ -25,6 +25,7 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { besideOpenerRun, withoutFenceStarts } from './div-ends.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
@@ -489,7 +490,13 @@ export function untrackedEdit(
   edit: TextChange,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return edited(text, edit, ctx, false);
+  // In the run of an opener alone under a div's fence, or at that div's fences: judged as before
+  // #2286, which leaves the other person's opener where it stands (format §9.4).
+  return withDialect(ctx.dialect, () =>
+    besideOpenerRun(text, edit)
+      ? withoutFenceStarts(() => edited(text, edit, ctx, false))
+      : edited(text, edit, ctx, false),
+  );
 }
 
 /** `untrackedEdit` for the half of a pending move that the edit is in, which the original does not
