@@ -2108,6 +2108,13 @@ export function ordersReadNear(
   // that the unit is replaced.
   let ids = new Set<string>();
   for (let round = 0; ; round++) {
+    // A stretch that starts indented is the rest of a container past a blank line in it (an item's
+    // text, a nested list): read alone, four spaces make it indented code, where the markers are
+    // text (#2182). It is read from the container's own line, a few blank lines up at most.
+    for (let up = 0; /^[ \t]/.test(file.slice(from, from + 1)); up++) {
+      if (up >= 3 || from === 0) return 'unread';
+      from = startOf(from - 2);
+    }
     ids = new Set<string>();
     let grown = false;
     for (const mark of parsed.marks) {
