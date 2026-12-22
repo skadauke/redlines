@@ -13,6 +13,7 @@ import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
 import { withoutFenceStarts } from './div-ends.ts';
 import { EditError } from './errors.ts';
+import { expectSound } from './oracle.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { untrackedEdit } from './untracked.ts';
@@ -90,9 +91,13 @@ describe('an edit beside another person’s opener alone under a fence', () => {
           { from: at, to: at, insert: 'Q' },
           { from: at, to: at + 1, insert: '' },
         ]) {
-          expect(writeOff(doc, edit), `${shape}, ${JSON.stringify(edit)}`).toBe(
+          const written = writeOff(doc, edit);
+          expect(written, `${shape}, ${JSON.stringify(edit)}`).toBe(
             withoutFenceStarts(() => writeOff(doc, edit)),
           );
+          // Written, it is sound in pandoc's reading too.
+          if (!written.startsWith('refused: '))
+            withDialect('pandoc', () => expectSound(`${shape}, ${JSON.stringify(edit)}`, written));
         }
       }
     });

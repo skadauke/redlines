@@ -490,10 +490,10 @@ export function untrackedEdit(
   edit: TextChange,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  // In the run of an opener alone under a div's fence, or at that div's fences: judged as before
-  // #2286, which leaves the other person's opener where it stands (format §9.4).
+  // In the run of an opener alone under a div's fence: judged as before #2286, which leaves the
+  // other person's opener where it stands (format §9.4).
   return withDialect(ctx.dialect, () =>
-    besideOpenerRun(text, edit)
+    besideOpenerRun(text, edit, false)
       ? withoutFenceStarts(() => edited(text, edit, ctx, false))
       : edited(text, edit, ctx, false),
   );

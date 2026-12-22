@@ -197,12 +197,13 @@ export function offFenceColumn(text: string, edit: TextChange): boolean {
 
 /**
  * Whether an edit of a pandoc file is in the run of an opener alone on the first line of a div's
- * body, or takes in a line of that div's fences: written as before #2286, with Track Changes on or
- * off (`inOpenerRunUnderFence`, `onFenceOfOpenerRun`).
+ * body (`inOpenerRunUnderFence`): written as before #2286 with Track Changes on and off. With Track
+ * Changes on, so is one that takes in a line of that div's fences (`onFenceOfOpenerRun`); with it
+ * off, that one is judged in pandoc's reading, where it is asked about (`ACCEPT_FIRST`).
  */
-export function besideOpenerRun(text: string, edit: TextChange): boolean {
+export function besideOpenerRun(text: string, edit: TextChange, tracked = true): boolean {
   if (!isPandoc() || !text.includes(':::')) return false;
-  return inOpenerRunUnderFence(text, edit.from) || onFenceOfOpenerRun(text, edit);
+  return inOpenerRunUnderFence(text, edit.from) || (tracked && onFenceOfOpenerRun(text, edit));
 }
 
 /** A line with a marker's opener alone on it, behind its container's white space and quote markers. */
