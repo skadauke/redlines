@@ -2666,7 +2666,7 @@ without the editor.
 | `@redlines/collab`     | The session authority that orders every edit and decision of a live session, with its hub, the window client, the write-ahead log and the transports (memory, and the app's events). A server that hosts sessions across networks is not built (§7.2) | Anywhere (the authority runs in a window of the app) |
 | `@redlines/collab-sim` | The session simulation harness: seeded live sessions over the real format library, with an oracle that checks every run. Research tooling, not shipped | Node                    |
 | `@redlines/mcp`        | The MCP server, for agents outside Redlines                                                                                                | Node                    |
-| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject, and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
+| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject (`redlines accept` and `reject` by id decide the mark's whole suggestion, all or none, as its card does: format §5.4, #2163), and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
 | `apps/website-embed`   | The editor with the review interface and a scripted agent, built as a bundle for the website; no desktop code, which the lint rule that keeps Tauri out of shared code checks (it covers `apps/embed-smoke`, the smallest embed, which holds the core's size, too) | Browsers                |
 | `apps/desktop`         | The desktop app: a Tauri v2 shell, in Rust, around the editor                                                                               | macOS, Windows, Linux   |
 | `apps/desktop/quicklook` | The Mac app's Quick Look preview of Markdown, R Markdown and Quarto files: the Clean view as HTML, made by a bundle of `@redlines/format`, micromark and the Default theme's CSS, and the Swift extension that runs it in JavaScriptCore (§10) | macOS (the system's JavaScriptCore) |
@@ -3198,8 +3198,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 - **Comments and review:** `comment(path, quote, text)`, where `quote` must match the newest view
   exactly once; `comment(path, mark, text)` to explain one of the agent's own changes; `reply`,
   `like`, `resolve` and `reopen`; `accept` and `reject` by mark, author or group, when the person
-  asks and is allowed to (a mark that is part of a suggestion is decided with the rest of it, all
-  or none, as its card decides it: format §5.4, #2163); and `changes_since(path, version)`.
+  asks and is allowed to; and `changes_since(path, version)`.
 - **Agents that write the file directly,** with their own editing tools or a script, bypass all of
   this. Their changes arrive as a new version of the file, which Redlines turns into tracked
   changes by the agent (§7.3), flagging any damaged markers.
