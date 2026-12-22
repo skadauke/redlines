@@ -1116,7 +1116,8 @@ mode has no counterpart in the desktop app.
   Cancel; the answer is the app's, kept by the file's path and never in the file, and Preferences ›
   Editor › Alerts takes every one back). Every such edit asks, except where no write sets it right
   (an unreadable ledger, Redlines' own markup pasted in) and where it can't be made without tracking
-  either. One answer holds for the edits of the same kind that follow within five seconds. With Track
+  either. One answer holds for the edits of the same kind that follow within five seconds in the
+  same blocks (an edit in another list or table asks again). With Track
   Changes off, an edit that can't be made beside the pending changes around it asks "Making this
   edit accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?" (#1601; "next to this
   paragraph" for a change at its edge, such as the line break before it): Make Edit accepts them

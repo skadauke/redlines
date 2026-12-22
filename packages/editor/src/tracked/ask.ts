@@ -21,6 +21,7 @@ import {
   type Text,
   Transaction,
 } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import { type EditorView, ViewPlugin } from '@codemirror/view';
 
 /**
@@ -139,6 +140,40 @@ export const untrackedRunField = StateField.define<Run | null>({
   },
 });
 
+/** The top-level blocks of the document that the changed ranges of `tr` touch, as they stood
+ * before it (the whole list an item was taken out of), mapped into its new state. */
+function blocksChanged(tr: Transaction): { from: number; to: number } | null {
+  let from = Infinity;
+  let to = -Infinity;
+  tr.changes.iterChangedRanges((fromA, toA) => {
+    from = Math.min(from, fromA);
+    to = Math.max(to, toA);
+  });
+  if (from > to) return null;
+  const doc = tr.startState.doc;
+  let start = doc.lineAt(from).from;
+  let end = doc.lineAt(to).to;
+  for (let child = syntaxTree(tr.startState).topNode.firstChild; child; child = child.nextSibling) {
+    if (child.from <= to && child.to >= from) {
+      start = Math.min(start, child.from);
+      end = Math.max(end, child.to);
+    }
+  }
+  return { from: tr.changes.mapPos(start, -1), to: tr.changes.mapPos(end, 1) };
+}
+
+/** Where the last edit made without tracking on an answer was: the top-level blocks it changed,
+ * mapped through the edits since. An answer for an edit that can't be tracked holds there only,
+ * so that the same command on another list or table asks again (#2170). */
+export const untrackedPlaceField = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(place, tr) {
+    if (!tr.docChanged) return place;
+    if (tr.annotation(untrackedAnswerAnnotation)) return blocksChanged(tr) ?? place;
+    return place && { from: tr.changes.mapPos(place.from, -1), to: tr.changes.mapPos(place.to, 1) };
+  },
+});
+
 /** Whether an edit of `reason` is made at once: the person chose "Don't ask again", or answered
  * Make Edit for this run not long ago. An edit that can't be tracked for another reason than the
  * run's (another title) is asked about again. */
@@ -153,13 +188,22 @@ export function answeredAlready(
   if (!asker || reason === 'accept-pending') return false;
   if (asker.skip(reason)) return true;
   const run = state.field(untrackedRunField, false);
-  return (
-    run !== null &&
-    run !== undefined &&
-    run.reason === reason &&
-    run.title === title &&
-    now - run.at < UNTRACKED_RUN_MS
-  );
+  if (
+    run === null ||
+    run === undefined ||
+    run.reason !== reason ||
+    run.title !== title ||
+    now - run.at >= UNTRACKED_RUN_MS
+  ) {
+    return false;
+  }
+  if (reason !== 'untrackable') return true;
+  // An edit that can't be tracked rides on the answer only in the blocks it was given for: the
+  // caret, where the next edit is made, is in them (#2170).
+  const place = state.field(untrackedPlaceField, false);
+  if (!place) return true;
+  const { head } = state.selection.main;
+  return head >= place.from && head <= place.to;
 }
 
 /** The effect that records that an edit was made without tracking, which starts or keeps the run. */

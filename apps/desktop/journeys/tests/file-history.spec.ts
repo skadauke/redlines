@@ -54,6 +54,9 @@ test.describe('back and forward between files @files', () => {
 
     await open(j, 'second.md', TWO);
     await j.caretAfter('paragraph 3 of');
+    // Read once the place's scroll is drawn, a frame later: read before it, the scroll it left was
+    // 1,151 px from where the file came back (once, under load).
+    await j.settle();
     const leftSecond = await place(j);
     expect(await enabled(j, 'Back')).toBe(true);
     expect(await enabled(j, 'Forward')).toBe(false);

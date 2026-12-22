@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
+import { fineFormat, trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { parse } from './parse.ts';
@@ -268,7 +268,15 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
     ] as const) {
       const untracked = off(doc, 'task', from, to);
       expectSound(`${from}..${to}, off`, untracked);
-      const on = tracked(doc, 'task', from, to);
+      // Tracked, written where no mark of your own is taken into a replacement, else asked about
+      // (C3 of #1899's sweep).
+      let on: string;
+      try {
+        on = tracked(doc, 'task', from, to);
+      } catch (error) {
+        expect(untrackedWhat((error as Error).message), `${from}..${to}`).toBeDefined();
+        continue;
+      }
       expect(newestView(untracked).text, `${from}..${to}`).toBe(newestView(on).text);
     }
     expect(newestView(off(doc, 'task', child, child)).text).toBe(
