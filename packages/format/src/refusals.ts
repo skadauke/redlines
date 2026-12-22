@@ -701,6 +701,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
+    'QUOTE_PENDING',
+    'keep',
+    "#2186: Quote whose unit's replacement would take in the person's own and another person's pending changes, where Track Changes off can't write it either (a replacement of the person's own that the quote would split): no ask can work, and the words name the next step",
+  ],
+  [
+    'packages/format/src/table-widen.ts',
+    'QUOTE_PENDING',
+    'keep',
+    'the words of the refusal in format-blocks.ts above, where it is thrown',
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
     'LIST_PENDING',
     'keep',
     "the review of #2170: a block command whose list's replacement would take in another person's pending change, where no write without tracking can be made either; its words name the next step (accept or reject them, or turn Track Changes off), and asking about another person's changes waits for #2043",

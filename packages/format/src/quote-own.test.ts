@@ -7,7 +7,7 @@ import { applyChanges } from './changes.ts';
 import { rejectMarks } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
-import { TAKES_IN } from './format-blocks.ts';
+import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bo, context } from './test-helpers.ts';
@@ -71,4 +71,22 @@ describe('Quote beside your own pending change in a list (#2186)', () => {
           ).toBeUndefined();
         });
       }
+});
+
+describe('Quote where neither a tracked nor an untracked write holds (#2186)', () => {
+  it('refuses in words that say what to do: quote-level seed 160 at 300 draws', () => {
+    // A callout holding your own replacement and Bo's deletion, Quote in it. At the Epic this
+    // wrote the callout's replacement, your replacement folded into its old text and Bo's deletion
+    // escaped there. Track Changes off would split your replacement, and is refused: no ask can be
+    // answered.
+    const doc =
+      "> [!info] A title\n> x <!--cmt vswx-->e\u0301clair alpha caf\u00e9<!--/vswx--> <!--del xcx6 caf\u00e9 caf\u00e9 {\\{y}}-->\n\n## alpha delta\n\n> [!info]\n> caf\u00e9 <!--del qpx5 x gamma {\\{y}}--> <!--sub x9b4 e\u0301clair-->gamma caf\u00e9 \ud83d\ude00 delta\n> alpha a-b\n> \ud83d\ude00<!--/x9b4--> a-b \ud83d\ude00 alpha alpha H<sub>\ud83d\ude00</sub>O\n\n<!-- redlines\n# If git shows a merge conflict in this block, keep both sides. The order of entries doesn't matter.\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\n  claude-ada: {name: Claude, agent: true, for: ada}\nmarks:\n  xcx6: {by: claude-ada, at: 2026-10-13T22:30Z}\n  qpx5: {by: bo, at: 2026-10-13T22:30Z}\n  x9b4: {by: ada, at: 2026-10-13T22:30Z}\ncomments:\n  vswx:\n    by: ada\n    at: 2026-10-13T22:40Z\n    quote: |-\n      x x\n    text: |-\n      A note.\n-->\n";
+    const range = { from: 223, to: 223 };
+    expect(
+      message(() => trackedFormat(doc, range, quote, context(ada, ['q1x9', 'q2x9', 'q3x9']))),
+    ).toBe(QUOTE_PENDING);
+    expect(message(() => untrackedFormat(doc, range, quote, { author: ada }))).toMatch(
+      /^Text can't be typed here with Track Changes off/,
+    );
+  });
 });

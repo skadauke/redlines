@@ -9,7 +9,7 @@
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
-import { LIST_PENDING, TAKES_IN } from './format-blocks.ts';
+import { LIST_PENDING, QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
@@ -275,6 +275,7 @@ export function refusedFor(
     return new EditError(TAKES_IN, 'no-legal-placement');
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
+    if (op.kind === 'quote') return new EditError(QUOTE_PENDING, 'no-legal-placement');
     return new EditError(LIST_PENDING, 'no-legal-placement');
   }
 }

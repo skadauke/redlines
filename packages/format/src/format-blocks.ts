@@ -100,6 +100,11 @@ export const TAKES_IN =
 /** Why a block command is refused where the replacement of its list would take in another
  * person's pending change and no write without tracking can be made either (the review of #2170):
  * the words name what to do. */
+/** `LIST_PENDING` for Quote, whose unit may be a quote or a callout and not a list (#2186): where
+ * nothing can be written without tracking either, only deciding the changes makes it possible. */
+export const QUOTE_PENDING =
+  "Accept or reject the changes in these blocks first: a quote can't be put around them tracked or untracked.";
+
 export const LIST_PENDING =
   'Accept or reject the changes in this list first, or turn Track Changes off.';
 

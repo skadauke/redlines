@@ -10,7 +10,7 @@ import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
-import { LIST_PENDING, TAKES_IN } from './format-blocks.ts';
+import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
@@ -714,10 +714,14 @@ describe('a quote level over random documents', () => {
             changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
-            // Your own and another person's changes in the list, which its replacement would take
+            // Your own and another person's changes in the unit, which its replacement would take
             // in, and nothing written without tracking either: refused in words that say what to
-            // do (#2186).
-            if (error.message === LIST_PENDING) continue;
+            // do (#2186). At the Epic this wrote the unit's replacement with your own replacement
+            // folded into its old text, and another person's deletion escaped there (seed 160 step
+            // 1 at 300 draws: a quote put in a callout that holds both); Track Changes off is
+            // refused there ("Text can't be typed here with Track Changes off: it would split your
+            // replacement…"), so no ask can be answered.
+            if (error.message === QUOTE_PENDING) continue;
             expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
             // Your own pending change in the list, which the replacement would take in (#2186), is
             // asked about by design: not counted against the replacements written.
