@@ -312,6 +312,9 @@ describe('#1952: a task item with a lazy line, out of the list (and a sublist af
     [`${MATTER}- [ ] ‸one⏎lazy⏎---`, `${MATTER}one⏎lazy⏎⏎---`],
     // A line as far in as the item's text is the item's own: a sublist there stays a list.
     ['- ‸one⏎    - a', 'one⏎  - a'],
+    // A tab is four columns, as far in as the text: the sublist too (nested-keep's row).
+    ['- ‸one⏎\t- a', 'one⏎  - a'],
+    ['- [ ] ‸one⏎\t- a', 'one⏎  - a'],
   ];
   for (const [doc, newest] of rows) {
     const original = doc.replace('‸', '');
