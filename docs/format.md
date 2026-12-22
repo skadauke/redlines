@@ -4574,10 +4574,15 @@ whose old text is a break, a marker and a word and not the item: every order rea
 nothing could draw the old item as a struck block above the new heading. The item's unit is
 replaced instead, as the same key writes it at the file's first block. Under a code fence or a rule,
 where the fine write is refused (its marker would stand on the fence's or the rule's line), the item
-is replaced the same way. Only where that replacement is small and folds nothing
-(`fine-crossing.ts`): the item is its list's first (the line of text above it is no list's, and
-not a quote's right above it), it is in no quote, and the stretch from the blank line before the
-block above to the end of the item's list holds no marker and at most 600 characters. Anywhere else
+is replaced the same way. A task item's box goes with its marker: where its underline is three
+spaces in at most, the text is a heading and the item is replaced; under the box's column it is
+indented code, and the fine write stays. In a quote, the quote's blank lines (`>`) count as blank,
+and the underline is read past the quote's markers, of which it needs as many as the item's line
+has (with fewer it is a lazy line, and no heading's). Only where that replacement is small and folds
+nothing (`fine-crossing.ts`): the item is its list's first (the line of text above it, past the
+quote's markers, is no list's, and not a quote's right above it), and the stretch from the blank
+line before the block above to the end of the item's list holds no marker and at most 600
+characters. Anywhere else
 the fine write stays as it was, and under a fence or a rule the editor asks to make the edit without
 tracking, as before; with another person's change or comment in that stretch, in words that say
 why ("This change can't be tracked without taking in the pending changes and comments next to it."),

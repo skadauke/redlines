@@ -471,8 +471,9 @@ its case; each is a bug. The list is what has been found, not a count of what is
   a key that took 2.3 s); at 100 definitions the difference is within noise.
 
 - Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
-  written as a replacement of the item only where it is its list's first, outside a quote, with no
-  marker in the list and the block above and 600 characters at most (#2202, format §3.12).
+  written as a replacement of the item only where it is its list's first (in a quote or out of
+  one, a task item too), with no marker in the list and the block above and 600 characters at most
+  (#2202, format §3.12).
   Anywhere else it keeps the fine write, whose old text is the break, the marker and a word: every
   order of decisions reads right, but the old item is not drawn as a struck block above the new
   heading.

@@ -8,8 +8,8 @@
 // "Deleted blocks show as blocks"). The unit is replaced instead, the whole old item and the whole
 // new block, as the same key writes it at the file's first block.
 //
-// Only where the replacement is small and folds nothing: the item is its list's first, outside a
-// quote, and the stretch from the block above to the end of the list holds no marker and at most
+// Only where the replacement is small and folds nothing: the item is its list's first (in a quote
+// or out of one), and the stretch from the block above to the end of the list holds no marker and at most
 // `MOST_STRETCH` characters. Anywhere else the fine write stays, as it reads right in every order.
 import type { TextChange } from './types.ts';
 import { lineStart } from './blocks.ts';
@@ -18,15 +18,23 @@ import { lineStart } from './blocks.ts';
  * markers of marks. */
 const LINE_LEAD = /^(?:[ \t>]|<!--[^]*?-->)*$/;
 
-/** A list marker, or a part of one, with the white space after it: what Backspace takes out. A task
- * item's box is not one: its text, out of the item, keeps the columns of the box, so its underline
- * is code's indent and no heading, and the replacement the ladder finds for it takes in the block
- * above as well. Its fine write stays, as before. */
-const MARKER_TEXT = /^(?:[-+*]|\d{1,9}[.)]|[.)])?[ \t]*$/;
+/** A list marker, or a part of one, with the white space after it and a task item's box: what
+ * Backspace takes out. A task item whose underline stands at its text's column, under the box, has
+ * no heading once the box is out (the underline is code's indent then, `becomesHeading`), and its
+ * fine write stays; one whose underline is three spaces in at most has, and is replaced as any item
+ * is (#2202). */
+const MARKER_TEXT = /^(?:[-+*]|\d{1,9}[.)]|[.)])?[ \t]*(?:\[[ xX]\][ \t]*)?$/;
 
-/** The same, with a task item's box: where the fine write is refused under a code fence, the
- * replacement the ladder finds starts after the fence and holds the item (#2202). */
-const TASK_MARKER_TEXT = /^(?:[-+*]|\d{1,9}[.)]|[.)])?[ \t]*(?:\[[ xX]\][ \t]*)?$/;
+/** The quote markers that start a line, with the space after the last of them: the container
+ * syntax an item in a quote, and the lines under it, stand behind. */
+const QUOTE_LEAD = /^(?:[ \t]{0,3}>)+[ \t]?/;
+
+/** The text of a line past its quote markers, or the line itself outside a quote. */
+const pastQuote = (line: string): string => line.replace(QUOTE_LEAD, '');
+
+/** How many quote markers start a line. */
+const quoteDepth = (line: string): number =>
+  (/^(?:[ \t]{0,3}>)+/.exec(line)?.[0] ?? '').split('>').length - 1;
 
 /** A line that goes on a list after a blank line: indented, or a list item of its own. */
 const LIST_GOES_ON = /^(?:[ \t]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/;
@@ -45,11 +53,11 @@ export const MOST_STRETCH = 600;
  * The stretch a replacement of the item on `line`, its list's first, may take in: from the start
  * of the block above to the end of the item's list. A replacement folds every mark in it into its
  * old text, and another person's mark is never folded (docs/hardening.md). Null where the item is
- * not its list's first, where it or the block right above it is in a quote, or where the stretch is
- * longer than `MOST_STRETCH`: there the fine write stays.
+ * not its list's first, where it stands right under a quote's line (its text would go on that
+ * paragraph), or where the stretch is longer than `MOST_STRETCH`: there the fine write stays. In a
+ * quote, its blank lines (`>`) count as blank, and the lines above are read past its markers.
  */
 export function stretchAround(text: string, line: number): string | null {
-  if (/^[ \t]*>/.test(text.slice(line, line + 8))) return null;
   // The line of text above, past blank lines.
   let end = line - 1;
   let above: string | null = null;
@@ -57,7 +65,7 @@ export function stretchAround(text: string, line: number): string | null {
   while (end > 0) {
     aboveStart = text.lastIndexOf('\n', end - 1) + 1;
     const found = text.slice(aboveStart, end).replace(/\r$/, '');
-    if (!/^[ \t]*$/.test(found)) {
+    if (!/^[ \t>]*$/.test(found)) {
       above = found;
       break;
     }
@@ -67,7 +75,7 @@ export function stretchAround(text: string, line: number): string | null {
   // above: the item's text would go into the quote's paragraph.
   if (
     above === null ||
-    /^(?:[ \t]|[ \t]*(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)))/.test(above) ||
+    /^(?:[ \t]|[ \t]*(?:[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)))/.test(pastQuote(above)) ||
     (/^[ \t]*>/.test(above) && end === line - 1)
   )
     return null;
@@ -131,7 +139,7 @@ export function itemMarkerLine(text: string, edit: TextChange, refused = false):
   const line = lineStart(text, from);
   if (line === 0) return null;
   if (!LINE_LEAD.test(text.slice(line, from))) return null;
-  if (!(refused ? TASK_MARKER_TEXT : MARKER_TEXT).test(text.slice(from, edit.to))) return null;
+  if (!MARKER_TEXT.test(text.slice(from, edit.to))) return null;
   if (!/^[ \t]*$/.test(insert)) return null;
   return line;
 }
@@ -148,7 +156,12 @@ export function becomesHeading(text: string, at: number): boolean {
   if (/^#{1,6}(?:[ \t]|$)/.test(text.slice(at, end < 0 ? undefined : end))) return true;
   if (end < 0) return false;
   const next = text.indexOf('\n', end + 1);
-  return UNDERLINE.test(text.slice(end + 1, next < 0 ? undefined : next).replace(/\r$/, ''));
+  const under = text.slice(end + 1, next < 0 ? undefined : next).replace(/\r$/, '');
+  // In a quote, the underline is read past the quote's markers, which it needs as many of as the
+  // item's line has: with fewer it is a lazy line, or no part of the quote.
+  const depth = quoteDepth(text.slice(lineStart(text, at), at));
+  if (quoteDepth(under) !== depth) return false;
+  return UNDERLINE.test(depth > 0 ? pastQuote(under) : under);
 }
 
 /**

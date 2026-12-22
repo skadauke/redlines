@@ -36,9 +36,9 @@ describe('#2202: Backspace before an item under another block, its text a headin
       expect: { caret: 'Intro.⏎⏎<sub - # Harbor log>⏎‸# Harbor log</sub>⏎⏎After.' },
     },
     {
-      // A task item's text keeps the box's columns out of the item, so its underline is no
-      // heading's, and the replacement the ladder finds takes the block above in too: the fine
-      // write stays, as before.
+      // A task item whose underline stands under its text: out of the item, the underline is
+      // code's indent and no heading's, so the fine write stays, as before. With the underline
+      // three spaces in at most, the item is replaced (`backspace-under-block-quote.test.ts`).
       name: 'a task item',
       doc: 'Intro.⏎⏎- [ ] ‸Harbor log⏎      ---⏎⏎After.',
       keys: ['Backspace'],

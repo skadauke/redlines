@@ -110,6 +110,28 @@ export function unitsOf(text: string, parsed: Parsed, region?: Range): Unit[] {
   return units;
 }
 
+/** A setext heading's underline. */
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+
+/** Whether the quote's line `at` of `inner` leaves no paragraph open: a heading, a rule, or the
+ * underline of a setext heading (under a line of text). */
+function endsParagraph(inner: readonly Line[], at: number): boolean {
+  const line = inner[at];
+  if (!line) return false;
+  // In a quote in the quote, the line is read past the inner quote's markers.
+  const text = pastQuotes(line.text);
+  if (ATX.test(text) || RULE.test(text)) return true;
+  const above = inner[at - 1];
+  return UNDERLINE.test(text) && above !== undefined && pastQuotes(above.text).trim() !== '';
+}
+
+/** A line's text past every quote marker that starts it. */
+function pastQuotes(text: string): string {
+  let rest = text;
+  for (let q = QUOTE.exec(rest); q; q = QUOTE.exec(rest)) rest = rest.slice(q[0].length);
+  return rest;
+}
+
 function markTables(
   text: string,
   units: Unit[],
@@ -235,9 +257,12 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
             !blank(line) &&
             !startsBlock(line.text) &&
             k === end + 1 &&
-            !blank(lines[k - 1]!)
+            !blank(lines[k - 1]!) &&
+            !endsParagraph(inner, inner.length - 1)
           ) {
-            // A lazy line: it goes on the paragraph above.
+            // A lazy line: it goes on the paragraph above. After a heading, a rule or a setext
+            // heading's underline no paragraph is open, and the line is a block of its own after the
+            // quote (a replacement's closer after a quote that ends in a setext heading, #2202).
             inner.push(line);
             end = k;
           } else break;
