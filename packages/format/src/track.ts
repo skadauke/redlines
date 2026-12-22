@@ -29,6 +29,7 @@
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
 import { isPandoc, withDialect } from './dialect.ts';
+import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
 import {
   CONTAINER_PREFIX,
@@ -6220,7 +6221,12 @@ export function trackedEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
+  return withDialect(ctx.dialect, () =>
+    // Under a div's fence but not at its line's content column, or at a heading: as before #2268.
+    edits.some((edit) => offFenceColumn(text, edit))
+      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
+      : editsWidening(text, edits, ctx, true),
+  );
 }
 
 /**

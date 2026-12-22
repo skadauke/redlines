@@ -10,7 +10,7 @@ import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
 import { isPandoc } from './dialect.ts';
-import { divFenceLines } from './div-ends.ts';
+import { divFenceLines, fencesJudged } from './div-ends.ts';
 
 /**
  * `source` as the judge reads it (format §12): in a file of the pandoc dialect, a closed div's fence
@@ -21,7 +21,7 @@ import { divFenceLines } from './div-ends.ts';
  * is text.
  */
 export function asJudged(source: string): string {
-  if (!isPandoc()) return source;
+  if (!isPandoc() || !fencesJudged()) return source;
   const fences = divFenceLines(source).sort((a, b) => b.from - a.from);
   let text = source;
   for (const fence of fences) {

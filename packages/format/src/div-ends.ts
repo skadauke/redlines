@@ -8,7 +8,7 @@
 import { isPandoc } from './dialect.ts';
 import { frontMatterEnd, lineEnd, lineStart } from './blocks.ts';
 import type { AroundInclude } from './include.ts';
-import type { Range } from './types.ts';
+import type { Range, TextChange } from './types.ts';
 
 /** A fenced div: the lines of its fences, as ranges without their line breaks. */
 interface Div {
@@ -129,16 +129,60 @@ export function divFenceLines(text: string): Range[] {
   return divsOf(text).flatMap((div) => [div.open, div.close]);
 }
 
+/** Whether the line under an opening fence is a block's start for the write in progress
+ * (`withoutFenceStarts`). */
+let fenceStarts = true;
+
+/** Whether the write in progress reads fences as pandoc does (`asJudged`): not in a write that
+ * `withoutFenceStarts` makes as before #2268, which is judged as it was then too. */
+export const fencesJudged = () => fenceStarts;
+
+/** `run`, with the line under an opening fence no block's start: the edit is written as it was
+ * before #2268, widened where an opener can't go. */
+export function withoutFenceStarts<T>(run: () => T): T {
+  const was = fenceStarts;
+  fenceStarts = false;
+  try {
+    return run();
+  } finally {
+    fenceStarts = was;
+  }
+}
+
+/**
+ * Whether an edit of a pandoc file is on the line right under a div's opening fence but is no plain
+ * insertion at that line's start (#2286): it stands inside the line's white space and quote markers,
+ * or in front of a bullet or a quote marker of the body's own, or the line is a heading before the
+ * edit or after it. Quarto takes a callout's first heading for its title, which a line of its own in
+ * front of it would cost (format §9.4).
+ */
+export function offFenceColumn(text: string, edit: TextChange): boolean {
+  if (!isPandoc() || !text.includes(':::')) return false;
+  const start = lineStart(text, edit.from);
+  if (start === 0) return false;
+  const above = lineStart(text, start - 1);
+  if (!/^[ \t>]*:{3,}/.test(text.slice(above, start))) return false;
+  if (!divsOf(text).some((div) => div.open.from === above && div.close.from >= start)) return false;
+  const line = text.slice(start, lineEnd(text, edit.from));
+  const lead = /^[ \t>]*/.exec(line)![0].length;
+  if (edit.from < start + lead) return true;
+  const typed = `${text.slice(start + lead, edit.from)}${edit.insert}${text.slice(edit.to, lineEnd(text, edit.to))}`;
+  const leading = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$)|^>|^#{1,6}(?:[ \t]|\r?$)/;
+  return leading.test(line.slice(lead)) || leading.test(typed);
+}
+
 /**
  * Whether `position` is at the start of the first line of a closed div's body, in a pandoc file:
  * the line right under the opening fence, with nothing but its container's white space and quote
  * markers in front of `position`. Pandoc reads the fence as a line of its own, so an opener there
  * takes a line of its own in front of the body's text, as at a block's start (format §3.3, §9.4,
  * #2268): on the fence's line no marker may stand (§3.1, rule 9). Not under a fence indented into
- * a list item right under the item's text, where that line's blank line would loosen the list.
+ * a list item right under the item's text, where that line's blank line would loosen the list, and
+ * not in a write that `offFenceColumn` turns it off for (#2286).
  */
 export function underDivFence(text: string, position: number): boolean {
   if (!isPandoc()) return false;
+  if (!fenceStarts) return false;
   const start = lineStart(text, position);
   if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, position))) return false;
   const above = lineStart(text, start - 1);
