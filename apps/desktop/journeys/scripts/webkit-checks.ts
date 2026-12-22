@@ -84,6 +84,49 @@ async function stop(server: ChildProcess): Promise<void> {
   }
 }
 
+/** The server of the check that runs now, which an interrupted run stops before it exits. */
+let current: ChildProcess | undefined;
+let browser: Browser | undefined;
+let leaving = false;
+
+/** Stops the current server at once, synchronously: the last thing done on any exit. */
+function stopNow(signal: NodeJS.Signals): void {
+  const pid = current?.exitCode === null ? current.pid : undefined;
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Leaves the run: stops the current server's process group (it runs in a group of its own, which a
+ * Ctrl-C at the terminal doesn't reach) and closes WebKit, then exits with `code`. A second signal
+ * while it does that kills the group and exits at once; an error while it does that (a page that
+ * the closing browser drops) changes nothing.
+ */
+async function leave(code: number, why: string, signal = false): Promise<void> {
+  if (leaving) {
+    if (!signal) return;
+    stopNow('SIGKILL');
+    process.exit(code);
+  }
+  leaving = true;
+  console.error(`webkit checks: ${why}; stopping`);
+  if (current) await stop(current);
+  await Promise.race([browser?.close(), wait(3000)]).catch(() => {});
+  process.exit(code);
+}
+
+process.on('SIGINT', () => void leave(130, 'interrupted', true));
+process.on('SIGTERM', () => void leave(143, 'terminated', true));
+process.on('SIGHUP', () => void leave(129, 'hung up', true));
+process.on('uncaughtException', (error) => void leave(1, `crashed: ${error.stack ?? error}`));
+process.on('unhandledRejection', (error) => void leave(1, `crashed: ${String(error)}`));
+// Whatever ends the process, the server it started doesn't outlive it.
+process.on('exit', () => stopNow('SIGKILL'));
+
 async function run(check: Check, browser: Browser): Promise<Outcome> {
   const port = await freePort();
   const url = `http://localhost:${port}/`;
@@ -93,10 +136,12 @@ async function run(check: Check, browser: Browser): Promise<Outcome> {
     detached: true,
     stdio: 'ignore',
   });
+  current = server;
   const lines: Line[] = [];
   const started = Date.now();
   try {
     if (!(await served(url, server))) return judge(check.name, lines);
+    console.log(`${check.prefix} served on port ${port} by pid ${server.pid}`);
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     let finish = () => {};
     const finished = new Promise<void>((resolve) => (finish = resolve));
@@ -108,11 +153,13 @@ async function run(check: Check, browser: Browser): Promise<Outcome> {
     });
     page.on('pageerror', (error) => lines.push({ kind: 'other', text: `page error ${error}` }));
     await page.goto(url);
+    console.log(`${check.prefix} opened in WebKit`);
     await Promise.race([finished, wait(limit)]);
     await page.close().catch(() => {});
     return judge(check.name, lines);
   } finally {
     await stop(server);
+    current = undefined;
     console.log(
       `${check.prefix} took ${Math.round((Date.now() - started) / 1000)} s on port ${port}`,
     );
@@ -135,7 +182,13 @@ function print(outcome: Outcome): void {
   if (outcome.unnamed) console.log(`       ${outcome.unnamed} failed row(s) the check didn't name`);
 }
 
-const browser = await webkit.launch();
+try {
+  browser = await webkit.launch();
+} catch (error) {
+  console.log(`FAIL WebKit didn't start: ${String(error).split('\n')[0]}`);
+  console.log('Install it with `pnpm exec playwright install webkit` in apps/desktop/journeys.');
+  process.exit(1);
+}
 const outcomes: Outcome[] = [];
 for (const check of chosen) {
   const outcome = await run(check, browser);
