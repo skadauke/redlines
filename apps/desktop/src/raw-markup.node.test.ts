@@ -1,3 +1,4 @@
+// @whole-tree: the repository's Markdown documents
 // #1207, the exports' half: the Word export's text runs and the Quick Look page of every test document
 // hold no raw markup (the journey tests/raw-markup.spec.ts, in apps/desktop/journeys, scans what the
 // editor draws in WebKit; the rules and the known cases are in journeys/src/raw-markup.ts).

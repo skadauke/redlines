@@ -309,6 +309,13 @@ repo root.
 - The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
   Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
   [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
+- The tests that hold the whole tree run on every change (#2195): a test that finds the files it
+  holds by listing the repository's folders (every style source, every journey spec, every
+  workflow) starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file with that
+  line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml` leaves out
+  (docs, the website, Markdown). A test that lists only folders of its own making starts with
+  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders,
+  by itself or through a file it imports, has neither line.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.

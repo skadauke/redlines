@@ -3,7 +3,8 @@
 # and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the
 # website or Markdown files skip it, except the skill's files, which are Markdown that a test checks
 # against its source (apps/desktop/src/skills.node.test.ts); the website has its own workflow,
-# website.yml. A later pattern of `paths` brings a file back that an earlier `!` pattern left out.
+# website.yml, and the tests that hold the whole tree run for them in whole-tree.yml. A later
+# pattern of `paths` brings a file back that an earlier `!` pattern left out.
 #
 # Two kinds of run (#773). The thin one is a pull request, and a push to an Epic's integration
 # branch (`epic/**`): the tests a change reaches, and the Rust, Quick Look and journeys jobs only
@@ -335,16 +336,15 @@ jobs:
             pnpm exec vitest run --shard="$SHARD"
           elif [ -n "${BASE//0/}" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             pnpm exec vitest run --changed "$BASE" --passWithNoTests --shard="$part"
-            # The rules every change must keep are tests that read the source files rather than
-            # import them, so --changed never picks them; they run on every thin run, in its first
-            # shard.
+            # The tests that hold the whole tree read the files they hold rather than import them,
+            # so --changed never picks them for a change to one: they run on every thin run, in its
+            # first shard (#2195). Each starts with a `// @whole-tree` line, and
+            # scripts/whole-tree.test.ts fails when a test that lists the repository's folders has
+            # none.
             [ "$part" = 1/3 ] || exit 0
-            pnpm exec vitest run packages/format/src/refusals.node.test.ts \
-              apps/desktop/src/text-contrast.node.test.ts apps/desktop/src/interface-text.node.test.ts \
-              apps/desktop/src/command-permissions.node.test.ts apps/desktop/src/hints.node.test.ts \
-              apps/desktop/src/styles.node.test.ts apps/desktop/src/skills.node.test.ts \
-              apps/desktop/src/messages.node.test.ts apps/desktop/src/agent-name.node.test.ts \
-              apps/website-embed/src/workflows.test.ts
+            mapfile -t files < <(git grep -l -E '^// @whole-tree(:|$)' -- '*.test.ts')
+            printf '%s\n' "${files[@]}"
+            pnpm exec vitest run "${files[@]}"
           else
             pnpm exec vitest run --shard="$part"
           fi

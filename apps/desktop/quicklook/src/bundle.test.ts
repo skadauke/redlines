@@ -1,3 +1,4 @@
+// @whole-tree: every fixture of apps/desktop/quicklook
 // The bundle that the extension runs, built as the script builds it and run as JavaScriptCore runs
 // it: in a context with the language and nothing else, no Node and no browser. It must give the
 // pages that the sources give.

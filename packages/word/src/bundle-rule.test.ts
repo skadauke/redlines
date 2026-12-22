@@ -1,3 +1,4 @@
+// @whole-tree: the sources of the editor, the plugins and the embed
 // The bundle rule: `@redlines/word` is for the desktop app's File commands and the CLI. The editor,
 // the plugins and the website's embed never import it, so that the embed's size budgets don't move.
 // The one exception is `@redlines/word/look`, the table of Word's look that a copy for Word reads
