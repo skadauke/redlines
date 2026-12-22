@@ -44,6 +44,7 @@ import { type MissingCaret, missingCaret } from './missing.ts';
 import { dialectFacet } from '../dialect.ts';
 import { cellLists } from './cell-lists.ts';
 import { BR } from './stops.ts';
+import { maxOf, minOf, pushAll } from '../many.ts';
 
 /** What the layout builds for a state. */
 interface Layout {
@@ -531,7 +532,7 @@ export function layoutOf(state: EditorState): Layout {
   const cells: Range<Decoration>[] = [];
   const caretOf = caretOnce(state);
   for (const table of tables) {
-    wrappers.push(...wrappersOf(table));
+    pushAll(wrappers, wrappersOf(table));
     for (const row of table.rows) rowDecorations(state, table, row, out, cells, caretOf);
   }
   return {
@@ -564,8 +565,8 @@ function patchLayout(value: Layout, tr: Transaction, dirty: Dirty): Layout {
  * and the parse going on builds many).
  */
 function withoutAny(spans: readonly Span[]) {
-  const from = Math.min(...spans.map((span) => span.from));
-  const to = Math.max(...spans.map((span) => span.to));
+  const from = minOf(spans.map((span) => span.from));
+  const to = maxOf(spans.map((span) => span.to));
   return {
     filter: (a: number, b: number) => !spans.some((span) => a >= span.from && b <= span.to),
     filterFrom: from,
@@ -601,7 +602,7 @@ function rebuild(layout: Layout, state: EditorState, dirty: Dirty): Layout {
   for (const { table, rows } of dirty.tables) {
     const built = rows ? rows.map((r) => r.row) : table.rows;
     for (const row of built) rowDecorations(state, table, row, out, inCells, caretOf);
-    added.push(...wrappersOf(table));
+    pushAll(added, wrappersOf(table));
   }
   if (added.length) wrappers = wrappers.update({ add: added, sort: true });
   if (out.length) decorations = decorations.update({ add: out, sort: true });

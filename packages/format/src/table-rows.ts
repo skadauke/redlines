@@ -8,6 +8,7 @@
 import { blankAt, bodyStart, lineEnd, lineStart, nextLineStart } from './blocks.ts';
 import type { TableDeletionRead, TableRead, TableRowRead } from './table.ts';
 import type { Parsed, Range, TextChange } from './types.ts';
+import { pushAll } from './many.ts';
 
 /**
  * A row of the table as it is to be: row `src` of the table as written (the header is 0), with the
@@ -193,7 +194,7 @@ export function arrangeRows(
   const delimiterText = text.slice(table.delimiter.from, table.delimiter.to);
   final.forEach((item, i) => {
     if (keptAt.has(i) && 'src' in item) {
-      if (item.patch) changes.push(...item.patch);
+      if (item.patch) pushAll(changes, item.patch);
       anchor = end(item.src);
       atStart = false;
     } else if ('src' in item) {

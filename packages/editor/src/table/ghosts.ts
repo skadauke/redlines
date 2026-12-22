@@ -208,7 +208,7 @@ class GhostHeadWidget extends WidgetType {
     const head = document.createElement('div');
     head.className = 'rl-ghost-head';
     head.setAttribute('role', 'rowgroup');
-    head.append(...this.ghosts.map(ghostRow));
+    for (const ghost of this.ghosts) head.append(ghostRow(ghost));
     return head;
   }
 

@@ -54,6 +54,7 @@ import { newIntentId, recordedAs } from '../tracked/intent.ts';
 import type { StepsIntent, TypingIntent, Unnamed } from '../tracked/intent.ts';
 import type { TableIntent } from './intent.ts';
 import { type WidenedPasteIntent, writeWidenedPaste } from './widened-paste.ts';
+import { maxOf } from '../many.ts';
 
 /** The cell of a row at a column, if the row has it. */
 
@@ -93,7 +94,7 @@ export function pasteRange(view: EditorView, range: readonly (readonly string[])
   if (!table) return false;
   const edits: TextChange[] = [];
   const height = range.length;
-  const width = Math.max(1, ...range.map((row) => row.length));
+  const width = Math.max(1, maxOf(range.map((row) => row.length)));
 
   // One value, onto selected cells: every one of them.
   if (rect && height === 1 && width === 1) {
