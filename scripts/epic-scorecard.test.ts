@@ -1,6 +1,6 @@
 // The scorecard's arithmetic and Markdown, fed a fixture Epic (epic-scorecard.fixture.json): no
 // network. The fixture's numbers are worked out by hand in the comments below.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   byModel,
   formatMainCheck,
@@ -15,6 +15,7 @@ import {
   rate,
   readSummary,
   leadTimes,
+  mergedFinal,
   milestoneIssues,
   openAt,
   sizeIn,
@@ -25,6 +26,7 @@ import {
   toPr,
 } from './epic-scorecard.mjs';
 import fixture from './epic-scorecard.fixture.json' with { type: 'json' };
+import { formatFinal } from './epic-final.mjs';
 
 type Facts = Parameters<typeof summarize>[0];
 const facts = fixture as Facts;
@@ -476,5 +478,79 @@ describe('what it reads from GitHub (#1944)', () => {
     ]);
     const failing = { ...gh, count: () => Promise.reject(new Error('403 rate limit')) };
     await expect(openAt(failing as never, '2026-01-01T00:00:00Z')).rejects.toThrow('403');
+  });
+});
+
+describe("the final PR the Epic's issue names (#2210)", () => {
+  const PINNED = 'c'.repeat(40);
+  const HEAD = 'd'.repeat(40);
+  const BEFORE = 'e'.repeat(40);
+  /** #2177: merged into main from `coord/build-25`, named on the Epic's issue by its owner. */
+  const gh = (more: Record<string, unknown> = {}) => ({
+    owner: 'o',
+    name: 'r',
+    graphql: (query: string) =>
+      Promise.resolve(
+        query.includes('issueOrPullRequest')
+          ? {
+              repository: {
+                issueOrPullRequest: {
+                  number: 2177,
+                  url: 'https://github.com/o/r/pull/2177',
+                  state: 'MERGED',
+                  baseRefName: 'main',
+                  headRefName: 'coord/build-25',
+                  headRefOid: HEAD,
+                  mergedAt: '2026-12-22T04:47:02Z',
+                  isCrossRepository: false,
+                  author: { login: 'o' },
+                  mergeCommit: { oid: 'f'.repeat(40), parents: { nodes: [{ oid: BEFORE }] } },
+                  ...more,
+                },
+              },
+            }
+          : {
+              repository: {
+                issue: {
+                  state: 'OPEN',
+                  comments: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        body: formatFinal(1899, 2177, PINNED),
+                        createdAt: '2026-12-22T05:00:00Z',
+                        authorAssociation: 'OWNER',
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+      ),
+    fetch: (url: string) =>
+      Promise.resolve({ body: { status: url.includes(`...${BEFORE}`) ? 'diverged' : 'ahead' } }),
+  });
+
+  it('fills the table "The final PR" from it, though its head is no epic/ branch', async () => {
+    const finalPr = await mergedFinal(gh() as never, 1899);
+    expect(finalPr).toEqual({
+      number: 2177,
+      url: 'https://github.com/o/r/pull/2177',
+      mergedAt: '2026-12-22T04:47:02Z',
+    });
+    const md = formatScorecard({ ...summarize(facts), finalPr }, null, 'o/r');
+    expect(md).toContain('| Epic to main | #2177 |');
+    expect(md).toContain('The final PR: https://github.com/o/r/pull/2177.');
+  });
+
+  it("has none while it is open, or when it doesn't count", async () => {
+    expect(await mergedFinal(gh({ state: 'OPEN', mergedAt: null }) as never, 1899)).toBeNull();
+    const said = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await mergedFinal(gh({ isCrossRepository: true }) as never, 1899)).toBeNull();
+      expect(String(said.mock.calls[0]?.[0])).toContain('#2177 is from a fork');
+    } finally {
+      said.mockRestore();
+    }
   });
 });

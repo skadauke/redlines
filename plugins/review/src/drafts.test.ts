@@ -481,6 +481,20 @@ describe('drafts that outlast the page', () => {
     expect(store.drafts(PATH)).toBeUndefined();
   });
 
+  it("forgets a reply's draft at once when its box is cancelled (#2228)", () => {
+    const store = memoryShelf();
+    const page = open(threads, store);
+    const answer = reply(page.editor, 'Or May?', 'June, then.');
+    written();
+    expect(store.drafts(PATH)).toHaveProperty('replies');
+    button(answer.closest<HTMLElement>('.rl-note')!, 'Cancel').click();
+    expect(store.drafts(PATH)).toBeUndefined();
+    expect(page.review.hasDraft()).toBe(false);
+    const doc = page.editor.getDoc();
+    leave(page);
+    expect(fields(open(doc, store).editor)).toEqual([]);
+  });
+
   it('forgets the drafts discarded to open another document, and writes them no more', () => {
     const store = memoryShelf();
     const page = open(threads, store);

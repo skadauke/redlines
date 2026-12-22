@@ -53,4 +53,9 @@ test('has its own canonical link and a social image', async ({ page, request }) 
   expect((await request.get(new URL(image!).pathname)).ok()).toBe(true);
   await page.goto('/');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', base);
+  // The home page's image too, with the base path once (Next's file convention put it in twice).
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    'content',
+    `${base}opengraph-image.png`,
+  );
 });
