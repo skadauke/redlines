@@ -111,6 +111,13 @@ A paragraph moved away.<!--/p3p3--><!--split q4q4-->
 
 After the new places.
 
+Before the replaced list.
+
+<!--sub y3y3 - Mooring list\\n- Tide table-->
+The mooring list and the tide table.<!--/y3y3-->
+
+After the replaced list.
+
 ${filler(15, 8)}
 
 <!-- redlines
@@ -138,6 +145,7 @@ marks:
   s6s6: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: w9w9}
   w9w9: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: s6s6}
   x2x2: {by: bo, at: 2026-10-31T09:41Z, group: z4z4}
+  y3y3: {by: ada, at: 2026-10-31T09:42Z}
 -->
 `;
 
@@ -745,6 +753,15 @@ for (const view of ['redlines', 'simple'] as const) {
       '<!--del c3c3',
       view === 'redlines' ? 'Item two, deleted' : null,
     ),
+    // A list made a paragraph, its old items struck above the paragraph (#2187).
+    overDeleted(
+      'replaced-list',
+      view,
+      'Before the replaced list.',
+      'The mooring list and the tide table.',
+      '<!--sub y3y3',
+      view === 'redlines' ? 'Mooring list' : null,
+    ),
     overRewritten('rewritten-heading', view, 'New heading text', 'New heading text'),
     overRewritten('rewritten-paragraph', view, NEW_PARAGRAPH, NEW_PARAGRAPH),
     overRewritten('rewritten-table-cell', view, 'the new text', 'the new text'),
@@ -991,6 +1008,42 @@ const pointer: Check[] = [
       const typed = editor.getDoc().slice(belowStart, belowStart + 12);
       if (editor.getDoc().length <= before || !typed.includes('x')) problems['typed'] = typed;
       if (!blockWith(editor, 'This paragraph was deleted whole.')) problems['blockGone'] = true;
+      return problemsOf(problems);
+    },
+  },
+  {
+    // ⇧↑ from the paragraph under a replaced list (#2287's review): the selection's head goes to the
+    // line above the struck items, never into the old text, and its anchor stays.
+    name: 'shift-up-over-a-replaced-lists-struck-items-extends-to-the-line-above',
+    async run(editor) {
+      await open(editor, 'redlines', 'After the replaced list.');
+      const problems: Problem = {};
+      const aboveStart = at(editor, 'Before the replaced list.');
+      const aboveEnd = endOf(editor, 'Before the replaced list.');
+      const marker = at(editor, '<!--sub y3y3');
+      const below = at(editor, 'The mooring list and the tide table.');
+      const from = below + 6;
+      for (const shift of [false, true]) {
+        await place(editor, from);
+        const event = new KeyboardEvent('keydown', {
+          key: 'ArrowUp',
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        });
+        editor.view.contentDOM.dispatchEvent(event);
+        if (!event.defaultPrevented) press(editor, shift ? 'Shift-ArrowUp' : 'ArrowUp');
+        await frames();
+        const { anchor, head: to } = editor.view.state.selection.main;
+        const name = shift ? 'shiftUp' : 'up';
+        if (to > marker && to < below) problems[name] = { head: to, inside: [marker, below] };
+        else if (to < aboveStart || to > aboveEnd)
+          problems[name] = { head: to, above: [aboveStart, aboveEnd] };
+        if (shift && anchor !== from) problems['anchor'] = { anchor, from };
+        console.info(
+          `STRUCK-NOTE ${name} from ${from}: anchor ${anchor}, head ${to} (line above ${aboveStart}-${aboveEnd})`,
+        );
+      }
       return problemsOf(problems);
     },
   },
