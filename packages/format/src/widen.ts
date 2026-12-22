@@ -7,7 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
-import { endsInDefinition } from './definitions.ts';
+import { definitionsOutside, endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
   INCLUDE_LINE,
@@ -1955,7 +1955,11 @@ function stretchOf(
           (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
       ),
     );
-  return across(from) || across(to) ? undefined : here;
+  if (across(from) || across(to)) return undefined;
+  // The definitions outside it go after it, so that its references read as in the whole body (the
+  // review of #2162).
+  const definitions = definitionsOutside(body, from, to);
+  return definitions === '' ? here : `${here}\n\n${definitions}\n`;
 }
 
 /** The HTML that micromark, with GFM, reads `source` as, comments left out, as its tags and the

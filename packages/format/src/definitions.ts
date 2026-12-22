@@ -81,7 +81,7 @@ function contentOf(line: string): string {
   return line
     .replace(/\r$/, '')
     .replace(/<!--[^]*?-->/g, '')
-    .replace(/^(?:[ \t]*>)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*[ \t]?/, '');
+    .replace(/^(?:[ \t]*>)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*/, '');
 }
 
 /**
@@ -92,7 +92,20 @@ function definitionLines(lines: readonly string[]): boolean[] {
   const shown = lines.map(contentOf);
   const blank = (i: number) => /^[ \t]*$/.test(shown[i] ?? '');
   const of = lines.map(() => false);
+  // A fence's code holds no definition.
+  let fence: string | undefined;
   for (let i = 0; i < lines.length; i++) {
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(shown[i] ?? '')?.[1];
+    if (fence !== undefined) {
+      if (open !== undefined && open[0] === fence[0] && open.length >= fence.length) {
+        fence = undefined;
+      }
+      continue;
+    }
+    if (open !== undefined) {
+      fence = open;
+      continue;
+    }
     const starts =
       (i === 0 || blank(i - 1) || ENDS_ABOVE.test(shown[i - 1] ?? '')) &&
       STARTS_DEFINITION.test(shown[i] ?? '');
@@ -126,6 +139,31 @@ function definitionLines(lines: readonly string[]): boolean[] {
 export function endsInDefinition(text: string): boolean {
   if (!text.includes(']:')) return false;
   return definitionLines(text.split('\n')).at(-1) === true;
+}
+
+/**
+ * The link reference definitions of `body` outside `from` to `to`, as lines of their own without
+ * their containers' prefixes, or '' where there are none: a stretch of the body read alone, with
+ * them after it, resolves the references in it as the whole body does (CommonMark takes a label's
+ * first definition, so one in the stretch goes first). A line that holds a marker is no definition
+ * in the file, and is left out.
+ */
+export function definitionsOutside(body: string, from: number, to: number): string {
+  if (!body.includes(']:')) return '';
+  const found: string[] = [];
+  for (const [start, end] of [
+    [0, from],
+    [to, body.length],
+  ] as const) {
+    const part = body.slice(start, end);
+    if (!part.includes(']:')) continue;
+    const lines = part.split('\n');
+    const of = definitionLines(lines);
+    lines.forEach((line, i) => {
+      if (of[i] && !line.includes('<!--')) found.push(contentOf(line).trimStart());
+    });
+  }
+  return found.join('\n');
 }
 
 /** The body of `text`, without its ledger. */
