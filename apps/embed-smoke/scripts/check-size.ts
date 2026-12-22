@@ -1,4 +1,4 @@
-// Gzips the built embed (`vite build` writes dist/) and fails when it is over size-budget.json.
+// Gzips the built embed (`vite build` writes dist/, minified as an app's build is) and fails when it is over size-budget.json.
 // Run through `pnpm --filter @redlines/embed-smoke size`. Raising the budget takes a deliberate
 // commit that edits size-budget.json.
 //
@@ -21,6 +21,8 @@ const { gzipBytes: budget, epicAllowanceBytes } = JSON.parse(
 const epic = process.env.REDLINES_SIZE === 'epic';
 const limit = budget + (epic ? epicAllowanceBytes : 0);
 
+const kbOf = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+
 // vite.config.ts pins the output to this one file. A split chunk or a renamed output must show up
 // here, not slip past as a bundle that weighs nothing.
 const BUNDLE = 'embed.js';
@@ -34,12 +36,24 @@ if (others.length > 0) {
   console.error(`dist/ has more than ${BUNDLE} (${others.join(', ')}); the bundle was split`);
   process.exit(1);
 }
-const bytes = gzipSync(readFileSync(file), { level: 9 }).length;
+const text = readFileSync(file);
+// Measured as a host ships it, minified (#2236): a file of many short lines is one built in
+// library mode again, whose line breaks and indentation counted 77 KB gzipped that nobody ships.
+// Minified, the core is about one line per 2 KB (template literals keep theirs); library mode
+// wrote 30 a KB.
+const lines = text.toString('utf8').split('\n').length;
+if (lines > text.length / 1024) {
+  console.error(
+    `${BUNDLE} has ${lines} lines in ${kbOf(text.length)}: it isn't minified. Build it as vite.config.ts says, not with build.lib.`,
+  );
+  process.exit(1);
+}
+const bytes = gzipSync(text, { level: 9 }).length;
 
-const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
+const kb = kbOf;
 const most = epic ? `, and ${kb(limit)} (${limit} bytes) on an Epic's branch` : '';
 console.log(
-  `embed bundle: ${kb(bytes)} gzipped (${bytes} bytes); budget ${kb(budget)} (${budget} bytes)${most}`,
+  `embed bundle: ${kb(bytes)} gzipped (${bytes} bytes), ${kb(text.length)} minified; budget ${kb(budget)} (${budget} bytes)${most}`,
 );
 if (bytes > limit) {
   const what = epic ? "the budget and the Epic's allowance" : 'budget';
