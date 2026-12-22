@@ -4,7 +4,7 @@
 // Each row typed with Track Changes off and on: on reads as off once accepted, and rejecting it
 // gives the file back, a tight list tight again. ⌘↩ in a paragraph outside a list is unchanged.
 import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkInvariants, runScript } from './script.ts';
 
 /** The document with the caret, and the body after ⌘↩ and `x` with Track Changes off. */
@@ -28,6 +28,8 @@ const rows: [name: string, doc: string, off: string][] = [
 ];
 
 const text = (file: string) => newestView(file).text;
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('⌘↩ at the end of a list item’s paragraph: a new paragraph in the item (#2230)', () => {
   for (const [name, doc, off] of rows) {
@@ -139,5 +141,44 @@ describe('⌘↩ in a list that holds another person’s change: theirs is never
       expect(text(rejected), 'mine rejected, the start').toBe(text(on.start));
       checkInvariants(on);
     });
+  }
+});
+
+describe('⌘↩ with the tree stopped short of Bo’s change in the list: his kept (#2230)', () => {
+  // CodeMirror's background parse stops short of a long list's end; the key decides from the text,
+  // never from a list node that ends where the parse did. Normal and jumping clocks.
+  const many = (n: number, at: number) =>
+    Array.from({ length: n }, (_, i) => `- item ${i} words here${i === at ? '‸' : ''}`).join('⏎');
+  const docs: [string, string][] = [
+    ['far sibling', `${many(400, 2)}⏎- last <ins>bo</ins>⏎`],
+    ['far sibling, text before', `${'Para words.⏎⏎'.repeat(300)}${many(200, 1)}⏎- last <ins>bo</ins>⏎`],
+    ['block below far', `${many(300, 2)}⏎⏎Below <ins>bo</ins>.⏎`],
+  ];
+  const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
+  for (const jump of [false, true]) {
+    for (const [name, doc] of docs) {
+      it(`${name}, ${jump ? 'a jumping clock' : 'the normal clock'}`, () => {
+        if (jump) {
+          let clock = Date.now();
+          vi.spyOn(Date, 'now').mockImplementation(() => (clock += 25));
+        }
+        const on = runScript(
+          {
+            name,
+            doc,
+            keys: ['Mod-Enter', { type: 'x' }],
+            tc: true,
+            expect: {},
+            others: 'bo',
+            unparsed: true,
+          },
+          { light: true },
+        );
+        expect(on.refusals).toEqual([]);
+        expect(bos(on.file), 'Bo’s as they were').toBe(bos(on.start));
+        expect(bos(applyChanges(on.file, acceptAll(on.file, mine)))).toBe(bos(on.start));
+        expect(bos(applyChanges(on.file, rejectAll(on.file, mine)))).toBe(bos(on.start));
+      }, 120_000);
+    }
   }
 });

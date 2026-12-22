@@ -17,7 +17,7 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
-import { syntaxTree } from '@codemirror/language';
+import { syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   authorFacet,
@@ -1179,21 +1179,20 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
  */
 function paragraphInItem(state: EditorState, block: Block): KeyEdit {
   const opened = returnAtEnd(state, block);
-  const [first, second] = opened.changes as { from: number; insert: string }[];
-  const edit: KeyEdit =
-    first && second
-      ? {
-          ...opened,
-          changes: [{ from: first.from, insert: `${first.insert}\n${second.insert.slice(0, -1)}` }],
-          caretAfterText: { from: first.from, text: first.insert },
-          open: opened.open && { ...opened.open, up: 1 },
-        }
-      : opened;
+  const [first] = opened.changes as { from: number; insert: string }[];
+  // The empty paragraph alone, with no blank line under it: the next item follows its text, so that
+  // with Track Changes on it is one insertion in the item, which the list reads loose while it is
+  // pending and tight again once it is rejected (#2230).
+  const edit: KeyEdit = first
+    ? { ...opened, changes: [first], open: opened.open && { ...opened.open, up: 0 } }
+    : opened;
   if (!state.field(trackingField, false)) return edit;
-  // Written as it is where the format can (a loose list stays a list of insertions); else the list
-  // is replaced whole.
+  // Where the format can't write it as it is, the list is replaced whole (format §3.12).
   return { ...edit, fallback: { ...edit, widenFirst: true } };
 }
+
+/** An item's marker and its task box, after any quote marks: what an item with no text holds. */
+const ITEM_PREFIX = /^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*/;
 
 /**
  * Whether ⌘↩ opens a paragraph in the item at the end of `block`: a paragraph of an item, in a list
@@ -1204,6 +1203,13 @@ function paragraphInItem(state: EditorState, block: Block): KeyEdit {
 function opensInItem(state: EditorState, block: Block | null): block is Block {
   if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item')
     return false;
+  // An item with no text: Return's (a new item, or out of the list), as before.
+  const first = state.doc.lineAt(block.lines.from);
+  if (state.sliceDoc(block.lines.from, block.lines.to).replace(ITEM_PREFIX, '').trim() === '') {
+    return false;
+  }
+  // A tab after the item's marker: the new paragraph's indent would be read otherwise (#2230).
+  if (/^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])\t/.test(first.text)) return false;
   // Where another person's change is in the list (or in the quote round it), turning the list loose
   // would replace it whole, their change in it, or move their marker: a new item, with Track
   // Changes on or off.
@@ -1220,12 +1226,33 @@ function opensInItem(state: EditorState, block: Block | null): block is Block {
 function othersInBlock(state: EditorState, pos: number): boolean {
   const parsed = state.field(parsedField, false);
   if (!parsed) return true;
-  let top = syntaxTree(state).resolveInner(pos, 1);
-  while (top.parent && top.parent.parent) top = top.parent;
-  // With the blocks either side: a replacement of the list may take in the block beside it, and a
-  // change's opener alone on its line right under the list is a block of its own (#2230).
-  const from = top.parent ? (top.prevSibling ?? top).from : pos;
-  const to = top.parent ? (top.nextSibling ?? top).to : pos;
+  const { doc } = state;
+  // The start: the top-level block that holds `pos`, and the block before it. The tree is read only
+  // where it is parsed; elsewhere from the document's start.
+  let from = 0;
+  if (syntaxTreeAvailable(state, pos)) {
+    let top = syntaxTree(state).resolveInner(pos, 1);
+    while (top.parent && top.parent.parent) top = top.parent;
+    if (top.parent) from = (top.prevSibling ?? top).from;
+  }
+  // The end, from the text, never from a tree that may stop short (#2230): past the lines the list
+  // can hold (blank, indented, an item's, a quote's or a lazy line after text), then the block after
+  // it, which a replacement may take in. More than the list is read, never less.
+  let line = doc.lineAt(pos);
+  let blank = false;
+  let past = false;
+  while (line.number < doc.lines) {
+    const next = doc.line(line.number + 1);
+    const text = next.text;
+    const empty = text.trim() === '';
+    if (past && empty) break;
+    if (!past && !empty && blank && !/^(?:[ \t]|>|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))/.test(text)) {
+      past = true;
+    }
+    blank = empty;
+    line = next;
+  }
+  const to = line.to;
   const author = state.facet(authorFacet)?.handle;
   return parsed.marks.some(
     (mark) =>
@@ -1242,9 +1269,12 @@ function othersInBlock(state: EditorState, pos: number): boolean {
  */
 const richReturnAtEnd = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
-  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
+  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962). So too in
+  // the empty paragraph that Return or ⌘↩ opened in a list item, its indent alone on its line:
+  // ⌘↩ there does what Return does (#2230).
   const open = openBlock(view.state);
   const { main } = view.state.selection;
+  const emptyLine = open ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
   if (
     open &&
     !open.item &&
@@ -1252,7 +1282,7 @@ const richReturnAtEnd = blockKey((view) => {
     main.empty &&
     main.head >= open.empty.from &&
     main.head <= open.empty.to &&
-    /^[ \t]*>/.test(view.state.sliceDoc(open.empty.from, open.empty.to))
+    (/^[ \t]*>/.test(emptyLine) || /^[ \t]+$/.test(emptyLine))
   ) {
     return returnKey(view);
   }
@@ -1266,21 +1296,7 @@ const richReturnAtEnd = blockKey((view) => {
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
-/**
- * ⌘↩ in Plain at the end of a list item's paragraph, its last too: the same new paragraph of the
- * item, its indent written, with no hold on the empty paragraph: in Plain the line is text (#2230).
- * Plain is read-only with Track Changes on. Elsewhere in Plain, CodeMirror's blank line below.
- */
-const plainParagraphInItem: Command = (view) => {
-  if (view.state.field(viewModeField, false) !== 'raw') return false;
-  const atEnd = atBlockEnd(view.state);
-  const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
-  if (!atEnd || !opensInItem(atEnd, block)) return false;
-  const { open: _open, ...edit } = paragraphInItem(atEnd, block);
-  return applyKeyEdit(view, edit);
-};
-
-const returnAtEndKey: Command = (view) => richReturnAtEnd(view) || plainParagraphInItem(view);
+const returnAtEndKey: Command = richReturnAtEnd;
 
 /**
  * ↓ from the last line of the last block of the document, when it is a block with nothing after it
