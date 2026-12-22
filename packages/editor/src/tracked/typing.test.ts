@@ -2421,6 +2421,12 @@ describe("text typed after another person's pending line break (#107, #276)", ()
       const place = before.indexOf('beta');
       caret(editor, file.indexOf('beta'));
       type(editor, typed);
+      // A space at the start of a block's text, which no reader shows, is written as nothing
+      // where it would take Bo's split into a replacement (#2302): the file stays as it was.
+      if (typed === ' ' && /\n[ >]*\n[ >]*beta/.test(text)) {
+        expect(docText(editor), name).toBe(file);
+        continue;
+      }
       expect(newestView(docText(editor)).text, `${name}: ${typed}`).toBe(
         `${before.slice(0, place)}${typed}${before.slice(place)}`,
       );

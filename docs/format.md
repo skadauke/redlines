@@ -1808,12 +1808,12 @@ nowhere, and it stays as typed.
 spaces at the start of a paragraph's first line, a quote's or a task's text (fewer than four, the
 way to indented code). With Track Changes on such spaces are written as typed, as the author's
 replacement of the paragraph where no fine form holds them, except where that write would take
-another person's pending mark (an insertion, a deletion, a comment or a highlight) into the
-replacement, or where the edit is refused and such a mark stands in the block: there the spaces
-are written as nothing, as at the start of an item's or a heading's text, and the rest of the edit (a
-word typed after them) is written as it would be without them (#2302). A paragraph with no such
-mark keeps the write as typed, so spaces typed one at a time still reach indented code. A tab, or
-an edit that brings the line to four columns, is written as before. With Track Changes off every
+another person's pending mark (an insertion, a deletion, a line break, a comment or a highlight)
+into the replacement, or where the edit is refused and such a mark stands in the block: there the
+spaces are written as nothing, as at the start of an item's or a heading's text, and the rest of the
+edit (a word typed after them) is written as it would be without them (#2302). A paragraph with no
+such mark keeps the write as typed, so spaces typed one at a time still reach indented code. A tab,
+or an edit that brings the line to four columns, is written as before. With Track Changes off every
 space stays as typed.
 
 A word typed against such a deletion, after it or in front of it, gets the space back at its end:

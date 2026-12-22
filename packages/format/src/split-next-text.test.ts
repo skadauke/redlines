@@ -51,8 +51,15 @@ describe("text typed at the start of the line after another person's split (#107
         [ada, 'bo'],
       ] as const) {
         for (const insert of ['x', ' ', ...OPENERS]) {
-          const { after, intended } = typed(body, insert, by, splitter);
+          const { text, after, intended } = typed(body, insert, by, splitter);
           const label = `${name}, ${JSON.stringify(insert)} by ${by.handle}`;
+          // A space at the start of a block's text after a blank line, which no reader shows, is
+          // written as nothing where the replacement would take the other person's split in
+          // (#2302).
+          if (insert === ' ' && /\n[ >]*\n[ >]*beta/.test(body)) {
+            expect(after, label).toBe(text);
+            continue;
+          }
           expect(newestView(after).text, label).toBe(intended);
           expectEveryOrderAlike(label, after);
         }
