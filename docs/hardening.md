@@ -627,8 +627,8 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
   table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
   the quote has an empty line above the table or is in a quote.
-- A tracked edit in a table inside another person's insertion, comment or highlight is written
-  inside it, and one beside their change in the next block replaces the table alone (#2278), at the
+- A tracked edit in a table inside another person's insertion, comment or highlight (one that runs
+  on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
   first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
   editor asks): no replacement there leaves their mark out of its old text.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by

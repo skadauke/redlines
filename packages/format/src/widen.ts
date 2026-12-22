@@ -469,10 +469,13 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
+    // Narrowed before the closure too: a mark of theirs around the unit whose closer stands further
+    // down (after the paragraph under a table) does not make the unit grow to it.
+    const start = theirsAround ? inside(text, parsed, rung, ctx.author.handle) : rung;
     const grown = closure(
       parsed,
       units,
-      rung,
+      start,
       sourceFrom,
       sourceTo,
       region,

@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { addComment } from './comments.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK } from './grid-table.ts';
@@ -149,39 +150,35 @@ describe('a tracked edit in a grid table leaves other people’s marks theirs (#
     ['cmt', 'p23t', 'comment'],
     ['hl', 'h5kq', 'highlight'],
   ] as const) {
-    it(`Bo’s ${name} from above the table to the end of the paragraph under it: kept or asked`, () => {
+    it(`Bo’s ${name} from above the table to the end of the paragraph under it: kept around`, () => {
       const text = file(
         `Before.\n\n<!--${kind} ${id}-->\n\n${FRUIT}\n\nAfter.<!--/${id}-->`,
         kind === 'cmt' ? {} : { [id]: 'bo' },
         kind === 'cmt' ? thread(id, 'bo', 'Which?') : [],
       );
-      let out: string | undefined;
-      try {
-        out = typed(text);
-      } catch (thrown) {
-        expect((thrown as EditError).message).toBe(GRID_TRACK);
-      }
-      if (out === undefined) return;
-      expect(parse(decided(out, 'kmr5', accept)).marks.map((mark) => mark.id)).toContain(id);
+      const out = typed(text);
+      expect(held(out)).toEqual([]);
+      expect(bodyOf(out).startsWith(`Before.\n\n<!--${kind} ${id}-->\n\n<!--sub kmr5 `)).toBe(true);
+      expect(bodyOf(out).endsWith(`+\n<!--/kmr5-->\nAfter.<!--/${id}-->`)).toBe(true);
+      expectEveryOrderAlike(name, out);
+      expect(parse(decided(out, 'kmr5', accept)).marks.map((mark) => mark.id)).toEqual([id]);
     });
   }
 
-  // Work in progress (#2281 round 1): this shape is asked today; the review's differential writes
-  // its own form of it soundly, and the difference is not found yet.
-  it.skip('Cy’s comment around Bo’s insertion around the table: both stay', () => {
-    const text = file(
-      `Before.\n\n<!--cmt c4yy--><!--ins qbrb-->\n\n${FRUIT}\n<!--/qbrb--><!--/c4yy-->\nAfter.`,
-      { qbrb: 'bo' },
-      thread('c4yy', 'cy', 'Why?'),
-    ).replace('  bo: {name: Bo Chen}', '  bo: {name: Bo Chen}\n  cy: {name: Cy Park}');
+  it('Cy’s comment over the whole text, Bo’s insertion around the table: both stay', () => {
+    const cy = { handle: 'cy', name: 'Cy Park' };
+    const base = around('ins', 'qbrb');
+    const end = base.indexOf('After.') + 'After.'.length;
+    const text = applyChanges(
+      base,
+      addComment(base, { from: 0, to: end }, 'Why?', context(cy, ['c4yy', 'c5zz', 'c6xx'])).changes,
+    );
     const out = typed(text);
     expect(held(out)).toEqual([]);
     expectEveryOrderAlike('two people', out);
-    expect(
-      parse(decided(out, 'kmr5', accept))
-        .marks.map((mark) => mark.id)
-        .sort(),
-    ).toEqual(['c4yy', 'qbrb']);
+    const ids = parse(decided(out, 'kmr5', accept)).marks.map((mark) => mark.id);
+    const comment = parse(text).marks.find((mark) => mark.kind === 'cmt')?.id ?? '';
+    expect(ids.toSorted()).toEqual([comment, 'qbrb'].toSorted());
   });
 
   it('an insertion with no entry in the ledger is not written into', () => {
