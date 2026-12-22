@@ -101,7 +101,8 @@ ${Object.entries(COMMANDS)
 
 view prints the newest text, with every change accepted. --review adds the pending changes and
 comments, each with its id and author; --original is the text with every change rejected.
---old and --quote must match the newest text exactly once.
+--old and --quote must match the newest text exactly once. accept and reject decide a change with
+the rest of its suggestion: the marks of one edit, which share a group, an author and a note.
 
 A text can be given as a file instead: --old-file, --new-file, --quote-file and --text-file take a
 path, or - for standard input (once in a command). A final line break is not part of the text.
