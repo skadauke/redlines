@@ -238,6 +238,39 @@ describe('a grid table with no fitting registered', () => {
     expect(count.same).toBeGreaterThan(0);
     expect(count.widened).toBeGreaterThan(0);
     expect(count.refused).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('writes a rule character typed in a cell where the table keeps its cells', () => {
+    const text = doc(FRUIT);
+    for (const [needle, plus, insert] of [
+      ['Apples', 1, '|'],
+      ['Apples', 6, '+'],
+      ['Pears', 5, '-'],
+      ['soft', 4, ':'],
+      ['Pears', 1, '='],
+    ] as const) {
+      const edit = { from: at(text, needle, plus), to: at(text, needle, plus + 1), insert };
+      const want = text.slice(0, edit.from) + insert + text.slice(edit.to);
+      expect(untracked(text, edit)).toBe(want);
+      expect(newestView(tracked(text, [edit])).text).toBe(want);
+    }
+    // In a quote's table: a rule's character over a space.
+    const quoted = `> Before.\n>\n${SMALL.replace(/^/gm, '> ')}\n>\n> After.\n`;
+    const space = at(quoted, '| a ', 3);
+    const edit = { from: space, to: space + 1, insert: '-' };
+    expect(untracked(quoted, edit)).toBe(quoted.slice(0, space) + '-' + quoted.slice(space + 1));
+  });
+
+  it('refuses a character that moves a cell side, or a rule corner', () => {
+    const text = doc(FRUIT);
+    const bar = at(text, '| Apples  |', 10);
+    const corner = at(text, '+=========+', 10);
+    for (const edit of [
+      { from: bar, to: bar + 1, insert: 'x' },
+      { from: corner, to: corner + 1, insert: '=' },
+    ]) {
+      expect(() => untrackedEdit(text, edit, { dialect: 'pandoc' })).toThrow(GRID_NO_PLUGIN);
+    }
   });
 });
 
@@ -258,10 +291,86 @@ describe('the read-back of a write in or beside a grid table', () => {
     const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
     const was = useGridTables(careless);
     try {
-      expect(() => trackedEdits(text, [edit], pandoc())).toThrow(GRID_TRACK);
+      expect(() => trackedEdits(text, [edit], pandoc())).toThrow(GRID_BREAK);
       expect(() => untrackedEdit(text, edit, { dialect: 'pandoc' })).toThrow(GRID_BREAK);
     } finally {
       useGridTables(was);
+    }
+  });
+
+  it('trusts no list of the fitting: each table at the ends of the edits must stand where it was', () => {
+    const text = doc(FRUIT);
+    const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
+    const asIs = (made: Partial<ReturnType<GridFitting['fit']>>): GridFitting => ({
+      ...gridFitting,
+      fit: (_text, _grid, each) => ({
+        edits: [each],
+        fitted: [each],
+        outside: [],
+        inside: true,
+        tables: [],
+        ...made,
+      }),
+    });
+    const fittings = [
+      // No table named.
+      asIs({}),
+      // Said to be beside the table, with none named.
+      asIs({ fitted: [], outside: [edit], inside: false }),
+      // A table named that isn't the one edited.
+      asIs({ tables: [{ from: 0, text: 'Before.' }] }),
+      // An edit in neither list.
+      asIs({ fitted: [] }),
+    ];
+    for (const fitting of fittings) {
+      const was = useGridTables(fitting);
+      try {
+        expect(() => trackedEdits(text, [edit], pandoc())).toThrow(GRID_BREAK);
+        expect(() => untrackedEdit(text, edit, { dialect: 'pandoc' })).toThrow(GRID_BREAK);
+      } finally {
+        useGridTables(was);
+      }
+    }
+  });
+
+  it('refuses a fitted edit outside the table', () => {
+    const text = doc(FRUIT);
+    const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
+    const away = { from: 0, to: 0, insert: 'Z' };
+    const far: GridFitting = {
+      ...gridFitting,
+      fit: (text, grid) => ({
+        edits: [away],
+        fitted: [away],
+        outside: [],
+        inside: true,
+        tables: [{ from: grid.from, text: text.slice(grid.from, grid.to) }],
+      }),
+    };
+    const was = useGridTables(far);
+    try {
+      expect(() => trackedEdits(text, [edit], pandoc())).toThrow(GRID_BREAK);
+      expect(() => untrackedEdit(text, edit, { dialect: 'pandoc' })).toThrow(GRID_BREAK);
+    } finally {
+      useGridTables(was);
+    }
+  });
+
+  it('puts the caret a fitting gives in the text', () => {
+    const text = doc(FRUIT);
+    const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
+    for (const [caret, want] of [
+      [99_999, text.length],
+      [-4, 0],
+      [Number.NaN, undefined],
+      [12, 12],
+    ] as const) {
+      const was = useGridTables({ ...gridFitting, caret: () => caret });
+      try {
+        expect(gridCaret(text, edit, text, 'pandoc')).toBe(want);
+      } finally {
+        useGridTables(was);
+      }
     }
   });
 

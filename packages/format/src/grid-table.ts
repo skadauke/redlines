@@ -31,7 +31,7 @@ import {
   isSpace,
   keptOf,
 } from './grid-read.ts';
-import type { Grid, GridEdits, GridKept, Made } from './grid-read.ts';
+import type { Cell, Grid, GridEdits, GridKept, Made } from './grid-read.ts';
 import { encodePayload } from './payload.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
@@ -92,20 +92,18 @@ const asGrid = (grid: Grid, text: string): boolean => {
   return cellsOf(rows, rows.map(columnsOf)) !== undefined;
 };
 
-/** Whether `edit` changes the text of cells alone, in one line of `grid`: every rule, corner and
- * bar of the line stays where it was, and the line as long as it was. A rule's character typed
- * over would leave a grid that reads as other cells (text in a rule, as the fitting refuses it). */
-function cellsAlone(text: string, edit: TextChange): boolean {
-  if (/[\r\n]/.test(text.slice(edit.from, edit.to) + edit.insert)) return false;
-  const start = lineStart(text, edit.from);
-  const end = lineEnd(text, edit.to);
-  const line = columnsOf(text.slice(start, end));
-  const made = columnsOf(text.slice(start, edit.from) + edit.insert + text.slice(edit.to, end));
-  const isLine = (char: string | undefined) => char !== undefined && /^[-=:+|]$/.test(char);
-  return (
-    made.length === line.length &&
-    line.every((char, col) => (isLine(char) || isLine(made[col]) ? made[col] === char : true))
-  );
+/** Whether `edit` changes the text of one line of a table only. */
+const inLine = (text: string, edit: TextChange): boolean =>
+  !/[\r\n]/.test(text.slice(edit.from, edit.to) + edit.insert);
+
+/** Whether `table`, a table's text with `grid`'s line breaks, is a grid table of the same cells as
+ * `grid`: every cell where it was, so that a reader takes each line's text into the same cell. */
+function sameCells(grid: Grid, table: string): boolean {
+  const rows = table.split(grid.eol);
+  const cells = cellsOf(rows, rows.map(columnsOf));
+  const key = (cell: Cell) => `${cell.top},${cell.left},${cell.bottom},${cell.right}`;
+  const was = new Set(grid.cells.map(key));
+  return cells !== undefined && cells.length === was.size && cells.every((c) => was.has(key(c)));
 }
 
 /** Whether `edit` takes whole lines of `grid` out, or puts whole lines in, at a line's start. */
@@ -120,17 +118,16 @@ function wholeLines(grid: Grid, edit: TextChange): boolean {
 
 /**
  * Edits in the text of one table with no fitting registered: written as they are where each
- * changes the text of cells alone, or takes or puts whole lines, and the table they leave is a
- * grid table, which `gridsStand` checks again in the file written.
+ * changes the text of one line and the table keeps its cells, or where they take or put whole
+ * lines and leave a grid table; `gridsStand` checks it again in the file written.
  *
  * @throws EditError (`GRID_NO_PLUGIN`) where they are not.
  */
 function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
   const sorted = inOrder(edits);
+  const lines = sorted.every((edit) => inLine(text, edit));
   const kept = (edit: TextChange) =>
-    grid.from <= edit.from &&
-    edit.to <= grid.to &&
-    (cellsAlone(text, edit) || wholeLines(grid, edit));
+    grid.from <= edit.from && edit.to <= grid.to && (lines || wholeLines(grid, edit));
   if (!sorted.every(kept)) throw new EditError(GRID_NO_PLUGIN, 'not-supported');
   const local = sorted.map((edit) => ({
     ...edit,
@@ -138,7 +135,9 @@ function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
     to: edit.to - grid.from,
   }));
   const table = applyChanges(text.slice(grid.from, grid.to), local);
-  if (!asGrid(grid, table)) throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+  if (!(lines ? sameCells(grid, table) : asGrid(grid, table))) {
+    throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+  }
   return {
     edits: sorted,
     fitted: sorted,
@@ -200,10 +199,15 @@ function barsKept(text: string, edit: TextChange): boolean {
   return columnsOf(made).length === columnsOf(line).length && bars(made) === bars(line);
 }
 
-/** What one edit is written as. */
-function gridEdit(text: string, edit: TextChange): Made {
+/** The grid tables at an edit's ends. */
+function endsOf(text: string, edit: TextChange): { first?: Grid; last?: Grid } {
   const first = gridAt(text, edit.from);
-  const last = edit.to === edit.from ? first : gridAt(text, edit.to);
+  return { first, last: edit.to === edit.from ? first : gridAt(text, edit.to) };
+}
+
+/** What one edit is written as. */
+function gridEdit(text: string, edit: TextChange, ends = endsOf(text, edit)): Made {
+  const { first, last } = ends;
   const within = (grid: Grid | undefined, at: number) =>
     grid !== undefined && grid.from < at && at < grid.to;
   const fit = (grid: Grid): Made =>
@@ -275,11 +279,24 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
       groups.set(grid.from, group);
     } else alone.push(edit);
   }
-  const made = alone.map((edit) => gridEdit(text, edit));
+  // The tables at the edits' ends, which the core reads back whatever the fitting says (`stand`).
+  const found = new Map<number, Grid>();
+  const keep = (grid: Grid | undefined, edit: TextChange) => {
+    if (grid && !(edit.from <= grid.from && grid.to <= edit.to)) found.set(grid.from, grid);
+  };
+  const made = alone.map((edit) => {
+    const ends = endsOf(text, edit);
+    keep(ends.first, edit);
+    keep(ends.last, edit);
+    return gridEdit(text, edit, ends);
+  });
   for (const { grid, edits: group } of groups.values()) {
+    found.set(grid.from, grid);
     if (group.length === 1) made.push(gridEdit(text, group[0]!));
-    else
-      made.push(fitting ? fitting.several(text, grid, group, gridEdit) : asItIs(text, grid, group));
+    else {
+      const one = (text: string, edit: TextChange) => gridEdit(text, edit);
+      made.push(fitting ? fitting.several(text, grid, group, one) : asItIs(text, grid, group));
+    }
   }
   // A table beside one edit and fitted by another stands as it is fitted.
   const kept = new Map<number, GridKept>();
@@ -287,17 +304,73 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
     for (const table of each.tables) kept.set(table.from, table);
   }
   const tables = [...kept.values()];
-  if (tables.length === 0) return undefined;
+  if (tables.length === 0 && found.size === 0) return undefined;
   // Two edits that each took a table in, fitted to the table as it was, would not make one table.
   const fittedIn = made.flatMap((each) => (each.inside ? each.tables.map((t) => t.from) : []));
   if (new Set(fittedIn).size < fittedIn.length) throw new EditError(GRID_BREAK, 'not-supported');
-  return {
+  const done = {
     edits: inOrder(made.flatMap((each) => each.edits)),
     fitted: inOrder(made.flatMap((each) => each.fitted)),
     outside: inOrder(made.flatMap((each) => each.outside)),
     inside: made.some((each) => each.inside),
     tables,
   };
+  stand(text, done, [...found.values()]);
+  return done;
+}
+
+/**
+ * The core's own read-back of what a fitting made (#2237), which trusts none of its answer: every
+ * edit is fitted or beside, every fitted edit is in a table at the edits' ends, and each of those tables, but where an edit takes
+ * it whole, stands as a grid table at its place in the file the edits make, at whichever of its
+ * ends no edit is across. A table the fitting did not name is added to `done.tables`, which the
+ * file written is checked against (`gridsStand`).
+ *
+ * @throws EditError (`GRID_BREAK`) where they are not.
+ */
+function stand(text: string, done: GridEdits, grids: readonly Grid[]): void {
+  const near = (edit: TextChange, grid: Grid) =>
+    lineStart(text, grid.from) <= edit.from && edit.to <= grid.to + grid.eol.length;
+  const each = done.fitted.length + done.outside.length === done.edits.length;
+  if (!each || !done.fitted.every((edit) => grids.some((grid) => near(edit, grid)))) {
+    throw new EditError(GRID_BREAK, 'not-supported');
+  }
+  if (grids.length === 0) return;
+  const after = applyChanges(text, done.edits);
+  // Where `at` of the text is in `after`: before what is put at it (`low`), or after (`high`).
+  const moved = (at: number) => {
+    let low = at;
+    let put = 0;
+    for (const edit of done.edits) {
+      const size = edit.insert.length - (edit.to - edit.from);
+      if (edit.to < at || (edit.to === at && edit.from < at)) low += size;
+      else if (edit.from === at && edit.to === at) put += edit.insert.length;
+    }
+    return { low, high: low + put };
+  };
+  const across = (at: number) => done.edits.some((edit) => edit.from < at && at < edit.to);
+  for (const grid of grids) {
+    const ends: { at: number; side: 'from' | 'to' }[] = [];
+    if (!across(grid.from)) ends.push({ at: grid.from, side: 'from' });
+    if (!across(grid.to)) ends.push({ at: grid.to, side: 'to' });
+    let stood: Grid | undefined;
+    for (const { at, side } of ends) {
+      const { low, high } = moved(at);
+      const fits = (each: Grid | undefined) =>
+        each !== undefined && low <= each[side] && each[side] <= high;
+      const here =
+        stood && fits(stood) ? stood : [low, high].map((p) => gridAt(after, p)).find(fits);
+      if (!here || (stood && here.from !== stood.from)) {
+        throw new EditError(GRID_BREAK, 'not-supported');
+      }
+      stood = here;
+    }
+    if (!stood) continue;
+    const table = { from: grid.from, text: after.slice(stood.from, stood.to) };
+    if (!done.tables.some((each) => each.from === table.from && each.text === table.text)) {
+      done.tables.push(table);
+    }
+  }
 }
 
 // The blank line between a table's last rule and a line of closers alone under it.
@@ -417,11 +490,23 @@ export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: 
 export function gridsStand(before: string, after: string, tables: readonly GridKept[]): boolean {
   // What the write changed lies between the text the two files start with and the text they end
   // with: a table has moved back by no more than was taken there, and on by no more than was put.
-  let head = 0;
+  // Compared a stretch at a time, which the engine does at once, then a character at a time: a
+  // key in a large file compares the whole of it (#2270).
   const most = Math.min(before.length, after.length);
-  while (head < most && before[head] === after[head]) head++;
+  let head = 0;
+  for (let step = 4096; step >= 1; step = step >> 4) {
+    while (
+      head + step <= most &&
+      before.slice(head, head + step) === after.slice(head, head + step)
+    ) {
+      head += step;
+    }
+  }
   let tail = 0;
-  while (tail < most - head && before.at(-1 - tail) === after.at(-1 - tail)) tail++;
+  const end = (s: string, size: number) => s.slice(s.length - tail - size, s.length - tail);
+  for (let step = 4096; step >= 1; step = step >> 4) {
+    while (tail + step <= most - head && end(before, step) === end(after, step)) tail += step;
+  }
   const taken = before.length - head - tail;
   const put = after.length - head - tail;
   return tables.every(({ from, text }) => {
@@ -722,5 +807,9 @@ export function gridCaret(
   dialect: MarkdownDialect | undefined,
 ): number | undefined {
   if (!fitting || dialect !== 'pandoc' || !before.includes('+-')) return undefined;
-  return fitting.caret(before, edit, after);
+  const at = fitting.caret(before, edit, after);
+  // A fitting's answer is a place in `after`, whatever it says.
+  return at === undefined || !Number.isFinite(at)
+    ? undefined
+    : Math.max(0, Math.min(at, after.length));
 }
