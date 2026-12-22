@@ -61,12 +61,27 @@ the suite's own list at that commit (`playwright test --list` with every look, a
 without `@long`), journey by journey and look by look. It refuses:
 
 - a checkout with uncommitted changes, or a report older than the commit;
-- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a look left
-  out, a run cut short) or skipped.
+- a partial run: a journey of the list absent from the report (a `-g`, a spec file, a shard, a
+  look left out, a run cut short) or skipped, but for the skips below.
+
+A skipped journey is excused only when both hold:
+
+- the skip is the test's own `test.skip` with a reason: the report's annotation of the test in
+  that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
+  test skipped by a `.only` elsewhere is not;
+- the same test (its file, place and titles) ran and passed, at once or on a second try, in
+  another look of the same report. So a journey skipped in all four looks is never excused, nor
+  one that failed or is absent everywhere else.
+
+The journeys that skip themselves in the 200% looks (the window zoom drawn at 100%, a margin the
+wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
+lists each skip it didn't excuse, and why.
 
 The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and the step is done only when every listed journey passed in
-all four looks. A journeys proof without these counts is none.
+failed, were skipped or were absent, and each excused skip with its file and line, its look and its
+reason. The step is done only when every listed journey passed in all four looks or was excused,
+and its line counts the excused skips and names each. A journeys proof without these counts is
+none.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 
