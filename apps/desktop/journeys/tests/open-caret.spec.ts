@@ -39,6 +39,11 @@ test.describe('the caret of a file that opens @files', () => {
     await j.page.evaluate(() => window.__redlines!.editor.view.focus());
     await j.type('X');
     expect(await j.text()).toBe('> > XQuoted twice.\n\nAfter.\n');
+    // Saved, so that the next file opens with no question.
+    await j.press('Meta+s');
+    await expect
+      .poll(() => j.page.evaluate(() => window.__redlines!.controller.state.dirty))
+      .toBe(false);
     await open(j, 'item.md', ITEM);
     await j.page.evaluate(() => window.__redlines!.editor.view.focus());
     await j.type('X');
