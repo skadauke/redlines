@@ -697,7 +697,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/table-widen.ts',
     'TAKES_IN',
     'alert',
-    "C3 of #1899's sweep: a block command's replacement would take in a pending change or a comment of the person's own, which rejecting the command alone would lose (the review of #2135), or, in a list, another person's, which accepting it would decide for them: the editor asks to make it without tracking, which keeps every mark",
+    "C3 of #1899's sweep: a block command's replacement would take in a pending change or a comment of the person's own, which rejecting the command alone would lose (the review of #2135): the editor asks to make it without tracking, which keeps every mark",
   ],
   [
     'packages/format/src/table-widen.ts',

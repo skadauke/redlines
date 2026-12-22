@@ -252,15 +252,8 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
       ]);
       expectSound(`${from}..${to}`, after);
     }
-    // Tracked, the list's replacement would take Bo's insertion in (C3 of #1899's sweep): refused,
-    // in words the editor asks about.
-    let words = '';
-    try {
-      tracked(doc, 'ol', 0, 3);
-    } catch (error) {
-      words = (error as Error).message;
-    }
-    expect(untrackedWhat(words), words).toBeDefined();
+    const tracked4 = tracked(doc, 'ol', 0, 3);
+    expectSound('tracked', tracked4);
   });
 
   it('reads an item nested in one that two marks start as an item, tracked or not (#2026 review)', () => {
@@ -275,8 +268,8 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
     ] as const) {
       const untracked = off(doc, 'task', from, to);
       expectSound(`${from}..${to}, off`, untracked);
-      // Tracked, written where no mark is taken into the list's replacement, else asked about (C3
-      // of #1899's sweep).
+      // Tracked, written where no mark of your own is taken into a replacement, else asked about
+      // (C3 of #1899's sweep).
       let on: string;
       try {
         on = tracked(doc, 'task', from, to);

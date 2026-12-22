@@ -20,7 +20,7 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { scopeOf, widensHere } from './widen-scope.ts';
-import { Untrackable, widen } from './widen.ts';
+import { forgetWidenings, Untrackable, widen, widenedSoFar } from './widen.ts';
 
 /**
  * The operation as a replacement of the table.
@@ -126,36 +126,6 @@ function inCell(text: string, parsed: ReturnType<typeof parse>, range: Range): b
 /** The codes of the refusals that a replacement of the table sets right. */
 const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-marks', 'inside-code'];
 
-/** Whether a change replaces text that holds a pending change or a comment of anyone's. */
-function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
-  const end = parsed.ledgerRange?.from ?? Infinity;
-  return parsed.marks.some((mark) =>
-    mark.segments.some((s) =>
-      changes.some(
-        (change) =>
-          change.from < end && s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
-      ),
-    ),
-  );
-}
-
-/** Whether a pending change or a comment stands in the lines around `range` with no blank line
- * between them: in the list the range is in, and so in any unit that holds it. */
-function marksNear(text: string, parsed: ReturnType<typeof parse>, range: Range): boolean {
-  let from = 0;
-  let to = parsed.ledgerRange?.from ?? text.length;
-  for (const gap of text.matchAll(/\r?\n[ \t>]*\r?\n/g)) {
-    if (gap.index + gap[0].length <= range.from) from = gap.index + gap[0].length;
-    else if (gap.index >= range.to) {
-      to = Math.min(to, gap.index);
-      break;
-    }
-  }
-  return parsed.marks.some((mark) =>
-    mark.segments.some((s) => s.open.from < to && (s.close?.to ?? s.open.to) > from),
-  );
-}
-
 /** Whether a change replaces text that holds a pending change or a comment of the person's own:
  * rejecting the change alone would lose it. */
 function foldsOwn(
@@ -231,32 +201,23 @@ export function widenedCellFormat(
     // Outside a table's cells, the block beside, which holds another person's mark at the unit's
     // edge whole, is tried before the unit alone (#107, #265).
     const outsideCells = ranges.some((r) => scopeOf(text, r.from, r.to) !== 'cell');
+    const heardBefore = widenedSoFar();
     const done = widen(text, edits, ctx, outsideCells);
     // A block command never writes a replacement that a pending change or a comment of the
     // person's own is folded into: rejecting the command alone would lose it (the review of #2135).
-    // Nor, in a list, one that takes in another person's, or is decided with one at its edge:
-    // accepting it would decide theirs for them (C3 of #1899's sweep). Asked about instead: the
-    // editor offers to make it without tracking, which keeps every mark.
-    const block = op.kind === 'block' && outsideCells;
+    // Asked about instead: the editor offers to make it without tracking, which keeps every mark
+    // (C3 of #1899's sweep).
+    const asks = op.kind === 'block' && outsideCells && foldsOwn(parsed, done.changes, ctx);
     const touching = done.touchingOthers.length > 0 && outsideCells;
-    const inList = ranges.some((r) => scopeOf(text, r.from, r.to) === 'list');
-    const asks =
-      block &&
-      (foldsOwn(parsed, done.changes, ctx) ||
-        (inList && (touching || foldsAny(parsed, done.changes))));
+    if (!asks && !touching) return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    // Not written: the editor is not told of it.
+    forgetWidenings(heardBefore);
     // Outside a table's cells, another person's mark at the unit's edge keeps the refusal (#107).
-    if (!asks && touching) throw first;
-    if (!asks) return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    if (!asks) throw first;
   } catch (error) {
-    // A block command on an item of a list that no unit holds without a pending change or a
-    // comment beside it: asked about, as above.
-    const listed =
-      error instanceof Untrackable &&
-      op.kind === 'block' &&
-      ranges.some((r) => scopeOf(text, r.from, r.to) === 'list' && marksNear(text, parsed, r));
     // No unit holds it, or the format has no meaning there: the first refusal stands.
-    if (!listed && (error instanceof Untrackable || error instanceof EditError)) throw first;
-    if (!listed) throw error;
+    if (error instanceof Untrackable || error instanceof EditError) throw first;
+    throw error;
   }
   throw new EditError(TAKES_IN, 'no-legal-placement');
 }

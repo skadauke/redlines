@@ -2,7 +2,7 @@
 // pending insertion, with Track Changes on, replaced the whole list and took the insertion into the
 // replacement's old text, where rejecting the heading lost it. Now it asks first, in the sheet for
 // an edit that can't be tracked: Return is Cancel, and Make Edit writes the heading without a mark,
-// the insertion still yours to decide. Bo's insertion in the list asks the same, and is kept his.
+// the insertion still yours to decide.
 
 import { expect, test } from '../src/journey.ts';
 
@@ -23,7 +23,7 @@ const LIST =
   '# Notes\n\n- Gulls nest on the roof\n- Tide tables<!--ins p9q8--> for March<!--/p9q8-->\n- Rope in the shed\n';
 
 test.describe('a heading on an item of a list that holds a pending change @lists', () => {
-  for (const who of ['ada', 'bo']) {
+  for (const who of ['ada']) {
     test(`asks first, Return cancels, Make Edit keeps ${who}'s insertion live`, async ({
       start,
     }) => {
@@ -56,6 +56,8 @@ test.describe('a heading on an item of a list that holds a pending change @lists
         ),
       ).toBe(true);
       expect(after, 'no other mark').not.toMatch(/<!--(sub|ins|del|fmt) (?!p9q8)/);
+      // Nothing tells of a replacement, which wasn't written.
+      await expect(j.page.getByText('Tracked as a replacement')).toHaveCount(0);
       await j.shot(`own-fold-made-${who}`);
     });
   }

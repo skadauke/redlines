@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Heading 1–3 and Body on a list item, with Track Changes on, where the list holds a pending
-// change (C3 of #1899's sweep, the review of #2135): the list's replacement would take it into its
-// old text, and lose the person's own insertion on reject, or accept another person's for them.
+// change of their own (C3 of #1899's sweep, the review of #2135): the list's replacement would take it into its
+// old text, and lose the person's own insertion on reject.
 // First, middle and last items, in a list at the left edge, nested in an item and in a quote.
 // The command never writes that: the editor asks to make it without tracking. Make Edit writes
 // the Track Changes off bytes, with every mark still live; Cancel changes nothing.
@@ -46,6 +46,7 @@ async function run(doc: string, at: number, command: string, answer: 'make' | 'c
     doc,
     author,
     tracking: true,
+    onNotice: (message) => notices.push(message),
     askUntracked: {
       ask: (_reason, words) => {
         asked.push(words.title);
@@ -72,7 +73,7 @@ const COMMANDS: [string, BlockType][] = [
 
 describe('a block command on an item of a list that holds a pending change (C3)', () => {
   for (const eol of ['\n', '\r\n']) {
-    for (const who of ['ada', 'bo']) {
+    for (const who of ['ada']) {
       for (const [marker, lead, head] of [
         ['- ', '', ''],
         ['1. ', '', ''],
@@ -118,6 +119,8 @@ describe('a block command on an item of a list that holds a pending change (C3)'
                 untrackedFormat(lf, { from: lfAt, to: lfAt }, { kind: 'block', to }, { author }),
               ).replaceAll('\n', eol);
               expect(made.after, command).toBe(untracked);
+              // Nothing is said of a replacement that wasn't written.
+              expect(made.notices, command).toEqual([]);
               expect(
                 parse(made.after).marks.map((mark) => mark.id),
                 command,
@@ -129,5 +132,24 @@ describe('a block command on an item of a list that holds a pending change (C3)'
         }
       }
     }
+  }
+});
+
+describe('Body on an item typed whole in the middle of a tight list (C3)', () => {
+  // Open (in the PR): the list's replacement would take the item's insertion into its old text,
+  // and without tracking the pending line break before it is in the way, so nothing is asked and
+  // nothing changes. A write inside the insertion would say it; none is made yet.
+  for (const eol of ['\n', '\r\n']) {
+    it(`changes nothing, and says so ${JSON.stringify(eol)}`, async () => {
+      const doc =
+        ['- one<!--ins p9q8--><!--split m7w2-->', '- new words<!--/p9q8-->', '- two'].join(eol) +
+        ledger('ada', eol).replace(
+          `  p9q8: {by: ada, at: 2026-10-31T09:00Z}`,
+          `  p9q8: {by: ada, at: 2026-10-31T09:00Z}${eol}  m7w2: {by: ada, at: 2026-10-31T09:00Z}`,
+        );
+      const made = await run(doc, doc.indexOf('new words') + 1, 'block.body', 'make');
+      expect(made.after).toBe(doc);
+      expect(made.notices).toHaveLength(1);
+    });
   }
 });

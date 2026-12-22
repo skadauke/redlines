@@ -760,33 +760,111 @@ describe('Body on an item of a tight list (#2082)', () => {
     expect(message(() => typed(doc, rangeOf(doc, 'b'), block('p')))).toContain(ON_ITS_OWN);
   });
 
-  it('keeps the refusal, tracked, where the list holds a pending change, your own or not', () => {
-    // The list's replacement would fold it in: rejecting Body alone would lose your own " mine"
-    // (the review of #2135), and accepting it would accept Bo's " his" for him (C3 of #1899's
-    // sweep). Refused, in words the editor asks about, and made without tracking either stays.
-    for (const [who, words] of [
-      ['ada', ' mine'],
-      ['bo', ' his'],
-    ] as const) {
-      const doc = file(`- alpha\n- beta<!--ins p9q8-->${words}<!--/p9q8-->\n- gamma`, {
-        p9q8: who,
-      });
-      for (const item of ['alpha', 'beta', 'gamma']) {
-        const range = { from: doc.indexOf(item), to: doc.indexOf(item) };
-        for (const to of ['p', 'h1', 'h2', 'h3'] as const) {
+  it('writes a change of kind of your own typing, tracked and unasked (C3 of #1899’s sweep)', () => {
+    // A paragraph or an item typed whole, then made another kind: written in the insertion. Words
+    // typed into an older paragraph, heading or quote, then a change of its kind: a kind mark, the
+    // insertion live in it. Only an item that the change takes out of a tight list is asked about
+    // (the next test): its kind mark would need a blank line, which parts the list.
+    const shapes: [string, string, string, string][] = [
+      ['Intro.\n\nAfter.\n', 'Intro.', '\n\nNew words here.', 'New words'],
+      ['- one\n- two\n', 'two', '\n- new words', 'new words'],
+      ['1. one\n2. two\n', 'two', '\n3. new words', 'new words'],
+      ['Intro.\n\nOld words here.\n\nAfter.\n', 'Old words', ' and more', 'here'],
+      ['Intro.\n\n## Old words\n\nAfter.\n', 'Old', ' and more', 'words'],
+      ['Intro.\n\n> Old words here.\n\nAfter.\n', 'Old', ' and more', 'here'],
+    ];
+    for (const eol of ['\n', '\r\n']) {
+      for (const [lf, after, typed, caret] of shapes) {
+        const base = lf.replaceAll('\n', eol);
+        const at = base.indexOf(after) + after.length;
+        const insert = typed.replaceAll('\n', eol);
+        const doc = applyChanges(
+          base,
+          trackedEdit(base, { from: at, to: at, insert }, ctx('k3x9', 'm7w2', 'h3k9', 'z5x8')),
+        );
+        const c = doc.indexOf(caret) + 1;
+        for (const to of ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'task', 'quote'] as const) {
+          const label = `${JSON.stringify(doc)} to ${to}`;
+          let changes: readonly TextChange[];
+          try {
+            ({ changes } = trackedFormatOne(
+              doc,
+              { from: c, to: c },
+              block(to),
+              ctx('n8fx', 'g3rp', 'h4kz', 'q6r4', 't8v3'),
+            ));
+          } catch (error) {
+            // Quote on an item of a tight list is refused as before, for its blank lines.
+            expect(lf.startsWith('- ') || lf.startsWith('1. '), label).toBe(true);
+            expect(to, label).toBe('quote');
+            expect((error as Error).message, label).not.toBe(TAKES_IN);
+            continue;
+          }
+          const on = applyChanges(doc, changes);
+          expect(on, label).not.toMatch(/<!--sub /);
           expect(
-            message(() => trackedFormatOne(doc, range, block(to), ctx('n8fx'))),
-            who,
-          ).toBe(TAKES_IN);
+            parse(on).marks.some((mark) => mark.id === 'k3x9'),
+            label,
+          ).toBe(true);
         }
       }
-      expect(untrackedWhat(TAKES_IN)).toBeDefined();
-      const range = { from: doc.indexOf('beta'), to: doc.indexOf('beta') };
-      const made = applyChanges(doc, untrackedFormat(doc, range, block('p'), { author: ada }));
-      expect(body(made), who).toBe(
-        `- alpha\n\nbeta<!--ins p9q8-->${words}<!--/p9q8-->\n\n- gamma\n`,
-      );
     }
+  });
+
+  it('asks about a change of kind that takes your own typing out of a tight list', () => {
+    // A heading or Body on an item with your words in it, or Body on an item typed whole in the
+    // middle of a list: the list's replacement would take your insertion into its old text, and
+    // rejecting the change of kind would lose it. No kind mark can say it in a tight list.
+    for (const [base, after, typed, caret, tos] of [
+      ['- one\n- old words\n- three\n', 'old', ' and more', 'words', ['h1', 'h2', 'h3', 'p']],
+      ['- one\n- two\n- three\n', 'one', '\n- new words', 'new words', ['p']],
+    ] as const) {
+      const at = base.indexOf(after) + after.length;
+      const doc = applyChanges(
+        base,
+        trackedEdit(base, { from: at, to: at, insert: typed }, ctx('k3x9', 'm7w2', 'h3k9', 'z5x8')),
+      );
+      const c = doc.indexOf(caret) + 1;
+      for (const to of tos) {
+        expect(
+          message(() =>
+            trackedFormatOne(
+              doc,
+              { from: c, to: c },
+              block(to),
+              ctx('n8fx', 'g3rp', 'h4kz', 'q6r4', 't8v3'),
+            ),
+          ),
+          to,
+        ).toBe(TAKES_IN);
+      }
+    }
+  });
+
+  it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {
+    // The list's replacement would fold it in, and rejecting Body or a heading alone would lose
+    // " mine" (the review of #2135): refused on every item, in words the editor asks about (C3 of
+    // #1899's sweep), and made without tracking the mark stays live. Bo's insertion there is no
+    // fold: it stays his, beside the replacement.
+    const mine = file('- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma', { p9q8: 'ada' });
+    for (const item of ['alpha', 'beta', 'gamma']) {
+      const at = { from: mine.indexOf(item), to: mine.indexOf(item) };
+      for (const to of ['p', 'h1', 'h2', 'h3'] as const) {
+        expect(
+          message(() => trackedFormatOne(mine, at, block(to), ctx('n8fx', 'g3rp', 'h4kz', 'z5x8'))),
+          item,
+        ).toBe(TAKES_IN);
+      }
+    }
+    expect(untrackedWhat(TAKES_IN)).toBeDefined();
+    const range = { from: mine.indexOf('beta'), to: mine.indexOf('beta') };
+    const made = applyChanges(mine, untrackedFormat(mine, range, block('p'), { author: ada }));
+    expect(body(made)).toBe('- alpha\n\nbeta<!--ins p9q8--> mine<!--/p9q8-->\n\n- gamma\n');
+    const bos = file('- alpha\n- beta<!--ins p9q8--> his<!--/p9q8-->\n- gamma', { p9q8: 'bo' });
+    const { changes, markIds } = trackedFormatOne(bos, range, block('p'), ctx('n8fx'));
+    const on = applyChanges(bos, changes);
+    expectEveryDecision('Body', bos, on, markIds, { structure: block('p') });
+    expect(rejected(on, 'n8fx'), 'his insertion kept').toContain('beta<!--ins p9q8--> his');
   });
 
   it('still refuses an item whose text a lazy line goes on, or that is alone in its list', () => {
@@ -994,9 +1072,11 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
     ] as const) {
       const at = base.indexOf('\n\n');
       const edit = { from: at, to: at + 2, insert: ' ' };
-      const text = applyChanges(base, trackedEdit(base, edit, ctx('k3x9')));
+      const text = applyChanges(base, trackedEdit(base, edit, ctx('k3x9', 'm7w2', 'h3k9')));
       expect(
-        message(() => changed(text, { from: 0, to: 4 }, block(to), ctx('n8fx'))),
+        message(() =>
+          changed(text, { from: 0, to: 4 }, block(to), ctx('n8fx', 'g3rp', 'h4kz', 'z5x8')),
+        ),
         base,
       ).toBe(BREAK_PENDING);
     }
