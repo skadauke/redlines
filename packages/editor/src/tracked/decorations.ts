@@ -37,6 +37,7 @@ import {
   closerRange,
   continuationPrefix,
   deletedBlocks,
+  wholeBlocksOf,
   holdsPrefix,
   itemUnderText,
   isAlignMark,
@@ -442,25 +443,124 @@ const EMPTY_ITEM = /^([ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?)[ \t]*$/g
 
 /**
  * The blocks a substitution replaced whole when its opener stands alone on its line and the line
- * under it, its new text's first, is a list item (#2106), as a list replaced whole writes it; null
- * for any other. `old` is its old text as it read, inside its quotes.
+ * under it is its new text's first: a list replaced whole (#2106), or a block that became another
+ * kind of block, as a list item made a heading with its underline (#2187). The writer puts the
+ * opener alone only where the new block can't start on the marker's line, so the old text is
+ * whole blocks, drawn struck above the new; null for any other. `old` is its old text as it read,
+ * inside its quotes, and `raw` as it was written, its later lines with their own quote marks.
  */
-function replacedBeforeItem(doc: Text, segment: Segment, old: string): DeletedBlock[] | null {
+function replacedAboveBlock(
+  doc: Text,
+  segment: Segment,
+  old: string,
+  raw: string,
+): DeletedBlock[] | null {
   const line = doc.lineAt(segment.open.from);
   if (!segment.close || segment.open.to !== line.to || line.number >= doc.lines) return null;
   const lead = doc.sliceString(line.from, segment.open.from).replace(MARKER, '');
   if (!BLANK.test(lead)) return null;
-  const next = doc.line(line.number + 1).text;
-  if (!ITEM_LINE.test(next.slice(quoteMarks(next, quoteDepth(lead))))) return null;
+  const depth = quoteDepth(lead);
+  const blankAt = (n: number) => {
+    const text = doc.line(n).text;
+    return BLANK.test(text.slice(quoteMarks(text, depth)).replace(MARKER, ''));
+  };
+  // A blank line under the opener: a block rewritten whole, its old text struck above the new in
+  // the same block, unless the old text is more blocks than one, as a heading and the paragraph a
+  // join made one heading of (#2187), which are drawn as blocks above it. One block has no blank
+  // line in it, so it is not read.
+  const spaced = blankAt(line.number + 1);
+  if (spaced && !/\n[ \t>]*\n/.test(old)) return null;
   // An item with no text, as the item Numbered List was given on writes it (#1601), is a struck
   // item still: a zero-width space is its text, which `deletedBlocks` would read as a join without.
-  const payload = old.replace(EMPTY_ITEM, '$1 \u200b');
-  const blocks = deletedBlocks(
-    { ...segment, payload },
-    { atEnd: true, alone: true, tableRows: GHOST_ROWS },
+  const read = (text: string) =>
+    deletedBlocks(
+      { ...segment, payload: text.replace(EMPTY_ITEM, '$1 \u200b') },
+      { atEnd: true, alone: true, tableRows: GHOST_ROWS },
+    );
+  const blocks = read(old);
+  if (!blocks?.length || (spaced && blocks.length < 2)) return null;
+  // A list written as one replacement, its new first item under the opener, is whole blocks as
+  // the writer writes it (#2106), nested in an item or not, and is drawn as it always was.
+  const next = doc.line(line.number + 1).text;
+  if (ITEM_LINE.test(next.slice(quoteMarks(next, depth)))) return blocks;
+  // The old text is whole blocks only where the original (the text with every change rejected)
+  // reads it so, by the format's one rule (`wholeBlocks`, #2187): the blocks of the original are
+  // the blocks before the old text, then its own, then the blocks after it. An agent's word diff,
+  // or a selection that ends inside a hard-wrapped paragraph, ends a replacement inside a block;
+  // that is no block, and stays struck in the line (#2201's reviews). The original here is a run
+  // of whole lines around the change, from a line that starts a block at the top level: the lines
+  // above as written, the opener's lead and the old text as it was written (`raw`, each of its
+  // lines with its own quote marks), and the lines after the closer, each without markers.
+  const plain = (n: number) => doc.line(n).text.replace(MARKER, '');
+  let top = 0;
+  for (let n = line.number; n >= Math.max(1, line.number - AROUND); n--) {
+    const text = plain(n);
+    if (n === 1 || (/^[^ \t>]/.test(text) && BLANK.test(plain(n - 1)))) {
+      top = n;
+      break;
+    }
+  }
+  if (!top) return null;
+  let before = '';
+  for (let n = top; n < line.number; n++) before += `${plain(n)}\n`;
+  const closeLine = doc.lineAt(segment.close.to);
+  let after = doc.sliceString(segment.close.to, closeLine.to).replace(MARKER, '');
+  // On to a blank line and a line at the top level after it, which nothing above reaches past: an
+  // item's later paragraph or code, after a blank line, is still the item's.
+  let ended = closeLine.number === doc.lines;
+  let blank = false;
+  for (let n = closeLine.number + 1; n <= Math.min(doc.lines, closeLine.number + AROUND); n++) {
+    const text = plain(n);
+    if (blank && /^[^ \t>]/.test(text)) {
+      ended = true;
+      break;
+    }
+    after += `\n${text}`;
+    blank = BLANK.test(text);
+    if (n === doc.lines) ended = true;
+  }
+  if (!ended) return null;
+  const written = raw.replace(EMPTY_ITEM, '$1 \u200b');
+  const from = before.length + lead.length;
+  const text = before + lead + written + after;
+  // A keystroke elsewhere asks again about the same lines: the answer is kept, for lines of a
+  // reasonable length (a key the size of a long line would hold its memory, #2201's review).
+  const key = text.length <= 4096 ? `${from}\u0000${written.length}\u0000${text}` : undefined;
+  let shown = key === undefined ? undefined : wholeRead.get(key);
+  if (shown === undefined) {
+    const read = wholeBlocksOf(text, from, from + written.length)?.blocks;
+    // Drawn inside the opener's quotes, each block must be in them: a block the old text took
+    // outside the quote (a paragraph after it) would be drawn with the quote's bar (#2201's third
+    // review). One drawn block for each block read, too, so that the two readings agree.
+    const leaves = read?.filter((block) => block.kind !== 'quote' && block.kind !== 'item') ?? [];
+    const whole =
+      leaves.length === blocks.length &&
+      leaves.every((block) => (block.path.match(/q/g) ?? []).length === depth);
+    // Each item's marker as the page showed it: the second of a list written all `1.` is `2.`.
+    shown = whole ? (read ?? []).filter((block) => block.kind === 'item').map((b) => b.text) : null;
+    if (key !== undefined) {
+      if (wholeRead.size >= 1024) wholeRead.clear();
+      wholeRead.set(key, shown);
+    }
+  }
+  if (!shown) return null;
+  const markers = shown;
+  const items = blocks.filter((block) => block.kind.kind === 'item').length;
+  if (items !== markers.length) return blocks;
+  let n = 0;
+  return blocks.map((block) =>
+    block.kind.kind === 'item'
+      ? { ...block, kind: { ...block.kind, marker: markers[n++]! } }
+      : block,
   );
-  return blocks?.length ? blocks : null;
 }
+
+/** How many lines around a replacement the original is read in, at most, on either side. */
+const AROUND = 24;
+
+/** Old text read with the original's lines around it, by the lines: null where it is no whole
+ * blocks, else its items' markers as shown. */
+const wholeRead = new Map<string, string[] | null>();
 
 /**
  * The whole-block deletions to draw as blocks (design: Part 3), by their marks, and the marks of
@@ -505,24 +605,21 @@ function struckBlocks(
     const quotes = mark.segments[0] ? quoteDepth(doc.lineAt(mark.segments[0].open.from).text) : 0;
     // A deletion of whole blocks, or a substitution of one block of code (format §3.5).
     const sub = mark.segments[0] && unquotedSegments([{ segment: mark.segments[0] }], quotes)[0];
-    // The old text of a substitution, as it read when it was replaced (#1740), inside its quotes.
-    const oldText =
+    // The old text of a substitution, as it read when it was replaced (#1740), as written and
+    // inside its quotes.
+    const rawText =
       mark.kind === 'sub' && mark.segments.length === 1 && !!sub?.segment.carrier
-        ? (unquoted(
-            [
-              newestOldText(
-                parsed,
-                mark,
-                mark.segments[0]!,
-                state.sliceDoc(
-                  state.doc.lineAt(mark.segments[0]!.open.from).from,
-                  mark.segments[0]!.open.from,
-                ),
-              ),
-            ],
-            quotes,
-          )[0] ?? '')
+        ? newestOldText(
+            parsed,
+            mark,
+            mark.segments[0]!,
+            state.sliceDoc(
+              state.doc.lineAt(mark.segments[0]!.open.from).from,
+              mark.segments[0]!.open.from,
+            ),
+          )
         : null;
+    const oldText = rawText === null ? null : (unquoted([rawText], quotes)[0] ?? '');
     const replaced =
       oldText !== null && sub ? (replacedCode(oldText) ?? replacedTable(sub.segment)) : null;
     // A list written as one replacement, its opener alone on its line above the first new item
@@ -532,7 +629,7 @@ function struckBlocks(
     const blocksReplaced = replaced
       ? [replaced]
       : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
-        ? replacedBeforeItem(doc, sub.segment, oldText)
+        ? replacedAboveBlock(doc, sub.segment, oldText, rawText!)
         : null;
     if (
       (mark.kind !== 'del' && !blocksReplaced) ||
