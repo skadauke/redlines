@@ -106,6 +106,7 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from './field.ts';
+import { pushAll } from '../many.ts';
 
 /**
  * Deleted text, a point comment's pin or an inserted line break's pilcrow, drawn in place of a
@@ -939,7 +940,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   if (redlines) model.comments = comments;
   else {
     const hidden = comments.map((span) => ({ ...span, opener: false, parts: [], comment: true }));
-    model.hidden.push(...hidden);
+    pushAll(model.hidden, hidden);
     model.hidden.sort((a, b) => a.from - b.from);
   }
   const ledger = parsed.ledgerRange;
@@ -949,13 +950,12 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
   // Blank lines between blocks are structure, never lines (design: block editing).
   // The empty paragraph Return opened is drawn, wherever the caret is, while it is open.
   const blank = openBlock(state)?.empty ?? null;
-  model.blocks.push(
-    ...(zone
-      ? blankLinesIn(state, zone.from, zone.to, kept, blank)
-      : blankLines(state, kept, blank)),
+  pushAll(
+    model.blocks,
+    zone ? blankLinesIn(state, zone.from, zone.to, kept, blank) : blankLines(state, kept, blank),
   );
   // The tag lines of containers, and what a closed section folds away (blocks/containers.ts).
-  model.blocks.push(...hiddenContainerLines(state));
+  pushAll(model.blocks, hiddenContainerLines(state));
   // The empty paragraph that is open is no blank line that a marker's line takes along.
   const open = openBlock(state)?.empty ?? null;
   const drawn = (line: Line) => open !== null && line.from <= open.to && line.to >= open.from;
@@ -1187,8 +1187,11 @@ function hideMarkerLines(
         if (!more || more.some((marker) => marker.split)) break;
         const rest = markersOutside(doc.line(next), more);
         if (!BLANK.test(rest)) break;
-        all.push(...more);
-        carried.push(...more.flatMap((marker) => marker.parts));
+        pushAll(all, more);
+        pushAll(
+          carried,
+          more.flatMap((marker) => marker.parts),
+        );
         absorbing.push(next);
         next++;
       }
@@ -1231,7 +1234,7 @@ function hideMarkerLines(
   const place = (at: number, side: -1 | 1, parts: Part[]) => {
     const key = `${at} ${side}`;
     const same = placed.get(key);
-    if (same) same.parts.push(...parts);
+    if (same) pushAll(same.parts, parts);
     else placed.set(key, { at, side, parts: [...parts] });
   };
   for (const { line, parts } of moved) {
@@ -1404,7 +1407,7 @@ class MarkupWidget extends WidgetType {
     }
     if (spans.length === 1) return spans[0]!;
     const wrap = document.createElement('span');
-    wrap.append(...spans);
+    for (const span of spans) wrap.append(span);
     return wrap;
   }
 
@@ -1724,7 +1727,7 @@ function draw(
   }
   const spans = changeSpans(model).sort((a, b) => a.from - b.from);
   const containerDrawn = containers?.(spans);
-  if (containerDrawn) ranges.push(...containerDrawn.ranges);
+  if (containerDrawn) pushAll(ranges, containerDrawn.ranges);
   for (const [n, className] of bars(doc, spans, model.hidden)) {
     const line = doc.line(n);
     const block = spanAt(model.blocks, line.from);
@@ -1915,7 +1918,10 @@ function advance(value: Display, tr: Transaction): Display | null {
     // What a ledger says of the marks far from the edit: an author, a move, a resolved thread.
     // The marks themselves, too: the scan is textual, so an unclosed `<!--` can swallow a marker far
     // below it, and a mark that stood far from the edit goes, or changes its place.
-    regions.push(...ledgerRegions(before, parsed, (pos) => changes.mapPos(pos, 1)));
+    pushAll(
+      regions,
+      ledgerRegions(before, parsed, (pos) => changes.mapPos(pos, 1)),
+    );
     const colors = colorsOf(state);
     const old = colorsOf(startState);
     if (
