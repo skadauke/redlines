@@ -46,14 +46,13 @@ describe('#2202: Backspace before an item under another block, its text a headin
       expect: { file: 'Intro.<sub ⏎⏎- [ ] Harbor>⏎⏎Harbor</sub> log⏎      ---⏎⏎After.' },
     },
     {
-      // The item goes into the paragraph of the item above: the whole list is replaced.
+      // The item goes into the paragraph of the item above: a replacement would take the list
+      // in, so the fine write stays, as before.
       name: 'under a loose item',
       doc: '- One⏎⏎- ‸Harbor log⏎  ---⏎⏎After.',
       keys: ['Backspace'],
       tc: true,
-      expect: {
-        caret: '<sub - One⏎⏎- Harbor log⏎  --->⏎⏎- One⏎⏎  ‸Harbor log⏎  ---⏎</sub>⏎⏎After.',
-      },
+      expect: { caret: '- One<sub ⏎⏎- Harbor>⏎⏎  ‸Harbor</sub> log⏎  ---⏎⏎After.' },
     },
     {
       // The first block of the file, as before.
@@ -91,14 +90,19 @@ describe('#2202: Backspace before an item under another block, its text a headin
       expect: { caret: '```⏎code⏎```⏎⏎<sub - Harbor log⏎  ---⏎>⏎‸Harbor log⏎  ---⏎</sub>⏎After.' },
     },
     {
+      // An item whose text reads as no heading under a fence is no part of #2202: the editor asks
+      // to make the edit without tracking, as before.
       name: 'a plain item under a code fence, with an item after it',
       doc: '```⏎code⏎```⏎⏎- ‸Harbor log⏎- Next⏎⏎After.',
       keys: ['Backspace'],
       tc: true,
-      expect: { file: '```⏎code⏎```⏎⏎<sub - Harbor log⏎- Next>⏎Harbor log⏎- Next</sub>⏎⏎After.' },
+      expect: {
+        file: '```⏎code⏎```⏎⏎- Harbor log⏎- Next⏎⏎After.',
+        refusal: "Changes on a line made only of formatting symbols can't be tracked.",
+      },
     },
     {
-      // Right under the fence, and a task item: the replacement the ladder finds holds the fence.
+      // Right under the fence: the replacement the ladder finds holds the fence.
       name: 'an item right under a code fence',
       doc: '```⏎code⏎```⏎- ‸Harbor log⏎  ---⏎⏎After.',
       keys: ['Backspace'],
@@ -108,12 +112,15 @@ describe('#2202: Backspace before an item under another block, its text a headin
       },
     },
     {
+      // A task item's text keeps the box's columns, so its underline is no underline: no heading,
+      // and the ask stays, as before.
       name: 'a task item under a code fence',
       doc: '```⏎code⏎```⏎⏎- [ ] ‸Harbor log⏎      ---⏎⏎After.',
       keys: ['Backspace'],
       tc: true,
       expect: {
-        file: '<sub ```⏎code⏎```⏎⏎- [ ] Harbor log⏎      ---⏎>⏎⏎```⏎code⏎```⏎⏎Harbor log⏎      ---⏎</sub>⏎After.',
+        file: '```⏎code⏎```⏎⏎- [ ] Harbor log⏎      ---⏎⏎After.',
+        refusal: "Changes on a line made only of formatting symbols can't be tracked.",
       },
     },
     {
@@ -121,14 +128,38 @@ describe('#2202: Backspace before an item under another block, its text a headin
       // its old text, which no write does. The editor asks to make the edit without tracking, which
       // keeps their mark, in words that say so.
       name: 'another person’s insertion in an item under a code fence',
-      doc: '```⏎code⏎```⏎⏎- ‸Harbor <ins>log</ins>⏎⏎After.',
+      doc: '```⏎code⏎```⏎⏎- ‸Harbor <ins>log</ins>⏎  ---⏎⏎After.',
       keys: ['Backspace'],
       tc: true,
       others: 'bo',
       expect: {
-        file: '```⏎code⏎```⏎⏎- Harbor <ins>log</ins>⏎⏎After.',
+        file: '```⏎code⏎```⏎⏎- Harbor <ins>log</ins>⏎  ---⏎⏎After.',
         refusal:
           "This change can't be tracked without taking in the pending changes and comments next to it.",
+      },
+    },
+    {
+      // A later item of a loose list, with another person's insertion in its first item: the item
+      // is no list's first, so nothing is replaced and nothing of theirs is folded (the review of
+      // #2243): the fine write stays.
+      name: 'a later item of a loose list, another person’s insertion in the first',
+      doc: 'Intro.⏎⏎- One <ins>new</ins>⏎⏎- ‸Harbor log⏎  ---⏎⏎After.',
+      keys: ['Backspace'],
+      tc: true,
+      others: 'bo',
+      expect: {
+        file: 'Intro.⏎⏎- One <ins>new</ins><sub ⏎⏎- Harbor>⏎⏎  Harbor</sub> log⏎  ---⏎⏎After.',
+      },
+    },
+    {
+      // A long list: a replacement would write all of it into its opener, on one key. The fine
+      // write stays (`MOST_STRETCH`).
+      name: 'the first item of a long list',
+      doc: `Intro.⏎⏎- ‸Harbor log⏎  ---⏎${'- An item of the list⏎'.repeat(120)}⏎After.`,
+      keys: ['Backspace'],
+      tc: true,
+      expect: {
+        file: `Intro.<sub ⏎⏎- Harbor>⏎⏎Harbor</sub> log⏎  ---⏎${'- An item of the list⏎'.repeat(120)}⏎After.`,
       },
     },
     {

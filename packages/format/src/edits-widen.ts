@@ -4,7 +4,7 @@
 // writing is refused, in the places whose lane has been built (`widen-scope.ts`).
 
 import { EditError } from './errors.ts';
-import { itemMarkerLine, marksAround } from './fine-crossing.ts';
+import { becomesHeading, itemMarkerLine, marksAround, stretchAround } from './fine-crossing.ts';
 import { TAKES_IN } from './takes-in.ts';
 import { SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
@@ -37,7 +37,10 @@ export function widenedEdits(
   // which no write does: the editor asks to make the edit without tracking, which keeps every mark.
   if (first.message === SYNTAX_ONLY) {
     const lines = edits.map((edit) => itemMarkerLine(text, edit, true));
-    if (lines.some((line) => line === null)) throw first;
+    if (lines.some((line) => line === null || stretchAround(text, line) === null)) throw first;
+    // Only the item whose text then reads as a heading, #2202's shape: any other keeps the ask, and
+    // where another person's change is in the item, the question whether to accept it (#1601).
+    if (edits.some((edit) => !becomesHeading(text, edit.to))) throw first;
     if (lines.some((line) => line !== null && marksAround(text, line))) {
       throw new EditError(TAKES_IN, 'no-legal-placement');
     }

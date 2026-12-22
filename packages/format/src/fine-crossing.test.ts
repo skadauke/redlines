@@ -17,17 +17,31 @@ describe('crossesIntoBlockAbove (#2202)', () => {
     expect(crossesIntoBlockAbove(TEXT, [KEY], [CROSSING])).toBe(true);
   });
 
-  it('is one where the marker goes for the columns of a parent item’s paragraph', () => {
+  it('is not one for an item under an item, nor for an item whose text reads as no heading', () => {
+    // The item goes into the paragraph of the item above: a replacement would take the list in.
     const text = '- One\n\n- Harbor log\n  ---\n';
     const write = {
       from: 5,
       to: 15,
       insert: '<!--sub k3x9 \\n\\n- Harbor-->\n\n  Harbor<!--/k3x9-->',
     };
-    expect(crossesIntoBlockAbove(text, [{ from: 7, to: 8, insert: ' ' }], [write])).toBe(true);
+    expect(crossesIntoBlockAbove(text, [{ from: 7, to: 8, insert: ' ' }], [write])).toBe(false);
+    // A plain item: its fine write is a format change, or, with an item after it, stays.
+    const plain = 'Intro.\n\n- Harbor log\n- Next\n';
+    expect(crossesIntoBlockAbove(plain, [KEY], [CROSSING])).toBe(false);
   });
 
-  it('is one for a numbered item and an item in a quote, and not a task item', () => {
+  it('is one for an item whose text is an ATX heading', () => {
+    const atx = 'Intro.\n\n- # Harbor log\n';
+    expect(crossesIntoBlockAbove(atx, [KEY], [CROSSING])).toBe(true);
+  });
+
+  it('is not one for a long list, nor for a list in a quote', () => {
+    const long = `Intro.\n\n- Harbor log\n  ---\n${'- An item of the list\n'.repeat(120)}`;
+    expect(crossesIntoBlockAbove(long, [KEY], [CROSSING])).toBe(false);
+  });
+
+  it('is one for a numbered item, and not for a task item or an item in a quote', () => {
     const numbered = 'Intro.\n\n1. Harbor log\n   ---\n';
     expect(
       crossesIntoBlockAbove(
@@ -36,7 +50,7 @@ describe('crossesIntoBlockAbove (#2202)', () => {
         [{ from: 6, to: 17, insert: '<!--sub k3x9 \\n\\n1. Harbor-->\n\nHarbor<!--/k3x9-->' }],
       ),
     ).toBe(true);
-    const task = 'Intro.\n\n- [ ] Harbor log\n';
+    const task = 'Intro.\n\n- [ ] Harbor log\n      ---\n';
     expect(
       crossesIntoBlockAbove(
         task,
@@ -44,14 +58,14 @@ describe('crossesIntoBlockAbove (#2202)', () => {
         [{ from: 6, to: 20, insert: '<!--sub k3x9 x-->\n\nHarbor<!--/k3x9-->' }],
       ),
     ).toBe(false);
-    const quoted = '> Intro.\n>\n> - Harbor log\n';
+    const quoted = '> Intro.\n>\n> - Harbor log\n>   ---\n';
     expect(
       crossesIntoBlockAbove(
         quoted,
         [{ from: 13, to: 15, insert: '' }],
         [{ from: 8, to: 21, insert: '<!--sub k3x9 x-->\n>\n> Harbor<!--/k3x9-->' }],
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('is not a write that starts on the item’s own line', () => {

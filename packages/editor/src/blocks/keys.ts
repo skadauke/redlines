@@ -16,7 +16,7 @@ import {
   Text,
   type Transaction,
 } from '@codemirror/state';
-import { newestView, type TextChange } from '@redlines/format';
+import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   bodyEnd,
@@ -479,6 +479,20 @@ function askedAccept(view: EditorView, accepted: NonNullable<KeyEdit['accepted']
   return true;
 }
 
+/** Whether the tracked layer holds a key's edit in `state` because writing it would take in the
+ * pending changes next to it (`TAKES_IN`): it asks to make it without tracking. */
+function takesIn(state: EditorState, edit: KeyEdit): boolean {
+  const tr = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+    ...(edit.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+  });
+  return tr.effects.some(
+    (effect) => effect.is(heldEditEffect) && !!effect.value.words?.title.startsWith(TAKES_IN),
+  );
+}
+
 /** Whether the tracked layer would refuse or hold a key's edit in `state`, as its dispatch would. */
 function refusedIn(state: EditorState, edit: KeyEdit): boolean {
   if (edit.final || edit.plain) return false;
@@ -528,6 +542,10 @@ function planOrAsk<T extends unknown[]>(
     // for the try (the review of #1951).
     if (!edit.othersNear || edit.changes.length === 0 || edit.final || edit.plain) return edit;
     if (!refusedIn(state, edit)) return edit;
+    // A key whose replacement would take another person's changes into its old text is asked
+    // about as an edit made without tracking, which keeps them (#2202): accepting them is no price
+    // of the key, which, refused for them, never asked it before.
+    if (takesIn(state, edit)) return edit;
     const choices = acceptChoices(state);
     if (!choices.length) return edit;
     const accepted = acceptable(choices);
