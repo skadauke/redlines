@@ -19,13 +19,13 @@ function rejected(text: string): string {
   return now;
 }
 
-function both(doc: string, keys: (string | Step)[]) {
+function both(doc: string, keys: Step[]) {
   const off = runScript({ name: doc, doc, keys, tc: false, expect: {} });
   const on = runScript({ name: doc, doc, keys, tc: true, expect: {} });
   return { off, on };
 }
 
-function expectAlike(doc: string, keys: (string | Step)[]): string {
+function expectAlike(doc: string, keys: Step[]): string {
   const { off, on } = both(doc, keys);
   expect(off.refusals).toEqual([]);
   expect(on.refusals).toEqual([]);
