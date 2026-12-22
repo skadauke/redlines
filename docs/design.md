@@ -1246,7 +1246,16 @@ mode has no counterpart in the desktop app.
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
   on) is drawn as its struck blocks above the new list, whose first item stands at its list's column,
-  and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
+  a replacement whose opener stands alone on its line above its new block, and whose old text is
+  whole blocks, draws them struck above it, with the look they had (an item made a heading or a
+  paragraph, a list made a paragraph, two blocks joined into one, #2187), each item with the number
+  the page showed. Whole blocks are what the format's `wholeBlocksOf` says they are: the original (every change rejected) reads as the blocks
+  before the old text, then the old text's own, then the blocks after it. Old text that starts or
+  ends inside a paragraph of the original, as an agent's rewrite of several paragraphs does, or a
+  selection that ends at a line's end in a hard-wrapped paragraph, is no whole block, and old text
+  that leaves the opener's quote or an item's own paragraph would be drawn as blocks it never was;
+  each stays struck in the line. An agent's block change, whose old text starts at the end of the
+  line above, is still struck in the line (its drawing comes next, #2187); and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
   runs from one block into another stay inline. The caret steps over a struck block, as over deleted
   text, and its card opens on hover and pins on a click; a click on its bar switches to the simple
   look, which doesn't draw it, and the block below keeps the place. The simple look and Clean show
