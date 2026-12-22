@@ -1053,23 +1053,25 @@ away.
   paragraph between the two halves of the list, or after it, as well as above it, where no other
   person's change is in the list's lines. A block command's replacement (a heading, Body, a
   list's kind, or Quote) never folds a pending change or a comment of the person's own into its new
-  text's old text, which rejecting the command alone would lose. A block the person typed whole, its text all their own pending
-  insertions, is typed again in its new kind instead: their insertions and line breaks there are
-  taken back and the block written as typing it in one go writes it, accepted the Track Changes
-  off bytes, rejected the text before they typed it, and every other person's mark beside it left
-  live and theirs (`- a<!--ins--><!--split-->⏎⏎fresh<!--/ins-->⏎- b` for Body on an item typed in
-  the middle of a tight list; a replacement of the list, its old text the list before the item was
-  typed, where no insertion reads alike, as for a numbered item there). Elsewhere it is refused
-  ("This change can't be tracked without taking in the pending changes and comments next to
-  it."), and the editor asks to make it with Track Changes off, which keeps every mark as it is.
+  text's old text, which rejecting the command alone would lose. A block the person typed whole, its
+  text all their own pending insertions, is typed again in its new kind instead: their insertions
+  and line breaks there are taken back and the block written as typing it in one go writes it,
+  accepted the Track Changes off bytes, rejected the text before they typed it, and every other
+  person's mark beside it left live and theirs (`- a<!--ins--><!--split-->⏎⏎fresh<!--/ins-->⏎- b`
+  for Body on an item typed in the middle of a tight list; a replacement of the list, its old text
+  the list before the item was typed, where no insertion reads alike, as for a numbered item there).
+  Elsewhere it is refused ("This change can't be tracked without taking in the pending changes and
+  comments next to it."), and the editor asks to make it with Track Changes off, which keeps every
+  mark as it is.
   Where Track Changes off is blocked too (a pending line break of the person's own before the
   item) and every change the replacement would take in is their own, the editor asks to accept
   them first, as the block keys do (§3.13), and Make Edit makes the command tracked on what that
   leaves, or as Track Changes off makes it where no tracked write holds there, which the question
-  then says ("The edit won't be tracked."). Where another
-  person's change would be taken in, the command is refused: "Accept or reject the changes in
-  this list first, or turn Track Changes off." (asking about another person's changes waits for
-  #2043).
+  then says ("The edit won't be tracked."). Where another person's change would be taken in, the
+  command is refused: "Accept or reject the changes in this list first, or turn Track Changes
+  off." (asking about another person's changes waits for #2043). Quote is refused in its own
+  words, and only where Track Changes off refuses it too: "Accept or reject the changes in these
+  blocks first: their quote can't be changed tracked or untracked."
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,

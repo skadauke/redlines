@@ -378,9 +378,9 @@ export function refusedFor(
     for (const range of ranges) untrackedFormat(text, range, op);
     return new EditError(TAKES_IN, 'no-legal-placement');
   } catch (error) {
-    // Only a probe: where Track Changes off fails, for any reason, nothing can be asked. (A quote
-    // taken off untracked can throw a TypeError on some documents, at the Epic too: #2186's PR.)
-    if (!(error instanceof Error)) throw error;
+    // Only a probe: where Track Changes off refuses, nothing can be asked. Any other error is a
+    // fault, and is thrown (the TypeError of a quote taken off untracked was #2254).
+    if (!(error instanceof EditError)) throw error;
     if (op.kind === 'quote') return new EditError(QUOTE_PENDING, 'no-legal-placement');
     return new EditError(LIST_PENDING, 'no-legal-placement');
   }
