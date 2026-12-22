@@ -184,6 +184,11 @@ export function tooLong(state: EditorState, from: number, pos: number): boolean 
 
 /** The quote markers a line starts with, each with its space. */
 const QUOTES = /^(?:[ \t]*>[ \t]?)*/;
+/** The container markers a line starts with, in any nesting and order: quotes', items' (an
+ * ordered one's, and a task's box), each with its space. */
+const CONTAINERS = /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX\]][ \t]+)?))*/;
+/** A fence's opener, after its containers' markers. */
+const OPENER = /^ {0,3}(`{3,}|~{3,})/;
 /** A thematic break, after its quotes' markers. */
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
@@ -192,10 +197,9 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
  * closer, or an HTML block's (CommonMark's kinds 1 to 5); null for any other.
  */
 function blockEnd(text: string): RegExp | null {
-  const rest = text.slice(QUOTES.exec(text)![0].length);
-  const fence = /^ {0,3}(`{3,}|~{3,})/.exec(rest)?.[1];
-  if (fence)
-    return new RegExp(`^[ \\t>]*${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
+  const rest = text.slice(CONTAINERS.exec(text)![0].length);
+  const fence = OPENER.exec(rest)?.[1];
+  if (fence) return closerOf(fence);
   const html =
     /^ {0,3}<(?:(pre|script|style|textarea)\b|(!--)|(\?)|(![A-Za-z])|(!\[CDATA\[))/i.exec(rest);
   if (!html) return null;
@@ -228,19 +232,36 @@ function byMarkers(state: EditorState): number {
     if (close <= doc.lines) n = firstLine(state, close + 1);
     else return 0;
   }
-  if (n > doc.lines) return fence ? doc.length : 0;
-  const line = doc.line(n);
-  const quotes = QUOTES.exec(line.text)![0];
-  const rest = line.text.slice(quotes.length);
-  // A rule takes no text: none of its characters are markers to pass (`* * *` is no item).
-  if (RULE.test(rest)) return line.from;
-  // A fence: on the code's first line, past its quotes, as the parse would put it.
-  if (FENCE.test(rest) && /^ {0,3}(`{3,}|~{3,})/.test(rest) && n < doc.lines) {
+  let passed = false;
+  for (;;) {
+    if (n > doc.lines) return fence || passed ? doc.length : 0;
+    const line = doc.line(n);
+    const quotes = QUOTES.exec(line.text)![0];
+    // A rule takes no text: none of its characters are markers to pass (`* * *` is no item).
+    if (RULE.test(line.text.slice(quotes.length))) return line.from;
+    const prefix = CONTAINERS.exec(line.text)![0];
+    const opener = OPENER.exec(line.text.slice(prefix.length))?.[1];
+    if (!opener || !FENCE.test(line.text.slice(prefix.length))) {
+      return line.from + (MARKERS.exec(line.text)?.[0].length ?? 0);
+    }
+    // A fence: on the code's first line, past that line's own containers (as far as the fence's
+    // reach), as the parse would put it.
+    if (n === doc.lines) return line.to;
     const next = doc.line(n + 1);
-    const lead = QUOTES.exec(next.text)![0];
-    return next.from + Math.min(lead.length, quotes.length);
+    const inside = /^[ \t>]*/.exec(next.text)![0].slice(0, prefix.length);
+    // An empty fence takes no text: the block after it.
+    if (closerOf(opener).test(next.text.slice(inside.length))) {
+      n = firstLine(state, n + 2);
+      passed = true;
+      continue;
+    }
+    return next.from + inside.length;
   }
-  return line.from + (MARKERS.exec(line.text)?.[0].length ?? 0);
+}
+
+/** The line that closes a fence opened with `opener`, after its containers. */
+function closerOf(opener: string): RegExp {
+  return new RegExp(`^[ \\t>]*${opener[0] === '`' ? '`' : '~'}{${opener.length},}[ \\t]*$`);
 }
 
 /** The number of the first line from line `n` on that isn't blank; past the last line for none. */

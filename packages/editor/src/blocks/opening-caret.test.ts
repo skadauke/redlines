@@ -233,25 +233,72 @@ describe('the caret of a file whose first block takes no text there (#2257)', ()
 
   it('past the cap, a fence’s caret is on the code’s first line, and a rule’s at its start', () => {
     const code = 'let a = 1;\n'.repeat(12_000);
-    const quoted = code.replace(/^/gm, '> ');
+    /** The code under a fence opened after `opener`, each line after `inside`. */
+    const fenced = (opener: string, inside: string) =>
+      [`${opener}\n${code.replace(/^/gm, inside)}`, `${opener}\n${inside}`.length] as const;
     for (const [doc, at] of [
-      [`\`\`\`js\n${code}`, '```js\n'.length],
-      [`~~~\n${code}`, '~~~\n'.length],
-      [`> \`\`\`\n${quoted}`, '> ```\n> '.length],
+      fenced('```js', ''),
+      fenced('~~~', ''),
+      fenced('> ```', '> '),
       [`---\ntitle: T\n---\n\n\`\`\`\n${code}`, '---\ntitle: T\n---\n\n```\n'.length],
+      // In an item, in an item in a quote, in a quote in an item, a nested item and an ordered one.
+      fenced('- ```', '  '),
+      fenced('> - ```', '>   '),
+      fenced('- > ```', '  > '),
+      fenced('- - ```', '    '),
+      fenced('1. ```', '   '),
       [`* * *\n${'Text, '.repeat(20_000)}\n`, 0],
+      // An empty fence takes no text: the paragraph after it.
+      [`\`\`\`\n\`\`\`\n\n${'Text, '.repeat(20_000)}\n`, '```\n```\n\n'.length],
     ] as const) {
       expect(doc.length).toBeGreaterThan(OPENING_CHARS);
       const place = openingCaret(stateOf(doc));
       expect(place, doc.slice(0, 20)).toBe(at);
-      // A letter typed there, read by Markdown: in the code, and no list made of the rule.
-      const head = doc.slice(0, 200);
+      // A letter typed there, read by Markdown: the same blocks, with the letter at the start of the
+      // code's first line (or of the paragraph's), and nothing else changed.
+      const head = doc.slice(0, 300);
       const typed = readAs(`${head.slice(0, place)}Q${head.slice(place)}`);
-      if (doc.includes('let a'))
-        expect(typed, doc.slice(0, 20)).toMatch(/<code[^>]*>Q?let a|<code[^>]*>Q/);
-      else expect(typed).not.toContain('<li>');
+      const want = doc.includes('let a') ? /<code[^>]*>Qlet a = 1;\n/ : /<p>QText, /;
+      // A rule takes no text: typed at its start, the letter makes it text, never an item.
+      if (doc.startsWith('* * *')) {
+        expect(typed).not.toContain('<li>');
+        continue;
+      }
+      expect(typed, doc.slice(0, 20)).toMatch(want);
+      expect(typed.replace('Q', ''), doc.slice(0, 20)).toBe(readAs(head));
     }
   });
+
+  it(
+    'past the cap, a letter typed in a fence in a container is code, Track Changes off and on',
+    {
+      timeout: 60_000,
+    },
+    () => {
+      const code = 'let a = 1;\n'.repeat(4_000);
+      for (const [opener, inside] of [
+        ['- ```', '  '],
+        ['> - ```', '>   '],
+        ['- > ```', '  > '],
+        ['- - ```', '    '],
+        ['1. ```', '   '],
+      ]) {
+        // Closed: with Track Changes on, a keystroke in an item's unclosed fence is dropped at any
+        // size, the caret's place aside (filed apart from this).
+        const doc = `${opener}\n${code.replace(/^/gm, inside!)}${inside!}\`\`\`\n`;
+        expect(doc.length).toBeGreaterThan(OPENING_CHARS);
+        for (const tracking of [false, true]) {
+          const editor = mount(doc, tracking);
+          typeAtOpening(editor, 'Q');
+          // One more than the file's 300: the letter is in it.
+          const text = newestView(editor.getDoc()).text.slice(0, 301);
+          const read = readAs(text);
+          expect(read, `${opener} ${tracking}`).toMatch(/<code[^>]*>Qlet a = 1;\n/);
+          expect(read.replace('Q', ''), `${opener} ${tracking}`).toBe(readAs(doc.slice(0, 300)));
+        }
+      }
+    },
+  );
 
   it('reads a fence or an HTML block across its blank lines: past the cap, none is parsed', () => {
     const lines = `${'some text in it\n'.repeat(39)}\n`;
