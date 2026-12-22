@@ -1319,14 +1319,48 @@ describe.skipIf(!process.env['REDLINES_COST'])(
         }
       }
     }, 600_000);
+
+    // In a list item (#2204's review): the paragraphs a 2-space continuation or a nested item is
+    // in are read from the item's own line, not the whole file, which they were at the Epic (4.2-4.3
+    // s in 1 MB) and twice over with the first guard (11.4 s).
+    for (const [where, before] of [
+      ['a loose item’s second paragraph', '- item one\n\n  '],
+      ['a nested item', '- item one\n\n  - '],
+    ] as const) {
+      for (const size of [150_000, 1_000_000]) {
+        it(`in ${where}, in ${size / 1000} KB: at most five times the parse plus 2 ms`, () => {
+          const image = '![a](b.png)';
+          const tag = '<img src="b.png" alt="a" width="360">';
+          const marked = documentOf(size, 200);
+          const middle = marked.indexOf('\n\n', marked.length >> 1) + 2;
+          const doc = `${marked.slice(0, middle)}${before}${image}more\n\n${marked.slice(middle)}`;
+          const at = doc.indexOf(image);
+          const sized = () => {
+            const start = performance.now();
+            trackedEdits(doc, [{ from: at, to: at + image.length, insert: `${tag}\n\n` }], {
+              author: ada,
+              time: '2026-12-21T10:00Z',
+            });
+            return performance.now() - start;
+          };
+          sized();
+          const attempt = (): Held => againstParse(sized, () => doc, LONE_TAG_PARSES);
+          const result = held(attempt(), attempt);
+          console.log(
+            `cost: sizing an image with text after it in ${where}, ${size / 1000} KB: bound ${result.limit.toFixed(2)} ms (five parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours).toBeLessThan(result.limit);
+        }, 600_000);
+      }
+    }
   },
 );
 
 // Return inside the new text of one's own pending substitution, 10 KB of it, in 1 MB (#2031's
 // review, minor 3): the split the writers make is kept as they make it, before the substitution is
-// rejected and two newest views read to see whether the edit gives its old text back: about 41 ms
-// before, 32 ms after, against a parse of 97 ms (the dev Mac at a load of 17). It is held to one
-// parse of the document plus 2 ms, which a micromark read of the whole file would not pass.
+// rejected and two newest views read to see whether the edit gives its old text back. It is held
+// to one parse of the document plus 2 ms, which a micromark read of the whole file would not pass:
+// a guard against such a read, which the order before #2204 passes too (it read none either).
 const RETURN_IN_OWN_SUB_PARSES = 1;
 
 describe.skipIf(!process.env['REDLINES_COST'])(

@@ -1931,6 +1931,25 @@ function opensBlock(above: string): boolean {
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
  * no mark across their edges, no CRLF; undefined where it is not so.
  */
+/**
+ * Where the stretch that starts at `from` is read from, so that it reads alone as it does in the
+ * file. A stretch that starts indented is the rest of a container past a blank line in it (an
+ * item's text, a nested list, the lines under a footnote): read alone, four spaces make it
+ * indented code, where the markers are text, and even two can end a list a Return began (#2182).
+ * Its container's own line is the first line above it that is not indented after a blank line,
+ * however far up that is (#2204: three blank lines up at most gave the fifth paragraph of an item
+ * no reading, and a write that needed none was widened). The cost is the list's length, not the
+ * file's.
+ */
+function containerStart(text: string, from: number): number {
+  while (from > 0 && (text[from] === ' ' || text[from] === '\t')) {
+    const before = text.lastIndexOf('\n\n', from - 3);
+    from = before < 0 ? 0 : before + 2;
+    while (text[from] === '\n') from++;
+  }
+  return from;
+}
+
 function stretchOf(
   body: string,
   parsed: Parsed,
@@ -1944,14 +1963,11 @@ function stretchOf(
   }
   const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
   const nextBreak = body.indexOf('\n\n', stretch.to);
-  const from = lastBreak < 0 ? 0 : lastBreak + 2;
+  // (an indented stretch is read from its container's own line)
+  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
   const to = nextBreak < 0 ? body.length : nextBreak;
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
-  // A stretch that starts indented is the rest of a container past a blank line in it, an item's
-  // text or a nested list (#2182): read alone, four spaces make it indented code, where the
-  // markers are text, and the reading is no longer the file's.
-  if (/^[ \t]/.test(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
   const across = (at: number) =>
     parsed.marks.some((mark) =>
@@ -2102,19 +2118,17 @@ export function ordersReadNear(
     const after = file.indexOf('\n\n', Math.min(at, end));
     return after < 0 || after > end ? end : after;
   };
-  let from = startOf(first);
+  let near = startOf(first);
+  let from = near;
   let to = endOf(last);
   // A mark that runs out of the paragraphs takes the paragraphs it spans in, a few times over; past
   // that the unit is replaced.
   let ids = new Set<string>();
   for (let round = 0; ; round++) {
-    // A stretch that starts indented is the rest of a container past a blank line in it (an item's
-    // text, a nested list): read alone, four spaces make it indented code, where the markers are
-    // text (#2182). It is read from the container's own line, a few blank lines up at most.
-    for (let up = 0; /^[ \t]/.test(file.slice(from, from + 1)); up++) {
-      if (up >= 3 || from === 0) return 'unread';
-      from = startOf(from - 2);
-    }
+    // An indented stretch is read from its container's own line (`containerStart`), and only the
+    // marks of the paragraphs it started with are decided: the container's lines above them are
+    // read as they stand, so that a long item adds no marks to decide.
+    from = containerStart(file, near);
     ids = new Set<string>();
     let grown = false;
     for (const mark of parsed.marks) {
@@ -2124,10 +2138,10 @@ export function ordersReadNear(
         const inside = segment.open.from >= from && stop <= to;
         const touches = segment.open.to > from && segment.open.from < to;
         if (touches && !inside) {
-          from = Math.min(from, startOf(segment.open.from));
+          near = Math.min(near, startOf(segment.open.from));
           to = Math.max(to, endOf(stop));
           grown = true;
-        } else if (inside) ids.add(mark.id);
+        } else if (inside && stop > near) ids.add(mark.id);
       }
     }
     if (!grown) break;
