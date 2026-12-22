@@ -53,15 +53,14 @@ const rows: { name: string; doc: string; keys: Step[]; paste: string; caret: str
   },
   // A paste whose last line is a rule or a setext underline: with its breaks as text, the
   // insertion's closer would stand behind that line, which then is text. The paragraph above is
-  // replaced, as before. A line of the paste that isn't indented takes the item's indent, as the
-  // same lines pasted as Markdown do (#2191): `---` under `  pqb` is then that line's underline.
+  // replaced, as before.
   ...(
     [
-      ['pqa\n  pqb\n---', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
+      ['pqa\n  pqb\n---', '<sub text⏎>⏎⏎text⏎⏎- pqa⏎  pqb⏎---‸⏎</sub>⏎more'],
       ['pqa\n  pqb\n  ---', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
       ['pqa\n  pqb\n  ===', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ===‸⏎</sub>⏎⏎more'],
       ['pqa\n\n  pqb\n  ---', '<sub text>⏎⏎text⏎⏎- pqa⏎⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
-      ['pqa\r\n  pqb\r\n---', '<sub text>⏎⏎text⏎⏎- pqa⏎  pqb⏎  ---‸⏎</sub>⏎⏎more'],
+      ['pqa\r\n  pqb\r\n---', '<sub text⏎>⏎⏎text⏎⏎- pqa⏎  pqb⏎---‸⏎</sub>⏎more'],
     ] as const
   ).map(([paste, caret]) => ({
     name: `a paste that ends in a rule or an underline: ${JSON.stringify(paste)}`,

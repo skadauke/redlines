@@ -12,6 +12,7 @@
 // text is turned into Markdown (clipboard/paste-html.ts), which then goes in as a plain-text paste
 // does, through the guard above. Paste as Plain Text never reads HTML: it sends the text alone.
 
+import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -58,7 +59,7 @@ import {
   tsvToRange,
 } from '../table/clipboard.ts';
 import { pasteRange } from '../table/paste.ts';
-import { authorFacet, viewModeField } from './field.ts';
+import { viewModeField } from './field.ts';
 import { treeThrough } from '../blocks/structure.ts';
 
 /** The warnings the format gives a marker that makes no mark, with the marker's range. */
@@ -391,8 +392,7 @@ function listPaste(view: EditorView, text: string, clock: ParseClock): boolean {
 /** Pastes Markdown at the selection, as the person's own insertion, through a paste of plain text. */
 function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): void {
   const { from, to } = view.state.selection.main;
-  const lines = plainText(markdown).replace(/\r\n?/g, '\n');
-  const placed = place(view.state, lines, from, to, clock);
+  const placed = place(view.state, plainText(markdown), from, to, clock);
   // After a `<` of the document's own, a paste must not begin a tag or a comment.
   if (from > 0 && view.state.sliceDoc(from - 1, from) === '<') {
     placed.text = placed.text.replace(/^[!?/]|^[A-Za-z]/, (c) =>
@@ -413,93 +413,101 @@ function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): 
     return;
   }
   // The Markdown goes in as plain text does, in a paste event of its own with no HTML.
-  pastePlaced(view, placed.text, lines);
-}
-
-/** Pastes of text already placed (`place`), which go in as they are. */
-const placedPastes = new WeakSet<Event>();
-
-/** The pending changes of people other than the author, by id and kind. */
-function othersMarks(state: EditorState, text: string): string[] {
-  const author = state.facet(authorFacet)?.handle;
-  return parse(text)
-    .marks.filter((mark) => mark.entry.by !== author)
-    .map((mark) => `${mark.id} ${mark.kind}`);
-}
-
-/**
- * Whether pasting `text` at the selection would fold another person's pending change into the
- * author's own, as a write widened to the whole list or quote does: the paste as it came is then
- * pasted, as before (#2191).
- */
-function foldsOthersIn(state: EditorState, text: string, others: readonly string[]): boolean {
-  const probe = state.update(state.replaceSelection(text), { userEvent: 'input.paste' });
-  const after = new Set(othersMarks(state, probe.state.doc.toString()));
-  return others.some((mark) => !after.has(mark));
-}
-
-/** Whether pasting `text` at the selection would be refused: the edit leaves the document as it was. */
-function refusedIn(state: EditorState, text: string): boolean {
-  const probe = state.update(state.replaceSelection(text), { userEvent: 'input.paste' });
-  return probe.state.doc.eq(state.doc);
-}
-
-/**
- * Pastes `text`, placed, as plain text does, in a paste event of its own with no HTML; `original`,
- * the paste as it came, where the placed text would fold another person's pending change in and it
- * wouldn't.
- */
-function pastePlaced(view: EditorView, text: string, original: string, plain = false): void {
-  const { state } = view;
-  const doc = state.doc.toString();
-  // Placed text that Track Changes can't write where the paste as it came can be written goes in
-  // as it came: placing it never brings a refusal.
-  if (text !== original && refusedIn(state, text) && !refusedIn(state, original)) text = original;
-  if (text !== original && doc.includes('<!--')) {
-    const others = othersMarks(state, doc);
-    if (
-      others.length &&
-      foldsOthersIn(state, text, others) &&
-      !foldsOthersIn(state, original, others)
-    ) {
-      text = original;
-    }
-  }
   const converted = new DataTransfer();
-  converted.setData('text/plain', text);
-  const event = new ClipboardEvent('paste', {
-    clipboardData: converted,
-    bubbles: true,
-    cancelable: true,
-  });
-  placedPastes.add(event);
-  if (plain) plainPastes.add(event);
-  view.contentDOM.dispatchEvent(event);
+  converted.setData('text/plain', placed.text);
+  view.contentDOM.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData: converted, bubbles: true, cancelable: true }),
+  );
 }
+
+/** Plain pastes already placed in their container (`containerPaste`), which go in as they are. */
+const placedPastes = new WeakSet<Event>();
 
 /** The start of a line in a quote or a list item, or of an indented line of an item's later paragraph. */
 const CONTAINER_LINE = /^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])|^[ \t]+\S/;
 
+/** The quote marks and list markers at the start of a line, nested in any order, and the space after. */
+const CONTAINERS = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
+
 /**
- * A paste of plain text of more than one line in a quote or a list item, made; false for any other
- * paste, which goes in as it is. Its later lines stay in the quote or the item, as the same lines
- * pasted as Markdown do (`place`), whether it came as plain text, as Redlines' own copy, as HTML
- * that says no more than its text, or by Paste as Plain Text (#2191).
+ * Rows a plain paste keeps out of a container: a fence, a thematic break or a setext underline, an
+ * HTML block, which Track Changes writes otherwise there than Track Changes off does, or reads
+ * otherwise once written (#2259).
  */
-function containerPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): boolean {
+const NOT_CONTAINED = /^[ \t]*(?:```|~~~|<|(?:[-*_=][ \t]*){2,}$)/;
+
+/**
+ * The lines of a plain paste of more than one line, placed in the quote or the list item the caret
+ * is in (#2191): each later line takes the containers' continuation (the quote marks as they are,
+ * each list marker as spaces; a task's box is text, as the file reads it), `>` alone on a blank line of a quote, and one blank
+ * line where the paste has more. A line that already starts with a quote mark, in a quote, or is
+ * indented to the item's text or further, in an item, is left as it is (#1964). Null where the
+ * paste goes in as it came: not in a container, the container's block holds a change's marker
+ * (another person's pending change is never written into, around or apart by a placed paste, with
+ * Track Changes on or off), or a line the container can't hold as it is.
+ */
+function containedLines(state: EditorState, text: string, from: number): string | null {
+  const line = state.doc.lineAt(from);
+  const before = state.sliceDoc(line.from, from);
+  if (!CONTAINER_LINE.test(before)) return null;
+  // The block the caret is in, from the tree as far as it is parsed: no parse for a paste.
+  const tree = syntaxTree(state);
+  if (tree.length < line.to) return null;
+  let top = tree.resolveInner(from, -1);
+  let inContainer = false;
+  for (let node: typeof top | null = top; node && node.parent; node = node.parent) {
+    if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
+    top = node;
+  }
+  if (!inContainer || state.sliceDoc(top.from, top.to).includes('<!--')) return null;
+  const rows = text.split('\n');
+  if (rows.slice(1).some((row) => NOT_CONTAINED.test(row))) return null;
+  const prefix = CONTAINERS.exec(before)![0].replace(/[^>\t]/g, ' ');
+  const quoted = prefix.includes('>');
+  const blank = quoted ? prefix.trimEnd() : '';
+  const column = prefix.replace(/\t/g, '    ').length;
+  const indent = (row: string) => /^[ \t]*/.exec(row)![0].replace(/\t/g, '    ').length;
+  // In an item, lines copied from an item (all of them indented to its text or further) are kept
+  // as they are; where any line starts nearer the margin, the lines are the paste's own, and its
+  // nesting goes in under the item's text (a list in the paste stays nested).
+  const later = rows.slice(1).filter((row) => row.trim());
+  const copied = !quoted && later.length > 0 && later.every((row) => indent(row) >= column);
+  /** Whether a row is already set in the container, and is kept as it is. */
+  const carries = (row: string) => (quoted ? /^[ \t]*>/.test(row) : copied);
+  const out: string[] = [];
+  rows.forEach((row, i) => {
+    if (i === 0) out.push(row);
+    else if (row.trim()) out.push(carries(row) ? row : prefix + row);
+    else if (i === rows.length - 1) out.push(prefix);
+    // One blank line between blocks, as a blank line is written in the container.
+    else if (out.at(-1) !== blank) out.push(blank);
+  });
+  return out.join('\n');
+}
+
+/**
+ * A paste of plain text of more than one line in a quote or a list item, made with its later lines
+ * in it (`containedLines`); false for any other paste, which goes in as it is. Plain text, Redlines'
+ * own copy and Paste as Plain Text alike; Markdown and HTML go by `place`, unchanged (#2259).
+ */
+function containerPaste(view: EditorView, event: ClipboardEvent): boolean {
   if (placedPastes.has(event)) return false;
   const text = plainText(event.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
   if (!text.includes('\n')) return false;
   const { state } = view;
-  const { from, to } = state.selection.main;
-  // Only a caret past a container's marks is read again: a long paste elsewhere goes in as it is,
-  // at once, and so does one in front of a line's quote mark or bullet, which is outside them.
-  const line = state.doc.lineAt(from);
-  if (!CONTAINER_LINE.test(state.sliceDoc(line.from, from))) return false;
-  const placed = place(state, text, from, to, clock);
-  if ('rest' in placed || placed.text === text) return false;
+  const placed = containedLines(state, text, state.selection.main.from);
+  if (placed === null || placed === text) return false;
   event.preventDefault();
-  pastePlaced(view, placed.text, text, plainPastes.has(event));
+  const converted = new DataTransfer();
+  converted.setData('text/plain', placed);
+  const again = new ClipboardEvent('paste', {
+    clipboardData: converted,
+    bubbles: true,
+    cancelable: true,
+  });
+  placedPastes.add(again);
+  if (plainPastes.has(event)) plainPastes.add(again);
+  view.contentDOM.dispatchEvent(again);
   return true;
 }
 
@@ -738,7 +746,7 @@ export function clipboard(): Extension {
           event.preventDefault();
           return true;
         }
-        if (markdown === null) return containerPaste(view, event, clock);
+        if (markdown === null) return containerPaste(view, event);
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
           pasteMarkdown(view, markdown, clock);

@@ -101,12 +101,36 @@ const rows: Row[] = [
     off: '> quotepqa⏎>⏎> - x⏎> - y‸⏎',
   },
   {
-    name: 'a paragraph and a fence into an item',
+    // A fence, a rule or an HTML block among the lines: as it came, as before (#2259).
+    name: 'a paragraph and a fence into an item: as it came',
     doc: '- item‸⏎',
     paste: 'pqa⏎⏎```⏎code⏎```',
-    off: '- itempqa⏎⏎  ```⏎  code⏎  ```‸⏎',
-    known:
-      'a paste that ends in a fence in an item gains a blank line with Track Changes on (#2191)',
+    off: '- itempqa⏎⏎```⏎code⏎```‸⏎',
+    known: 'a paste that ends in a fence gains a blank line with Track Changes on, as before',
+  },
+  {
+    name: 'a list nested in the paste stays nested',
+    doc: '- item‸⏎',
+    paste: 'pqa⏎⏎- x⏎  - y',
+    off: '- itempqa⏎⏎  - x⏎    - y‸⏎',
+  },
+  {
+    name: 'a list nested in the paste, in a numbered item',
+    doc: '1. one‸⏎',
+    paste: 'pqa⏎⏎- x⏎  - y',
+    off: '1. onepqa⏎⏎   - x⏎     - y‸⏎',
+  },
+  {
+    name: 'lines indented to the item’s text are kept as they are',
+    doc: '- item‸⏎',
+    paste: 'pqa⏎⏎  pqb',
+    off: '- itempqa⏎⏎  pqb‸⏎',
+  },
+  {
+    name: 'two blank lines are one',
+    doc: '- item‸⏎',
+    paste: 'pqa⏎⏎⏎pqb',
+    off: '- itempqa⏎⏎  pqb‸⏎',
   },
 ];
 
@@ -195,10 +219,10 @@ describe('lines pasted into a quote or an item beside another person’s change 
   }
 });
 
-describe('lines placed in a quote that Track Changes would refuse', () => {
-  // `pqa⏎---` at the end of a quote's line: placed, it starts the quote's own paragraph, which can't
-  // be tracked there; the paste as it came can, and goes in so. Off, it is placed.
-  it('go in as they came, with no refusal', () => {
+describe('a rule or an underline among the lines: as it came, Track Changes off and on (#2259)', () => {
+  // `pqa⏎---` at the end of a quote's line: placed, the quote's own heading, which Track Changes
+  // writes so that the file reads otherwise. Both modes paste it as it came, as before.
+  it('the same with Track Changes off and on', () => {
     const run = (tc: boolean) =>
       runScript({
         name: 'quote, a setext line',
@@ -208,12 +232,8 @@ describe('lines placed in a quote that Track Changes would refuse', () => {
         expect: {},
       });
     const off = run(false);
-    expect(off.file).toBe('> quote one\n> quote two\n>\n> pqa\n> ---\n\nafter\n');
+    expect(off.file).toBe('> quote one\n> quote twopqa\n---\n\nafter\n');
     const on = run(true);
-    expect(on.refusals, 'no refusal').toEqual([]);
-    expect(newestView(on.file).text).toBe('> quote one\n> quote twopqa\n---\n\nafter\n');
-    expect(newestView(applyChanges(on.file, rejectAll(on.file))).text).toBe(
-      newestView(on.start).text,
-    );
+    expect(newestView(on.file).text).toBe(newestView(off.file).text);
   });
 });

@@ -74,18 +74,6 @@ function cells(row: string): number {
   return (inner.match(/(?<!\\)\|/g)?.length ?? 0) + 1;
 }
 
-/** The quote marks and list markers at the start of a line, nested in any order, and the space after. */
-const CONTAINERS = /^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*/;
-
-/**
- * What a line after the first takes to stay in the containers the caret's line is in, read from
- * the line up to the caret: its quote marks as they are, and each list marker as spaces (an item's
- * text starts after its marker; a task's box is text). In `- > quote` it is `  > `.
- */
-function continuation(before: string): string {
-  return CONTAINERS.exec(before)![0].replace(/[-+*]|\d{1,9}[.)]/g, (m) => ' '.repeat(m.length));
-}
-
 /** The quote marks at the start of a line, each with the one space it may take. */
 const QUOTES = /^(?:[ \t]{0,3}>[ \t]?)*/;
 
@@ -194,8 +182,7 @@ export function place(
 ): Placement {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
-  // What follows the caret on its line, past the markers of changes, which are no text there.
-  const after = state.sliceDoc(to, state.doc.lineAt(to).to).replace(/<!--[\s\S]*?-->/g, '');
+  const after = state.sliceDoc(to, state.doc.lineAt(to).to);
   let inCell = false;
   let inHeading = false;
   let inLink = false;
@@ -249,29 +236,14 @@ export function place(
     return { text: cell };
   }
 
-  const prefix = inContainer ? continuation(before) : '';
-  const quoted = prefix.includes('>');
-  /**
-   * Whether a row is already set in the container, and is kept as it is: in a quote, a row that
-   * starts with a quote mark; in an item, a row indented at all, which its writer indented for some
-   * item (#1964).
-   */
-  const carries = (row: string) => (quoted ? /^[ \t]*>/ : /^[ \t]/).test(row);
-  /**
-   * Rows after the first stay in the container: its indent or `> `, and `>` alone on a blank row of
-   * a quote. A row that already starts with them is left as it is: a quote copied from elsewhere
-   * isn't quoted twice, nor lines indented for the item indented again (#1964, #2191).
-   */
+  const prefix = inContainer && leading ? leading[1]! + ' '.repeat(leading[2]?.length ?? 0) : '';
+  /** Rows after the first stay in the container: its indent or `> `. */
   const contained = (rows: string[], keepLast: boolean) => {
     if (!prefix) return rows.join('\n');
-    const blank = quoted ? prefix.trimEnd() : '';
+    const blank = prefix.includes('>') ? prefix.trimEnd() : '';
     return rows
       .map((row, i) =>
-        i === 0 || (row.trim() && carries(row))
-          ? row
-          : row.trim() || (keepLast && i === rows.length - 1)
-            ? prefix + row
-            : blank,
+        i === 0 ? row : row.trim() || (keepLast && i === rows.length - 1) ? prefix + row : blank,
       )
       .join('\n');
   };
