@@ -3566,7 +3566,8 @@ function gridFormat(
     untrackedFormat(text, part, op, { dialect: ctx.dialect }),
   );
   if (!grid) return undefined;
-  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  // Another person's pending change stays out of the replacement, as for a typed edit (#2278).
+  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx, false, false, true));
   const done = made && closedUnder(made, text);
   if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
   throw new EditError(GRID_TRACK, 'no-legal-placement');
