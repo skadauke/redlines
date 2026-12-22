@@ -1,3 +1,4 @@
+// @whole-tree: the app's sources and docs/design.md
 // Where a message shows is held by a test (#1556), as the size of interface text is
 // (`interface-text.node.test.ts`): every message the app shows is one of four kinds, a refusal or a
 // warning at the top center and news or a question in the lower right (ui/messages.ts), and the

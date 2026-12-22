@@ -1,3 +1,4 @@
+// @not-whole-tree: it lists only quicklook's own fixtures/, a change to which reruns every test
 // The bundle that the extension runs, built as the script builds it and run as JavaScriptCore runs
 // it: in a context with the language and nothing else, no Node and no browser. It must give the
 // pages that the sources give.

@@ -1,3 +1,4 @@
+// @not-whole-tree: it reads only fixtures/, a change to which reruns every test; the other paths are inside a .docx
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { partText, readParts } from '../shared/zip.ts';

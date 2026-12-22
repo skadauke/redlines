@@ -1,3 +1,4 @@
+// @whole-tree: reads src-tauri (build.rs, lib.rs, capabilities, tauri.conf.json), LICENSE and the spelling licenses
 // The About Redlines window, as its files and the app's configuration have it: the copyright line is
 // the license's own, the icon gives no sign that a click changes it, and the window is a small fixed
 // one of the app's own.

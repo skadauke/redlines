@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @whole-tree: reads the editor's package.json and no-html.ts
 // The bundle has no HTML, JavaScript or CSS grammar: vite.config.ts resolves
 // `@codemirror/lang-html` to the editor's stand-in (packages/editor/src/no-html.ts, which says what
 // a block of HTML does without them). The demos draw the same with it as with the grammar.

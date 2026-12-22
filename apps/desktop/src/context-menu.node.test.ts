@@ -1,3 +1,4 @@
+// @whole-tree: the app's and the plugins' sources
 // What a right-click shows is decided in one place (ui/context-menu.ts, #1575), and WebKit's own
 // menu (Reload, Look Up, Speech) never shows in a window of the app. These read the sources, because
 // a window that forgot to install it, or a control that took the right-click and left the system's
