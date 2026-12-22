@@ -222,6 +222,16 @@ async function checks(
   await sleep(50);
   report('esc-closes-the-palette', query<HTMLElement>('.rl-toolbar')?.hidden === true);
 
+  // A right-click on a plain word, in no change, selects the word (the row above is a word in a
+  // change, which selects the change, #1576).
+  const plainWord = word('every', 'Redlines shows').getBoundingClientRect();
+  rightClick(Math.round(plainWord.left + 10), Math.round(plainWord.top + plainWord.height / 2));
+  await sleep(150);
+  const chosen = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
+  report('right-click-selects-a-plain-word', chosen === 'every', chosen);
+  escape();
+  await sleep(50);
+
   // No handle: nothing is drawn at the bottom center, and the palette stays hidden until summoned.
   report('no-handle-at-the-bottom', query<HTMLElement>('.rl-toolbar-handle') === null);
 
