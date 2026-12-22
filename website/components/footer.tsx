@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { latestRelease } from '../lib/release';
 import { footer, links } from '../lib/site';
 import { product } from '../site.config.mjs';
@@ -10,6 +11,9 @@ export function Footer() {
   return (
     <footer className="flex flex-wrap gap-x-5 gap-y-2 pb-10 text-13 text-ink-3">
       <span>{product.name}</span>
+      <Link href="/sound/" className="transition-colors hover:text-ink">
+        {footer.sound}
+      </Link>
       <a href={links.license} className="transition-colors hover:text-ink">
         {footer.license}
       </a>

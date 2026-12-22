@@ -360,9 +360,16 @@ const CHECKS: { name: string; run: (editor: Editor) => Promise<Result> }[] = [
         { shiftKey: true },
         { ctrlKey: true },
       ]) {
-        // A Control-click on a Mac is the right-click's press: the window's context menu takes it,
-        // and keeps it from moving the selection (`ui/context-menu.ts`, #1575). The bar doesn't.
-        const taken = click(editor, target.x, target.y, init) && !('ctrlKey' in init);
+        // A Control-click on a Mac is the right-click's press: the window's context menu takes it
+        // on its way down, at the document, and keeps it from moving the selection
+        // (`ui/context-menu.ts`, #1575). So it may come back prevented, but only if it was so
+        // before it reached the bar; the bar doesn't take it either way.
+        let early = false;
+        const look = (event: Event) => (early = event.defaultPrevented);
+        document.addEventListener('mousedown', look, true);
+        const prevented = click(editor, target.x, target.y, init);
+        document.removeEventListener('mousedown', look, true);
+        const taken = prevented && !('ctrlKey' in init && early);
         if (taken || editor.getUiState().view !== 'simple') {
           problems['modifier'] = Object.keys(init)[0];
         }
