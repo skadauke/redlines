@@ -508,6 +508,17 @@ export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: 
       if (!inside) change.to += blank[0].length;
       else change.insert = change.insert.slice(0, after()) + rest.slice(blank[0].length);
     }
+    // A closer alone right above a line of closers alone (another person's mark around the table,
+    // #2278) joins that line, the line break between them taken into the old text: deciding the
+    // replacement then leaves no line of its own behind.
+    const own = /\n<!--\/([a-z0-9]+)-->$/.exec(change.insert);
+    const below = /^(\r?\n)(?:<!--\/[a-z0-9]+-->)+(?:\r?\n|$)/.exec(text.slice(change.to));
+    if (own && below && change.insert.includes(`<!--sub ${own[1]} `)) {
+      const eol = below[1]!;
+      if (lengthen(own[1]!, encodePayload(eol, eol === '\r\n' ? '\r\n' : '\n'))) {
+        change.to += eol.length;
+      }
+    }
   }
   return { ...done, changes };
 }

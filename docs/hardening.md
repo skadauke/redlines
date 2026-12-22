@@ -30,7 +30,9 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text (except on a link reference definition's
    lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
    or, where no unit can be written, made
-   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
+   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
+   exception: a list command that touches an item with no text never takes a pending change or a
+   comment into its list's replacement, anyone's; it is asked about instead (§2.6, #2179). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
@@ -627,6 +629,10 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
   table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
   the quote has an empty line above the table or is in a quote.
+- A tracked edit in a table inside another person's insertion, comment or highlight (one that runs
+  on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
+  first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
+  editor asks): no replacement there leaves their mark out of its old text.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
