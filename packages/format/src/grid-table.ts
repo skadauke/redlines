@@ -19,7 +19,7 @@ import { EditError } from './errors.ts';
 import { encodePayload } from './payload.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
-import { maxOf, pushAll } from './many.ts';
+import { maxOf, pushAll, spliceAll } from './many.ts';
 
 /** The words for text typed in a rule of the grid: no cell is there to take it. */
 export const GRID_RULE =
@@ -383,7 +383,10 @@ function inCell(
   });
   held.forEach((line, i) => {
     const text = line.slice(0, Math.max(textLength(line), i === typed.length - 1 ? caret : 0));
-    rows[row + i]!.splice(cell.left + 1, width + by, ...text, ...spaces(width + by - text.length));
+    spliceAll(rows[row + i]!, cell.left + 1, width + by, [
+      ...text,
+      ...spaces(width + by - text.length),
+    ]);
   });
   return {
     rows,
@@ -423,13 +426,11 @@ function emptied(
     const line = rows[to.row]!.slice(cell.left + 1, cell.right);
     const now = line.findIndex((c) => c !== ' ');
     if (was >= 0 && now > was) {
-      rows[to.row]!.splice(
-        cell.left + 1,
-        line.length,
+      spliceAll(rows[to.row]!, cell.left + 1, line.length, [
         ...line.slice(0, was),
         ...line.slice(now),
         ...spaces(now - was),
-      );
+      ]);
     }
   }
   return { rows, first, changed };

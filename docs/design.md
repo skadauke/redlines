@@ -1469,15 +1469,14 @@ mode has no counterpart in the desktop app.
   typed. The app's menu opens the box with no text. Plain takes no comment, with text too.
 - **Drafts.** A comment is private until it is posted with ⌘↩, as in Word. Several drafts can be
   open at once, and they survive a reload, of the document from disk and of the app.
-  - **What is kept:** each new comment being written, with what it is on; the comment set aside
-    with Escape; and each reply being written, in its box or put away. Escape puts a reply away
-    with its text, which Reply brings back; Cancel lets any reply go, as it does a new comment
-    (#2228). (An edit of a posted
-    comment, above, is not kept: Escape or a reload leaves the comment as it was.) A draft is
-    kept once typing pauses for half a second, and at the longest two seconds into typing that
-    goes on, never at the keystroke; at once when its
-    window closes; and before the app quits, which asks a window with drafts waiting to be kept, as
-    it asks one with unsaved edits, but with no question when nothing in its document is unsaved.
+  - **What is kept:** each new comment being written, with what it is on; the comment set aside with
+    Escape; and each reply being written, in its box or put away. Escape puts a reply away with its
+    text, which Reply brings back; Cancel lets any reply go, as it does a new comment (#2228). (An
+    edit of a posted comment, above, is not kept: Escape or a reload leaves the comment as it was.)
+    A draft is kept once typing pauses for half a second, and at the longest two seconds into typing
+    that goes on, never at the keystroke; at once when its window closes; and before the app quits,
+    which asks a window with drafts waiting to be kept, as it asks one with unsaved edits, but with
+    no question when nothing in its document is unsaved.
   - **Where:** on this Mac only, in the app's own storage, kept for the document's file, by its real
     path, with any link followed: the review plugin's own document data (§6.4), which no other
     plugin can read. Never in the file, and never sent anywhere. A new comment keeps a copy of the
@@ -2096,8 +2095,17 @@ Export as PDF are built.
   list item or the quote the line is in, and takes the place of the no-break space that holds
   Shift-Return's line, as the first character typed does, and text pasted there (#1886). Pictures pasted as HTML, from
   another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
-  between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
-  line while files are dragged over the text (in the Mac app the system hands the window only the
+  between top-level blocks nearest the pointer, never in the middle of a paragraph. Over a list
+  item it lands in that item (#2191): as the item's own paragraph under the block the pointer is
+  over, the innermost item where items nest, after a blank line, at the item's indent (`>` too on
+  the blank line in a quote), and the list turns loose; an empty item takes it as its text. Above a
+  list's first item, below its last and between two lists the gap is the list's own, between
+  blocks, and so it is where the item can't take it as it is: under code or a table in the item,
+  or where the write would fold another person's pending change, split it or change it once
+  accepted or rejected (#2260). That is tried only where another person's change is in the list,
+  so a drag over other lists costs what it did; a file's links are written once it is saved, and
+  the item is asked again then. A gray drop line shows the gap while files are dragged over the
+  text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
   shows at once. The caret ends at the end of the links, as after any paste. The preview draws an
@@ -2209,7 +2217,8 @@ Export as PDF are built.
   pasted from the web keep their URLs: a clipboard with HTML on it, such as an image copied in a
   browser, is left to the HTML.
 - **An image dragged from the sidebar** (#681) is inserted as `![](path)` in a block of its own at
-  the gap nearest the pointer, with the same drop line. It is the project's own file, so it is
+  the same gap as a dropped file, in the list item under the pointer or between blocks, with the
+  same drop line. It is the project's own file, so it is
   never copied: the link is its path from the document. It is one step to undo, and a tracked
   insertion with Track Changes on, and is refused where an image may not go (in code, say). A
   picture dropped between blocks, from the sidebar or from Finder, leaves the text above the drop
@@ -2408,9 +2417,10 @@ syntax Markdown needs, and never shows them.
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
   At the start of a done task's text the item above is a task not done, with Track Changes on as
   off: written at the end of the line above, so the done line, its box and anyone's marks on it
-  stay as they are; where the item's container has no line above it (the file's first line, a
-  quote's first line), or a pending split is on the line above or made it, the new item takes a
-  copy of the box, as before (#2285).
+  stay as they are, the new item with one space after its box. Where the item's container has no
+  line of text above it (the file's first line, a blank line alone above it, a quote's first line),
+  where the item above ends in a code fence, or where a pending split is on the line above or made
+  it, the new item takes a copy of the box, as before (#2285).
   In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
   Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
   so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
@@ -2422,11 +2432,14 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
-  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
-  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
-  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
-  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
-  another person has a pending change in the list, Return there writes as it did before (#2069).
+  At the end of a quote's text (an alert's too) right above a rule of dashes or a list item, or of
+  a quote in an item right above the next item, the empty paragraph and the blank line under it go
+  in as one insertion, so that the rule doesn't read as the text's underline and the list stays
+  apart; with Track Changes on, in an item, that insertion is written as a replacement of the whole
+  list (format §3.12), so where another person has a pending change in the list, Return there writes
+  as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
+  which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
+  before #2070, which with Track Changes on asks to be made without tracking (#2222).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2435,7 +2448,10 @@ syntax Markdown needs, and never shows them.
   does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
   after it) or a Quarto div's opening fence, it opens an empty paragraph between the two, the caret
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
-  (#2018). Markdown reads the marker and the text as one paragraph, so with Track Changes on what
+  (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a
+  Quarto div's closing fence (`:::`), Markdown reads the fence as a line of the text, but the div
+  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189).
+  Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
   space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
   follows the marker, a tab on the new line, so that every line of the item stands at its text's
@@ -2452,7 +2468,20 @@ syntax Markdown needs, and never shows them.
   item or a quote, under another block of it, its lines go in as blank lines at the end of that
   block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
   that a letter then typed in the block below is written as it is with nothing open, and the file
-  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  is the one Track Changes off gives (#2003). With no block of it above (a quote's first line, or
+  a quote first in an item), they go in after the line's syntax, as they are, and a letter then
+  typed at the block's start is written in the file's text, without them, which stay above it: the
+  take-back leaves the letter's insertion, and accepted, the file Track Changes off gives. A
+  Backspace or Delete there, or one across the open lines, is written in the file's text too, and
+  what any of them writes never reaches back past those lines (into a split of the author's own
+  above), so rejecting gives the file before: byte for byte, but where another person's change
+  starts the block (`> ‸<ins>app</ins>les`), whose opener the format's rejection leaves on the line
+  above, which reads alike. The take-back takes the quote's own blank line with the open one, never
+  the item's above the quote. Left as they were: a list marker's line (`- > a`), where nothing could
+  take the lines back and the Return writes a split; a paragraph in a list in a quote (`> - a⏎>⏎>
+  ‸b`), where a second Return would put the first one's lines in the file; a place inside a pending
+  change; and a heading in a quote (`> ## ‸Apples`), whose line typed on reads as the heading's.
+  Opened in an empty item between two items of its
   list, it is the same text as with Track Changes off, a blank line either side, which the format
   writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
   read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
