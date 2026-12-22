@@ -435,16 +435,26 @@ const EMPTY_ITEM = /^([ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?)[ \t]*$/g
 
 /**
  * The blocks a substitution replaced whole when its opener stands alone on its line and the line
- * under it, its new text's first, is a list item (#2106), as a list replaced whole writes it; null
- * for any other. `old` is its old text as it read, inside its quotes.
+ * under it is its new text's first: a list replaced whole (#2106), or a block that became another
+ * kind of block, as a list item made a heading with its underline (#2187). The writer puts the
+ * opener alone only where the new block can't start on the marker's line, so the old text is
+ * whole blocks, drawn struck above the new; null for any other. `old` is its old text as it read,
+ * inside its quotes.
  */
-function replacedBeforeItem(doc: Text, segment: Segment, old: string): DeletedBlock[] | null {
+function replacedAboveBlock(doc: Text, segment: Segment, old: string): DeletedBlock[] | null {
   const line = doc.lineAt(segment.open.from);
   if (!segment.close || segment.open.to !== line.to || line.number >= doc.lines) return null;
   const lead = doc.sliceString(line.from, segment.open.from).replace(MARKER, '');
   if (!BLANK.test(lead)) return null;
-  const next = doc.line(line.number + 1).text;
-  if (!ITEM_LINE.test(next.slice(quoteMarks(next, quoteDepth(lead))))) return null;
+  const depth = quoteDepth(lead);
+  const blankAt = (n: number) => {
+    const text = doc.line(n).text;
+    return BLANK.test(text.slice(quoteMarks(text, depth)).replace(MARKER, ''));
+  };
+  // A blank line under the opener: a block rewritten whole, its old text struck above the new in
+  // the same block, unless the old text is more blocks than one, as a heading and the paragraph a
+  // join made one heading of (#2187), which are drawn as blocks above it.
+  const spaced = blankAt(line.number + 1);
   // An item with no text, as the item Numbered List was given on writes it (#1601), is a struck
   // item still: a zero-width space is its text, which `deletedBlocks` would read as a join without.
   const payload = old.replace(EMPTY_ITEM, '$1 \u200b');
@@ -452,7 +462,7 @@ function replacedBeforeItem(doc: Text, segment: Segment, old: string): DeletedBl
     { ...segment, payload },
     { atEnd: true, alone: true, tableRows: GHOST_ROWS },
   );
-  return blocks?.length ? blocks : null;
+  return blocks?.length && (!spaced || blocks.length > 1) ? blocks : null;
 }
 
 /**
@@ -525,7 +535,7 @@ function struckBlocks(
     const blocksReplaced = replaced
       ? [replaced]
       : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
-        ? replacedBeforeItem(doc, sub.segment, oldText)
+        ? replacedAboveBlock(doc, sub.segment, oldText)
         : null;
     if (
       (mark.kind !== 'del' && !blocksReplaced) ||

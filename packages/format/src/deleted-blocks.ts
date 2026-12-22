@@ -273,6 +273,13 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
         continue;
       }
     }
+    // The underline of a heading that is an item's text (#2187): at the item's text's column or
+    // further in, it is the heading's, inside the item, and no rule of its own.
+    if (open?.kind.kind === 'item') {
+      const column = open.kind.indent + open.kind.width;
+      const spaces = /^ */.exec(text)![0].length;
+      if (spaces >= column && SETEXT.test(text.slice(column))) continue;
+    }
     if (RULE.test(text)) {
       close();
       open = { kind: { kind: 'other' }, pieces: [piece(line)] };
@@ -301,9 +308,11 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       ];
       const width = marker.length + spaces.length;
       const start = indent.length + width;
+      // An item whose text is a heading (#2187) is drawn as the item, its text without the marks.
+      const marks = /^#{1,6}(?:[ \t]+|$)/.exec(body)?.[0] ?? '';
       open = {
         kind: { kind: 'item', marker, indent: indent.length, width },
-        pieces: [{ text: body.trim(), at: line.at + start }],
+        pieces: [{ text: body.slice(marks.length).trim(), at: line.at + start + marks.length }],
       };
       continue;
     }
