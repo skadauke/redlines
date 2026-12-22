@@ -11,13 +11,7 @@ import { EditError } from './errors.ts';
 import { trackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { gridFitting } from './grid-fit.ts';
-import {
-  GRID_BREAK,
-  GRID_NO_PLUGIN,
-  gridCaret,
-  gridTableAt,
-  useGridTables,
-} from './grid-table.ts';
+import { GRID_BREAK, GRID_NO_PLUGIN, gridCaret, gridTableAt, useGridTables } from './grid-table.ts';
 import type { GridFitting } from './grid-table.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, expectEveryOrderAlike } from './test-helpers.ts';
