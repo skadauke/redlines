@@ -40,6 +40,9 @@ const shapes: [string, string][] = [
   ['Intro⏎⏎- [x] ‸Book⏎⏎- [ ] Order', '- [x] Book'],
   ['Intro⏎- [x] ‸Book', '- [x] Book'],
   ['# H⏎⏎- [x] ‸Book', '- [x] Book'],
+  // Two spaces after the box: the new item takes one, as Track Changes off writes it.
+  ['- [ ] Send⏎- [x]  ‸Book⏎- [ ] Order', '- [x]  Book'],
+  ['Intro⏎- [x]  ‸Book', '- [x]  Book'],
   // Another person's marks: at the done item's text, ending the line above, after the text.
   ['- [ ] Send⏎- [x] ‸<ins>Bo </ins>Book', '- [x] <!--ins #-->Bo <!--/#-->Book'],
   ['- [ ] Send<ins> now</ins>⏎- [x] ‸Book', '- [x] Book'],
@@ -74,7 +77,7 @@ for (const [shape, done] of shapes) {
       expect(body(rejectAda(on.file))).toBe(body(on.start));
       expect(bos(on.file)).toBe(bos(on.start));
       // The caret stays with the done item's text, where typing goes.
-      expect(on.caret).toMatch(/\[[xX]\] (?:<ins>)?‸/);
+      expect(on.caret).toMatch(/\[[xX]\] +(?:<ins>)?‸/);
     });
   }
 }
@@ -99,6 +102,8 @@ for (const doc of [
   '> - [x] ‸Book⏎> - [ ] Order',
   'Intro⏎⏎> - [x] ‸Book',
   '- [ ] Send<split>⏎- [ ] more⏎- [x] ‸Book',
+  '⏎- [x] ‸Book',
+  '- [ ] Send⏎  ```⏎  c⏎  ```⏎- [x] ‸Book',
 ]) {
   it(`keeps the copy of the box: ${doc}`, () => {
     const others = doc.includes('<') ? { others: 'bo' as const } : {};

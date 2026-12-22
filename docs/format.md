@@ -2634,8 +2634,10 @@ split of its own:
 - in front of a break that a bullet follows, in front of it, where the bullet keeps the two lines
   apart, or behind it when the new break carries a list number (the editor numbered it for the
   place behind);
-- next to another person's break of one line, nowhere: Enter is refused until that change is
-  decided.
+- next to another person's break of one line, nowhere: Enter there is written as a replacement of
+  the unit that holds the break, their split in its old text (§3.12), as text typed in their break
+  is (above): Enter after `One <!--split k3x9-->⏎two` gives
+  `<!--sub w8nn One <!-\-split k3x9-\->\ntwo-->⏎⏎One ⏎⏎two<!--/w8nn-->`.
 
 **Two breaks side by side.** A split's break is read when the split is decided, and it takes a
 blank line that follows it and the prefix of the line it reads last; how much of that line's
