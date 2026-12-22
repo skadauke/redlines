@@ -100,3 +100,49 @@ describe('an image sized beside another person’s split (#2005)', () => {
     expect(orders).toBe(32);
   });
 });
+
+// With text right after the image on its line and no other person's split there, the parting is
+// the author's own new split, and its closer after the tag on its line would make the tag a
+// paragraph (#2105): the paragraph is replaced, the parting and the text in its new text.
+const OWN = [
+  [`${IMAGE}more`, '\n\n', `<!--sub m2bd ${IMAGE}more-->\n\n${TAG}\n\nmore<!--/m2bd-->`],
+  [
+    `Intro.\n\n${IMAGE}more\ntwo`,
+    '\n\n',
+    `Intro.\n\n<!--sub m2bd ${IMAGE}more\\ntwo-->\n\n${TAG}\n\nmore\ntwo<!--/m2bd-->`,
+  ],
+  [
+    `> ${IMAGE}more`,
+    '\n>\n> ',
+    `> <!--sub m2bd ${IMAGE}more-->\n>\n> ${TAG}\n>\n> more<!--/m2bd-->`,
+  ],
+  [`- ${IMAGE}more`, '\n\n  ', `- <!--sub m2bd ${IMAGE}more-->\n  ${TAG}\n\n  more<!--/m2bd-->`],
+] as const;
+
+describe('an image sized with text right after it on its line (#2105)', () => {
+  it('replaces the paragraph, and reads as its newest view in every order, LF and CRLF', () => {
+    let orders = 0;
+    for (const [text, parting, body] of OWN) {
+      for (const eol of ['\n', '\r\n']) {
+        const crlf = (s: string) => s.replaceAll('\n', eol);
+        const before = crlf(file(text));
+        const at = before.indexOf(IMAGE);
+        const edit = { from: at, to: at + IMAGE.length, insert: TAG + crlf(parting) };
+        const written = trackedEdits(before, [edit], context(ada, ['m2bd', 'n8fx']));
+        const after = applyChanges(before, written.changes);
+        expect(bodyOf(after), text).toBe(crlf(body));
+        expect(readsAsNewest(after), bodyOf(after)).toBe(true);
+        expect(view(after)).toBe(
+          crlf(`${text.replace(IMAGE, TAG + parting).replace(/\n> $/, '\n>')}\n`),
+        );
+        for (const decide of [accept, reject]) {
+          const end = applyChanges(after, decide(after, 'm2bd'));
+          expect(readsAsNewest(end), bodyOf(end)).toBe(true);
+          expect(view(end)).toBe(decide === accept ? view(after) : originalView(after).text);
+          orders++;
+        }
+      }
+    }
+    expect(orders).toBe(16);
+  });
+});

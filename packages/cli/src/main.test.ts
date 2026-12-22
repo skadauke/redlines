@@ -17,10 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  acceptAll,
   applyChanges,
   newestView,
   originalView,
   parse,
+  rejectAll,
   resolve as resolveThread,
   reviewView,
 } from '@redlines/format';
@@ -368,6 +370,34 @@ describe('str-replace', () => {
     const [mark, ...rest] = parse(fileAt(single)).marks;
     expect(rest).toEqual([]);
     expect(mark?.entry.group).toBeUndefined();
+  });
+
+  it('sizes an image with text after it on its line as one replacement (#2105)', async () => {
+    const tag = '<img src="b.png" alt="a" width="360">';
+    const shapes = [
+      ['![a](b.png)more\n', '![a](b.png)', `${tag}\n\n`, `${tag}\n\nmore\n`],
+      ['- ![a](b.png)more\n', '![a](b.png)more', `${tag}\n\n  more`, `- ${tag}\n\n  more\n`],
+      ['> ![a](b.png)more\n', '![a](b.png)', `${tag}\n>\n> `, `> ${tag}\n>\n> more\n`],
+    ] as const;
+    for (const [lf, old, added, sized] of shapes) {
+      for (const eol of ['\n', '\r\n']) {
+        const crlf = (s: string) => s.replaceAll('\n', eol);
+        const plain = crlf(lf);
+        const edited = await redlines(
+          ['str-replace', 'plan.md', ...['--old', old, '--new', crlf(added)], ...AS_CLAUDE],
+          { 'plan.md': plain },
+        );
+        expect(edited.code, edited.stderr).toBe(0);
+        const text = fileAt(edited);
+        // One replacement of the paragraph: no marker after the tag on its line.
+        expect(parse(text).marks.map((mark) => mark.kind)).toEqual(['sub']);
+        expect(text).not.toMatch(/<img[^>]*><!--/);
+        expect(newestView(text).text).toBe(crlf(sized));
+        expect(originalView(text).text).toBe(plain);
+        expect(applyChanges(text, acceptAll(text))).toBe(crlf(sized));
+        expect(applyChanges(text, rejectAll(text))).toBe(plain);
+      }
+    }
   });
 
   it('shows in the review view as a suggestion by the agent', async () => {

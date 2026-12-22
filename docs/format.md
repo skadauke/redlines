@@ -606,7 +606,20 @@ it would without the mark, and each view is that view with the type changed: wit
 `1. Text here.` rejected. What stays refused is a block that a pending change holds whole with its
 syntax (an inserted heading: its `#`s are the insertion's), and a block whose type another person's
 pending change changed, which is decided first ("A pending change or a comment starts this block,
-and would have to move. Decide it first.").
+and would have to move. Decide it first."). Nor is the syntax written in front of an insertion
+that holds the whole text of a paragraph, where rejecting it would then leave a block with no text
+that rejecting it leaves none of now (`# `, `- `, `- [ ] `, `> ` with nothing after them, #2101;
+the lines are counted, not their reading, which a marker left alone can change):
+the syntax would stay as a block nobody wrote. In the author's own insertion the syntax goes in
+as typed text of it, as with Track Changes on (`<!--ins k3x9-->⏎⏎# My paragraph.<!--/k3x9-->`),
+and rejecting it takes the block away whole; where the opener starts the paragraph's line with the
+text after it (the older form of §3.3), the opener gets its line first, with Track Changes on or
+off, as an inline format gives it, and so does the opener of the author's own substitution; so it
+does where the change would be refused otherwise and the block is all the author's own new text. Another person's is decided first ("This
+formatting can't be written next to these pending changes…"), which the editor offers to do with
+the change, §3.13. A block that rejecting leaves with no text already, an item whose marker or a
+heading whose `#`s are not the insertion's, is the block whose type changes, and is left of its new
+type.
 
 The block is the same where the selection starts on the line of the opener, before the carrier
 (the start of the item's line, a selection from there into the text, or the whole list): it changes
@@ -620,7 +633,14 @@ would go after the opener and leave the text short of its item. A task's box is 
 starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
 its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
 reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
-the change is written).
+the change is written). Nor, with Track Changes on, in front of the change's own opener, whose
+carrier would stand in the heading the same way: the list is replaced as a unit (§3.12), with the
+list after it where the new task joins it (`1. a⏎   - ⏎- d`, both lists), but not where the list
+holds another person's pending change or comment, which the replacement's old text would take in
+and its new text have as plain text. There, and where no replacement reads alike, the change is
+refused ("This item's text is a heading, read so from the line under it: a box in front of it can't
+be tracked."), and the editor offers to make it with Track Changes off, which writes the box as the
+heading's text (#2027).
 
 An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
 list (#1601): its marker is all there is to change, and it is written as the list's other items are
@@ -2201,6 +2221,20 @@ that line so that it reads as it did (#1838):
   of the text typed over it (§3.4): `<!--sub k3x9 - one\n-\x2d-->`⏎`one`⏎`\--<!--/k3x9-->`.
 - A rule (`---`) indented one to three spaces, short of the item's text, gets the blank line that
   keeps it a rule, as a rule at the item's own column does (above).
+- The same holds at the item's last block where it is a paragraph after its first (#2062): the
+  item's later blocks leave the list with it, and out of it a lazy `--` or `===` in that paragraph,
+  or a rule right under it, would underline it. `- one⏎⏎  more⏎--` leaves `one⏎⏎  more⏎\--`, and
+  `- one⏎⏎  more⏎---` leaves `one⏎⏎  more⏎⏎---`. With Track Changes on, the backslashes are one
+  replacement of that paragraph's text (`<!--sub k3x9 more\n-\x2d-->`), beside the marker's
+  deletion, and the blank line an insertion of a line break, all the key's marks in one `group`
+  (§5.4), one decision: no order takes the marker out and leaves the line that would underline the
+  paragraph (the second look at #2146). Where the format can't write those
+  finer forms as planned (in a quote), the marker's removal and those lines are one replacement of
+  the list at once. Where neither is written as planned (a backslash in both paragraphs, a
+  backslash and a blank line in the last, lines that move by the item's offset), the item is kept.
+  The replacement never writes a mark's marker again as new text: beside a pending change in the
+  paragraph it starts after the change's last marker, where text is left on that line
+  (`more<!--ins k3x9--> y<!--/k3x9--> and⏎--`), and otherwise the item is kept.
 - A rule or an underline under the next item, which then starts a list of its own, stays under it:
   the lines under that item read as they did. With Track Changes on the marker's removal is written
   as a replacement of the list at once.
@@ -3148,7 +3182,18 @@ follows; the pandoc block's is under it.
   person, in either order, goes through (the review of #2086). Not yet where the joined line holds
   a marker: that reject is refused (#2104). Where the other person's insertion follows their
   split (`<!--split m2bd-->⏎<!--ins …-->new <!--/…-->more`), the fold would make that line an HTML
-  block, and the closer stays after the tag on its line, as above.
+  block, and the closer stays after the tag on its line, as above. Where text follows the image on
+  its line and no other person's split does (`![a](b.png)more`, given a size that parts it), only
+  the author's own new split would part them, after the closer on the tag's line, and the closer
+  can't start the text's line, which a reader would then take for HTML. The paragraph is written
+  as one replacement (§3.12), the parting and the text in its new text:
+  `<!--sub k3x9 ![a](b.png)more-->⏎⏎<img …>⏎⏎more<!--/k3x9-->` (#2105). It is kept only where
+  it reads as its newest view; otherwise the first write stands. An agent's `str_replace` that
+  makes this shape is written the same way, as one edit, where its words would collide or read
+  otherwise (§3.11). Not yet where the text ends in a closing delimiter at the end of the document
+  (`![a](b.png)*more*`): the closer then stands on a line of its own, and the newest view ends
+  with one more blank line than the untracked write (#2019's cause); an agent's edit there is
+  refused as before.
 
 ### 3.6 Nesting
 
