@@ -45,7 +45,6 @@ const shapes: [string, string][] = [
   ['- [ ] Send<ins> now</ins>⏎- [x] ‸Book', '- [x] Book'],
   ['- [ ] Send⏎- [x] ‸Book<del  old>', '- [x] Book<!--del #  old-->'],
   ['- [ ] Send⏎- [x] ‸Book<fmt +check>', '- [x] Book<!--fmt # +check-->'],
-  ['- [ ] Send<split>⏎- [ ] more⏎- [x] ‸Book', '- [x] Book'],
   ['- [ ] Send<del  old⏎- [ ] gone>⏎- [x] ‸Book', '- [x] Book'],
 ];
 
@@ -91,15 +90,19 @@ it('types into the done item after the Return', () => {
   expect(body(newestView(on.file).text)).toBe('- [ ] Send\n- [ ] \n- [x] Call Book\n- [ ] Order');
 });
 
-// No line above in the item's container: the key writes as for any task, the empty item a copy of
-// the box (the done line keeps it), and the file still reads as Markdown.
+// No line above in the item's container, or a pending split on the line above or making it (the
+// format writes a break beside one, in a list of `*`, over the whole list and another person's marks
+// after it): the key writes as for any task, the empty item a copy of the box (the done line keeps
+// it), and the file still reads as Markdown.
 for (const doc of [
   '- [x] ‸Book⏎- [ ] Order',
   '> - [x] ‸Book⏎> - [ ] Order',
   'Intro⏎⏎> - [x] ‸Book',
+  '- [ ] Send<split>⏎- [ ] more⏎- [x] ‸Book',
 ]) {
   it(`keeps the copy of the box: ${doc}`, () => {
-    const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, expect: {} });
+    const others = doc.includes('<') ? { others: 'bo' as const } : {};
+    const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, ...others, expect: {} });
     checkInvariants(on);
     expectSound(doc, on.file);
     expect(on.refusals).toEqual([]);
@@ -126,4 +129,23 @@ it("keeps the done item's own insertion", () => {
   expect(on.refusals).toEqual([]);
   expect(body(newestView(on.file).text)).toBe(body(newestView(off.file).text));
   expect(body(rejectAda(on.file))).toBe(body(on.start));
+});
+
+// Return twice in a list of `*` with another person's paragraph after it: the second Return writes as
+// before, beside the first one's split, and Bo's insertion stays his.
+it('keeps the second Return beside the first one', () => {
+  const doc = '* [ ] Send⏎* [x] ‸Book⏎⏎Last <ins>bo </ins>para';
+  const on = runScript({
+    name: doc,
+    doc,
+    keys: ['Enter', 'Enter'],
+    tc: true,
+    others: 'bo',
+    expect: {},
+  });
+  checkInvariants(on);
+  expectSound(doc, on.file);
+  expect(on.refusals).toEqual([]);
+  expect(bos(on.file)).toBe(bos(on.start));
+  expect(body(on.file)).toMatch(/Last <!--ins z[a-z0-9]+-->bo <!--\/z[a-z0-9]+-->para$/);
 });

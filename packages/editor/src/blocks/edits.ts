@@ -821,6 +821,11 @@ function doneTaskAbove(
   let k = n - 1;
   while (k > 1 && BLANK.test(doc.line(k).text)) k--;
   if (BLANK.test(doc.line(k).text)) return null;
+  // A pending split on that line, or the line a split made (a Return made there, or here before):
+  // the format writes a second break beside it, in a list of `*`, as a replacement of the whole list,
+  // which takes in another person's marks after it. The key writes as before there.
+  const split = /<!--split [a-z0-9]+-->/;
+  if (split.test(doc.line(k).text) || (k > 1 && split.test(doc.line(k - 1).text))) return null;
   if (first && quotes(doc.line(k).text) !== quotes(item.line.text)) return null;
   const at = doc.line(k).to;
   const insert = `${between}${line}`;
