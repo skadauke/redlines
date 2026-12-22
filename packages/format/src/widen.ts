@@ -1979,7 +1979,7 @@ function listy(text: string, at: number): boolean {
  * first item: a write in one item can end the list, or join it to another, and change how its
  * other items read. The cost is the list's length, not the file's.
  */
-function containerStart(text: string, from: number, list = true): number {
+function containerStart(text: string, from: number): number {
   for (;;) {
     if (from <= 0) return 0;
     const indented = text[from] === ' ' || text[from] === '\t';
@@ -1992,8 +1992,8 @@ function containerStart(text: string, from: number, list = true): number {
     const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
     let above = before < 0 ? 0 : before + 2;
     while (text[above] === '\n') above++;
-    // An item's line goes on up only while the paragraph above is of its list, and with `list`.
-    if (!indented && (!list || !listy(text, above))) return from;
+    // An item's line goes on up only while the paragraph above is of its list.
+    if (!indented && !listy(text, above)) return from;
     from = above;
   }
 }
@@ -2006,14 +2006,8 @@ function containerStart(text: string, from: number, list = true): number {
  * paragraph wrote a paragraph at the first column, which ended the list, and the next item's
  * paragraphs read as code). The cost is the list's length.
  */
-function containerEnd(
-  text: string,
-  from: number,
-  to: number,
-  limit = text.length,
-  list = true,
-): number {
-  const inList = list && listy(text, from);
+function containerEnd(text: string, from: number, to: number, limit = text.length): number {
+  const inList = listy(text, from);
   for (;;) {
     let next = to;
     while (next < limit && text[next] === '\n') next++;
@@ -2039,9 +2033,9 @@ function stretchOf(
   const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
   const nextBreak = body.indexOf('\n\n', stretch.to);
   // (an indented stretch is read from its container's own line)
-  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2, false);
+  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
   // (and to the end of its container, past the indented paragraphs under it)
-  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak, body.length, false);
+  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
@@ -2217,11 +2211,9 @@ export function ordersReadNear(
     // The stretch is read from its container's own line (`containerStart`) to the end of the
     // container's paragraphs under it (`containerEnd`), and only the marks of the paragraphs it
     // started with are decided: the container's other lines are read as they stand, so that a long
-    // item adds no marks to decide. Delimiters pair only inside a paragraph, so the item's own line
-    // is enough, not its whole list (#2204: a picture written in a 790 KB loose list read the list,
-    // 2.7 s).
-    from = containerStart(file, near, false);
-    to = containerEnd(file, from, nearEnd, end, false);
+    // item adds no marks to decide.
+    from = containerStart(file, near);
+    to = containerEnd(file, from, nearEnd, end);
     ids = new Set<string>();
     let grown = false;
     for (const mark of parsed.marks) {
