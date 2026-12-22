@@ -26,6 +26,8 @@ import {
   addedHole,
   heldChange,
   journeyKeys,
+  LIST_ENV,
+  unknownSkip,
   missingJourney,
   formatProof,
   formatReport,
@@ -816,6 +818,9 @@ export async function laterAt(gh, facts, merge, warnings) {
         onMain: onMain.status === 'ahead' || onMain.status === 'identical',
         outside: files ? outsideJourneys(files) : "GitHub's comparison, which listed no files",
         held: files ? heldChange(files) : null,
+        changed: (files ?? [])
+          .filter((file) => file.filename.startsWith(JOURNEYS_DIR))
+          .map((file) => file.filename.slice(JOURNEYS_DIR.length)),
       };
     } catch (error) {
       warnings.push(
@@ -1178,9 +1183,12 @@ async function leads(gh, link) {
  * journeys' config nor their package, nor remove or rename a spec.
  * @param {string} top this checkout @param {string} merge the final PR's merge commit
  * @param {string} sha this checkout's commit @param {unknown} list its own `--list`
- * @returns {{ sha: string, listed: number } | null} null: the commit isn't after the merge
+ * @param {import('./epic-close.mjs').Excused[]} excused the run's excused skips, each of which
+ *   the merge's own spec must make (`unknownSkip`)
+ * @returns {{ sha: string, listed: number, skips: number } | null} null: the commit isn't after
+ *   the merge
  */
-export function heldToFinished(top, merge, sha, list) {
+export function heldToFinished(top, merge, sha, list, excused) {
   if (run('git', ['cat-file', '-e', `${merge}^{commit}`], top) === null) {
     throw new Error(`this checkout doesn't have the merge ${merge.slice(0, 9)}: fetch main`);
   }
@@ -1221,7 +1229,7 @@ export function heldToFinished(top, merge, sha, list) {
       path.join(journeys, 'node_modules/.bin/playwright'),
       ['test', '--list', '--reporter=json'],
       journeys,
-      { JOURNEYS_PROJECTS: 'all', JOURNEYS_LONG: '' },
+      LIST_ENV,
     );
     if (!listed)
       throw new Error(`\`playwright test --list\` failed at the merge ${merge.slice(0, 9)}`);
@@ -1235,7 +1243,17 @@ export function heldToFinished(top, merge, sha, list) {
           'a later run has all its journeys',
       );
     }
-    return { sha: merge, listed: count };
+    const unknown = unknownSkip(excused, (file) => {
+      const spec = path.join(journeys, 'tests', file);
+      return existsSync(spec) ? readFileSync(spec, 'utf8') : null;
+    });
+    if (unknown) {
+      throw new Error(
+        `the run skips ${unknown.at} in ${unknown.look} ("${unknown.reason}"), which the finished ` +
+          `code's spec (${merge.slice(0, 9)}) doesn't: a later run skips only where it did`,
+      );
+    }
+    return { sha: merge, listed: count, skips: excused.length };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -1278,10 +1296,7 @@ export async function prove(args) {
       'pnpm',
       ['exec', 'playwright', 'test', '--list', '--reporter=json'],
       journeys,
-      {
-        JOURNEYS_PROJECTS: 'all',
-        JOURNEYS_LONG: '',
-      },
+      LIST_ENV,
     );
     if (!list) throw new Error(`\`playwright test --list\` failed in ${journeys}`);
     const ran = journeysOf(
@@ -1295,7 +1310,13 @@ export async function prove(args) {
     const final = (await finalFor(gh, epic, (await epicIssue(gh, epic)).comments)).finalPr;
     const finished =
       final?.mergeSha && sha !== final.mergeSha && sha !== final.headSha
-        ? heldToFinished(top, final.mergeSha, sha, /** @type {unknown} */ (JSON.parse(list)))
+        ? heldToFinished(
+            top,
+            final.mergeSha,
+            sha,
+            /** @type {unknown} */ (JSON.parse(list)),
+            ran.excused,
+          )
         : null;
     const committed = run('git', ['show', '-s', '--format=%cI', sha], top)?.trim() ?? '';
     if (ran.startedAt && committed && Date.parse(ran.startedAt) < Date.parse(committed)) {

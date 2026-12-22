@@ -72,7 +72,7 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   waits?: 'stephan', needs?: string, sha?: string, names?: string, looks?: string[],
  *   passed?: number, failed?: number, flaky?: number, skipped?: number, absent?: number,
  *   listed?: number, excused?: Excused[], retries?: number, retried?: Retried[],
- *   finished?: { sha: string, listed: number } }} Proof
+ *   finished?: { sha: string, listed: number, skips?: number } }} Proof
  * A journeys proof (`--record`) holds the run against the suite's own list at that commit:
  * `listed` journeys in the four looks, of which `passed`, `flaky`, `failed`, `skipped`, and
  * `absent` (listed, but not in the report), and the skips the run is whole without, `excused`
@@ -80,7 +80,8 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * the run's retries setting (the most of its looks'), and `retried` the journeys that passed only
  * on a retry (`flaky`), by name: none of them is a pass (#2210). `finished`, for a run at a later
  * commit of main (`laterOf`): the final PR's merge commit, and how many journeys its own list has,
- * every one of which the recorder found in the run's list (`missingJourney`).
+ * every one of which the recorder found in the run's list (`missingJourney`), and how many of the
+ * run's skips the finished code's own specs make (`unknownSkip`): all of them, or it isn't written.
  * @typedef {{ path: string, branch: string | null, head: string, merged: boolean }} Worktree
  * @typedef {{ name: string, merged: boolean, own: boolean, date: string }} Branch
  * `own`: it has commits the Epic's branch doesn't.
@@ -111,11 +112,12 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  * `later`: for the newest journeys and look-review proofs at a commit that isn't the finished
  * code, how that commit stands to the final PR's merge into main (`laterOf`, #2210).
  * @typedef {{ from: string, ahead: boolean, onMain: boolean, outside: string | null,
- *   held?: string | null }} Later
+ *   held?: string | null, changed?: string[] }} Later
  * `from`: the merge commit compared with; `ahead`: the commit is after it, in its history;
  * `onMain`: main has the commit; `outside`: the first file changed between the two that isn't
  * under `apps/desktop/journeys/` (a rename counts both its names), or null when none is; `held`:
- * the first change in the folder that the finished code's journeys are held to (`heldChange`).
+ * the first change in the folder that the finished code's journeys are held to (`heldChange`);
+ * `changed`: the files changed in the folder, from inside it, for the step's line.
  * @typedef {{ id: string, phase: Phase, title: string, kind: 'looks' | 'seen', wants: string,
  *   after: string[], onHead?: boolean, testsLater?: boolean,
  *   judge: (facts: Facts) => Verdict }} Step
@@ -262,16 +264,47 @@ export function laterOf(facts, sha) {
   return { from: merge };
 }
 
+/**
+ * The files changed in the journeys' folder since the merge, for the step's line, so that a fix of
+ * one test reads as one: "8 files changed since the merge: 5 specs, src/journey.ts, …". The specs
+ * are counted; the rest are named, or counted past six.
+ * @param {string[]} changed paths from the folder
+ */
+export function changedWords(changed) {
+  const specs = changed.filter((file) => file.startsWith('tests/')).length;
+  const rest = changed.filter((file) => !file.startsWith('tests/'));
+  const parts = [
+    ...(specs ? [count(specs, 'spec')] : []),
+    ...(rest.length > 6 ? [count(rest.length, 'other file')] : rest),
+  ];
+  return `${count(changed.length, 'file')} changed in it since the merge: ${parts.join(', ')}`;
+}
+
 /** The spec files, the config and the package of the journeys, which a later run keeps. */
 const JOURNEYS_HELD = {
   specs: `${JOURNEYS_DIR}tests/`,
+  baselines: `${JOURNEYS_DIR}baselines/`,
   files: [`${JOURNEYS_DIR}playwright.config.ts`, `${JOURNEYS_DIR}package.json`],
 };
 
 /**
+ * The environment of a `playwright test --list` that lists every journey of every look, whatever
+ * the shell has set: each variable the journeys' config reads that narrows the list (`--list`
+ * starts no server, so the port and the address don't matter).
+ */
+export const LIST_ENV = {
+  JOURNEYS_PROJECTS: 'all',
+  JOURNEYS_LONG: '',
+  JOURNEYS_OTHER_GREP: '',
+  CI: '',
+};
+
+/**
  * The first change of a comparison that the finished code's journeys are held to (#2210): a spec
- * file removed or renamed, or the journeys' config or package changed at all (their `testMatch`,
- * `grep`, `grepInvert`, `retries`, `repeatEach`, projects, dependencies). Null when there is none.
+ * file removed or renamed; a baseline picture changed, removed or renamed (the look review judged
+ * those pictures; one added, for an added journey, is fine); or the journeys' config or package
+ * changed at all (their `testMatch`, `grep`, `grepInvert`, `retries`, `repeatEach`, projects,
+ * dependencies). Null when there is none.
  * @param {{ filename: string, previous_filename?: string, status?: string }[]} files
  * @returns {string | null}
  */
@@ -286,6 +319,9 @@ export function heldChange(files) {
       names.some((name) => name.startsWith(JOURNEYS_HELD.specs))
     ) {
       return `\`${file.previous_filename ?? file.filename}\` was ${file.status}`;
+    }
+    if (file.status !== 'added' && names.some((name) => name.startsWith(JOURNEYS_HELD.baselines))) {
+      return `the baseline \`${file.previous_filename ?? file.filename}\` was ${file.status ?? 'changed'}`;
     }
   }
   return null;
@@ -314,6 +350,23 @@ export function journeyKeys(list) {
  */
 export function missingJourney(finished, later) {
   for (const [key, n] of finished) if ((later.get(key) ?? 0) < n) return key;
+  return null;
+}
+
+/**
+ * The first skip of a later run that the finished code's own specs don't make, or null: by what
+ * Playwright reported, so no spelling of a skip escapes it. A skip is the finished code's when the
+ * merge's version of its spec file has its reason, word for word (spaces and line breaks aside).
+ * @param {Excused[]} excused the run's excused skips
+ * @param {(file: string) => string | null} specAt the merge's text of a spec, by its file in the report
+ * @returns {Excused | null}
+ */
+export function unknownSkip(excused, specAt) {
+  for (const skip of excused) {
+    const file = skip.at.replace(/:\d+$/, '');
+    const text = specAt(file)?.replace(/\s+/g, ' ');
+    if (!text?.includes(skip.reason)) return skip;
+  }
   return null;
 }
 
@@ -937,7 +990,11 @@ function judgeJourneys(facts) {
   if (!isHead(facts, proof.sha)) {
     let after = laterOf(facts, proof.sha);
     // The run is held to the finished code's own journeys, which the recorder listed at the merge.
-    if (after && !('why' in after) && proof.finished?.sha !== after.from) {
+    if (
+      after &&
+      !('why' in after) &&
+      (proof.finished?.sha !== after.from || proof.finished.skips === undefined)
+    ) {
       after = {
         why: `the run wasn't held to the journeys the merge ${short(after.from)} lists: record it again`,
       };
@@ -1008,8 +1065,11 @@ function judgeJourneys(facts) {
       (proof.retries ? `, each on its first try (retries ${proof.retries})` : '') +
       (excused.length ? `, but ${excusedWords(excused)}` : '') +
       (later && proof.sha
-        ? `; ${laterWords('the run is', proof.sha, later.from)}, and has all ` +
-          `${proof.finished?.listed ?? 0} of the finished code's journeys`
+        ? `; ${laterWords('the run is', proof.sha, later.from)} (` +
+          `${changedWords(facts.later?.[proof.sha]?.changed ?? [])}), lists all ` +
+          `${proof.finished?.listed ?? 0} of the finished code's journeys by title and look, and ` +
+          `skips only where its specs skip (${proof.finished?.skips ?? 0}); their bodies, the ` +
+          "harness and the scripts are the fix's own review's to read"
         : ''),
     proof.url,
   );
