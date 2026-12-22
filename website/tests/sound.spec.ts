@@ -6,9 +6,14 @@ import { noSidewaysScroll } from './helpers';
 
 test('is reached from the footer, and links back home', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('contentinfo').getByRole('link', { name: 'How the file is kept sound' }).click();
+  await page
+    .getByRole('contentinfo')
+    .getByRole('link', { name: 'How the file is kept sound' })
+    .click();
   await expect(page).toHaveURL(/\/sound\/$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'How the file is kept sound' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'How the file is kept sound' }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'What doesn’t hold yet' })).toBeVisible();
   await page.getByRole('link', { name: /home$/ }).click();
   await expect(page.locator('#hero-title')).toBeVisible();
@@ -33,3 +38,19 @@ for (const width of [320, 375, 768, 1120]) {
     expect(await noSidewaysScroll(page)).toBe(true);
   });
 }
+
+// With SITE_URL set, as the deploy sets it (CI builds the smoke test's site so), the page names
+// itself, not the home page, as its canonical address, and has the site's social image.
+test('has its own canonical link and a social image', async ({ page, request }) => {
+  const site = process.env.SITE_URL;
+  test.skip(!site, 'the site was built without SITE_URL');
+  await page.goto('/sound/');
+  const base = `${site!.replace(/\/$/, '')}/`;
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `${base}sound/`);
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', `${base}sound/`);
+  const image = await page.locator('meta[property="og:image"]').getAttribute('content');
+  expect(image).toBe(`${base}opengraph-image.png`);
+  expect((await request.get(new URL(image!).pathname)).ok()).toBe(true);
+  await page.goto('/');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', base);
+});

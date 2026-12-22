@@ -8,14 +8,22 @@ import { SoundDiagram } from '../../../components/sound-diagram';
 import { links, sound } from '../../../lib/site';
 import { product } from '../../../site.config.mjs';
 
+// As the layout does for the home page: the canonical and Open Graph URLs only where the deploy
+// sets SITE_URL (layout.tsx's metadataBase), each this page's own.
+const siteUrl = process.env.SITE_URL || undefined;
+
 export const metadata: Metadata = {
   title: sound.title,
   description: sound.description,
+  ...(siteUrl ? { alternates: { canonical: '/sound/' } } : {}),
   openGraph: {
     type: 'website',
     siteName: product.name,
     title: sound.title,
     description: sound.description,
+    ...(siteUrl ? { url: '/sound/' } : {}),
+    // The site's social image (src/app/opengraph-image.png), which a page's own openGraph replaces.
+    images: [{ url: '/opengraph-image.png', width: 1200, height: 630, type: 'image/png' }],
   },
 };
 
@@ -37,10 +45,7 @@ export default function Sound() {
       </header>
       <main id="main">
         <section aria-labelledby="sound-title" className="pt-10 pb-16">
-          <h1
-            id="sound-title"
-            className="font-display text-hero font-bold text-balance"
-          >
+          <h1 id="sound-title" className="font-display text-hero font-bold text-balance">
             {sound.heading}
           </h1>
           <p className="mt-5 max-w-[38rem] text-17 text-pretty text-ink-2">{sound.lede}</p>

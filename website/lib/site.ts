@@ -197,21 +197,21 @@ export const footer = {
 /** The page at /sound/: what keeping the file sound means, how it is done, and what doesn't hold yet. */
 export const sound = {
   title: `How ${name} keeps the file sound`,
-  description: `What ${name} checks before it writes an edit to a Markdown file with tracked changes, how those checks are tested, and what doesn’t hold yet.`,
+  description: `How ${name} writes an edit into a Markdown file with tracked changes, what each step checks, how the checks are tested, and what doesn’t hold yet.`,
   home: `${name} home`,
   heading: 'How the file is kept sound',
-  lede: `A ${name} document is a Markdown file, with its tracked changes and comments written inside it. One character in the wrong place can change how Markdown reads a line: a marker at the start of a line, or a blank line in a list. So every edit is checked before it is written, and the checks are tested on random documents.`,
+  lede: `A ${name} document is a Markdown file, with its tracked changes and comments written inside it. One character in the wrong place can change how Markdown reads a line: a marker at the start of a line, or a blank line in a list. So edits are written by rules that keep markers out of those places, each write is checked again before it goes into the file, and the rules are tested on random documents.`,
   means: {
     title: 'What sound means',
     body: `Three things are meant to be true of every file ${name} writes.`,
     cards: [
       {
         title: 'Their changes stay theirs',
-        body: 'When you edit next to a co-author’s pending change, their change keeps its words and their name, and it can still be accepted or rejected on its own. If your edit is written as a replacement of a whole paragraph or list, their change is kept inside it.',
+        body: 'When you edit next to a co-author’s pending change, their change keeps its words and their name, and it stays a change that can be accepted or rejected. If your edit is written as a replacement of a whole paragraph or list, their change is kept inside it.',
       },
       {
-        title: 'Any order gives a real document',
-        body: 'Accept and reject the pending changes in any order. Every order ends in the same words, and Markdown reads the result as the editor showed it.',
+        title: 'The order of decisions doesn’t matter',
+        body: 'Accept and reject the pending changes in any order the editor allows. Some can only be decided once the change next to them is, and the editor says which comes first. The same decisions are meant to end in the same words, read by Markdown as the editor showed them.',
       },
       {
         title: 'It stays plain Markdown',
@@ -221,17 +221,17 @@ export const sound = {
   },
   held: {
     title: 'How each edit is checked',
-    body: 'An edit goes through up to three steps. Before anything is written, the new file is read as Markdown: the newest text must be your edit, the old text must be as it was, and the change must work both when it is accepted and when it is rejected.',
+    body: 'An edit goes through up to three steps. Each one checks something different.',
     steps: [
       {
         title: 'Marks around the words',
-        body: 'The edit is first written in its smallest form: marks around just the words you changed.',
-        outcome: 'Reads right: written.',
+        body: 'Most edits are written as marks around just the words you changed, placed by the format’s rules. The written file is checked again: its newest text is compared with your edit, and its old text with the file’s. Beside emphasis and other people’s changes, the paragraph is also read in each order of decisions, for up to four changes; past four, the edit is widened.',
+        outcome: 'Passes: written.',
       },
       {
         title: 'A replacement of the whole piece',
-        body: 'If those marks would read differently in some order, the edit is widened. The smallest whole piece that holds it, such as a paragraph, a list item, a list or a table, is written as one replacement, with other people’s changes kept inside.',
-        outcome: 'Reads right: written.',
+        body: 'Where the rules have no sound place for the marks, or the check finds that the file reads otherwise, the edit is widened. The smallest whole piece that holds it, such as a paragraph, a list item, a list or a table, is written as one replacement, with other people’s changes kept inside. Before it is written, accepting it must give your edit, the old text must read as it was, and rejecting it must work.',
+        outcome: 'Passes: written.',
       },
       {
         title: 'Ask first',
@@ -240,9 +240,9 @@ export const sound = {
       },
     ],
     otherwise: 'Otherwise',
-    /** The small picture in the diagram's second step. */
+    /** The small picture under the steps, of step 2. */
     example: {
-      label: 'A paragraph replaced, with Bo’s change inside it',
+      label: 'Step 2: a paragraph replaced, with Bo’s change inside it',
       old: 'Old text',
       new: 'New text',
       theirs: 'Bo’s pending change, kept',
@@ -251,11 +251,11 @@ export const sound = {
   tested: {
     title: 'How the checks are tested',
     points: [
-      'A second reader. The tests judge each file with a Markdown reader written by other people, not with the editor’s own reading.',
-      'Every order. The tests accept and reject the changes in a file in every order, and hold each result to what the editor shows.',
+      'A second reader. Most checks judge the file with a Markdown reader written by other people, not with the editor’s own reading.',
+      'Every order, within bounds. The tests accept and reject the changes in every order the editor allows in small files, and in sampled orders in larger ones, and hold each result to what the editor shows.',
       'Random documents. The tests draw documents with other people’s insertions, deletions, replacements and comments, and edit them with random keys. Each draw starts from a saved number, so a failure can be repeated.',
       'Before and after. A change to how edits are written is run against the version before it on the same random documents, and every case where the two disagree is looked at.',
-      'A review that tries to break it. Each such change is reviewed by someone who did not write it.',
+      'A second review. Each such change gets a second review, separate from whoever wrote it, whose job is to break it.',
     ],
     proved:
       'Two of the rules have a written proof in the format’s specification. The rest are tested, not proved.',
@@ -264,14 +264,54 @@ export const sound = {
     title: 'What doesn’t hold yet',
     body: 'These are the limits and the bugs found so far. The list is what has been found, not a count of what is there.',
     items: [
-      { title: 'Link definitions', body: 'An edit on the line that gives a link its address, at the foot of a document, can write a marker on that line. The link then loses its address.' },
-      { title: 'Your own change, in rare orders', body: 'A key typed inside your own pending change, beside another change at the end of the paragraph, can read differently in some order of decisions.' },
-      { title: 'Emphasis beside a co-author’s italic', body: 'A few pastes of `*` or `_` right inside another person’s pending italic can read differently in some order of decisions.' },
-      { title: 'Grid tables', body: 'In `.qmd` and `.Rmd` files, a few shapes of grid table in a list item or a quote are not recognized, and an edit in one can break the table.' },
-      { title: 'Large edits', body: 'An edit whose smallest whole piece is more than eight blocks long is not written as one replacement. You are asked, and the edit is made without tracking.' },
-      { title: 'One refusal on purpose', body: 'Where another person’s change ends exactly at the edge of the piece, and the piece with the block beside it can’t hold the change either, no replacement is written. You are asked whether to make the edit without tracking, and an agent is told no.' },
-      { title: 'Other tools', body: 'A tool that re-wraps lines or rewrites the whole file can move markers to the start of lines. A tool that passes HTML through shows the hidden text.' },
-      { title: 'What only the app shows', body: 'Layout, selection and typing methods for other languages are checked in the app by hand, not by the automatic tests.' },
+      {
+        title: 'Link definitions',
+        body: 'An edit on the line that gives a link its address can write a marker on that line. The link then loses its address.',
+      },
+      {
+        title: 'Your own change, in rare orders',
+        body: 'A key typed inside your own pending change, beside another change at the end of the paragraph, can read differently in some order of decisions.',
+      },
+      {
+        title: 'Emphasis beside a co-author’s italic',
+        body: 'Typing inside another person’s pending italic, or right after it, is refused. A paste that ends in `*` just before its closing `_` is written, and can read differently in some order of decisions.',
+      },
+      {
+        title: 'Raw text in quotes and lists',
+        body: 'Inside a quote or a list item, the text of a `pre` or `title` tag is not kept apart, so a marker can land in it.',
+      },
+      {
+        title: 'Grid tables',
+        body: 'In `.qmd` and `.Rmd` files, a few shapes of grid table in a list item or a quote are not recognized, and an edit in one can break the table.',
+      },
+      {
+        title: 'Large edits',
+        body: 'An edit whose smallest whole piece is more than eight blocks long is not written as one replacement. You are asked, and the edit is made without tracking.',
+      },
+      {
+        title: 'One refusal on purpose',
+        body: 'Where another person’s change ends exactly at the edge of the piece, and the piece with the block beside it can’t hold the change either, no replacement is written. You are asked whether to make the edit without tracking, and an agent is told no.',
+      },
+      {
+        title: 'Merging with git',
+        body: 'Copies merged with plain git often conflict in the list at the end of the file, since every new change adds a line to it. Keeping both sides resolves it, by hand or by an agent.',
+      },
+      {
+        title: 'Other editors',
+        body: 'A tool that re-wraps lines, or rewrites the whole file when it opens it, can move markers to the start of lines. A renderer that passes HTML through shows the hidden text.',
+      },
+      {
+        title: 'Converting the file',
+        body: 'Converting the file into some other apps’ document formats drops every marker: every change is accepted and every comment is lost.',
+      },
+      {
+        title: 'What only the app shows',
+        body: 'Layout, selection and typing methods for other languages are only partly checked, by hand in the app, and not by the automatic tests.',
+      },
+      {
+        title: 'Live editing between people',
+        body: 'Several people editing one file at the same moment is not built yet. Two windows of one Mac stay in sync today.',
+      },
     ],
   },
   more: {

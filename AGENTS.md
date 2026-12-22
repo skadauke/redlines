@@ -450,9 +450,9 @@ repo root.
   the behavior) in the same PR. Before you change how an edit is written, read
   [docs/hardening.md](docs/hardening.md): the five properties the format is built to hold, what
   holds them, what is known not to hold, and how to add a rule without loosening one; and
-  [docs/soundness.md](docs/soundness.md), how one edit is checked before it is written (the widen,
-  the gate, every order of decisions, the differential, the random suites at 300 draws), with the
-  commands.
+  [docs/soundness.md](docs/soundness.md), how one edit is checked before it is written (the fine
+  write, the widen and its gate, and what each checks) and what the tests hold (every order of
+  decisions, within its bounds, the random suites, the differential), with the commands.
 - Add or update vitest tests for new or changed behavior, next to the code.
 - Run `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm format:check` before finishing. Run
   `pnpm format` to fix formatting.
