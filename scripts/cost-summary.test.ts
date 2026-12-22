@@ -4,7 +4,14 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NEAR, escaped, parseReadings, parseReport, summaryOf } from './cost-summary.mjs';
+import {
+  NEAR,
+  escaped,
+  parseReadings,
+  parseReport,
+  readReport,
+  summaryOf,
+} from './cost-summary.mjs';
 
 // A report of the test's own, so that its deliberate misses never reach the timing job's report
 // (CI's timing job runs this file too, with the recorder loaded for its own report).
@@ -145,8 +152,39 @@ describe('a report as a run leaves it', () => {
     expect(readings).toHaveLength(1);
     expect(skipped).toBe(2);
     expect(summaryOf(readings, '/r', skipped).markdown).toContain(
-      '2 lines of the report skipped: cut short, or a reading or bound that is not a finite number.',
+      '2 lines of the report skipped: cut short, a reading or bound that is not a finite number, ' +
+        'or a file, test or verdict missing.',
     );
+  });
+
+  it('skips a line without its file, test or verdict, and a line that is not an object', () => {
+    const line = { file: '/r/a.test.ts', test: 't', reading: 1, bound: 2, op: '<', pass: true };
+    const without = (key: keyof typeof line) =>
+      JSON.stringify(Object.fromEntries(Object.entries(line).filter(([k]) => k !== key)));
+    const text = [
+      JSON.stringify(line),
+      without('file'),
+      without('test'),
+      without('pass'),
+      'null',
+      '3',
+    ].join('\n');
+    const { readings, skipped } = parseReport(text);
+    expect(readings).toHaveLength(1);
+    expect(skipped).toBe(5);
+    expect(() => summaryOf(readings, '/r', skipped)).not.toThrow();
+  });
+
+  it('reads no report as no readings, and says so when the report is a folder', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'cost-report-folder-'));
+    expect(readReport(path.join(folder, 'none.jsonl'))).toEqual({
+      readings: [],
+      skipped: 0,
+      note: '',
+    });
+    const read = readReport(folder);
+    expect(read.readings).toEqual([]);
+    expect(read.note).toBe('The report could not be read (EISDIR).\n');
   });
 
   it('puts the measurements before the counts, which no load moves', () => {

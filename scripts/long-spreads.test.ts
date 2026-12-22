@@ -23,8 +23,35 @@ const CEILING: Record<string, number> = {
   'packages/format/src/own-sub-again.ts': 2,
 };
 
-/** The calls of a file that the lint's selectors find: `push`, `unshift`, `Math.min` or `Math.max`
- * with an argument that spreads anything but an array literal. */
+/** A call's name, written `a.name` or `a['name']`, and what it is called on. */
+function member(node: ts.Expression): { name: string; target: ts.Expression } | undefined {
+  if (ts.isPropertyAccessExpression(node)) return { name: node.name.text, target: node.expression };
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) {
+    return { name: node.argumentExpression.text, target: node.expression };
+  }
+  return undefined;
+}
+
+const named = (node: ts.Expression, name: string) => ts.isIdentifier(node) && node.text === name;
+
+/** Whether a call by this name, on this, passes a spread's items as its arguments. */
+function spreads(name: string, target: ts.Expression): boolean {
+  if (named(target, 'Math')) return /^(min|max)$/.test(name);
+  if (named(target, 'String')) return /^(fromCharCode|fromCodePoint)$/.test(name);
+  if (named(target, 'Array')) return name === 'of';
+  return /^(push|unshift|splice|concat)$/.test(name);
+}
+
+/** A spread of anything but an array literal that spreads nothing. */
+const long = (argument: ts.Expression) =>
+  ts.isSpreadElement(argument) &&
+  (!ts.isArrayLiteralExpression(argument.expression) ||
+    argument.expression.elements.some(ts.isSpreadElement));
+
+/** The calls of a file that the lint's selectors find (eslint.config.js's `LONG_SPREAD_RULES`):
+ * a spread of a long array into `push`, `unshift`, `splice`, `concat`, `Math.min` or `Math.max`,
+ * `String.fromCharCode` or `fromCodePoint`, `Array.of` or `new Array`, any spelling of them, and the
+ * same by `apply` or `Reflect.apply`. */
 function spreadsIn(file: string): number {
   const source = ts.createSourceFile(
     file,
@@ -34,20 +61,15 @@ function spreadsIn(file: string): number {
   );
   let count = 0;
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const name = node.expression.name.text;
-      const target = node.expression.expression;
-      const math = ts.isIdentifier(target) && target.text === 'Math';
-      if (
-        (!math && (name === 'push' || name === 'unshift')) ||
-        (math && /^(min|max)$/.test(name))
-      ) {
-        for (const argument of node.arguments) {
-          if (ts.isSpreadElement(argument) && !ts.isArrayLiteralExpression(argument.expression)) {
-            count++;
-          }
-        }
-      }
+    if (ts.isCallExpression(node)) {
+      const call = member(node.expression);
+      if (call && spreads(call.name, call.target)) count += node.arguments.filter(long).length;
+      const applied = call?.name === 'apply' ? member(call.target) : undefined;
+      if (applied && spreads(applied.name, applied.target)) count++;
+      if (call && named(call.target, 'Reflect') && /^(apply|construct)$/.test(call.name)) count++;
+    }
+    if (ts.isNewExpression(node) && named(node.expression, 'Array')) {
+      count += (node.arguments ?? []).filter(long).length;
     }
     ts.forEachChild(node, visit);
   };
