@@ -1,3 +1,4 @@
+// @whole-tree: reads plugins/themes/src/tokens.css
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import documentCss from './document.css?raw';

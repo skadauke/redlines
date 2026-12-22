@@ -40,7 +40,8 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 - The Quick Look check and the look review are seen at a commit, which the one who saw them says:
   `--sha <commit>`, or the clean checkout `--prove` runs in. The script never fills in the Epic's
   head for them, and GitHub must know the commit. A proof of other code doesn't count, unless only
-  inert files (below) changed since.
+  inert files (below) changed since, or, for the look review, it is at the later commit of main
+  that the journeys' run recorded (below).
 - A proof is dated by its comment's last edit: an old comment edited later counts from the edit.
 - The walk and the Test Drive page count only when written after the test build; the page's source
   must name the build's commit, as its build tag does.
@@ -51,9 +52,15 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 of the finished code, then record the run there:
 
 ```sh
-JOURNEYS_PROJECTS=all pnpm journeys
+env -u CI JOURNEYS_PROJECTS=all pnpm journeys --retries=0
 node scripts/epic-close.mjs <epic> --record journeys
 ```
+
+The run has no retries (#2210). The journeys' Playwright config gives one retry when `CI` is set
+(`retries: process.env['CI'] ? 1 : 0` in `apps/desktop/journeys/playwright.config.ts`), so the
+command unsets `CI`, and `--retries=0` says it whatever the config says. A retry turns a timing race
+into a pass on the second try, which is no pass; a test that ran more than once and didn't pass
+(its retry failed or skipped itself) is named as that.
 
 It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report` inside
 the same checkout's `apps/desktop/journeys`) and the checkout's commit. It holds the report against
@@ -62,14 +69,20 @@ without `@long`), journey by journey and look by look. It refuses:
 
 - a checkout with uncommitted changes, or a report older than the commit;
 - a partial run: a journey of the list absent from the report (a `-g`, a spec file, a shard, a
-  look left out, a run cut short) or skipped, but for the skips below.
+  look left out, a run cut short) or skipped, but for the skips below;
+- a report that doesn't say its retries setting (its config's projects), and a run with retries
+  above 0 in which any test ran more than once: run it again with none. A run with retries in which
+  every test passed on its first try is recorded, and its proof says so;
+- a report that doesn't say its `repeatEach`, a run with `--repeat-each` above 1, and a report
+  that has one test more than once in a look: a pass in one repeat would hide a failure in
+  another. Each test runs once; where a report has it twice, the worst of the two is counted.
 
 A skipped journey is excused only when both hold:
 
 - the skip is the test's own `test.skip` with a reason: the report's annotation of the test in
   that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
   test skipped by a `.only` elsewhere is not;
-- the same test (its file, place and titles) ran and passed, at once or on a second try, in
+- the same test (its file, place and titles) ran and passed on its first try in
   another of the four looks of the same report (a pass in any other project of a report excuses
   nothing). So a journey skipped in all four looks is never excused, nor one that failed or is
   absent everywhere else. Two tests at one place, made in a loop, are told apart by their titles.
@@ -78,12 +91,66 @@ The journeys that skip themselves in the 200% looks (the window zoom drawn at 10
 wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
 lists each skip it didn't excuse, and why.
 
-The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and each excused skip with its file and line, its titles, its
-look and its reason. The step is done only when every listed journey passed in all four looks or
-was excused, and its line counts the excused skips and names each. A journeys proof without these
-counts is none, and so is one whose excused skip lacks its titles, look or reason, or that excuses
-one test in all four looks.
+**A run at a later commit of main** (#2210). When a journey of the finished code is wrong, not the
+app, its test is fixed on main and the journeys run again there. That run counts for the finished
+code when, and only when, the script reads on GitHub that:
+
+- the final PR has merged, and the run's commit comes after its merge commit;
+- main has the run's commit;
+- every file changed between the merge and the run's commit is under `apps/desktop/journeys/`, by
+  both names of a rename, in a comparison that lists its files and lists fewer than 300 (GitHub
+  lists no more);
+- within the folder, a few things are held as the finished code has them: no spec file under
+  `tests/` was removed or renamed; no baseline picture under `baselines/` was changed, removed or
+  renamed (the look review judged those; one added, for an added journey, is fine); and neither
+  `playwright.config.ts` (its `testMatch`, `grep`, `grepInvert`, `retries`, `repeatEach`, projects)
+  nor `package.json` changed at all.
+
+And the recorder, in the run's checkout, holds the run to the finished code's own journeys before it
+writes the proof. It lists the journeys at the merge commit from that commit's own files (`git
+archive` of the merge into a scratch folder, with the checkout's installed packages, which the
+later commit can't change without changing the lockfile, outside the folder), so nothing the later
+commit holds changes that list. The run's list must have every journey of it, by its titles, in
+every look (a fix may move lines and add journeys), and the folder's changes since the merge may
+add no `.skip(`, `.fixme(`, `.only(` or `@long` (the harness's own vitest tests apart), so the run
+excuses only the skips the finished code had. The proof records the merge and how many journeys it
+lists, and the check takes no later run without them. The skips are held by what Playwright
+reported, too, however a skip is spelled: each skip the run excuses must be one the merge's own spec
+file makes, with the same reason, and the proof records how many there were. Both lists are made with
+every variable the config narrows them by set (`JOURNEYS_PROJECTS=all`, and `JOURNEYS_LONG`,
+`JOURNEYS_OTHER_GREP` and `CI` empty), whatever the shell has. The run must otherwise be the whole,
+plain run above.
+
+That is all a later run is held to: the journeys' titles in each look, their skips, the baselines,
+the config and the package. **What it is not held to:** the tests' bodies and assertions (a test can
+keep its title and lose what it checks), the harness in `src/` (a `settle()` or a matcher made to do
+nothing), `scripts/` (what `pnpm journeys` runs), and tolerances. No list of titles can hold those.
+The guard for them is the fix PR's own review, which is why the fix is a small PR of its own, and why
+the step's line lists what it changed.
+
+The step's line names both commits and what changed between them: "the run is at <commit>, which
+differs from the finished code's merge (<merge>) only in the journeys' folder (8 files changed in it
+since the merge: 5 specs, src/journey.ts, src/settle-lint.ts, src/settle-lint.test.ts), lists all
+<n> of the finished code's journeys by title and look, and skips only where its specs skip (<k>);
+their bodies, the harness and the scripts are the fix's own review's to read". The specs are
+counted, the other files named (or counted, past six), so a fix of one test reads as one.
+Anything else refuses the run, naming the first file outside the folder, the changed setting or
+spec or baseline, the added skip, a skip the merge's spec doesn't make, or the missing journey. The look review takes a later commit only when it is
+the one the journeys' run recorded. No other step takes a later commit; the Quick Look check stays
+on the finished code.
+
+Like every field of a proof, `finished` is the claim of the owner's account, which is also the
+account any agent running as the owner writes with: the check takes it as written, as it does the
+counts.
+
+The proof records how many journeys were listed and how many passed on their first try, passed
+only on a retry (each by its file, line, titles and look), failed, were skipped or were absent; the
+run's retries setting; and each excused skip with its file and line, its titles, its look and its
+reason. The step is done only when every listed journey passed on its first try in all four looks
+or was excused; a journey that passed only on a retry keeps it open, by name. Its line counts the
+excused skips and names each. A journeys proof without these counts or its retries setting is
+none, and so is one whose excused skip lacks its titles, look or reason, or that excuses one test
+in all four looks.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 

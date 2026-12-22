@@ -360,8 +360,12 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
   if (plainPastes.has(event)) {
     if (!text) return false;
     if (rectOf(state)) return pasteRange(view, [[cellFromPlain(text)]]);
+    // At a caret in a cell, lines are one line, their paragraphs joined by `<br>`, as a paste's are.
+    const { from, to } = state.selection.main;
+    const flat = text.replace(/\t/g, ' ');
+    const placed = flat.includes('\n') ? place(state, flat, from, to, undefined, true) : null;
     view.dispatch({
-      ...state.replaceSelection(text.replace(/\t/g, ' ')),
+      ...state.replaceSelection(placed && 'cell' in placed && placed.cell ? placed.text : flat),
       userEvent: 'input.paste',
       scrollIntoView: true,
     });
@@ -470,6 +474,8 @@ function containedLines(
   let top = tree.resolveInner(from, -1);
   let inContainer = false;
   for (let node: typeof top | null = top; node && node.parent; node = node.parent) {
+    // A table's cell is no line of the container: the cell's own paste handles it (#2225).
+    if (node.name === 'Table') return null;
     if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
     top = node;
   }
@@ -533,6 +539,38 @@ function containerPaste(view: EditorView, event: ClipboardEvent, clock: ParseClo
   });
   placedPastes.add(again);
   containedPastes.add(again);
+  if (plainPastes.has(event)) plainPastes.add(again);
+  view.contentDOM.dispatchEvent(again);
+  return true;
+}
+
+/** The pastes `cellPaste` made, which go in as they are. */
+const celled = new WeakSet<Event>();
+
+/**
+ * Plain text of more than one line pasted at a caret in a table cell that `pasteInCells` doesn't
+ * reach (a table in a quote or a list item): one line, its paragraphs joined by `<br>`, as Markdown
+ * pasted there is (`place`), in a paste of its own (#2191). Pasted as it was, its line breaks broke
+ * the table's row. False for any other paste, which CodeMirror puts in as it is.
+ */
+function cellPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): boolean {
+  const raw = event.clipboardData?.getData('text/plain') ?? '';
+  if (celled.has(event) || !raw.includes('\n')) return false;
+  const { from, to } = view.state.selection.main;
+  // No cell without a pipe on the caret's line: a long paste elsewhere isn't read again.
+  if (!view.state.doc.lineAt(from).text.includes('|')) return false;
+  // Whether the caret is in a cell is known before the paste is read as Markdown.
+  const placed = place(view.state, plainText(raw), from, to, clock, true);
+  if (!('cell' in placed) || !placed.cell) return false;
+  event.preventDefault();
+  const converted = new DataTransfer();
+  converted.setData('text/plain', placed.text);
+  const again = new ClipboardEvent('paste', {
+    clipboardData: converted,
+    bubbles: true,
+    cancelable: true,
+  });
+  celled.add(again);
   if (plainPastes.has(event)) plainPastes.add(again);
   view.contentDOM.dispatchEvent(again);
   return true;
@@ -760,7 +798,7 @@ export function clipboard(): Extension {
           read: new Map(),
         };
         const markdown = pastedMarkdown(data, lastCopied, pictures);
-        // One budget for the parser for the paste, whichever way it goes in (#2109).
+        // One clock for the paste's own readings of the tree, whichever way it goes in (#2109).
         const clock = parseClock();
         // List items into a list item are items of that list, whether they came as Markdown or as
         // plain text; one step to undo (blocks/paste.ts).
@@ -773,7 +811,9 @@ export function clipboard(): Extension {
           event.preventDefault();
           return true;
         }
-        if (markdown === null) return containerPaste(view, event, clock);
+        // A table's cell first: its own handling (#2225), then a quote's or an item's (#2191).
+        if (markdown === null)
+          return cellPaste(view, event, clock) || containerPaste(view, event, clock);
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
           pasteMarkdown(view, markdown, clock);
