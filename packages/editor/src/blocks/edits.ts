@@ -1124,8 +1124,12 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
     const next = neighbours(state, block).next;
     const below = next ? blankOf(continuation(state, next)) : '';
     // Under code that is one insertion at the end of its closing line (the same text): the
-    // format writes it as one break there, where two edits would part a quote or an item.
-    if (block.kind === 'code' && last.to < state.doc.length) {
+    // format writes it as one break there, where two edits would part a quote or an item. So it is
+    // at the end of a quote's or an item's text with a block right under it, a rule or the next
+    // item: the two edits are refused together, and the letter typed next went into the text above
+    // (#2069).
+    const contained = block.containers.some((c) => c.kind === 'quote' || c.kind === 'item');
+    if ((block.kind === 'code' || contained) && last.to < state.doc.length) {
       changes[0] = { from: at, insert: `${insert}\n${below}` };
       merged = true;
     } else changes.push({ from: last.to + 1, insert: `${below}\n` });
