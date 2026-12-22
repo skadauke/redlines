@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { previewDecorations } from './decorations.ts';
 import { keptAttributes } from './html-inline.ts';
+import { trackedThemeSpec } from '../tracked/decorations.ts';
 import { baseThemeSpec } from './theme.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -199,5 +200,77 @@ describe('the look of the inline tags (#687)', () => {
     // A translucent amber over the dark page: it stays yellow, and the ink stays readable.
     expect(found?.[2]).toMatch(/^rgba\(187, 128, 9, /);
     expect(style['color']).toBe('inherit');
+  });
+
+  it('the chip of a dropped element grows with the text size, as the margin notes do (#2029)', () => {
+    const chip = rule('.rl-html-chip');
+    // The theme's caption size times the text size held at 1 or more: 13 px at 100%, 26 at 200%.
+    expect(chip['fontSize']).toBe('var(--rl-size-ui-small-scaled)');
+    expect(chip['borderRadius']).toBe('calc(5px * var(--rl-note-scale, 1))');
+    // Its room grows with its own size, never a fixed one.
+    expect(chip['padding']).toBe('0 0.4em');
+  });
+});
+
+describe('an element that draws a line, in someone’s insertion (#2028)', () => {
+  const LEDGER = [
+    '',
+    '<!-- redlines',
+    'version: 1',
+    'people:',
+    '  ada: {name: Ada Lovelace}',
+    '  bo: {name: Bo Chen}',
+    'marks:',
+    '  c4rt: {by: bo, at: 2026-11-10T09:01Z}',
+    '-->',
+    '',
+  ].join('\n');
+  const DOC =
+    'Bo put in <!--ins c4rt--><ins>an ins</ins>, <del>a del</del> and <s>an s</s><!--/c4rt--> here.\n' +
+    LEDGER;
+
+  /** Each line-drawing element of the line, and the author color class of the insertion in it. */
+  function inside(mode: 'redlines' | 'simple') {
+    const editor = editorAt(DOC, DOC.length);
+    editor.setViewMode(mode);
+    return [...editor.view.contentDOM.querySelectorAll('.rl-h-ins, .rl-h-del, .rl-h-s')].map(
+      (element) => {
+        const change = element.querySelector('[class*="rl-ins"]');
+        return {
+          tag: element.tagName.toLowerCase(),
+          change: change?.className.split(' ').find((name) => /^rl-ins/.test(name)),
+          author: change?.className.split(' ').find((name) => /^rl-author-\d$/.test(name)),
+        };
+      },
+    );
+  }
+
+  it('the element is drawn around the change, whose span carries the person’s color class', () => {
+    for (const [mode, change] of [
+      ['redlines', 'rl-ins'],
+      ['simple', 'rl-ins-plain'],
+    ] as const) {
+      const found = inside(mode);
+      expect(
+        found.map(({ tag }) => tag),
+        mode,
+      ).toEqual(['ins', 'del', 's']);
+      for (const element of found) {
+        expect(element.change, `${mode} ${element.tag}`).toBe(change);
+        expect(element.author, `${mode} ${element.tag}`).toMatch(/^rl-author-[1-8]$/);
+      }
+    }
+  });
+
+  it('so the element’s own line takes that person’s color, for every author color', () => {
+    for (const tag of ['ins', 'del', 's', 'strike']) {
+      for (let n = 0; n <= 8; n++) {
+        const rule = trackedThemeSpec[`.rl-h-${tag}:has([class*="rl-ins"].rl-author-${n})`] as
+          Record<string, string> | undefined;
+        expect(rule, `${tag} ${n}`).toEqual({
+          textDecorationColor: n === 0 ? 'var(--rl-ink-2)' : `var(--rl-author-${n})`,
+        });
+      }
+    }
   });
 });

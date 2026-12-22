@@ -5,7 +5,7 @@ import { applyChanges, eolOf } from './changes.ts';
 import type { Eol } from './changes.ts';
 import { EditError } from './errors.ts';
 import { idPositions, splitLedger } from './ledger-join.ts';
-import { findLedger, findLedgers, ledgerHidden, readSpan } from './ledger-read.ts';
+import { findLedger, findLedgers, ledgerHidden, readSpan, spanReadable } from './ledger-read.ts';
 import type { LedgerSpan } from './ledger-read.ts';
 import { scan, scanAfter } from './scan.ts';
 import type { Scan } from './scan.ts';
@@ -316,7 +316,7 @@ export function setLedger(
   const scanned = scan(text);
   const spans = findLedgers(text, scanned);
   const existing = spans.at(-1);
-  if (spans.some((span) => !options.replaceUnreadable && !readSpan(span).valid)) {
+  if (spans.some((span) => !options.replaceUnreadable && !spanReadable(span))) {
     throw new EditError(UNREADABLE_LEDGER, 'unreadable-ledger');
   }
   // A joined document has a ledger for each part: an entry goes to the one its marker reads

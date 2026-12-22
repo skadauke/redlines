@@ -297,6 +297,7 @@ test.describe('a selection of cells @tables', () => {
     if (await j.page.locator('.rl-toolbar').isVisible()) await j.press('Escape');
     await expect(j.page.locator('.rl-toolbar')).toBeHidden();
 
+    await j.settle();
     await j.hover('Count');
     const column = j.page.locator('.rl-col-grip');
     await expect(column).toBeVisible();

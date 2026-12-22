@@ -63,9 +63,18 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in `packages/format/src` and `markdown-linear.test.ts` in `plugins/agents/src` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
-  `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
-  `@vitest-environment happy-dom` comment.
+- `pnpm test`: `vitest run`. The timing tests run only with `REDLINES_COST=check`, since a busy
+  machine can't time them. They are every test file that reads `REDLINES_COST`, such as
+  `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in
+  `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is
+  checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in
+  `packages/format/src`, and `markdown-linear.test.ts` in `plugins/agents/src`. CI's `timing` job
+  sets it, on a runner of its own, in the full runs (the schedule's and a dispatch's, which test the
+  open Epic's branch every two hours) and in every pull request, which runs those its change
+  reaches, all of them in the Epic-to-main one. A push skips them (#1346, #432). Tests are
+  `src/**/*.test.ts` files under `apps/*`, `packages/*` and `plugins/*`, and `scripts/*.test.ts` for
+  the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM
+  starts with a `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
 - `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
   nothing imports, and dependencies no file of their package names, from the workspace's own
