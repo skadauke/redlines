@@ -10,7 +10,7 @@
 // to the start of the second's text, the hidden markers at its edges left outside, which makes it
 // a join for the format and not a deletion "together with other text".
 
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import {
   type ChangeSet,
   type ChangeSpec,
@@ -64,6 +64,7 @@ import {
   isGapLine,
   neighbours,
   NO_TEXT,
+  treeThrough,
 } from './structure.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
@@ -77,8 +78,8 @@ const isEmpty = (state: EditorState, block: Block) =>
 /** A line that is a list marker and nothing else, after its quote markers and the markers of the items it is in. */
 const BARE_LINE = /^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])$/;
 
-const tree = (state: EditorState, to: number) =>
-  ensureSyntaxTree(state, to, 50) ?? syntaxTree(state);
+/** The tree through `to`'s block and the next, with no time budget (`treeThrough`, #2115). */
+const tree = treeThrough;
 
 /** The list items and quotes a block is in, as nodes of the syntax tree, outermost first. */
 function containerNodes(state: EditorState, block: Block): SyntaxNode[] {

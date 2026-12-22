@@ -1,8 +1,8 @@
 # How the format is kept sound
 
 For contributors. It says what a Redlines file is built to hold, what holds each property, what is
-known not to hold, and how to add a rule without loosening one. A draft of the page for readers and
-adopters is [website-hardening-draft.md](website-hardening-draft.md).
+known not to hold, and how to add a rule without loosening one. [soundness.md](soundness.md) walks
+one edit through the checks, and the page for readers and adopters is on the website, at `/sound/`.
 
 A Redlines file is a Markdown file first. Its changes and comments are HTML comments in the text; a
 ledger, one more HTML comment at the end, lists the people, each mark's author and time, the
