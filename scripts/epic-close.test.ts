@@ -500,7 +500,7 @@ describe('thin evidence ticks nothing (the review of #1917)', () => {
       journeys({
         passed: 39,
         flaky: 1,
-        retried: [{ at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark' }],
+        retried: [{ at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true }],
       })?.missing,
     ).toContain(
       '1 journey passed only on a retry, which is no pass: c.spec.ts:40 c.spec.ts › race in dark',
@@ -918,6 +918,8 @@ describe('proofs', () => {
       refused: [],
       retried: [],
       retries: null,
+      repeatEach: null,
+      repeated: [],
       firstTry: true,
       startedAt: '2026-01-10T10:00:00Z',
     });
@@ -1024,6 +1026,8 @@ describe('proofs', () => {
         refused: [],
         retried: [],
         retries: null,
+        repeatEach: null,
+        repeated: [],
         firstTry: true,
         startedAt: '2026-01-10T10:00:00Z',
       });
@@ -1659,7 +1663,11 @@ describe('a journeys run with retries (#2210)', () => {
   const firstTry = { retry: 0, status: 'passed', annotations: [] };
   const report = (retries: number | undefined, raced: boolean) => ({
     config: {
-      projects: LOOKS.map((name) => ({ name, ...(retries === undefined ? {} : { retries }) })),
+      projects: LOOKS.map((name) => ({
+        name,
+        repeatEach: 1,
+        ...(retries === undefined ? {} : { retries }),
+      })),
     },
     suites: [
       {
@@ -1701,7 +1709,7 @@ describe('a journeys run with retries (#2210)', () => {
       },
     ],
   };
-  const race = { at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark' };
+  const race = { at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true };
 
   it('counts a pass on a retry as no pass, by name, and refuses a run with retries that used them', () => {
     const ran = journeysOf(report(2, true), list);
@@ -1754,6 +1762,169 @@ describe('a journeys run with retries (#2210)', () => {
     const handMade = journeysOf(report(0, true), list);
     expect(recordRefusal(handMade)).toBeNull();
     expect(handMade.retried).toEqual([race]);
+  });
+
+  /**
+   * A report of one spec, "race" at c.spec.ts:40, in the shape Playwright 1.65 writes (made with
+   * `--repeat-each=2` and `--retries=1` on a scratch spec): `entries` are its tests, one per look
+   * and repeat, each with its results by try.
+   */
+  type Entry = {
+    look: string;
+    status: string;
+    tries: string[];
+    notes?: { type: string; description?: string }[];
+  };
+  const raceReport = (entries: Entry[], config: { retries?: number; repeatEach?: number }) => ({
+    config: { projects: LOOKS.map((name) => ({ name, ...config })) },
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: [
+          {
+            title: 'race',
+            file: 'c.spec.ts',
+            line: 40,
+            column: 3,
+            tests: entries.map((entry) => ({
+              projectName: entry.look,
+              status: entry.status,
+              annotations: entry.notes ?? [],
+              results: entry.tries.map((status, retry) => ({ retry, status, annotations: [] })),
+            })),
+          },
+        ],
+      },
+    ],
+    stats: { startTime: '2026-01-10T10:00:00Z' },
+  });
+  const raceList = {
+    suites: [
+      {
+        title: 'c.spec.ts',
+        specs: [
+          {
+            title: 'race',
+            file: 'c.spec.ts',
+            line: 40,
+            column: 3,
+            tests: LOOKS.map((look) => ({ projectName: look })),
+          },
+        ],
+      },
+    ],
+  };
+  const passedIn = (look: string): Entry => ({ look, status: 'expected', tries: ['passed'] });
+
+  it('refuses a run with repeats: a pass in one repeat never hides a failure in another', () => {
+    // `--repeat-each=2`, as Playwright writes it: two tests for each look, and in dark the first
+    // repeat failed and the second passed.
+    const repeats = raceReport(
+      LOOKS.flatMap((look) =>
+        look === 'dark'
+          ? [
+              { look, status: 'unexpected', tries: ['failed'] },
+              { look, status: 'expected', tries: ['passed'] },
+            ]
+          : [passedIn(look), passedIn(look)],
+      ),
+      { retries: 0, repeatEach: 2 },
+    );
+    const ran = journeysOf(repeats, raceList);
+    // The worst of the two is counted: the failure.
+    expect(ran).toMatchObject({ passed: 3, failed: 1, repeatEach: 2 });
+    expect(ran.repeated).toHaveLength(4);
+    expect(recordRefusal(ran)).toContain('the run had repeat-each 2');
+    expect(recordRefusal(ran)).toContain('a pass in one repeat hides a failure in another');
+    // The same test twice in a look with repeat-each 1 (a report put together by hand): refused.
+    const twice = raceReport(
+      [...LOOKS.map(passedIn), { look: 'dark', status: 'unexpected', tries: ['failed'] }],
+      { retries: 0, repeatEach: 1 },
+    );
+    expect(journeysOf(twice, raceList)).toMatchObject({ passed: 3, failed: 1 });
+    expect(recordRefusal(journeysOf(twice, raceList))).toContain(
+      'the report has 1 test more than once in a look (c.spec.ts:40 c.spec.ts › race in dark)',
+    );
+    // A report that doesn't say its repeat-each: refused.
+    const unsaid = raceReport(LOOKS.map(passedIn), { retries: 0 });
+    expect(recordRefusal(journeysOf(unsaid, raceList))).toContain("doesn't say how many times");
+    expect(
+      recordRefusal(
+        journeysOf(raceReport(LOOKS.map(passedIn), { retries: 0, repeatEach: 1 }), raceList),
+      ),
+    ).toBeNull();
+  });
+
+  it('counts an `expected` test that failed and then passed as no pass, by name', () => {
+    // The outer status says `expected`, the tries say it failed first: no pass, at retries 0 too.
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look === 'dark'
+            ? { look, status: 'expected', tries: ['failed', 'passed'] }
+            : passedIn(look),
+        ),
+        { retries: 0, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    expect(ran).toMatchObject({
+      passed: 3,
+      flaky: 1,
+      looks: ['light', 'light-200', 'dark-200'],
+      retried: [{ at: 'c.spec.ts:40', title: 'c.spec.ts › race', look: 'dark', passed: true }],
+    });
+  });
+
+  it('excuses no skip by a pass on a retry in another look', () => {
+    // Skipped itself in the 200% looks; passed in light and dark only on a retry (its outer status
+    // `expected`, its tries failed then passed).
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look.endsWith('-200')
+            ? {
+                look,
+                status: 'skipped',
+                tries: ['skipped'],
+                notes: [{ type: 'skip', description: 'drawn at 100%' }],
+              }
+            : { look, status: 'expected', tries: ['failed', 'passed'] },
+        ),
+        { retries: 1, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    expect(ran).toMatchObject({ excused: [], skipped: 2, flaky: 2, passed: 0 });
+    expect(ran.refused.map((skip) => skip.why)).toEqual([
+      'passed in no other look',
+      'passed in no other look',
+    ]);
+  });
+
+  it('says a test that failed and then skipped itself on its retry ran more than once, not passed', () => {
+    // Real: `flaky`, its tries failed and then skipped (a `test.skip` on the retry).
+    const ran = journeysOf(
+      raceReport(
+        LOOKS.map((look) =>
+          look === 'light-200'
+            ? {
+                look,
+                status: 'flaky',
+                tries: ['failed', 'skipped'],
+                notes: [{ type: 'skip', description: 'only once' }],
+              }
+            : passedIn(look),
+        ),
+        { retries: 1, repeatEach: 1 },
+      ),
+      raceList,
+    );
+    const refusal = recordRefusal(ran) ?? '';
+    expect(refusal).toContain(
+      "1 journey ran more than once and didn't pass: c.spec.ts:40 c.spec.ts › race in light-200",
+    );
+    expect(refusal).not.toContain('passed only on a retry');
   });
 
   it('asks for the run with no retries and CI unset', () => {

@@ -58,7 +58,8 @@ node scripts/epic-close.mjs <epic> --record journeys
 The run has no retries (#2210). The journeys' Playwright config gives one retry when `CI` is set
 (`retries: process.env['CI'] ? 1 : 0` in `apps/desktop/journeys/playwright.config.ts`), so the
 command unsets `CI`, and `--retries=0` says it whatever the config says. A retry turns a timing race
-into a pass on the second try, which is no pass.
+into a pass on the second try, which is no pass; a test that ran more than once and didn't pass
+(its retry failed or skipped itself) is named as that.
 
 It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report` inside
 the same checkout's `apps/desktop/journeys`) and the checkout's commit. It holds the report against
@@ -70,7 +71,10 @@ without `@long`), journey by journey and look by look. It refuses:
   look left out, a run cut short) or skipped, but for the skips below;
 - a report that doesn't say its retries setting (its config's projects), and a run with retries
   above 0 in which any test ran more than once: run it again with none. A run with retries in which
-  every test passed on its first try is recorded, and its proof says so.
+  every test passed on its first try is recorded, and its proof says so;
+- a report that doesn't say its `repeatEach`, a run with `--repeat-each` above 1, and a report
+  that has one test more than once in a look: a pass in one repeat would hide a failure in
+  another. Each test runs once; where a report has it twice, the worst of the two is counted.
 
 A skipped journey is excused only when both hold:
 

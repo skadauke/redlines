@@ -1899,14 +1899,16 @@ export function readProofs(comments) {
  *   tests?: ReportTest[] }} ReportSpec
  * @typedef {{ title?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
  * @typedef {{ suites?: ReportSuite[], stats?: { startTime?: string },
- *   config?: { projects?: { name?: string, retries?: number }[] } }} Report
+ *   config?: { projects?: { name?: string, retries?: number, repeatEach?: number }[] } }} Report
  */
 
 /**
  * @typedef {{ key: string, id: string, at: string, title: string, look: string, status: string,
- *   retried: boolean, skip: { reason: string | null, fixme: boolean } }} ReportedTest
+ *   retried: boolean, last: string | null, skip: { reason: string | null, fixme: boolean } }}
+ *   ReportedTest
  * `id` names the test in every look (its file, place and titles), `at` is its `file:line`,
- * `title` its titles (describe › test), `retried` whether it ran more than once (a retry), and
+ * `title` its titles (describe › test), `retried` whether it ran more than once (a retry), `last`
+ * the status of its last try, and
  * `skip` is what its annotations say of a skip: the reason of its own `test.skip`, and whether a
  * `test.fixme` marked it.
  */
@@ -1950,6 +1952,7 @@ export function testsOf(report) {
           retried:
             (test.results ?? []).length > 1 ||
             (test.results ?? []).some((result) => (result.retry ?? 0) > 0),
+          last: (test.results ?? []).at(-1)?.status ?? null,
           skip: { reason: reason ?? null, fixme: notes.some((note) => note.type === 'fixme') },
         });
       }
@@ -1961,8 +1964,9 @@ export function testsOf(report) {
 }
 
 /**
- * @typedef {{ at: string, title: string, look: string }} Retried
- * A journey that failed and then passed on a retry (#2210): no pass.
+ * @typedef {{ at: string, title: string, look: string, passed: boolean }} Retried
+ * A journey that ran more than once (#2210): failed, then passed on a retry (`passed`), or failed
+ * and then failed or skipped itself on it. No pass either way.
  * @typedef {{ at: string, title: string, look: string, reason: string }} Excused
  * A skipped journey the run is whole without (#2210): its test (at `at`, named `title`) skipped
  * itself in this look, with a reason, and passed in another of the four looks of the same run.
@@ -1996,7 +2000,36 @@ function unexcused(test, passed) {
 export function journeysOf(report, list) {
   const listed = testsOf(list);
   const tests = testsOf(report);
-  const ran = new Map(tests.map((test) => [test.key, test]));
+  // One entry per look and test. A test the report has twice in a look (`--repeat-each`, or a
+  // test listed twice) is `repeated`, and the worst of its entries is the one counted: a failure
+  // in one repeat is never hidden by a pass in another (#2210).
+  /** @param {ReportedTest} test */
+  const badness = (test) =>
+    test.status === 'unexpected'
+      ? 4
+      : test.status === 'flaky' || test.retried
+        ? 3
+        : test.status === 'expected'
+          ? 1
+          : 2;
+  /** @type {Map<string, ReportedTest>} */
+  const ran = new Map();
+  /** @type {Retried[]} */
+  const repeated = [];
+  for (const test of tests) {
+    const before = ran.get(test.key);
+    if (before) {
+      if (
+        !repeated.some(
+          (each) => each.at === test.at && each.title === test.title && each.look === test.look,
+        )
+      ) {
+        repeated.push({ at: test.at, title: test.title, look: test.look, passed: false });
+      }
+      if (badness(test) <= badness(before)) continue;
+    }
+    ran.set(test.key, test);
+  }
   // A pass counts only in one of the four looks: a report with other projects (a hand-made or
   // foreign one) excuses nothing by them.
   const passedIn = new Set(
@@ -2022,7 +2055,12 @@ export function journeysOf(report, list) {
     if (status === 'expected' && !got?.retried) counts.passed++;
     else if (status === 'flaky' || status === 'expected') {
       counts.flaky++;
-      retried.push({ at: got?.at ?? '', title: got?.title ?? '', look: got?.look ?? '' });
+      retried.push({
+        at: got?.at ?? '',
+        title: got?.title ?? '',
+        look: got?.look ?? '',
+        passed: got?.last === 'passed',
+      });
     } else if (status === 'unexpected') counts.failed++;
     else if (!got) counts.absent++;
     else {
@@ -2044,13 +2082,15 @@ export function journeysOf(report, list) {
   // The run's retries setting: the most of its looks' (a `--retries` on the command line, or the
   // config's, which `CI` sets to one). Null when the report doesn't say.
   const projects = /** @type {Report} */ (report).config?.projects ?? [];
-  const settings = projects
-    .filter((project) => LOOKS.includes(project.name ?? ''))
-    .map((project) => project.retries);
-  const retries =
+  const looksOf = projects.filter((project) => LOOKS.includes(project.name ?? ''));
+  /** @param {(number | undefined)[]} settings @returns {number | null} */
+  const most = (settings) =>
     settings.length && settings.every((n) => typeof n === 'number')
       ? Math.max(.../** @type {number[]} */ (settings))
       : null;
+  const retries = most(looksOf.map((project) => project.retries));
+  // `--repeat-each`: how many times each test ran in a look, by design.
+  const repeatEach = most(looksOf.map((project) => project.repeatEach));
   const looks = [...new Set(listed.map((test) => test.look))].filter((look) => !short.has(look));
   return {
     looks: LOOKS.filter((look) => looks.includes(look)),
@@ -2060,6 +2100,8 @@ export function journeysOf(report, list) {
     refused,
     retried,
     retries,
+    repeatEach,
+    repeated,
     firstTry: !tests.some((test) => test.retried),
     startedAt: /** @type {Report} */ (report).stats?.startTime ?? null,
   };
@@ -2103,6 +2145,23 @@ export function recordRefusal(ran) {
         : '')
     );
   }
+  if (ran.repeatEach === null) {
+    return `the report doesn't say how many times each test ran (its repeat-each): run the journeys again, \`${JOURNEYS_RUN}\``;
+  }
+  if (ran.repeatEach > 1 || ran.repeated.length) {
+    const named = ran.repeated
+      .slice(0, 10)
+      .map((test) => `${test.at} ${test.title} in ${test.look}`)
+      .join('; ');
+    return (
+      (ran.repeatEach > 1
+        ? `the run had repeat-each ${ran.repeatEach}`
+        : `the report has ${count(ran.repeated.length, 'test')} more than once in a look`) +
+      (named ? ` (${named}${ran.repeated.length > 10 ? '; and more' : ''})` : '') +
+      `: each test must run once, and a pass in one repeat hides a failure in another. Run them ` +
+      `again, \`${JOURNEYS_RUN}\`, with no --repeat-each`
+    );
+  }
   if (ran.retries === null) {
     return `the report doesn't say its retries setting: run the journeys again, \`${JOURNEYS_RUN}\``;
   }
@@ -2122,10 +2181,21 @@ export function recordRefusal(ran) {
  * @param {Retried[]} retried
  */
 export function retriedWords(retried) {
-  return (
-    `${count(retried.length, 'journey')} passed only on a retry, which is no pass: ` +
-    retried.map((test) => `${test.at} ${test.title} in ${test.look}`).join('; ')
-  );
+  /** @param {Retried[]} tests */
+  const named = (tests) =>
+    tests.map((test) => `${test.at} ${test.title} in ${test.look}`).join('; ');
+  const passed = retried.filter((test) => test.passed !== false);
+  const not = retried.filter((test) => test.passed === false);
+  return [
+    passed.length
+      ? `${count(passed.length, 'journey')} passed only on a retry, which is no pass: ${named(passed)}`
+      : '',
+    not.length
+      ? `${count(not.length, 'journey')} ran more than once and didn't pass: ${named(not)}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 }
 
 // ---------------------------------------------------------------------------------------------
