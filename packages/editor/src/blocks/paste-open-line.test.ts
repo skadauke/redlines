@@ -181,9 +181,10 @@ describe('a picture in the empty paragraph Return opened', () => {
       name: 'in a quote, between the items of its list (⌘↩ twice)',
       doc: '> - one‸⏎> - two⏎⏎after⏎',
       keys: ['Mod-Enter', 'Mod-Enter'],
-      off: '> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two⏎⏎after⏎',
-      // The list replaced, with the text Track Changes off gives (#2004).
-      on: '> <sub - one⏎> - two>⏎>⏎> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two</sub>⏎⏎after',
+      // The first ⌘↩ opens a paragraph in the item; the second, in that empty paragraph, does what
+      // Return does there: a new item (#2230).
+      off: '> - one⏎> - ![](picture.png)‸⏎> - two⏎⏎after⏎',
+      on: '> - one<ins><split>⏎> - ![](picture.png)</ins>‸⏎> - two⏎⏎after',
     },
     {
       name: "at the file's end",
@@ -198,11 +199,12 @@ describe('a picture in the empty paragraph Return opened', () => {
 describe('a picture in what a Return key made, which is the file’s own', () => {
   places([
     {
-      name: 'the new item after ⌘↩',
+      // ⌘↩ in an item opens a paragraph of the item, which takes the picture (#2230).
+      name: 'the new paragraph of the item after ⌘↩',
       doc: '- o‸ne⏎- two⏎⏎para⏎',
       keys: ['Mod-Enter'],
-      off: '- one⏎- ![](picture.png)‸⏎- two⏎⏎para⏎',
-      on: '- one<ins><split>⏎- ![](picture.png)</ins>‸⏎- two⏎⏎para',
+      off: '- one⏎⏎  ![](picture.png)‸⏎- two⏎⏎para⏎',
+      on: '- one<ins><split>⏎⏎  ![](picture.png)</ins>‸⏎- two⏎⏎para',
     },
     {
       name: 'the new item after ↩',

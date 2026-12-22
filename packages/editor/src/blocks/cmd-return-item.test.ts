@@ -14,16 +14,16 @@ const rows: [name: string, doc: string, off: string][] = [
     '2. Second, log the hour⏎⏎   Write it in the blue book.‸⏎⏎3. Third, lock the door⏎',
     '2. Second, log the hour⏎⏎   Write it in the blue book.⏎⏎   x‸⏎⏎3. Third, lock the door⏎',
   ],
-  ['a bulleted item of a tight list', '- a‸⏎- b⏎', '- a⏎⏎  x‸⏎⏎- b⏎'],
+  ['a bulleted item of a tight list', '- a‸⏎- b⏎', '- a⏎⏎  x‸⏎- b⏎'],
   ['the last item of a tight list', '- a⏎- b‸⏎', '- a⏎- b⏎⏎  x‸⏎'],
-  ['a numbered item', '1. a‸⏎2. b⏎', '1. a⏎⏎   x‸⏎⏎2. b⏎'],
-  ['a task item', '- [ ] t‸⏎- [x] u⏎', '- [ ] t⏎⏎  x‸⏎⏎- [x] u⏎'],
-  ['a nested item', '- a⏎  - b‸⏎- c⏎', '- a⏎  - b⏎⏎    x‸⏎⏎- c⏎'],
+  ['a numbered item', '1. a‸⏎2. b⏎', '1. a⏎⏎   x‸⏎2. b⏎'],
+  ['a task item', '- [ ] t‸⏎- [x] u⏎', '- [ ] t⏎⏎  x‸⏎- [x] u⏎'],
+  ['a nested item', '- a⏎  - b‸⏎- c⏎', '- a⏎  - b⏎⏎    x‸⏎- c⏎'],
   // Over a nested list, a new item, as Return makes and as before.
   ['an item over its nested list: a new item', '- a‸⏎  - b⏎- c⏎', '- a⏎- x‸⏎  - b⏎- c⏎'],
-  ['an item in a quote', '> - a‸⏎> - b⏎', '> - a⏎>⏎>   x‸⏎>⏎> - b⏎'],
+  ['an item in a quote', '> - a‸⏎> - b⏎', '> - a⏎>⏎>   x‸⏎> - b⏎'],
   ['the last item in a quote', '> - a⏎> - b‸⏎', '> - a⏎> - b⏎>⏎>   x‸⏎'],
-  ['an item with text after it', '- a‸⏎- b⏎⏎After.⏎', '- a⏎⏎  x‸⏎⏎- b⏎⏎After.⏎'],
+  ['an item with text after it', '- a‸⏎- b⏎⏎After.⏎', '- a⏎⏎  x‸⏎- b⏎⏎After.⏎'],
   ['a paragraph, not in a list: unchanged', 'One.‸⏎⏎Two.⏎', 'One.⏎⏎x‸⏎⏎Two.⏎'],
 ];
 
@@ -58,23 +58,55 @@ describe('⌘↩ at the end of a list item’s paragraph: a new paragraph in the
   }
 });
 
-describe('⌘↩ in Plain at the end of a list item’s paragraph: the same paragraph, its indent written (#2230)', () => {
-  // Outside a list, and over a nested list, Plain's ⌘↩ is CodeMirror's, as before.
-  for (const [name, doc, off] of rows
-    .slice(0, -1)
-    .filter(([name]) => !name.includes('nested list'))) {
+describe('⌘↩ where a paragraph in the item can’t be written as it is: what Return does (#2230)', () => {
+  // Each with Track Changes off and on: on reads as off, accepted; rejected, the start.
+  const cases: [name: string, doc: string, keys: number, off: string][] = [
+    // The second ⌘↩, in the empty paragraph the first opened, leaves the list, as ⌘↩ twice did.
+    ['twice, a tight list', '- one‸⏎- two⏎- three⏎', 2, '- one⏎⏎x‸⏎⏎- two⏎- three⏎'],
+    ['twice, a loose list', '- one‸⏎⏎- two⏎', 2, '- one⏎⏎x‸⏎⏎- two⏎'],
+    ['twice, the last item before text', '- one⏎- two‸⏎⏎after⏎', 2, '- one⏎- two⏎⏎x‸⏎⏎after⏎'],
+    // A tab after the marker: the new paragraph's indent would read otherwise. A new item.
+    ['a tab after the marker', '-\ta one‸⏎-\tb two⏎', 1, '-\ta one⏎-\tx‸⏎-\tb two⏎'],
+  ];
+  for (const [name, doc, n, off] of cases) {
     it(name, () => {
-      const plain = runScript({
-        name,
-        doc,
-        keys: ['Mod-Enter', { type: 'x' }],
-        tc: false,
-        expect: {},
-        raw: true,
-      });
+      const keys = [...Array<string>(n).fill('Mod-Enter'), { type: 'x' }];
+      const plain = runScript({ name, doc, keys, tc: false, expect: {} });
       expect(plain.refusals).toEqual([]);
       expect(plain.caret).toBe(off);
       checkInvariants(plain);
+      const on = runScript({ name, doc, keys, tc: true, expect: {} });
+      expect(on.refusals).toEqual([]);
+      // A space left at a line's end, as Return in an empty item leaves it at the Epic, reads alike.
+      const trim = (file: string) => text(file).replace(/[ \t]+$/gm, '');
+      expect(trim(applyChanges(on.file, acceptAll(on.file))), 'accepted, the off file').toBe(
+        trim(plain.file),
+      );
+      expect(text(applyChanges(on.file, rejectAll(on.file))), 'rejected, the start').toBe(
+        text(on.start),
+      );
+      checkInvariants(on);
+    });
+  }
+});
+
+describe('⌘↩ in an item with no text: Return’s, which leaves the list (#2230)', () => {
+  // Byte for byte what Return writes, with Track Changes off and on (as before this change).
+  for (const doc of ['- a⏎- ‸', '- a⏎- ‸⏎', '- a⏎- [ ] ‸⏎']) {
+    it(doc, () => {
+      for (const tc of [false, true]) {
+        const key = runScript({
+          name: doc,
+          doc,
+          keys: ['Mod-Enter', { type: 'x' }],
+          tc,
+          expect: {},
+        });
+        const ret = runScript({ name: doc, doc, keys: ['Enter', { type: 'x' }], tc, expect: {} });
+        expect(key.refusals).toEqual([]);
+        expect(key.caret).toBe(ret.caret);
+        if (!tc) expect(key.caret).toBe(doc.replace(/- (?:\[ \] )?‸/, '⏎x‸'));
+      }
     });
   }
 });
@@ -97,7 +129,8 @@ describe('⌘↩ in a list that holds another person’s change: theirs is never
     '- a <ins>bo</ins>‸⏎- b⏎',
     '- a‸⏎- <ins>bo b</ins>⏎',
     '- a <sub old>new</sub>‸⏎- b⏎⏎After.⏎',
-    '1. a<del em> x</del>‸⏎2. b⏎',
+    // Bo's deletion of " em" right before the caret.
+    '1. a x<del  em>‸⏎2. b⏎',
     '- a‸⏎- b <ins>bo</ins>⏎⏎After <ins>bo2</ins>.⏎',
     '> q <ins>bo</ins>⏎> - a‸⏎> - b⏎',
     '> q <ins>bo</ins>⏎> - a⏎> - b‸⏎',
@@ -151,7 +184,10 @@ describe('⌘↩ with the tree stopped short of Bo’s change in the list: his k
     Array.from({ length: n }, (_, i) => `- item ${i} words here${i === at ? '‸' : ''}`).join('⏎');
   const docs: [string, string][] = [
     ['far sibling', `${many(400, 2)}⏎- last <ins>bo</ins>⏎`],
-    ['far sibling, text before', `${'Para words.⏎⏎'.repeat(300)}${many(200, 1)}⏎- last <ins>bo</ins>⏎`],
+    [
+      'far sibling, text before',
+      `${'Para words.⏎⏎'.repeat(300)}${many(200, 1)}⏎- last <ins>bo</ins>⏎`,
+    ],
     ['block below far', `${many(300, 2)}⏎⏎Below <ins>bo</ins>.⏎`],
   ];
   const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';

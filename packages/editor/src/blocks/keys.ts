@@ -1172,6 +1172,21 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
 }
 
 /**
+ * A Return's two insertions, the empty paragraph and the blank line under it, as one insertion at
+ * the end of the line: the format tracks the two together only as one.
+ */
+function oneInsertion(opened: KeyEdit): KeyEdit {
+  const [first, second] = opened.changes as { from: number; insert: string }[];
+  if (!first || !second) return opened;
+  return {
+    ...opened,
+    changes: [{ from: first.from, insert: `${first.insert}\n${second.insert.slice(0, -1)}` }],
+    caretAfterText: { from: first.from, text: first.insert },
+    open: opened.open && { ...opened.open, up: 1 },
+  };
+}
+
+/**
  * A new paragraph at the end of a list item's paragraph (`returnAtEnd`), its blank lines one
  * insertion at the end of the paragraph's line: the paragraph below, the item's or the next item's,
  * set apart with it. With Track Changes on a tight list turning loose is written as a replacement
@@ -1269,22 +1284,34 @@ function othersInBlock(state: EditorState, pos: number): boolean {
  */
 const richReturnAtEnd = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
-  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962). So too in
-  // the empty paragraph that Return or ⌘↩ opened in a list item, its indent alone on its line:
-  // ⌘↩ there does what Return does (#2230).
+  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
   const open = openBlock(view.state);
   const { main } = view.state.selection;
-  const emptyLine = open ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
-  if (
+  const inOpen =
     open &&
     !open.item &&
     !open.line &&
     main.empty &&
     main.head >= open.empty.from &&
-    main.head <= open.empty.to &&
-    (/^[ \t]*>/.test(emptyLine) || /^[ \t]+$/.test(emptyLine))
+    main.head <= open.empty.to;
+  const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
+  if (inOpen && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
+  // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
+  // back and one is opened after the item, out of the list, in one step to undo (#2230).
+  if (
+    inOpen &&
+    /^[ \t]+$/.test(emptyLine) &&
+    takeBack(view, 'delete.selection', undefined, 'before')
   ) {
-    return returnKey(view);
+    const item = blockAt(view.state, view.state.selection.main.head);
+    const out =
+      item && item.containers.at(-1)?.kind === 'item'
+        ? oneInsertion(returnAtEnd(view.state, item, true))
+        : null;
+    return out
+      ? applyKeyEdit(view, { ...out, userEvent: 'delete.selection', join: true, record: true })
+      : true;
   }
   const atEnd = atBlockEnd(view.state);
   // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
