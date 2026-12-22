@@ -98,11 +98,23 @@ deleted at clean-up. It refuses a pull request that doesn't go into main, was cl
 from a fork, was opened by someone else than the repository's owner, or brings no commit of
 `epic/<n>` that main didn't already have, and says which. The closing check, the scorecard
 (`The final PR`, and main's 24 hours), `epic-fixes.mjs` (its Fixes list) and the postmortem
-workflow (when it merges, if the Epic's issue is open) all read it in place of a pull request from
+workflow all read it in place of a pull request from
 `epic/<n>`, through `scripts/epic-final.mjs`. The finished code is then the named pull request's
 head, and its merge commit after the merge, as `epic/<n>`'s head is otherwise: the full CI and deep
 runs are read on its branch as well as on `epic/<n>`, and a run at the pinned commit counts only if
 nothing but inert files changed between it and the head. Without the comment, nothing changes.
+
+- **Write the comment before the pull request merges.** The postmortem workflow reads it once, at
+  the merge, and opens the postmortem only if the Epic's issue is open and its milestone, titled
+  `Epic #<n>…`, is open too. Named after the merge, the postmortem is opened by hand:
+  `gh workflow run epic-postmortem.yml -f epic=<n>`. If GitHub fails the workflow while it looks
+  (a rate limit), the run fails, red, rather than finding no Epic.
+- `--final` warns when the pinned commit is behind `epic/<n>`'s tip, with how many commits the pull
+  request leaves out (right for a pinned build, wrong for a mistaken number), and writes anyway.
+- Only the comment's own mark is read: a line of its own, not quoted (`> <!-- epic-close …`),
+  indented or in a code block. The same holds for proofs.
+- The clean-up step `remote-branches` asks for the named pull request's branch to be deleted too
+  (for Epic #1899, `coord/build-25`), before `epic/<n>`, which goes last.
 
 ## The order of the steps
 

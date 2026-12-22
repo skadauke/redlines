@@ -538,6 +538,22 @@ async function finalFor(gh, epic, comments, assume = null) {
 }
 
 /**
+ * A warning when the pinned commit is behind `epic/<n>`'s tip: the pull request leaves out that
+ * many of the Epic's commits, which is a pinned build's way, or the wrong pull request. Null when
+ * it holds the tip. The comment is written either way.
+ * @param {number} epic @param {number} number @param {{ pinned: string | null, behind?: number | null }} judged
+ */
+export function behindWords(epic, number, judged) {
+  if (!judged.behind) return null;
+  const n = judged.behind;
+  return (
+    `Note: ${n} commit${n === 1 ? '' : 's'} of \`epic/${epic}\` after ` +
+    `${judged.pinned?.slice(0, 9)} ${n === 1 ? "isn't" : "aren't"} in #${number}: ` +
+    'right for a pinned build, wrong if another pull request was meant'
+  );
+}
+
+/**
  * `--final <PR>`: names the Epic's final PR in a comment on its issue, once GitHub says it counts:
  * into main, open or merged, from this repository, by its owner, and bringing a commit of
  * `epic/<n>`, which the comment records (the branch goes at clean-up).
@@ -551,6 +567,8 @@ export async function nameFinal(args) {
   if (judged.refused || !judged.pinned) {
     throw new Error(`#${number} can't be Epic #${epic}'s final PR: ${judged.refused}`);
   }
+  const behind = behindWords(epic, number, judged);
+  if (behind) process.stderr.write(`${behind}\n`);
   await comment(gh, epic, formatFinal(epic, number, judged.pinned), args.dryRun);
 }
 
@@ -799,6 +817,12 @@ export async function gather(epic, args) {
     ...(await branchesNamed(gh, `e${epic}-`)),
     ...(await branchesNamed(gh, `claude/e${epic}-`)),
     ...(await branchesNamed(gh, 'screenshots/')),
+    // A named final PR's own branch (#2210), which the clean-up deletes too.
+    ...(finalPr?.pinned && finalPr.headRefName && !finalPr.headRefName.startsWith(`epic/${epic}`)
+      ? (await branchesNamed(gh, finalPr.headRefName)).filter(
+          (branch) => branch.name === finalPr.headRefName,
+        )
+      : []),
   ]);
   const branchSha = named?.find((branch) => branch.name === `epic/${epic}`)?.sha ?? null;
   const head = finalPr?.headSha ?? branchSha;
