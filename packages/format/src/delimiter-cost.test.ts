@@ -5,6 +5,8 @@
 // the same file, which follow the machine.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { readHtml } from './micromark-read.ts';
+import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { readsOtherMicromark } from './widen.ts';
@@ -45,6 +47,46 @@ function time(fn: () => void, runs = 9): number {
     fastest = Math.min(fastest, performance.now() - start);
   }
   return fastest;
+}
+
+/**
+ * How many times `unit` the cost of `fn` is: the median of interleaved rounds, after both are warm,
+ * with `unit` run in a batch that takes at least `floor` ms, so that the timer's grain and a pause
+ * of the machine weigh alike on both. The fastest of a few runs of each, taken apart, read 10 to 13
+ * on one machine and 12 to 15 on CI's (#2195).
+ */
+function times(fn: () => void, unit: () => void, rounds = 21, floor = 10): number {
+  for (let i = 0; i < 3; i++) {
+    fn();
+    unit();
+  }
+  const once = performance.now();
+  unit();
+  const batch = Math.max(1, Math.ceil(floor / Math.max(performance.now() - once, 0.01)));
+  const ratios: number[] = [];
+  for (let round = 0; round < rounds; round++) {
+    let slow = 0;
+    let fast = 0;
+    const timeFn = () => {
+      const start = performance.now();
+      fn();
+      slow = performance.now() - start;
+    };
+    const timeUnit = () => {
+      const start = performance.now();
+      for (let i = 0; i < batch; i++) unit();
+      fast = (performance.now() - start) / batch;
+    };
+    if (round % 2) {
+      timeFn();
+      timeUnit();
+    } else {
+      timeUnit();
+      timeFn();
+    }
+    ratios.push(slow / fast);
+  }
+  return ratios.sort((a, b) => a - b)[rounds >> 1]!;
 }
 
 const timed = it.skipIf(!process.env['REDLINES_COST']);
@@ -105,15 +147,20 @@ describe('a delimiter key in a paragraph that holds marks', () => {
     // the file; the limit is for a loaded runner, and a wrong read fails it whatever the time.
   }, 120_000);
 
-  timed(
-    'costs at most 12 times a plain key in the paragraph (it was 3 to 4 in a short file)',
-    () => {
-      const { before, at } = documentOf(0);
-      expect(time(() => press(before, at, '*'))).toBeLessThan(
-        time(() => press(before, at, 'z')) * 12 + 3,
-      );
-    },
-  );
+  // Counted in micromark's reads of the paragraph, the work that the key adds: a plain key was the
+  // unit before, but it is other work, which machines do at another pace than micromark's (the key
+  // was 12 plain keys here and 15 on CI's runners). Here it is 24 to 25 reads, the same on a busy
+  // machine; reading the paragraph a few more times, or the file, is far more.
+  timed('costs at most 32 reads of its paragraph by micromark (24 to 25 here)', () => {
+    const { before, at } = documentOf(0);
+    const body = before.slice(0, parse(before).ledgerRange!.from);
+    expect(
+      times(
+        () => press(before, at, '*'),
+        () => readHtml(body),
+      ),
+    ).toBeLessThan(32);
+  });
 
   timed('costs the same in a file of 100 KB as in one of 3 KB more: at most 3 times', () => {
     const short = documentOf(5);
