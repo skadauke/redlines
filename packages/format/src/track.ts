@@ -159,6 +159,7 @@ import {
   readsOtherMicromark,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
+import { againInOwnSub } from './own-sub-again.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -6268,7 +6269,15 @@ export function widenedFirstEdits(
     // Nor is white space at the start of a heading's text, after the marker (#1608).
     const spaced = headingStartSpacesAll(text, itemStartSpacesAll(text, cellEdits(text, edits)));
     if (spaced.length === 0) return { ...NO_EDITS };
-    return widenedAtOnce(text, spaced, ctx) ?? editsWidening(text, spaced, ctx, true);
+    return againInOwnSub(
+      text,
+      spaced,
+      ctx,
+      (made) => widenedAtOnce(text, spaced, made) ?? editsWideningOnce(text, spaced, made, true),
+      (again, more, made) =>
+        widenedAtOnce(again, more, made) ?? editsWideningOnce(again, more, made, true),
+      readsOtherOnce,
+    );
   });
 }
 
@@ -6343,6 +6352,28 @@ function editsWidening(
   ctx: EditContext,
   widening: boolean,
 ): TrackedEdits {
+  // An edit in the new text of the author's own substitution changes it in place, or takes it away
+  // where it gives its old text back; it never writes one inside it (#2031). A grid table is fitted
+  // to its grid first (format §9.7), and keeps its own writes.
+  if (text.includes('<!--sub ') && gridEdits(text, edits)) {
+    return editsWideningOnce(text, edits, ctx, widening);
+  }
+  return againInOwnSub(
+    text,
+    edits,
+    ctx,
+    (made) => editsWideningOnce(text, edits, made, widening),
+    (again, more, made) => editsWideningOnce(again, more, made, true),
+    readsOtherOnce,
+  );
+}
+
+function editsWideningOnce(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
   if (!widening) return closersOffLoneTags(text, editsWideningAll(text, edits, ctx, widening));
   // The ids the fine write drew, for the replacement of the unit to draw again.
   const drawn: Uint8Array[] = [];
@@ -6380,45 +6411,7 @@ function editsWidening(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
   }
-  return whole && !readsOtherOnce(text, whole.changes) ? whole : written;
-}
-
-/**
- * Changes that make the same file as `changes`: the body's as one change, from the first character
- * it changes to the last, and the ledger's as another. Reading them reads the paragraphs the edit
- * is in, where a replacement that `widen` wrote in a file with no ledger yet runs from the unit to
- * the end of the file, which would be read whole.
- */
-function narrowed(text: string, changes: readonly TextChange[]): readonly TextChange[] {
-  if (changes.length === 0) return changes;
-  const file = applyChanges(text, changes);
-  const oldEnd = parse(text).ledgerRange?.from ?? text.length;
-  const newEnd = parse(file).ledgerRange?.from ?? file.length;
-  // (white space at the end of the body goes with the ledger)
-  const oldBody = text.slice(0, oldEnd).trimEnd();
-  const newBody = file.slice(0, newEnd).trimEnd();
-  let head = 0;
-  while (head < oldBody.length && head < newBody.length && oldBody[head] === newBody[head]) head++;
-  let tail = 0;
-  while (
-    tail < oldBody.length - head &&
-    tail < newBody.length - head &&
-    oldBody[oldBody.length - 1 - tail] === newBody[newBody.length - 1 - tail]
-  ) {
-    tail++;
-  }
-  const out: TextChange[] = [];
-  if (head < oldBody.length - tail || head < newBody.length - tail) {
-    out.push({
-      from: head,
-      to: oldBody.length - tail,
-      insert: newBody.slice(head, newBody.length - tail),
-    });
-  }
-  if (text.slice(oldBody.length) !== file.slice(newBody.length)) {
-    out.push({ from: oldBody.length, to: text.length, insert: file.slice(newBody.length) });
-  }
-  return out;
+  return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
 }
 
 /** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
@@ -6426,12 +6419,11 @@ function narrowed(text: string, changes: readonly TextChange[]): readonly TextCh
  * read is seconds. */
 const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
 
-/** `readsOtherMicromark` of `changes`, read once for each list and text, over the paragraphs they
- * change (`narrowed`). */
-export function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+/** `readsOtherMicromark` of `changes`, read once for each list and text. */
+function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
   const known = readOther.get(changes);
   if (known?.text === text) return known.other;
-  const other = readsOtherMicromark(text, narrowed(text, changes));
+  const other = readsOtherMicromark(text, changes);
   readOther.set(changes, { text, other });
   return other;
 }

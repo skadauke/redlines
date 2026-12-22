@@ -1041,7 +1041,26 @@ away.
   (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
   Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
   paragraph between the two halves of the list, or after it, as well as above it, where no other
-  person's change is in the list's lines.
+  person's change is in the list's lines. A block command's replacement (a heading, Body, or a
+  list's kind) never folds a pending change or a comment of the person's own into its new text's
+  old text, which rejecting the command alone would lose. Quote is not yet held to this: on a list
+  item it can still write a replacement of the list that takes the person's own pending words in
+  (#2186). A block the person typed whole, its text all their own pending
+  insertions, is typed again in its new kind instead: their insertions and line breaks there are
+  taken back and the block written as typing it in one go writes it, accepted the Track Changes
+  off bytes, rejected the text before they typed it, and every other person's mark beside it left
+  live and theirs (`- a<!--ins--><!--split-->⏎⏎fresh<!--/ins-->⏎- b` for Body on an item typed in
+  the middle of a tight list; a replacement of the list, its old text the list before the item was
+  typed, where no insertion reads alike, as for a numbered item there). Elsewhere it is refused
+  ("This change can't be tracked without taking in the pending changes and comments next to
+  it."), and the editor asks to make it with Track Changes off, which keeps every mark as it is.
+  Where Track Changes off is blocked too (a pending line break of the person's own before the
+  item) and every change the replacement would take in is their own, the editor asks to accept
+  them first, as the block keys do (§3.13), and Make Edit makes the command tracked on what that
+  leaves, or as Track Changes off makes it where no tracked write holds there. Where another
+  person's change would be taken in, the command is refused: "Accept or reject the changes in
+  this list first, or turn Track Changes off." (asking about another person's changes waits for
+  #2043).
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,
@@ -3265,6 +3284,16 @@ text where it is, line breaks and prefixes too, and nothing around it is widened
 of it stays and its closer stays behind text; where that leaves it reading as its old text with a
 run of a quote's blank lines read as one line, which renders the same, it goes too, and its new
 text stays, plain.
+Any other edit in the new text of your own substitution (one segment, no other marker in it or
+mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
+change of yours inside it. Where text it writes gives the old text back, up to the line breaks
+around it and the blank line its closer's own line leaves, the substitution and its ledger entry
+go, and the bytes are as they were before it (text deleted back to it is the rule above).
+Otherwise, where it would be written as a mark of its own, it is written as the one substitution
+of the old text by the text it now reads, as the first edit was, with a new id; only where that
+write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Another person's substitution is not yours: an edit in its new text is a change of yours inside
+it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
 deletion inside it. With Track Changes off,
 typed text joins no pending change, your own included (§3.10).

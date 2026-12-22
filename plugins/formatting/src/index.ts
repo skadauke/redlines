@@ -57,11 +57,13 @@ import {
   type FormatOp,
   idsIn,
   type InlineFormat,
+  type MarkRange,
   newId,
   drainWidenings,
   parse,
   type Person,
   type Range,
+  TAKES_IN,
   type TextChange,
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
@@ -1009,16 +1011,24 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const askedAccept = (
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
     userEvent: string,
+    refusal?: EditError,
   ): boolean => {
     const { state } = view;
-    if (state.field(trackingField)) return false;
-    const written = (doc: string, ranges: readonly Range[]) => {
+    const person = personOf(options.author);
+    // With Track Changes on, only a block command that would take in the person's own changes
+    // (TAKES_IN), where nothing can be made without tracking either, asks to accept them first, as
+    // the block keys do (format §3.13, the review of #2170): then it is made tracked on the text
+    // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
+    // person's changes are never accepted for it (#2043).
+    const tracking = state.field(trackingField);
+    if (tracking && (refusal?.message !== TAKES_IN || !person)) return false;
+    const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
           ...request,
           ranges,
-          tracking: false,
-          author: personOf(options.author),
+          tracking: tracked,
+          author: person,
           time: ledgerTime(new Date()),
           dialect: view.state.facet(dialectFacet),
           ...sourceOf(),
@@ -1029,7 +1039,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         throw error;
       }
     };
-    for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
+    const written = (doc: string, ranges: readonly Range[]) =>
+      (tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false);
+    const only = tracking ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
+    for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const ranges = request.ranges.map((range) => ({
         from: choice.changes.mapPos(range.from, 1),
         to: choice.changes.mapPos(range.to, -1),
@@ -1091,7 +1104,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
-      if (askedAccept({ ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
@@ -1256,7 +1269,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
-      if (askedAccept({ ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
