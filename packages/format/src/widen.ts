@@ -2119,7 +2119,7 @@ export function ordersReadNear(
     return after < 0 || after > end ? end : after;
   };
   let near = startOf(first);
-  let from = near;
+  let from: number;
   let to = endOf(last);
   // A mark that runs out of the paragraphs takes the paragraphs it spans in, a few times over; past
   // that the unit is replaced.
