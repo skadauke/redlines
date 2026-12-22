@@ -220,12 +220,34 @@ const atxPrefix = (block: Block) => `${'#'.repeat(block.level ?? 1)} `;
 /** A marker of a pending change, at the start of a text. */
 const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0-9]+)[ -]/;
 
-/** Whether a block is a GitHub alert's first line, `[!NOTE]`, in a quote. */
-const isAlertLine = (state: EditorState, block: Block) =>
-  block.containers.at(-1)?.kind === 'quote' &&
-  /^\[!\w+\]$/.test(
-    state.doc.lineAt(block.text.from).text.slice(block.text.from - block.lines.from),
-  );
+/**
+ * A line that ends the paragraph above it and that no lazy line can be: a rule of `*` or `_`, an
+ * opening fence, an ATX heading, or the start of an HTML block that may interrupt a paragraph:
+ * CommonMark's types 1 to 6, a comment among them (`<!--`, `<?`, `<!` and a letter, `<![CDATA[`). A
+ * comment's line ends the paragraph, whether it is a person's or one of Redlines' own markers, so
+ * the alert keeps the Epic's write above it, never a replacement that takes in the line below and
+ * whatever pending change of another person's is on it (#2222's third review).
+ */
+const ENDS_PARAGRAPH =
+  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
+
+/**
+ * Whether Return at the end of a block writes as at a GitHub alert's first line, `[!NOTE]`, in a
+ * quote: a line under it in the same paragraph. That is the marker's line with nothing more, since an
+ * alert's marker with its text under it is one paragraph, whose end is the text's (#2070). Right
+ * above a block that no lazy line can be (a rule of `*` or `_`, a fence, a heading, an HTML block),
+ * the alert's text keeps that write, as before #2070: the empty paragraph's two edits there leave
+ * the blank line above the block untracked, where this write asks first (#2222's second review).
+ */
+function isAlertLine(state: EditorState, block: Block): boolean {
+  if (block.containers.at(-1)?.kind !== 'quote') return false;
+  const { doc } = state;
+  const first = doc.lineAt(block.text.from);
+  if (!/^\[!\w+\]$/.test(first.text.slice(block.text.from - block.lines.from))) return false;
+  const last = doc.lineAt(block.text.to);
+  if (first.number === last.number) return true;
+  return last.number < doc.lines && ENDS_PARAGRAPH.test(doc.line(last.number + 1).text);
+}
 
 /** Whether `line` is the first line of the block's paragraph and a callout's head that Markdown
  * reads as one paragraph with the text under it: a GitHub alert's marker line (`> [!NOTE]`, a title
@@ -1178,9 +1200,9 @@ const DASH_RULE = /^ {0,3}-[ \t]*-[ \t]*-[ \t-]*$/;
 const ITEM_START = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 
 /**
- * Whether the line right under a quote's last line (`last`) is a rule of `-` or, in a list item,
- * the next item, in a list where no one has a pending mark: the two shapes of #2069, where Return's
- * empty paragraph and the blank line below it go in as one insertion.
+ * Whether the line right under a quote's last line (`last`) is a rule of `-` or a list item (in a
+ * list item, the next item, in a list where no one has a pending mark): the shapes of #2069, where
+ * Return's empty paragraph and the blank line below it go in as one insertion.
  */
 function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
   if (!block.containers.some((c) => c.kind === 'quote')) return false;
@@ -1188,7 +1210,10 @@ function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
   if (last.number >= doc.lines) return false;
   const below = doc.line(last.number + 1).text;
   if (DASH_RULE.test(below)) return true;
-  if (!block.containers.some((c) => c.kind === 'item') || !ITEM_START.test(below)) return false;
+  if (!ITEM_START.test(below)) return false;
+  // Outside an item the one insertion is at the quote's end and rewrites nothing of the list below,
+  // so another person's mark there, or on the quote's last line, stays as it is.
+  if (!block.containers.some((c) => c.kind === 'item')) return true;
   // The list's lines, up and down to the first line out of it (one neither blank, indented nor an
   // item, or below a blank line, one neither indented nor an item): none of them holds a marker.
   const inList = (text: string) => /^[ \t]/.test(text) || ITEM_START.test(text);
@@ -1238,10 +1263,11 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
     const below = next ? blankOf(continuation(state, next)) : '';
     // Under code that is one insertion at the end of its closing line (the same text): the
     // format writes it as one break there, where two edits would part a quote or an item. So it is
-    // for the two shapes where the two edits are refused together, and the letter typed next went
-    // into the text above (#2069): a quote's text right above a rule of `-`, and a quote in an item
-    // right above the next item, where no one else has a pending change in the list (the one
-    // insertion is written over the whole list, which would take that change in).
+    // for the shapes where the two edits are refused together, or the blank line goes in untracked,
+    // and the letter typed next went into the text above (#2069, #2222's review): a quote's text (an
+    // alert's too) right above a rule of `-` or a list item, where, in a list item, no one else has
+    // a pending change in the list (there the one insertion is written over the whole list, which
+    // would take that change in).
     if ((block.kind === 'code' || gluedBelow(state, block, last)) && last.to < state.doc.length) {
       changes[0] = { from: at, insert: `${insert}\n${below}` };
       merged = true;
