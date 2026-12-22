@@ -30,7 +30,9 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text (except on a link reference definition's
    lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
    or, where no unit can be written, made
-   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
+   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
+   exception: a list command that touches an item with no text never takes a pending change or a
+   comment into its list's replacement, anyone's; it is asked about instead (§2.6, #2179). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
