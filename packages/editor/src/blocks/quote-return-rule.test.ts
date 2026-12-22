@@ -19,11 +19,24 @@ function rejected(text: string): string {
   return now;
 }
 
-function both(doc: string, keys: Step[]) {
-  const off = runScript({ name: doc, doc, keys, tc: false, expect: {} });
-  const on = runScript({ name: doc, doc, keys, tc: true, expect: {} });
+function both(doc: string, keys: Step[], others?: string) {
+  const off = runScript({ name: doc, doc, keys, tc: false, others, expect: {} });
+  const on = runScript({ name: doc, doc, keys, tc: true, others, expect: {} });
   return { off, on };
 }
+
+/** The name of a row: its keys, the typed letter as `x`. */
+const named = (doc: string, keys: readonly Step[]) =>
+  `${doc}, ${keys.map((key) => (typeof key === 'string' ? key : 'x')).join(' ')}`;
+
+/** The ids of the marks of a file, comments left out. */
+const ids = (text: string) =>
+  parse(text)
+    .marks.filter((mark) => mark.kind !== 'cmt')
+    .map((mark) => mark.id);
+
+/** A file's text before its ledger. */
+const body = (text: string) => text.split('\n\n<!-- redlines')[0];
 
 function expectAlike(doc: string, keys: Step[]): string {
   const { off, on } = both(doc, keys);
@@ -46,7 +59,7 @@ describe('Return at the end of a quote above a rule or an item (#2069)', () => {
       ['Enter', 'Enter', X],
       ['Mod-Enter', X],
     ] as const) {
-      it(`${doc}, ${keys.map(String).join(' ')}`, () => {
+      it(named(doc, keys), () => {
         const file = expectAlike(doc, [...keys]);
         // ↩ and ⌘↩ open a paragraph in the quote; ↩ twice leaves it, a paragraph under it.
         if (keys.length !== 3) return;
@@ -54,4 +67,43 @@ describe('Return at the end of a quote above a rule or an item (#2069)', () => {
       });
     }
   }
+});
+
+// The one insertion is only for the two shapes #2069 names: with any other block right under the
+// quote's text (#2223's review), Return writes as it did, with Track Changes on: the empty paragraph
+// opens with no refusal, and Backspace gives the file back.
+describe('Return at the end of a quote above another block keeps its write', () => {
+  for (const doc of [
+    '> two‸⏎***',
+    '> two‸⏎# H',
+    '> > two‸⏎# H',
+    '- > two‸⏎***',
+    '> two‸⏎```⏎c⏎```',
+    '> two‸⏎<div>x</div>',
+  ])
+    for (const keys of [['Enter'], ['Enter', 'Backspace']] as Step[][])
+      it(named(doc, keys), () => {
+        const on = runScript({ name: doc, doc, keys, tc: true, expect: {} });
+        expect(on.refusals).toEqual([]);
+        if (keys.length === 2) expect(body(on.file), 'the file back').toBe(body(on.start));
+      });
+});
+
+// Another person's change in the next item (#2223's review): Ada's write never takes Bo's mark in.
+describe("Return at the end of a quote in an item above another person's change", () => {
+  for (const doc of ['- > two‸⏎- <sub q>b</sub>', '- > two‸⏎- <ins>b</ins>', '- > two‸⏎- b<del q>'])
+    for (const keys of [
+      ['Enter', X],
+      ['Enter', 'Enter', X],
+      ['Mod-Enter', X],
+    ] as Step[][])
+      it(named(doc, keys), () => {
+        const on = runScript({ name: doc, doc, keys, tc: true, others: 'bo', expect: {} });
+        const bos = ids(on.start);
+        expect(bos.length, 'Bo has a mark').toBe(1);
+        expect(ids(on.file), "Bo's mark, on its own").toContain(bos[0]);
+        expect(parse(on.file).marks.find((mark) => mark.id === bos[0])?.by).toBe(
+          parse(on.start).marks[0]?.by,
+        );
+      });
 });
