@@ -8,6 +8,7 @@
 
 import {
   HARD_BREAK,
+  LineIndex,
   afterBullet,
   afterDefinitions,
   bodyStart,
@@ -69,6 +70,10 @@ function staleCarriers(
   bodyEnd: number,
 ): TextChange[] {
   const repairs: TextChange[] = [];
+  // One text for every opener, and its line breaks found once: a deletion's old text is one long
+  // line, and a search back from each of its openers would cost that line each time.
+  const body = current.slice(0, bodyEnd);
+  const lines = new LineIndex(body);
   for (const mark of before.marks) {
     for (const segment of mark.segments) {
       const { open } = segment;
@@ -89,7 +94,7 @@ function staleCarriers(
       // (`carrierEnd`, #1509). The text at the old column would be outside the item (#1948): the
       // carrier goes, and the opener gets the one of its new place (`scaffolds`).
       if (
-        carrierEnd(current.slice(0, bodyEnd), start, newEnd) >= newEnd + carrier.length &&
+        carrierEnd(body, start, newEnd, lines) >= newEnd + carrier.length &&
         !(
           inContainer(text, open.from, segment.carrier.to) &&
           !inContainer(current, start, newEnd + carrier.length)
@@ -136,6 +141,9 @@ function phantomCarriers(
   let shown: string | undefined;
   const shownText = () =>
     (shown ??= current.slice(0, parse(current).ledgerRange?.from ?? current.length));
+  // Its line breaks, found once for every opener (see `staleCarriers`).
+  let lines: LineIndex | undefined;
+  const shownLines = () => (lines ??= new LineIndex(shownText()));
   const found: Phantom[] = [];
   for (const mark of before.marks) {
     for (const segment of mark.segments) {
@@ -151,7 +159,7 @@ function phantomCarriers(
       if (start === null) continue;
       const to = start + end - open.from;
       if (current.slice(start, to) !== text.slice(open.from, end)) continue;
-      const carrierTo = carrierEnd(shownText(), start, to);
+      const carrierTo = carrierEnd(shownText(), start, to, shownLines());
       if (!carrier) {
         if (carrierTo > to)
           found.push({ kind: mark.kind, by: mark.entry.by, from: start, to, carrierTo });

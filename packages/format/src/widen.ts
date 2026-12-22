@@ -1886,14 +1886,23 @@ function changedStretch(
   let from = Infinity;
   let to = -Infinity;
   for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
-    // (the ledger is no text of the file's body)
-    if (change.from + delta < limit) {
+    // (the ledger is no text of the file's body, nor is a ledger written after the body's last
+    // text with the blank line before it)
+    const lead = ledgerLead(change);
+    if (change.from + delta < limit && !(lead >= 0 && change.from + delta + lead >= limit)) {
       from = Math.min(from, change.from + delta);
       to = Math.max(to, change.from + delta + change.insert.length);
     }
     delta += change.insert.length - (change.to - change.from);
   }
   return from === Infinity ? undefined : { from, to };
+}
+
+/** Where a change writes a ledger with nothing but white space before it: the length of that
+ * white space, or -1 where it writes text of the body. */
+function ledgerLead(change: TextChange): number {
+  const at = change.insert.indexOf('<!-- redlines');
+  return at >= 0 && /^\s*$/.test(change.insert.slice(0, at)) ? at : -1;
 }
 
 /** Raw HTML that goes on past a blank line: a tag of raw text, a processing instruction, a declaration. */
@@ -1943,7 +1952,10 @@ function stretchOf(
   const across = (at: number) =>
     parsed.marks.some((mark) =>
       mark.segments.some(
-        (segment) => segment.open.from < at && (segment.close?.to ?? Infinity) > at,
+        (segment) =>
+          segment.open.from < at &&
+          // (a split is a point, which runs across nothing)
+          (segment.close?.to ?? (mark.kind === 'split' ? segment.open.to : Infinity)) > at,
       ),
     );
   return across(from) || across(to) ? undefined : here;
@@ -2179,7 +2191,12 @@ export function readsOtherMicromark(
     delta += c.insert.length - (c.to - c.from);
   }
   const same = changes
-    .filter((c) => c.from < oldBody.length || written.has(c))
+    .filter(
+      (c) =>
+        (c.from < oldBody.length || written.has(c)) &&
+        // (a ledger written after the body's last text is no change of its paragraphs)
+        !(ledgerLead(c) >= 0 && /^\s*$/.test(text.slice(c.from, oldBody.length))),
+    )
     .map((c) => ({ from: c.from, to: c.to, insert: ' '.repeat(c.to - c.from) }));
   const oldHere = here !== undefined ? stretchOf(oldBody, old, same, true) : undefined;
   if (here !== undefined && oldHere === undefined) return true;
