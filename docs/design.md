@@ -2421,11 +2421,14 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
-  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
-  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
-  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
-  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
-  another person has a pending change in the list, Return there writes as it did before (#2069).
+  At the end of a quote's text (an alert's too) right above a rule of dashes or a list item, or of
+  a quote in an item right above the next item, the empty paragraph and the blank line under it go
+  in as one insertion, so that the rule doesn't read as the text's underline and the list stays
+  apart; with Track Changes on, in an item, that insertion is written as a replacement of the whole
+  list (format §3.12), so where another person has a pending change in the list, Return there writes
+  as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
+  which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
+  before #2070, which with Track Changes on asks to be made without tracking (#2222).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
