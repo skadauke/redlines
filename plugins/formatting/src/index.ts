@@ -421,7 +421,9 @@ function blockContext(state: EditorState): { text: string; range: Range } | null
     }
   }
   a = state.doc.lineAt(a).from;
-  const tail = ledger && b < ledger.from ? `\n\n${text.slice(ledger.from)}` : '';
+  // The ledger goes with it, also where the blocks end where the ledger's lines start (a mark
+  // that closes the document's last block, the review of #2179).
+  const tail = ledger && b <= ledger.from ? `\n\n${text.slice(ledger.from)}` : '';
   return { text: text.slice(a, b) + tail, range: { from: from - a, to: to - a } };
 }
 
@@ -485,6 +487,9 @@ function blockReason(
     if (said === PENDING) return PENDING;
     if (said === undefined) return undefined;
     if (CONTAINER_REASONS.has(said)) return said;
+    // Your own changes the list's replacement would take in: the click asks, to make it without
+    // tracking or to accept them first (#2170), so it is not grayed (the review of #2179).
+    if (said === TAKES_IN) return undefined;
     // Tracked, a refusal the click asks about is the click's, where the format writes it without
     // tracking: the click asks, and Make Edit writes it so.
     if (state.field(trackingField) && untrackedWhat(said) !== undefined) {
@@ -832,13 +837,15 @@ const EMPTY_ITEM_LINE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*
 function emptyItemIn(insert: string, opener: number, first: Line, line: Line): number | null {
   let lines = insert.slice(opener).split(/\r\n?|\n/);
   let at = opener;
-  // An opener alone on its line: the new text starts on the line under it.
-  if (opener > 0 && lines.length > 1 && lines[0] === '') {
+  // An opener alone on its line: the new text starts on the line under it, after the blank line
+  // a loose list's replacement keeps there too (the review of #2179).
+  while (opener > 0 && lines.length > 1 && lines[0] === '') {
     lines = lines.slice(1);
     at += 1;
   }
   const down = line.number - first.number;
-  const target = lines[down];
+  // (The last line of the new text ends with the replacement's closer.)
+  const target = lines[down]?.replace(/<!--\/[a-z0-9]+-->$/, '');
   if (target === undefined || !EMPTY_ITEM_LINE.test(target)) return null;
   for (let n = 0; n < down; n++) at += lines[n]!.length + 1;
   return at + target.length;
@@ -924,10 +931,24 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const line = doc.lineAt(head);
     // (Another change may stand beside it: the ledger's entry, at the end of the file.)
     const change = changes.find(({ from, to }) => from <= line.from && to >= line.to);
-    if (!change) return null;
-    const syntax = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?/.exec(
-      line.text,
-    )![0].length;
+    if (!change) {
+      // Written in the line (with Track Changes off): an item with no text keeps the caret after
+      // its new marker and box, where its words go, a bare marker's too (the review of #2179).
+      if (!EMPTY_ITEM_LINE.test(line.text) || head !== line.to) return null;
+      const set = ChangeSet.of(
+        changes.map(({ from, to, insert }) => ({ from, to, insert })),
+        doc.length,
+      );
+      const after = set.apply(doc);
+      const at = set.mapPos(line.to, 1);
+      const now = after.lineAt(at);
+      return at === now.to && EMPTY_ITEM_LINE.test(now.text) ? at : null;
+    }
+    // (A bare marker, `-` with nothing after it, is an item's syntax too.)
+    const syntax =
+      /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+(?:\[[ xX]\][ \t]+)?|$)|#{1,6}[ \t]+)?/.exec(
+        line.text,
+      )![0].length;
     const start = line.from + syntax;
     const text = doc.sliceString(start, line.to);
     // The new text follows the replacement's opener.

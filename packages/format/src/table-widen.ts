@@ -140,6 +140,50 @@ function foldsOwn(
   return parsed.marks.some(
     (mark) =>
       mark.entry.by === ctx.author.handle &&
+      !holdsAll(mark, changes, end) &&
+      mark.segments.some((s) =>
+        changes.some(
+          (change) =>
+            change.from < end &&
+            s.open.from < change.to &&
+            (s.close?.to ?? s.open.to) > change.from,
+        ),
+      ),
+  );
+}
+
+/** Whether a line the ranges touch is a list item with no text that shows, only its marker (and
+ * box): a selection from an item with text to one with none counts (the review of #2179). */
+function emptyItems(text: string, ranges: readonly Range[]): boolean {
+  return ranges.some((range) => {
+    const from = text.lastIndexOf('\n', range.from - 1) + 1;
+    const next = text.indexOf('\n', range.to);
+    const lines = text.slice(from, next === -1 ? text.length : next).split('\n');
+    // The markers of changes are no text.
+    return lines.some((line) =>
+      /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?\r?$/.test(
+        line.replace(/<!--[\s\S]*?-->/g, ''),
+      ),
+    );
+  });
+}
+
+/** Whether a mark's text holds every change whole: a replacement the list is already in, which a
+ * change written inside it doesn't take in (the review of #2179). */
+function holdsAll(mark: MarkRange, changes: readonly TextChange[], end: number): boolean {
+  const start = mark.segments[0]?.open.from ?? 0;
+  const stop = Math.max(...mark.segments.map((s) => s.close?.to ?? s.open.to));
+  // The ledger's own lines are no text of the document.
+  return changes.every((change) => change.from >= end || (start < change.from && change.to < stop));
+}
+
+/** Whether a change replaces text that holds a pending change or a comment of anyone's, but for
+ * one it is written inside (`holdsAll`). */
+function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  return parsed.marks.some(
+    (mark) =>
+      !holdsAll(mark, changes, end) &&
       mark.segments.some((s) =>
         changes.some(
           (change) =>
@@ -160,35 +204,6 @@ function foldsOwn(
  *
  * @throws `first` when a range is not in a cell, or no unit holds the change.
  */
-/** Whether every line the ranges touch is a list item with no text that shows, only its marker
- * (and box). */
-function emptyItems(text: string, ranges: readonly Range[]): boolean {
-  return ranges.every((range) => {
-    const from = text.lastIndexOf('\n', range.from - 1) + 1;
-    const next = text.indexOf('\n', range.to);
-    const lines = text.slice(from, next === -1 ? text.length : next).split('\n');
-    // The markers of changes are no text.
-    return lines.every((line) =>
-      /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?\r?$/.test(
-        line.replace(/<!--[\s\S]*?-->/g, ''),
-      ),
-    );
-  });
-}
-
-/** Whether a change replaces text that holds a pending change or a comment of anyone's. */
-function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
-  const end = parsed.ledgerRange?.from ?? Infinity;
-  return parsed.marks.some((mark) =>
-    mark.segments.some((s) =>
-      changes.some(
-        (change) =>
-          change.from < end && s.open.from < change.to && (s.close?.to ?? s.open.to) > change.from,
-      ),
-    ),
-  );
-}
-
 export function widenedCellFormat(
   text: string,
   ranges: readonly Range[],

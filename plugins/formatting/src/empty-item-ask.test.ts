@@ -95,3 +95,50 @@ describe('a list command on an empty item that asks (C3)', () => {
     });
   }
 });
+
+describe('a list command on an empty item in a replacement already pending (#2179 review)', () => {
+  // The Epic wrote these soundly: the change inside the pending replacement, which stays live.
+  // Never grayed with "Write the item first", and nothing asked.
+  const ledgerBy = (who: string) => LEDGER.replace('{by: bo,', `{by: ${who},`);
+  for (const eol of ['\n', '\r\n'])
+    for (const [command, label, notated] of [
+      [
+        'block.ol',
+        'Bo’s replacement',
+        '<!--sub p9q8 - \\n- beta\\n- gamma-->⏎- ‸⏎- beta⏎## gamma<!--/p9q8-->' + ledgerBy('bo'),
+      ],
+      [
+        'block.ol',
+        'your replacement',
+        '<!--sub p9q8 - \\n- beta\\n- gamma-->⏎- ‸⏎- beta⏎## gamma<!--/p9q8-->' + ledgerBy('ada'),
+      ],
+      [
+        'block.task',
+        'Bo’s replacement',
+        '<!--sub p9q8 - \\n- beta\\n- gamma-->⏎- ‸⏎- beta⏎## gamma<!--/p9q8-->' + ledgerBy('bo'),
+      ],
+      [
+        'block.task',
+        'your replacement',
+        '<!--sub p9q8 - \\n- beta\\n- gamma-->⏎- ‸⏎- beta⏎## gamma<!--/p9q8-->' + ledgerBy('ada'),
+      ],
+      [
+        'block.ol',
+        'your new item in a loose list',
+        '- alpha<!--split p9q8-->⏎⏎- ‸⏎⏎- gamma' + ledgerBy('ada'),
+      ],
+    ] as const)
+      it(`${command} in ${label} ${JSON.stringify(eol)}`, async () => {
+        const made = await run(notated, eol, command, 'make');
+        expect(made.reason).toBeUndefined();
+        // Your new item's line break, pending: the click asks to accept it, then makes it.
+        if (label.includes('new item')) {
+          expect(made.asked).toHaveLength(1);
+          expect(made.after).toMatch(/^1\. \r?$/m);
+          return;
+        }
+        expect(made.asked).toEqual([]);
+        expect(made.after).not.toBe(made.doc);
+        expect(parse(made.after).marks.some((mark) => mark.id === 'p9q8')).toBe(true);
+      });
+});

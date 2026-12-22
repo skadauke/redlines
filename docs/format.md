@@ -658,9 +658,15 @@ text to read it into), so an empty item between two numbered ones changes type t
 (`1. a⏎- ⏎3. c`). It changes to no other type: a paragraph, a heading or a quote would have no
 text ("This block can't change type…"). Tracked, the marker holds no text for a mark to stand
 against: the list is replaced as a unit (§3.12), the empty item alone, a part of the list or the
-whole list selected, but not where the list holds a pending change or a comment, which the
-replacement would take in: there the change is refused, and the editor asks to make it without
-tracking. An item already of the
+whole list selected. Where the selection touches an empty item (alone, or with items that have
+text) and the list's replacement would take a pending change or a comment into its old text,
+anyone's, it isn't written: a mark of the person's own is asked about as any block command's is
+(make it without tracking, or accept those changes first), and another person's keeps the refusal,
+which the editor asks about to make it without tracking. Where that mark starts the empty item (a
+deletion of its text, a comment at it) the refusal says what to decide first instead ("Accept or
+reject the changes in this paragraph first."). A replacement the list is already in, the person's
+own or another's, isn't taken in: the change is written inside it, and it stays pending. An item
+already of the
 type asked for changes in nothing, also where the marks that start its text keep its block from
 being read.
 

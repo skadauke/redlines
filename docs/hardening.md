@@ -28,7 +28,9 @@ isn't held*, and a gap is a bug.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
    with other people's pending changes in its old text, or, where no unit can be written, made
-   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
+   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
+   exception: a list command that touches an item with no text never takes a pending change or a
+   comment into its list's replacement, anyone's; it is asked about instead (§2.6, #2179). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks

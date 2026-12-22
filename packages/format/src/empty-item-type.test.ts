@@ -158,6 +158,86 @@ describe('an item with no text in a list that changes type (#1601)', () => {
     }
   });
 
+  it("never folds another person's mark, a selection from an item with text (#2179 review)", () => {
+    // A selection that reaches the empty item and an item with text: the list's replacement would
+    // take Bo's mark or comment into its old text. Refused, as the caret on the empty item is.
+    for (const eol of ['\n', '\r\n'])
+      for (const base of [
+        '- alpha\n- \n- gamma\n',
+        '1. alpha\n2. \n3. gamma\n',
+        '- [ ] alpha\n- [ ] \n- [ ] gamma\n',
+      ])
+        for (const mark of ['ins', 'del', 'cmt'] as const) {
+          const text = base.replaceAll('\n', eol);
+          const word = mark === 'ins' ? 'alpha' : 'gamma';
+          const at = text.indexOf(word) + 2;
+          const doc = applyChanges(
+            text,
+            mark === 'cmt'
+              ? addComment(text, { from: at, to: at + 2 }, 'Hm', context(bo, ['k3x9'])).changes
+              : trackedEdit(
+                  text,
+                  mark === 'ins'
+                    ? { from: at, to: at, insert: 'Z' }
+                    : { from: at, to: at + 1, insert: '' },
+                  context(bo, ['k3x9']),
+                ),
+          );
+          const empty = doc.search(/^(?:- (?:\[ \] )?|2\. )\r?$/m);
+          const lineEnd = doc.indexOf('\n', empty);
+          for (const [from, to] of [
+            [0, bodyOf(doc).trimEnd().length],
+            [doc.indexOf('al'), lineEnd - (eol === '\r\n' ? 1 : 0)],
+          ] as const)
+            for (const kind of ['ul', 'ol', 'task'] as const) {
+              const label = `${JSON.stringify(base)} ${mark} ${from}-${to} ${kind} ${JSON.stringify(eol)}`;
+              let after: string | undefined;
+              try {
+                after = tracked(doc, kind, from, to);
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                continue;
+              }
+              if (after === doc) continue;
+              expect(
+                parse(after).marks.some((m) => m.id === 'k3x9'),
+                `${label}: ${after}`,
+              ).toBe(true);
+              expect(after, label).not.toContain('<!-\\-');
+            }
+        }
+  });
+
+  it('writes inside a replacement the list is already in, yours or theirs (#2179 review)', () => {
+    // The Epic wrote these soundly: the new marker's replacement nested in the pending one, which
+    // stays live. Not a mark the change takes in.
+    for (const eol of ['\n', '\r\n'])
+      for (const who of [bo, ada]) {
+        const base = `- ${eol}- beta${eol}- gamma${eol}`;
+        const g = base.indexOf('gamma') + 1;
+        const doc = applyChanges(
+          base,
+          trackedFormat(base, { from: g, to: g }, block('h2'), context(who, ['wc7b', ...SPARE]))
+            .changes,
+        );
+        const at = doc.indexOf(`-->${eol}- `) + 3 + eol.length + 2;
+        for (const to of ['ol', 'task'] as const) {
+          const label = `${who.handle} ${to} ${JSON.stringify(eol)}`;
+          const after = tracked(doc, to, at, at);
+          // Theirs: a replacement of its own inside; yours: your replacement's new text written.
+          if (who === bo) expect(after, label).toMatch(/<!--sub (?!wc7b)\w{4} /);
+          expect(newestView(after).text, label).toMatch(
+            to === 'ol' ? /^1\. \r?$/m : /^- \[ \] \r?$/m,
+          );
+          expect(
+            parse(after).marks.some((mark) => mark.id === 'wc7b'),
+            label,
+          ).toBe(true);
+          expectSound(label, after);
+        }
+      }
+  });
+
   it('stays refused where an empty item is no item', () => {
     // An empty item can't interrupt a paragraph: `- a⏎  - ` is a setext heading in the item.
     expect(refusal(() => off('- a\n  - \n  - c\n- d\n', 'ol', 6, 15))).toBe(NOT_A_TYPE);

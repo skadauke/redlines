@@ -145,3 +145,46 @@ describe('the caret in a replaced item whose text is also in the replacement’s
     expect(caret(editor)).toEqual({ line: 'b<!--/bbbb-->', column: 0 });
   });
 });
+
+// After every list command on an item with no text the caret sits where the item's text goes, so
+// that the next words fill the item (the review of #2179): tight and loose lists, nested, a bare
+// marker, the first, middle and last item, Track Changes on and off. The file then reads as the
+// Track Changes off file with the words in the item.
+describe('words typed after a list command on an item with no text (#2179 review)', () => {
+  const shapes: [string, string][] = [
+    ['tight first', '- ‸⏎- beta⏎- gamma⏎'],
+    ['tight middle', '- alpha⏎- ‸⏎- gamma⏎'],
+    ['tight last', '- alpha⏎- beta⏎- ‸⏎'],
+    ['loose first', '- ‸⏎⏎- beta⏎⏎- gamma⏎'],
+    ['loose middle', '- alpha⏎⏎- ‸⏎⏎- gamma⏎'],
+    ['loose last', '- alpha⏎⏎- beta⏎⏎- ‸⏎'],
+    ['nested middle', '- alpha⏎  - one⏎  - ‸⏎  - two⏎- gamma⏎'],
+    ['nested last', '- alpha⏎  - one⏎  - ‸⏎- gamma⏎'],
+    ['bare marker', '- alpha⏎-‸⏎- gamma⏎'],
+    ['numbered middle', '1. alpha⏎2. ‸⏎3. gamma⏎'],
+    ['task middle', '- [ ] alpha⏎- [ ] ‸⏎- [ ] gamma⏎'],
+  ];
+  const ITEM_WITH_WORDS = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?Feed$/;
+  for (const eol of ['\n', '\r\n'])
+    for (const command of ['block.ul', 'block.ol', 'block.task', 'block.body'])
+      for (const [shape, doc] of shapes)
+        it(`${command}, ${shape} ${JSON.stringify(eol)}`, () => {
+          const off = mount(doc, false, eol);
+          const before = off.getDoc();
+          off.commands.run(command);
+          // Nothing to compare where Track Changes off writes nothing.
+          if (off.getDoc() === before) return;
+          const wanted = newest(off);
+          for (const tracking of [false, true]) {
+            const editor = mount(doc, tracking, eol);
+            editor.commands.run(command);
+            if (editor.getDoc() === before) continue;
+            typed(editor, 'Feed');
+            const read = newest(editor);
+            const label = `Track Changes ${tracking ? 'on' : 'off'}: ${JSON.stringify(read)}`;
+            const line = read.split('\n').find((text) => text.includes('Feed'));
+            expect(line, label).toMatch(ITEM_WITH_WORDS);
+            expect(read.replace('Feed', ''), label).toBe(wanted);
+          }
+        });
+});
