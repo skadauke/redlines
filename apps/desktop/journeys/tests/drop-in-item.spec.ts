@@ -44,11 +44,18 @@ async function open(j: Journey) {
 }
 
 /** Drags the picture to `at`: where the drop line is then, from its left and top. */
-async function dragTo(j: Journey, at: { x: number; y: number }) {
+async function dragTo(j: Journey, at: { x: number; y: number }, label = '') {
   const data = await picture(j);
   const content = j.page.locator('.cm-content');
   await content.dispatchEvent('dragover', { dataTransfer: data, clientX: at.x, clientY: at.y });
-  await expect(j.page.locator('.rl-drop-line')).toHaveCount(1);
+  const under = await j.page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.textContent?.slice(0, 40) ?? 'nothing',
+    at,
+  );
+  await expect(
+    j.page.locator('.rl-drop-line'),
+    `${label} at ${at.x},${at.y} over ${under}`,
+  ).toHaveCount(1);
   const line = await j.page.locator('.rl-drop-line').boundingBox();
   return {
     line: line!,
@@ -58,6 +65,16 @@ async function dragTo(j: Journey, at: { x: number; y: number }) {
       await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first()).toBeVisible();
     },
   };
+}
+
+/** Scrolls the line holding `needle` to the middle of the window. */
+async function center(j: Journey, needle: string) {
+  await j.caretAfter(needle);
+  await j.page
+    .locator('.cm-line', { hasText: needle })
+    .first()
+    .evaluate((line) => line.scrollIntoView({ block: 'center' }));
+  await j.settle();
 }
 
 const LINK = /!\[\]\([^)]*red[^)]*\.png\)/.source;
@@ -84,11 +101,13 @@ test.describe('a picture dropped on a list item', () => {
   test('the innermost item where items nest, a task, and an item in a quote', async ({ start }) => {
     const j = await start({ doc: DOC, tracking: false });
     await open(j);
-    for (const needle of ['A nested item', 'A task to do', 'An item in a quote']) {
-      // In view first: at a large text size the later items are below the window.
-      await j.caretAfter(needle);
+    // From the bottom up: a picture dropped holds the text above it where it is on the screen.
+    for (const needle of ['An item in a quote', 'A task to do', 'A nested item']) {
+      // In view first, in the middle of the window: at a large text size the later items are below
+      // it.
+      await center(j, needle);
       const over = await j.pointOf(needle);
-      const drag = await dragTo(j, { x: over.x + 40, y: over.y });
+      const drag = await dragTo(j, { x: over.x + 40, y: over.y }, needle);
       const at = needle === 'A task to do' ? await j.pointOf('[ ] A task') : over;
       expect(Math.abs(drag.line.x - at.x), `${needle}: from the item’s text`).toBeLessThan(3);
       await drag.drop();
@@ -106,18 +125,22 @@ test.describe('a picture dropped on a list item', () => {
     const j = await start({ doc: DOC, tracking: false });
     await open(j);
     // Over the last item's line: in it.
+    await center(j, 'Last item');
     const last = await j.pointOf('Last item');
     const inLast = await dragTo(j, { x: last.x + 40, y: last.y });
     expect(Math.abs(inLast.line.x - last.x), 'the last item: in it').toBeLessThan(3);
     // Over the paragraph below the list, near its top: after the list, across the column.
+    await center(j, 'Last item');
+    const lastNow = await j.pointOf('Last item');
     const below = await j.pointOf('A paragraph below');
-    const after = await dragTo(j, { x: below.x + 40, y: below.y - 8 });
+    // Halfway between the item's text and the paragraph's, at any text size.
+    const after = await dragTo(j, { x: below.x + 40, y: (lastNow.y + below.y) / 2 });
     expect(after.line.x, 'after the list: the column').toBeLessThan(last.x - 10);
     await j.baseline('drop-item-after-list-line');
     await after.drop();
     // Above the list, in the room above its first line: before it.
     // Halfway between the paragraph's text and the item's, at any text size.
-    await j.caretAfter('A paragraph above');
+    await center(j, 'A paragraph above');
     const above = await j.pointOf('A paragraph above');
     const first = await j.pointOf('First item');
     const before = await dragTo(j, { x: first.x + 40, y: (above.y + first.y) / 2 });
