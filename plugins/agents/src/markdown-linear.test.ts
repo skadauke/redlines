@@ -94,10 +94,16 @@ const FLOOR_MS = 10;
  * that backtracked took 30 s at 200,000 characters, and a quarter of a second is no freeze.
  */
 const IN_TIME_MS = 250;
+/** The most draws of the long line: one, and more only while the best so far looks slow. */
+const TRIES = 5;
 
 /**
  * How many times as long `draw` takes on the line at N as at N/10: the least of three draws of
- * the short one, and of two of the long one when the first looks slow (a pause of the collector).
+ * the short one, and of up to `TRIES` of the long one, drawn again only while it looks slow. A
+ * busy machine's stall, or a pause of the collector, only ever makes one draw slower, so the
+ * best draw is the line's own time: on a loaded runner one draw of a reply's More took 1,307 ms
+ * against the short one's 26 (×50), where an idle one takes ×25. A pattern that backtracks is
+ * slow in every draw, so drawing again never lets it pass.
  * `linear` is whether the long one took under `IN_TIME_MS`, or under `MOST_GROWTH` times as long.
  */
 function growth(
@@ -108,7 +114,7 @@ function growth(
   const smallMs = Math.min(...[0, 1, 2].map(() => timed(() => draw(small, 'small'))));
   const slow = (ms: number) => ms >= IN_TIME_MS && ms / Math.max(smallMs, FLOOR_MS) >= MOST_GROWTH;
   let bigMs = timed(() => draw(big, 'big'));
-  if (slow(bigMs))
+  for (let i = 1; i < TRIES && slow(bigMs); i++)
     bigMs = Math.min(
       bigMs,
       timed(() => draw(big, 'big')),
@@ -168,7 +174,7 @@ describe.skipIf(!COST)(
     const big = adversarial(N);
     big.forEach(([rule, text], i) => {
       for (const [place, draw] of PLACES) {
-        // Slow, not only timed: three draws at 20,000 characters and one or two at 200,000, which
+        // Slow, not only timed: three draws at 20,000 characters and one to five at 200,000, which
         // took 1.9 s here for a reply's More and more than 5 s on a loaded runner.
         it(`${place}: ${rule}`, () => {
           const { linear, said } = growth(draw, small[i]?.[1] ?? '', text);
