@@ -138,7 +138,8 @@ repo root.
   the same, and `VITE_ZOOM_CHECK=1` (the column and the rail at every text size, and the window
   zoom, which needs `pnpm tauri dev`; `src/zoom-check.ts`) runs in the app. `VITE_PRINT_CHECK=1`
   (`src/print-check.ts`) shows that the printed page holds the document and no mark (and, in `pnpm tauri dev` with `REDLINES_EXPORT_PDF=<path>`, writes the PDF there with no panel). They read nothing in a
-  release build, and are no part of CI
+  release build, and are no part of CI. `pnpm checks` in `apps/desktop` runs the six a plain page can (not zoom)
+  headless in Playwright's WebKit and fails on a red row; its known-red rows and their issues are in `journeys/src/webkit-checks.ts`, and a row whose issue is fixed comes out of the list (the run fails until it does)
 - Crashes (`apps/desktop/src-tauri/src/crash.rs`, `src/crash.ts`): errors in the page, the web content
   process ending, Rust panics, the last run's macOS crash report (the app's or the `redlines`
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
