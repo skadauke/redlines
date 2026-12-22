@@ -505,6 +505,43 @@ const shapeOf = (block: BlockRead) => `${block.kind}\u0000${block.path.replace(/
 const sameBlock = (a: BlockRead, b: BlockRead) => shapeOf(a) === shapeOf(b) && a.text === b.text;
 
 /**
+ * Whether `after` is `before` with words changed in the middle of one line, which changes no
+ * block's kind: then the blocks of a long file need not be read at all (#2187).
+ *
+ * The changed text, on both sides, is only letters, digits, spaces and `.,;!?'"()`, so it adds
+ * no line and no markup; a letter is before it on its line, after any list marker, so the line's
+ * start, which decides its block, is not touched; and the line doesn't start with `[`, `<`, a
+ * fence or `$`, nor the word with `<` or `/`, whose text can decide a definition, an HTML block
+ * or its end.
+ */
+export function wordsInALine(before: string, after: string): boolean {
+  let head = 0;
+  const most = Math.min(before.length, after.length);
+  while (head < most && before.charCodeAt(head) === after.charCodeAt(head)) head++;
+  let tail = 0;
+  while (
+    tail < most - head &&
+    before.charCodeAt(before.length - 1 - tail) === after.charCodeAt(after.length - 1 - tail)
+  ) {
+    tail++;
+  }
+  const plain = /^[\p{L}\p{N} .,;!?'"()]*$/u;
+  if (!plain.test(before.slice(head, before.length - tail))) return false;
+  if (!plain.test(after.slice(head, after.length - tail))) return false;
+  const lineStart = before.lastIndexOf('\n', head - 1) + 1;
+  const lead = before.slice(lineStart, head);
+  if (!/\p{L}/u.test(lead.replace(/^[ \t>]*(?:[-+*]|\d{1,9}[.)])?[ \t]*/u, ''))) {
+    return false;
+  }
+  if (/^[ \t]*(?:>[ \t]*)*(?:[-+*][ \t]+|\d{1,9}[.)][ \t]+)*(?:\[|<|`{3}|~{3}|\$)/u.test(lead)) {
+    return false;
+  }
+  const word = /[\p{L}\p{N}]*$/u.exec(lead)![0];
+  const mark = lead[lead.length - word.length - 1];
+  return mark !== '<' && mark !== '/';
+}
+
+/**
  * The blocks an edit changes in `before`, the newest text, as lines of it counted from 0, where the
  * edit changes what kind of block something is (an item made a heading) or joins or splits blocks
  * (a two-item list made one paragraph): the blocks that `before` and `after` share at the start and
@@ -515,7 +552,9 @@ const sameBlock = (a: BlockRead, b: BlockRead) => shapeOf(a) === shapeOf(b) && a
 export function changedBlocks(
   before: string,
   after: string,
+  quick = true,
 ): { first: number; last: number } | undefined {
+  if (quick && wordsInALine(before, after)) return undefined;
   const read = (text: string) => readBlocks(text.replace(/\r\n/g, '\n'));
   const old = read(before);
   const made = read(after);

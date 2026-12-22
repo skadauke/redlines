@@ -2,7 +2,7 @@
 // replacement of the whole blocks, old to new, which the editor draws as the old blocks struck
 // above the new (#2187). An edit inside a block is written word by word, as before.
 import { describe, expect, it } from 'vitest';
-import { changedBlocks, suggestReplaceAsOne } from './agent.ts';
+import { changedBlocks, suggestReplaceAsOne, wordsInALine } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -251,4 +251,43 @@ describe('random documents with other people’s marks', () => {
     expect(kinds).toBeGreaterThan(20);
     expect(whole).toBeGreaterThan(kinds / 3);
   }, 300_000);
+});
+
+describe('changedBlocks reads no blocks for words changed inside a line (#2187)', () => {
+  const rows: [string, string, string, boolean][] = [
+    ['a word', 'One two three.\n\nFour.', 'One two four.\n\nFour.', true],
+    ['in an item', '- One two.\n- Three.', '- One five.\n- Three.', true],
+    ['digits after a letter', 'Page 12 here.', 'Page 13 here.', true],
+    ['an item made from digits', '12\n', '12. x\n', false],
+    ['an item inside an item', '1. 2\n', '1. 2. x\n', false],
+    ['a list marker', 'One.\n\nTwo.', 'One.\n\n- Two.', false],
+    ['a heading', 'One.\n\nTwo.', 'One.\n\n# Two.', false],
+    ['a line', 'One two.', 'One\n\ntwo.', false],
+    ['a definition made a paragraph', '[a]: /b\n', '[a]: /b c\n', false],
+    ['an HTML block’s end', '<pre>\nx\n</pre>\n\nAfter.', '<pre>\nx\n</prex>\n\nAfter.', false],
+  ];
+  it.each(rows)('%s', (_name, before, after, quick) => {
+    expect(wordsInALine(before, after)).toBe(quick);
+    expect(changedBlocks(before, after)).toEqual(changedBlocks(before, after, false));
+  });
+
+  it('agrees with reading every block, over random documents and words', () => {
+    const words = ['a', 'Bo', 'x2', ' ', '. ', 'ü', '(c)', ''];
+    let quick = 0;
+    for (let seed = 1; seed <= fuzzCount(200); seed++) {
+      const rand = seeded(seed);
+      const text = randomDocument(seeded(seed + 1000));
+      for (let k = 0; k < 20; k++) {
+        const at = Math.floor(rand() * text.length);
+        const cut = Math.floor(rand() * 4);
+        const word = words[Math.floor(rand() * words.length)]!;
+        const after = text.slice(0, at) + word + text.slice(at + cut);
+        if (wordsInALine(text, after)) quick++;
+        expect(changedBlocks(text, after), `seed ${seed} at ${at}`).toEqual(
+          changedBlocks(text, after, false),
+        );
+      }
+    }
+    expect(quick).toBeGreaterThan(0);
+  });
 });
