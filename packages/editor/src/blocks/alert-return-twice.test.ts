@@ -140,16 +140,16 @@ describe("Return twice at the end of a quote above a list, another person's chan
 });
 
 // Right above a block that ends the paragraph and that no lazy line can be (a rule of `*`, a fence, a
-// heading, an HTML block), the two edits left the blank line untracked: with Track Changes on the
-// Return is asked about, in the words of a line break the format can't place yet, and nothing is
-// written (#2222's second review).
-describe('Return at the end of a quote right above a rule, a fence, a heading or an HTML block', () => {
-  for (const below of ['***', '```⏎code⏎```', '# Head', '<div>x</div>'])
-    for (const head of ['> [!NOTE]⏎', ''])
-      it(named(`${head}> text here‸⏎${below}`, ['Enter']), () => {
-        const doc = `${head}> text here‸⏎${below}`;
-        const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, expect: {} });
-        expect(on.refusals).toEqual(["A line break at the end of this text can't be tracked."]);
-        expect(on.file).toBe(on.start);
-      });
+// heading, an HTML block), the empty paragraph's two edits leave the blank line above the block
+// untracked: an alert's text keeps the write it had before #2070, which with Track Changes on is
+// asked about, in the words of a line break the format can't place, and writes nothing (#2222's
+// second review).
+describe("Return at the end of an alert's text right above a block no lazy line can be", () => {
+  for (const below of ['***', '___', '```⏎code⏎```', '# Head', '<div>x</div>'])
+    it(named(`> [!NOTE]⏎> text here‸⏎${below}`, ['Enter']), () => {
+      const doc = `> [!NOTE]⏎> text here‸⏎${below}`;
+      const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, expect: {} });
+      expect(on.refusals).toEqual(["A line break at the end of this text can't be tracked."]);
+      expect(on.file).toBe(on.start);
+    });
 });
