@@ -2,7 +2,8 @@
 # the `redlines` program compile cleanly and pass their tests, on Linux, and compile for Windows,
 # and that the Mac app's Quick Look extension builds and runs. Changes that touch only docs, the
 # website or Markdown files skip it, except the skill's files, which are Markdown that a test checks
-# against its source (apps/desktop/src/skills.node.test.ts); the website has its own workflow,
+# against its source (apps/desktop/src/skills.node.test.ts), and the Markdown that code reads: under
+# a `src/` folder (imported `?raw`) or a `fixtures/` one; the website has its own workflow,
 # website.yml, and the tests that hold the whole tree run for them in whole-tree.yml. A later
 # pattern of `paths` brings a file back that an earlier `!` pattern left out.
 #
@@ -22,6 +23,8 @@ on:
       - '!**/*.md'
       - 'integrations/skill/**'
       - 'integrations/*/skills/**'
+      - '**/src/**/*.md'
+      - '**/fixtures/**'
   push:
     branches: [main, 'epic/**']
     paths:
@@ -31,6 +34,8 @@ on:
       - '!**/*.md'
       - 'integrations/skill/**'
       - 'integrations/*/skills/**'
+      - '**/src/**/*.md'
+      - '**/fixtures/**'
   # A full run every two hours, of the open Epic branch (main when none is open), which nothing
   # cancels (see `changes`, `concurrency` below). A schedule always runs the workflow file of
   # main, and `changes` finds the branch. `gh workflow run ci.yml --ref <branch>` starts one by

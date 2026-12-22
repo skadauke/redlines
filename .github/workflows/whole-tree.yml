@@ -1,11 +1,12 @@
 # The tests that hold the whole tree, for the changes `ci.yml` leaves out (#2195). A test that finds
-# the files it holds by listing the repository's folders starts with a `// @whole-tree` line
-# (scripts/whole-tree.test.ts). `ci.yml` runs them in every thin run, whatever the change reaches;
-# it doesn't run for a change only to docs, the website or Markdown, and several of these read
-# those (the table of messages in docs/design.md, the repository's documents, the skill's text).
-# This runs them for exactly those paths, so that every pull request and every push to main or an
-# Epic's branch runs them in one workflow or the other. The tests themselves take seconds; the
-# install takes most of the job.
+# the files it holds by listing the repository's folders, or reads a file outside its own sources,
+# starts with a `// @whole-tree` line (scripts/whole-tree.test.ts). `ci.yml` runs them in every thin
+# run, whatever the change reaches; it doesn't run for a change only to docs, the website or
+# Markdown, and several of these read those (docs/format.md, docs/design.md, docs/demo, the
+# repository's documents, the skill's text). This runs them for exactly those paths, so that every
+# pull request and every push to main or an Epic's branch runs them in one workflow or the other.
+# A change to both docs and code runs them in both, twice: seconds, and simpler than one workflow
+# that tells the two apart. The tests themselves take seconds; the install takes most of the job.
 name: Whole tree
 
 on:
@@ -47,7 +48,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      #
       - name: The tests that hold the whole tree
         run: |
           mapfile -t files < <(git grep -l -E '^// @whole-tree(:|$)' -- '*.test.ts')

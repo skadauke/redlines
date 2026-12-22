@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @whole-tree: imports install.html ?raw, which `--changed` doesn't follow
 import { describe, expect, it, vi } from 'vitest';
 import page from '../../install.html?raw';
 import { askQuestion, QUIT_FIRST, QUIT_FIRST_EVENT, QUIT_WAITING } from './question.ts';

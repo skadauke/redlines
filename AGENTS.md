@@ -311,11 +311,14 @@ repo root.
   [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
 - The tests that hold the whole tree run on every change (#2195): a test that finds the files it
   holds by listing the repository's folders (every style source, every journey spec, every
-  workflow) starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file with that
-  line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml` leaves out
-  (docs, the website, Markdown). A test that lists only folders of its own making starts with
-  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders,
-  by itself or through a file it imports, has neither line.
+  workflow), or reads a file outside its own sources (a Rust file, `docs/format.md`, another
+  package's code), starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file
+  with that line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml`
+  leaves out (docs, the website, Markdown). A test that needn't starts with
+  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders or
+  reads outside its sources, by itself or through a file it imports, has neither line. An import
+  (`?raw` too) needs no mark, nor a read of a `fixtures/` folder, a change to which reruns every
+  test (`forceRerunTriggers`); `ci.yml` runs for the Markdown under `src/` and `fixtures/`.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
