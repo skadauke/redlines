@@ -419,6 +419,35 @@ function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): 
   );
 }
 
+/** The pastes `cellPaste` made, which go in as they are. */
+const celled = new WeakSet<Event>();
+
+/**
+ * Plain text of more than one line pasted at a caret in a table cell that `pasteInCells` doesn't
+ * reach (a table in a quote or a list item): one line, its paragraphs joined by `<br>`, as Markdown
+ * pasted there is (`place`), in a paste of its own (#2191). Pasted as it was, its line breaks broke
+ * the table's row. False for any other paste, which CodeMirror puts in as it is.
+ */
+function cellPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): boolean {
+  const text = plainText(event.clipboardData?.getData('text/plain') ?? '');
+  if (celled.has(event) || !text.includes('\n')) return false;
+  const { from, to } = view.state.selection.main;
+  const placed = place(view.state, text, from, to, clock);
+  if (!('cell' in placed) || !placed.cell) return false;
+  event.preventDefault();
+  const converted = new DataTransfer();
+  converted.setData('text/plain', placed.text);
+  const again = new ClipboardEvent('paste', {
+    clipboardData: converted,
+    bubbles: true,
+    cancelable: true,
+  });
+  celled.add(again);
+  if (plainPastes.has(event)) plainPastes.add(again);
+  view.contentDOM.dispatchEvent(again);
+  return true;
+}
+
 /**
  * Saves one picture through the host, as a pasted screenshot is saved, and resolves to the path its
  * link goes by, or null when the host said no (it says why through its own notice).
@@ -653,7 +682,7 @@ export function clipboard(): Extension {
           event.preventDefault();
           return true;
         }
-        if (markdown === null) return false;
+        if (markdown === null) return cellPaste(view, event, clock);
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
           pasteMarkdown(view, markdown, clock);
