@@ -5,7 +5,7 @@
 // whole file reads it otherwise.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { definitionsOutside } from './definitions.ts';
+import { definitionsUsed } from './definitions.ts';
 import { TIME, ada, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { readsOtherMicromark } from './widen.ts';
@@ -60,11 +60,35 @@ describe('the narrowed reading resolves references as the whole file does', () =
     expect(readsOtherMicromark(text, changes, true)).toBe(true);
   });
 
-  it('carries the definitions outside the stretch, and none in code or with a marker', () => {
+  it('carries the definitions of the labels the stretch uses, and none in code or with a marker', () => {
     const body =
-      '[a]: x\n\n```\n[b]: y\n```\n\n    [c]: z\n\n> [d]: w\n\n[e]: <!--ins k3x9-->v\n\nText.';
+      '[a]: x\n\n[unused]: u\n\n```\n[b]: y\n```\n\n    [c]: z\n\n> [d]: w\n\n[e]: <!--ins k3x9-->v\n\nText.';
     const from = body.indexOf('Text.');
-    expect(definitionsOutside(body, from, body.length)).toBe('[a]: x\n[d]: w');
-    expect(definitionsOutside('No definitions.', 0, 3)).toBe('');
+    const uses = 'Text [a] [b][] [x][c] [D] [e].';
+    expect(definitionsUsed(body, from, body.length, uses)).toBe(
+      '[a]: x\n> [d]: w'.replace('> ', ''),
+    );
+    expect(definitionsUsed(body, from, body.length, 'Text.')).toBe('');
+    expect(definitionsUsed('No definitions.', 0, 3, '[a]')).toBe('');
+  });
+
+  it('matches labels as CommonMark does: case folded, white space collapsed', () => {
+    const body = 'Text.\n\n[The  Docs]: https://x.org\n';
+    expect(definitionsUsed(body, 0, 5, 'See [the docs][].')).toBe('[The  Docs]: https://x.org');
+    expect(definitionsUsed(body, 0, 5, 'See [the\ndocs].')).toBe('[The  Docs]: https://x.org');
+    expect(definitionsUsed(body, 0, 5, 'See [other].')).toBe('');
+  });
+
+  it('a label over two lines is a definition', () => {
+    const body = 'Text.\n\n[the\ndocs]: https://x.org\n';
+    expect(definitionsUsed(body, 0, 5, 'See [the docs].')).toBe('[the\ndocs]: https://x.org');
+  });
+
+  it('reads the stretch whole where it defines a label defined before it too', () => {
+    const body = '[a]: first\n\nText [a].\n\n[a]: second\n';
+    const from = body.indexOf('Text');
+    const to = body.indexOf('\n\n[a]: second');
+    expect(definitionsUsed(body, from, to, 'Text [a].')).toBe('[a]: first\n[a]: second');
+    expect(definitionsUsed(body, from, to, 'Text [a].\n\n[a]: mine')).toBeUndefined();
   });
 });

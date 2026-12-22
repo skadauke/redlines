@@ -120,6 +120,7 @@ export {
   fineEdit,
   fineEdits,
   pendingInTheWay,
+  theirsInTheWayOf,
   readsOtherAtBoundary,
   trackedEdit,
   trackedEdits,

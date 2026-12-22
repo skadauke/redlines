@@ -208,6 +208,46 @@ scriptRows(
   ]),
 );
 
+// Return in a definition's label (the review of #2165): a label goes on over a line break, so the
+// edit is on the definition's lines, and its unit is replaced as above.
+const IN_LABEL = 'Return then Backspace leaves the replacement, its new text now its old one';
+const IN_QUOTE = 'Backspace at the start of a quote’s line takes its `> ` first';
+scriptRows([
+  {
+    name: 'Return in the label, Track Changes on (#1997)',
+    doc: 'Use [it][ref].⏎⏎[re‸f]: https://x.org⏎',
+    keys: ['Enter'],
+    tc: true,
+    expect: { file: 'Use [it][ref].⏎⏎<sub [ref]: https://x.org>⏎⏎[re⏎f]: https://x.org⏎</sub>' },
+    skip: { 'take-back': IN_LABEL },
+  },
+  {
+    name: 'Return in the label, Track Changes off (#1997)',
+    doc: 'Use [it][ref].⏎⏎[re‸f]: https://x.org⏎',
+    keys: ['Enter'],
+    tc: false,
+    expect: { file: 'Use [it][ref].⏎⏎[re⏎f]: https://x.org⏎' },
+  },
+  {
+    name: 'Return at the label’s start in a quote, Track Changes on (#1997)',
+    doc: 'Use [ref].⏎⏎> [‸ref]: https://x.org⏎',
+    keys: ['Enter'],
+    tc: true,
+    expect: {
+      file: 'Use [ref].⏎⏎<sub > [ref]: https://x.org>⏎⏎> [⏎> ref]: https://x.org⏎</sub>',
+    },
+    skip: { 'take-back': IN_LABEL },
+  },
+  {
+    name: 'Return at the label’s start in a quote, Track Changes off (#1997)',
+    doc: 'Use [ref].⏎⏎> [‸ref]: https://x.org⏎',
+    keys: ['Enter'],
+    tc: false,
+    expect: { file: 'Use [ref].⏎⏎> [⏎> ref]: https://x.org⏎' },
+    skip: { 'take-back': IN_QUOTE },
+  },
+]);
+
 // Bo's change in the unit: in the new text of their replacement of the definition, Ada's is a
 // replacement inside it; where no unit holds the edit without taking their change in, Ada is asked
 // (to make it untracked, or with Track Changes off to decide theirs first), and nothing is written.
@@ -248,6 +288,18 @@ scriptRows([
     keys: [{ type: 'X' }],
     tc: false,
     expect: { file: '![a][pic]⏎⏎<ins>⏎⏎[pic]: picture.png⏎</ins>', refusal: ACCEPT_FIRST },
+  },
+  {
+    name: "Return in the label of Bo's insertion of the definition, Track Changes on (#1997)",
+    doc: '![a][pic]⏎⏎<ins>⏎⏎[pi‸c]: picture.png⏎</ins>⏎',
+    others: 'bo',
+    keys: ['Enter'],
+    tc: true,
+    // (refused here, where nothing answers; the editor asks to accept Bo's change, then tracks it)
+    expect: {
+      file: '![a][pic]⏎⏎<ins>⏎⏎[pic]: picture.png⏎</ins>',
+      refusal: "A change at the start of this line can't be tracked.",
+    },
   },
   {
     name: "Bo's insertion in the text under the definition, Track Changes on (#1997)",

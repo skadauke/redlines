@@ -13,9 +13,10 @@ import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { TIME, ada, bodyOf, file } from './test-helpers.ts';
-import { NO_FINE_FORM, trackedEdits } from './track.ts';
+import { trackedEdits, theirsInTheWayOf } from './track.ts';
 import { ACCEPT_FIRST, untrackedEdit } from './untracked.ts';
 import { newestView } from './views.ts';
+import { parse } from './parse.ts';
 
 /** What a reader sees: micromark's HTML, comments left out, white space next to tags. */
 const reads = (html: string) =>
@@ -353,7 +354,7 @@ describe('an edit on a definition’s lines (#1997)', () => {
 
   // Bo's mark in the unit that holds the edit: their change is never folded into Ada's. Where no
   // narrower unit holds the edit, the edit is asked about (the editor offers to make it untracked).
-  const theirs: [string, string, number, string, 'asks' | 'reads'][] = [
+  const theirs: [string, string, number, string, 'asks' | 'splits' | 'reads'][] = [
     [
       'in Bo’s pending insertion of the definition',
       '![a][pic]\n\n<!--ins k3x9-->\n\n[pic]: pict‸ure.png\n<!--/k3x9-->\n',
@@ -367,6 +368,13 @@ describe('an edit on a definition’s lines (#1997)', () => {
       1,
       '',
       'reads',
+    ],
+    [
+      'Return in the label of Bo’s pending insertion of the definition',
+      '![a][pic]\n\n<!--ins k3x9-->\n\n[pi‸c]: picture.png\n<!--/k3x9-->\n',
+      0,
+      '\n',
+      'splits',
     ],
     [
       'Bo’s insertion in the text under the definition, in its paragraph',
@@ -387,11 +395,57 @@ describe('an edit on a definition’s lines (#1997)', () => {
     for (const [name, doc, back, insert, off] of theirs) {
       const label = `${name}${eol === '\n' ? '' : ', CRLF'}`;
       it(`${label}: asked about, never folded into Ada's change`, () => {
-        expect(() => edited(doc, back, insert, true, eol)).toThrow(NO_FINE_FORM);
+        // Refused, as their change in the edit's way: the editor asks to make it untracked, or,
+        // where that would split their change, to accept it first.
+        let refusal: unknown;
+        try {
+          edited(doc, back, insert, true, eol);
+        } catch (error) {
+          refusal = error;
+        }
+        expect(refusal).toBeInstanceOf(EditError);
+        expect(theirsInTheWayOf(refusal as EditError), label).toBe(true);
         // With Track Changes off, text typed in Bo's change would split it around the definition.
         if (off === 'asks') {
           expect(() => edited(doc, back, insert, false, eol)).toThrow(ACCEPT_FIRST);
+        } else if (off === 'splits') {
+          expect(() => edited(doc, back, insert, false, eol)).toThrow(/would split/);
         } else expect(readsAsNewest(edited(doc, back, insert, false, eol))).toBe(true);
+      });
+    }
+  }
+});
+
+describe('Return in a definition’s label (the review of #2165)', () => {
+  // A label goes on over a line break (not a blank line): the edit is on the definition's lines,
+  // and its unit is replaced, the closer alone after it, as for any other edit there.
+  const rows: [string, string][] = [
+    ['at the label’s start', "Use [it][ref] here.\n\n[‸ref]: <https://x.org/a b> 'T'\n"],
+    ['in the label', 'Use [it][ref] here.\n\n[re‸f]: https://x.org\n'],
+    ['at the label’s end', 'Use [it][ref] here.\n\n[ref‸]: https://x.org\n'],
+    ['under a heading', '# Title\n[re‸f]: https://x.org\n\nUse [ref].\n'],
+    ['in a quote', 'Use [ref].\n\n> [re‸f]: https://x.org\n'],
+    ['with the text under it', '[re‸f]: https://x.org\nSee [the docs][ref] now.\n'],
+    [
+      'in Bo’s pending replacement of the definition: inside their new text',
+      'Use [ref].\n\n<!--sub k3x9 [ref]: https://old.org-->\n\n[re‸f]: https://x.org\n<!--/k3x9-->\n',
+    ],
+  ];
+  for (const eol of ['\n', '\r\n']) {
+    for (const [name, doc] of rows) {
+      const label = `${name}${eol === '\n' ? '' : ', CRLF'}`;
+      it(`${label}: tracked, and read as the newest view in every order`, () => {
+        const written = edited(doc, 0, '\n', true, eol);
+        expect(
+          parse(written).marks.some((mark) => mark.entry.by === 'ada'),
+          label,
+        ).toBe(true);
+        expect(markedDefinitionLines(written), 'no marker on a definition’s line').toBe(0);
+        expect(readsAsNewest(written), 'micromark reads the file as the newest view').toBe(true);
+        expectSound(label, written);
+        if (doc.includes('k3x9')) {
+          expect(parse(written).marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
+        }
       });
     }
   }

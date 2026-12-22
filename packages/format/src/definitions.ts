@@ -69,6 +69,9 @@ export function definitionAt(s: string, start: number): number | undefined {
  * prefix and its markers. */
 const STARTS_DEFINITION = /^ {0,3}\[(?!\^)(?:[^\]\\\r\n]|\\.)+\]:/;
 
+/** A line that may start a definition, its label going on over the lines after it. */
+const STARTS_LABEL = /^ {0,3}\[(?!\^)/;
+
 /** A line that ends the paragraph above it, so that the next line may start a definition: a
  * heading or a thematic break. */
 const ENDS_ABOVE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$)/;
@@ -94,11 +97,14 @@ function definitionLines(lines: readonly string[]): boolean[] {
   const of = lines.map(() => false);
   // A fence's code holds no definition.
   let fence: string | undefined;
+  // (the line of the last closing fence, which ends a block as a blank line does)
+  let closed = -1;
   for (let i = 0; i < lines.length; i++) {
     const open = /^ {0,3}(`{3,}|~{3,})/.exec(shown[i] ?? '')?.[1];
     if (fence !== undefined) {
       if (open !== undefined && open[0] === fence[0] && open.length >= fence.length) {
         fence = undefined;
+        closed = i;
       }
       continue;
     }
@@ -106,9 +112,10 @@ function definitionLines(lines: readonly string[]): boolean[] {
       fence = open;
       continue;
     }
+    // (A label may go on over lines, to a blank line: `definitionAt` reads it.)
     const starts =
-      (i === 0 || blank(i - 1) || ENDS_ABOVE.test(shown[i - 1] ?? '')) &&
-      STARTS_DEFINITION.test(shown[i] ?? '');
+      (i === 0 || blank(i - 1) || closed === i - 1 || ENDS_ABOVE.test(shown[i - 1] ?? '')) &&
+      STARTS_LABEL.test(shown[i] ?? '');
     if (!starts) continue;
     let end = i;
     while (end < lines.length && !blank(end)) end++;
@@ -141,27 +148,143 @@ export function endsInDefinition(text: string): boolean {
   return definitionLines(text.split('\n')).at(-1) === true;
 }
 
+/** A label as CommonMark matches it: case folded, its white space one space. */
+function labelKey(label: string): string {
+  // (printable ASCII with no space folds as its capitals do)
+  if (/^[!-~]*$/.test(label)) return label.toUpperCase();
+  return label
+    .trim()
+    .replace(/[ \t\r\n]+/g, ' ')
+    .toLowerCase()
+    .toUpperCase();
+}
+
+/** What may be a label in brackets: a reference's, full, collapsed or shortcut. */
+const BRACKETED = /\[((?:[^[\]\\]|\\.){1,999})\]/g;
+
 /**
- * The link reference definitions of `body` outside `from` to `to`, as lines of their own without
- * their containers' prefixes, or '' where there are none: a stretch of the body read alone, with
- * them after it, resolves the references in it as the whole body does (CommonMark takes a label's
- * first definition, so one in the stretch goes first). A line that holds a marker is no definition
- * in the file, and is left out.
+ * The labels that `text` may use, as `labelKey` gives them: each text in brackets, with its markers
+ * and without them (the file reads them in the label, its newest view does not).
  */
-export function definitionsOutside(body: string, from: number, to: number): string {
+function labelsUsed(text: string): Set<string> {
+  const used = new Set<string>();
+  if (!text.includes(']')) return used;
+  for (const [, label = ''] of text.matchAll(BRACKETED)) {
+    used.add(labelKey(label));
+    if (label.includes('<!--')) used.add(labelKey(label.replace(/<!--[^]*?-->/g, '')));
+  }
+  return used;
+}
+
+/**
+ * The block of `text` around `from` to `to`: back to a blank line and on to one, at most
+ * `NEAR_LINES` lines each way, and not past `end`.
+ */
+function blockAround(text: string, from: number, to: number, end: number): [number, number] {
+  let start = text.lastIndexOf('\n', from - 1) + 1;
+  for (let n = 0; n < NEAR_LINES && start > 0; n++) {
+    const above = text.lastIndexOf('\n', start - 2) + 1;
+    if (/^[ \t]*$/.test(contentOf(text.slice(above, start - 1)))) break;
+    start = above;
+  }
+  let stop = text.indexOf('\n', to);
+  for (let n = 0; n < NEAR_LINES && stop !== -1 && stop < end; n++) {
+    const next = text.indexOf('\n', stop + 1);
+    const line = text.slice(stop + 1, next === -1 ? end : next);
+    if (/^[ \t]*$/.test(contentOf(line))) break;
+    stop = next;
+  }
+  if (stop === -1 || stop > end) stop = end;
+  return [start, stop];
+}
+
+/** The last bodies `definitionIndex` read, with what it found: each body is read once, for the key
+ * that writes it, and again as the text the next key starts from. */
+const indexes: { body: string; byLabel: Map<string, number[]> }[] = [];
+
+/**
+ * Where `body` may define each label: the places of `]:` after a label, by `labelKey`, whether a
+ * definition stands there or not (`definitionsUsed` reads the block around each it takes). Kept for
+ * the last few bodies, so that a key reads its file's labels once, not on each check.
+ */
+function definitionIndex(body: string): Map<string, number[]> {
+  const known = indexes.find((index) => index.body === body);
+  if (known) return known.byLabel;
+  const byLabel = new Map<string, number[]>();
+  for (let at = body.indexOf(']:'); at !== -1; at = body.indexOf(']:', at + 2)) {
+    const open = body.lastIndexOf('[', at);
+    if (open === -1 || at - open > 1000) continue;
+    const label = labelKey(body.slice(open + 1, at));
+    const places = byLabel.get(label);
+    if (places) places.push(at);
+    else byLabel.set(label, [at]);
+  }
+  indexes.unshift({ body, byLabel });
+  indexes.length = Math.min(indexes.length, 4);
+  return byLabel;
+}
+
+/**
+ * The link reference definitions of `body` outside `from` to `to` whose labels the stretch `here`
+ * (that text, as the file has it) uses, as lines of their own without their containers' prefixes,
+ * in the body's order; '' where there are none, and `undefined` where the stretch can't be read
+ * with them after it. A stretch read alone, with these after it, resolves its references as the
+ * whole body does (the review of #2162). Only the definitions of the labels it uses: every
+ * definition of the file, read on each key, would cost micromark's reading of all of them. A line
+ * that holds a marker is no definition in the file, and is left out. CommonMark takes a label's first
+ * definition: one before the stretch, of a label the stretch defines too, would come after the
+ * stretch's, and the stretch is then read whole (`undefined`).
+ */
+export function definitionsUsed(
+  body: string,
+  from: number,
+  to: number,
+  here: string,
+): string | undefined {
   if (!body.includes(']:')) return '';
+  const used = labelsUsed(here);
+  if (used.size === 0) return '';
   const found: string[] = [];
-  for (const [start, end] of [
-    [0, from],
-    [to, body.length],
-  ] as const) {
-    const part = body.slice(start, end);
-    if (!part.includes(']:')) continue;
-    const lines = part.split('\n');
+  const before = new Set<string>();
+  const index = definitionIndex(body);
+  const hits = [...used]
+    .flatMap((label) => index.get(label) ?? [])
+    .filter((at) => at < from || at >= to)
+    .sort((a, b) => a - b);
+  for (const at of hits) {
+    const open = body.lastIndexOf('[', at);
+    const raw = body.slice(open + 1, at);
+    const [start, stop] = blockAround(body, open, at, at < from ? from : body.length);
+    if (start < to && stop > from) continue;
+    // The definition the label starts: its lines, as the block reads them.
+    const lines = body.slice(start, stop).split('\n');
+    const first = body.slice(start, open).split('\n').length - 1;
     const of = definitionLines(lines);
-    lines.forEach((line, i) => {
-      if (of[i] && !line.includes('<!--')) found.push(contentOf(line).trimStart());
+    const lineStart = body.lastIndexOf('\n', open) + 1;
+    if (!of[first] || contentOf(body.slice(lineStart, open)).trim() !== '') continue;
+    const joined = `${lines
+      .slice(first)
+      .map((line) => contentOf(line).trimStart())
+      .join('\n')}\n`;
+    const end = definitionAt(joined, 0);
+    if (end === undefined) continue;
+    const own = lines.slice(first, first + joined.slice(0, end).split('\n').length - 1);
+    if (own.some((line) => line.includes('<!--'))) continue;
+    const shown = own.map((line) => contentOf(line).trimStart());
+    found.push(...shown);
+    if (at < from) before.add(labelKey(raw));
+  }
+  if (found.length === 0) return '';
+  if (before.size > 0 && here.includes(']:')) {
+    const lines = here.split('\n');
+    const of = definitionLines(lines);
+    const clash = lines.some((text, i) => {
+      const label = of[i]
+        ? /^\[((?:[^[\]\\]|\\.)*)\]:/.exec(contentOf(text).trimStart())?.[1]
+        : undefined;
+      return label !== undefined && before.has(labelKey(label));
     });
+    if (clash) return undefined;
   }
   return found.join('\n');
 }
@@ -200,21 +323,7 @@ export function onDefinitionLines(
     if (!text.includes(']:')) return false;
     // The block that holds the edit: back to a blank line, and on to one.
     const end = text.lastIndexOf('\n<!-- redlines');
-    const body = end === -1 ? text.length : end;
-    let from = text.lastIndexOf('\n', edit.from - 1) + 1;
-    for (let n = 0; n < NEAR_LINES && from > 0; n++) {
-      const above = text.lastIndexOf('\n', from - 2) + 1;
-      if (/^[ \t]*$/.test(contentOf(text.slice(above, from - 1)))) break;
-      from = above;
-    }
-    let to = text.indexOf('\n', edit.to);
-    for (let n = 0; n < NEAR_LINES && to !== -1 && to < body; n++) {
-      const next = text.indexOf('\n', to + 1);
-      const line = text.slice(to + 1, next === -1 ? body : next);
-      if (/^[ \t]*$/.test(contentOf(line))) break;
-      to = next;
-    }
-    if (to === -1 || to > body) to = body;
+    const [from, to] = blockAround(text, edit.from, edit.to, end === -1 ? text.length : end);
     const lines = text.slice(from, to).split('\n');
     const of = definitionLines(lines);
     let at = from;

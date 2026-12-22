@@ -27,7 +27,9 @@ isn't held*, and a gap is a bug.
    not by eye.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
-   with other people's pending changes in its old text, or, where no unit can be written, made
+   with other people's pending changes in its old text (except on a link reference definition's
+   lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
+   or, where no unit can be written, made
    without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
@@ -447,6 +449,14 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
+
+- A tracked letter typed inside a reference link's label (`See [foo] here.`, `[food]: …` elsewhere)
+  is written inside the brackets, where the file reads no link and the newest view reads one: the
+  narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
+  Typing beside another person's pending text right above or under a definition can still split
+  their insertion, or leave a newest view a line off (the review of #2165). `definitionLines`
+  (`definitions.ts`) misses a definition right after indented code, and takes definition-like lines
+  in an HTML comment or `<pre>` that spans blank lines for definitions.
 
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert

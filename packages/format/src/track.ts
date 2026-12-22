@@ -973,6 +973,22 @@ const THEIR_BREAK_CHANGED =
   'This edit changes a line break that someone else inserted. Accept or reject that line break first.';
 
 /**
+ * The refusals of edits on a definition's lines where every unit that holds the edit holds another
+ * person's pending change, which is never folded into the author's (#1997): their change is in the
+ * edit's way (`theirsInTheWayOf`). The refusal is the one the edit had.
+ */
+const theirsInTheWay = new WeakSet<EditError>();
+
+/**
+ * Whether `error` refused an edit on a definition's lines because another person's pending change is
+ * in every unit that holds it (#1997). The editor asks to make the edit untracked first; where that
+ * can't be made either (it would split their change), it asks whether to accept their change.
+ */
+export function theirsInTheWayOf(error: EditError): boolean {
+  return theirsInTheWay.has(error);
+}
+
+/**
  * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
  * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
  * line break taken in or changed with other text, or changes of theirs that the edit would hide in
@@ -6804,6 +6820,10 @@ function editsWideningIn(
     }
     const narrow = definitionUnit(text, edits, ctx.author.handle, again);
     if (narrow) return narrow;
+    // Every unit that holds it holds another person's change: theirs is in the edit's way.
+    if (error instanceof EditError && holdsTheirs(text, whole.changes, ctx.author.handle)) {
+      theirsInTheWay.add(error);
+    }
     throw error;
   }
   // A split's marker on a bullet that reads two ways (#443): the unit is replaced where that reads
