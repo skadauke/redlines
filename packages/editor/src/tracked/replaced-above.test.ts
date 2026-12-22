@@ -35,6 +35,9 @@ function load(doc: string, caret: number): Editor {
 
 /** The page as drawn, a line per element: a struck block as `~text~` and its look, a line of the
  * text as its text, and the struck text drawn in a line of the text as `[del:…]`. */
+const struckTexts = (editor: Editor) =>
+  [...editor.view.contentDOM.querySelectorAll('.rl-struck')].map((el) => el.textContent);
+
 function page(editor: Editor): string[] {
   const look = (el: Element) =>
     [...el.classList].filter((name) => /^rl-(?:li|h\d|quote)$/.test(name)).join(' ');
@@ -153,6 +156,65 @@ describe('a block made another kind of block, its old block struck above (#2187)
     expect(page(editor)).toContain('Old one. OldNew two. [del:Old one. Old]');
   });
 
+  // Hard-wrapped paragraphs (#2201's second look): a line's end inside a paragraph is no block's
+  // end. Each file is what the writer named writes, and each is drawn struck in the line, as at the
+  // Epic, with LF and with CRLF: the original (every change rejected) reads the old text with the
+  // line after it, or the line before it, as one paragraph.
+  const MID = {
+    'the agent: the closer ends its line, the paragraph goes on':
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two first-->\n\nFresh<!--/k3x9-->\ntwo second.\n\nAfter.',
+    'keys: a selection to the line’s end':
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two first-->\n\nNew<!--/k3x9-->\ntwo second.\n\nAfter.',
+    'keys: a selection through the line break (Shift+↓)':
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two first\\n-->\n\nNew<!--/k3x9-->two second.\n\nAfter.',
+    'keys, in a list item':
+      '- Intro.\n\n  <!--sub k3x9 Old one.\\n\\n  Old two first\\n  -->\n\n  New<!--/k3x9-->two second.\n\nAfter.',
+    'keys, in a quote':
+      '> Intro.\n>\n> <!--sub k3x9 Old one.\\n>\\n> Old two first\\n> -->\n>\n> New<!--/k3x9-->two second.\n\nAfter.',
+    'keys, in a quote whose next line is lazy':
+      '> Intro.\n>\n> <!--sub k3x9 Old one.\\n>\\n> Old two first\\n-->\n>\n> New<!--/k3x9-->two second.\n\nAfter.',
+    'hand-written, in a quote':
+      '> Intro.\n>\n> <!--sub k3x9 Old one.\\n>\\n> Old quote line\\n-->\n>\n> New<!--/k3x9-->quote rest.\n\nAfter.',
+    'hand-written, the first line of a two-line paragraph':
+      'Intro.\n\n<!--sub k3x9 Old first line\\n-->\n\nNew<!--/k3x9-->\nsecond line.\n\nAfter.',
+    // The other end: an opener alone on a line inside a paragraph (no writer makes it).
+    'hand-written, an opener under a line of the same paragraph':
+      'Intro.\n\nFirst line\n<!--sub k3x9 Old one.\\n\\nOld two.\\n-->\nNew line<!--/k3x9-->\n\nAfter.',
+  };
+  for (const [eol, name] of [
+    ['\n', 'LF'],
+    ['\r\n', 'CRLF'],
+  ] as const) {
+    it.each(Object.entries(MID))(`%s: struck in the line (${name})`, (_, body) => {
+      const doc = withLedger(body, eol);
+      const editor = load(doc, doc.indexOf('After'));
+      expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
+      expect(editor.view.contentDOM.querySelector('.cm-line .rl-del')).not.toBeNull();
+    });
+  }
+
+  // And what is whole blocks in the original is still drawn as blocks, a blank line or a block
+  // after it: the old text ending in a line break with a blank line after the closer, and the
+  // closer ending its line before a blank line.
+  it.each([
+    [
+      'ending in a line break',
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two.\\n-->\n\nNew<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'the closer ending its line',
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two.-->\n\nNew<!--/k3x9-->\n\nAfter.',
+    ],
+    [
+      'a heading after it',
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld two.\\n-->\n\nNew<!--/k3x9-->\n# After.',
+    ],
+  ])('two whole old paragraphs, %s: struck blocks above', (_, body) => {
+    const doc = withLedger(body);
+    const editor = load(doc, doc.indexOf('After'));
+    expect(struckTexts(editor)).toEqual(['Old one.', 'Old two.']);
+  });
+
   // An item whose text is a lone `#` (or `##`, `#tag`) is no heading: it is drawn as a struck item
   // with that text, as before; a heading's closing marks are none of its text.
   it.each([
@@ -162,10 +224,21 @@ describe('a block made another kind of block, its old block struck above (#2187)
     ['- #tag', '•#tag'],
     ['1. #', '1.#'],
     ['- # Harbor #', '•Harbor'],
+    ['- # #', '•# #'],
   ])('a deleted item %j is a struck item', (item, drawn) => {
     const doc = withLedger(`Before.\n\n<!--del k3x9 ${item}\\n\\n-->\nAfter.`);
     const editor = load(doc, doc.indexOf('After'));
     expect(page(editor)).toEqual(['Before.', `~${drawn}~ rl-li`, 'After.']);
+  });
+
+  // One block whose old text has a line of `>` alone in it (a quote of two paragraphs) is one
+  // block still: a rewrite of it, a blank line under the opener, stays struck in its block.
+  it('a quote of two paragraphs rewritten whole, a blank line under the opener, stays struck in its block', () => {
+    const doc = withLedger(
+      '<!--sub k3x9 > Old a.\\n>\\n> Old b.-->\n\nNew words.<!--/k3x9-->\n\nAfter.',
+    );
+    const editor = load(doc, doc.indexOf('After'));
+    expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
   });
 
   // The files above are what the keys write: if a writer changes, the rows above say what they draw.

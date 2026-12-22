@@ -311,7 +311,9 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       // An item whose text is a heading (#2187) is drawn as the item, its text without the marks.
       // Only marks with text after them: `- #` is an item whose text is `#` (#2201's review). A
       // heading's closing marks go too.
-      const marks = /^#{1,6}[ \t]+(?=\S)/.exec(body)?.[0] ?? '';
+      const opening = /^#{1,6}[ \t]+(?=\S)/.exec(body)?.[0] ?? '';
+      // An empty heading with closing marks (`- # #`) keeps its text as written.
+      const marks = /^#+[ \t]*$/.test(body.slice(opening.length)) ? '' : opening;
       const text = marks ? body.slice(marks.length).replace(/[ \t]+#+[ \t]*$/, '') : body;
       open = {
         kind: { kind: 'item', marker, indent: indent.length, width },

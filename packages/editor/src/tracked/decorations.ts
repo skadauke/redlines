@@ -451,11 +451,6 @@ function replacedAboveBlock(doc: Text, segment: Segment, old: string): DeletedBl
     const text = doc.line(n).text;
     return BLANK.test(text.slice(quoteMarks(text, depth)).replace(MARKER, ''));
   };
-  // The old text is whole blocks only where it ends where a block ends: in a line break, or with
-  // the closer ending its line. An agent's word diff ends a replacement mid-paragraph (`Old one.⏎⏎Old`
-  // then ` two.`), which is no block, and stays struck inline (#2201's review).
-  const after = doc.sliceString(segment.close.to, doc.lineAt(segment.close.to).to);
-  if (!old.endsWith('\n') && !BLANK.test(after.replace(MARKER, ''))) return null;
   // A blank line under the opener: a block rewritten whole, its old text struck above the new in
   // the same block, unless the old text is more blocks than one, as a heading and the paragraph a
   // join made one heading of (#2187), which are drawn as blocks above it. One block has no blank
@@ -464,13 +459,55 @@ function replacedAboveBlock(doc: Text, segment: Segment, old: string): DeletedBl
   if (spaced && !/\n[ \t>]*\n/.test(old)) return null;
   // An item with no text, as the item Numbered List was given on writes it (#1601), is a struck
   // item still: a zero-width space is its text, which `deletedBlocks` would read as a join without.
-  const payload = old.replace(EMPTY_ITEM, '$1 \u200b');
-  const blocks = deletedBlocks(
-    { ...segment, payload },
-    { atEnd: true, alone: true, tableRows: GHOST_ROWS },
-  );
-  return blocks?.length && (!spaced || blocks.length > 1) ? blocks : null;
+  const read = (text: string) =>
+    deletedBlocks(
+      { ...segment, payload: text.replace(EMPTY_ITEM, '$1 \u200b') },
+      { atEnd: true, alone: true, tableRows: GHOST_ROWS },
+    );
+  const blocks = read(old);
+  if (!blocks?.length || (spaced && blocks.length < 2)) return null;
+  // The old text is whole blocks only where the original (the text with every change rejected)
+  // reads it so: with the lines around it, the block reader still reads its blocks, none of them
+  // run on into the text after it or the text before it. An agent's word diff, or a selection
+  // that ends at a line's end inside a hard-wrapped paragraph, or at the next line's start, ends a
+  // replacement inside a paragraph; that is no block, and stays struck in the line (#2201's
+  // review). The original's next lines are the text after the closer, and its lines before are
+  // the lines above the opener, as written, with their quote's marks, as the old text has them.
+  const plain = (n: number) => doc.line(n).text.replace(MARKER, '');
+  const closeLine = doc.lineAt(segment.close.to);
+  let after = doc.sliceString(segment.close.to, closeLine.to).replace(MARKER, '');
+  // Text after the closer on its line goes on with the old text's last line: no block's end, read
+  // without the reader.
+  if (!old.endsWith('\n') && !BLANK.test(after)) return null;
+  for (let n = closeLine.number + 1; n <= Math.min(doc.lines, closeLine.number + 3); n++) {
+    const text = plain(n);
+    after += `\n${text}`;
+    if (BLANK.test(text)) break;
+  }
+  let before = '';
+  for (let n = line.number - 1; n >= Math.max(1, line.number - 3); n--) {
+    const text = plain(n);
+    if (BLANK.test(text)) break;
+    before = `${text}\n${before}`;
+  }
+  // A keystroke elsewhere asks again about the same text: the answer is kept.
+  const key = `${before}\u0000${old}\u0000${after}`;
+  let whole = wholeRead.get(key);
+  if (whole === undefined) {
+    const shape = (list: readonly DeletedBlock[] | null | undefined) =>
+      (list ?? []).map((block) => JSON.stringify([block.kind, block.text]));
+    const own = shape(blocks);
+    const ends = shape(read(old + after)).slice(0, own.length);
+    const starts = before ? shape(read(before + old)).slice(-own.length) : own;
+    whole = ends.join() === own.join() && starts.join() === own.join();
+    if (wholeRead.size >= 1024) wholeRead.clear();
+    wholeRead.set(key, whole);
+  }
+  return whole ? blocks : null;
 }
+
+/** Whether old text read with the original's lines around it is whole blocks, by the texts. */
+const wholeRead = new Map<string, boolean>();
 
 /**
  * The whole-block deletions to draw as blocks (design: Part 3), by their marks, and the marks of
