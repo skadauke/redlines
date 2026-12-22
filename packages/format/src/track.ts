@@ -7387,18 +7387,23 @@ export function readsOtherAtBoundary(
  * Whether `changes`, the fine write of `edits` on a link reference definition's lines, puts a
  * marker on the lines of one (format §3.2, rule 9, #1997), where the file reads it as text and what
  * uses its label has no address, or reads otherwise than its newest view another way (an opener
- * alone on its line under definitions in a tight item, which makes it loose).
+ * alone on its line under definitions in a tight item, which makes it loose), in the file or in
+ * some order of its decisions.
  */
 function definitionReadsOtherwise(
   text: string,
   edits: readonly TextChange[],
   changes: readonly TextChange[],
 ): boolean {
-  return (
-    onDefinitionLines(text, edits) &&
-    (markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text) ||
-      readsOtherMicromark(text, changes, true))
-  );
+  if (!onDefinitionLines(text, edits)) return false;
+  const after = applyChanges(text, changes);
+  if (markedDefinitionLines(after) > markedDefinitionLines(text)) return true;
+  if (readsOtherMicromark(text, changes, true)) return true;
+  // (or in some order of decisions: rejecting a split right above an item's definition joins its
+  // marker line to the definition's, a closer and all)
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  return ordersReadOtherwiseNear(after, first, last);
 }
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:

@@ -318,7 +318,8 @@ describe('an edit on a definition’s lines (#1997)', () => {
       '![a][pic]\n\n<!--sub k3x9 [pic]: old.png-->\n\n[pic]: pict‸ure.png\n<!--/k3x9-->\n',
       0,
       'X',
-      '![a][pic]\n\n<!--sub k3x9 [pic]: old.png-->\n\n<!--sub fpxh [pic]: picture.png-->\n\n[pic]: pictXure.png\n<!--/fpxh-->\n<!--/k3x9-->',
+      // (the closer joins Bo's on its line, as it would stand in a blank line: no line is added)
+      '![a][pic]\n\n<!--sub k3x9 [pic]: old.png-->\n\n<!--sub fpxh [pic]: picture.png\\n-->\n\n[pic]: pictXure.png\n<!--/fpxh--><!--/k3x9-->',
     ],
     [
       'beside Bo’s insertion in the paragraph above: the definition alone',
@@ -425,6 +426,12 @@ describe('Return in a definition’s label (the review of #2165)', () => {
     ['at the label’s end', 'Use [it][ref] here.\n\n[ref‸]: https://x.org\n'],
     ['under a heading', '# Title\n[re‸f]: https://x.org\n\nUse [ref].\n'],
     ['in a quote', 'Use [ref].\n\n> [re‸f]: https://x.org\n'],
+    ['in a quote, a paragraph after', 'Use [ref].\n\n> [re‸f]: https://x.org\n\nAfter.\n'],
+    ['in an item, a paragraph after', 'Use [ref].\n\n- [re‸f]: https://x.org\n\nAfter.\n'],
+    [
+      'in Bo’s pending replacement of an empty quote by the definition, a paragraph after',
+      'Use [ref].\n\n<!--sub k3x9 > -->\n\n> [re‸f]: https://x.org\n<!--/k3x9-->\n\nAfter.\n',
+    ],
     ['with the text under it', '[re‸f]: https://x.org\nSee [the docs][ref] now.\n'],
     [
       'in Bo’s pending replacement of the definition: inside their new text',
@@ -442,6 +449,13 @@ describe('Return in a definition’s label (the review of #2165)', () => {
         ).toBe(true);
         expect(markedDefinitionLines(written), 'no marker on a definition’s line').toBe(0);
         expect(readsAsNewest(written), 'micromark reads the file as the newest view').toBe(true);
+        // The newest view is the edit as asked, blank lines and all: no closer's line added to it.
+        const shown = (file: string) =>
+          newestView(file).text.replaceAll('\r\n', '\n').replace(/\s+$/, '');
+        const text = file(doc.replace('‸', '')).replaceAll('\n', eol);
+        const at = doc.replaceAll('\n', eol).indexOf('‸');
+        const asked = applyChanges(text, [{ from: at, to: at, insert: eol }]);
+        expect(shown(written), 'the newest view').toBe(shown(asked));
         expectSound(label, written);
         if (doc.includes('k3x9')) {
           expect(parse(written).marks.find((mark) => mark.id === 'k3x9')?.entry.by).toBe('bo');
@@ -449,6 +463,24 @@ describe('Return in a definition’s label (the review of #2165)', () => {
       });
     }
   }
+});
+
+describe('an edit on a definition’s lines that reads otherwise only in some order (#1997)', () => {
+  it('Return over an item’s marker before its definition: rejecting the split keeps the definition', () => {
+    // (drawn at 300 edits: the fine write rejected joined the marker's line to the definition's)
+    const text = file(
+      "A [link][p0] and ![a picture][p1]\n\n- [p0]: picture0.png\n    'A title on its own line'\n  [p1]:\n    picture1.png\n\nAfter.\n",
+    );
+    const at = text.indexOf('- [p0]');
+    const written = applyChanges(
+      text,
+      trackedEdits(text, [{ from: at, to: at + 2, insert: '\n' }], { author: ada, time: TIME })
+        .changes,
+    );
+    expect(markedDefinitionLines(written)).toBe(0);
+    expect(readsAsNewest(written)).toBe(true);
+    expectSound('Return over the marker', written);
+  });
 });
 
 describe('edits on definition lines, drawn at random (#1997)', () => {

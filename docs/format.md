@@ -4650,7 +4650,9 @@ its title on a line of its own, its line break), whose fine
 write would leave a marker on one of them (rule 9 of §3.1) or read otherwise than the newest view,
 is a replacement of the unit that holds it: `[pic]: picture.png` with its last letter deleted is
 `<!--sub ID [pic]: picture.png-->⏎⏎[pic]: picture.pn⏎<!--/ID-->`, the closer alone on the line
-after the definition, in a quote or an item too (where the closer can't stand alone in the
+after the definition, standing in the blank line after it as for any atomic block (or joining a
+line of other closers alone there, where another person's change that holds the definition ends),
+so that the newest view gains no line, in a quote or an item too (where the closer can't stand alone in the
 container, the quote or the item is replaced whole). The pictures and links that use its label
 keep their address in every order of decisions (#1997). Another person's pending change is never
 taken into the replacement's old text there: the ladder's unit without the block beside it is tried,

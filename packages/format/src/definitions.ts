@@ -145,13 +145,13 @@ function definitionLines(lines: readonly string[]): boolean[] {
  * it would leave the definition none (format §3.2, rule 9). */
 export function endsInDefinition(text: string): boolean {
   if (!text.includes(']:')) return false;
-  return definitionLines(text.split('\n')).at(-1) === true;
+  return definitionLines(text.split(/\r?\n/)).at(-1) === true;
 }
 
-/** A label as CommonMark matches it: case folded, its white space one space. */
 /** A label that folds otherwise than as its capitals: one with a space or a letter past ASCII. */
 const FOLDED = /[^!-~]/;
 
+/** A label as CommonMark matches it: case folded, its white space one space. */
 function labelKey(label: string): string {
   // (printable ASCII with no space folds as its capitals do)
   if (!FOLDED.test(label)) return label.toUpperCase();
