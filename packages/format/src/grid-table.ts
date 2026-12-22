@@ -77,8 +77,12 @@ let fitting: GridFitting | null = gridFitting;
 
 /**
  * Registers the fitting of edits to grid tables, or with `null` takes it away, and gives back the
- * one it replaced. Without one, an edit in a table is written as it is where the table it leaves is
- * a grid table (with Track Changes on, a replacement of the whole table), and refused otherwise.
+ * one it replaced. Without one, an edit in a table is written as it is where the table keeps its
+ * cells (with Track Changes on, a replacement of the whole table), and refused otherwise.
+ *
+ * The slot is one for every editor in the process: a plugin that gives back the fitting it
+ * replaced when it is put away empties it for an editor still open with it. Step 3 of #2237
+ * registers it once for the page, or counts who registered it.
  */
 export function useGridTables(next: GridFitting | null): GridFitting | null {
   const was = fitting;

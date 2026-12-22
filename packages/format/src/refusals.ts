@@ -1497,7 +1497,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/grid-table.ts',
     'GRID_BREAK',
     'keep',
-    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit is known to reach it but edits made at once that take each other’s text',
+    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7); every table at the edits’ ends is read back whatever the fitting of edits to grid tables returns (#2237). No edit is known to reach it with the built-in fitting but edits made at once that take each other’s text',
   ],
   [
     'packages/format/src/grid-fit.ts',
@@ -1508,8 +1508,8 @@ export const REFUSALS: readonly RefusalEntry[] = [
   [
     'packages/format/src/grid-table.ts',
     'GRID_NO_PLUGIN',
-    'widen',
-    'no fitting of edits to grid tables is registered (the Quarto plugin’s, #2237): an edit in a table is written as it is, with Track Changes on as a replacement of the whole table (format §9.7), wherever the table it leaves reads as a grid table; refused only where it would not. The words are a draft until they are seen in place',
+    'disable',
+    'no fitting of edits to grid tables is registered (the Quarto plugin’s, #2237): an edit in a table is written as it is, with Track Changes on as a replacement of the whole table (format §9.7), where it changes one line and the table keeps its cells, or takes or puts whole lines and leaves a grid table; refused where it would not. With Track Changes off the same edit is refused, so the editor never asks. The words are a draft until they are seen in place',
   ],
   [
     'packages/format/src/untracked.ts',

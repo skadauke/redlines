@@ -14,7 +14,6 @@ import { gridFitting } from './grid-fit.ts';
 import {
   GRID_BREAK,
   GRID_NO_PLUGIN,
-  GRID_TRACK,
   gridCaret,
   gridTableAt,
   useGridTables,
