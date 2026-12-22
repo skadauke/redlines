@@ -454,8 +454,8 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is written inside the brackets, where the file reads no link and the newest view reads one: the
   narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
   Typing beside another person's pending text right above or under a definition can still split
-  their insertion, or leave a newest view a line off: 229 of the 8,627 edits that #2165's
-  differential draws on and beside definitions read otherwise, at the Epic and since.
+  their insertion, or leave a newest view a line off: the review of #2165 drew 42,282 edits on and
+  beside definitions, and 2,530 of them read otherwise, at the Epic and since.
   `definitionLines` (`definitions.ts`) misses a definition right after indented code, and takes
   definition-like lines in an HTML comment or `<pre>` that spans blank lines for definitions: the
   review of #2165 found 12 of 4,228 narrowed reads that disagree with the whole body's, 4 of them

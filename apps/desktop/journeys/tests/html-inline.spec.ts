@@ -198,7 +198,8 @@ test.describe('inline HTML as GitHub draws it @blocks', () => {
     const j = await start({ doc: TRACKED, tracking: false, view: 'redlines' });
     await j.settle();
     // An insertion holding a <mark> and an <ins>: the element is drawn, its text in Bo's color,
-    // the same as Bo's other words; the <ins> element itself carries no author's color.
+    // the same as Bo's other words; the <ins> element itself carries no author's color, but draws
+    // its own underline in Bo's color, as the words it is under (#2028).
     const bo = await j.page.evaluate(() => {
       const color = (el: Element | null) => (el ? getComputedStyle(el).color : null);
       const line = [...document.querySelectorAll('.cm-line')].find((l) =>
@@ -214,7 +215,11 @@ test.describe('inline HTML as GitHub draws it @blocks', () => {
         insText: color(line.querySelector('.rl-h-ins .rl-ins')),
         words: color(words ?? null),
         insClass: line.querySelector('.rl-h-ins')?.className,
+        insLine: line.querySelector('.rl-h-ins')
+          ? getComputedStyle(line.querySelector('.rl-h-ins')!).textDecorationColor
+          : null,
         plainIns: color(plainIns ?? null),
+        plainInsLine: plainIns ? getComputedStyle(plainIns).textDecorationColor : null,
         text: color(document.querySelector('.cm-content')),
       };
     });
@@ -224,6 +229,8 @@ test.describe('inline HTML as GitHub draws it @blocks', () => {
     expect(bo.words, 'Bo’s color is not the text’s ink').not.toBe(bo.text);
     expect(bo.insClass, 'the <ins> element has no author').toBe('rl-h-ins');
     expect(bo.plainIns, 'an <ins> outside any change takes the text’s ink').toBe(bo.text);
+    expect(bo.insLine, 'the <ins> underline in Bo’s insertion is in Bo’s color').toBe(bo.words);
+    expect(bo.plainInsLine, 'an <ins> outside any change underlines in the ink').toBe(bo.text);
     // Ada's deletion of a pair of tags shows as deleted text, the tags and all.
     await expect(j.page.locator('.rl-del[data-mark="d5sw"]')).toHaveText('<del>an old del</del> ');
     // Bo deleted a closing tag: the element reaches the one that stands, with the deleted one

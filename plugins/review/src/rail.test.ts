@@ -1578,6 +1578,47 @@ describe('a new comment', () => {
     expect(review.hasDraft()).toBe(true);
   });
 
+  it('has no draft once a box is cancelled, and keeps one put away or left open (#2228)', () => {
+    const { editor, review } = mount(threads);
+    const [first] = notes(editor);
+    // A reply cancelled: nothing to ask about, and Reply opens an empty box.
+    button(first!, 'Reply').click();
+    write(field(editor)!, 'This one.');
+    button(first!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    button(first!, 'Reply').click();
+    expect(field(editor)!.value).toBe('');
+    // A reply left open, with the keyboard back in the text, is still a draft.
+    write(field(editor)!, 'That one.');
+    editor.view.focus();
+    expect(review.hasDraft()).toBe(true);
+    // Put away with Escape, it is still a draft, and Reply brings it back.
+    press(field(editor)!, 'Escape');
+    expect(field(editor)).toBeUndefined();
+    expect(review.hasDraft()).toBe(true);
+    button(first!, 'Reply').click();
+    expect(field(editor)!.value).toBe('That one.');
+    button(first!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+
+    // A new comment cancelled, and one set aside, then started again and cancelled.
+    select(editor, 'More');
+    review.startComment();
+    write(field(editor)!, 'Which?');
+    button(field(editor)!.closest<HTMLElement>('.rl-note')!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    review.startComment();
+    write(field(editor)!, 'Which, then?');
+    press(field(editor)!, 'Escape');
+    expect(review.hasDraft()).toBe(true);
+    review.startComment();
+    expect(field(editor)!.value).toBe('Which, then?');
+    button(field(editor)!.closest<HTMLElement>('.rl-note')!, 'Cancel').click();
+    expect(review.hasDraft()).toBe(false);
+    review.startComment();
+    expect(field(editor)!.value).toBe('');
+  });
+
   describe('through a reload', () => {
     const line = (text: string) => file(text, PEOPLE);
     const notice = (editor: Editor) =>

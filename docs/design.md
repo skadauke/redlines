@@ -341,7 +341,12 @@ The window, on the desktop:
   pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
-  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
+  with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
+  that what is typed at once goes into that block (#2229; `openingCaret` in
+  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
+  code block's first line of code; at the start of a rule, which takes no text, and in front of a
+  picture; and at the file's start in Plain, which shows the file as it is.
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
@@ -2378,6 +2383,10 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
+  Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
+  so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
+  or a quote in a list item, keeps the earlier write.
   At the end of the text of an item that holds a nested list, the new item takes the list, as in
   Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
   blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from
@@ -2385,6 +2394,11 @@ syntax Markdown needs, and never shows them.
   replaced whole (format §3.12), and Return again takes the Return back and leaves the list. A
   task item's box is text the file gets at once, so over such a list the new task item goes right
   under the text and the blank line stays over the list, which the box keeps in the new item.
+  At the end of a quote's text right above a rule of dashes, or of a quote in an item right above
+  the next item, the empty paragraph and the blank line under it go in as one insertion, so that
+  the rule doesn't read as the text's underline and the items stay apart; with Track Changes on, in
+  an item, that insertion is written as a replacement of the whole list (format §3.12), so where
+  another person has a pending change in the list, Return there writes as it did before (#2069).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
@@ -2661,7 +2675,7 @@ without the editor.
 | `@redlines/collab`     | The session authority that orders every edit and decision of a live session, with its hub, the window client, the write-ahead log and the transports (memory, and the app's events). A server that hosts sessions across networks is not built (§7.2) | Anywhere (the authority runs in a window of the app) |
 | `@redlines/collab-sim` | The session simulation harness: seeded live sessions over the real format library, with an oracle that checks every run. Research tooling, not shipped | Node                    |
 | `@redlines/mcp`        | The MCP server, for agents outside Redlines                                                                                                | Node                    |
-| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject, and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
+| `redlines`             | The command line: views, edits as suggestions, comments and replies, accept and reject (`redlines accept` and `reject` by id decide the mark's whole suggestion, all or none, as its card does: format §5.4, #2163), and `export-docx` and `import-docx` (`packages/cli`). Later: lint, export, merge driver, compaction, repair | Node, or the app's own program (below) |
 | `apps/website-embed`   | The editor with the review interface and a scripted agent, built as a bundle for the website; no desktop code, which the lint rule that keeps Tauri out of shared code checks (it covers `apps/embed-smoke`, the smallest embed, which holds the core's size, too) | Browsers                |
 | `apps/desktop`         | The desktop app: a Tauri v2 shell, in Rust, around the editor                                                                               | macOS, Windows, Linux   |
 | `apps/desktop/quicklook` | The Mac app's Quick Look preview of Markdown, R Markdown and Quarto files: the Clean view as HTML, made by a bundle of `@redlines/format`, micromark and the Default theme's CSS, and the Swift extension that runs it in JavaScriptCore (§10) | macOS (the system's JavaScriptCore) |
@@ -3193,8 +3207,7 @@ turns their edits into tracked changes in the agent's name, or applies them dire
 - **Comments and review:** `comment(path, quote, text)`, where `quote` must match the newest view
   exactly once; `comment(path, mark, text)` to explain one of the agent's own changes; `reply`,
   `like`, `resolve` and `reopen`; `accept` and `reject` by mark, author or group, when the person
-  asks and is allowed to (a mark that is part of a suggestion is decided with the rest of it, all
-  or none, as its card decides it: format §5.4, #2163); and `changes_since(path, version)`.
+  asks and is allowed to; and `changes_since(path, version)`.
 - **Agents that write the file directly,** with their own editing tools or a script, bypass all of
   this. Their changes arrive as a new version of the file, which Redlines turns into tracked
   changes by the agent (§7.3), flagging any damaged markers.

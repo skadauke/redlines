@@ -103,7 +103,7 @@ jobs:
       # A release's run starts on the release's tag. Build the default branch
       # instead, so a release never rolls the site back to older content; the
       # release itself only refreshes the download metadata.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
           persist-credentials: false
@@ -113,7 +113,7 @@ jobs:
       # published, so it is pinned to a commit, as release.yml pins its own.
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           # No dependency cache in a deploy: a cache entry written by another
@@ -146,7 +146,7 @@ jobs:
 
       - name: Read the Pages URL and base path
         id: pages
-        uses: actions/configure-pages@v6
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Build static site
         env:
@@ -156,7 +156,7 @@ jobs:
           REQUIRE_EMBED: '1'
         run: GIT_SHA="$(git rev-parse HEAD)" npm run build
 
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website/out
 
@@ -172,4 +172,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
