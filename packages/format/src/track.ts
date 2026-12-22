@@ -179,6 +179,7 @@ import type {
   Segment,
   TextChange,
 } from './types.ts';
+import { crossesIntoBlockAbove } from './fine-crossing.ts';
 
 /** Pending text that can hold other text: an insertion or a substitution, in one segment. */
 interface Container {
@@ -7373,6 +7374,7 @@ export function readsOtherAtBoundary(
     }
   }
   return (
+    crossesIntoBlockAbove(text, edits, changes) ||
     ((atBlockBoundary(text, edits) || atDelimiter(text, edits)) &&
       readsOtherMicromark(text, changes)) ||
     delimiterBesideBreak(text, edits) ||

@@ -220,6 +220,12 @@ function moveSelectionTo(
   });
 }
 
+// The selection held while the toolbar has the focus. Made once, not for each editor: a theme
+// mounts its styles in the document for good (#2194).
+const HELD_THEME = EditorView.baseTheme({
+  '.rl-toolbar-held': { backgroundColor: 'color-mix(in srgb, Highlight 40%, transparent)' },
+});
+
 /**
  * Adds the toolbar to an editor: its right-click, and the commands Show
  * Toolbar (⇧⌘P, in the View menu) and, with a clipboard, Cut, Copy and Paste (which have no menu
@@ -889,9 +895,6 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     },
     { decorations: (plugin) => plugin.decorations },
   );
-  const heldTheme = EditorView.baseTheme({
-    '.rl-toolbar-held': { backgroundColor: 'color-mix(in srgb, Highlight 40%, transparent)' },
-  });
   function holdSelection(): void {
     try {
       view.dispatch({ effects: holdChanged.of(null) });
@@ -904,7 +907,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
   // Cut and Copy need a selection.
   const removeExtension = editor.addExtension([
     holder,
-    heldTheme,
+    HELD_THEME,
     EditorView.scrollMargins.of(() => ({
       bottom: how === 'docked' && !panel.hidden ? panel.offsetHeight + DOCK_BOTTOM + DOCK_GAP : 0,
     })),

@@ -100,6 +100,7 @@ test.describe('the handle at the top left, and the object’s menu (#1883) @tabl
       const pictureLook = await look('.rl-image-move');
       await j.shot(`picture-move-handle-${scheme}`);
       await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), `${TABLE}\nAfter.\n`);
+      await j.settle();
       await j.hover('1');
       await expect(j.page.locator('.rl-table-select')).toBeVisible();
       expect(pictureLook).toEqual(await look('.rl-table-select'));

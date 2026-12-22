@@ -87,6 +87,7 @@ test.describe('tables @tables', () => {
     await j.page.keyboard.press('Escape');
     if (await j.page.locator('.rl-toolbar').isVisible()) await j.page.keyboard.press('Escape');
     await expect(j.page.locator('.rl-toolbar')).toBeHidden();
+    await j.settle();
     await j.hover('3');
     await grip.click({ button: 'right' });
     await expect(menu).toBeVisible();
