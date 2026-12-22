@@ -219,9 +219,11 @@ const atxPrefix = (block: Block) => `${'#'.repeat(block.level ?? 1)} `;
 /** A marker of a pending change, at the start of a text. */
 const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0-9]+)[ -]/;
 
-/** Whether a block is a GitHub alert's first line, `[!NOTE]`, in a quote. */
+/** Whether a block is a GitHub alert's first line, `[!NOTE]`, in a quote, and nothing more: an
+ * alert's marker with its text under it is one paragraph, whose end is the text's (#2070). */
 const isAlertLine = (state: EditorState, block: Block) =>
   block.containers.at(-1)?.kind === 'quote' &&
+  state.doc.lineAt(block.text.from).number === state.doc.lineAt(block.text.to).number &&
   /^\[!\w+\]$/.test(
     state.doc.lineAt(block.text.from).text.slice(block.text.from - block.lines.from),
   );
