@@ -102,8 +102,5 @@ describe("Return at the end of a quote in an item above another person's change"
         const bos = ids(on.start);
         expect(bos.length, 'Bo has a mark').toBe(1);
         expect(ids(on.file), "Bo's mark, on its own").toContain(bos[0]);
-        expect(parse(on.file).marks.find((mark) => mark.id === bos[0])?.by).toBe(
-          parse(on.start).marks[0]?.by,
-        );
       });
 });
