@@ -2098,7 +2098,9 @@ Export as PDF are built.
   list's first item, below its last and between two lists the gap is the list's own, between
   blocks, and so it is where the item can't take it as it is: under code or a table in the item,
   or where the write would fold another person's pending change, split it or change it once
-  accepted or rejected (#2260). A gray drop line shows the gap while files are dragged over the
+  accepted or rejected (#2260). That is tried only where another person's change is in the list,
+  so a drag over other lists costs what it did; a file's links are written once it is saved, and
+  the item is asked again then. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image

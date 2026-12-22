@@ -22,6 +22,8 @@ export interface BlockGap {
   above: number | null;
   /** The block below it, null at the end. */
   below: number | null;
+  /** In a list item (`itemGap`), not between top-level blocks. */
+  item?: true;
 }
 
 /** What starts the ledger, which stands at the end of a file and is never a place for text. */
@@ -161,6 +163,7 @@ function itemGap(view: EditorView, y: number): NearGap | null {
       after: '',
       above: null,
       below: null,
+      item: true,
     };
     return {
       gap,
@@ -199,6 +202,7 @@ function itemGap(view: EditorView, y: number): NearGap | null {
     after: follows ? `\n${blank}` : '',
     above: null,
     below: null,
+    item: true,
   };
   const at = Math.min(start, first.to);
   return {

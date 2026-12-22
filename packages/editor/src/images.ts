@@ -13,7 +13,7 @@ import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
 import { acceptAll, applyChanges, parse, rejectAll, type MarkRange } from '@redlines/format';
 import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE, type BlockGap } from './image-drop.ts';
-import { authorFacet } from './tracked/field.ts';
+import { authorFacet, parsedField } from './tracked/field.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
@@ -386,6 +386,13 @@ function refusal(
   return probe.docChanged ? null : IMAGE_IN_CODE;
 }
 
+/** The line breaks around a block of its own, and whether it goes in a list item (`itemGap`). */
+interface Wrap {
+  before: string;
+  after: string;
+  item?: true | undefined;
+}
+
 /** Other people's pending changes, each with its segments' text: what a drop must leave as it is. */
 function othersMarks(state: EditorState, text: string): string {
   const author = state.facet(authorFacet)?.handle;
@@ -400,38 +407,74 @@ function othersMarks(state: EditorState, text: string): string {
     .join('\n');
 }
 
+/**
+ * Whether another person's pending change, or a comment of theirs, lies in the top-level block that
+ * holds `pos`, or around it: read from the parse the editor keeps, so nothing is parsed again.
+ */
+function othersNear(state: EditorState, pos: number): boolean {
+  const parsed = state.field(parsedField, false);
+  // No parse kept: as though one were there, so that the trial decides.
+  if (!parsed) return true;
+  let top = syntaxTree(state).resolveInner(pos, -1);
+  while (top.parent && top.parent.parent) top = top.parent;
+  const from = top.parent ? top.from : pos;
+  const to = top.parent ? top.to : pos;
+  const author = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) => segment.open.from <= to && (segment.close ?? segment.content).to >= from,
+      ),
+  );
+}
+
+/**
+ * Whether a picture written at `gap` leaves every other person's pending change as it was: not
+ * refused, and not folded into the author's change, split around it or rewritten, once the picture
+ * is written, accepted or rejected (#2260). Two trial edits and the file parsed three times.
+ */
+function keepsOthers(state: EditorState, gap: BlockGap): boolean {
+  if (refusal(state, gap.pos, gap.pos, gap) !== null) return false;
+  const text = state.doc.toString();
+  const probe = state.update({
+    changes: { from: gap.pos, insert: gap.before + PROBE + gap.after },
+    userEvent: 'input.image',
+  });
+  const after = probe.state.doc.toString();
+  const theirs = othersMarks(state, text);
+  // Theirs stays as it was once the picture is accepted or rejected too.
+  const author = state.facet(authorFacet)?.handle;
+  const mine = (mark: MarkRange) => mark.entry.by === author;
+  return (
+    othersMarks(state, after) === theirs &&
+    othersMarks(state, applyChanges(after, acceptAll(after, mine))) === theirs &&
+    othersMarks(state, applyChanges(after, rejectAll(after, mine))) === theirs
+  );
+}
+
 /** Whether a gap may take the picture, kept per state: a drag over the same item asks once. */
 const writableGaps = new WeakMap<EditorState, Map<string, boolean>>();
 
+/** How many trials were run, for the tests that hold a drag to its cost. */
+export const dropTrials = { count: 0 };
+
 /**
- * Whether a picture can be written at `gap` as it is: not refused, and leaving every other person's
- * pending change as it was, not folded into the author's, split around it or rewritten (#2260).
- * Asked of a gap in a list item, which falls back to the list's own where it can't.
+ * Whether a list item's gap may take the picture as it is (#2260). Where no other person's change
+ * is in the list, it may, with no trial: the drag reads the parse the editor keeps and nothing
+ * else. Where one is, the trial (`keepsOthers`) decides, once per gap and state. An item's gap that
+ * may not falls back to the list's own.
  */
 function writable(state: EditorState): (gap: BlockGap) => boolean {
   return (gap) => {
+    if (!gap.item || !othersNear(state, gap.pos)) return true;
     let known = writableGaps.get(state);
     if (!known) writableGaps.set(state, (known = new Map<string, boolean>()));
     const key = `${gap.pos} ${gap.before} ${gap.after}`;
     const kept = known.get(key);
     if (kept !== undefined) return kept;
-    let ok = refusal(state, gap.pos, gap.pos, gap) === null;
-    const text = state.doc.toString();
-    if (ok && text.includes('<!--')) {
-      const probe = state.update({
-        changes: { from: gap.pos, insert: gap.before + PROBE + gap.after },
-        userEvent: 'input.image',
-      });
-      const after = probe.state.doc.toString();
-      const theirs = othersMarks(state, text);
-      // Theirs stays as it was once the picture is accepted or rejected too.
-      const author = state.facet(authorFacet)?.handle;
-      const mine = (mark: MarkRange) => mark.entry.by === author;
-      ok =
-        othersMarks(state, after) === theirs &&
-        othersMarks(state, applyChanges(after, acceptAll(after, mine))) === theirs &&
-        othersMarks(state, applyChanges(after, rejectAll(after, mine))) === theirs;
-    }
+    dropTrials.count++;
+    const ok = keepsOthers(state, gap);
     known.set(key, ok);
     return ok;
   };
@@ -471,7 +514,12 @@ export function imageSpot(
     const near = nearestGap(view, at.y, writable(view.state));
     if (near) {
       const { gap } = near;
-      return blockSpot(view, gap.pos, { before: gap.before, after: gap.after }, notice);
+      return blockSpot(
+        view,
+        gap.pos,
+        { before: gap.before, after: gap.after, item: gap.item },
+        notice,
+      );
     }
   }
   // Cells selected are no one place for a link, and replacing them would take the table apart.
@@ -492,7 +540,7 @@ export function imageSpot(
 function blockSpot(
   view: EditorView,
   pos: number,
-  wrap: { before: string; after: string },
+  wrap: Wrap,
   notice: ((message: string) => void) | undefined,
 ): ImageSpot | null {
   return holdSpot(view, { from: pos, to: pos }, notice, wrap);
@@ -552,7 +600,7 @@ function holdSpot(
   view: EditorView,
   range: { from: number; to: number },
   notice: ((message: string) => void) | undefined,
-  wrap?: { before: string; after: string },
+  wrap?: Wrap,
 ): ImageSpot | null {
   const plugin = view.plugin(spots);
   if (!plugin) return null;
@@ -591,6 +639,17 @@ function holdSpot(
       }
       const before = view.state.doc;
       const { selection } = view.state;
+      // A list item's gap was found writable in the state it was dropped in. The links of a file
+      // come once it is saved, and the list may have changed meanwhile: it is asked again (#2260).
+      if (
+        wrap?.item &&
+        view.state !== state &&
+        !writable(view.state)({ pos: spot.to, ...wrap, above: null, below: null, item: true })
+      ) {
+        letGo();
+        notice?.(DOCUMENT_CHANGED);
+        return false;
+      }
       // The text the spot covers is replaced only while it is all there: what was typed or written
       // in it since stays, and the links go after it.
       const replaces = before.sliceString(spot.from, spot.to) === spot.text;

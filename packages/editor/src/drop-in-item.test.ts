@@ -7,9 +7,11 @@
 // the blocks, as before.
 import { forceParsing } from '@codemirror/language';
 import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
+import { Transaction } from '@codemirror/state';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type Editor, type EditorOptions } from './index.ts';
 import { PROJECT_IMAGE_TYPE } from './image-drop.ts';
+import { dropTrials } from './images.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -213,5 +215,102 @@ describe('where the item can’t take the picture as it is, the list’s own gap
         });
       }
     }
+  }
+});
+
+/** A drag over line `n`, as the sidebar's picture comes. */
+function dragOverLine(editor: Editor, n: number) {
+  const data = new DataTransfer();
+  data.setData(PROJECT_IMAGE_TYPE, '/p/shot.png');
+  const event = new MouseEvent('dragover', {
+    clientX: 10,
+    clientY: (n - 1) * 20 + 10,
+    bubbles: true,
+    cancelable: true,
+  });
+  Object.defineProperty(event, 'dataTransfer', { value: data });
+  editor.view.contentDOM.dispatchEvent(event);
+}
+
+describe('a drag over a list tries an item only where another person’s change is in it (#2260)', () => {
+  // A list of 40 items, and Bo's insertion in a paragraph above it and in a second list below it.
+  const items = Array.from({ length: 40 }, (_, i) => `- item ${i + 1}`).join('\n');
+  const doc =
+    `A <!--ins k3x9-->bo<!--/k3x9--> paragraph.\n\n${items}\n\nMiddle.\n\n` +
+    `- x <!--ins k3x8-->bo<!--/k3x8-->\n- y\n${BO_LEDGER.replace(
+      '  k3x9:',
+      '  k3x8: {by: bo, at: 2026-12-22T09:30Z}\n  k3x9:',
+    )}`;
+  for (const tracking of [false, true]) {
+    it(`no trial over a list that holds none, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const editor = load(doc, { tracking });
+      const before = dropTrials.count;
+      for (let n = 3; n <= 42; n++) dragOverLine(editor, n);
+      expect(dropTrials.count - before, 'trials over 40 new items').toBe(0);
+      dropOnLine(editor, 10);
+      expect(newestView(editor.getDoc()).text).toContain(`- item 8\n\n  ${P}\n\n- item 9`);
+    });
+    it(`a trial over the list that holds Bo’s, once per item, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const editor = load(doc, { tracking });
+      const before = dropTrials.count;
+      dragOverLine(editor, 46);
+      dragOverLine(editor, 46);
+      dragOverLine(editor, 47);
+      expect(dropTrials.count - before).toBe(2);
+    });
+  }
+});
+
+describe('a file’s links come once it is saved: the item is asked again then (#2260)', () => {
+  // The places round 1 found folding Bo's change (bo-ins-ordered 1, bo-item-inserted-last 2,
+  // bo-item-deleted 2), where Bo's change comes after the drop and before the links.
+  for (const [name, start, line, from, to, insert] of [
+    ['types in a numbered item', '1. a\n2. b\n', 1, 4, 4, ' bo'],
+    ['inserts the last item', '- a\n- b\n', 2, 7, 7, '\n- x'],
+    ['deletes the item above', '- a\n- b\n- c\n', 2, 0, 4, ''],
+  ] as const) {
+    it(`Bo ${name} meanwhile: theirs stays as it was`, () => {
+      const notices: string[] = [];
+      const editor = load(start, { tracking: true, onNotice: (m) => notices.push(m) });
+      // A file dropped on the text: the point is over line `line`'s text.
+      const { view } = editor;
+      vi.spyOn(view.root, 'elementFromPoint').mockReturnValue(view.contentDOM);
+      vi.spyOn(view, 'posAtCoords').mockImplementation(
+        (at: { y: number }) => view.state.doc.line(Math.floor(at.y / 20) + 1).from,
+      );
+      const spot = editor.imageSpot({ x: 10, y: (line - 1) * 20 + 10 });
+      expect(spot, 'the item’s gap').not.toBeNull();
+      // Bo's change arrives while the file is saved: the text between the two files' common ends.
+      const withBo = byBo(start, from, to, insert);
+      let head = 0;
+      while (head < start.length && start[head] === withBo[head]) head++;
+      let tail = 0;
+      while (
+        tail < start.length - head &&
+        start[start.length - 1 - tail] === withBo[withBo.length - 1 - tail]
+      )
+        tail++;
+      editor.view.dispatch({
+        changes: {
+          from: head,
+          to: start.length - tail,
+          insert: withBo.slice(head, withBo.length - tail),
+        },
+        annotations: Transaction.remote.of(true),
+      });
+      expect(editor.getDoc()).toBe(withBo);
+      forceParsing(editor.view, editor.view.state.doc.length, 1000);
+      const written = spot!.insert(['/p/shot.png']);
+      const text = editor.getDoc();
+      expect(bos(text), 'Bo’s change as it was').toBe(bos(withBo));
+      if (!written) {
+        expect(text).toBe(withBo);
+        expect(notices.length).toBeGreaterThan(0);
+        return;
+      }
+      const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
+      expect(bos(applyChanges(text, rejectAll(text, mine)))).toBe(bos(withBo));
+      expect(bos(applyChanges(text, acceptAll(text, mine)))).toBe(bos(withBo));
+    });
   }
 });
