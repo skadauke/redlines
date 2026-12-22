@@ -19,7 +19,7 @@ import { EditError } from './errors.ts';
 import { encodePayload } from './payload.ts';
 import type { AroundInclude } from './include.ts';
 import type { Range, TextChange } from './types.ts';
-import { maxOf, pushAll } from './many.ts';
+import { maxOf, pushAll, spliceAll } from './many.ts';
 
 /** The words for text typed in a rule of the grid: no cell is there to take it. */
 export const GRID_RULE =
@@ -383,7 +383,10 @@ function inCell(
   });
   held.forEach((line, i) => {
     const text = line.slice(0, Math.max(textLength(line), i === typed.length - 1 ? caret : 0));
-    rows[row + i]!.splice(cell.left + 1, width + by, ...text, ...spaces(width + by - text.length));
+    spliceAll(rows[row + i]!, cell.left + 1, width + by, [
+      ...text,
+      ...spaces(width + by - text.length),
+    ]);
   });
   return {
     rows,
@@ -423,13 +426,11 @@ function emptied(
     const line = rows[to.row]!.slice(cell.left + 1, cell.right);
     const now = line.findIndex((c) => c !== ' ');
     if (was >= 0 && now > was) {
-      rows[to.row]!.splice(
-        cell.left + 1,
-        line.length,
+      spliceAll(rows[to.row]!, cell.left + 1, line.length, [
         ...line.slice(0, was),
         ...line.slice(now),
         ...spaces(now - was),
-      );
+      ]);
     }
   }
   return { rows, first, changed };
@@ -1048,6 +1049,17 @@ export function closedUnder<T extends { changes: TextChange[] }>(done: T, text: 
         continue;
       if (!inside) change.to += blank[0].length;
       else change.insert = change.insert.slice(0, after()) + rest.slice(blank[0].length);
+    }
+    // A closer alone right above a line of closers alone (another person's mark around the table,
+    // #2278) joins that line, the line break between them taken into the old text: deciding the
+    // replacement then leaves no line of its own behind.
+    const own = /\n<!--\/([a-z0-9]+)-->$/.exec(change.insert);
+    const below = /^(\r?\n)(?:<!--\/[a-z0-9]+-->)+(?:\r?\n|$)/.exec(text.slice(change.to));
+    if (own && below && change.insert.includes(`<!--sub ${own[1]} `)) {
+      const eol = below[1]!;
+      if (lengthen(own[1]!, encodePayload(eol, eol === '\r\n' ? '\r\n' : '\n'))) {
+        change.to += eol.length;
+      }
     }
   }
   return { ...done, changes };
