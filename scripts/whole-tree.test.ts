@@ -34,6 +34,13 @@ const NOT = /^\/\/ @not-whole-tree: *(.*)$/m;
 const LISTS = /\breaddirSync\(|\breaddir\(|\bopendirSync\(|\bglobSync\(|['"]ls-files['"]/;
 /** A call that reads a file, or asks after one. */
 const READS = /\breadFileSync\(|\breadFile\(|\bcreateReadStream\(|\bstatSync\(|\bexistsSync\(/;
+/** A call that runs a program, which may read the tree (`python3 scripts/build-quicklook`). */
+const RUNS = /(?<![.\w])(?:spawnSync|execFileSync|execSync|spawn|execFile|exec)\(/;
+/** What a path in the tree is taken from: the file's own place, or the working folder. */
+const ANCHOR = /import\.meta\.(?:url|dirname)\b|\b__dirname\b|\bprocess\.cwd\(\)/;
+/** A path's text: relative (`./a.css`, `../x`), or one or more names with an extension or a slash. */
+const PATHLIKE =
+  /^(?:\.{1,2}(?:\/|$)|[\w@$.{}-]+\/[\w@$.{}/-]*|[\w-]+\.(?:ts|mjs|js|css|json|md|qmd|html|rs|py|toml|ya?ml|txt|svg|png))/;
 /** A fixture's path, which `forceRerunTriggers` reruns every test for. */
 const FIXTURE = /(^|\/)fixtures(\/|$)/;
 
@@ -66,9 +73,42 @@ function readsOutside(file: string, text: string) {
   return climbs.some((count) => count > up.length);
 }
 
+/**
+ * Whether a file's text reads the tree beside its imports, wherever in the tree (#2269's second
+ * look: `tabs.node.test.ts` reads its own folder's `preferences.css`, which `--changed` never
+ * follows): it reads a file or runs a program, and names a path, relative or from its own place
+ * or the working folder. An import of code isn't one, and a fixture's path isn't either.
+ */
+function readsTree(file: string, text: string) {
+  if (readsOutside(file, text)) return true;
+  if (/\?raw'/.test(text.replace(/'[^']*\.(?:md|css)\?raw'/g, ''))) return true;
+  if (!READS.test(text) && !RUNS.test(text)) return false;
+  const lines = text.replace(/(?:\bfrom|\bimport\(?)\s*'[^']*'/g, '').split('\n');
+  // The paths on a line that reads, runs or takes a place (and the line after, for a call that
+  // wraps): a path elsewhere in the file is a test's data, not what it reads.
+  const near = lines.flatMap((line, n) =>
+    READS.test(line) || RUNS.test(line) || ANCHOR.test(line) ? [line, lines[n + 1] ?? ''] : [],
+  );
+  return near.some((line) =>
+    [...line.matchAll(/'([^'\n]*)'|`([^`\n]*)`/g)]
+      .map(([, quoted, template]) => quoted ?? template ?? '')
+      .some((path) => PATHLIKE.test(path) && !FIXTURE.test(path) && !/^[a-z]+:\/\//.test(path)),
+  );
+}
+
 const tests = execFileSync('git', ['ls-files', '*.test.ts'], { cwd: ROOT, encoding: 'utf8' })
   .split('\n')
   .filter(Boolean);
+
+/** What a file imports by a relative path: `from '…'`, a bare `import '…'` and an `import('…')`. */
+function importsOf(file: string, text: string) {
+  return [...text.matchAll(/(?:\bfrom|\bimport\(?)\s*'(\.{1,2}\/[^'?]+)'/g)]
+    .map(([, spec]) => {
+      const target = path.normalize(path.join(path.dirname(file), spec!));
+      return /\.(ts|mjs|js)$/.test(target) ? target : `${target}.ts`;
+    })
+    .filter((f) => /\.(ts|mjs|js)$/.test(f) && !f.endsWith('.test.ts'));
+}
 
 /** Each file read once: whether it lists folders or reads outside its sources itself, and what it
  * imports by a relative path. */
@@ -77,13 +117,10 @@ function fileOf(file: string) {
   let known = files.get(file);
   if (!known) {
     const text = existsSync(path.join(ROOT, file)) ? read(file) : '';
-    const imports = [...text.matchAll(/from '(\.{1,2}\/[^'?]+)'/g)].map(([, spec]) => {
-      const target = path.normalize(path.join(path.dirname(file), spec!));
-      return /\.(ts|mjs|js)$/.test(target) ? target : `${target}.ts`;
-    });
+    const imports = importsOf(file, text);
     known = {
-      lists: LISTS.test(text) || readsOutside(file, text),
-      imports: imports.filter((f) => /\.(ts|mjs|js)$/.test(f) && !f.endsWith('.test.ts')),
+      lists: LISTS.test(text) || readsTree(file, text),
+      imports,
     };
     files.set(file, known);
   }
@@ -160,6 +197,44 @@ describe('the tests that hold the whole tree (#2195)', () => {
     expect(readsOutside(at, "import x from '../../install.ts';")).toBe(false);
     expect(reads('`../../../packages/format/src/fixtures/${name}`')).toBe(false);
     expect(readsOutside(at, "const top = '../../../';")).toBe(false);
+  });
+
+  it('finds a read or a run of any file it does not import, in its own folder too', () => {
+    const at = 'apps/desktop/src/preferences/tabs.node.test.ts';
+    // #2269's second look: a stylesheet beside the test, and a script run by python.
+    expect(
+      readsTree(at, "readFileSync(new URL('./preferences.css', import.meta.url), 'utf8')"),
+    ).toBe(true);
+    expect(
+      readsTree(
+        at,
+        "spawnSync('python3', [join(import.meta.dirname, '../../scripts/build-quicklook')])",
+      ),
+    ).toBe(true);
+    expect(readsTree(at, "readFileSync(join(process.cwd(), 'docs/format.md'))")).toBe(true);
+    expect(readsTree(at, "import text from './question.html?raw';")).toBe(true);
+    // An import of code, a Markdown or CSS `?raw` (which `--changed` follows), a fixture, a read
+    // of a path made at run time, and a regex's `exec(`: none.
+    expect(readsTree(at, "import { a } from './a.ts';\nimport css from './a.css?raw';")).toBe(
+      false,
+    );
+    expect(readsTree(at, "readFileSync(new URL('./fixtures/a.md', import.meta.url))")).toBe(false);
+    expect(readsTree(at, 'readFileSync(path)')).toBe(false);
+    expect(readsTree(at, "/a/.exec('./x.css')")).toBe(false);
+  });
+
+  it('follows every kind of import, bare and dynamic too', () => {
+    expect(
+      importsOf(
+        'packages/a/src/x.test.ts',
+        "import { a } from './a.ts';\nimport './b.ts';\nconst c = await import('../c.ts');\nimport('./d');",
+      ),
+    ).toEqual([
+      'packages/a/src/a.ts',
+      'packages/a/src/b.ts',
+      'packages/a/c.ts',
+      'packages/a/src/d.ts',
+    ]);
   });
 
   it('runs a fixture or a Markdown file that code reads, which CI leaves out by itself', () => {
