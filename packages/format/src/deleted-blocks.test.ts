@@ -29,6 +29,18 @@ describe('deletedBlocks', () => {
     expect(summary(blocksOf('<!--del k3x9 ## Head\\n\\n-->\n\nPara.'))).toEqual([
       [{ kind: 'heading', level: 2 }, 'Head'],
     ]);
+    // Its closing sequence is no part of its text (#2193); a `#` that isn't one is.
+    for (const [line, text] of [
+      ['## Title ##', 'Title'],
+      ['## Title #####   ', 'Title'],
+      ['## C#', 'C#'],
+      ['## Title \\\\#', 'Title \\#'],
+      ['## Title # and more', 'Title # and more'],
+    ]) {
+      expect(summary(blocksOf(`<!--del k3x9 ${line}\\n\\n-->\n\nPara.`)), line).toEqual([
+        [{ kind: 'heading', level: 2 }, text],
+      ]);
+    }
     expect(summary(blocksOf('<!--del k3x9 ###### Deep\\n\\n-->\n\nPara.'))?.[0]?.[0]).toEqual({
       kind: 'heading',
       level: 6,

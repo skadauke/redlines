@@ -675,7 +675,8 @@ export const baseThemeSpec: ThemeSpec = {
     { opacity: '1' },
   // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
   // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
-  // dots. Hidden, it takes no press: shown with the resize handles, and with the keyboard's focus.
+  // dots. Hidden, it takes no press: shown with the resize handles. It takes no focus, as the
+  // table's doesn't: the keyboard selects and moves a picture without it.
   '.rl-image-move': {
     position: 'absolute',
     right: '100%',
@@ -713,13 +714,10 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundColor: 'var(--rl-ink-2)',
     borderColor: 'var(--rl-ink-2)',
   },
-  '.rl-image-move:focus-visible': { outline: 'none' },
-  '.rl-image-move:focus-visible::before': {
-    outline: '2px solid var(--rl-ink)',
-    outlineOffset: '1px',
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move': {
+    opacity: '1',
+    pointerEvents: 'auto',
   },
-  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
-    { opacity: '1', pointerEvents: 'auto' },
   '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },

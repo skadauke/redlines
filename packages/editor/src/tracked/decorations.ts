@@ -254,21 +254,24 @@ function spanAt(spans: readonly Span[], pos: number): Span | undefined {
   return undefined;
 }
 
-const LINE_BREAK = /\r\n?|\n/g;
-/** Line breaks one after the other, and the white space around them. */
-const BREAKS = /[ \t]*(?:(?:\r\n?|\n)[ \t]*)+/g;
+/** A line break, and the quote markers after it: a quote's, never text (#2193). */
+const LINE_BREAK = /(?:\r\n?|\n)(?:[ \t]*>(?:[ \t]*>)*[ \t]?)?/g;
+/** Line breaks one after the other, the quote markers after each, and the white space around them. */
+const BREAKS = /[ \t]*(?:(?:\r\n?|\n)(?:[ \t]*>)*[ \t]*)+/g;
 
 /**
  * Deleted text as drawn. With line break marks shown, a deleted line break is a pilcrow, struck
  * like the rest. Drawn as a line break, it would look like no change at all, as when someone's
  * inserted break is deleted. With them hidden, line breaks deleted alone, as in a join or a hard
  * break, draw nothing, and in deleted text they are a space, so that its words don't run together
- * or into the text beside it, as a whole paragraph deleted would into the next.
+ * or into the text beside it, as a whole paragraph deleted would into the next. The quote markers
+ * that start the next line in a quote are the quote's, and are drawn with neither (`> >`, #2193).
  */
 const deletedText = (old: string, marks: boolean, inCell = false) => {
   const text = inCell ? cellBreaks(old) : old;
   if (marks) return text.replace(LINE_BREAK, '¶');
-  return text.replace(BREAKS, /\S/.test(text) ? ' ' : '');
+  const spaced = text.replace(BREAKS, ' ');
+  return /\S/.test(spaced) ? spaced : '';
 };
 
 /**

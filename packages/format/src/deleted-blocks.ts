@@ -99,6 +99,8 @@ const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
 const HEADING = /^[ \t]{0,3}(#{1,6})(?:[ \t]+(.*)|)$/;
+/** An ATX heading's closing sequence, at the end of its trimmed text (CommonMark 4.2). */
+const CLOSING_HASHES = /(?:^|[ \t]+)#+$/;
 const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const TABLE_ROW = /^[ \t]*\|/;
 const HTML = /^[ \t]{0,3}(?:<[A-Za-z!/?]|\$\$)/;
@@ -287,7 +289,10 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const level = heading[1]!.length as 1 | 2 | 3 | 4 | 5 | 6;
       const body = heading[2] ?? '';
       const at = line.at + text.length - body.length;
-      open = { kind: { kind: 'heading', level }, pieces: [{ text: body.trim(), at }] };
+      // Without its closing sequence (`## Title ##`), which is no part of the heading's text: a run
+      // of `#`s after a space at the end, or alone.
+      const shown = body.trim().replace(CLOSING_HASHES, '');
+      open = { kind: { kind: 'heading', level }, pieces: [{ text: shown, at }] };
       close();
       continue;
     }
