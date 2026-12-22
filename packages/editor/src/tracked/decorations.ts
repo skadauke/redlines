@@ -1871,8 +1871,9 @@ function advance(value: Display, tr: Transaction): Display | null {
     ) {
       return null;
     }
+    const back = changes.invertedDesc;
     changes.iterChangedRanges((fromA, toA, fromB, toB) => {
-      regions.push([fromB - 1, Math.max(resync(changes, oldTree, tree, toB), toB) + 1]);
+      regions.push([fromB - 1, Math.max(resync(changes, oldTree, tree, toB, back), toB) + 1]);
       for (const mark of marksOverlapping(before, fromA - 1, toA + 1)) {
         const [a, b] = [
           changes.mapPos(mark.segments[0]!.open.from, 1),

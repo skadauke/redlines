@@ -10,7 +10,7 @@
 // the reading of what lies above.
 
 import { syntaxTree } from '@codemirror/language';
-import { type ChangeSet, type Transaction } from '@codemirror/state';
+import { type ChangeDesc, type ChangeSet, type Transaction } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
 import { type DecorationSet, Decoration } from '@codemirror/view';
 import type { Range } from '@codemirror/state';
@@ -81,8 +81,12 @@ export function windowsOf(
   tr.changes.iterChangedRanges((_a, _b, from, to) => regions.push([from, to]));
   // Edits can make the parse differ below them, as an opened fence does: the drawing follows the
   // tree until it is the old one again.
-  if (tr.docChanged)
-    for (const region of regions) region[1] = resync(tr.changes, before, tree, region[1]);
+  if (tr.docChanged) {
+    // The inverse of the changes, made once: it costs the number of changes, and a ranged delete
+    // over many marks has as many regions as it has changes.
+    const back = tr.changes.invertedDesc;
+    for (const region of regions) region[1] = resync(tr.changes, before, tree, region[1], back);
+  }
   const reached = tr.changes.mapPos(before.length, -1);
   if (reach && tree.length !== reached)
     regions.push([Math.min(tree.length, reached), Math.max(tree.length, reached)]);
@@ -110,8 +114,14 @@ export function windowsOf(
  * place where two blocks in a row are what they were (the same kind, the same size) before the
  * edit. Never past the end of the old tree: the tree's progress is a region of its own.
  */
-export function resync(changes: ChangeSet, before: Tree, tree: Tree, from: number): number {
-  const back = changes.invertedDesc;
+export function resync(
+  changes: ChangeSet,
+  before: Tree,
+  tree: Tree,
+  from: number,
+  /** `changes.invertedDesc`, when the caller has it already. */
+  back: ChangeDesc = changes.invertedDesc,
+): number {
   let node = blockAt(tree, from, 1);
   let same = 0;
   let end = from;
