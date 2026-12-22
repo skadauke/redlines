@@ -144,4 +144,54 @@ describe('a tracked edit in a grid table leaves other people’s marks theirs (#
       'ck53',
     ]);
   });
+
+  for (const [kind, id, name] of [
+    ['cmt', 'p23t', 'comment'],
+    ['hl', 'h5kq', 'highlight'],
+  ] as const) {
+    it(`Bo’s ${name} from above the table to the end of the paragraph under it: kept or asked`, () => {
+      const text = file(
+        `Before.\n\n<!--${kind} ${id}-->\n\n${FRUIT}\n\nAfter.<!--/${id}-->`,
+        kind === 'cmt' ? {} : { [id]: 'bo' },
+        kind === 'cmt' ? thread(id, 'bo', 'Which?') : [],
+      );
+      let out: string | undefined;
+      try {
+        out = typed(text);
+      } catch (thrown) {
+        expect((thrown as EditError).message).toBe(GRID_TRACK);
+      }
+      if (out === undefined) return;
+      expect(parse(decided(out, 'kmr5', accept)).marks.map((mark) => mark.id)).toContain(id);
+    });
+  }
+
+  // Work in progress (#2281 round 1): this shape is asked today; the review's differential writes
+  // its own form of it soundly, and the difference is not found yet.
+  it.skip('Cy’s comment around Bo’s insertion around the table: both stay', () => {
+    const text = file(
+      `Before.\n\n<!--cmt c4yy--><!--ins qbrb-->\n\n${FRUIT}\n<!--/qbrb--><!--/c4yy-->\nAfter.`,
+      { qbrb: 'bo' },
+      thread('c4yy', 'cy', 'Why?'),
+    ).replace('  bo: {name: Bo Chen}', '  bo: {name: Bo Chen}\n  cy: {name: Cy Park}');
+    const out = typed(text);
+    expect(held(out)).toEqual([]);
+    expectEveryOrderAlike('two people', out);
+    expect(
+      parse(decided(out, 'kmr5', accept))
+        .marks.map((mark) => mark.id)
+        .sort(),
+    ).toEqual(['c4yy', 'qbrb']);
+  });
+
+  it('an insertion with no entry in the ledger is not written into', () => {
+    const text = file(`Before.\n\n<!--ins qbrb-->\n\n${FRUIT}\n<!--/qbrb-->\nAfter.`);
+    let out: string | undefined;
+    try {
+      out = typed(text);
+    } catch {
+      return;
+    }
+    expect(bodyOf(out)).not.toContain('<!--ins qbrb-->\n\n<!--sub kmr5');
+  });
 });

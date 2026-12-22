@@ -896,6 +896,8 @@ export function withTheirsAround<T>(write: () => T): T {
 function around(mark: MarkRange, rung: Rung, author: string): boolean {
   return (
     mark.entry.by !== author &&
+    // A mark with no entry in the ledger is no one's to keep around the unit.
+    mark.entry.at !== '' &&
     (mark.kind === 'ins' || mark.kind === 'cmt' || mark.kind === 'hl') &&
     encloses(mark, { from: rung.lineFrom, to: rung.to })
   );

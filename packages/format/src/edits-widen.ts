@@ -103,8 +103,15 @@ export function widenedAtOnce(
 function apart(done: ReturnType<typeof widen>): TrackedEdits | undefined {
   const read = parse(done.text);
   const held = payloadMarksOf(read).map((found) => found.mark);
+  // A comment or highlight in the old text is let be only where it stands in the new text too
+  // (#808): one that is only in the old text would go when the replacement is accepted.
+  const outside = new Set(read.marks.map((mark) => mark.id));
   if (
-    held.some((mark) => done.held.includes(mark.id) && mark.kind !== 'cmt' && mark.kind !== 'hl')
+    held.some(
+      (mark) =>
+        done.held.includes(mark.id) &&
+        ((mark.kind !== 'cmt' && mark.kind !== 'hl') || !outside.has(mark.id)),
+    )
   ) {
     return undefined;
   }
