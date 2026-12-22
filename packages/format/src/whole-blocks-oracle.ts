@@ -227,8 +227,9 @@ export function wholeLeaves(read: Reading, from: number, to: number): Leaf[] | u
     if (read.prefixes.some(([a, b]) => i >= a && i < b)) {
       const item = read.items.find((marker) => i >= marker.from && i < marker.to);
       if (!item) continue;
+      // An item it holds whole, or an empty item (no leaf), whose marker is all of it.
       const own = read.leaves.filter((leaf) => leaf.chain.some((c) => c.id === item.id));
-      if (own.length > 0 && own.every((leaf) => held.includes(leaf))) continue;
+      if (own.every((leaf) => held.includes(leaf))) continue;
     }
     return undefined;
   }
