@@ -15,6 +15,7 @@ import {
   type Line,
 } from '@codemirror/state';
 import type { FormatOp } from '@redlines/format';
+import { dialectFacet } from '../dialect.ts';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
@@ -236,6 +237,17 @@ const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
   if (quote === null) return false;
   return quote === '' || block.containers.at(-1)?.kind === 'quote';
 };
+
+/**
+ * In a Quarto document, whether the line under `line` is a div's closing fence (`:::` alone): the
+ * parse reads it as a line of the paragraph above, the div's last, but it closes the div, so the
+ * paragraph's text ends at `line`. A key there writes as at the text's end, never on the fence's line
+ * (`text⏎x:::` would leave the div open).
+ */
+function fenceUnder(state: EditorState, line: Line): boolean {
+  if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
+  return /^[ \t]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
+}
 
 /**
  * ⇧↩ at the start of a callout's text, the line under its head (`> [!NOTE]⏎> ‸text`, or a Quarto
@@ -1465,6 +1477,18 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
   } else if (block.kind === 'heading') {
     insert = `\n${blankOf(cont)}\n${cont}${atxPrefix(block)}`;
   } else if ((head === line.to || onlyHidden(state, head, line.to)) && line.to < block.text.to) {
+    // Above a Quarto div's closing fence, the end of the div's text: an empty paragraph under the
+    // text, as at the end of any text, above the fence (#2189).
+    if (fenceUnder(state, line)) {
+      const at = line.to;
+      const empty = `\n${blankOf(cont)}\n${cont}`;
+      return {
+        changes: [{ from: at, insert: empty }],
+        selection: EditorSelection.single(at + empty.length),
+        userEvent: 'input.break',
+        open: { at, assoc: 1, pressedIn: { from: block.lines.from, to: line.to } },
+      };
+    }
     // At a soft line break, the end of a source line inside the paragraph (text that is deleted and
     // hidden after the caret is no text; walk seed 146): the paragraph break is
     // written there, and the caret goes to the start of the line below, which begins the new
@@ -1993,6 +2017,15 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   // break, where the format writes it as the change that takes the break and the word after it
   // (#248). In front of the marker it would be a line break typed in the middle of the text.
   if ((head === line.to || onlyHidden(state, head, line.to)) && line.to < block.text.to) {
+    // At the end of a callout's head with text under it (`> [!NOTE]‸⏎> text`, a title after the
+    // marker, a Quarto div's opening fence): the empty paragraph under the head, as at the start of
+    // the text. A backslash after the head would end the callout and make it a quote (#2189).
+    if (afterAlertMarker(state, block, line)) {
+      const below = doc.line(line.number + 1);
+      return calloutTextStart(state, block, below, /^[ \t>]*/.exec(below.text)?.[0] ?? '');
+    }
+    // Above a Quarto div's closing fence: as at the end of the text (#2189).
+    if (fenceUnder(state, line)) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
     // At a soft line break: the backslash makes it a hard one.
     const brk = line.to;
     if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
