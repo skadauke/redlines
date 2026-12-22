@@ -391,7 +391,8 @@ function listPaste(view: EditorView, text: string, clock: ParseClock): boolean {
 /** Pastes Markdown at the selection, as the person's own insertion, through a paste of plain text. */
 function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): void {
   const { from, to } = view.state.selection.main;
-  const placed = place(view.state, plainText(markdown), from, to, clock);
+  const lines = plainText(markdown).replace(/\r\n?/g, '\n');
+  const placed = place(view.state, lines, from, to, clock);
   // After a `<` of the document's own, a paste must not begin a tag or a comment.
   if (from > 0 && view.state.sliceDoc(from - 1, from) === '<') {
     placed.text = placed.text.replace(/^[!?/]|^[A-Za-z]/, (c) =>
@@ -412,7 +413,7 @@ function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): 
     return;
   }
   // The Markdown goes in as plain text does, in a paste event of its own with no HTML.
-  pastePlaced(view, placed.text, plainText(markdown));
+  pastePlaced(view, placed.text, lines);
 }
 
 /** Pastes of text already placed (`place`), which go in as they are. */
