@@ -97,6 +97,12 @@ const AT_START =
 export const TAKES_IN =
   "This change can't be tracked without taking in the pending changes and comments next to it.";
 
+/** Why a block command is refused where the replacement of its list would take in another
+ * person's pending change and no write without tracking can be made either (the review of #2170):
+ * the words name what to do. */
+export const LIST_PENDING =
+  'Accept or reject the changes in this list first, or turn Track Changes off.';
+
 export const BOX_IN_HEADING =
   "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.";
 const AT_START_OWN =

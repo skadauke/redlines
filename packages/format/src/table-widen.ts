@@ -9,7 +9,7 @@
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
-import { TAKES_IN } from './format-blocks.ts';
+import { LIST_PENDING, TAKES_IN } from './format-blocks.ts';
 import { untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
@@ -187,6 +187,8 @@ export function widenedCellFormat(
       ? inCell(text, parsed, range)
       : widensHere(text, range.from, range.to);
   if (ranges.some((range) => !inLane(range))) return retypedOr(first);
+  // What the replacement would take in, where it is refused for the person's own marks in it.
+  let takenIn: readonly TextChange[] | undefined;
   try {
     const view = newestView(text);
     // Two ranges in one nested mark's text can both reach its delimiters, so the same edit comes
@@ -229,12 +231,52 @@ export function widenedCellFormat(
     // Where the replacement would also fold the person's own mark in, TAKES_IN is said instead, on
     // purpose: the editor asks about it, and Make Edit is possible where the first refusal's isn't.
     if (!asks) throw first;
+    takenIn = done.changes;
   } catch (error) {
     // No unit holds it, or the format has no meaning there: the first refusal stands.
     if (error instanceof Untrackable || error instanceof EditError) return retypedOr(first);
     throw error;
   }
-  return retypedOr(new EditError(TAKES_IN, 'no-legal-placement'));
+  return retypedOr(refusedFor(text, parsed, ranges, op, ctx, takenIn ?? []));
+}
+
+/**
+ * The refusal of a block command whose replacement would fold the person's own marks in (the
+ * review of #2170). `TAKES_IN`, which the editor asks about: to make it without tracking, or, where
+ * that is blocked too and every mark taken in is the person's own, to accept them and make it.
+ * Where another person's mark would be taken in and nothing can be made without tracking either,
+ * the words say what to do (`LIST_PENDING`): no question is asked about another's changes yet
+ * (#2043).
+ */
+function refusedFor(
+  text: string,
+  parsed: ReturnType<typeof parse>,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  takenIn: readonly TextChange[],
+): EditError {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  const others = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      mark.segments.some((s) =>
+        takenIn.some(
+          (change) =>
+            change.from < end &&
+            s.open.from < change.to &&
+            (s.close?.to ?? s.open.to) > change.from,
+        ),
+      ),
+  );
+  if (!others) return new EditError(TAKES_IN, 'no-legal-placement');
+  try {
+    for (const range of ranges) untrackedFormat(text, range, op);
+    return new EditError(TAKES_IN, 'no-legal-placement');
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return new EditError(LIST_PENDING, 'no-legal-placement');
+  }
 }
 
 /**

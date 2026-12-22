@@ -700,6 +700,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "C3 of #1899's sweep: a block command's replacement would take in a pending change or a comment of the person's own, which rejecting the command alone would lose (the review of #2135): the editor asks to make it without tracking, which keeps every mark",
   ],
   [
+    'packages/format/src/format-blocks.ts',
+    'LIST_PENDING',
+    'keep',
+    "the review of #2170: a block command whose list's replacement would take in another person's pending change, where no write without tracking can be made either; its words name the next step (accept or reject them, or turn Track Changes off), and asking about another person's changes waits for #2043",
+  ],
+  [
+    'packages/format/src/table-widen.ts',
+    'LIST_PENDING',
+    'keep',
+    'the words of the refusal in format-blocks.ts above, where it is thrown',
+  ],
+  [
     'packages/format/src/table-widen.ts',
     'There is no such table.',
     'keep',

@@ -173,14 +173,17 @@ describe('Body, Bullets off and Numbers off on an item of your own typing in a t
             const doc =
               lines.join(eol) +
               ledgerOf(eol, ['mbx9', 'mcx9', ...(near === 'none' ? [] : ['qbx9'])]);
-            // A numbered item in the middle beside Bo's words has no write, nor one without tracking.
+            // A numbered item in the middle beside Bo's words has no write, nor one without tracking:
+            // refused in words that say what to do.
             const refused = marker === '1. ' && where === 'middle' && near !== 'none';
             it(`${command} ${JSON.stringify(eol)} ${where}, Bo's words ${near}`, async () => {
               const made = await run(doc, doc.indexOf('fresh') + 1, command, 'make');
               expect(made.asked).toEqual([]);
               if (refused) {
                 expect(made.after).toBe(doc);
-                expect(made.notices).toHaveLength(1);
+                expect(made.notices).toEqual([
+                  'Accept or reject the changes in this list first, or turn Track Changes off.',
+                ]);
                 return;
               }
               // A numbered item in the middle is written as a replacement of the list (its old

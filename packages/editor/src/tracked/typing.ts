@@ -1982,11 +1982,14 @@ export function acceptChoices(
   ranges: readonly Range[] = [state.selection.main],
   /** What the question asks last, where the command names what it does ("Make the text bold?"). */
   ask?: string,
+  /** The marks that may be accepted: a choice with another in it is left out. */
+  only?: (mark: MarkRange) => boolean,
 ): { changes: ChangeSet; words: UntrackedWords }[] {
   const text = state.doc.toString();
   const parsed = state.field(parsedField);
   const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
   for (const { marks, where } of acceptLadder(text, parsed, ranges)) {
+    if (only && !marks.every(only)) continue;
     try {
       const decided = acceptMarks(
         text,

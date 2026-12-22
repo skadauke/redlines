@@ -1046,6 +1046,13 @@ away.
   typed, where no insertion reads alike, as for a numbered item there). Elsewhere it is refused
   ("This change can't be tracked without taking in the pending changes and comments next to
   it."), and the editor asks to make it with Track Changes off, which keeps every mark as it is.
+  Where Track Changes off is blocked too (a pending line break of the person's own before the
+  item) and every change the replacement would take in is their own, the editor asks to accept
+  them first, as the block keys do (§3.13), and Make Edit makes the command tracked on what that
+  leaves, or as Track Changes off makes it where no tracked write holds there. Where another
+  person's change would be taken in, the command is refused: "Accept or reject the changes in
+  this list first, or turn Track Changes off." (asking about another person's changes waits for
+  #2043).
   A
   heading is one line, so a paragraph of more than one line becomes one with its lines joined: with
   Track Changes off each line goes on the one above it after a space (the white space at the seam,
