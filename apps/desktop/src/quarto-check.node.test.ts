@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 import {
   calloutProbe,
   calloutsCommented,
+  firstWordProbe,
+  firstWordsTyped,
   GRID_WORDS,
   gridProbe,
   gridProblem,
@@ -159,5 +161,30 @@ describe('the Quarto check’s callout probe (#1704)', () => {
     expect(marked).toMatch(
       /\n {2}::: \{\.callout-caution\}\n {2}<!--cmt \w{4}-->\n {2}The first line in an item,<!--\/\w{4}-->\n {2}and/,
     );
+  });
+});
+
+describe('the Quarto check’s first-word probe (#2268, #2286)', () => {
+  it('has each first word as a plain insertion, the heading written as before, no marker on a fence', () => {
+    const typed = firstWordsTyped();
+    const view = newestView(typed).text;
+    for (const words of [
+      'Hi\n:::',
+      'New The body.',
+      '> New The body in a quote.',
+      '  New The body in an item.',
+      '## Title',
+    ]) {
+      expect(view).toContain(words);
+    }
+    for (const line of typed.split('\n')) {
+      if (/^[ >]*:::/.test(line)) expect(line).not.toContain('<!--');
+    }
+    // An opener alone on a line under a fence, and none in front of the heading.
+    expect(typed).toMatch(/::: \{\.callout-tip\}\n<!--ins [a-z0-9]{4}-->\n\nNew /);
+    expect(applyChanges(typed, rejectAll(typed)).split('<!-- redlines')[0]!.trimEnd()).toBe(
+      firstWordProbe().trimEnd(),
+    );
+    expect(newestView(firstWordProbe()).text).toBe(firstWordProbe());
   });
 });
