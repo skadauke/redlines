@@ -117,11 +117,12 @@ async function checks(
     !!rect && Math.abs(rect.left - at.x) <= 1 && Math.abs(rect.top - at.y) <= 1 && inWindow(rect),
     { at, rect: plain(rect) },
   );
+  // The word is in an insertion, and a right-click in a change selects the whole change (#1576).
   report(
-    'right-click-selects-the-word',
+    'right-click-selects-the-change-the-word-is-in',
     view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to) ===
-      'comments',
-    view.state.selection.main,
+      ' and comments',
+    view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
   );
   const items = [...(palette?.querySelectorAll<HTMLElement>('.rl-toolbar-item') ?? [])];
   const commands = items.map((item) => item.dataset['command']);
@@ -302,10 +303,12 @@ async function checks(
         ),
       },
     );
+    // The field offers the answer's suggested next question in its gray (#1591): the page's
+    // scripted agent suggests this one (`dev-agents.ts`).
     report(
       'keyboard-is-in-the-follow-up-field',
-      document.activeElement === field && field?.placeholder === 'Ask a follow-up',
-      field?.placeholder,
+      document.activeElement === field && field?.placeholder === 'Who decides when it ships?',
+      { focused: document.activeElement === field, placeholder: field?.placeholder },
     );
     cite?.click();
     await sleep(150);

@@ -8,6 +8,7 @@
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Line } from '@codemirror/state';
+import type { Tree } from '@lezer/common';
 import { closerRange, type Parsed, readBlocks } from '@redlines/format';
 import { parsedField } from '../tracked/field.ts';
 
@@ -85,13 +86,41 @@ interface Break {
   hidden: Span[];
 }
 
+/** How far past a position's line `treeThrough` looks for the end of the next block, in lines. */
+const NEIGHBOUR_LINES = 200;
+
 /**
- * The syntax tree, parsed at least to `to`: the state's own tree covers only what the parser has
- * reached, which in a long document can end before the position a key acts at.
+ * The end of the block at `pos` and of the block after it: the end of the line before the second
+ * blank line run after `pos`'s line, or `NEIGHBOUR_LINES` lines on, whichever comes first.
  */
-function treeTo(state: EditorState, to: number) {
-  return ensureSyntaxTree(state, to, 50) ?? syntaxTree(state);
+export function throughNextBlock(state: EditorState, pos: number): number {
+  const { doc } = state;
+  let n = doc.lineAt(Math.max(0, Math.min(pos, doc.length))).number;
+  const last = Math.min(doc.lines, n + NEIGHBOUR_LINES);
+  const blank = (k: number) => /^[ \t]*$/.test(doc.line(k).text);
+  // The rest of this block, the blank lines after it, and the next block.
+  while (n < last && !blank(n + 1)) n++;
+  while (n < last && blank(n + 1)) n++;
+  while (n < last && !blank(n + 1)) n++;
+  return doc.line(n).to;
 }
+
+/**
+ * The syntax tree, parsed through the block at `pos` and the block after it (`throughNextBlock`):
+ * what a key, a command or a decision judges a block by, its neighbour included (#2115, #2172).
+ * The state's own tree covers only what the parser has reached, which in a long document, or after
+ * a change on a machine that stalls, can end before the block. The parse has no time budget: a
+ * budget that runs out would leave the key judging a half tree, silently. It is incremental, so it
+ * costs only the part not yet parsed, which the background parse has usually done; a key at the
+ * end of a long document just opened waits for it, once. (The tree returned is the one to read:
+ * `syntaxTree(state)` still gives the state's own until a view dispatches, `parseThrough`.)
+ */
+export function treeThrough(state: EditorState, pos: number): Tree {
+  return ensureSyntaxTree(state, throughNextBlock(state, pos), Infinity) ?? syntaxTree(state);
+}
+
+/** The syntax tree, parsed through `to`'s block and the next (`treeThrough`). */
+const treeTo = treeThrough;
 
 /** Leaf blocks by node name. Headings are found by their prefix below. */
 const LEAVES: Record<string, BlockKind> = {

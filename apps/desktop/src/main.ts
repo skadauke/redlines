@@ -1553,7 +1553,8 @@ function colorFile(path: string | null): void {
 
 function showDocument(state: DocumentState): void {
   colorFile(state.path);
-  if (controller.generation !== shownGeneration) {
+  const replaced = controller.generation !== shownGeneration;
+  if (replaced) {
     shownGeneration = controller.generation;
     // Another document took this one's place: the old one's runs have nothing to act on, and its
     // words are not this one's.
@@ -1572,6 +1573,11 @@ function showDocument(state: DocumentState): void {
   imageDocument = state.path;
   // A step of the window's history (#1865); one that Back or Forward brought has its place back.
   const leftAt = fileHistory.shows(state.path, controller.generation);
+  // Another document took the window: the scroll of the one before is no place in it (#2185). A
+  // file opened anew starts at its top, and one Back or Forward brought is put back from there,
+  // among lines drawn and measured: from the old scroll, CodeMirror reached its line through the
+  // estimated heights of lines it hadn't drawn, and the place came back a third of a screen off.
+  if (replaced) scroller.scrollTop = 0;
   if (leftAt) putBack(leftAt);
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
   if (moved || controller.generation !== chatGeneration) {
