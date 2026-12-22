@@ -389,6 +389,12 @@ function listPaste(view: EditorView, text: string, clock: ParseClock): boolean {
   return plain !== '' && pasteListItems(view, plain, clock);
 }
 
+/** Pastes already placed (`place`, `containerPaste`), which go in as they are. */
+const placedPastes = new WeakSet<Event>();
+
+/** Plain lines placed in their container (`containerPaste`), which are no list of their own. */
+const containedPastes = new WeakSet<Event>();
+
 /** Pastes Markdown at the selection, as the person's own insertion, through a paste of plain text. */
 function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): void {
   const { from, to } = view.state.selection.main;
@@ -412,16 +418,18 @@ function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): 
     });
     return;
   }
-  // The Markdown goes in as plain text does, in a paste event of its own with no HTML.
+  // The Markdown goes in as plain text does, in a paste event of its own with no HTML, placed
+  // already: not placed again as plain lines are (`containerPaste`).
   const converted = new DataTransfer();
   converted.setData('text/plain', placed.text);
-  view.contentDOM.dispatchEvent(
-    new ClipboardEvent('paste', { clipboardData: converted, bubbles: true, cancelable: true }),
-  );
+  const event = new ClipboardEvent('paste', {
+    clipboardData: converted,
+    bubbles: true,
+    cancelable: true,
+  });
+  placedPastes.add(event);
+  view.contentDOM.dispatchEvent(event);
 }
-
-/** Plain pastes already placed in their container (`containerPaste`), which go in as they are. */
-const placedPastes = new WeakSet<Event>();
 
 /** The start of a line in a quote or a list item, or of an indented line of an item's later paragraph. */
 const CONTAINER_LINE = /^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])|^[ \t]+\S/;
@@ -468,6 +476,18 @@ function containedLines(
   if (!inContainer || state.sliceDoc(top.from, top.to).includes('<!--')) return null;
   const rows = text.split('\n');
   if (rows.slice(1).some((row) => NOT_CONTAINED.test(row))) return null;
+  // A numbered item other than the first right under a line of text: CommonMark reads it as that
+  // paragraph's text, and the editor's own reading as an item.
+  if (
+    rows.some((row, i) => i > 0 && rows[i - 1]!.trim() && /^[ \t]*(?!1[.)])\d{1,9}[.)]/.test(row))
+  )
+    return null;
+  // What follows the selection on its line: a paste that ends in a line break puts it on a line of
+  // the container's; where nothing follows, the last line is empty.
+  const rest = state.sliceDoc(
+    state.selection.main.to,
+    state.doc.lineAt(state.selection.main.to).to,
+  );
   const prefix = CONTAINERS.exec(before)![0].replace(/[^>\t]/g, ' ');
   const quoted = prefix.includes('>');
   const blank = quoted ? prefix.trimEnd() : '';
@@ -484,7 +504,7 @@ function containedLines(
   rows.forEach((row, i) => {
     if (i === 0) out.push(row);
     else if (row.trim()) out.push(carries(row) ? row : prefix + row);
-    else if (i === rows.length - 1) out.push(prefix);
+    else if (i === rows.length - 1) out.push(rest.trim() ? prefix : '');
     // One blank line between blocks, as a blank line is written in the container.
     else if (out.at(-1) !== blank) out.push(blank);
   });
@@ -512,6 +532,7 @@ function containerPaste(view: EditorView, event: ClipboardEvent, clock: ParseClo
     cancelable: true,
   });
   placedPastes.add(again);
+  containedPastes.add(again);
   if (plainPastes.has(event)) plainPastes.add(again);
   view.contentDOM.dispatchEvent(again);
   return true;
@@ -745,7 +766,7 @@ export function clipboard(): Extension {
         // plain text; one step to undo (blocks/paste.ts).
         if (
           !plainPastes.has(event) &&
-          !placedPastes.has(event) &&
+          !containedPastes.has(event) &&
           !pictures.pictures.length &&
           listPaste(view, markdown ?? data.getData('text/plain'), clock)
         ) {

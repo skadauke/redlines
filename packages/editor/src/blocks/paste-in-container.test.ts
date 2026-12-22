@@ -25,6 +25,8 @@ interface Row {
   off: string;
   /** Why accepting Track Changes on doesn't yet give the file with it off, which still holds. */
   known?: string;
+  /** Track Changes on writes it as a replacement of the quote, as before. */
+  widened?: true;
 }
 
 const rows: Row[] = [
@@ -127,6 +129,21 @@ const rows: Row[] = [
     off: '- itempqa⏎⏎  pqb‸⏎',
   },
   {
+    // CommonMark reads `2. y` right under a line of text as that text; the lines go in as they came.
+    name: 'a numbered list from 2 under a line: as it came',
+    doc: '> q‸uote⏎',
+    paste: '1. x⏎2. y',
+    off: '> q1. x⏎2. y‸uote⏎',
+  },
+  {
+    name: 'a paste that ends in a line break, at the end of a quote',
+    doc: '> quote‸⏎⏎after⏎',
+    paste: 'pqa⏎pqb⏎',
+    off: '> quotepqa⏎> pqb⏎‸⏎⏎after⏎',
+    widened: true,
+    known: 'Track Changes off leaves two blank lines under the quote, accepting one, as before',
+  },
+  {
     name: 'two blank lines are one',
     doc: '- item‸⏎',
     paste: 'pqa⏎⏎⏎pqb',
@@ -164,7 +181,7 @@ describe('lines pasted as plain text into a quote or a list item stay in it (#21
           expect(
             kinds.filter((k) => k !== 'split'),
             'one insertion',
-          ).toEqual(['ins']);
+          ).toEqual([row.widened ? 'sub' : 'ins']);
           const accepted = plain(applyChanges(on.file, acceptAll(on.file)));
           if (row.known) expect(accepted, `still: ${row.known}`).not.toBe(plain(off.file));
           else expect(accepted, 'accepted, as off').toBe(plain(off.file));
