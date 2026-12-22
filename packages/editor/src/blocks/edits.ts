@@ -18,7 +18,7 @@ import type { FormatOp } from '@redlines/format';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { trackingField } from '../tracked/typing.ts';
+import { calloutHead, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -223,12 +223,51 @@ const isAlertLine = (state: EditorState, block: Block) =>
     state.doc.lineAt(block.text.from).text.slice(block.text.from - block.lines.from),
   );
 
-/** Whether `line` is the first line of a quote's paragraph and holds only a GitHub alert's marker,
- * `[!NOTE]`, with more of the paragraph after it: the callout's marker, its text on the next line. */
-const afterAlertMarker = (state: EditorState, block: Block, line: Line) =>
-  block.containers.at(-1)?.kind === 'quote' &&
-  line.from <= block.text.from &&
-  /^\[!\w+\][ \t]*$/.test(state.sliceDoc(block.text.from, line.to));
+/** Whether `line` is the first line of the block's paragraph and a callout's head that Markdown
+ * reads as one paragraph with the text under it: a GitHub alert's marker line (`> [!NOTE]`, a title
+ * after it), or a Quarto div's opening fence (`calloutHead`). */
+const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
+  if (line.from > block.text.from) return false;
+  const quote = calloutHead(state, line.text);
+  if (quote === null) return false;
+  return quote === '' || block.containers.at(-1)?.kind === 'quote';
+};
+
+/**
+ * ⇧↩ at the start of a callout's text, the line under its marker (`> [!NOTE]⏎> ‸text`): an empty
+ * paragraph opened under the marker and above the text, the caret in it (`> [!NOTE]⏎> ‸⏎>⏎> text`),
+ * as ⇧↩ opens one in front of a block that takes no text. It is in the callout, and no part of the
+ * file until something is typed in it. The parse reads the marker's line and the text as one
+ * paragraph; the text's line is taken as the block. A backslash after the marker, the hard break
+ * the rest of a paragraph's lines take, would end the callout and make it a quote (#2018).
+ */
+function calloutTextStart(state: EditorState, block: Block, line: Line, lead: string): KeyEdit {
+  const start = line.from + lead.length;
+  const open = openBlock(state);
+  if (open?.pressedIn && open.pressedIn.from <= start && open.empty.to < start)
+    return nothing(state);
+  // The line's syntax is the block's first line's (`> `, `  > ` in an item): each container's
+  // prefix moves down with it. A lazy line, without the quote's `>`: Return's paragraph break.
+  if (lead !== continuation(state, block)) return planReturn(state) ?? nothing(state);
+  const marker = state.doc.line(line.number - 1);
+  const blank = blankOf(lead);
+  // A paragraph of its own under the marker, a blank line on either side of it, written at the end
+  // of the marker's line in one insertion, as `returnAtEnd` writes one under code: the typing that
+  // fills it is then written as one insertion after the marker (`throughOpenParagraph`).
+  const insert = `\n${blank}\n${lead}\n${blank}`;
+  return {
+    changes: [{ from: marker.to, insert }],
+    selection: EditorSelection.single(marker.to + insert.length - blank.length - 1),
+    userEvent: 'input.break',
+    open: { at: marker.to, assoc: 1, up: 1, pressedIn: { from: start, to: block.lines.to } },
+    caretInOpen: true,
+    // With Track Changes on, its line breaks go in as they are, as with it off: the parse reads them
+    // inside the marker's paragraph, where the format would write them as a change of it, and the
+    // empty paragraph is no change of the file. What is typed in it is written as the paragraph's
+    // insertion, the marker's paragraph widened round it (`calloutParted` in tracked/typing.ts).
+    plain: !!state.field(trackingField, false),
+  };
+}
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -1879,11 +1918,10 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     head <= line.from + (/^[ \t>]*/.exec(line.text)?.[0].length ?? 0)
   ) {
     const above = doc.line(line.number - 1);
-    // At the start of a callout's first line of text, the line under its marker: as at the start of
-    // a paragraph's text, no line break; a backslash after the marker would end the callout and
-    // make it a quote (#2018).
-    if (afterAlertMarker(state, block, above)) return nothing(state);
     const lead = /^[ \t>]*/.exec(line.text)?.[0] ?? '';
+    // At the start of a callout's first line of text, the line under its marker: an empty
+    // paragraph under the marker, in the callout, not a backslash that would end it (#2018).
+    if (afterAlertMarker(state, block, above)) return calloutTextStart(state, block, line, lead);
     // The caret at the line's text, after its `>` and indent, as at the end of the line above.
     return {
       changes: [{ from: above.to, insert: '\\' }],

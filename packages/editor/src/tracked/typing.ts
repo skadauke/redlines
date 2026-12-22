@@ -40,6 +40,7 @@ import {
 } from '@codemirror/view';
 import {
   acceptMarks,
+  ALERT_LINE,
   applyChanges,
   changesIn,
   type EditContext,
@@ -1193,6 +1194,12 @@ interface OpenBlockEdit {
   caret?: { at: number; length: number };
   /** Whether the open block is an empty item (else the empty paragraph). */
   item: boolean;
+  /**
+   * The empty paragraph is under a callout's marker line (`> [!NOTE]`), with the callout's text
+   * right under it: Markdown reads the marker and the text as one paragraph, so a paragraph between
+   * them parts it, which only a write of the paragraph whole holds (#2018).
+   */
+  underCallout?: true;
 }
 
 /**
@@ -1317,8 +1324,46 @@ function throughOpenParagraph(
     '',
   ).length;
   const at = { from: pos, to: pos, insert, main: edit.main };
-  return { back, text, edit: at, caret: { at: start, length }, item: false };
+  const underCallout = calloutParted(state, text, pos, insert);
+  return {
+    back,
+    text,
+    edit: at,
+    caret: { at: start, length },
+    item: false,
+    ...(underCallout ? { underCallout } : {}),
+  };
 }
+
+/**
+ * The head of a callout that Markdown reads as the first line of a paragraph with the text under
+ * it: a GitHub alert's marker line (`> [!NOTE]`, a title after it), whose quote's syntax is
+ * returned, or in a Quarto document a div's opening fence (`::: {.callout-note}`), whose is `''`.
+ * Null for any other line.
+ */
+export function calloutHead(state: EditorState, line: string): string | null {
+  const quote = /^(?:[ \t]*>)+[ \t]?/.exec(line)?.[0];
+  if (quote) return ALERT_LINE.test(line.slice(quote.length)) ? quote : null;
+  return state.facet(dialectFacet) === 'pandoc' && /^:{3,}[ \t]*[^:\s]/.test(line) ? '' : null;
+}
+
+/**
+ * Whether `insert`, a paragraph put at `pos`, parts a callout's head from its text (`calloutHead`):
+ * `pos` is the end of the head's line, the line after it is the callout's text in the same
+ * container, and the insertion ends in a blank line, so that the text after it stays a paragraph
+ * of the callout.
+ */
+function calloutParted(state: EditorState, text: Text, pos: number, insert: string): boolean {
+  const line = text.lineAt(pos);
+  if (pos !== line.to || line.number >= text.lines) return false;
+  const quote = calloutHead(state, line.text);
+  if (quote === null) return false;
+  const next = text.line(line.number + 1).text;
+  if (!next.startsWith(quote.trimEnd()) || BLANK_LINE.test(next)) return false;
+  return /\n[ \t>]*$/.test(insert) && /^\n[ \t>]*\n/.test(insert);
+}
+
+const BLANK_LINE = /^[ \t>]*$/;
 
 /** Whether `insert`, a paragraph break and a line of text at `pos`, the end of the last block of the
  * file's text with its line break after it, is one the writer opens under that block (#1847). */
@@ -1460,8 +1505,89 @@ function emptiedParagraph(
   }
 }
 
+/**
+ * A deletion of all the text of a paragraph typed in the empty paragraph ⇧↩ opened under a
+ * callout's marker, which the write through it made a replacement of the author's own of the
+ * marker's paragraph (`calloutParted`, #2018): the replacement's new text is its old text with the
+ * empty paragraph's three lines under the marker's line (a blank line, the empty line, a blank
+ * line), the caret on the empty one. The replacement is taken back (its rejection), and the three
+ * lines typed again after the marker, where the empty paragraph opens as ⇧↩ opened it, the caret in
+ * it (`caret`). Null for any other edit.
+ */
+function emptiedUnderCallout(
+  state: EditorState,
+  edits: readonly Edit[],
+): { revert: TextChange[]; edit: Edit; caret: number } | null {
+  const edit = edits.length === 1 ? edits[0] : undefined;
+  if (!edit || edit.insert !== '' || edit.from === edit.to) return null;
+  const parsed = state.field(parsedField);
+  const me = state.facet(authorFacet)?.handle;
+  const { doc } = state;
+  const mark = parsed.marks.find(
+    (m) =>
+      m.kind === 'sub' &&
+      m.entry.by === me &&
+      m.segments.length === 1 &&
+      m.segments[0]!.content.from <= edit.from &&
+      m.segments[0]!.content.to >= edit.to,
+  );
+  const segment = mark?.segments[0];
+  if (!mark || !segment?.close || mark.payload === undefined) return null;
+  // The new text, after the opener's carrier (the opener on a line of its own above it).
+  const content = { from: segment.carrier?.to ?? segment.content.from, to: segment.content.to };
+  const deleted = doc.sliceString(edit.from, edit.to);
+  if (deleted.includes('<!--') || deleted.includes('\n')) return null;
+  const left = doc.sliceString(content.from, edit.from) + doc.sliceString(edit.to, content.to);
+  // A Quarto div's replacement ends in a line break of its own, its closer under the fence.
+  const lines = (mark.payload.endsWith('\n') ? left : left.replace(/\n$/, '')).split('\n');
+  const old = mark.payload.split('\n');
+  if (lines.length !== old.length + 3) return null;
+  const head = doc.sliceString(doc.lineAt(segment.open.from).from, segment.open.from) + old[0]!;
+  if (calloutHead(state, head) === null) return null;
+  const opened = lines.slice(1, 4);
+  if (lines[0] !== old[0] || lines.slice(4).join('\n') !== old.slice(1).join('\n')) return null;
+  if (!opened.every((line) => /^[ \t>]*$/.test(line))) return null;
+  // The caret on the empty line, the middle one of the three.
+  const middle = content.from + lines[0]!.length + 1 + opened[0]!.length + 1;
+  if (edit.from < middle || edit.from > middle + opened[1]!.length) return null;
+  try {
+    const revert = reject(doc.toString(), mark.id);
+    const at = segment.open.from + old[0]!.length;
+    const insert = `\n${opened.join('\n')}`;
+    return {
+      revert,
+      edit: { from: at, to: at, insert, main: edit.main },
+      caret: at + 1 + opened[0]!.length + 1 + opened[1]!.length,
+    };
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+}
+
+/** Whether the text that `changes` delete holds a mark, or a part of one, that isn't the editing
+ * author's own: its marker would be folded into the author's widened write. */
+function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): boolean {
+  const author = state.facet(authorFacet)?.handle;
+  let folds = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    for (const mark of parsed.marks) {
+      if (mark.entry.by === author) continue;
+      for (const segment of mark.segments) {
+        const to = segment.close?.to ?? segment.content.to;
+        if (segment.open.from < toA && to > fromA) folds = true;
+      }
+    }
+  });
+  return folds;
+}
+
 /** The write through the open paragraph's take-back, turned down for the write as typed. */
 class ThroughRefused extends Error {}
+
+/** The widened write under a callout's marker, turned down: it would fold another person's pending
+ * change into the author's replacement (#2018). */
+class FoldsOthers extends Error {}
 
 /** Whether tracked changes delete any of the body of `text` (the ledger's own changes aside). */
 function deletesBody(changes: ChangeSet, parsed: Parsed): boolean {
@@ -1505,7 +1631,12 @@ function trackedSpec(
     // In the empty paragraph, a write that would replace a unit of the text round it to hold the
     // Return's break is turned down: the edit is written as typed instead, in the document as it
     // stands (#1826).
-    if (!through.item && deletesBody(made.changes, parsed)) throw new ThroughRefused();
+    // Under a callout's marker the paragraph's write is the write of the marker's paragraph whole,
+    // the author's own (#2018): taken, where it folds no other person's pending change in.
+    if (!through.item && deletesBody(made.changes, parsed)) {
+      if (!through.underCallout) throw new ThroughRefused();
+      if (foldsOthers(made.changes, parsed, start)) throw new FoldsOthers();
+    }
     let { caret } = made;
     if (through.caret && caret !== null) {
       // In the newest text, which holds the typed text whole wherever the insertion stands.
@@ -1529,27 +1660,42 @@ function trackedSpec(
   // All the text of a paragraph typed in the empty paragraph deleted: the paragraph empty again, as
   // Return left it (`emptiedParagraph`). Its line breaks are the open paragraph's, which the file
   // never gets: they go in as they are, as Return wrote them.
-  const emptied = through ? null : emptiedParagraph(start, edits);
+  const emptied = through
+    ? null
+    : (emptiedParagraph(start, edits) ?? emptiedUnderCallout(start, edits));
   if (emptied) {
     const revert = ChangeSet.of(emptied.revert, start.doc.length);
     const breaks = ChangeSet.of(emptied.edit, revert.newLength);
     tracked = {
       changes: revert.compose(breaks),
-      caret: emptied.edit.from + emptied.edit.insert.length,
+      caret: 'caret' in emptied ? emptied.caret : emptied.edit.from + emptied.edit.insert.length,
       intent: { ...plainIntent(start, breaks), revert: emptied.revert },
     };
   }
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
+  let held: EditError | null = null;
   if (through && !through.item && !tracked) {
     try {
       tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
     } catch (error) {
       if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
-      through = null;
+      // Under a callout's marker, the paragraph has no fine form: its write widened (#2018). Where
+      // that would fold another person's pending change in, the person is asked to make the edit
+      // without tracking, in the words of the refusal the fine form met.
+      if (error instanceof EditError && through.underCallout) {
+        try {
+          tracked = track(true);
+        } catch (wider) {
+          if (wider instanceof FoldsOthers) held = error;
+          else if (!(wider instanceof EditError) && !(wider instanceof ThroughRefused)) throw wider;
+        }
+      }
+      if (!tracked) through = null;
     }
   }
   try {
+    if (held) throw held;
     try {
       tracked ??= tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
     } catch (error) {
