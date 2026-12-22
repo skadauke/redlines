@@ -92,17 +92,46 @@ const asGrid = (grid: Grid, text: string): boolean => {
   return cellsOf(rows, rows.map(columnsOf)) !== undefined;
 };
 
+/** Whether `edit` changes the text of cells alone, in one line of `grid`: every rule, corner and
+ * bar of the line stays where it was, and the line as long as it was. A rule's character typed
+ * over would leave a grid that reads as other cells (text in a rule, as the fitting refuses it). */
+function cellsAlone(text: string, edit: TextChange): boolean {
+  if (/[\r\n]/.test(text.slice(edit.from, edit.to) + edit.insert)) return false;
+  const start = lineStart(text, edit.from);
+  const end = lineEnd(text, edit.to);
+  const line = columnsOf(text.slice(start, end));
+  const made = columnsOf(text.slice(start, edit.from) + edit.insert + text.slice(edit.to, end));
+  const isLine = (char: string | undefined) => char !== undefined && /^[-=:+|]$/.test(char);
+  return (
+    made.length === line.length &&
+    line.every((char, col) => (isLine(char) || isLine(made[col]) ? made[col] === char : true))
+  );
+}
+
+/** Whether `edit` takes whole lines of `grid` out, or puts whole lines in, at a line's start. */
+function wholeLines(grid: Grid, edit: TextChange): boolean {
+  const starts = new Set(grid.lines.map((line) => line.from));
+  return (
+    starts.has(edit.from) &&
+    starts.has(edit.to) &&
+    (edit.insert === '' || edit.insert.endsWith(grid.eol))
+  );
+}
+
 /**
- * Edits in the text of one table with no fitting registered: written as they are where the table
- * they leave is a grid table, which `gridsStand` checks again in the file written.
+ * Edits in the text of one table with no fitting registered: written as they are where each
+ * changes the text of cells alone, or takes or puts whole lines, and the table they leave is a
+ * grid table, which `gridsStand` checks again in the file written.
  *
- * @throws EditError (`GRID_NO_PLUGIN`) where it is not.
+ * @throws EditError (`GRID_NO_PLUGIN`) where they are not.
  */
 function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
   const sorted = inOrder(edits);
-  if (sorted.some((edit) => edit.from < grid.from || edit.to > grid.to)) {
-    throw new EditError(GRID_NO_PLUGIN, 'not-supported');
-  }
+  const kept = (edit: TextChange) =>
+    grid.from <= edit.from &&
+    edit.to <= grid.to &&
+    (cellsAlone(text, edit) || wholeLines(grid, edit));
+  if (!sorted.every(kept)) throw new EditError(GRID_NO_PLUGIN, 'not-supported');
   const local = sorted.map((edit) => ({
     ...edit,
     from: edit.from - grid.from,
