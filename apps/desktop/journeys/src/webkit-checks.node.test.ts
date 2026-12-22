@@ -91,6 +91,17 @@ async function gone(pid: number, port: number, ms = 5000): Promise<boolean> {
   return false;
 }
 
+// CI's check job installs no WebKit: a test that runs where it is missing says so, by its name and
+// in the run's output. It writes to stderr itself, since Vitest's default reporter prints no console
+// output of a passing test or of a skipped file (#2219).
+const why =
+  'Playwright’s WebKit is not installed here: the interrupt tests are skipped ' +
+  '(`pnpm exec playwright install webkit` in apps/desktop/journeys runs them)';
+it.skipIf(installed)(why, () => {
+  process.stderr.write(`webkit-checks.node.test.ts: ${why}\n`);
+  expect(installed).toBe(false);
+});
+
 describe.skipIf(!installed)('pnpm checks, interrupted', () => {
   it('stops the check’s server on a Ctrl-C, and exits 130', async () => {
     const { runner, port, pid } = await started();
