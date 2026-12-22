@@ -39,9 +39,7 @@ export const NOT_RUN_HERE: Readonly<Record<string, string>> = {
  * doesn't fail the run; a known-red row that passes, or that the check no longer has, fails it, so
  * that the list is cut when the issue is fixed.
  */
-export const KNOWN_RED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  struck: { 'heading-has-the-old-text-above-the-new-in-redlines': '#2153' },
-};
+export const KNOWN_RED: Readonly<Record<string, Readonly<Record<string, string>>>> = {};
 
 /** One console line of a check, read. */
 export type Line =
@@ -85,8 +83,12 @@ export interface Outcome {
 }
 
 /** Judges one check from its lines, read in order. */
-export function judge(check: string, lines: readonly Line[]): Outcome {
-  const known = KNOWN_RED[check] ?? {};
+export function judge(
+  check: string,
+  lines: readonly Line[],
+  redRows: Readonly<Record<string, Readonly<Record<string, string>>>> = KNOWN_RED,
+): Outcome {
+  const known = redRows[check] ?? {};
   const passed = new Set<string>();
   const failed = new Map<string, string>();
   let done: Outcome['done'];
@@ -116,4 +118,13 @@ export function judge(check: string, lines: readonly Line[]): Outcome {
     failures.push(`${stale.length} known-red row${stale.length === 1 ? '' : 's'} not red`);
   }
   return { check, done, red, knownRed, stale, unnamed, failures };
+}
+
+/** The most of a red row's detail printed: a row that reports a whole document can't fill the log. */
+export const DETAIL_MAX = 2000;
+
+/** A red row's detail, whole up to `max` characters, and past it its start and how much is left. */
+export function capped(detail: string, max = DETAIL_MAX): string {
+  if (detail.length <= max) return detail;
+  return `${detail.slice(0, max)}… (${detail.length - max} more characters)`;
 }

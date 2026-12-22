@@ -198,7 +198,8 @@ test.describe('the list of agents @views', () => {
     );
     await expect(sheet.getByRole('button', { name: 'Done' })).toBeInViewport();
     await expect(sheet.locator('.rl-pref-sheet-title')).toBeInViewport();
-    // settle: the sheet's own scroll, which no key moved and the editor doesn't measure.
+    // The keys above (Alt+Tab) moved the focus in the list, not a caret.
+    // settle: the sheet's own scroll, in Preferences, which has no editor to measure.
     await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
     await shot('agents-window-sheet-scrolled');
     await prefs.setViewportSize({ width: 560, height: 440 });
