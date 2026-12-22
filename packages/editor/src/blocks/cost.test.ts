@@ -1336,8 +1336,9 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // of kind it writes there is checked in the orders of deciding the marks of its own paragraphs, read
 // near it, never of every mark in the file (the second look at #2168: 24 pending changes above took
 // 69 s, and a 1 MB file 8 s). Checkboxes with 12 and 24 of Cy's insertions in the paragraphs above,
-// and Checkboxes and Heading 2 in 1 MB with Bo's the only mark, are each held to KIND_PAST_PARSES of
-// the document's parse plus 2 ms, as the Epic's write before it was.
+// in 150 KB, and Checkboxes and Heading 2 in 1 MB with Bo's the only mark, are each held to
+// KIND_PAST_PARSES of the document's parse plus 2 ms (in 1 MB about 60 ms against a bound of about
+// 300, where the Epic's write, which folded Bo's change, took 86-108 ms).
 const KIND_PAST_PARSES = 3;
 
 describe.skipIf(!process.env['REDLINES_COST'])(
@@ -1360,8 +1361,8 @@ describe.skipIf(!process.env['REDLINES_COST'])(
       return `${paragraphs.join('\n\n')}\n\nEnd.\n\n<!-- redlines\nversion: 1\n${people(ids)}-->\n`;
     };
     for (const [label, above, bytes, to] of [
-      ['Checkboxes, 12 pending changes above', 12, 0, 'task'],
-      ['Checkboxes, 24 pending changes above', 24, 0, 'task'],
+      ['Checkboxes, 12 pending changes above, 150 KB', 12, 150_000, 'task'],
+      ['Checkboxes, 24 pending changes above, 150 KB', 24, 150_000, 'task'],
       ['Checkboxes in 1 MB', 0, 1_000_000, 'task'],
       ['Heading 2 in 1 MB', 0, 1_000_000, 'h2'],
     ] as const) {
