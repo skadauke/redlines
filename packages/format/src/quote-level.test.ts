@@ -10,6 +10,7 @@ import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
+import { QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
@@ -485,8 +486,11 @@ describe('a quote level, as a tracked change', () => {
       quoteOf(file('- a <!--cmt c8d2-->two<!--/c8d2-->\n- b\n', {}, thread('c8d2', 'bo'))),
     ).toBe('on');
     expect(quoteOf(file('- a <!--hl h4mw-->two<!--/h4mw-->\n- b\n', { h4mw: 'bo' }))).toBe('on');
-    // The author's own pending insertion is taken into the new text, as their own: a change of words.
-    expect(quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))).toBe(null);
+    // The author's own pending insertion is never taken in: rejecting Quote alone would lose it
+    // (#2186). Asked about instead.
+    expect(
+      refusal(() => quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))),
+    ).toBe(TAKES_IN);
     expect(quoteOf(file('- a <!--ins m2bd-->two<!--/m2bd-->\n- b\n', { m2bd: 'bo' }))).toBe(null);
   });
 
@@ -762,8 +766,18 @@ describe('a quote level over random documents', () => {
             changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
+            // Your own and another person's changes in the unit, which its replacement would take
+            // in, and nothing written without tracking either: refused in words that say what to
+            // do (#2186). At the Epic this wrote the unit's replacement with your own replacement
+            // folded into its old text, and another person's deletion escaped there (seed 160 step
+            // 1 at 300 draws: a quote put in a callout that holds both); Track Changes off is
+            // refused there ("Text can't be typed here with Track Changes off: it would split your
+            // replacement…"), so no ask can be answered.
+            if (error.message === QUOTE_PENDING) continue;
             expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
-            asked++;
+            // Your own pending change in the list, which the replacement would take in (#2186), is
+            // asked about by design: not counted against the replacements written.
+            if (error.message !== TAKES_IN) asked++;
             // Asked, it is made without tracking, or refused in words (their change at an edge).
             let off;
             try {
