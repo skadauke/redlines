@@ -31,6 +31,7 @@ import { alignPointIn, readLine, readTables } from './table.ts';
 import { fineEdit as trackedEdit } from './track.ts';
 import type { EditContext, Parsed, Person, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
+import { pushAll } from './many.ts';
 
 /**
  * The example of format §1.2. Read by a path, not a URL: under happy-dom `URL` is the DOM's class,
@@ -108,7 +109,10 @@ export function file(
     lines.push('marks:');
     for (const [id, by] of entries) lines.push(`  ${id}: {by: ${by}, at: 2026-10-13T22:30Z}`);
   }
-  if (threads.length > 0) lines.push('comments:', ...threads);
+  if (threads.length > 0) {
+    lines.push('comments:');
+    pushAll(lines, threads);
+  }
   lines.push('-->');
   return `${body}\n\n${lines.join('\n')}\n`;
 }

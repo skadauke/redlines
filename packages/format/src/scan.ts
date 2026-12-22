@@ -10,6 +10,7 @@ import { bodyStart } from './blocks.ts';
 import { isId } from './ids.ts';
 import { decodePayload } from './payload.ts';
 import type { MarkKind, Range } from './types.ts';
+import { maxOf, minOf } from './many.ts';
 
 const KINDS: readonly string[] = ['ins', 'del', 'sub', 'fmt', 'hl', 'cmt', 'split'];
 
@@ -256,8 +257,8 @@ export function scanAfter(
   const known = knownScan(after);
   if (known) return known;
   if (changes.length > 0) {
-    const from = Math.min(...changes.map((change) => change.from));
-    const oldTo = Math.max(...changes.map((change) => change.to));
+    const from = minOf(changes.map((change) => change.from));
+    const oldTo = maxOf(changes.map((change) => change.to));
     const change = { from, oldTo, newTo: oldTo + after.length - before.length };
     const made = scanChanged(before, after, change);
     if (made) return made;

@@ -15,6 +15,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import type { Verbatim } from './scan.ts';
 import type { MarkerRange } from './markers.ts';
 import type { MarkRange, Parsed, Person, Range, TextChange } from './types.ts';
+import { maxOf, minOf } from './many.ts';
 
 /** The kinds of block a change replaces whole. */
 type CodeKind = 'fenced' | 'math' | 'html' | 'indented';
@@ -110,8 +111,8 @@ export function codeBlockOf(
 ): Located | null {
   const first = edits[0];
   if (!first || edits.length === 0) return null;
-  const lo = Math.min(...edits.map((edit) => edit.from));
-  const hi = Math.max(...edits.map((edit) => edit.to));
+  const lo = minOf(edits.map((edit) => edit.from));
+  const hi = maxOf(edits.map((edit) => edit.to));
   if (lo <= frontEnd) return null;
   let block: CodeBlock | null = null;
   const found = verbatim.find(
