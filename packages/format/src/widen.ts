@@ -34,6 +34,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
+import { scan } from './scan.ts';
 import {
   intact,
   ledgerFor,
@@ -941,6 +942,7 @@ function tryRung(
    * kind the old one was. */
   wholeBlocks = false,
 ): Widened | undefined {
+  let meant = intended;
   // The new text: the unit as the newest view has it, with the edits made.
   const viewFrom = view.map.fromSource(rung.from);
   let viewTo = view.map.fromSource(rung.to);
@@ -1020,6 +1022,25 @@ function tryRung(
   if (ctx.note !== undefined) entry.note = ctx.note;
   ledger.marks[id] = entry;
   const next = before.slice(to);
+  // A fenced block that no fence closes runs to the end of its container, and would hold the
+  // closer: the new text closes it, its closing fence after the prefix of the container's content,
+  // as the code lane writes a fenced block with no closing fence (format §3.5, #2284). The old text
+  // keeps it open. Only where the fence reads as the end of that block and nothing else: a line that
+  // only looks like a fence's (a task's text, a quote in an item) is left as it was.
+  const unclosed = openFenceAtEnd(now, rung.prefix);
+  let closesFence = false;
+  if (unclosed !== null && openFenceAtEnd(old, rung.prefix) !== null) {
+    const ending = /(?:\r?\n)*$/.exec(now)![0];
+    const closed = `${now.slice(0, now.length - ending.length)}${eol}${unclosed.inner}${unclosed.fence}${ending}`;
+    if (sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`)) {
+      // The newest view the write is held to has the closing fence too.
+      const at = meant.indexOf(now, viewFrom);
+      if (at !== viewFrom) return giveUp('unclosed fence');
+      meant = `${meant.slice(0, at)}${closed}${meant.slice(at + now.length)}`;
+      now = closed;
+      closesFence = true;
+    }
+  }
   // A block that is atomic, or a table, stands in the form of rule 9: where a blank line follows at
   // the top level, the closer stands in it and the payload ends with the block's line break.
   // A closer on a line of its own inside an item reads as a block of the item, which no marker may be:
@@ -1163,22 +1184,25 @@ function tryRung(
   const definitionEnd = closersAfter || (blankAfter && endsInDefinition(`${rung.prefix}${now}`));
   if (
     blankAfter &&
-    !passes(text, parsed, done, intended, id) &&
-    !(definitionEnd && passes(text, parsed, done, intended, id, true))
+    !passes(text, parsed, done, meant, id) &&
+    !(definitionEnd && passes(text, parsed, done, meant, id, true))
   ) {
     const kept = writeAs(tight, true);
-    if (kept && passes(text, parsed, kept, intended, id)) done = kept;
+    if (kept && passes(text, parsed, kept, meant, id)) done = kept;
   }
-  if (!passes(text, parsed, done, intended, id, definitionEnd)) {
+  if (!passes(text, parsed, done, meant, id, definitionEnd)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
     // opener's scaffold is tried that way too, and the gate decides.
     const other = codeColumn !== null ? writeAs(!tight) : undefined;
-    if (!other || !passes(text, parsed, other, intended, id)) return undefined;
+    if (!other || !passes(text, parsed, other, meant, id)) return undefined;
     done = other;
   }
   // (Read exactly, line breaks and all: in a tight item the closer's line adds one before `</li>`.)
   if (divEnd && readsOtherExactly(done)) return giveUp('div end');
+  // The closer after a fence that the new text closes stands on a line of its own in the container,
+  // which a tight item reads as a block of its own: read exactly, as a div's end is.
+  if (closesFence && readsOtherExactly(done)) return giveUp('closed fence');
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];
@@ -1286,6 +1310,33 @@ function lineBefore(text: string, at: number): string {
   const from = lineStart(text, at - 1);
   const end = text[at - 2] === '\r' ? at - 2 : at - 1;
   return text.slice(from, end).replace(/<!--[^]*?-->/g, '');
+}
+
+/**
+ * The fenced block that `text`, a unit's text with `prefix` in front of its first line, leaves open
+ * at its end (it runs to the end with no closing fence), or null: its fence, and the prefix that a
+ * line of its container's content has (the quote markers and the item's indentation).
+ */
+function openFenceAtEnd(text: string, prefix: string): { fence: string; inner: string } | null {
+  const whole = `${prefix}${text}`;
+  const end = whole.replace(/\s+$/, '').length;
+  const range = scan(whole).verbatim.find((found) => found.kind === 'fence' && found.to >= end);
+  if (!range) return null;
+  const open = whole.slice(range.from, lineEnd(whole, range.from));
+  const at = open.search(/`{3,}|~{3,}/);
+  const fence = /^(?:`{3,}|~{3,})/.exec(open.slice(at))?.[0];
+  if (at < 0 || !fence) return null;
+  const last = whole.slice(lineStart(whole, end), end).replace(/^[ \t>]*/, '');
+  const close = /^(`{3,}|~{3,})[ \t]*$/.exec(last)?.[1];
+  if (
+    lineStart(whole, end) > range.from &&
+    close !== undefined &&
+    close[0] === fence[0] &&
+    close.length >= fence.length
+  ) {
+    return null;
+  }
+  return { fence, inner: continuationPrefix(open.slice(0, at)) };
 }
 
 /** Whether the last line of a text closes a fenced block: a closer written after it would be read
@@ -2267,6 +2318,12 @@ export function readsOtherExactly(text: string): boolean {
   const body = text.slice(bodyStart(text), ledger ? ledger.from : text.length);
   const view = newestView(text).text;
   return exactText(body) !== exactText(view.slice(bodyStart(view)));
+}
+
+/** Whether two texts read as the same blocks, whatever white space stands between the tags. */
+function sameReading(a: string, b: string): boolean {
+  const read = (source: string) => exactText(source).replace(/>\s+</g, '><').trim();
+  return read(a) === read(b);
 }
 
 function exactText(source: string): string {
