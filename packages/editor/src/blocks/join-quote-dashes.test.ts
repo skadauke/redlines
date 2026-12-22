@@ -6,9 +6,10 @@
 // insertion in the quote's text, at the top level and in a quote. Each row either keeps the file as
 // it was or makes the join so that every invariant holds and micromark reads the same text, lists,
 // rules and headings as before, out of the quote.
-import { newestView } from '@redlines/format';
+import { newestView, parse } from '@redlines/format';
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
+import { headingsMadeByDecisions } from './decision-headings.ts';
 import { invariantProblems, runScript } from './script.ts';
 
 const BELOW = ['--', '---', '----', '  ---', '===', '=', '-', '***', 'more⏎--', '> more⏎--', ''];
@@ -130,6 +131,21 @@ describe('Delete at the end of a paragraph above a quote with dashes: kept, or r
               expect(after, 'the text is joined').toMatch(out);
               if (into) expect(shape(after), 'the same blocks and text').toBe(shape(before));
               else expect(reading(after), 'reads as it did, joined').toBe(reading(before));
+              // Under a setext heading, no order of decisions makes a heading that neither the file
+              // before the key nor Track Changes off has (#2127, the second look at #2146).
+              if (tc && /setext/.test(where)) {
+                const off = runScript({
+                  name: doc,
+                  doc,
+                  keys: ['Delete'],
+                  tc: false,
+                  expect: {},
+                  ...(others ? { others } : {}),
+                });
+                expect(
+                  headingsMadeByDecisions(result.start, newestView(off.file).text, result.file),
+                ).toEqual([]);
+              }
             });
           }
         }
@@ -217,4 +233,66 @@ describe('Delete at the end of a setext heading above a quote, CRLF (#2127)', ()
       );
     }
   });
+});
+
+// Another person's mark (an insertion, a deletion, a substitution) in the lines a join under a
+// setext heading writes (the review of #2156): the author's replacement would take it in as text,
+// decided with the author's change. With Track Changes on the key asks to make the edit without
+// tracking and changes nothing; where it writes, Bo's marks are still his.
+describe('Delete at the end of a setext heading above a quote, beside Bo’s mark (#2127)', () => {
+  const SETEXT_JOIN =
+    "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
+  const rows: string[] = [];
+  for (const under of ['===', '---']) {
+    for (const below of ['> two⏎more⏎--', '> two⏎more⏎===', '> two⏎---', '> two']) {
+      for (const [mark, at] of [
+        ['t<ins>x</ins>wo', 'two'],
+        ['t<del x>wo', 'two'],
+        ['t<sub w>W</sub>o', 'two'],
+        ['mo<ins>x</ins>re', 'more'],
+        ['mo<del x>re', 'more'],
+        ['Ab<ins>x</ins>ove.', 'Above.'],
+      ] as const) {
+        const doc = `Above.‸⏎${under}⏎⏎${below}`;
+        if (!doc.includes(at)) continue;
+        rows.push(at === 'Above.' ? doc.replace('Above.‸', `${mark}‸`) : doc.replace(at, mark));
+      }
+    }
+  }
+  for (const lf of rows) {
+    for (const eol of ['⏎', '\r⏎']) {
+      const doc = lf.replaceAll('⏎', eol);
+      it(`${JSON.stringify(doc)}: refused, or Bo's marks are his`, () => {
+        const on = runScript({
+          name: doc,
+          doc,
+          keys: ['Delete'],
+          tc: true,
+          expect: {},
+          others: 'bo',
+        });
+        if (on.file === on.start) {
+          expect(on.refusals).toEqual([SETEXT_JOIN]);
+          return;
+        }
+        const bo = (file: string) =>
+          parse(file)
+            .marks.filter((m) => m.entry.by === 'bo')
+            .map((m) => m.id)
+            .sort();
+        expect(bo(on.file)).toEqual(bo(on.start));
+        const problems = Object.entries(invariantProblems(on)).filter(([, f]) => f.length > 0);
+        expect(problems).toEqual([]);
+        const off = runScript({
+          name: doc,
+          doc,
+          keys: ['Delete'],
+          tc: false,
+          expect: {},
+          others: 'bo',
+        });
+        expect(headingsMadeByDecisions(on.start, newestView(off.file).text, on.file)).toEqual([]);
+      });
+    }
+  }
 });

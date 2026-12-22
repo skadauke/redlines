@@ -2259,7 +2259,9 @@ the same lines as they read, by the same rule (#2056): `Above.‸⏎⏎> two⏎-
 and `Above.‸⏎⏎> two⏎---` leaves `Above.two⏎⏎---`, never a heading; under a heading above too (`# Above.‸⏎⏎> two⏎more⏎--` leaves
 `# Above.two⏎more⏎\--`), and under a setext heading, whose underline stays right under the
 joined line (`Above.‸⏎===⏎⏎> two⏎more⏎--` leaves `Above.two⏎===⏎more⏎\--`, #2127; where that line
-holds a split, the underline goes after the joined lines, as before). With Track Changes on they are
+holds a split, the underline goes after the joined lines, as before; with Track Changes on, a
+pending change of anyone's in those lines would be taken into the author's replacement, and the
+editor asks to make the edit without tracking). With Track Changes on they are
 one replacement of the lines, which takes in the line or two after them where its closer would
 otherwise stand on a rule in a quote or an item. Where a rule ends the file in a quote or an item,
 the closer can only stand on it, and the editor asks to make the edit without tracking (§3.13).

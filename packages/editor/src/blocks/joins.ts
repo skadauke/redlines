@@ -606,6 +606,20 @@ function join(
       ? keptOutOfQuote(state, above, below)
       : null;
   if (kept) changes.push(...kept.changes);
+  // Under a setext heading, Track Changes on, a mark in the lines the join writes (anyone's) would
+  // be taken into the author's replacement as text, and decided with it: the key asks to make the
+  // edit without tracking instead (the review of #2156).
+  if (underQuoteLine !== null && state.field(trackingField, false)) {
+    const end = doc.line(Math.min(doc.lineAt(below.lines.to).number + 2, doc.lines)).to;
+    const lines = state.sliceDoc(doc.lineAt(above.text.from).from, end);
+    if (lines.replace(MARKER, '') !== lines) {
+      return {
+        ...nothing(state),
+        refusal: SETEXT_JOIN,
+        untracked: { ...edit(state, changes, from, userEvent) },
+      };
+    }
+  }
   // Under a setext heading with nothing kept, the format's own write may put its closer on a rule
   // under the underline, which makes the underline text: the same replacements are tried then.
   const widenTo =
