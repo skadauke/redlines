@@ -2,11 +2,11 @@
 // Where the caret is when a file opens (#2229): at the start of the first block's text, past its
 // markers, in every view but Plain, which opens at the file's start.
 import { newestView, originalView } from '@redlines/format';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ViewMode } from '../api.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
-import { OPENING_BUDGET, openingCaret } from './opening-caret.ts';
+import { OPENING_CHARS, openingCaret } from './opening-caret.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -189,14 +189,41 @@ describe('the caret of a file whose first block takes no text there (#2257)', ()
     }
   });
 
-  it('holds its parse to a budget: past it, the first line’s markers place it', () => {
+  it('reads no more than its cap of the file: past it, the first line’s markers place it', () => {
     // A heading over a paragraph of 200,000 lines: the parse needs its end to know the next block.
     const long = `# Title\n\n${'word '.repeat(5).concat('\n').repeat(200_000)}`;
     // The state with the text, never drawn: the view would take long to draw it, not the caret.
     const state = mount('').view.state.update({ changes: { from: 0, insert: long } }).state;
-    const start = performance.now();
-    const at = openingCaret(state);
-    expect(performance.now() - start).toBeLessThan(OPENING_BUDGET + 60);
-    expect(at).toBe('# '.length);
+    expect(openingCaret(state)).toBe('# '.length);
+  });
+
+  /** A file whose first blocks take no text (a rule, HTML, display math, definitions, an alert's
+   * head alone), padded to end `room` characters short of the cap, then a paragraph. */
+  const passedOver = (room: number) => {
+    const head = '***\n\n<div>\n';
+    const tail = '</div>\n\n$$\nx^2\n$$\n\n[a]: https://example.org\n\n> [!NOTE]\n\nText.\n';
+    const line = 'Some words inside the div, on a line of their own.\n';
+    let pad = '';
+    while (head.length + pad.length + line.length + tail.length <= OPENING_CHARS - room)
+      pad += line;
+    return head + pad + tail;
+  };
+
+  it('opens at the same place however slow the machine: the place depends on the text alone', () => {
+    const under = passedOver(10);
+    const over = passedOver(-200);
+    expect(under.length).toBeLessThanOrEqual(OPENING_CHARS);
+    expect(over.length).toBeGreaterThan(OPENING_CHARS);
+    const stateOf = (doc: string) =>
+      mount('').view.state.update({ changes: { from: 0, insert: doc } }).state;
+    const fast = [openingCaret(stateOf(under)), openingCaret(stateOf(over))];
+    // Past the five blocks that take no text, in the paragraph; past the cap, by the first line.
+    expect(fast).toEqual([under.indexOf('Text.'), 0]);
+    // A clock that jumps a second at every reading: no limit of time is met, nothing changes.
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 1000));
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000));
+    expect([openingCaret(stateOf(under)), openingCaret(stateOf(over))]).toEqual(fast);
+    vi.restoreAllMocks();
   });
 });

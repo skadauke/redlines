@@ -30,10 +30,12 @@ const MARKERS =
 /** Front matter's opening fence, and the closing one it takes. */
 const FRONT_MATTER = /^(---|\+\+\+)[ \t]*$/;
 
-/** How long the parse of the blocks at a file's start may take when it opens, in milliseconds. */
-export const OPENING_BUDGET = 50;
-/** How long the first blocks may be, in characters, for the parse to read them at open. */
-const OPENING_CHARS = 100_000;
+/**
+ * How much of a file's start the parse reads when it opens, in characters from its first line with
+ * text: the blocks the caret looks at, and the block after each, all end within it. A count of the
+ * text, never a time, so that where the caret opens depends on the file alone.
+ */
+export const OPENING_CHARS = 100_000;
 /** How many blocks that take no text the caret passes over, at most, for one that does. */
 const PASSED_OVER = 20;
 
@@ -58,20 +60,22 @@ const PASSED_OVER = 20;
  * Markdown reads as a heading there and the parse does not. An empty file, and one with nothing
  * but the ledger, opens at 0.
  *
- * The parse of the blocks it reads is held to `OPENING_BUDGET`, and blocks longer than
- * `OPENING_CHARS` are not parsed at all (a file that starts with a huge table, or a paragraph of
- * thousands of lines, would keep the window from showing): then the caret is put by the first
- * line's markers alone (`MARKERS`), and the parse goes on in the background.
+ * The parse reads no more than `OPENING_CHARS` of the file's start, and has no time limit: a block
+ * it would have to read past that (a file that starts with a huge table, or a paragraph of
+ * thousands of lines, would keep the window from showing) is not parsed at open, and the caret is
+ * put by the first line's markers alone (`MARKERS`); the parse goes on in the background. Where the
+ * caret opens never depends on how busy the machine is (#2257).
  */
 export function openingCaret(state: EditorState): number {
   if (state.field(viewModeField, false) === 'raw') return 0;
-  const deadline = Date.now() + OPENING_BUDGET;
-  /** Whether the parse reaches past the block at `pos` and the next in the time left. */
-  const parsed = (pos: number) =>
-    !!ensureSyntaxTree(state, throughNextBlock(state, pos), Math.max(0, deadline - Date.now()));
   const n = firstLine(state, 1);
   const start = n > state.doc.lines ? state.doc.length : state.doc.line(n).from;
-  if (tooLong(state, start) || !parsed(start)) return byMarkers(state);
+  /** Whether the parse reads past the block at `pos` and the next within `OPENING_CHARS` of
+   * `start`, and has read there (with no time limit, so it always has). */
+  const parsed = (pos: number) =>
+    !tooLong(state, start, pos) &&
+    !!ensureSyntaxTree(state, throughNextBlock(state, pos), Infinity);
+  if (!parsed(start)) return byMarkers(state);
   const bom = BOM_HEADING.exec(state.doc.lineAt(0).text);
   if (bom) return bom[0].length;
   const first = firstBlock(state);
@@ -80,7 +84,7 @@ export function openingCaret(state: EditorState): number {
   for (let passed = 0; block && passed <= PASSED_OVER; passed++) {
     const at = caretIn(state, block);
     if (at !== null) return at;
-    if (tooLong(state, block.lines.to) || !parsed(block.lines.to)) break;
+    if (!parsed(block.lines.to)) break;
     block = neighbours(state, block).next;
   }
   // Nothing after the blocks passed over that takes text: the first's place.
@@ -134,25 +138,25 @@ function underHead(state: EditorState, block: Block, head: number): number | nul
 }
 
 /**
- * Whether the block at `pos` and the block after it hold more than `OPENING_CHARS`, read from the
- * text by its blank lines: the parse finishes a block in one step, which no time budget stops, so
- * a block that long is not parsed at open.
+ * Whether the block at `pos` and the block after it end more than `OPENING_CHARS` past `from`, read
+ * from the text by its blank lines: the parse finishes a block in one step (a paragraph, a table),
+ * so the end of the block it must read is where it stops, and a file whose first blocks reach that
+ * far is not parsed at open.
  */
-function tooLong(state: EditorState, pos: number): boolean {
+function tooLong(state: EditorState, from: number, pos: number): boolean {
   const { doc } = state;
+  const limit = from + OPENING_CHARS;
   // From the first line that isn't blank: blank lines cost the parse little.
   const start = doc.line(Math.min(doc.lines, firstLine(state, doc.lineAt(pos).number)));
-  let chars = 0;
   let runs = 0;
   let blank = /^[ \t]*$/.test(start.text);
   for (let n = start.number; n <= doc.lines; n++) {
     const line = doc.line(n);
+    if (line.to > limit) return true;
     const now = /^[ \t]*$/.test(line.text);
     // Out of the block at `pos`, then out of the next: both read.
     if (now && !blank && ++runs === 2) return false;
     blank = now;
-    chars += line.length + 1;
-    if (chars > OPENING_CHARS) return true;
   }
   return false;
 }
