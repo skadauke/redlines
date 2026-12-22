@@ -35,8 +35,9 @@ export function parseReport(text) {
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      /** @type {Partial<Reading>} */
-      const r = /** @type {Partial<Reading>} */ (/** @type {unknown} */ (JSON.parse(line)));
+      /** @type {unknown} */
+      const parsed = JSON.parse(line);
+      const r = /** @type {Partial<Reading>} */ (parsed);
       if (Number.isFinite(r.reading) && Number.isFinite(r.bound) && typeof r.test === 'string') {
         readings.push(/** @type {Reading} */ (r));
       } else skipped++;
