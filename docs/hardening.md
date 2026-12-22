@@ -454,9 +454,15 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is written inside the brackets, where the file reads no link and the newest view reads one: the
   narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
   Typing beside another person's pending text right above or under a definition can still split
-  their insertion, or leave a newest view a line off (the review of #2165). `definitionLines`
+  their insertion, or leave a newest view a line off: 509 of the 8,627 edits that #2165's
+  differential draws on and beside definitions read otherwise, at the Epic and since. Return inside
+  a definition's label in a quote or a list item is the item's or the quote's replacement, whose
+  newest view has one blank line more before the paragraph after it than the edit asked for, as
+  the replacement of an item or a quote before a paragraph has at the Epic too (the review of
+  #2165). `definitionLines`
   (`definitions.ts`) misses a definition right after indented code, and takes definition-like lines
-  in an HTML comment or `<pre>` that spans blank lines for definitions.
+  in an HTML comment or `<pre>` that spans blank lines for definitions; no write was seen to change
+  by it.
 
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert

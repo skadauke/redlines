@@ -149,9 +149,12 @@ export function endsInDefinition(text: string): boolean {
 }
 
 /** A label as CommonMark matches it: case folded, its white space one space. */
+/** A label that folds otherwise than as its capitals: one with a space or a letter past ASCII. */
+const FOLDED = /[^!-~]/;
+
 function labelKey(label: string): string {
   // (printable ASCII with no space folds as its capitals do)
-  if (/^[!-~]*$/.test(label)) return label.toUpperCase();
+  if (!FOLDED.test(label)) return label.toUpperCase();
   return label
     .trim()
     .replace(/[ \t\r\n]+/g, ' ')
@@ -178,9 +181,15 @@ function labelsUsed(text: string): Set<string> {
 
 /**
  * The block of `text` around `from` to `to`: back to a blank line and on to one, at most
- * `NEAR_LINES` lines each way, and not past `end`.
+ * `NEAR_LINES` lines back and `after` lines on, and not past `end`.
  */
-function blockAround(text: string, from: number, to: number, end: number): [number, number] {
+function blockAround(
+  text: string,
+  from: number,
+  to: number,
+  end: number,
+  after = NEAR_LINES,
+): [number, number] {
   let start = text.lastIndexOf('\n', from - 1) + 1;
   for (let n = 0; n < NEAR_LINES && start > 0; n++) {
     const above = text.lastIndexOf('\n', start - 2) + 1;
@@ -188,7 +197,7 @@ function blockAround(text: string, from: number, to: number, end: number): [numb
     start = above;
   }
   let stop = text.indexOf('\n', to);
-  for (let n = 0; n < NEAR_LINES && stop !== -1 && stop < end; n++) {
+  for (let n = 0; n < after && stop !== -1 && stop < end; n++) {
     const next = text.indexOf('\n', stop + 1);
     const line = text.slice(stop + 1, next === -1 ? end : next);
     if (/^[ \t]*$/.test(contentOf(line))) break;
@@ -200,28 +209,49 @@ function blockAround(text: string, from: number, to: number, end: number): [numb
 
 /** The last bodies `definitionIndex` read, with what it found: each body is read once, for the key
  * that writes it, and again as the text the next key starts from. */
-const indexes: { body: string; byLabel: Map<string, number[]> }[] = [];
+/** The places of `]:` in the last body read whole, with the key of the label before each. */
+let lastPlaces: { body: string; places: number[]; keys: string[] } | undefined;
 
 /**
- * Where `body` may define each label: the places of `]:` after a label, by `labelKey`, whether a
- * definition stands there or not (`definitionsUsed` reads the block around each it takes). Kept for
- * the last few bodies, so that a key reads its file's labels once, not on each check.
+ * Where `body` may define a label of `used` (keys of `labelKey`) outside `from`–`to`: the places of
+ * `]:` after such a label, whether a definition stands there or not (`definitionsUsed` reads the
+ * block around each). A body that differs from the last one read whole only between `from` and `to`
+ * (the old body of the same key, the next key in the same paragraph) takes its places from that one,
+ * so that a key reads a large file's labels once, not twice.
  */
-function definitionIndex(body: string): Map<string, number[]> {
-  const known = indexes.find((index) => index.body === body);
-  if (known) return known.byLabel;
-  const byLabel = new Map<string, number[]>();
+function definitionPlaces(
+  body: string,
+  from: number,
+  to: number,
+  used: ReadonlySet<string>,
+): number[] {
+  const hits: number[] = [];
+  const known = lastPlaces;
+  const shift = known ? known.body.length - body.length : 0;
+  if (
+    known &&
+    to + shift >= from &&
+    body.slice(0, from) === known.body.slice(0, from) &&
+    body.slice(to) === known.body.slice(to + shift)
+  ) {
+    known.keys.forEach((key, n) => {
+      const at = known.places[n] ?? -1;
+      if (used.has(key) && (at < from || at >= to + shift)) hits.push(at < from ? at : at - shift);
+    });
+    return hits;
+  }
+  const places: number[] = [];
+  const keys: string[] = [];
   for (let at = body.indexOf(']:'); at !== -1; at = body.indexOf(']:', at + 2)) {
     const open = body.lastIndexOf('[', at);
     if (open === -1 || at - open > 1000) continue;
-    const label = labelKey(body.slice(open + 1, at));
-    const places = byLabel.get(label);
-    if (places) places.push(at);
-    else byLabel.set(label, [at]);
+    const key = labelKey(body.slice(open + 1, at));
+    places.push(at);
+    keys.push(key);
+    if (used.has(key) && (at < from || at >= to)) hits.push(at);
   }
-  indexes.unshift({ body, byLabel });
-  indexes.length = Math.min(indexes.length, 4);
-  return byLabel;
+  lastPlaces = { body, places, keys };
+  return hits;
 }
 
 /**
@@ -246,15 +276,13 @@ export function definitionsUsed(
   if (used.size === 0) return '';
   const found: string[] = [];
   const before = new Set<string>();
-  const index = definitionIndex(body);
-  const hits = [...used]
-    .flatMap((label) => index.get(label) ?? [])
-    .filter((at) => at < from || at >= to)
-    .sort((a, b) => a - b);
+  const hits = definitionPlaces(body, from, to, used);
   for (const at of hits) {
     const open = body.lastIndexOf('[', at);
     const raw = body.slice(open + 1, at);
-    const [start, stop] = blockAround(body, open, at, at < from ? from : body.length);
+    // (on to the end of its title, which a few lines hold: one that runs on further is left out, and
+    // the stretch then reads otherwise than the whole body, which only widens a write)
+    const [start, stop] = blockAround(body, open, at, at < from ? from : body.length, 8);
     if (start < to && stop > from) continue;
     // The definition the label starts: its lines, as the block reads them.
     const lines = body.slice(start, stop).split('\n');

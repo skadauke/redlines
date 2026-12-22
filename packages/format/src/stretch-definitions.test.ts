@@ -91,4 +91,16 @@ describe('the narrowed reading resolves references as the whole file does', () =
     expect(definitionsUsed(body, from, to, 'Text [a].')).toBe('[a]: first\n[a]: second');
     expect(definitionsUsed(body, from, to, 'Text [a].\n\n[a]: mine')).toBeUndefined();
   });
+
+  it('takes the places of the last body read only where it differs from it inside the stretch', () => {
+    const body = 'Text [a] [b].\n\n[a]: x\n';
+    const to = body.indexOf('\n\n');
+    expect(definitionsUsed(body, 0, to, 'Text [a] [b].')).toBe('[a]: x');
+    // (the same body with a key typed in the stretch, then with a definition added outside it)
+    const typed = `Text [a] [b]!${body.slice(to)}`;
+    expect(definitionsUsed(typed, 0, to + 1, 'Text [a] [b]!')).toBe('[a]: x');
+    const added = `${typed}[b]: y\n`;
+    expect(definitionsUsed(added, 0, to + 1, 'Text [a] [b]!')).toBe('[a]: x\n[b]: y');
+    expect(definitionsUsed(`${body}[b]: z\n`, 0, to, 'Text [a] [b].')).toBe('[a]: x\n[b]: z');
+  });
 });

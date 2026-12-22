@@ -2,8 +2,8 @@
 // the link reference definitions of the labels those paragraphs use after them, so that their
 // references resolve as in the whole file (the review of #2162). Only those: with every definition
 // of the file after them, a key beside another person's mark in a 1 MB file with 5,000 definitions
-// read 429 ms where it read 3 (the review of #2165). The places of the file's labels are read once
-// for each text. A timing test: it runs with REDLINES_COST set; the bound is a ratio to the same
+// read 429 ms where it read 3 (the review of #2165). The places of the file's labels are read on
+// the first key, and the keys after it in the same paragraph take them from it. A timing test: it runs with REDLINES_COST set; the bound is a ratio to the same
 // key in the same file without definitions, which follows the machine.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
@@ -26,31 +26,50 @@ function documentOf(count: number): string {
   return applyChanges(text, trackedEdit(text, edit, context(bo, ['bqzz', 'bqzy'])));
 }
 
-/** The fastest of five reads of a `*` typed beside `*some*`, each in a file of its own. */
-function fastestRead(doc: string): number {
-  let fastest = Infinity;
-  for (let run = 0; run < 6; run++) {
-    // (a file of its own each time: the labels read for one are not known for the next)
-    const text = `Run ${run}. ${doc}`;
-    const at = text.indexOf('*some*', text.indexOf('Paragraph 6000 has'));
+/**
+ * The reads of keys typed one after another beside `*some*` in a file of its own: the first, and
+ * the fastest of the five after it.
+ */
+function reads(doc: string, run: number): { first: number; next: number } {
+  // (a file of its own: the labels read for one are not known for the next)
+  let text = `Run ${run}. ${doc}`;
+  const at = text.indexOf('*some*', text.indexOf('Paragraph 6000 has'));
+  let first = Infinity;
+  let next = Infinity;
+  for (let key = 0; key < 6; key++) {
+    const change = { from: at + key, to: at + key, insert: 'x' };
     const start = performance.now();
-    readsOtherMicromark(text, [{ from: at, to: at, insert: '*' }]);
-    if (run > 0) fastest = Math.min(fastest, performance.now() - start);
+    readsOtherMicromark(text, [change]);
+    const took = performance.now() - start;
+    if (key === 0) first = took;
+    else next = Math.min(next, took);
+    text = applyChanges(text, [change]);
   }
-  return fastest;
+  return { first, next };
+}
+
+/** The fastest of five files' reads (the first read of the run before them left out). */
+function fastest(doc: string): { first: number; next: number } {
+  const all = [0, 1, 2, 3, 4, 5].map((run) => reads(doc, run)).slice(1);
+  return {
+    first: Math.min(...all.map((read) => read.first)),
+    next: Math.min(...all.map((read) => read.next)),
+  };
 }
 
 describe('the narrowed reading in a file with many definitions', () => {
   timed(
     'reads only the definitions its paragraphs use: at most twice the read with none, plus 2 ms',
     () => {
-      const none = fastestRead(documentOf(0));
+      const none = fastest(documentOf(0));
       for (const count of [1, 100, 5000]) {
-        const ours = fastestRead(documentOf(count));
+        const ours = fastest(documentOf(count));
         console.log(
-          `cost: the narrowed reading, ${count} definitions: ${ours.toFixed(2)} ms, ${none.toFixed(2)} ms with none`,
+          `cost: the narrowed reading, ${count} definitions: the first key ${ours.first.toFixed(2)} ms, ` +
+            `the next ${ours.next.toFixed(2)} ms; ${none.first.toFixed(2)} and ${none.next.toFixed(2)} ms with none`,
         );
-        expect(ours, `${count} definitions`).toBeLessThan(2 * none + 2);
+        expect(ours.first, `${count} definitions, the first key`).toBeLessThan(2 * none.first + 2);
+        expect(ours.next, `${count} definitions, the next keys`).toBeLessThan(2 * none.next + 2);
       }
     },
     300_000,
