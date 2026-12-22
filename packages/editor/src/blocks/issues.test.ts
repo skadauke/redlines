@@ -415,7 +415,8 @@ describe('the linked issues', () => {
         name: '#442: …the caret leaving takes it back',
         doc: '- one⏎  - [x]',
         keys: ['Backspace', 'ArrowUp'],
-        off: { file: '- one', caret: '‸- one' },
+        // Past the item's marker, never in front of it (#2309).
+        off: { file: '- one', caret: '- ‸one' },
       },
       {
         name: '#442: …the next Backspace takes it away',
