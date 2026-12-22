@@ -7,7 +7,6 @@ import { forceParsing } from '@codemirror/language';
 import { createEditor, type Editor } from '@redlines/editor';
 import { applyChanges, newestView, parse, trackedEdit } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
-import { expectEveryOrderRead, expectSound } from '../../../packages/format/src/oracle.ts';
 import { createFormatting } from './index.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -105,13 +104,13 @@ describe('Checkboxes on an empty item after a deletion into the list (#2179, thi
             fresh.filter((m) => m.kind === 'sub'),
             label,
           ).toEqual([]);
-          // Whatever is written reads as its newest view in every order, the deletion kept.
+          // The deletion is kept.
           expect(
             parse(after).marks.some((m) => m.id === 'k3x9'),
             label,
           ).toBe(true);
-          expectSound(label, after);
-          expectEveryOrderRead(label, after);
+          // (That the format's write reads alike in every order is held in packages/format, by
+          // `empty-item-kin.test.ts`: the page's program has no Node's types for its oracle.)
           if (after !== doc) expect(newestView(after).text, label).toMatch(/^- \[ \] /m);
         });
     }
