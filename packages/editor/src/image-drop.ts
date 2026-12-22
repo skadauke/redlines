@@ -6,7 +6,7 @@
 
 import { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 
 /** The drag's data type, set by the sidebar: the absolute path of an image file of the project. */
 export const PROJECT_IMAGE_TYPE = 'application/x-redlines-project-image';
@@ -123,6 +123,10 @@ export function nearestGap(view: EditorView, y: number): { gap: BlockGap; y: num
   return best;
 }
 
+/** The drop lines shown in each editor, with where the pointer was: each is drawn again when the
+ * document or its layout changes under a drag that hasn't moved (#2193). */
+const shown = new WeakMap<EditorView, Map<HTMLElement, number>>();
+
 /** The line that shows the gap a drag is over, in the editor, until it is hidden. */
 export function dropLine(view: EditorView): {
   show(clientY: number): void;
@@ -137,15 +141,61 @@ export function dropLine(view: EditorView): {
         line.setAttribute('aria-hidden', 'true');
         view.dom.append(line);
       }
-      const host = view.dom.getBoundingClientRect();
-      const content = view.contentDOM.getBoundingClientRect();
-      line.style.top = `${Math.round(clientY - host.top - 1)}px`;
-      line.style.left = `${Math.round(content.left - host.left)}px`;
-      line.style.width = `${Math.round(content.width)}px`;
+      let lines = shown.get(view);
+      if (!lines) shown.set(view, (lines = new Map()));
+      lines.set(line, clientY);
+      place(view, line, clientY);
     },
     hide() {
+      if (line) shown.get(view)?.delete(line);
       line?.remove();
       line = null;
     },
   };
 }
+
+/** Where `line` goes for the gap nearest the client height `y`: null where there is none. */
+function measure(view: EditorView, y: number): { top: number; left: number; width: number } | null {
+  const near = nearestGap(view, y);
+  if (!near) return null;
+  const host = view.dom.getBoundingClientRect();
+  const content = view.contentDOM.getBoundingClientRect();
+  return {
+    top: Math.round(near.y - host.top - 1),
+    left: Math.round(content.left - host.left),
+    width: Math.round(content.width),
+  };
+}
+
+function put(line: HTMLElement, at: ReturnType<typeof measure>): void {
+  line.style.display = at ? '' : 'none';
+  if (!at) return;
+  line.style.top = `${at.top}px`;
+  line.style.left = `${at.left}px`;
+  line.style.width = `${at.width}px`;
+}
+
+/** Puts `line` at the gap nearest the client height `y`, or hides it where there is none. */
+function place(view: EditorView, line: HTMLElement, y: number): void {
+  put(line, measure(view, y));
+}
+
+/**
+ * Draws the drop lines again when the document changes, or its layout does, during a drag: a
+ * collaborator's edit, or a save that writes the link of another drop, moves the blocks under a
+ * pointer that stays where it was, and the line follows the gap it is nearest now (#2193).
+ */
+export const dropLinesFollow = ViewPlugin.define((view) => ({
+  update(update: ViewUpdate) {
+    if (!update.docChanged && !update.geometryChanged && !update.viewportChanged) return;
+    const lines = shown.get(view);
+    if (!lines?.size) return;
+    view.requestMeasure({
+      key: dropLinesFollow,
+      read: () => [...lines].map(([line, y]) => [line, measure(view, y)] as const),
+      write: (placed) => {
+        for (const [line, at] of placed) if (line.isConnected) put(line, at);
+      },
+    });
+  },
+}));

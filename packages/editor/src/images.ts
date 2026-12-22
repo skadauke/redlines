@@ -11,7 +11,13 @@ import type { ImageSpot } from './api.ts';
 import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
 import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
-import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE } from './image-drop.ts';
+import {
+  dropLine,
+  dropLinesFollow,
+  gapAfter,
+  nearestGap,
+  PROJECT_IMAGE_TYPE,
+} from './image-drop.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
 import { untrackedAskFacet } from './tracked/ask.ts';
@@ -691,28 +697,31 @@ function fileDragLine(): Extension {
     if (!line) lines.set(view, (line = dropLine(view)));
     return line;
   };
-  return EditorView.domEventHandlers({
-    dragover(event, view) {
-      if (!carriesFiles(event) || carriesProjectImage(event)) return false;
-      const near = textAt(view, { x: event.clientX, y: event.clientY })
-        ? nearestGap(view, event.clientY)
-        : null;
-      if (near) lineOf(view).show(near.y);
-      else lineOf(view).hide();
-      return false;
-    },
-    dragleave(event, view) {
-      if (!carriesFiles(event)) return false;
-      if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) {
-        lineOf(view).hide();
-      }
-      return false;
-    },
-    drop(event, view) {
-      if (carriesFiles(event)) lineOf(view).hide();
-      return false;
-    },
-  });
+  return [
+    dropLinesFollow,
+    EditorView.domEventHandlers({
+      dragover(event, view) {
+        if (!carriesFiles(event) || carriesProjectImage(event)) return false;
+        const near = textAt(view, { x: event.clientX, y: event.clientY })
+          ? nearestGap(view, event.clientY)
+          : null;
+        if (near) lineOf(view).show(event.clientY);
+        else lineOf(view).hide();
+        return false;
+      },
+      dragleave(event, view) {
+        if (!carriesFiles(event)) return false;
+        if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) {
+          lineOf(view).hide();
+        }
+        return false;
+      },
+      drop(event, view) {
+        if (carriesFiles(event)) lineOf(view).hide();
+        return false;
+      },
+    }),
+  ];
 }
 
 /** Whether a drag carries an image file of the project, as the sidebar sets it. */
@@ -749,7 +758,7 @@ export function overProjectImage(view: EditorView, y: number): boolean {
   // A document with no folder takes no such drag either: no line, and the drop is not allowed.
   if (!drops || rawIsReadOnly(view.state) || drops.hasFolder?.() === false) return false;
   const near = nearestGap(view, y);
-  if (near) dropLineOf(view).show(near.y);
+  if (near) dropLineOf(view).show(y);
   else dropLineOf(view).hide();
   return true;
 }
@@ -797,6 +806,7 @@ function projectDrops(
 ): Extension {
   return [
     projectDropsFacet.of({ linkFor, notice, hasFolder }),
+    dropLinesFollow,
     EditorView.domEventHandlers({
       dragover(event, view) {
         if (!carriesProjectImage(event)) return false;
