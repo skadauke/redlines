@@ -100,7 +100,12 @@ describe('⌘↩ in a list that holds another person’s change: theirs is never
     '> q <ins>bo</ins>⏎> - a‸⏎> - b⏎',
     '> q <ins>bo</ins>⏎> - a⏎> - b‸⏎',
     '- a <ins>bo</ins>‸⏎  - b⏎- c⏎',
+    // Bo's insertion of a list right under it, its opener alone on its line: a block of its own.
+    // The new item reads apart from Bo's list until his change is decided, as Return's does at the
+    // Epic: an older defect, #2306.
+    '- a‸⏎<ins>⏎- bo</ins>⏎',
   ];
+  const older: Record<string, string> = { '- a‸⏎<ins>⏎- bo</ins>⏎': '#2306' };
   const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
   for (const doc of docs) {
     it(doc, () => {
@@ -111,6 +116,7 @@ describe('⌘↩ in a list that holds another person’s change: theirs is never
         tc: true,
         expect: {},
         others: 'bo',
+        ...(older[doc] ? { skip: { render: older[doc] } } : {}),
       });
       expect(on.file, 'written').not.toBe(on.start);
       // Track Changes off makes the same new item, Bo's change as it was.

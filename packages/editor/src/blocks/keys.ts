@@ -1180,8 +1180,10 @@ function othersInBlock(state: EditorState, pos: number): boolean {
   if (!parsed) return true;
   let top = syntaxTree(state).resolveInner(pos, 1);
   while (top.parent && top.parent.parent) top = top.parent;
-  const from = top.parent ? top.from : pos;
-  const to = top.parent ? top.to : pos;
+  // With the blocks either side: a replacement of the list may take in the block beside it, and a
+  // change's opener alone on its line right under the list is a block of its own (#2230).
+  const from = top.parent ? (top.prevSibling ?? top).from : pos;
+  const to = top.parent ? (top.nextSibling ?? top).to : pos;
   const author = state.facet(authorFacet)?.handle;
   return parsed.marks.some(
     (mark) =>
