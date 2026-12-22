@@ -1626,6 +1626,18 @@ function closersLeadToFence(text: string, end: number, closer: RegExp, fence: Re
 }
 
 /**
+ * Where the line starts that holds `from`, when what stands in front of `from` on it is white space
+ * and quote markers only, one at least, and the line is not the text's first; -1 otherwise. It steps
+ * back over those characters only, no further: a closer in a line's text (most are, and a
+ * deletion's old text is one long line) costs nothing to tell (#1973's cost, `closerLineRange`).
+ */
+export function prefixLineStart(text: string, from: number): number {
+  let start = from;
+  while (start > 0 && /[ \t>]/.test(text[start - 1]!)) start--;
+  return start === from || start === 0 || text[start - 1] !== '\n' ? -1 : start;
+}
+
+/**
  * The range of a comment's or a highlight's closer that stands on a line of its own beside the
  * closing fence of a div in a quote or a list item, after the white space and the quote markers of
  * the fence's line (div-ends.ts, #1704): the line break in front of it and that prefix are its
@@ -1633,11 +1645,8 @@ function closersLeadToFence(text: string, end: number, closer: RegExp, fence: Re
  * range.
  */
 function closerLineRange(text: string, close: Range): Range {
-  // Back over the white space and quote markers in front of the closer, no further: a closer in a
-  // line's text (most are, and a deletion's old text is one long line) costs nothing to tell.
-  let start = close.from;
-  while (start > 0 && /[ \t>]/.test(text[start - 1]!)) start--;
-  if (start === close.from || start === 0 || text[start - 1] !== '\n') return close;
+  const start = prefixLineStart(text, close.from);
+  if (start === -1) return close;
   const end = lineEnd(text, close.to);
   if (text.slice(close.to, end).trim() !== '') return close;
   const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];

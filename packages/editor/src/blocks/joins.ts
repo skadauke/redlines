@@ -552,6 +552,9 @@ function join(
     }
     changes.push({ from: underQuoteLine ?? below.lines.to, insert: underline });
   } else {
+    // An ATX heading's closing run (`# Above. #`) goes with the break: the text joined after it would
+    // be the heading's text, `#` and all (#2128).
+    from = closingRunFrom(state, above) ?? from;
     changes.push({ from, to: below.text.from });
   }
   if (below.kind === 'heading' && below.setext) {
@@ -1936,6 +1939,25 @@ function outOfListPlan(
 }
 
 /**
+ * Delete at the end of a line of a paragraph's text, above another line of it (a soft or a hard
+ * line break): the line break goes with the next line's container prefix, its quote markers and the
+ * indentation in front of its text, which would otherwise stand in the text (`> - one‸⏎>   two`
+ * gives `> - onetwo`, as `one‸⏎two` gives `onetwo`, #2079). Null where the next line has no prefix:
+ * the plain Delete of the line break is right.
+ */
+function deleteSoftBreak(state: EditorState, block: Block, head: number): KeyEdit | null {
+  if (block.kind !== 'paragraph' && !(block.kind === 'heading' && block.setext)) return null;
+  const { doc } = state;
+  const line = doc.lineAt(head);
+  if (head !== line.to || line.number >= doc.lines) return null;
+  const below = doc.line(line.number + 1);
+  if (below.from > block.text.to) return null;
+  const prefix = /^(?:[ \t]*>)*[ \t]*/.exec(below.text)![0].length;
+  if (prefix === 0 || prefix === below.length) return null;
+  return edit(state, [{ from: head, to: below.from + prefix }], head, 'delete.forward.block', head);
+}
+
+/**
  * What a later paragraph of an item, its last block, needs once the item leaves its list with its
  * first paragraph (#2062): the offsets of its lazy `--` or `===` lines, which would underline it,
  * where a backslash keeps them text; and the end of its last line where a rule stands right under
@@ -1973,6 +1995,21 @@ function tailFixes(
   return escapes.length || rule
     ? { escapes, blankAt: rule ? end.to : null, textFrom: last.from }
     : null;
+}
+
+/**
+ * Where an ATX heading's closing run starts, with the spaces in front of it (`# Above. #`: at the
+ * space after `Above.`), or null where the heading has none: no run of `#` after a space ends its
+ * line, or nothing of the heading's text stands before it (`# #`, an empty heading).
+ */
+function closingRunFrom(state: EditorState, block: Block): number | null {
+  if (block.kind !== 'heading' || block.setext) return null;
+  const line = state.doc.lineAt(block.lines.to);
+  if (block.text.from < line.from) return null;
+  const run = /[ \t]+#+[ \t]*$/.exec(line.text);
+  if (!run) return null;
+  const at = line.from + run.index;
+  return at > block.text.from ? at : null;
 }
 
 /** Joins `block` onto the block above, or moves the caret into a block above that takes no text. */
@@ -2350,7 +2387,9 @@ export function planDelete(state: EditorState): KeyEdit | null {
   const end = textEnd(state, block);
   if (head < end || head < block.text.from) {
     return (
-      onlyCharOfItem(state, block, head, true) ?? onlyCharOfFirstLine(state, block, head, true)
+      onlyCharOfItem(state, block, head, true) ??
+      onlyCharOfFirstLine(state, block, head, true) ??
+      deleteSoftBreak(state, block, head)
     );
   }
   const { next } = neighbours(state, block);
