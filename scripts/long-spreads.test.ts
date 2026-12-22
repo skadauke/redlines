@@ -1,3 +1,4 @@
+// @whole-tree: reads the files that eslint.config.js's `LONG_SPREADS` holds
 // The files still let spread long arrays (#2258) only shrink: `LONG_SPREADS` in eslint.config.js
 // names each, with how many such calls it has, and this holds the list to what the files hold and
 // to no more than it held when the lint came in. A file converted comes off the list.
