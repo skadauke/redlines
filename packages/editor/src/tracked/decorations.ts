@@ -79,7 +79,7 @@ import {
   type GhostTable,
 } from '../table/ghost-table.ts';
 import { QUOTE_DEPTHS, textPx } from '../preview/theme.ts';
-import { colorClass, colorsOf, colorTheme } from './colors.ts';
+import { authorColor, colorClass, colorsOf, colorTheme } from './colors.ts';
 import { tintRanges } from './tint-ranges.ts';
 import { struckPictureDOM, struckPictureTheme } from './struck-picture.ts';
 import {
@@ -2465,6 +2465,24 @@ const rawHighlighting = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
+/**
+ * The line an HTML element draws (`text-decoration`) around inserted text, in the color of the
+ * person who inserted it: one rule per element and author color. A theme's selector can't hold a
+ * comma (CodeMirror splits there), so each is a rule of its own.
+ */
+function authorLines(): Record<string, { textDecorationColor: string }> {
+  const rules: Record<string, { textDecorationColor: string }> = {};
+  for (const tag of ['ins', 'del', 's', 'strike']) {
+    for (let n = 0; n <= 8; n++) {
+      // `rl-ins` in Redlines, `rl-ins-plain` in Simple.
+      rules[`.rl-h-${tag}:has([class*="rl-ins"].${colorClass(n)})`] = {
+        textDecorationColor: authorColor(n),
+      };
+    }
+  }
+  return rules;
+}
+
 export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   ...struckPictureTheme,
   // CodeMirror pads hidden markers and deleted text with zero-width buffers, where a line may
@@ -2485,6 +2503,10 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-ins.rl-moved': { textDecorationStyle: 'double' },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
+  // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted
+  // words draws it in that person's color, as their words are: two lines, both theirs (#2028). The
+  // element is drawn around the change's span, so the color is the span's author's, by class.
+  ...authorLines(),
   // Deleted text: struck through, in its author's color.
   '.rl-del': {
     color: 'var(--rl-color)',
