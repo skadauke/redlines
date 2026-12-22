@@ -348,10 +348,10 @@ The window, on the desktop:
   line of code, at a callout's text under its `[!NOTE]` or `:::` head, in front of a picture; past
   the blocks that take no text, for the next block that does (#2257): front matter, a rule, HTML,
   display math, a definition, an empty fence; and at the file's start in Plain, which shows the
-  file as it is. Opening parses no more of the file than its first blocks, and no more than 100,000
+  file as it is. Opening parses no more of the file than its first blocks, and no more than 40,000
   characters of them, with no limit of time, so that where the caret opens depends on the file
   alone: a file that starts with blocks too long for that opens with the caret placed by its first
-  line's markers.
+  line's markers (a fence's on its code's first line, a rule's at its start).
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so

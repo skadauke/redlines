@@ -33,9 +33,10 @@ const FRONT_MATTER = /^(---|\+\+\+)[ \t]*$/;
 /**
  * How much of a file's start the parse reads when it opens, in characters from its first line with
  * text: the blocks the caret looks at, and the block after each, all end within it. A count of the
- * text, never a time, so that where the caret opens depends on the file alone.
+ * text, never a time, so that where the caret opens depends on the file alone. At 40,000, the
+ * densest first block measured (inline syntax all through) opens in about 80 ms (#2275).
  */
-export const OPENING_CHARS = 100_000;
+export const OPENING_CHARS = 40_000;
 /** How many blocks that take no text the caret passes over, at most, for one that does. */
 const PASSED_OVER = 20;
 
@@ -84,7 +85,11 @@ export function openingCaret(state: EditorState): number {
   for (let passed = 0; block && passed <= PASSED_OVER; passed++) {
     const at = caretIn(state, block);
     if (at !== null) return at;
-    if (!parsed(block.lines.to)) break;
+    // The next block is found by parsing it and the block after it: both within the cap, read from
+    // the next block's own start (a short block and then a long one would be read whole).
+    const after = firstLine(state, state.doc.lineAt(block.lines.to).number + 1);
+    if (after > state.doc.lines) break;
+    if (!parsed(block.lines.to) || !parsed(state.doc.line(after).from)) break;
     block = neighbours(state, block).next;
   }
   // Nothing after the blocks passed over that takes text: the first's place.
@@ -143,22 +148,68 @@ function underHead(state: EditorState, block: Block, head: number): number | nul
  * so the end of the block it must read is where it stops, and a file whose first blocks reach that
  * far is not parsed at open.
  */
-function tooLong(state: EditorState, from: number, pos: number): boolean {
+export function tooLong(state: EditorState, from: number, pos: number): boolean {
   const { doc } = state;
   const limit = from + OPENING_CHARS;
   // From the first line that isn't blank: blank lines cost the parse little.
   const start = doc.line(Math.min(doc.lines, firstLine(state, doc.lineAt(pos).number)));
   let runs = 0;
-  let blank = /^[ \t]*$/.test(start.text);
+  // The first line opens a block, as a line after a blank one does.
+  let blank = true;
+  // A fence's or an HTML block's end, which blank lines inside it are not: it is read whole.
+  let until: RegExp | null = null;
   for (let n = start.number; n <= doc.lines; n++) {
     const line = doc.line(n);
-    if (line.to > limit) return true;
     const now = /^[ \t]*$/.test(line.text);
+    // Blank lines after the blocks cost the parse nothing: a block that ends at the cap is in it.
+    if (line.to > limit && (!now || until)) return true;
+    if (until) {
+      if (until.test(line.text)) until = null;
+      blank = false;
+      continue;
+    }
+    if (blank && !now) {
+      until = blockEnd(line.text);
+      if (until) {
+        blank = false;
+        continue;
+      }
+    }
     // Out of the block at `pos`, then out of the next: both read.
     if (now && !blank && ++runs === 2) return false;
     blank = now;
   }
   return false;
+}
+
+/** The quote markers a line starts with, each with its space. */
+const QUOTES = /^(?:[ \t]*>[ \t]?)*/;
+/** A thematic break, after its quotes' markers. */
+const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/**
+ * The end of the block that the line `text` opens, when blank lines don't end it: a fence's
+ * closer, or an HTML block's (CommonMark's kinds 1 to 5); null for any other.
+ */
+function blockEnd(text: string): RegExp | null {
+  const rest = text.slice(QUOTES.exec(text)![0].length);
+  const fence = /^ {0,3}(`{3,}|~{3,})/.exec(rest)?.[1];
+  if (fence)
+    return new RegExp(`^[ \\t>]*${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
+  const html =
+    /^ {0,3}<(?:(pre|script|style|textarea)\b|(!--)|(\?)|(![A-Za-z])|(!\[CDATA\[))/i.exec(rest);
+  if (!html) return null;
+  const end = html[1]
+    ? new RegExp(`</${html[1]}>`, 'i')
+    : html[2]
+      ? /-->/
+      : html[3]
+        ? /\?>/
+        : html[4]
+          ? />/
+          : /\]\]>/;
+  // Closed on its own line: no more to follow.
+  return end.test(rest.slice(html[0].length)) ? null : end;
 }
 
 /**
@@ -179,6 +230,16 @@ function byMarkers(state: EditorState): number {
   }
   if (n > doc.lines) return fence ? doc.length : 0;
   const line = doc.line(n);
+  const quotes = QUOTES.exec(line.text)![0];
+  const rest = line.text.slice(quotes.length);
+  // A rule takes no text: none of its characters are markers to pass (`* * *` is no item).
+  if (RULE.test(rest)) return line.from;
+  // A fence: on the code's first line, past its quotes, as the parse would put it.
+  if (FENCE.test(rest) && /^ {0,3}(`{3,}|~{3,})/.test(rest) && n < doc.lines) {
+    const next = doc.line(n + 1);
+    const lead = QUOTES.exec(next.text)![0];
+    return next.from + Math.min(lead.length, quotes.length);
+  }
   return line.from + (MARKERS.exec(line.text)?.[0].length ?? 0);
 }
 

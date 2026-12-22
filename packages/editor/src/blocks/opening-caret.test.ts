@@ -2,11 +2,25 @@
 // Where the caret is when a file opens (#2229): at the start of the first block's text, past its
 // markers, in every view but Plain, which opens at the file's start.
 import { newestView, originalView } from '@redlines/format';
+import { readAs } from '@redlines/format/oracle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/** How far the parse was asked to read, the furthest of every call since the last reset. */
+const asked = vi.hoisted(() => ({ upto: 0 }));
+vi.mock('@codemirror/language', async (original) => {
+  const language = await original<typeof import('@codemirror/language')>();
+  return {
+    ...language,
+    ensureSyntaxTree: (...args: Parameters<typeof language.ensureSyntaxTree>) => {
+      asked.upto = Math.max(asked.upto, args[1]);
+      return language.ensureSyntaxTree(...args);
+    },
+  };
+});
 import type { ViewMode } from '../api.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
-import { OPENING_CHARS, openingCaret } from './opening-caret.ts';
+import { OPENING_CHARS, openingCaret, tooLong } from './opening-caret.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -189,12 +203,82 @@ describe('the caret of a file whose first block takes no text there (#2257)', ()
     }
   });
 
-  it('reads no more than its cap of the file: past it, the first line’s markers place it', () => {
-    // A heading over a paragraph of 200,000 lines: the parse needs its end to know the next block.
-    const long = `# Title\n\n${'word '.repeat(5).concat('\n').repeat(200_000)}`;
-    // The state with the text, never drawn: the view would take long to draw it, not the caret.
-    const state = mount('').view.state.update({ changes: { from: 0, insert: long } }).state;
-    expect(openingCaret(state)).toBe('# '.length);
+  /** A state with `text`, never drawn: the view would take long to draw it, not the caret. */
+  const stateOf = (text: string) =>
+    mount('').view.state.update({ changes: { from: 0, insert: text } }).state;
+
+  it(
+    'reads no more than its cap of the file: past it, the first line’s markers place it',
+    {
+      timeout: 60_000,
+    },
+    () => {
+      // A heading over a paragraph of 200,000 lines: the parse needs its end to know the next block.
+      const state = stateOf(`# Title\n\n${'w\n'.repeat(200_000)}`);
+      asked.upto = 0;
+      expect(openingCaret(state)).toBe('# '.length);
+      expect(asked.upto, 'characters parsed').toBeLessThanOrEqual(OPENING_CHARS);
+    },
+  );
+
+  it('reads no more than its cap past blocks it passes over, a short block then a long one', () => {
+    // A rule, a heading, then a paragraph over the cap: finding the block after the heading parses
+    // the paragraph, so the heading isn't reached, and nothing past the cap is read.
+    const long = 'Some words in a line, *em* and a [link](u) and `code`.\n'.repeat(3_000);
+    const state = stateOf(`***\n\n# T\n\n${long}`);
+    asked.upto = 0;
+    expect(openingCaret(state)).toBe(0);
+    expect(asked.upto, 'characters parsed').toBeLessThanOrEqual(OPENING_CHARS);
+  });
+
+  it('past the cap, a fence’s caret is on the code’s first line, and a rule’s at its start', () => {
+    const code = 'let a = 1;\n'.repeat(12_000);
+    const quoted = code.replace(/^/gm, '> ');
+    for (const [doc, at] of [
+      [`\`\`\`js\n${code}`, '```js\n'.length],
+      [`~~~\n${code}`, '~~~\n'.length],
+      [`> \`\`\`\n${quoted}`, '> ```\n> '.length],
+      [`---\ntitle: T\n---\n\n\`\`\`\n${code}`, '---\ntitle: T\n---\n\n```\n'.length],
+      [`* * *\n${'Text, '.repeat(20_000)}\n`, 0],
+    ] as const) {
+      expect(doc.length).toBeGreaterThan(OPENING_CHARS);
+      const place = openingCaret(stateOf(doc));
+      expect(place, doc.slice(0, 20)).toBe(at);
+      // A letter typed there, read by Markdown: in the code, and no list made of the rule.
+      const head = doc.slice(0, 200);
+      const typed = readAs(`${head.slice(0, place)}Q${head.slice(place)}`);
+      if (doc.includes('let a'))
+        expect(typed, doc.slice(0, 20)).toMatch(/<code[^>]*>Q?let a|<code[^>]*>Q/);
+      else expect(typed).not.toContain('<li>');
+    }
+  });
+
+  it('reads a fence or an HTML block across its blank lines: past the cap, none is parsed', () => {
+    const lines = `${'some text in it\n'.repeat(39)}\n`;
+    for (const [open, close] of [
+      ['<pre>', '</pre>'],
+      ['<!--', '-->'],
+      ['```', '```'],
+    ]) {
+      // The parse finishes the block whatever it is asked: the cap counts it whole.
+      const state = stateOf(`${open}\n${lines.repeat(250)}${close}\n\nText.\n`);
+      expect(tooLong(state, 0, 0), open).toBe(true);
+      // By the first line: at its start, and a fence's on the code's first line.
+      expect(openingCaret(state), open).toBe(open === '```' ? '```\n'.length : 0);
+      // Short, it is read, and the caret passes it for the paragraph's text (code takes it).
+      const short = `${open}\n${lines.repeat(3)}${close}\n\nText.\n`;
+      expect(tooLong(stateOf(short), 0, 0), open).toBe(false);
+    }
+  });
+
+  it('a block that ends at the cap, then the file’s last line break, is read', () => {
+    // A rule passed over, then a paragraph whose last line ends at the cap: the parse reads it,
+    // and the caret is at its text (past the cap, the first line's markers would put it at 0).
+    const head = '***\n\n';
+    const body = 'word '.repeat(30_000).slice(0, OPENING_CHARS - head.length - 1);
+    const doc = `${head}${body}.\n`;
+    expect(doc.length).toBe(OPENING_CHARS + 1);
+    expect(openingCaret(stateOf(doc))).toBe(head.length);
   });
 
   /** A file whose first blocks take no text (a rule, HTML, display math, definitions, an alert's
