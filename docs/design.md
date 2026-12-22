@@ -341,7 +341,12 @@ The window, on the desktop:
   pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
-  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
+  with its caret at the start of its first block's text, past its `#`, `>`, `- ` or `- [ ] `, so
+  that what is typed at once goes into that block (#2229; `openingCaret` in
+  `packages/editor/src/blocks/opening-caret.ts`): past front matter, in a table's first cell, at a
+  code block's first line of code; at the start of a rule, which takes no text, and in front of a
+  picture; and at the file's start in Plain, which shows the file as it is.
   Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
   sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
   window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
