@@ -83,7 +83,11 @@ test.describe('the toolbar @views', () => {
   }) => {
     const j = await start({ doc: DOC, tracking: false, view: 'clean' });
     // A mouse attached: the page's scrollbar takes 15 px at its right.
-    await j.page.addStyleTag({ content: '.rl-main::-webkit-scrollbar { width: 15px; }' });
+    await j.page.addStyleTag({
+      content:
+        '::-webkit-scrollbar { width: 15px; height: 15px; background: #eee; }' +
+        '::-webkit-scrollbar-thumb { background: #999; border-radius: 7px; }',
+    });
     await j.page.setViewportSize({ width: 900, height: 800 });
     await j.dockToolbar();
     await j.settle();
