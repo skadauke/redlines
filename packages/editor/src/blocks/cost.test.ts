@@ -1337,8 +1337,9 @@ describe.skipIf(!process.env['REDLINES_COST'])(
 // callout's stretch of the file and mapped back, and while the paragraph is open the preview is
 // drawn again round it only. Each is held to a letter typed in a plain paragraph of the same file,
 // as the keys were before #2148 measured against it: ⇧↩ at most 3.2 times it (twice its 1.6), the
-// first letter at most 2.1 times it (twice its 1.05), and the letters after it as any letter is, at
-// most 1.2 times it, each plus 1 ms. Track Changes on and off. A timing test: it runs with
+// first letter at most 2.1 times the first letter there (twice its 1.05), and the letters after it
+// as any letter is, at most 1.2 times it, each plus 1 ms. Track Changes on and off, and on in a file
+// with no ledger yet, whose first tracked letter adds one (#2183). A timing test: it runs with
 // REDLINES_COST set, and a run over the bound is timed twice more before it fails.
 describe.skipIf(!process.env['REDLINES_COST'])(
   'the cost of the keys in a paragraph opened in a callout, in a 1 MB file',
@@ -1346,8 +1347,9 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     const CALLOUT = '> [!NOTE]\n> apples and pears, the callout’s text';
     const LATER = 4;
 
-    function editorOf(tracking: boolean): Editor {
-      const doc = documentOf(1_000_000, 200);
+    function editorOf(tracking: boolean, ledger: boolean): Editor {
+      const marked = documentOf(1_000_000, ledger ? 200 : 0);
+      const doc = ledger ? marked : `${marked.slice(0, marked.indexOf('\n\n<!-- redlines'))}\n`;
       const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
       const parent = document.createElement('div');
       document.body.append(parent);
@@ -1398,28 +1400,37 @@ describe.skipIf(!process.env['REDLINES_COST'])(
       return { shift: sum.shift / rounds, first: sum.first / rounds, later: sum.later / rounds };
     }
 
-    /** Milliseconds per letter typed at the end of a plain paragraph of the same file. */
-    function plain(editor: Editor): number {
+    /** Milliseconds for the first letter typed at the end of a plain paragraph of the same file, and
+     * for each letter after it. */
+    function plain(editor: Editor): { first: number; later: number } {
       const { view } = editor;
       const doc = view.state.doc.toString();
       const at = doc.indexOf(', with', doc.length >> 2);
-      let total = 0;
+      const sum = { first: 0, later: 0 };
       const rounds = 5;
       for (let i = 0; i < rounds; i++) {
         view.dispatch({ selection: EditorSelection.cursor(at) });
-        const start = performance.now();
+        let start = performance.now();
+        type(view, 'y');
+        sum.first += performance.now() - start;
+        start = performance.now();
         for (let n = 0; n < LATER; n++) type(view, 'y');
-        total += (performance.now() - start) / LATER;
+        sum.later += (performance.now() - start) / LATER;
         restore(view, doc);
       }
-      return total / rounds;
+      return { first: sum.first / rounds, later: sum.later / rounds };
     }
 
     const BOUNDS = { shift: 3.2, first: 2.1, later: 1.2 } as const;
 
-    for (const tracking of [true, false]) {
-      it(`holds ⇧↩, the first letter and the later ones to a plain letter, Track Changes ${tracking ? 'on' : 'off'}`, () => {
-        const editor = editorOf(tracking);
+    for (const [tracking, ledger] of [
+      [true, true],
+      [false, true],
+      [true, false],
+    ] as const) {
+      const which = `Track Changes ${tracking ? 'on' : 'off'}${ledger ? '' : ', no ledger yet'}`;
+      it(`holds ⇧↩, the first letter and the later ones to a plain letter, ${which}`, () => {
+        const editor = editorOf(tracking, ledger);
         callout(editor);
         plain(editor);
         const attempt = (key: keyof typeof BOUNDS) => (): Held => {
@@ -1427,14 +1438,15 @@ describe.skipIf(!process.env['REDLINES_COST'])(
           const theirs: number[] = [];
           for (let turn = 0; turn < 3; turn++) {
             ours.push(callout(editor)[key]);
-            theirs.push(plain(editor));
+            const letter = plain(editor);
+            theirs.push(key === 'first' ? letter.first : letter.later);
           }
           return { ours: median(ours), limit: BOUNDS[key] * median(theirs) + 1 };
         };
         for (const key of ['shift', 'first', 'later'] as const) {
           const result = held(attempt(key)(), attempt(key));
           console.log(
-            `cost: ${key} in a callout's opened paragraph, 1 MB, Track Changes ${tracking ? 'on' : 'off'}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+            `cost: ${key} in a callout's opened paragraph, 1 MB, ${which}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
           );
           expect(result.ours, key).toBeLessThan(result.limit);
         }
