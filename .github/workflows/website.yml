@@ -37,6 +37,7 @@ on:
       - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
+      - '.github/actions/browser-system-packages/**'
   push:
     branches: [main]
     paths:
@@ -56,6 +57,7 @@ on:
       - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
+      - '.github/actions/browser-system-packages/**'
 
 permissions:
   contents: read
@@ -131,23 +133,14 @@ jobs:
       # twice and each try is cut off at two minutes (a normal one takes under a minute), and a
       # stall fails with a message that names what stalled.
       #
-      # The system packages are 140 MB from the runner's one Ubuntu mirror, which some runners reach
-      # at 50 kB/s: three runs in a day missed the two minutes, while their reruns fetched the same
-      # in 2 to 5 seconds (#2195). So their archives are cached too, by the runner's image and
-      # Playwright's version, and apt fetches only what changed since; a try that is cut off is cut
-      # off whole (`sudo timeout`: the runner's own `timeout` couldn't stop apt, which is root's,
-      # and the second try always failed at once on apt's lock); and the second try asks another
-      # mirror first.
+      # The system packages' archives are cached too (.github/actions/browser-system-packages).
+      # This job only restores them: website-system-packages.yml keeps one shared copy on main and
+      # on each Epic's branch, which a pull request reads from its base branch or from main, so that
+      # no pull request saves a copy of its own.
       - name: Find Playwright's version
         id: playwright
         working-directory: website
-        # And the runner's image, by which its system packages are cached (the runner sets these).
-        run: |
-          {
-            echo "version=$(node -p "require('@playwright/test/package.json').version")"
-            echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}"
-            echo "os=${ImageOS:-unknown}"
-          } >> "$GITHUB_OUTPUT"
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Restore the browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -155,54 +148,12 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
 
-      - name: Restore the browsers' system packages
-        id: apt-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/apt-archives
-          key: apt-${{ runner.os }}-${{ steps.playwright.outputs.image }}-playwright-${{ steps.playwright.outputs.version }}
-          # An older image's archives: apt fetches only the packages that changed since.
-          restore-keys: |
-            apt-${{ runner.os }}-${{ steps.playwright.outputs.os }}-
-
       - name: Install the browsers' system packages
-        working-directory: website
         timeout-minutes: 6
-        run: |
-          # apt keeps what it fetches in ~/apt-archives, which the cache restores and saves.
-          mkdir -p ~/apt-archives/partial
-          printf 'Dir::Cache::Archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' ~/apt-archives \
-            | sudo tee /etc/apt/apt.conf.d/90-redlines-archives > /dev/null
-          echo "$(find ~/apt-archives -name '*.deb' | wc -l) archives restored"
-          for attempt in 1 2; do
-            if [ "$attempt" = 2 ]; then
-              # The first try's mirror was slow or failed: ask Ubuntu's own archive first.
-              { echo 'http://archive.ubuntu.com/ubuntu/'; cat /etc/apt/apt-mirrors.txt 2> /dev/null; } \
-                | sudo tee /etc/apt/apt-mirrors.txt.next > /dev/null
-              sudo mv /etc/apt/apt-mirrors.txt.next /etc/apt/apt-mirrors.txt
-            fi
-            echo "Mirrors: $(paste -sd ' ' /etc/apt/apt-mirrors.txt 2> /dev/null)"
-            # As root, so that the cut-off stops apt with it and frees apt's lock for the next try.
-            sudo env "PATH=$PATH" timeout -k 10 120 ./node_modules/.bin/playwright install-deps chromium webkit && exit 0
-            echo "::warning::Installing the system packages stalled or failed (try $attempt of 2)"
-          done
-          echo "::error::The browsers' system packages did not install in two tries of two minutes: apt or its mirror is stalled, not the site"
-          exit 1
-
-      - name: Keep the browsers' system packages
-        if: ${{ steps.apt-cache.outputs.cache-hit != 'true' }}
-        run: |
-          # Only this image's archives, readable by the cache.
-          sudo apt-get autoclean -qq
-          sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
-          rm -rf ~/apt-archives/partial ~/apt-archives/lock
-
-      - name: Save the browsers' system packages
-        if: ${{ steps.apt-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/browser-system-packages
         with:
-          path: ~/apt-archives
-          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+          playwright: ${{ github.workspace }}/website/node_modules/.bin/playwright
+          version: ${{ steps.playwright.outputs.version }}
 
       - name: Install the browsers
         working-directory: website
