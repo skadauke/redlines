@@ -22,6 +22,7 @@ import {
   wake,
   withList,
 } from './epic-close.mjs';
+import { formatFinal, judgeNamed, namedFinalIn } from './epic-final.mjs';
 import { check, gather as gatherFixes } from './epic-fixes.mjs';
 import { GitHub, runsIn } from './epic-scorecard.mjs';
 
@@ -383,13 +384,13 @@ async function epicIssue(gh, epic) {
       await gh.graphql(query, { owner: gh.owner, name: gh.name, n: epic, after })
     );
     const node = data.repository.issue;
-    if (!node) return { issue: null, records: [] };
+    if (!node) return { issue: null, records: [], comments };
     issue ??= toIssue(node);
     comments.push(...node.comments.nodes);
     if (!node.comments.pageInfo.hasNextPage) break;
     after = node.comments.pageInfo.endCursor;
   }
-  return { issue, records: readProofs(comments) };
+  return { issue, records: readProofs(comments), comments };
 }
 
 /**
@@ -504,6 +505,74 @@ async function finalPrOf(gh, epic) {
 }
 
 /**
+ * The final PR: the one the Epic's issue names (#2210; `assume` stands in for the comment, for a
+ * look before it is written), judged, else the pull request from `epic/<n>`.
+ * @param {GitHub} gh @param {number} epic
+ * @param {{ body: string, createdAt: string, lastEditedAt?: string | null, url: string,
+ *   authorAssociation: string }[]} comments the Epic issue's
+ * @param {number | null} [assume]
+ * @returns {Promise<{ finalPr: Facts['finalPr'], finalNamed: Facts['finalNamed'] }>}
+ */
+async function finalFor(gh, epic, comments, assume = null) {
+  const named = assume ? { number: assume, pinned: null, url: null } : namedFinalIn(comments);
+  if (!named) return { finalPr: await finalPrOf(gh, epic), finalNamed: null };
+  const judged = await judgeNamed(gh, epic, named.number, named.pinned);
+  const finalNamed = { number: named.number, refused: judged.refused, url: named.url };
+  const pr = judged.pr;
+  if (judged.refused || !pr || pr.state === 'CLOSED') return { finalPr: null, finalNamed };
+  return {
+    finalPr: {
+      number: pr.number,
+      url: pr.url,
+      state: pr.state,
+      isDraft: pr.isDraft,
+      headSha: pr.headSha,
+      mergeSha: pr.mergeSha,
+      mergedAt: pr.mergedAt,
+      checks: pr.checks,
+      headRefName: pr.headRefName,
+      pinned: judged.pinned,
+    },
+    finalNamed,
+  };
+}
+
+/**
+ * A warning when the pinned commit is behind `epic/<n>`'s tip: the pull request leaves out that
+ * many of the Epic's commits, which is a pinned build's way, or the wrong pull request. Null when
+ * it holds the tip. The comment is written either way.
+ * @param {number} epic @param {number} number @param {{ pinned: string | null, behind?: number | null }} judged
+ */
+export function behindWords(epic, number, judged) {
+  if (!judged.behind) return null;
+  const n = judged.behind;
+  return (
+    `Note: ${n} commit${n === 1 ? '' : 's'} of \`epic/${epic}\` after ` +
+    `${judged.pinned?.slice(0, 9)} ${n === 1 ? "isn't" : "aren't"} in #${number}: ` +
+    'right for a pinned build, wrong if another pull request was meant'
+  );
+}
+
+/**
+ * `--final <PR>`: names the Epic's final PR in a comment on its issue, once GitHub says it counts:
+ * into main, open or merged, from this repository, by its owner, and bringing a commit of
+ * `epic/<n>`, which the comment records (the branch goes at clean-up).
+ * @param {Args} args
+ */
+export async function nameFinal(args) {
+  const epic = /** @type {number} */ (args.epic);
+  const number = /** @type {number} */ (args.final);
+  const gh = new GitHub(args.repo);
+  const judged = await judgeNamed(gh, epic, number, null);
+  if (judged.refused || !judged.pinned) {
+    throw new Error(`#${number} can't be Epic #${epic}'s final PR: ${judged.refused}`);
+  }
+  const behind = behindWords(epic, number, judged);
+  if (behind) process.stderr.write(`${behind}\n`);
+  await comment(gh, epic, formatFinal(epic, number, judged.pinned), args.dryRun);
+}
+
+/**
  * `Postmortem: Epic #<n>`, the issue the postmortem workflow opens.
  * @param {GitHub} gh @param {number} epic @returns {Promise<Facts['postmortem']>}
  */
@@ -590,6 +659,7 @@ function deepSuitesAt(root, sha) {
 function candidates(facts) {
   const head = facts.finalPr?.headSha ?? facts.branchSha;
   const shas = [
+    facts.finalPr?.pinned ?? '',
     ...(facts.deepRuns ?? []).map((run) => run.headSha),
     ...(facts.ciRuns ?? []).filter((run) => run.conclusion === 'success').map((run) => run.headSha),
     ...facts.records.map((record) => record.sha ?? ''),
@@ -730,11 +800,13 @@ export async function gather(epic, args) {
   let prs;
   /** @type {Facts['finalPr']} */
   let finalPr;
+  /** @type {Facts['finalNamed']} */
+  let finalNamed;
   try {
     ground = await epicIssue(gh, epic);
     milestone = await milestoneOf(gh, epic);
     prs = await lanePrs(gh, epic);
-    finalPr = await finalPrOf(gh, epic);
+    ({ finalPr, finalNamed } = await finalFor(gh, epic, ground.comments, args.assumeFinal));
   } catch (error) {
     return blindFacts(epic, args, now, whyFailed(error), local, ledger);
   }
@@ -745,11 +817,35 @@ export async function gather(epic, args) {
     ...(await branchesNamed(gh, `e${epic}-`)),
     ...(await branchesNamed(gh, `claude/e${epic}-`)),
     ...(await branchesNamed(gh, 'screenshots/')),
+    // A named final PR's own branch (#2210), which the clean-up deletes too.
+    ...(finalPr?.pinned && finalPr.headRefName && !finalPr.headRefName.startsWith(`epic/${epic}`)
+      ? (await branchesNamed(gh, finalPr.headRefName)).filter(
+          (branch) => branch.name === finalPr.headRefName,
+        )
+      : []),
   ]);
   const branchSha = named?.find((branch) => branch.name === `epic/${epic}`)?.sha ?? null;
   const head = finalPr?.headSha ?? branchSha;
   const merged = finalPr?.mergedAt ?? null;
   const since = merged ? `created=${encodeURIComponent(`>=${merged}`)}&` : '';
+  // Runs are dispatched on the Epic's branch, and on a named final PR's own (a pinned build's).
+  const branches = [
+    `epic/${epic}`,
+    ...(finalPr?.pinned && finalPr.headRefName && finalPr.headRefName !== `epic/${epic}`
+      ? [finalPr.headRefName]
+      : []),
+  ];
+  /** @param {string} workflow @param {string} query */
+  const runsOn = async (workflow, query) =>
+    (
+      await Promise.all(
+        branches.map((branch) =>
+          runsOf(gh, workflow, `${query}branch=${encodeURIComponent(branch)}`),
+        ),
+      )
+    )
+      .flat()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   /** @type {Facts} */
   const facts = {
@@ -761,6 +857,7 @@ export async function gather(epic, args) {
     milestone,
     prs,
     finalPr,
+    finalNamed,
     branchSha,
     fixes: finalPr
       ? await attempt('the Fixes list', async () => {
@@ -785,12 +882,12 @@ export async function gather(epic, args) {
         })
       : [],
     ciRuns: await attempt('the dispatched CI runs', () =>
-      runsOf(gh, 'ci.yml', `event=workflow_dispatch&branch=${encodeURIComponent(`epic/${epic}`)}`),
+      runsOn('ci.yml', 'event=workflow_dispatch&'),
     ),
     deepRuns: head
       ? await attempt('the deep runs', async () => {
           // Dispatched on the Epic's branch: at its head, or at a commit before it (`inert`).
-          const runs = await runsOf(gh, 'deep.yml', `branch=${encodeURIComponent(`epic/${epic}`)}`);
+          const runs = await runsOn('deep.yml', '');
           return Promise.all(
             runs.map(async (deep) => ({
               ...deep,
@@ -1026,7 +1123,8 @@ export async function prove(args) {
   if (args.file) {
     // The Test Drive page's source names its build by the commit in the build tag.
     const page = readFileSync(args.file, 'utf8');
-    const merged = (await finalPrOf(gh, epic))?.mergedAt;
+    const merged = (await finalFor(gh, epic, (await epicIssue(gh, epic)).comments)).finalPr
+      ?.mergedAt;
     const builds = merged
       ? await runsOf(
           gh,

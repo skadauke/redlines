@@ -14,10 +14,18 @@
 //   node scripts/epic-close.mjs <epic> --write             ticks the postmortem issue's list
 //   node scripts/epic-close.mjs <epic> --close             closes the Epic, when every step is done
 //   node scripts/epic-close.mjs <epic> --hourly            --write, --close, the page's data and what to wake for
+//   node scripts/epic-close.mjs <epic> --final <PR>        names the final PR, when its head isn't epic/<n>
 //
 // Options: `--repo <owner/name>`, `--ledger <folder>` (the coordinator's ledger of the Epic; found
 // by itself under the main checkout's `.superpowers/sdd/`), `--no-local` (don't look at this
-// machine), `--dry-run` (print what a writing command would send, and send nothing).
+// machine), `--dry-run` (print what a writing command would send, and send nothing),
+// `--assume-final <PR>` (judge as if the issue named <PR> as the final PR: a look before
+// `--final` is written; with --write, --close or --hourly only under --dry-run).
+//
+// The final PR is the pull request from `epic/<n>` into main, unless the Epic's issue names
+// another (`--final`, epic-final.mjs, #2210): a build pinned at one commit of the Epic's branch,
+// with fixes on top, merges from a branch of its own. Then that pull request's head, and its merge
+// commit after the merge, is the finished code, as `epic/<n>`'s head is otherwise.
 //
 // A step is one of two kinds. Where a script can look, it looks ("looks"): GitHub, and the Mac it
 // runs on for what is only there (worktrees, branches, processes). Where only a person or an agent
@@ -32,6 +40,7 @@
 
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { machineLine } from './epic-final.mjs';
 import { closedBy, proseOf } from './epic-fixes.mjs';
 import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
 
@@ -53,7 +62,9 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   mergedAt: string | null, labels: string[], author: string, crossRepository: boolean }} LanePr
  * @typedef {{ number: number, url: string, state: 'OPEN' | 'MERGED' | 'CLOSED', isDraft: boolean,
  *   headSha: string, mergeSha: string | null, mergedAt: string | null,
- *   checks: string | null }} FinalPr
+ *   checks: string | null, headRefName?: string, pinned?: string | null }} FinalPr
+ * `pinned`: for a final PR named on the Epic's issue (#2210), the commit of `epic/<n>` it brings;
+ * absent for the pull request from `epic/<n>` itself.
  * @typedef {{ id: number, status: string, conclusion: string | null, createdAt: string,
  *   headSha: string, url: string, event: string, unsigned?: string[] | null }} WorkflowRun
  * `unsigned`, for a test build: the steps that sign, notarize and check it that didn't succeed
@@ -90,7 +101,10 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *     author: string | null } | null,
  *   remoteBranches: string[] | null, openHeads: string[] | null, budgets: Budget[] | null,
  *   inert: Record<string, boolean>,
- *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null }} Facts
+ *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null,
+ *   finalNamed?: { number: number, refused: string | null, url: string | null } | null }} Facts
+ * `finalNamed`: the final PR the Epic's issue names (#2210), and why it doesn't count, if it
+ * doesn't; then `finalPr` is null.
  * `blind`: why GitHub didn't give the check's ground (the Epic's issue, its milestone, its pull
  * requests); then nothing is judged, and every step is "not seen".
  */
@@ -148,6 +162,10 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The commit the closing steps are judged on: the final PR's head, else the Epic's branch.
  * @param {Facts} facts */
 export const headOf = (facts) => facts.finalPr?.headSha ?? facts.branchSha ?? null;
+
+/** The branch the finished code is on: the named final PR's, else the Epic's. @param {Facts} facts */
+export const finalBranch = (facts) =>
+  (facts.finalPr?.pinned && facts.finalPr.headRefName) || `epic/${facts.epic}`;
 
 /**
  * Files whose change leaves the code a run tested as it was: the docs, the website, the size
@@ -516,8 +534,15 @@ function judgeBudgets(facts) {
 /** @param {Facts} facts @returns {Verdict} */
 function judgeFinalPr(facts) {
   if (!facts.finalPr) {
+    if (facts.finalNamed?.refused) {
+      return missing(
+        `the Epic's issue names #${facts.finalNamed.number} as the final PR, and it doesn't ` +
+          `count: ${facts.finalNamed.refused}`,
+      );
+    }
     return missing(
-      `there is no pull request from \`epic/${facts.epic}\` into main: open it as a draft`,
+      `there is no pull request from \`epic/${facts.epic}\` into main: open it as a draft ` +
+        `(or, for a pinned build, name its own: \`--final <PR>\`)`,
     );
   }
   if (!facts.fixes) return unseen("GitHub didn't give the lane PRs' Fixes lines");
@@ -586,7 +611,7 @@ function judgeFullCi(facts) {
   }
   return missing(
     `no full run has tested ${short(head)}: ` +
-      `\`gh workflow run ci.yml --ref epic/${facts.epic}\``,
+      `\`gh workflow run ci.yml --ref ${finalBranch(facts)}\``,
   );
 }
 
@@ -596,7 +621,7 @@ function judgeDeep(facts) {
   if (!head) return missing('there is no finished code yet');
   if (!facts.deepRuns) return unseen(`GitHub didn't give the Deep runs of ${short(head)}`);
   const runs = facts.deepRuns.filter((run) => isHead(facts, run.headSha));
-  const how = `\`gh workflow run deep.yml --ref epic/${facts.epic} -f fuzz=300\``;
+  const how = `\`gh workflow run deep.yml --ref ${finalBranch(facts)} -f fuzz=300\``;
   if (!runs.length) return missing(`no deep run has tested ${short(head)}: ${how}`);
   const busy = runs.find(inProgress);
   const whole = runs.find((run) => run.conclusion === 'success');
@@ -876,17 +901,33 @@ function judgeRemoteBranches(facts) {
         `${lanes.length > 4 ? ', …' : ''}`,
     );
   }
-  if (facts.remoteBranches.includes(`epic/${facts.epic}`)) {
+  // A pinned build's final PR merged from a branch of its own (#2210): it goes too, before the
+  // Epic's branch, which goes last.
+  const own = finalBranch(facts);
+  const finals = [...(own !== `epic/${facts.epic}` ? [own] : []), `epic/${facts.epic}`];
+  const left = finals.filter((branch) => facts.remoteBranches?.includes(branch));
+  if (left.length) {
+    const epicOnly = left.length === 1 && left[0] === `epic/${facts.epic}`;
+    const named = left.map((branch) => `\`${branch}\``).join(' and ');
     if (judgeMainGreen(facts).state !== 'done') {
       return waiting(
-        `\`epic/${facts.epic}\` stays until main's 24 hours have passed, and goes last`,
+        epicOnly
+          ? `${named} stays until main's 24 hours have passed, and goes last`
+          : `${named} stay${left.length > 1 ? '' : 's'} until main's 24 hours have passed; ` +
+              `\`epic/${facts.epic}\` goes last`,
         'time',
       );
     }
-    return missing(`\`epic/${facts.epic}\` is still on GitHub: delete it, last`);
+    return missing(
+      epicOnly
+        ? `${named} is still on GitHub: delete it, last`
+        : `${named} ${left.length > 1 ? 'are' : 'is'} still on GitHub: delete ` +
+            `${left.length > 1 ? 'them' : 'it'}, \`epic/${facts.epic}\` last`,
+    );
   }
   return done(
-    `no branch of the Epic's is left on GitHub, and \`epic/${facts.epic}\` is gone${keptWords}`,
+    `no branch of the Epic's is left on GitHub, and ${finals.map((b) => `\`${b}\``).join(' and ')} ` +
+      `${finals.length > 1 ? 'are' : 'is'} gone${keptWords}`,
   );
 }
 
@@ -1541,6 +1582,8 @@ export function stateOf(facts, verdicts) {
       url: facts.finalPr.url,
       state: facts.finalPr.state,
       mergedAt: facts.finalPr.mergedAt,
+      named: !!facts.finalPr.pinned,
+      pinned: facts.finalPr.pinned ?? null,
     },
     postmortem: facts.postmortem && {
       number: facts.postmortem.number,
@@ -1686,13 +1729,11 @@ export function readProofs(comments) {
   const out = [];
   for (const comment of comments) {
     if (comment.authorAssociation !== 'OWNER') continue;
-    const at = comment.body.lastIndexOf(PROOF_START);
-    const end = at < 0 ? -1 : comment.body.indexOf(' -->', at);
-    if (end < 0) continue;
+    // The comment's own mark: a line of its own, not one quoted or in a code block (#2210).
+    const data = machineLine(comment.body);
+    if (data === null) continue;
     try {
-      const raw = /** @type {unknown} */ (
-        JSON.parse(comment.body.slice(at + PROOF_START.length, end))
-      );
+      const raw = /** @type {unknown} */ (JSON.parse(data));
       const parsed = /** @type {Partial<Proof>} */ (raw);
       if (typeof parsed.step !== 'string' || !STEPS.some((each) => each.id === parsed.step))
         continue;
@@ -1782,9 +1823,10 @@ export function journeysOf(report, list) {
 export function parseArgs(argv) {
   /**
    * @type {{ epic: number | null, repo: string, mode: 'report' | 'json' | 'checklist' | 'prove' |
-   *   'waits' | 'record' | 'hourly', write: boolean, close: boolean, dryRun: boolean,
+   *   'waits' | 'record' | 'hourly' | 'final', write: boolean, close: boolean, dryRun: boolean,
    *   local: boolean, ledger: string | null, step: string | null, words: string[],
-   *   note: string | null, file: string | null, report: string | null, sha: string | null }}
+   *   note: string | null, file: string | null, report: string | null, sha: string | null,
+   *   final: number | null, assumeFinal: number | null }}
    */
   const args = {
     epic: null,
@@ -1801,11 +1843,14 @@ export function parseArgs(argv) {
     file: null,
     report: null,
     sha: null,
+    final: null,
+    assumeFinal: null,
   };
   const usage =
     'usage: epic-close.mjs <epic> [--json | --checklist | --prove <step> <link> [--note <words>] ' +
-    '[--file <page>] | --waits <step> <words> | --record journeys [--report <file>] | --hourly] ' +
-    '[--write] [--close] [--dry-run] [--no-local] [--ledger <folder>] [--repo owner/name]';
+    '[--file <page>] | --waits <step> <words> | --record journeys [--report <file>] | --hourly | ' +
+    '--final <PR>] [--write] [--close] [--dry-run] [--assume-final <PR>] [--no-local] ' +
+    '[--ledger <folder>] [--repo owner/name]';
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
     const value = () => {
@@ -1829,7 +1874,14 @@ export function parseArgs(argv) {
     else if (arg === '--file') args.file = value();
     else if (arg === '--report') args.report = value();
     else if (arg === '--sha') args.sha = value();
-    else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${usage}`);
+    else if (arg === '--final' || arg === '--assume-final') {
+      const number = /^#?\d+$/.test(argv[i + 1] ?? '') ? Number(value().replace(/^#/, '')) : 0;
+      if (!number) throw new Error(`${arg} takes a pull request's number\n${usage}`);
+      if (arg === '--final') {
+        args.mode = 'final';
+        args.final = number;
+      } else args.assumeFinal = number;
+    } else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}\n${usage}`);
     else if (args.epic === null && /^#?\d+$/.test(arg)) args.epic = Number(arg.replace(/^#/, ''));
     else args.words.push(arg);
   }
@@ -1854,6 +1906,22 @@ export function parseArgs(argv) {
     }
   }
   if (args.mode === 'hourly') args.write = args.close = true;
+  if (args.assumeFinal !== null && (args.write || args.close) && !args.dryRun) {
+    throw new Error('--assume-final is a look: with --write, --close or --hourly, add --dry-run');
+  }
+  if (args.assumeFinal !== null && args.mode === 'final') {
+    throw new Error('--final names the final PR; --assume-final only looks as if it were named');
+  }
+  if (args.assumeFinal !== null && ['prove', 'waits', 'record'].includes(args.mode)) {
+    throw new Error(
+      `--assume-final changes only what is judged, and --${args.mode} judges nothing: leave it out`,
+    );
+  }
+  if (args.mode === 'final' && (args.write || args.close)) {
+    throw new Error(
+      '--final only writes its comment: run --write or --close after it, on their own',
+    );
+  }
   return args;
 }
 
@@ -1868,6 +1936,10 @@ async function main() {
   const io = await import('./epic-close-facts.mjs');
   if (args.mode === 'prove' || args.mode === 'waits' || args.mode === 'record') {
     await io.prove(args);
+    return;
+  }
+  if (args.mode === 'final') {
+    await io.nameFinal(args);
     return;
   }
   const facts = await io.gather(epic, args);

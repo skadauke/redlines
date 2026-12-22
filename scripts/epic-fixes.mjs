@@ -8,8 +8,8 @@
 // words (`Fixes #N`, `Closes #N`, `Resolves #N` and their other tenses; "Part of #N" and "Refs #N"
 // close nothing). It prints those issues as the final PR's Fixes lines, then the problems:
 // - an issue in the Epic's milestone labelled `fixed-on-epic` that no merged lane PR fixes;
-// - a Fixes line in the final PR (the open or merged PR from `epic/<epic>` into main, or
-//   `--final`) with no lane PR behind it;
+// - a Fixes line in the final PR (`--final`, else the one the Epic's issue names, #2210, else the
+//   open or merged PR from `epic/<epic>` into main) with no lane PR behind it;
 // - an issue a lane PR fixes that the final PR leaves out;
 // - a number that a closing word names and that is a pull request, not an issue (#1534): prose
 //   such as "did say Fixes: #1055" reads as a closing word to GitHub as well. It asks GitHub which
@@ -32,6 +32,7 @@
 import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { namedFinal } from './epic-final.mjs';
 
 // ---------------------------------------------------------------------------------------------
 // Reading bodies: no network, so the tests feed them strings.
@@ -353,6 +354,30 @@ async function graphql(query, variables) {
 }
 
 /**
+ * A client for epic-final.mjs: GraphQL, and REST for the comparisons it asks for.
+ * @param {string} owner @param {string} name
+ * @returns {import('./epic-final.mjs').Client}
+ */
+function client(owner, name) {
+  return {
+    owner,
+    name,
+    graphql,
+    fetch: async (path) => {
+      const res = await globalThis.fetch(`https://api.github.com${path}`, {
+        headers: {
+          authorization: `Bearer ${token()}`,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'epic-fixes',
+        },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}\n${await res.text()}`);
+      return { body: /** @type {unknown} */ (await res.json()) };
+    },
+  };
+}
+
+/**
  * @typedef {{ pageInfo: { hasNextPage: boolean, endCursor: string | null },
  *   nodes: { number: number, body: string, state: string, mergedAt: string | null }[] }} PrPage
  */
@@ -476,6 +501,8 @@ export async function gather(epic, final, repo) {
   const lanePrs = await prs(owner, name, { base: `epic/${epic}` }, ['MERGED']);
   /** @type {{ number: number, body: string, mergedAt: string | null } | null} */
   let finalPr;
+  /** @type {Awaited<ReturnType<typeof namedFinal>>} */
+  let namedOnIssue;
   if (final) {
     /** @typedef {{ number: number, body: string, mergedAt: string | null }} FinalPr */
     const data = /** @type {{ repository: { pullRequest: FinalPr } }} */ (
@@ -495,6 +522,16 @@ export async function gather(epic, final, repo) {
       )
     );
     finalPr = data.repository.pullRequest;
+  } else if ((namedOnIssue = await namedFinal(client(owner, name), epic))) {
+    // A final PR the Epic's issue names (#2210): one that doesn't count is an error, not none.
+    const { pr, refused } = namedOnIssue;
+    if (refused || !pr) {
+      throw new Error(
+        `Epic #${epic}'s issue names #${namedOnIssue.named.number} as its final PR, which ` +
+          `doesn't count: ${refused}`,
+      );
+    }
+    finalPr = { number: pr.number, body: pr.body, mergedAt: pr.mergedAt };
   } else {
     const finals = await prs(owner, name, { base: 'main', head: `epic/${epic}` }, [
       'OPEN',
