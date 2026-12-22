@@ -1757,11 +1757,21 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
   );
   if (!found) return null;
   // The next line at the item's text column: the marker's width and the spaces after it (in a task,
-  // the ones in front of the box), one where there are none, or tabs, or more than four, which
-  // CommonMark reads as one space and indented code (#2065's review: `-  \⏎   x`, not `  x`).
+  // the ones in front of the box), one where there are none, or more than four, which CommonMark
+  // reads as one space and indented code (#2065's review: `-  \⏎   x`, not `  x`). A tab alone
+  // after the marker is written as a tab, as `continuation` writes the lines after it: it goes on to
+  // the next tab stop, the item's text column (`-\t\⏎ \tx`, #2119). Spaces and tabs mixed, and a
+  // tab in front of a box with no space after it, keep the one space: there the tracked layer can't
+  // write a line at the tab's column (#2145's review: `- a⏎  1.  \t` was refused).
   const lead = found[3] ? /^[ \t]*/.exec(found[3])![0] : found[4]!;
-  const spaces = lead.includes('\t') || lead.length < 1 || lead.length > 4 ? 1 : lead.length;
-  const cont = `${found[1]!}${' '.repeat(found[2]!.length + spaces)}`;
+  const boxed = found[3] && !found[4];
+  const after =
+    lead === '\t' && !boxed
+      ? lead
+      : lead.includes('\t') || lead.length < 1 || lead.length > 4
+        ? ' '
+        : lead;
+  const cont = `${found[1]!}${' '.repeat(found[2]!.length)}${after}`;
   const insert = `${found[4] ? '' : ' '}\\\n${cont}${EMPTY_LINE_HOLD}`;
   return {
     changes: [{ from: head, insert }],
