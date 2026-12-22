@@ -770,7 +770,20 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
   const n = line.number;
   const tight = tightListAround(state, line);
   if (tight) return going(tight);
-  const other = plainBlank(n - 1) ? n - 1 : plainBlank(n + 1) ? n + 1 : n;
+  // The blank line that goes with it is one of the same quotes, where one is beside it: at a quote's
+  // first line in an item, the line above is the item's and the one below the quote's (`  First.⏎⏎
+  // > ⏎  >⏎  > a`), and the item's taken out made `  >` of it, a change no mark holds (#2088).
+  const quotes = (k: number) => (doc.line(k).text.match(/>/g) ?? []).length;
+  const alike = (k: number) => plainBlank(k) && quotes(k) === quotes(n);
+  const other = alike(n - 1)
+    ? n - 1
+    : alike(n + 1)
+      ? n + 1
+      : plainBlank(n - 1)
+        ? n - 1
+        : plainBlank(n + 1)
+          ? n + 1
+          : n;
   const a = Math.min(n, other);
   const b = Math.max(n, other);
   let from: number;

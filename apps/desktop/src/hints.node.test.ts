@@ -1,3 +1,4 @@
+// @whole-tree: the app's and the plugins' sources
 // Every hint the app draws is one style, the notifications' grays (#684, docs/widgets.md): the
 // theme's card ground, its ink and its rule, at the interface's small size. It is never the
 // system's black bubble with white text. Style sources are read as files, as the interface-text

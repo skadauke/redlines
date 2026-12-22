@@ -1,3 +1,4 @@
+// @whole-tree: the spelling dictionaries' licenses
 // The acknowledgements, as the Markdown document the app shows in a window of its own (#1597): the
 // notices of what the app includes, a heading for each package with its license. The file the app
 // ships in its resources (`src-tauri/notices/third-party-notices.txt`) stays the source; these tests

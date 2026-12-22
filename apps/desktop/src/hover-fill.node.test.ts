@@ -1,3 +1,4 @@
+// @whole-tree: reads style sources of other packages
 // One hover fill for every button and row, and the item the keys chose marked with that same fill and
 // no ring (#1247). The sheet (journeys/tests/sheet.spec.ts) reads the computed styles in WebKit;
 // this holds the sources to it where a journey isn't run: a button or row of these files that shows

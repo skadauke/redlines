@@ -1,3 +1,4 @@
+// @not-whole-tree: it tests the script's reading, with no files read
 // The unused-code script's reading of a module and its entry globs (#1345): no files read.
 import { describe, expect, it } from 'vitest';
 import { ENTRIES, globToRegExp, namesDependency, readModule, throughReexport } from './unused.mjs';

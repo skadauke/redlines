@@ -1,3 +1,4 @@
+// @whole-tree: reads agent-tools' tools.ts and src-tauri's openclaw-tools.json
 // The node of an OpenClaw connection publishes the six tools of `packages/agent-tools` to its
 // Gateway (src-tauri/src/agents/openclaw_nodes.rs). The app's Rust side holds a copy of them
 // (`openclaw-tools.json`), so that a connection can come up when the app opens, before any window

@@ -11,6 +11,7 @@ import { blankOf, continuation, type KeyEdit, nothing, returnAtEnd } from './edi
 import { trackedEditAnnotation } from '../tracked/field.ts';
 import { openBlock, returnAnnotation, setOpenEffect } from './open.ts';
 import { type Block, blockAt } from './structure.ts';
+import { minOf } from '../many.ts';
 
 /** The kinds of block that take code keys. */
 const CODE_KEYS = new Set(['code', 'math', 'html', 'front-matter']);
@@ -362,7 +363,7 @@ function planCodeTabAs(
     // one change from the first line it outdents through the line break under the code, which the
     // tracked writer holds as a replacement of the code and that break.
     const after = mapped.mapPos(lastLine.to + 1);
-    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const from = minOf(changes.map((change) => (change as { from: number }).from));
     const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), after);
     return {
       changes: [{ from, to: lastLine.to + 1, insert: `${text}${blankOf(cont)}\n` }],
@@ -374,7 +375,7 @@ function planCodeTabAs(
     // Lines through the last taken out of indented code (the whole block selected, as #1321 says
     // to outdent it): one change over them, which the tracked writer holds as a replacement of
     // the code, where a change a line would end the code block under the others.
-    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const from = minOf(changes.map((change) => (change as { from: number }).from));
     const text = mapped.apply(doc).sliceString(mapped.mapPos(from, -1), mapped.mapPos(lastLine.to));
     return {
       changes: [{ from, to: lastLine.to, insert: text }],
