@@ -66,11 +66,12 @@ const NEGATION =
 const QUOTED = /"[^"\n]{0,200}"|“[^”\n]{0,200}”/g;
 
 /**
- * A closing word that waits for something: "Close #1850 after that run" (#2210). Narrow on
- * purpose: "Fixes #12 when the list is empty" or "… if a cell holds a pipe" says what a real fix
- * fixes, and "once and for all" waits for nothing.
+ * A closing word that waits for something: "Close #1850 after that run", "… once #2177 merges"
+ * (#2210). Narrow on purpose: "Fixes #12 when the list is empty", "… if a cell holds a pipe",
+ * "… after an undo" or "… once the list is empty" says what a real fix fixes. `after` and `once`
+ * wait only on something named: "that", "this", "it" or a number.
  */
-const CONDITION = /^[\s,]*(?:after|until|as soon as|once (?:that|it|the))\b/i;
+const CONDITION = /^[\s,]*(?:until|as soon as|(?:after|once) (?:that|this|it|#\d+))\b/i;
 
 /** What joins a second closing word, a bare verb, to a negated first: "does not close #5 or fix #6". */
 const JOINED = /^\s*,?\s*(?:or|and|nor)\s*$/i;

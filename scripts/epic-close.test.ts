@@ -1,6 +1,6 @@
 // The closing check (#1858): one list of steps, each proving itself. No network: an Epic is a
 // fixture, finished in every step, and each test takes one proof away.
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,9 @@ import {
   formatChecklist,
   formatProof,
   formatReport,
+  allowanceFree,
   isInert,
+  sizeCheckOf,
   journeysOf,
   judge,
   laneOfBranch,
@@ -1216,7 +1218,13 @@ describe("Epic #1899's closing judges (#2210)", () => {
         changed: files,
       },
     ];
-    facts.sizeCheck = { conclusion: 'success', url: STATIC, sha: HEAD };
+    facts.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 9,
+    };
     return facts;
   }
 
@@ -1225,9 +1233,9 @@ describe("Epic #1899's closing judges (#2210)", () => {
       state: 'done',
       proof:
         'set at ccccccccc (2026-01-10 08:00 UTC), and after it 3 files of bundled code changed ' +
-        "(the first: packages/format/src/agent.ts), and the final PR's `CI / static` job held " +
-        'every budget at aaaaaaaaa with no Epic allowance; a budget may sit up to one KB above ' +
-        'what the code now measures',
+        '(the first: packages/format/src/agent.ts), and `CI / static` held every budget at ' +
+        'aaaaaaaaa with no Epic allowance (workflow_dispatch run 9); a budget may sit up to one ' +
+        'KB above what the code now measures',
       link: STATIC,
     });
   });
@@ -1235,10 +1243,17 @@ describe("Epic #1899's closing judges (#2210)", () => {
   it('wants the budgets set again when CI / static failed, is missing, or ran at another commit', () => {
     const want =
       '3 files of bundled code changed after apps/website-embed/size-budget.json was last set ' +
-      "(ccccccccc): measure and set it again, or let the final PR's `CI / static` job pass at " +
-      'the finished code (the first: packages/format/src/agent.ts)';
+      '(ccccccccc): measure and set it again, or let `CI / static` pass at the finished code ' +
+      "without the Epic's allowance (the final PR's own run, or a dispatch) (the first: " +
+      'packages/format/src/agent.ts)';
     const failed = reverted();
-    failed.sizeCheck = { conclusion: 'failure', url: STATIC, sha: HEAD };
+    failed.sizeCheck = {
+      conclusion: 'failure',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
     expect(judge(failed)['budgets']?.missing).toBe(want);
     // Another check passed, the whole rollup even, but no `static` job ran there.
     const absent = reverted();
@@ -1246,10 +1261,22 @@ describe("Epic #1899's closing judges (#2210)", () => {
     expect(absent.finalPr?.checks).toBe('SUCCESS');
     expect(judge(absent)['budgets']?.missing).toBe(want);
     const elsewhere = reverted();
-    elsewhere.sizeCheck = { conclusion: 'success', url: STATIC, sha: 'c'.repeat(40) };
+    elsewhere.sizeCheck = {
+      conclusion: 'success',
+      url: STATIC,
+      sha: 'c'.repeat(40),
+      event: 'pull_request',
+      runId: 9,
+    };
     expect(judge(elsewhere)['budgets']?.missing).toBe(want);
     const skipped = reverted();
-    skipped.sizeCheck = { conclusion: 'skipped', url: STATIC, sha: HEAD };
+    skipped.sizeCheck = {
+      conclusion: 'skipped',
+      url: STATIC,
+      sha: HEAD,
+      event: 'pull_request',
+      runId: 9,
+    };
     expect(judge(skipped)['budgets']?.state).toBe('missing');
   });
 
@@ -1295,5 +1322,113 @@ describe("Epic #1899's closing judges (#2210)", () => {
     expect(() => formatProof({ step: 'walk', link: 'https://x/y', note: 'a\n```\nb' })).toThrow(
       'hide its own mark',
     );
+  });
+});
+
+describe("the size check read without the Epic's allowance (the second look at #2221)", () => {
+  /** A `static` check run, and the CI run it belongs to. */
+  const check = (suite: number, conclusion: string, startedAt: string) => ({
+    name: 'static',
+    conclusion,
+    url: `${URL}/actions/runs/${suite}/job/1`,
+    sha: HEAD,
+    startedAt,
+    suite,
+  });
+  const run = (suite: number, event: string, headBranch: string) => ({
+    id: suite * 10,
+    event,
+    headBranch,
+    suite,
+  });
+  // epic/100's head is the final PR's head: a push to the Epic and the PR into main, racing.
+  const bases = { 'epic/100': ['main'], 'coord/build-25': ['main'], 'e100-l1-x': ['epic/100'] };
+
+  it('never counts a push to epic/*, however new and whatever its result', () => {
+    const pushPassedNewer = sizeCheckOf(
+      [check(1, 'failure', '2026-01-10T10:00:00Z'), check(2, 'success', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(pushPassedNewer).toMatchObject({
+      conclusion: 'failure',
+      event: 'pull_request',
+      runId: 10,
+    });
+    const prPassedPushFailedNewer = sizeCheckOf(
+      [check(1, 'success', '2026-01-10T10:00:00Z'), check(2, 'failure', '2026-01-10T10:00:06Z')],
+      [run(1, 'pull_request', 'epic/100'), run(2, 'push', 'epic/100')],
+      bases,
+    );
+    expect(prPassedPushFailedNewer).toMatchObject({ conclusion: 'success', event: 'pull_request' });
+    expect(
+      sizeCheckOf(
+        [check(2, 'success', '2026-01-10T10:00:06Z')],
+        [run(2, 'push', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+  });
+
+  it('counts a manual run without the allowance, and judges the budgets by it', () => {
+    const manual = sizeCheckOf(
+      [check(3, 'success', '2026-01-10T11:00:00Z')],
+      [run(3, 'workflow_dispatch', 'coord/build-25')],
+      bases,
+    );
+    expect(manual).toEqual({
+      conclusion: 'success',
+      url: `${URL}/actions/runs/3/job/1`,
+      sha: HEAD,
+      event: 'workflow_dispatch',
+      runId: 30,
+    });
+    // A dispatch on epic/*, or of a branch with a pull request into epic/*, has the allowance.
+    expect(
+      sizeCheckOf([check(4, 'success', 'x')], [run(4, 'workflow_dispatch', 'epic/100')], bases),
+    ).toBeNull();
+    expect(
+      sizeCheckOf([check(5, 'success', 'x')], [run(5, 'workflow_dispatch', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // A pull request from a branch that went into epic/* may be that one: not counted.
+    expect(
+      sizeCheckOf([check(6, 'success', 'x')], [run(6, 'pull_request', 'e100-l1-x')], bases),
+    ).toBeNull();
+    // Another job, or a check of no CI run here, is none.
+    expect(
+      sizeCheckOf(
+        [{ ...check(7, 'success', 'x'), name: 'test' }],
+        [run(7, 'pull_request', 'epic/100')],
+        bases,
+      ),
+    ).toBeNull();
+    expect(sizeCheckOf([check(8, 'success', 'x')], [], bases)).toBeNull();
+  });
+
+  it("mirrors ci.yml's allowance: a change to the workflow's lines fails here first", () => {
+    const ci = readFileSync(path.join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8');
+    // The lines allowanceFree mirrors, word for word: change them, and change it with them.
+    for (const line of [
+      'epic=false',
+      'if [ "$EVENT" = pull_request ]; then',
+      '[[ "$BASE_REF" == epic/* ]] && epic=true',
+      'elif [[ "$REF_NAME" == epic/* ]]; then',
+      'elif [ "$EVENT" = workflow_dispatch ]; then',
+      'if grep -q \'^epic/\' <<< "$bases"; then',
+      "REDLINES_SIZE: ${{ needs.changes.outputs.epic == 'true' && 'epic' || '' }}",
+    ]) {
+      expect(ci).toContain(line);
+    }
+    const target = ci.slice(ci.indexOf('epic=false'), ci.indexOf('echo "epic=$epic"'));
+    // Every line that sets the allowance, and only those: a new one wants a rule here.
+    expect([...target.matchAll(/epic=true/g)]).toHaveLength(4);
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'epic/100', bases: ['main'] })).toBe(
+      true,
+    );
+    expect(allowanceFree({ event: 'pull_request', headBranch: 'x', bases: ['epic/100'] })).toBe(
+      false,
+    );
+    expect(allowanceFree({ event: 'push', headBranch: 'main', bases: [] })).toBe(false);
+    expect(allowanceFree({ event: 'schedule', headBranch: 'main', bases: [] })).toBe(false);
   });
 });

@@ -480,7 +480,14 @@ describe("Epic #1899's Fixes list, read as its lane PRs were written (#2210)", (
   it('takes "Close #N after that run" as closing nothing yet, and "Fixes #N when …" as a fix', () => {
     expect(laneCloses(pr2068, REPO)).toEqual([2061]);
     expect(laterIn(pr2068, REPO)).toEqual([1850]);
-    for (const words of ['after that run', 'until then', 'as soon as it runs', 'once that ran']) {
+    for (const words of [
+      'after that run',
+      'until then',
+      'as soon as it runs',
+      'once that ran',
+      'after #2177 merges',
+      'once it is green',
+    ]) {
       expect(laneCloses(`Close #9 ${words}.`, REPO)).toEqual([]);
       expect(laterIn(`Close #9 ${words}.`, REPO)).toEqual([9]);
     }
@@ -489,6 +496,9 @@ describe("Epic #1899's Fixes list, read as its lane PRs were written (#2210)", (
       'Fixes #12 when the list is empty',
       'Fixes #12 if a table cell holds a pipe',
       'Fixes #12 once and for all',
+      'Fixes #12 after an undo',
+      'Fixes #12 once the list is empty',
+      'Fixes #12 after the first keystroke',
       'Fixes #9. After that, nothing.',
     ]) {
       expect(laneCloses(body, REPO)).toHaveLength(1);

@@ -19,6 +19,7 @@ import {
   readProofs,
   stateOf,
   step,
+  sizeCheckOf,
   wake,
   withList,
 } from './epic-close.mjs';
@@ -640,16 +641,47 @@ async function budgetsAt(gh, head) {
  * @returns {Promise<Facts['sizeCheck']>}
  */
 async function sizeCheckAt(gh, head) {
+  const api = `/repos/${gh.owner}/${gh.name}`;
   const { body } = await gh.fetch(
-    `/repos/${gh.owner}/${gh.name}/commits/${head}/check-runs?check_name=static&per_page=100`,
+    `${api}/commits/${head}/check-runs?check_name=static&filter=all&per_page=100`,
   );
   /** @type {{ check_runs: { name: string, conclusion: string | null, html_url: string,
-   *   head_sha: string, started_at: string | null, app: { slug: string } | null }[] }} */
+   *   head_sha: string, started_at: string | null, app: { slug: string } | null,
+   *   check_suite: { id: number } }[] }} */
   const found = /** @type {any} */ (body);
-  const run = found.check_runs
-    .filter((each) => each.name === 'static' && each.app?.slug === 'github-actions')
-    .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))[0];
-  return run ? { conclusion: run.conclusion, url: run.html_url, sha: run.head_sha } : null;
+  const checks = found.check_runs
+    .filter((each) => each.app?.slug === 'github-actions')
+    .map((each) => ({
+      name: each.name,
+      conclusion: each.conclusion,
+      url: each.html_url,
+      sha: each.head_sha,
+      startedAt: each.started_at,
+      suite: each.check_suite.id,
+    }));
+  // The CI workflow's runs at the head: their event and branch say whether they had the allowance.
+  const listed = await gh.fetch(
+    `${api}/actions/workflows/ci.yml/runs?head_sha=${head}&per_page=100`,
+  );
+  /** @type {{ workflow_runs: { id: number, event: string, head_branch: string,
+   *   check_suite_id: number }[] }} */
+  const ci = /** @type {any} */ (listed.body);
+  const runs = ci.workflow_runs.map((run) => ({
+    id: run.id,
+    event: run.event,
+    headBranch: run.head_branch ?? '',
+    suite: run.check_suite_id,
+  }));
+  /** @type {Record<string, string[]>} */
+  const bases = {};
+  for (const branch of new Set(runs.map((run) => run.headBranch))) {
+    const pulls = await gh.pages(
+      `${api}/pulls?state=all&head=${gh.owner}:${encodeURIComponent(branch)}&per_page=100`,
+      (page) => /** @type {{ base: { ref: string } }[]} */ (page),
+    );
+    bases[branch] = pulls.map((pr) => pr.base.ref);
+  }
+  return sizeCheckOf(checks, runs, bases);
 }
 
 /**

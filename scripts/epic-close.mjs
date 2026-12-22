@@ -103,9 +103,11 @@ import { mainAfterOf, sizeIn, time } from './epic-scorecard.mjs';
  *   inert: Record<string, boolean>,
  *   local: Local | null, ledger: Ledger | null, warnings: string[], blind?: string | null,
  *   finalNamed?: { number: number, refused: string | null, url: string | null } | null,
- *   sizeCheck?: { conclusion: string | null, url: string, sha: string } | null }} Facts
- * `sizeCheck`: the `static` job of the CI workflow at the finished code, which runs the size
- * steps (#2210); null when it didn't run there.
+ *   sizeCheck?: SizeCheck | null }} Facts
+ * `sizeCheck`: the newest `static` job of the CI workflow at the finished code that ran without
+ * the Epic's allowance (`sizeCheckOf`, #2210); null when none did.
+ * @typedef {{ conclusion: string | null, url: string, sha: string, event: string,
+ *   runId: number }} SizeCheck
  * `finalNamed`: the final PR the Epic's issue names (#2210), and why it doesn't count, if it
  * doesn't; then `finalPr` is null.
  * `blind`: why GitHub didn't give the check's ground (the Epic's issue, its milestone, its pull
@@ -513,13 +515,64 @@ const mergedIfPr = (facts) => (proof) => {
   return pr && pr.state !== 'MERGED' ? missing(`its pull request #${number} isn't merged`) : null;
 };
 
+/**
+ * Whether a CI run measured the bundles WITHOUT the Epic's allowance (#2210). It mirrors the
+ * "epic" lines of `.github/workflows/ci.yml`'s target step (`epic=false` … `fi`, which set
+ * `REDLINES_SIZE=epic` for the size steps), and `epic-close.test.ts` holds those lines to it:
+ * - `pull_request`: free unless its base is `epic/*` (`[[ "$BASE_REF" == epic/* ]] && epic=true`).
+ *   A finished run's own pull request isn't always listed, so the bases are those of every pull
+ *   request from its branch: any into `epic/*` and it doesn't count.
+ * - `workflow_dispatch`: free unless the branch is `epic/*` (`elif [[ "$REF_NAME" == epic/* ]]`)
+ *   or has a pull request into `epic/*` (`grep -q '^epic/' <<< "$bases"`; here open or not).
+ * - a push or a schedule never counts: on `epic/*` it has the allowance, and the final PR's head
+ *   is measured by its own pull request.
+ * @param {{ event: string, headBranch: string, bases: string[] }} run
+ */
+export function allowanceFree(run) {
+  if (run.bases.some((base) => base.startsWith('epic/'))) return false;
+  if (run.event === 'pull_request') return true;
+  if (run.event === 'workflow_dispatch') return !run.headBranch.startsWith('epic/');
+  return false;
+}
+
+/**
+ * The `static` job the budgets step reads (#2210): of the CI `static` check runs at the head,
+ * the newest of those whose workflow run measured without the Epic's allowance. A run with the
+ * allowance never counts, whatever its result and however new.
+ * @param {{ name: string, conclusion: string | null, url: string, sha: string,
+ *   startedAt: string | null, suite: number }[]} checks
+ * @param {{ id: number, event: string, headBranch: string, suite: number }[]} runs
+ * @param {Record<string, string[]>} bases the bases of every pull request from each branch
+ * @returns {SizeCheck | null}
+ */
+export function sizeCheckOf(checks, runs, bases) {
+  const free = checks
+    .filter((check) => check.name === 'static')
+    .flatMap((check) => {
+      const run = runs.find((each) => each.suite === check.suite);
+      if (!run) return [];
+      const ok = allowanceFree({ ...run, bases: bases[run.headBranch] ?? [] });
+      return ok ? [{ check, run }] : [];
+    })
+    .sort((a, b) => (b.check.startedAt ?? '').localeCompare(a.check.startedAt ?? ''));
+  const newest = free[0];
+  if (!newest) return null;
+  return {
+    conclusion: newest.check.conclusion,
+    url: newest.check.url,
+    sha: newest.check.sha,
+    event: newest.run.event,
+    runId: newest.run.id,
+  };
+}
+
 /** @param {Facts} facts @returns {Verdict} */
 function judgeBudgets(facts) {
   if (!facts.budgets) return unseen("GitHub didn't say when the budgets were last set");
   if (!facts.budgets.length) return missing('no size budget file was found at the finished code');
-  // After bundled code changed, a budget is still held when the final PR's own `CI / static` job,
-  // which runs both size steps with no Epic allowance on a pull request into main, passed at the
-  // finished code (#2210): the job read by its name, never the whole rollup.
+  // After bundled code changed, a budget is still held when a `CI / static` job that ran without
+  // the Epic's allowance (`sizeCheckOf`) passed at the finished code (#2210): the job read by its
+  // name, never the whole rollup, and a run with the allowance never counts.
   const head = headOf(facts);
   const size = facts.sizeCheck;
   const measured = !!size && size.conclusion === 'success' && !!head && size.sha === head;
@@ -534,8 +587,9 @@ function judgeBudgets(facts) {
     if (budget.changed.length) {
       return missing(
         `${count(budget.changed.length, 'file')} of bundled code changed after ${budget.file} ` +
-          `was last set (${short(budget.sha)}): measure and set it again, or let the final ` +
-          `PR's \`CI / static\` job pass at the finished code (the first: ${budget.changed[0]})`,
+          `was last set (${short(budget.sha)}): measure and set it again, or let \`CI / static\` ` +
+          "pass at the finished code without the Epic's allowance (the final PR's own run, or " +
+          `a dispatch) (the first: ${budget.changed[0]})`,
       );
     }
   }
@@ -546,9 +600,9 @@ function judgeBudgets(facts) {
     `set at ${shas.join(' and ')} (${time(newest?.date)}), and ` +
       (files.length && size
         ? `after it ${count(files.length, 'file')} of bundled code changed (the first: ` +
-          `${files[0]}), and the final PR's \`CI / static\` job held every budget at ` +
-          `${short(head)} with no Epic allowance; a budget may sit up to one KB above what the ` +
-          'code now measures'
+          `${files[0]}), and \`CI / static\` held every budget at ${short(head)} with no Epic ` +
+          `allowance (${size.event} run ${size.runId}); a budget may sit up to one KB above ` +
+          'what the code now measures'
         : 'no bundled code changed after'),
     files.length && size ? size.url : null,
   );
