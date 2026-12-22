@@ -1392,3 +1392,114 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     }
   },
 );
+
+// The keys in the paragraph ⇧↩ opens at the start of a callout's text, in a 1 MB file (#2176): with
+// Track Changes on, a letter there is written as a replacement of the head's paragraph, in the
+// callout's stretch of the file and mapped back, and while the paragraph is open the preview is
+// drawn again round it only. Each is held to a letter typed in a plain paragraph of the same file,
+// as the keys were before #2148 measured against it: ⇧↩ at most 3.2 times it (twice its 1.6), the
+// first letter at most 2.1 times it (twice its 1.05), and the letters after it as any letter is, at
+// most 1.2 times it, each plus 1 ms. Track Changes on and off. A timing test: it runs with
+// REDLINES_COST set, and a run over the bound is timed twice more before it fails.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of the keys in a paragraph opened in a callout, in a 1 MB file',
+  () => {
+    const CALLOUT = '> [!NOTE]\n> apples and pears, the callout’s text';
+    const LATER = 4;
+
+    function editorOf(tracking: boolean): Editor {
+      const doc = documentOf(1_000_000, 200);
+      const middle = doc.indexOf('\n\n', doc.length >> 1) + 2;
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, {
+        doc: `${doc.slice(0, middle)}${CALLOUT}\n\n${doc.slice(middle)}`,
+        author: ada,
+        tracking,
+      });
+      open.push(editor);
+      forceParsing(editor.view, editor.view.state.doc.length, 10_000);
+      return editor;
+    }
+
+    /** The document as it was, by undoing what a round did (untimed). */
+    function restore(view: EditorView, doc: string): void {
+      for (let n = 0; n < 40 && view.state.doc.toString() !== doc; n++) undo(view);
+      expect(view.state.doc.toString()).toBe(doc);
+      forceParsing(view, view.state.doc.length, 10_000);
+    }
+
+    const type = (view: EditorView, letter: string) =>
+      view.dispatch(view.state.replaceSelection(letter), { userEvent: 'input.type' });
+
+    /** Milliseconds for ⇧↩, the first letter and each later letter, over a few rounds. */
+    function callout(editor: Editor): { shift: number; first: number; later: number } {
+      const { view } = editor;
+      const doc = view.state.doc.toString();
+      const at = doc.indexOf('> apples') + 2;
+      const sum = { shift: 0, first: 0, later: 0 };
+      const rounds = 5;
+      for (let i = 0; i < rounds; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        let start = performance.now();
+        runScopeHandlers(
+          view,
+          new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+          'editor',
+        );
+        sum.shift += performance.now() - start;
+        start = performance.now();
+        type(view, 'x');
+        sum.first += performance.now() - start;
+        start = performance.now();
+        for (let n = 0; n < LATER; n++) type(view, 'y');
+        sum.later += (performance.now() - start) / LATER;
+        restore(view, doc);
+      }
+      return { shift: sum.shift / rounds, first: sum.first / rounds, later: sum.later / rounds };
+    }
+
+    /** Milliseconds per letter typed at the end of a plain paragraph of the same file. */
+    function plain(editor: Editor): number {
+      const { view } = editor;
+      const doc = view.state.doc.toString();
+      const at = doc.indexOf(', with', doc.length >> 2);
+      let total = 0;
+      const rounds = 5;
+      for (let i = 0; i < rounds; i++) {
+        view.dispatch({ selection: EditorSelection.cursor(at) });
+        const start = performance.now();
+        for (let n = 0; n < LATER; n++) type(view, 'y');
+        total += (performance.now() - start) / LATER;
+        restore(view, doc);
+      }
+      return total / rounds;
+    }
+
+    const BOUNDS = { shift: 3.2, first: 2.1, later: 1.2 } as const;
+
+    for (const tracking of [true, false]) {
+      it(`holds ⇧↩, the first letter and the later ones to a plain letter, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+        const editor = editorOf(tracking);
+        callout(editor);
+        plain(editor);
+        const attempt = (key: keyof typeof BOUNDS) => (): Held => {
+          const ours: number[] = [];
+          const theirs: number[] = [];
+          for (let turn = 0; turn < 3; turn++) {
+            ours.push(callout(editor)[key]);
+            theirs.push(plain(editor));
+          }
+          return { ours: median(ours), limit: BOUNDS[key] * median(theirs) + 1 };
+        };
+        for (const key of ['shift', 'first', 'later'] as const) {
+          const result = held(attempt(key)(), attempt(key));
+          console.log(
+            `cost: ${key} in a callout's opened paragraph, 1 MB, Track Changes ${tracking ? 'on' : 'off'}: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+          );
+          expect(result.ours, key).toBeLessThan(result.limit);
+        }
+      }, 600_000);
+    }
+  },
+);
