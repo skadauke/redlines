@@ -12,7 +12,7 @@
 // text is turned into Markdown (clipboard/paste-html.ts), which then goes in as a plain-text paste
 // does, through the guard above. Paste as Plain Text never reads HTML: it sends the text alone.
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
 import { dialectFacet } from '../dialect.ts';
@@ -446,12 +446,18 @@ const NOT_CONTAINED = /^[ \t]*(?:```|~~~|<|(?:[-*_=][ \t]*){2,}$)/;
  * (another person's pending change is never written into, around or apart by a placed paste, with
  * Track Changes on or off), or a line the container can't hold as it is.
  */
-function containedLines(state: EditorState, text: string, from: number): string | null {
+function containedLines(
+  state: EditorState,
+  text: string,
+  from: number,
+  clock: ParseClock,
+): string | null {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
   if (!CONTAINER_LINE.test(before)) return null;
-  // The block the caret is in, from the tree as far as it is parsed: no parse for a paste.
-  const tree = syntaxTree(state);
+  // The block the caret is in, from the tree through the caret's line, parsed within the paste's
+  // time (as `place` does); past it, the paste goes in as it came.
+  const tree = ensureSyntaxTree(state, line.to, clock.left()) ?? syntaxTree(state);
   if (tree.length < line.to) return null;
   let top = tree.resolveInner(from, -1);
   let inContainer = false;
@@ -490,12 +496,12 @@ function containedLines(state: EditorState, text: string, from: number): string 
  * in it (`containedLines`); false for any other paste, which goes in as it is. Plain text, Redlines'
  * own copy and Paste as Plain Text alike; Markdown and HTML go by `place`, unchanged (#2259).
  */
-function containerPaste(view: EditorView, event: ClipboardEvent): boolean {
+function containerPaste(view: EditorView, event: ClipboardEvent, clock: ParseClock): boolean {
   if (placedPastes.has(event)) return false;
   const text = plainText(event.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
   if (!text.includes('\n')) return false;
   const { state } = view;
-  const placed = containedLines(state, text, state.selection.main.from);
+  const placed = containedLines(state, text, state.selection.main.from, clock);
   if (placed === null || placed === text) return false;
   event.preventDefault();
   const converted = new DataTransfer();
@@ -746,7 +752,7 @@ export function clipboard(): Extension {
           event.preventDefault();
           return true;
         }
-        if (markdown === null) return containerPaste(view, event);
+        if (markdown === null) return containerPaste(view, event, clock);
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
           pasteMarkdown(view, markdown, clock);
