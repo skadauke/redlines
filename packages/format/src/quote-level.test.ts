@@ -689,10 +689,10 @@ describe('a quote level over random documents', () => {
     expect(quotesApart(doc, doc, untracked, after)).toBe(newestView(after).text);
   });
 
-  // Seed 987 of the second random test at 1,000 draws: another person's insertion leaves no place
-  // for a change of kind, and the replacement Paragraph › Quote writes in its place is a quote of
-  // each paragraph too (format §2.6).
-  it("another person's insertion: the replacement is a quote each, as the spec writes it", () => {
+  // Seed 987 of the second random test at 1,000 draws: Paragraph › Quote over another person's
+  // insertion is a change of kind on each paragraph, their insertion live in the first (#2043,
+  // format §3.12), and so a quote of each paragraph, as the replacement once was (format §2.6).
+  it("another person's insertion: a quote each, their insertion live", () => {
     const doc = file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' });
     const view = newestView(doc).text;
     const range = { from: 0, to: bodyOf(doc).trimEnd().length };
@@ -703,7 +703,8 @@ describe('a quote level over random documents', () => {
       parse(after)
         .marks.filter((mark) => mark.id !== 'm2bd')
         .map((m) => m.kind),
-    ).toEqual(['sub']);
+    ).toEqual(['fmt', 'fmt']);
+    expect(parse(after).marks.some((mark) => mark.id === 'm2bd')).toBe(true);
     expect(applyChanges(view, edits)).toContain('> One new two.\n>\n> Three.');
     expect(newestView(after).text).toContain('> One new two.\n\n> Three.');
     expect(quotesApart(doc, view, edits, after)).toBe(newestView(after).text);
