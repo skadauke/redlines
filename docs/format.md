@@ -4802,7 +4802,10 @@ split's break right in front of the unit or an insertion right after it (`touchi
 `widen`), where the block beside the unit (see Delimiters) does not hold it either: it is decided
 with the block next to it, the replacement would not read as the original in some order (#107),
 and the edit is not written. A change that holds the unit in its new text is
-no neighbour: the unit is written inside it. The rest of this paragraph is what is written. Marks in a payload are written in the payload's
+no neighbour: the unit is written inside it. For a grid table (§9.7), another person's insertion, comment or highlight around all of it, at the
+top of the document, with its opener on a line of markers of its own above the table and its closer
+on one under it or further down, is no neighbour either: the table is written without those lines, inside the mark, which
+stays whole and theirs (§3.6; #2278). The rest of this paragraph is what is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep
@@ -6365,9 +6368,22 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   (§3.3). A closer after the blank line would leave its own line as a second blank line when the
   change is decided, one more under the table with every change accepted; in its place, accepting
   gives the file that the edit makes with Track Changes off, byte for byte. pandoc ends a grid table
-  at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
+  at its last rule, and the line of closers is an HTML block of its own. Where a line of closers
+  alone stands right under the table already (another person's mark around it), the closer goes at
+  the start of that line, and the line break above it into the old text, so that deciding the
+  replacement leaves no line of its own (#2278). A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
+  Another person's pending change is never in its old text, where accepting it would decide theirs,
+  and neither is their comment or highlight unless it stands in the new text too (#2278). Their
+  insertion, comment or highlight around the table, its opener on a line of its own above it and
+  its closer on a line of its own under it or further down (at the end of the paragraph under the
+  table, where the library writes a comment from a cell to there), stays around it, and the
+  replacement is written inside it (§3.12); their change in the block beside the table, which a
+  blank line parts from it, stays out, and the table alone is replaced where every order of
+  deciding the two reads alike. Where neither holds (the table in a quote or an item inside their
+  mark, or an order that reads otherwise), the edit is refused (`GRID_TRACK`) and the editor asks
+  to make it untracked.
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
   another, the last first, each to the table as the ones after it left it, and written as one
   change of the table.
