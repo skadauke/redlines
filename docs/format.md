@@ -3261,12 +3261,13 @@ run of a quote's blank lines read as one line, which renders the same, it goes t
 text stays, plain.
 Any other edit in the new text of your own substitution (one segment, no other marker in it or
 mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
-change of yours inside it. Where text it writes gives the old text back, up to the line breaks
+substitution of yours inside it; a split of a Return is still written inside it. Where text it writes gives the old text back, up to the line breaks
 around it and the blank line its closer's own line leaves, the substitution and its ledger entry
 go, and the bytes are as they were before it (text deleted back to it is the rule above).
-Otherwise, where it would be written as a mark of its own, it is written as the one substitution
-of the old text by the text it now reads, as the first edit was, with a new id; only where that
-write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Otherwise, where it would be written as a substitution of its own inside yours, or as a wider
+replacement that takes yours into its old text, it is written as the one substitution of the old
+text by the text it now reads, as the first edit was, with a new id; only where that write would
+read otherwise is the first write kept. An edit that is refused stays refused.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
