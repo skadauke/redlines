@@ -1148,25 +1148,24 @@ function paragraphInItem(state: EditorState, block: Block): KeyEdit {
         }
       : opened;
   if (!state.field(trackingField, false)) return edit;
-  // Where another person's change is in the list (or in the quote round it), replacing it whole
-  // would take their change into the author's: ⌘↩ makes a new item there, as Return does.
-  if (othersInBlock(state, block.lines.from)) {
-    const item = planReturn(state);
-    return item ? { ...edit, fallback: item } : edit;
-  }
   // Written as it is where the format can (a loose list stays a list of insertions); else the list
   // is replaced whole.
   return { ...edit, fallback: { ...edit, widenFirst: true } };
 }
 
 /**
- * Whether ⌘↩ opens a paragraph in the item at the end of `block`: a paragraph of an item, with no
- * nested list right under it. Over a nested list the blank lines would end at that list's line,
- * where Track Changes can't write them as they are; there ⌘↩ makes a new item, as Return does.
+ * Whether ⌘↩ opens a paragraph in the item at the end of `block`: a paragraph of an item, in a list
+ * that holds no other person's change, with no nested list right under it. Over a nested list the
+ * blank lines would end at that list's line, where Track Changes can't write them as they are.
+ * Elsewhere ⌘↩ makes a new item, as Return does.
  */
 function opensInItem(state: EditorState, block: Block | null): block is Block {
   if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item')
     return false;
+  // Where another person's change is in the list (or in the quote round it), turning the list loose
+  // would replace it whole, their change in it, or move their marker: a new item, with Track
+  // Changes on or off.
+  if (othersInBlock(state, block.lines.from)) return false;
   const { next } = neighbours(state, block);
   if (!next || next.containers.length <= block.containers.length) return true;
   return state.doc.lineAt(next.lines.from).number !== state.doc.lineAt(block.lines.to).number + 1;

@@ -89,8 +89,8 @@ function bos(file: string): string {
 }
 
 describe('⌘↩ in a list that holds another person’s change: theirs is never taken in (#2230)', () => {
-  // Turning the list loose would replace it whole, Bo's change in it: a new item there, as Return
-  // makes, where the paragraph can't be written as it is.
+  // Turning the list loose would replace it whole, Bo's change in it, or move his marker: a new
+  // item there, as Return makes, with Track Changes on and off.
   const docs = [
     '- a <ins>bo</ins>‸⏎- b⏎',
     '- a‸⏎- <ins>bo b</ins>⏎',
@@ -113,6 +113,19 @@ describe('⌘↩ in a list that holds another person’s change: theirs is never
         others: 'bo',
       });
       expect(on.file, 'written').not.toBe(on.start);
+      // Track Changes off makes the same new item, Bo's change as it was.
+      const off = runScript({
+        name: doc,
+        doc,
+        keys: ['Mod-Enter', { type: 'x' }],
+        tc: false,
+        expect: {},
+        others: 'bo',
+      });
+      expect(bos(off.file), 'Bo’s as they were, off').toBe(bos(off.start));
+      expect(text(applyChanges(on.file, acceptAll(on.file))), 'accepted, the off file').toBe(
+        text(off.file),
+      );
       expect(bos(on.file), 'Bo’s as they were').toBe(bos(on.start));
       expect(bos(applyChanges(on.file, acceptAll(on.file, mine)))).toBe(bos(on.start));
       const rejected = applyChanges(on.file, rejectAll(on.file, mine));
