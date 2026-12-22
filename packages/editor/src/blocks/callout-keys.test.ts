@@ -78,3 +78,12 @@ describe("⇧↩ and Return above a Quarto div's closing fence write above the f
     }
   }
 });
+
+describe("Over a selection at the end of a Quarto div's text, Shift-Return writes as with Track Changes off", () => {
+  // After the selection's deletion a space ends the text: Return's paragraph, with Track Changes on
+  // too, where the deleted word is still in the file, hidden.
+  it(named('::: {.callout-note}⏎text [here]⏎:::', ['Shift-Enter', X]), () => {
+    const file = alike('::: {.callout-note}⏎text [here]⏎:::', ['Shift-Enter', X], 'pandoc');
+    expect(file).toBe('::: {.callout-note}\ntext \n\nx\n:::');
+  });
+});

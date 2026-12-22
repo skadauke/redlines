@@ -246,6 +246,8 @@ const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
  */
 function fenceUnder(state: EditorState, line: Line): boolean {
   if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
+  // A fence's own line (a nested div's closing fence over the outer one's) is no text of the div.
+  if (/^[ \t]*:{3,}/.test(line.text)) return false;
   return /^[ \t]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
 }
 
@@ -2025,7 +2027,15 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
       return calloutTextStart(state, block, below, /^[ \t>]*/.exec(below.text)?.[0] ?? '');
     }
     // Above a Quarto div's closing fence: as at the end of the text (#2189).
-    if (fenceUnder(state, line)) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+    if (fenceUnder(state, line)) {
+      // After a space, Return's paragraph, as `emptyLineAtEnd` has it, read in front of text a
+      // pending deletion hides (a selection's, with Track Changes on), as with it off.
+      const before = pastHidden(state, head, false);
+      if (/[\\ \t]$/.test(state.sliceDoc(Math.max(line.from, before - 1), before))) {
+        return planReturn(state);
+      }
+      return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+    }
     // At a soft line break: the backslash makes it a hard one.
     const brk = line.to;
     if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
