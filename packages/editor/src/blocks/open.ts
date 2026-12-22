@@ -43,12 +43,7 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from '../tracked/field.ts';
-import {
-  calloutHead,
-  openBlockFacet,
-  refusedEditEffect,
-  trackingField,
-} from '../tracked/typing.ts';
+import { openBlockFacet, refusedEditEffect, trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM, MARKER, unsoundEmptyItem, unsoundEmptyLine } from './empty-item.ts';
 import { BLANK } from './hidden.ts';
 import { blockAt, isGapLine, loose, type Span } from './structure.ts';
@@ -775,17 +770,6 @@ function removal(state: EditorState, open: OpenBlock): ChangeSet | null {
   const n = line.number;
   const tight = tightListAround(state, line);
   if (tight) return going(tight);
-  // Between a callout's head and its text, which were one paragraph before the empty one parted
-  // them (⇧↩ there, #2018): both blank lines go with it, and the text is the marker's again.
-  if (plainBlank(n - 1) && plainBlank(n + 1) && n > 2 && n + 2 <= doc.lines) {
-    const quote = calloutHead(state, doc.line(n - 2).text);
-    const text = doc.line(n + 2).text;
-    if (quote !== null && !BLANK.test(text)) {
-      const prefix = quote.replaceAll(/[ \t]/g, '');
-      if (text.replaceAll(/[ \t]/g, '').startsWith(prefix))
-        return going({ from: doc.line(n - 1).from, to: doc.line(n + 2).from });
-    }
-  }
   const other = plainBlank(n - 1) ? n - 1 : plainBlank(n + 1) ? n + 1 : n;
   const a = Math.min(n, other);
   const b = Math.max(n, other);

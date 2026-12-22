@@ -1505,66 +1505,6 @@ function emptiedParagraph(
   }
 }
 
-/**
- * A deletion of all the text of a paragraph typed in the empty paragraph ⇧↩ opened under a
- * callout's marker, which the write through it made a replacement of the author's own of the
- * marker's paragraph (`calloutParted`, #2018): the replacement's new text is its old text with the
- * empty paragraph's three lines under the marker's line (a blank line, the empty line, a blank
- * line), the caret on the empty one. The replacement is taken back (its rejection), and the three
- * lines typed again after the marker, where the empty paragraph opens as ⇧↩ opened it, the caret in
- * it (`caret`). Null for any other edit.
- */
-function emptiedUnderCallout(
-  state: EditorState,
-  edits: readonly Edit[],
-): { revert: TextChange[]; edit: Edit; caret: number } | null {
-  const edit = edits.length === 1 ? edits[0] : undefined;
-  if (!edit || edit.insert !== '' || edit.from === edit.to) return null;
-  const parsed = state.field(parsedField);
-  const me = state.facet(authorFacet)?.handle;
-  const { doc } = state;
-  const mark = parsed.marks.find(
-    (m) =>
-      m.kind === 'sub' &&
-      m.entry.by === me &&
-      m.segments.length === 1 &&
-      m.segments[0]!.content.from <= edit.from &&
-      m.segments[0]!.content.to >= edit.to,
-  );
-  const segment = mark?.segments[0];
-  if (!mark || !segment?.close || mark.payload === undefined) return null;
-  // The new text, after the opener's carrier (the opener on a line of its own above it).
-  const content = { from: segment.carrier?.to ?? segment.content.from, to: segment.content.to };
-  const deleted = doc.sliceString(edit.from, edit.to);
-  if (deleted.includes('<!--') || deleted.includes('\n')) return null;
-  const left = doc.sliceString(content.from, edit.from) + doc.sliceString(edit.to, content.to);
-  // A Quarto div's replacement ends in a line break of its own, its closer under the fence.
-  const lines = (mark.payload.endsWith('\n') ? left : left.replace(/\n$/, '')).split('\n');
-  const old = mark.payload.split('\n');
-  if (lines.length !== old.length + 3) return null;
-  const head = doc.sliceString(doc.lineAt(segment.open.from).from, segment.open.from) + old[0]!;
-  if (calloutHead(state, head) === null) return null;
-  const opened = lines.slice(1, 4);
-  if (lines[0] !== old[0] || lines.slice(4).join('\n') !== old.slice(1).join('\n')) return null;
-  if (!opened.every((line) => /^[ \t>]*$/.test(line))) return null;
-  // The caret on the empty line, the middle one of the three.
-  const middle = content.from + lines[0]!.length + 1 + opened[0]!.length + 1;
-  if (edit.from < middle || edit.from > middle + opened[1]!.length) return null;
-  try {
-    const revert = reject(doc.toString(), mark.id);
-    const at = segment.open.from + old[0]!.length;
-    const insert = `\n${opened.join('\n')}`;
-    return {
-      revert,
-      edit: { from: at, to: at, insert, main: edit.main },
-      caret: at + 1 + opened[0]!.length + 1 + opened[1]!.length,
-    };
-  } catch (error) {
-    if (error instanceof EditError) return null;
-    throw error;
-  }
-}
-
 /** Whether the text that `changes` delete holds a mark, or a part of one, that isn't the editing
  * author's own: its marker would be folded into the author's widened write. */
 function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): boolean {
@@ -1660,15 +1600,13 @@ function trackedSpec(
   // All the text of a paragraph typed in the empty paragraph deleted: the paragraph empty again, as
   // Return left it (`emptiedParagraph`). Its line breaks are the open paragraph's, which the file
   // never gets: they go in as they are, as Return wrote them.
-  const emptied = through
-    ? null
-    : (emptiedParagraph(start, edits) ?? emptiedUnderCallout(start, edits));
+  const emptied = through ? null : emptiedParagraph(start, edits);
   if (emptied) {
     const revert = ChangeSet.of(emptied.revert, start.doc.length);
     const breaks = ChangeSet.of(emptied.edit, revert.newLength);
     tracked = {
       changes: revert.compose(breaks),
-      caret: 'caret' in emptied ? emptied.caret : emptied.edit.from + emptied.edit.insert.length,
+      caret: emptied.edit.from + emptied.edit.insert.length,
       intent: { ...plainIntent(start, breaks), revert: emptied.revert },
     };
   }

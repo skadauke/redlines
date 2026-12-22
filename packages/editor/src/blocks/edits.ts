@@ -234,18 +234,14 @@ const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
 };
 
 /**
- * ⇧↩ at the start of a callout's text, the line under its marker (`> [!NOTE]⏎> ‸text`): an empty
- * paragraph opened under the marker and above the text, the caret in it (`> [!NOTE]⏎> ‸⏎>⏎> text`),
- * as ⇧↩ opens one in front of a block that takes no text. It is in the callout, and no part of the
- * file until something is typed in it. The parse reads the marker's line and the text as one
- * paragraph; the text's line is taken as the block. A backslash after the marker, the hard break
- * the rest of a paragraph's lines take, would end the callout and make it a quote (#2018).
+ * ⇧↩ at the start of a callout's text, the line under its head (`> [!NOTE]⏎> ‸text`, or a Quarto
+ * div's opening fence): an empty paragraph opened under the head and above the text, the caret in
+ * it (`> [!NOTE]⏎>⏎> ‸⏎>⏎> text`), with Track Changes off and on. It is in the callout, and no part
+ * of the file until something is typed in it. The parse reads the head's line and the text as one
+ * paragraph; a backslash after the head, the hard break the rest of a paragraph's lines take,
+ * would end the callout and make it a quote (#2018).
  */
 function calloutTextStart(state: EditorState, block: Block, line: Line, lead: string): KeyEdit {
-  const start = line.from + lead.length;
-  const open = openBlock(state);
-  if (open?.pressedIn && open.pressedIn.from <= start && open.empty.to < start)
-    return nothing(state);
   // The line's syntax is the block's first line's (`> `, `  > ` in an item): each container's
   // prefix moves down with it. A lazy line, without the quote's `>`: Return's paragraph break.
   if (lead !== continuation(state, block)) return planReturn(state) ?? nothing(state);
@@ -259,12 +255,13 @@ function calloutTextStart(state: EditorState, block: Block, line: Line, lead: st
     changes: [{ from: marker.to, insert }],
     selection: EditorSelection.single(marker.to + insert.length - blank.length - 1),
     userEvent: 'input.break',
-    open: { at: marker.to, assoc: 1, up: 1, pressedIn: { from: start, to: block.lines.to } },
+    // The caret is in it: leaving it, up or down, takes it back by the key's own record.
+    open: { at: marker.to, assoc: 1, up: 1 },
     caretInOpen: true,
     // With Track Changes on, its line breaks go in as they are, as with it off: the parse reads them
     // inside the marker's paragraph, where the format would write them as a change of it, and the
-    // empty paragraph is no change of the file. What is typed in it is written as the paragraph's
-    // insertion, the marker's paragraph widened round it (`calloutParted` in tracked/typing.ts).
+    // empty paragraph is no change of the file. What is typed in it is written as the author's
+    // replacement of the marker's paragraph (`calloutParted` in tracked/typing.ts).
     plain: !!state.field(trackingField, false),
   };
 }

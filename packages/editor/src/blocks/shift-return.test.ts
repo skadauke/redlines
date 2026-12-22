@@ -334,7 +334,9 @@ describe('Shift-Return', () => {
       // caret in it, and the callout stays one; a backslash after `[!NOTE]` ended it (#2018). The
       // marker and the text are one paragraph for Markdown: with Track Changes on, what is typed in
       // the empty paragraph is the author's replacement of that paragraph, which reads alike in
-      // every order (the script's invariants), and the file is as it was until something is.
+      // every order (the script's invariants), and the file is as it was until something is. All of
+      // it deleted again, the replacement stays: accepted, the text is a paragraph of its own under
+      // the marker, as Track Changes off leaves it, in the same callout.
       ...(
         [
           ['> ', '>', '[!NOTE]'],
@@ -353,6 +355,8 @@ describe('Shift-Return', () => {
         const start = `${before}${lead}${marker}⏎${lead}`;
         const doc = `${start}‸apples pears`;
         const original = `${start}apples pears`;
+        // Emptied, the text stays a paragraph of its own, a blank line under the marker.
+        const parted = `${before}${lead}${marker}⏎${blank}⏎${lead}apples pears`;
         const typed = (x: string) =>
           `${before}${lead}${marker}⏎${blank}⏎${lead}${x}⏎${blank}⏎${lead}apples pears`;
         const eols = ['⏎', '␍⏎'] as const;
@@ -379,8 +383,8 @@ describe('Shift-Return', () => {
                 'Backspace',
                 'Backspace',
               ] as Step[],
-              off: { file: crlf(original), caret: typed('‸') },
-              on: { file: crlf(original), caret: typed('‸') },
+              off: { file: crlf(parted) },
+              on: { newest: crlf(parted), original: crlf(original) },
             },
           ];
         });
@@ -442,6 +446,7 @@ describe('Shift-Return', () => {
         const doc = `::: {.callout-note}⏎‸apples pears⏎:::${after || (off ? '⏎' : '')}`;
         const original = doc.replace('‸', '');
         const typed = (x: string) => `::: {.callout-note}⏎⏎${x}⏎⏎apples pears⏎:::`;
+        const parted = '::: {.callout-note}⏎⏎apples pears⏎:::';
         return [
           {
             name: `⇧↩ x at the start of a Quarto callout's first line, ${JSON.stringify(doc)} (#2018)`,
@@ -456,8 +461,8 @@ describe('Shift-Return', () => {
             doc,
             dialect: 'pandoc' as const,
             keys: ['Shift-Enter', { type: 'xy' }, 'Backspace', 'Backspace'] as Step[],
-            off: { file: original, caret: `${typed('‸')}${off}` },
-            on: { file: original, caret: `${typed('‸')}${off}` },
+            off: { file: `${parted}${off}` },
+            on: { newest: `${parted}${on}`, original },
           },
         ];
       }),
