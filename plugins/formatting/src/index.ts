@@ -272,7 +272,9 @@ function computeActiveBlocks(state: EditorState): Set<string> {
     }
     return found;
   };
-  const nodes = empty ? chain(head, 0) : chain(from, 1);
+  // At a line's start, the block that starts there: a list that starts the document, its first
+  // item with the caret in front of the marker, is the list it is (#2244 review).
+  const nodes = empty ? chain(head, head === state.doc.lineAt(head).from ? 1 : 0) : chain(from, 1);
   const on = new Set<string>();
   // Quote is on where one quote holds all of the selection, its first and last place too: what it
   // then takes off its blocks (format §2.6, "Quote levels", #1882). A selection that reaches out
