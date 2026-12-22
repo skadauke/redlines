@@ -1,3 +1,4 @@
+// @whole-tree: reads main.ts, which it doesn't import
 // The sidebar's foot shows the person's name (#1194), which Preferences can change while the window
 // is open: the window's settings listener must draw the foot again when the name changes. main.ts
 // can't be run in a test, so this holds the wiring where it is written.
