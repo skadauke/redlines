@@ -40,6 +40,8 @@ import {
 } from '@codemirror/view';
 import {
   acceptMarks,
+  ALERT_LINE,
+  breakAtTextEnd,
   applyChanges,
   changesIn,
   type EditContext,
@@ -1194,6 +1196,12 @@ interface OpenBlockEdit {
   caret?: { at: number; length: number };
   /** Whether the open block is an empty item (else the empty paragraph). */
   item: boolean;
+  /**
+   * The empty paragraph is under a callout's marker line (`> [!NOTE]`), with the callout's text
+   * right under it: Markdown reads the marker and the text as one paragraph, so a paragraph between
+   * them parts it, which only a write of the paragraph whole holds (#2018).
+   */
+  underCallout?: true;
 }
 
 /**
@@ -1318,8 +1326,46 @@ function throughOpenParagraph(
     '',
   ).length;
   const at = { from: pos, to: pos, insert, main: edit.main };
-  return { back, text, edit: at, caret: { at: start, length }, item: false };
+  const underCallout = calloutParted(state, text, pos, insert);
+  return {
+    back,
+    text,
+    edit: at,
+    caret: { at: start, length },
+    item: false,
+    ...(underCallout ? { underCallout } : {}),
+  };
 }
+
+/**
+ * The head of a callout that Markdown reads as the first line of a paragraph with the text under
+ * it: a GitHub alert's marker line (`> [!NOTE]`, a title after it), whose quote's syntax is
+ * returned, or in a Quarto document a div's opening fence (`::: {.callout-note}`), whose is `''`.
+ * Null for any other line.
+ */
+export function calloutHead(state: EditorState, line: string): string | null {
+  const quote = /^(?:[ \t]*>)+[ \t]?/.exec(line)?.[0];
+  if (quote) return ALERT_LINE.test(line.slice(quote.length)) ? quote : null;
+  return state.facet(dialectFacet) === 'pandoc' && /^:{3,}[ \t]*[^:\s]/.test(line) ? '' : null;
+}
+
+/**
+ * Whether `insert`, a paragraph put at `pos`, parts a callout's head from its text (`calloutHead`):
+ * `pos` is the end of the head's line, the line after it is the callout's text in the same
+ * container, and the insertion ends in a blank line, so that the text after it stays a paragraph
+ * of the callout.
+ */
+function calloutParted(state: EditorState, text: Text, pos: number, insert: string): boolean {
+  const line = text.lineAt(pos);
+  if (pos !== line.to || line.number >= text.lines) return false;
+  const quote = calloutHead(state, line.text);
+  if (quote === null) return false;
+  const next = text.line(line.number + 1).text;
+  if (!next.startsWith(quote.trimEnd()) || BLANK_LINE.test(next)) return false;
+  return /\n[ \t>]*$/.test(insert) && /^\n[ \t>]*\n/.test(insert);
+}
+
+const BLANK_LINE = /^[ \t>]*$/;
 
 /** Whether `insert`, a paragraph break and a line of text at `pos`, the end of the last block of the
  * file's text with its line break after it, is one the writer opens under that block (#1847). */
@@ -1461,8 +1507,56 @@ function emptiedParagraph(
   }
 }
 
+/** Whether the text that `changes` delete holds a mark, or a part of one, that isn't the editing
+ * author's own: its marker would be folded into the author's widened write. */
+function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): boolean {
+  const author = state.facet(authorFacet)?.handle;
+  let folds = false;
+  changes.iterChangedRanges((fromA, toA) => {
+    for (const mark of parsed.marks) {
+      if (mark.entry.by === author) continue;
+      for (const segment of mark.segments) {
+        const to = segment.close?.to ?? segment.content.to;
+        if (segment.open.from < toA && to > fromA) folds = true;
+      }
+    }
+  });
+  return folds;
+}
+
+/**
+ * Whether a mark that isn't the editing author's stands in the paragraph of a callout's head that
+ * the open paragraph parts (`calloutParted`), from the head's line to the end of the text under it,
+ * or touches it at either edge: in the text the open paragraph's take-back leaves.
+ */
+function othersAtHead(state: EditorState, through: OpenBlockEdit): boolean {
+  const { text } = through;
+  const head = text.lineAt(through.edit.from);
+  let end = head;
+  while (end.number < text.lines && !BLANK_LINE.test(text.line(end.number + 1).text)) {
+    end = text.line(end.number + 1);
+  }
+  const author = state.facet(authorFacet)?.handle;
+  // The marks of the text the take-back leaves: the same as the document's outside the open
+  // paragraph, which holds none of its own.
+  const marks = parse(text.toString(), state.field(parsedField)).marks;
+  return marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) =>
+          segment.open.from <= end.to + 1 &&
+          (segment.close?.to ?? segment.content.to) >= head.from - 1,
+      ),
+  );
+}
+
 /** The write through the open paragraph's take-back, turned down for the write as typed. */
 class ThroughRefused extends Error {}
+
+/** The widened write under a callout's marker, turned down: it would fold another person's pending
+ * change into the author's replacement (#2018). */
+class FoldsOthers extends Error {}
 
 /** Whether tracked changes delete any of the body of `text` (the ledger's own changes aside). */
 function deletesBody(changes: ChangeSet, parsed: Parsed): boolean {
@@ -1506,7 +1600,12 @@ function trackedSpec(
     // In the empty paragraph, a write that would replace a unit of the text round it to hold the
     // Return's break is turned down: the edit is written as typed instead, in the document as it
     // stands (#1826).
-    if (!through.item && deletesBody(made.changes, parsed)) throw new ThroughRefused();
+    // Under a callout's marker the paragraph's write is the write of the marker's paragraph whole,
+    // the author's own (#2018): taken, where it folds no other person's pending change in.
+    if (!through.item && deletesBody(made.changes, parsed)) {
+      if (!through.underCallout) throw new ThroughRefused();
+      if (foldsOthers(made.changes, parsed, start)) throw new FoldsOthers();
+    }
     let { caret } = made;
     if (through.caret && caret !== null) {
       // In the newest text, which holds the typed text whole wherever the insertion stands.
@@ -1542,15 +1641,36 @@ function trackedSpec(
   }
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
+  let held: EditError | null = null;
+  // Under a callout's head with another person's pending change in the head's paragraph, or at its
+  // edges, no write of the author's holds the break without reading otherwise in some order of
+  // decisions: the person is asked first (#2018).
+  if (through?.underCallout && !tracked && othersAtHead(start, through)) {
+    held = breakAtTextEnd();
+    through = null;
+  }
   if (through && !through.item && !tracked) {
     try {
-      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+      // Under a callout's head the paragraph has no fine form: it is written as the author's
+      // replacement of the head's paragraph at once (#2018).
+      const first = through.underCallout || tr.annotation(widenFirstAnnotation) === true;
+      tracked = track(first ? 'first' : false);
     } catch (error) {
-      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
-      through = null;
+      const turnedDown =
+        error instanceof EditError ||
+        error instanceof ThroughRefused ||
+        error instanceof FoldsOthers;
+      if (!turnedDown) throw error;
+      // Where no write of the paragraph holds it (it would fold another person's pending change in,
+      // or one ends at its edge), the person is asked to make the edit without tracking: written as
+      // typed in the document as it stands, the open paragraph's line breaks would be the file's
+      // own, which a rejection leaves behind.
+      if (through.underCallout) held = error instanceof EditError ? error : breakAtTextEnd();
+      if (!tracked) through = null;
     }
   }
   try {
+    if (held) throw held;
     try {
       tracked ??= tr.annotation(widenFirstAnnotation) === true ? track('first') : track(false);
     } catch (error) {
