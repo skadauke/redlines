@@ -120,6 +120,32 @@ function divsOf(text: string): Div[] {
   return divs;
 }
 
+/**
+ * The fence lines of a text's closed divs, without their line breaks, in no order: what pandoc reads
+ * as lines of their own, and the format's judge reads so in a pandoc file (format §12, #2268).
+ */
+export function divFenceLines(text: string): Range[] {
+  if (!/^[ \t>]*:{3,}/m.test(text)) return [];
+  return divsOf(text).flatMap((div) => [div.open, div.close]);
+}
+
+/**
+ * Whether `position` is at the start of the first line of a closed div's body, in a pandoc file:
+ * the line right under the opening fence, with nothing but its container's white space and quote
+ * markers in front of `position`. Pandoc reads the fence as a line of its own, so an opener there
+ * takes a line of its own in front of the body's text, as at a block's start (format §3.3, §9.4,
+ * #2268): on the fence's line no marker may stand (§3.1, rule 9).
+ */
+export function underDivFence(text: string, position: number): boolean {
+  if (!isPandoc()) return false;
+  const start = lineStart(text, position);
+  if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, position))) return false;
+  const above = lineStart(text, start - 1);
+  // Cheap first: the line above must look like a fence.
+  if (!/^[ \t>]*:{3,}/.test(text.slice(above, start))) return false;
+  return divsOf(text).some((div) => div.open.from === above && div.close.from >= start);
+}
+
 const OPENER_LINE = /^[ \t>]*<!--(?:cmt|hl|fmt) [^>]*-->\r?$/;
 const CLOSER_LINE = /^[ \t>]*(?:<!--\/\w+-->)+\r?$/;
 

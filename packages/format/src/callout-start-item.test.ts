@@ -1,12 +1,14 @@
-// Text typed at the start of a callout's body in a list item or a quote, with Track Changes on
-// (#1994): the opener can't stand on the `:::` line above, so the edit is a replacement of the
-// unit that holds it (format §3.12, §9.4). Where the body's paragraph ends at the closing fence, the
-// div is that unit, its closer alone on the line under the fence behind the container's prefix, as
-// after a code fence; where that line would read otherwise (a tight item), a unit around it.
+// Text typed at the start of a callout's body, at the top level, in a list item or in a quote, with
+// Track Changes on (#1994, #2268): a plain insertion. The opener can't stand on the `:::` line above
+// (format §3.1, rule 9), so it stands alone on the line under the fence, behind the fence's own
+// prefix, as at a block's start (§3.3, §9.4). Pandoc reads the fence as a line of its own, and so
+// does the judge of a pandoc file (§12): every check here is made in that reading. (Before #2268
+// the edit was a replacement of the unit that holds it.)
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { reject } from './decide.ts';
+import { withDialect } from './dialect.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
@@ -17,25 +19,20 @@ const DIV = ['::: {.callout-note}', 'Its body here.', ':::'];
 const inside = (prefix: string) => DIV.map((line) => (prefix + line).replace(/[ \t]+$/, ''));
 const doc = (...lines: string[]) => [...lines, '', 'After.'].join('\n');
 
-/** The issue's places, each with the prefix the closer's line takes under the closing fence where
- * the div is the unit, or undefined where a unit around it is written. */
-const SHAPES: [string, string, string | undefined][] = [
+/** The issue's places, each with the prefix of the callout's lines. */
+const SHAPES: [string, string, string][] = [
   ['an item', doc('- An item', '', ...inside('  ')), '  '],
-  ['a nested item', doc('- An item', '', '  - Inner', '', ...inside('    ')), undefined],
-  [
-    'an item three deep',
-    doc('- A', '', '  - B', '', '    - C', '', ...inside('      ')),
-    undefined,
-  ],
+  ['a nested item', doc('- An item', '', '  - Inner', '', ...inside('    ')), '    '],
+  ['an item three deep', doc('- A', '', '  - B', '', '    - C', '', ...inside('      ')), '      '],
   ['a numbered item', doc('1. An item', '', ...inside('   ')), '   '],
   ['a task', doc('- [ ] An item', '', ...inside('  ')), '  '],
-  ['a quote in an item', doc('- An item', '', ...inside('  > ')), '  '],
-  ['an item in a quote', doc('> - An item', '>', ...inside('>   ')), undefined],
+  ['a quote in an item', doc('- An item', '', ...inside('  > ')), '  > '],
+  ['an item in a quote', doc('> - An item', '>', ...inside('>   ')), '>   '],
   ['an item with an item after it', doc('- An item', '', ...inside('  '), '', '- Next'), '  '],
   ['the last item of the file', ['- An item', '', ...inside('  ')].join('\n'), '  '],
-  ['a tight item', doc('- An item', ...inside('  ')), undefined],
-  ['a quote', doc('> A quote', '>', ...inside('> ')), undefined],
-  ['the top level', doc('Para', '', ...inside('')), undefined],
+  ['a tight item', doc('- An item', ...inside('  ')), '  '],
+  ['a quote', doc('> A quote', '>', ...inside('> ')), '> '],
+  ['the top level', doc('Para', '', ...inside('')), ''],
 ];
 
 /** Another person's change beside the edit: none, their insertion and their comment in the body. */
@@ -62,8 +59,8 @@ const spaces = (text: string) =>
 const IDS = ['k3x9', 'w8nn', 'p5qm'];
 const QMD = { dialect: 'pandoc' } as const;
 
-describe('text typed at the start of a callout body in a container (#1994)', () => {
-  for (const [shape, body, closerPrefix] of SHAPES) {
+describe('text typed at the start of a callout body in a container (#1994, #2268)', () => {
+  for (const [shape, body, prefix] of SHAPES) {
     for (const [beside, mark, marks, threads] of BESIDE) {
       for (const eol of ['\n', '\r\n']) {
         for (const write of [trackedEdits, widenedFirstEdits]) {
@@ -87,7 +84,7 @@ describe('text typed at the start of a callout body in a container (#1994)', () 
               newestView(before).text.replace('Its ', 'XIts ').trimEnd(),
             );
             expect(originalView(after).text, label).toBe(originalView(before).text);
-            expectSound(label, after);
+            withDialect('pandoc', () => expectSound(label, after));
             // Rejecting the edit gives the file back.
             let back = after;
             for (const { id } of parse(after).marks.filter((m) => IDS.includes(m.id))) {
@@ -96,10 +93,15 @@ describe('text typed at the start of a callout body in a container (#1994)', () 
               }
             }
             expect(bodyOf(back).trimEnd(), label).toBe(bodyOf(before).trimEnd());
-            // Where the div is the unit, its closer stands alone under the closing fence.
-            if (closerPrefix !== undefined && beside !== "beside Bo's comment") {
-              expect(bodyOf(after), label).toContain(`:::${eol}${closerPrefix}<!--/k3x9-->`);
-            }
+            // A plain insertion of the letter, its opener alone under the opening fence.
+            const ours = parse(after).marks.filter((m) => IDS.includes(m.id));
+            expect(
+              ours.map((m) => m.kind),
+              label,
+            ).toEqual(['ins']);
+            expect(bodyOf(after), label).toContain(
+              `::: {.callout-note}${eol}${prefix}<!--ins k3x9-->`,
+            );
           }, 60_000);
         }
       }

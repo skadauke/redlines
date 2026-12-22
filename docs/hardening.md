@@ -25,6 +25,10 @@ isn't held*, and a gap is a bug.
    §2.1, §3.4; one decision takes a second mark with it, below); the words the file reads as must not depend on the order, and are judged by micromark
    4.0.2 with GFM tables and strikethrough, the oracle of the suites ([format.md](format.md) §12), and
    not by eye.
+   In a `.qmd` or `.Rmd` file, and only there, the judge reads a closed div's `:::` fence lines as
+   lines of their own, as pandoc does, where micromark alone would read them as lines of the
+   paragraph around them (format §12, #2268): what a pandoc file is held to is its reading by
+   pandoc there, and not by a CommonMark reader, for which the fence is text.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
    with other people's pending changes in its old text (except on a link reference definition's
@@ -466,6 +470,12 @@ its case; each is a bug. The list is what has been found, not a count of what is
   person's change in it, is asked about (16 rows). In 1 MB with 5,000 definitions a key beside
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
+
+- In a `.qmd` or `.Rmd` file, text typed on the line right under a div's opening fence is a plain
+  insertion with its opener alone on that line (format §9.4, #2268), which the judge of a pandoc
+  file reads as pandoc does. A CommonMark reader, which takes the fence for text, reads the fence
+  and the body's first paragraph as one paragraph in the newest view and as two in the file. The
+  file's renderers (pandoc, Quarto) read them alike; a plain Markdown preview of a `.qmd` does not.
 
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert

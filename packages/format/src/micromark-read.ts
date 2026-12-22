@@ -9,10 +9,31 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
+import { isPandoc } from './dialect.ts';
+import { divFenceLines } from './div-ends.ts';
+
+/**
+ * `source` as the judge reads it (format §12): in a file of the pandoc dialect, a closed div's fence
+ * lines are lines of their own, as pandoc reads them, and not lines of the paragraph around them, as
+ * micromark would. Each fence's colons and attributes are read as a thematic break, which ends the
+ * paragraph above it and takes no line below it; its line keeps its quote markers and white space,
+ * so that it stays in the quote and the list item it is in (#2268). In a GitHub file a `:::` line
+ * is text.
+ */
+export function asJudged(source: string): string {
+  if (!isPandoc()) return source;
+  const fences = divFenceLines(source).sort((a, b) => b.from - a.from);
+  let text = source;
+  for (const fence of fences) {
+    const colons = text.indexOf(':', fence.from);
+    text = `${text.slice(0, colons)}***${text.slice(fence.to)}`;
+  }
+  return text;
+}
 
 /** The HTML that micromark, with GFM, reads `source` as, with comments and white space folded. */
 export function readHtml(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
     htmlExtensions: [
@@ -43,7 +64,7 @@ const AFTER_LI_OPENER = new RegExp(
  * line of its own (§3.3), which shows nowhere.
  */
 export function readHtmlExactly(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmStrikethrough(), gfmTable()],
     htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],

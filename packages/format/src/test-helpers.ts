@@ -13,6 +13,7 @@ import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { expect } from 'vitest';
 import { bodyStart, frontMatterEnd, openerRange, prefixLength } from './blocks.ts';
+import { asJudged } from './micromark-read.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -666,7 +667,7 @@ export function blockLeaves(text: string): Leaf[] {
   const body = (range ? text.slice(0, range.from) : text)
     .slice(bodyStart(text))
     .replace(/\r\n?/g, '\n');
-  const html = micromark(body, {
+  const html = micromark(asJudged(body), {
     allowDangerousHtml: true,
     extensions: [gfmTable(), gfmStrikethrough()],
     htmlExtensions: [gfmTableHtml(), gfmStrikethroughHtml()],
