@@ -454,9 +454,10 @@ const NOT_CONTAINED = /^[ \t]*(?:```|~~~|<|(?:[-*_=][ \t]*){2,}$)/;
  * each list marker as spaces; a task's box is text, as the file reads it), `>` alone on a blank line of a quote, and one blank
  * line where the paste has more. A line that already starts with a quote mark, in a quote, or is
  * indented to the item's text or further, in an item, is left as it is (#1964). Null where the
- * paste goes in as it came: not in a container, the container's block holds a change's marker
- * (another person's pending change is never written into, around or apart by a placed paste, with
- * Track Changes on or off), or a line the container can't hold as it is.
+ * paste goes in as it came: not in a container, or in a table's cell; the whole list or quote holds
+ * a marker of anyone's change or a comment (so that another person's pending change is never
+ * written into, around or apart by a placed paste, with Track Changes on or off); or a line the
+ * container can't hold as it is.
  */
 function containedLines(
   state: EditorState,
@@ -479,6 +480,8 @@ function containedLines(
     if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
     top = node;
   }
+  // Read once per paste of more than one line in a container: the list or quote the caret is in,
+  // never the file, so it grows with that one block (a megabyte-long list reads a megabyte).
   if (!inContainer || state.sliceDoc(top.from, top.to).includes('<!--')) return null;
   const rows = text.split('\n');
   if (rows.slice(1).some((row) => NOT_CONTAINED.test(row))) return null;
@@ -494,6 +497,9 @@ function containedLines(
     state.selection.main.to,
     state.doc.lineAt(state.selection.main.to).to,
   );
+  // Between a quote mark and its space, the pasted lines would take the mark without the space,
+  // and what follows the caret keeps it: as it came, as before.
+  if (/>$/.test(before) && /^[ \t]/.test(rest)) return null;
   const prefix = CONTAINERS.exec(before)![0].replace(/[^>\t]/g, ' ');
   const quoted = prefix.includes('>');
   const blank = quoted ? prefix.trimEnd() : '';
@@ -506,7 +512,32 @@ function containedLines(
   const copied = !quoted && later.length > 0 && later.every((row) => indent(row) >= column);
   /** Whether a row is already set in the container, and is kept as it is. */
   const carries = (row: string) => (quoted ? /^[ \t]*>/.test(row) : copied);
+  /** Whether a row is indented code where it goes: four columns or more past the container's. */
+  const code = (row: string | undefined) => {
+    if (row === undefined || !row.trim()) return false;
+    if (!carries(row)) return indent(row) >= 4;
+    if (quoted) return indent(row.replace(/^(?:[ \t]*>[ \t]?)+/, '')) >= 4;
+    return indent(row) - column >= 4;
+  };
+  const nonBlank = (i: number, step: 1 | -1) => {
+    for (let j = i + step; j > 0 && j < rows.length; j += step) if (rows[j]!.trim()) return rows[j];
+    return undefined;
+  };
   const out: string[] = [];
+  // Inside indented code every blank line is the code's own. Two together can't be written in the
+  // container as they are (Track Changes refuses a line break beside another): as it came.
+  if (
+    rows.some(
+      (row, i) =>
+        i > 1 &&
+        !row.trim() &&
+        !rows[i - 1]!.trim() &&
+        i < rows.length - 1 &&
+        code(nonBlank(i, -1)) &&
+        code(nonBlank(i, 1)),
+    )
+  )
+    return null;
   rows.forEach((row, i) => {
     if (i === 0) out.push(row);
     else if (row.trim()) out.push(carries(row) ? row : prefix + row);

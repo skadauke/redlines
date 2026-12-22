@@ -2014,14 +2014,16 @@ Export as PDF are built.
   paragraph on the heading's line and the rest after the heading (#2133).
 - **Plain lines pasted in a quote or a list item stay in it.** A paste of plain text of more than
   one line (plain text, Redlines' own copy or ⇧⌘V) made in a quote or a list item puts its later
-  lines in the same quote or item, as the same lines pasted as Markdown are: each takes the quote
-  marks as they are and the list markers as spaces, a blank line in a quote is `>`, and two blank
-  lines are one. Lines already quoted, in a quote, or all indented to the item's text, in an item,
-  are kept as they are; a list in the paste stays nested under the item. The lines go in as they
-  came where the container's block holds another person's pending change, or where a fence, a
-  rule or underline, or an HTML line is among them, which the container would read otherwise or
-  Track Changes would write otherwise; Track Changes off and on decide alike, from the text alone
-  (#2191, #2259). Markdown and a page's HTML are placed as before.
+  lines in the same quote or item: each takes the quote marks as they are and the list markers as
+  spaces, a blank line in a quote is `>`, and two blank lines between paragraphs are one. Lines
+  already quoted, in a quote, or all indented to the item's text, in an item, are kept as they
+  are; a list in the paste stays nested under the item. The lines go in as they came, as before,
+  where the whole list or quote the caret is in holds a change's marker or a comment, anyone's,
+  the author's own too; where a fence, a rule or underline, or an HTML line is among them, or two
+  blank lines in indented code, which the container would read otherwise or Track Changes would
+  write otherwise; where the caret is between a quote mark and its space; and in a table's cell,
+  which its own paste handles. Track Changes off and on decide alike, from the text alone (#2191,
+  #2259). Markdown and a page's HTML are placed as before.
 - **Copying only deleted text.** A selection that holds only pending deleted text, in Simple or
   Redlines, copies what is seen: the struck text, as plain text, with no marks. Clean shows no
   deletion and copies nothing. Any other selection copies its newest text.

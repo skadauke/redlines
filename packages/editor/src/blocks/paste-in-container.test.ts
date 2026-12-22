@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // Lines pasted as plain text at a caret in a quote or a list item stay in it (#2191): the lines after
-// the first take the quote's `>` or the item's indent, `>` alone on a blank line of a quote, as the
-// same lines pasted as Markdown do (`place`). A line that already starts with a quote mark, in a
+// the first take the quote's `>` or the item's indent, `>` alone on a blank line of a quote. A line that already starts with a quote mark, in a
 // quote, or is indented at all, in an item, is left as it is: a quote copied from elsewhere isn't
 // quoted twice (#1964). Before, the later lines went in at the line's start, outside. Each row
 // three ways (plain text, Paste as Plain Text, Redlines' own copy), LF and CRLF, Track Changes off
@@ -144,7 +143,7 @@ const rows: Row[] = [
     known: 'Track Changes off leaves two blank lines under the quote, accepting one, as before',
   },
   {
-    name: 'two blank lines are one',
+    name: 'two blank lines between paragraphs are one',
     doc: '- item‸⏎',
     paste: 'pqa⏎⏎⏎pqb',
     off: '- itempqa⏎⏎  pqb‸⏎',
@@ -252,5 +251,31 @@ describe('a rule or an underline among the lines: as it came, Track Changes off 
     expect(off.file).toBe('> quote one\n> quote twopqa\n---\n\nafter\n');
     const on = run(true);
     expect(newestView(on.file).text).toBe(newestView(off.file).text);
+  });
+});
+
+describe('where the lines go in as they came (#2259)', () => {
+  const run = (doc: string, paste: string, tc: boolean) =>
+    runScript({ name: doc, doc, keys: [{ paste }], tc, expect: {} });
+  it('indented code with two blank lines in it: as it came, every line kept', () => {
+    // Two blank lines together can't be written in the quote as they are; Track Changes on takes
+    // the paste as it came, as before.
+    const off = run('> q‸⏎', 'pqa\n\n    a\n\n\n    b', false);
+    expect(off.file).toBe('> qpqa\n\n    a\n\n\n    b\n');
+  });
+  it('between a quote mark and its space: as it came, as before', () => {
+    const off = run('> quote one⏎>‸ quote two⏎', 'pqa⏎⏎    a⏎⏎⏎    b'.replace(/⏎/g, '\n'), false);
+    expect(off.file).toBe('> quote one\n>pqa\n\n    a\n\n\n    b quote two\n');
+  });
+  it('in a table’s cell in a quote: the cell’s own paste, no quote mark in the row', () => {
+    const doc = '> | a | b |⏎> | - | - |⏎> | c‸ | d |⏎';
+    for (const paste of ['pqa\n    code', '    code\n    more']) {
+      for (const tc of [false, true]) {
+        const result = run(doc, paste, tc);
+        const body = newestView(result.file).text;
+        expect(body.split('\n').length, `${paste}, Track Changes ${tc ? 'on' : 'off'}`).toBe(4);
+        expect(result.refusals).toEqual([]);
+      }
+    }
   });
 });
