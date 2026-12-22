@@ -547,7 +547,7 @@ its case; each is a bug. The list is what has been found, not a count of what is
   words that say whose change to decide first (such a file is still accepted and rejected byte for
   byte); and files that already hold an opener at the left edge between two items, or another
   person's widened replacement with an empty item under the text, which new edits no longer write,
-  are not checked.
+  are not checked (both #2277).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
