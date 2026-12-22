@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+// @not-whole-tree: it reads only the files it writes in a scratch folder
 // A plain text file is a document (format §9.1): it opens in the editor, read as Markdown is, takes
 // Track Changes like any document, and saves under its own name, its bytes as they were but for the
 // edits. With real files, the real editor and the document controller, as a window has them.

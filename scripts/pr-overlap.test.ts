@@ -1,3 +1,4 @@
+// @whole-tree: reads pr-overlap-fixtures/, which no trigger reruns
 // Which open pull requests change the same file (#2238), from canned `gh` and `git` output:
 // nothing here reads GitHub. The real patches are three pull requests' diffs of two files, as
 // GitHub's files API gave them on 2026-12-22, with their three lines of context (#2168, #2243 and

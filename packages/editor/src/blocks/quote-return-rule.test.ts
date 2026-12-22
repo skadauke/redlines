@@ -104,3 +104,26 @@ describe("Return at the end of a quote in an item above another person's change"
         expect(ids(on.file), "Bo's mark, on its own").toContain(bos[0]);
       });
 });
+
+// An alert's text right above an HTML block that a comment, `<?`, `<!` and a letter or `<![CDATA[`
+// starts (#2222's third review): the Epic's write, never a replacement of the alert and the line
+// below that takes Bo's pending insertion into its old text.
+describe("Return at the end of an alert's text above an HTML comment keeps Bo's mark", () => {
+  for (const below of ['<!-- c -->', '<?x?>', '<!DOCTYPE html>', '<![CDATA[x]]>'])
+    for (const keys of [
+      ['Enter', X],
+      ['Mod-Enter', 'Mod-Enter', X],
+    ] as Step[][]) {
+      const doc = `> [!NOTE]⏎> text <ins>new </ins>here‸⏎${below}`;
+      it(named(doc, keys), () => {
+        const on = runScript({ name: doc, doc, keys, tc: true, others: 'bo', expect: {} });
+        const bos = ids(on.start);
+        expect(bos.length, 'Bo has a mark').toBe(1);
+        expect(ids(on.file), "Bo's mark, on its own").toContain(bos[0]);
+        expect(on.file, "Bo's insertion as it was").toContain(
+          `<!--ins ${bos[0]}-->new <!--/${bos[0]}-->`,
+        );
+        expect(on.file, 'no marker escaped in a payload').not.toContain('<!-\\-');
+      });
+    }
+});

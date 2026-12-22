@@ -10,6 +10,7 @@
 
 import { GFM, parser } from '@lezer/markdown';
 import { readRowCells } from '@redlines/format';
+import { maxOf, pushAll } from '../many.ts';
 
 /** What formats a run of text. */
 interface Format {
@@ -524,7 +525,7 @@ function shared(a: Item | undefined, b: Item | undefined): Format {
 }
 
 function codeSpan(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const longest = Math.max(0, maxOf((text.match(/`+/g) ?? []).map((run) => run.length)));
   const fence = '`'.repeat(longest + 1);
   return longest || /^ | $/.test(text) ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
 }
@@ -911,7 +912,9 @@ function lineText(el: Element): string {
 /** Lines as a fenced block, its fence longer than any run of backticks in them. */
 function fenced(lines: string[]): string {
   const text = lines.join('\n');
-  const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+  const fence = '`'.repeat(
+    Math.max(3, maxOf((text.match(/`+/g) ?? []).map((run) => run.length + 1))),
+  );
   return `${fence}\n${text}\n${fence}`;
 }
 
@@ -997,7 +1000,7 @@ class Converter {
       }
       if (codeBlockStyle(child, tag)) {
         flush();
-        out.push(...this.pre(child, ctx));
+        pushAll(out, this.pre(child, ctx));
         continue;
       }
       if (!BLOCKS.has(tag) && !hasBlock(child)) {
@@ -1005,7 +1008,7 @@ class Converter {
         continue;
       }
       flush();
-      out.push(...this.block(child, tag, own, ctx));
+      pushAll(out, this.block(child, tag, own, ctx));
     }
     endList();
     flush();
@@ -1177,7 +1180,7 @@ class Converter {
       '';
     const language = /^[\w+#.-]+$/.test(lang) ? lang : '';
     const fence = '`'.repeat(
-      Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)),
+      Math.max(3, maxOf((text.match(/`+/g) ?? []).map((run) => run.length + 1))),
     );
     return [`${fence}${language}\n${text}\n${fence}`];
   }
@@ -1312,7 +1315,7 @@ class Converter {
       grid.push(row);
       aligns.push(align);
     });
-    const width = Math.max(0, ...grid.map((row) => row.length));
+    const width = Math.max(0, maxOf(grid.map((row) => row.length)));
     if (!width || !grid.length) return [];
     const columns = Array.from({ length: width }, (_, c) => {
       const votes = aligns.map((row) => row[c] ?? '');

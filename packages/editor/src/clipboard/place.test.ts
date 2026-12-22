@@ -18,7 +18,7 @@ describe('a paste far down a long document (#2091)', () => {
     const at = above.length + '| a | b |\n| - | - |\n| 1'.length;
     // The parse the state has doesn't reach the table.
     expect(syntaxTree(state).length).toBeLessThan(at);
-    expect(place(state, 'x | y\n\nz', at, at)).toEqual({ text: 'x \\| y<br>z' });
+    expect(place(state, 'x | y\n\nz', at, at)).toEqual({ text: 'x \\| y<br>z', cell: true });
   });
 
   it('into a heading: the first paragraph joins the line, the rest goes after the heading', () => {

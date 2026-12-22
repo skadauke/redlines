@@ -66,6 +66,7 @@ import {
   NO_TEXT,
   treeThrough,
 } from './structure.ts';
+import { maxOf, minOf, pushAll } from '../many.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -596,7 +597,7 @@ function join(
       doc.lineAt(below.lines.to).number,
       holder?.name === 'ListItem' ? textOffset(state, holder) : 0,
     );
-    changes.push(...movedLines(state, under));
+    pushAll(changes, movedLines(state, under));
   }
   // Text joined up out of a quote: the lines that went on its paragraph go on the one above, where a
   // lazy `--` or `=` line, or dashes right under them, would underline it as a heading. They are
@@ -609,7 +610,7 @@ function join(
     (above.kind === 'heading' && (!above.setext || underQuoteLine !== null))
       ? keptOutOfQuote(state, above, below)
       : null;
-  if (kept) changes.push(...kept.changes);
+  if (kept) pushAll(changes, kept.changes);
   // Under a setext heading, Track Changes on, a mark in the lines the join writes (anyone's) would
   // be taken into the author's replacement as text, and decided with it: the key asks to make the
   // edit without tracking instead (the review of #2156).
@@ -638,7 +639,7 @@ function join(
       // A backslash or a blank line beside the break's deletion is written as one replacement of
       // the lines, as the newest view reads them; where the format would write it otherwise, the
       // person is asked to make the edit without tracking.
-      const start = Math.min(...changes.map((change) => (change as { from: number }).from));
+      const start = minOf(changes.map((change) => (change as { from: number }).from));
       const mapped = state.changes(changes);
       const after = mapped.apply(doc);
       // The replacement ends with the lines it touches, or, where its closer would then stand on a
@@ -1154,7 +1155,7 @@ function unquote(
     // A backslash alone, or a blank line, is no change the format writes beside the marks' removal:
     // the edit is one replacement of the lines at once, as the newest view reads them (#1838). Where
     // the format would write it otherwise, the key is made as before.
-    const from = Math.min(...changes.map((change) => (change as { from: number }).from));
+    const from = minOf(changes.map((change) => (change as { from: number }).from));
     const to = Math.max(last.to, (ruleBelow ?? textEnd).to);
     const mapped = state.changes(changes);
     const after = mapped.apply(doc);
@@ -1511,8 +1512,8 @@ function outOfList(
   }
   if (marked) return { ...nothing(state), refusal: FIRST_NUMBERED };
   const ranges = plan.changes.map((c) => c as { from: number; to?: number });
-  const from = Math.min(...ranges.map((c) => c.from));
-  const to = Math.max(...ranges.map((c) => c.to ?? c.from));
+  const from = minOf(ranges.map((c) => c.from));
+  const to = maxOf(ranges.map((c) => c.to ?? c.from));
   const mapped = state.changes(plan.changes);
   const text = mapped
     .apply(state.doc)
@@ -1801,7 +1802,7 @@ function outOfListPlan(
     }
   }
   if (!folded) for (const at of underlines) changes.push({ from: at, insert: '\\' });
-  if (!folded) changes.push(...underlineIn);
+  if (!folded) pushAll(changes, underlineIn);
   // The item's last block, a paragraph after its first (#2062), moves out of the list with it: a
   // lazy `--` or `===` in it is written with a backslash, and a rule right under it gets a blank line
   // above, as for the item's first paragraph (#1838): out of the list, either would underline it.
@@ -1825,17 +1826,18 @@ function outOfListPlan(
       // up to the last line it touches is one replacement, with them in (and the blank line).
       // It starts after the last mark's marker in front of those lines (a mark is no text the
       // replacement may write again), where text is left on that line to replace.
-      const escLine = doc.lineAt(Math.min(...tail.escapes)).from;
+      const escLine = doc.lineAt(minOf(tail.escapes)).from;
       let from = tail.textFrom;
       for (const found of state.sliceDoc(from, escLine).matchAll(MARKER)) {
         from = tail.textFrom + found.index + found[0].length;
       }
       if (from >= escLine - 1) from = tail.textFrom;
-      const to = Math.max(doc.lineAt(Math.max(...tail.escapes)).to, tail.blankAt ?? 0);
+      const to = Math.max(doc.lineAt(maxOf(tail.escapes)).to, tail.blankAt ?? 0);
       const inner = state.changes([...escapes, ...blank]);
       changes.push({ from, to, insert: inner.apply(doc).sliceString(from, inner.mapPos(to, 1)) });
     } else {
-      changes.push(...escapes, ...blank);
+      pushAll(changes, escapes);
+      pushAll(changes, blank);
     }
   }
   // With Track Changes on, a backslash alone on a line of syntax is no change the format writes:
@@ -1846,7 +1848,7 @@ function outOfListPlan(
     state.field(trackingField, false) && (underlines.length > 0 || ruleUnder || whole);
   if (widenFirst && !folded) {
     const mapped = state.changes(changes);
-    const from = Math.min(...changes.map((c) => (c as { from: number }).from));
+    const from = minOf(changes.map((c) => (c as { from: number }).from));
     const to = textEnd.to;
     // The new text is what the newest view reads there: another person's marks in the lines stay
     // in the replacement's old text, which the format holds them in, never copied as text.
@@ -1861,7 +1863,7 @@ function outOfListPlan(
     if (!trackedAsPlanned(state, widened, userEvent))
       return { ...nothing(state), refusal: FIRST_NUMBERED };
     changes.length = 0;
-    changes.push(...widened);
+    pushAll(changes, widened);
   }
   const moving = movedLines(state, under);
   if (moving.length && prev && state.field(trackingField, false)) {
@@ -1870,7 +1872,7 @@ function outOfListPlan(
     // of the item's lines.
     const all = [...changes, ...moving];
     const starts = all.map((c) => (c as { from: number }).from);
-    const from = Math.min(prev.lines.to, ...starts);
+    const from = Math.min(prev.lines.to, minOf(starts));
     const to = (moving[0] as { to: number }).to;
     const after = state.update({ changes: all });
     const mapped = state.changes(all);
@@ -1881,13 +1883,13 @@ function outOfListPlan(
       insert: after.state.doc.sliceString(mapped.mapPos(from, -1), mapped.mapPos(to, 1)),
     });
   } else {
-    changes.push(...moving);
+    pushAll(changes, moving);
   }
   // The list's replacement written at once has its opener alone on its line, in front of the new
   // text: the caret goes to the start of that text, after the first line break and the quote's
   // prefix, as for the numbered item below (#291, #1838).
   if (widenFirst && !folded) {
-    const from = Math.min(...changes.map((c) => (c as { from: number }).from));
+    const from = minOf(changes.map((c) => (c as { from: number }).from));
     // Under a block, after the break the key wrote in front of the text.
     const text = prev && before !== null && from === prev.lines.to ? before : `\n${outer}`;
     return {

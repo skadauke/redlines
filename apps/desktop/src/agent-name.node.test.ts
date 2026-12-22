@@ -1,3 +1,4 @@
+// @whole-tree: the app's and the plugins' sources
 // The agent is called Claude wherever the interface names it (#1870): the welcome, Preferences ›
 // Agents, the picker, Ask, the notices, the menus and the website. Claude Code is the program
 // Claude runs through, and the interface names it only in the sentences listed here, each of which
