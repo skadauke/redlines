@@ -1246,7 +1246,16 @@ mode has no counterpart in the desktop app.
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
   table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
   on) is drawn as its struck blocks above the new list, whose first item stands at its list's column,
-  and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
+  a replacement whose opener stands alone on its line above its new block, and whose old text is
+  whole blocks, draws them struck above it, with the look they had (an item made a heading or a
+  paragraph, a list made a paragraph, two blocks joined into one, #2187), each item with the number
+  the page showed. Whole blocks are what the format's `wholeBlocksOf` says they are: the original (every change rejected) reads as the blocks
+  before the old text, then the old text's own, then the blocks after it. Old text that starts or
+  ends inside a paragraph of the original, as an agent's rewrite of several paragraphs does, or a
+  selection that ends at a line's end in a hard-wrapped paragraph, is no whole block, and old text
+  that leaves the opener's quote or an item's own paragraph would be drawn as blocks it never was;
+  each stays struck in the line. An agent's block change, whose old text starts at the end of the
+  line above, is still struck in the line (its drawing comes next, #2187); and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
   runs from one block into another stay inline. The caret steps over a struck block, as over deleted
   text, and its card opens on hover and pins on a click; a click on its bar switches to the simple
   look, which doesn't draw it, and the block below keeps the place. The simple look and Clean show
@@ -2011,6 +2020,18 @@ Export as PDF are built.
   can't reach the caret within the paste's time, a paste into a table cell or a heading still lands
   as on a short one: in a cell as one line (`x \| y<br>z`), and in a heading with its first
   paragraph on the heading's line and the rest after the heading (#2133).
+- **Plain lines pasted in a quote or a list item stay in it.** A paste of plain text of more than
+  one line (plain text, Redlines' own copy or ⇧⌘V) made in a quote or a list item puts its later
+  lines in the same quote or item: each takes the quote marks as they are and the list markers as
+  spaces, a blank line in a quote is `>`, and two blank lines between paragraphs are one. Lines
+  already quoted, in a quote, or all indented to the item's text, in an item, are kept as they
+  are; a list in the paste stays nested under the item. The lines go in as they came, as before,
+  where the whole list or quote the caret is in holds a change's marker or a comment, anyone's,
+  the author's own too; where a fence, a rule or underline, or an HTML line is among them, or two
+  blank lines in indented code, which the container would read otherwise or Track Changes would
+  write otherwise; where the caret is between a quote mark and its space; and in a table's cell,
+  which its own paste handles. Track Changes off and on decide alike, from the text alone (#2191,
+  #2259). Markdown and a page's HTML are placed as before.
 - **Copying only deleted text.** A selection that holds only pending deleted text, in Simple or
   Redlines, copies what is seen: the struck text, as plain text, with no marks. Clean shows no
   deletion and copies nothing. Any other selection copies its newest text.
