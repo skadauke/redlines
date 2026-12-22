@@ -2378,7 +2378,11 @@ setext heading, is refused with Track Changes on. So is the join of the block be
 would write the underline again behind the joined text, as an insertion whose closer ends the
 underline's line, and no order of the marks gives a line of only `=` or `-` there: a renderer reads
 that line as text, and the newest view as a heading. A line break typed inside a paragraph is
-a split too, and so is each break in typed text, but for the breaks inside a fenced code block,
+a split too. At a soft line break, the end of a source line inside a paragraph, a tracked Return
+writes its paragraph break in front of the soft one: two inserted line breaks, a split, with the
+soft line break after them as it was (`One two<!--split s3vb-->⏎⏎⏎three.`: three line breaks,
+which read as one paragraph break). One line break there is not written, since rejecting its split would take the
+soft line break with it. Each break in typed text is a split too, but for the breaks inside a fenced code block,
 which are its text (§3.5); breaks after the last typed text go behind the insertion that holds it,
 so that its closer does not start a line. When the new text of an insertion ends with a line break
 of one line (and the prefix of its container) and the next line is a list item, that line break is
