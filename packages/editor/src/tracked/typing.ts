@@ -652,6 +652,34 @@ export function caretKeptFromEnd(
   return end === null ? pos : Math.min(pos, end);
 }
 
+/**
+ * Where a caret asked for after `needle`, searched from `from`, goes after `changes`, a replacement
+ * of a unit that the format wrote (format §3.12): found in the newest text, which keeps the text
+ * above the unit as it was, so that the caret lands in the replacement's new text and not in the
+ * old text it holds, nor in a copy of the block above that it took in (#2202). Null where `needle`
+ * doesn't stand right at `from` in the newest text, before the changes and after them.
+ */
+export function caretAfterNewestText(
+  state: EditorState,
+  changes: readonly TextChange[],
+  from: number,
+  needle: string,
+): number | null {
+  const text = state.doc.toString();
+  const old = newestOf(parse(text));
+  const start = newestOffset(old, from);
+  // Only text that stands right at `from` (the break after the block above): a caret asked for after
+  // text further on is found in the file, as before.
+  if (!old.text.startsWith(needle, start)) return null;
+  const after = parse(applyChanges(text, changes));
+  const next = newestOf(after);
+  if (!next.text.startsWith(needle, start)) return null;
+  const found = start;
+  const pos = positionAt(next, found + needle.length, 1);
+  const end = bodyEnd(after);
+  return end === null ? pos : Math.min(pos, end);
+}
+
 /** The syntax at a line's start, before its text: quote markers, indentation, a list marker, a
  * checkbox. */
 const LINE_SYNTAX = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?/;

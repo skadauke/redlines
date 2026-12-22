@@ -40,6 +40,7 @@ import {
 import { recordedAs } from '../tracked/intent.ts';
 import {
   acceptChoices,
+  caretAfterNewestText,
   caretKeptFromEnd,
   probeAnnotation,
   refusedEditEffect,
@@ -185,6 +186,7 @@ const keyCaret = Prec.highest(
       const found = tr.newDoc.sliceString(from).indexOf(caret.afterText.text);
       if (found < 0) return tr;
       pos = from + found + caret.afterText.text.length;
+      pos = afterTextInReplacement(tr, pos, caret.afterText.from, caret.afterText.text);
     }
     // Never inside text the caret steps over (the closer of a mark and the deletion after it).
     let shown = visibleSelection(tr.state, EditorSelection.single(pos)).main.head;
@@ -202,6 +204,24 @@ const keyCaret = Prec.highest(
     return [tr, { selection: EditorSelection.cursor(shown), sequential: true }];
   }),
 );
+
+/**
+ * A caret asked for after the text before a block (`afterText`), where the key's write is a
+ * replacement of that block (format §3.12) that holds the place: the caret is found in the newest
+ * text, where the new text starts, as it is when the block is the file's first (#2202). Found in the
+ * file, it would stand in front of the hidden opener, and be taken back over it to the end of the
+ * block above, or in a copy of the block above that the replacement took in.
+ */
+function afterTextInReplacement(tr: Transaction, pos: number, from: number, text: string): number {
+  let held = false;
+  const edits: TextChange[] = [];
+  tr.changes.iterChanges((fromA, toA, fromB, toB, insert) => {
+    edits.push({ from: fromA, to: toA, insert: insert.toString() });
+    if (fromB <= pos && pos < toB && insert.toString().includes('<!--sub ')) held = true;
+  });
+  if (!held) return pos;
+  return caretAfterNewestText(tr.startState, edits, from, text) ?? pos;
+}
 
 /**
  * Where a caret that stood inside text that a replacement of its unit took in (format §3.12) goes:
