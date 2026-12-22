@@ -126,24 +126,6 @@ describe('a tracked edit in a grid table leaves other people’s marks theirs (#
     expect((error as EditError).message).toBe(GRID_TRACK);
   });
 
-  it('a code block inside Bo’s insertion: the same, in any file', () => {
-    const text = file('Before.\n\n<!--ins qbrb-->\n\n```\ncode line\n```\n<!--/qbrb-->\nAfter.', {
-      qbrb: 'bo',
-    });
-    const at = text.indexOf('code') + 4;
-    const out = applyChanges(
-      text,
-      trackedEdits(text, [{ from: at, to: at, insert: 'x' }], context(ada, [...IDS])).changes,
-    );
-    expect(held(out)).toEqual([]);
-    expect(bodyOf(out).startsWith('Before.\n\n<!--ins qbrb-->\n\n<!--sub kmr5 ')).toBe(true);
-    expect(bodyOf(out).endsWith('```\n<!--/kmr5-->\n<!--/qbrb-->\nAfter.')).toBe(true);
-    expectEveryOrderAlike('code', out);
-    expect(parse(applyChanges(out, accept(out, 'kmr5'))).marks.map((mark) => mark.id)).toEqual([
-      'qbrb',
-    ]);
-  });
-
   it('tracked Bold in a cell, with Bo’s replacement under the table: the table alone', () => {
     const from = BESIDE.indexOf('Pears');
     const out = applyChanges(

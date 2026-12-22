@@ -469,12 +469,17 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
-    const closed = inside(
-      text,
+    const grown = closure(
       parsed,
-      closure(parsed, units, rung, sourceFrom, sourceTo, region, halves, ctx.author.handle),
+      units,
+      rung,
+      sourceFrom,
+      sourceTo,
+      region,
+      halves,
       ctx.author.handle,
     );
+    const closed = theirsAround ? inside(text, parsed, grown, ctx.author.handle) : grown;
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
@@ -868,6 +873,23 @@ function edgeOf(text: string, from: number, to: number): Range {
 }
 
 /**
+ * While set, for a grid table (format §9.7), another person's insertion, comment or highlight
+ * around a unit at the top of the document is no part of it: the unit is written inside it (#2278).
+ */
+let theirsAround = false;
+
+/** `write`, with another person's mark around the unit left around it (`theirsAround`). */
+export function withTheirsAround<T>(write: () => T): T {
+  const before = theirsAround;
+  theirsAround = true;
+  try {
+    return write();
+  } finally {
+    theirsAround = before;
+  }
+}
+
+/**
  * Whether another person's insertion, comment or highlight holds all of a rung's lines in one
  * segment's text, its markers outside them: the rung is written inside it (#2278).
  */
@@ -894,11 +916,26 @@ function inside(text: string, parsed: Parsed, rung: Rung, author: string): Rung 
     lines.push({ from: at, to: text[to - 1] === '\r' && to > at ? to - 1 : to });
     at = to + 1;
   }
-  const bare = (line: Range) =>
-    text
-      .slice(line.from, line.to)
-      .replace(/<!--.*?-->/g, '')
-      .trim();
+  const marked = parsed.marks.filter((mark) =>
+    mark.segments.some((s) => {
+      const end = (s.close ?? s.carrier ?? s.open).to;
+      return s.open.from < rung.to && end > rung.lineFrom;
+    }),
+  );
+  const markers = marked
+    .flatMap((mark) => mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]))
+    .sort((a, b) => a.from - b.from);
+  // A line's text without the markers of marks: an HTML comment of the text's own stays.
+  const bare = (line: Range) => {
+    let left = '';
+    let at = line.from;
+    for (const marker of markers) {
+      if (marker.to <= at || marker.from >= line.to) continue;
+      left += text.slice(at, Math.max(at, marker.from));
+      at = Math.max(at, marker.to);
+    }
+    return (left + text.slice(at, line.to)).trim();
+  };
   const first = lines.findIndex((line) => bare(line) !== '');
   const last = lines.findLastIndex((line) => bare(line) !== '');
   const head = lines[first];
@@ -907,17 +944,11 @@ function inside(text: string, parsed: Parsed, rung: Rung, author: string): Rung 
   const own = { from: head.from, to: tail.to };
   // Every marker on the lines left out is one of such a mark's, and none in the text is.
   const outside = (at: number) => at < own.from || at >= own.to;
-  const marked = parsed.marks.filter((mark) =>
-    mark.segments.some((s) => {
-      const end = (s.close ?? s.carrier ?? s.open).to;
-      return s.open.from < rung.to && end > rung.lineFrom;
-    }),
-  );
   for (const mark of marked) {
-    const markers = mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]);
-    const left = markers.filter((marker) => outside(marker.from));
+    const ends = mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]);
+    const left = ends.filter((marker) => outside(marker.from));
     if (left.length === 0) continue;
-    if (left.length !== markers.length) return rung;
+    if (left.length !== ends.length) return rung;
     if (!around(mark, { ...rung, lineFrom: own.from, to: own.to }, author)) return rung;
   }
   return { ...rung, from: own.from, lineFrom: own.from, to: own.to };
@@ -967,7 +998,7 @@ function closure(
       // Another person's insertion, comment or highlight around all of the unit stays around it:
       // the unit is written inside it, as in a replacement's new text (format §3.6), and never
       // takes it in (#2278).
-      if (around(mark, rung, author)) continue;
+      if (theirsAround && around(mark, rung, author)) continue;
       const extent = halves.get(mark.entry.group ?? '') ?? extentOf(mark);
       if (extent.from < from) {
         from = extent.from;

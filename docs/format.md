@@ -4735,10 +4735,10 @@ split's break right in front of the unit or an insertion right after it (`touchi
 `widen`), where the block beside the unit (see Delimiters) does not hold it either: it is decided
 with the block next to it, the replacement would not read as the original in some order (#107),
 and the edit is not written. A change that holds the unit in its new text is
-no neighbour: the unit is written inside it. Another person's insertion, comment or highlight around all of the unit, at the top of the document,
-with its opener and closer on lines of markers of their own above and below the unit, is no
-neighbour either: the unit is written without those lines, inside the mark, which stays whole and
-theirs (§3.6; #2278). The rest of this paragraph is what is written. Marks in a payload are written in the payload's
+no neighbour: the unit is written inside it. For a grid table (§9.7), another person's insertion, comment or highlight around all of it, at the
+top of the document, with its opener and closer on lines of markers of their own above and below
+the table, is no neighbour either: the table is written without those lines, inside the mark, which
+stays whole and theirs (§3.6; #2278). The rest of this paragraph is what is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep

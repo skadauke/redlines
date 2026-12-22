@@ -13,7 +13,7 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { widensEditHere, widensHere } from './widen-scope.ts';
-import { Untrackable, ordersReadNear, widen } from './widen.ts';
+import { Untrackable, ordersReadNear, widen, withTheirsAround } from './widen.ts';
 
 /**
  * `edits`, each in offsets of `text`, as one replacement of the smallest unit that holds them.
@@ -63,7 +63,9 @@ export function widenedAtOnce(
       from: view.map.fromSource(edit.from),
       to: view.map.fromSource(edit.to),
     }));
-    const done = widen(text, made, ctx, !cells && !theirsApart);
+    const done = theirsApart
+      ? withTheirsAround(() => widen(text, made, ctx, false))
+      : widen(text, made, ctx, !cells);
     if (theirsApart) return apart(done);
     // Another person's pending marks in the old text stay in it, as in a table's cells: every order
     // of decisions reads alike (format §3.12, #808). A mark of theirs that ends at the unit's edge
