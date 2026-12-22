@@ -1102,6 +1102,46 @@ function returnInOpen(state: EditorState, head: number): KeyEdit | null {
   };
 }
 
+/** A rule of `-` (three or more, spaces between allowed), which reads as an underline under text. */
+const DASH_RULE = /^ {0,3}-[ \t]*-[ \t]*-[ \t-]*$/;
+/** The start of a list item. */
+const ITEM_START = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/**
+ * Whether the line right under a quote's last line (`last`) is a rule of `-` or, in a list item,
+ * the next item, in a list where no one has a pending mark: the two shapes of #2069, where Return's
+ * empty paragraph and the blank line below it go in as one insertion.
+ */
+function gluedBelow(state: EditorState, block: Block, last: Line): boolean {
+  if (!block.containers.some((c) => c.kind === 'quote')) return false;
+  const { doc } = state;
+  if (last.number >= doc.lines) return false;
+  const below = doc.line(last.number + 1).text;
+  if (DASH_RULE.test(below)) return true;
+  if (!block.containers.some((c) => c.kind === 'item') || !ITEM_START.test(below)) return false;
+  // The list's lines, up and down to the first line out of it (one neither blank, indented nor an
+  // item, or below a blank line, one neither indented nor an item): none of them holds a marker.
+  const inList = (text: string) => /^[ \t]/.test(text) || ITEM_START.test(text);
+  let from = last.from;
+  for (let n = last.number - 1; n >= 1; n--) {
+    const line = doc.line(n);
+    if (!BLANK.test(line.text) && !inList(line.text)) break;
+    from = line.from;
+  }
+  let to = last.to;
+  for (let n = last.number + 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    if (
+      BLANK.test(line.text)
+        ? !inList(n < doc.lines ? doc.line(n + 1).text : '')
+        : !inList(line.text)
+    )
+      break;
+    to = line.to;
+  }
+  return !doc.sliceString(from, to).includes('<!--');
+}
+
 /**
  * Return at the end of a block's text: an empty paragraph below it. With `outside` the paragraph
  * is outside the block's quotes (↓ from the end of the document), not one more in them.
@@ -1127,8 +1167,12 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
     const next = neighbours(state, block).next;
     const below = next ? blankOf(continuation(state, next)) : '';
     // Under code that is one insertion at the end of its closing line (the same text): the
-    // format writes it as one break there, where two edits would part a quote or an item.
-    if (block.kind === 'code' && last.to < state.doc.length) {
+    // format writes it as one break there, where two edits would part a quote or an item. So it is
+    // for the two shapes where the two edits are refused together, and the letter typed next went
+    // into the text above (#2069): a quote's text right above a rule of `-`, and a quote in an item
+    // right above the next item, where no one else has a pending change in the list (the one
+    // insertion is written over the whole list, which would take that change in).
+    if ((block.kind === 'code' || gluedBelow(state, block, last)) && last.to < state.doc.length) {
       changes[0] = { from: at, insert: `${insert}\n${below}` };
       merged = true;
     } else changes.push({ from: last.to + 1, insert: `${below}\n` });
