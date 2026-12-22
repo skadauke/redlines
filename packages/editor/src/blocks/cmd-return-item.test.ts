@@ -3,7 +3,7 @@
 // new item, which Return makes (#2230, the owner's choice). A picture pasted next is the item's.
 // Each row typed with Track Changes off and on: on reads as off once accepted, and rejecting it
 // gives the file back, a tight list tight again. ⌘↩ in a paragraph outside a list is unchanged.
-import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
+import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, runScript } from './script.ts';
 
@@ -19,6 +19,8 @@ const rows: [name: string, doc: string, off: string][] = [
   ['a numbered item', '1. a‸⏎2. b⏎', '1. a⏎⏎   x‸⏎⏎2. b⏎'],
   ['a task item', '- [ ] t‸⏎- [x] u⏎', '- [ ] t⏎⏎  x‸⏎⏎- [x] u⏎'],
   ['a nested item', '- a⏎  - b‸⏎- c⏎', '- a⏎  - b⏎⏎    x‸⏎⏎- c⏎'],
+  // Over a nested list, a new item, as Return makes and as before.
+  ['an item over its nested list: a new item', '- a‸⏎  - b⏎- c⏎', '- a⏎- x‸⏎  - b⏎- c⏎'],
   ['an item in a quote', '> - a‸⏎> - b⏎', '> - a⏎>⏎>   x‸⏎>⏎> - b⏎'],
   ['the last item in a quote', '> - a⏎> - b‸⏎', '> - a⏎> - b⏎>⏎>   x‸⏎'],
   ['an item with text after it', '- a‸⏎- b⏎⏎After.⏎', '- a⏎⏎  x‸⏎⏎- b⏎⏎After.⏎'],
@@ -55,7 +57,10 @@ describe('⌘↩ at the end of a list item’s paragraph: a new paragraph in the
 });
 
 describe('⌘↩ in Plain at the end of a list item’s paragraph: the same paragraph, its indent written (#2230)', () => {
-  for (const [name, doc, off] of rows.slice(0, -1)) {
+  // Outside a list, and over a nested list, Plain's ⌘↩ is CodeMirror's, as before.
+  for (const [name, doc, off] of rows
+    .slice(0, -1)
+    .filter(([name]) => !name.includes('nested list'))) {
     it(name, () => {
       const plain = runScript({
         name,
@@ -68,6 +73,52 @@ describe('⌘↩ in Plain at the end of a list item’s paragraph: the same para
       expect(plain.refusals).toEqual([]);
       expect(plain.caret).toBe(off);
       checkInvariants(plain);
+    });
+  }
+});
+
+/** Bo's pending changes with their text: what ⌘↩ must leave as they were. */
+function bos(file: string): string {
+  return parse(file)
+    .marks.filter((m) => m.entry.by === 'bo')
+    .map(
+      (m) =>
+        `${m.id} ${m.kind} ${m.payload ?? ''} ${m.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+    )
+    .join(',');
+}
+
+describe('⌘↩ in a list that holds another person’s change: theirs is never taken in (#2230)', () => {
+  // Turning the list loose would replace it whole, Bo's change in it: a new item there, as Return
+  // makes, where the paragraph can't be written as it is.
+  const docs = [
+    '- a <ins>bo</ins>‸⏎- b⏎',
+    '- a‸⏎- <ins>bo b</ins>⏎',
+    '- a <sub old>new</sub>‸⏎- b⏎⏎After.⏎',
+    '1. a<del em> x</del>‸⏎2. b⏎',
+    '- a‸⏎- b <ins>bo</ins>⏎⏎After <ins>bo2</ins>.⏎',
+    '> q <ins>bo</ins>⏎> - a‸⏎> - b⏎',
+    '> q <ins>bo</ins>⏎> - a⏎> - b‸⏎',
+    '- a <ins>bo</ins>‸⏎  - b⏎- c⏎',
+  ];
+  const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
+  for (const doc of docs) {
+    it(doc, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: ['Mod-Enter', { type: 'x' }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(on.file, 'written').not.toBe(on.start);
+      expect(bos(on.file), 'Bo’s as they were').toBe(bos(on.start));
+      expect(bos(applyChanges(on.file, acceptAll(on.file, mine)))).toBe(bos(on.start));
+      const rejected = applyChanges(on.file, rejectAll(on.file, mine));
+      expect(bos(rejected)).toBe(bos(on.start));
+      expect(text(rejected), 'mine rejected, the start').toBe(text(on.start));
+      checkInvariants(on);
     });
   }
 });

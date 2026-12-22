@@ -17,8 +17,10 @@ import {
   type Transaction,
 } from '@codemirror/state';
 import { newestView, type TextChange } from '@redlines/format';
+import { syntaxTree } from '@codemirror/language';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
+  authorFacet,
   bodyEnd,
   holdViewAnnotation,
   markupViewFacet,
@@ -1145,11 +1147,50 @@ function paragraphInItem(state: EditorState, block: Block): KeyEdit {
           open: opened.open && { ...opened.open, up: 1 },
         }
       : opened;
+  if (!state.field(trackingField, false)) return edit;
+  // Where another person's change is in the list (or in the quote round it), replacing it whole
+  // would take their change into the author's: ⌘↩ makes a new item there, as Return does.
+  if (othersInBlock(state, block.lines.from)) {
+    const item = planReturn(state);
+    return item ? { ...edit, fallback: item } : edit;
+  }
   // Written as it is where the format can (a loose list stays a list of insertions); else the list
   // is replaced whole.
-  return state.field(trackingField, false)
-    ? { ...edit, fallback: { ...edit, widenFirst: true } }
-    : edit;
+  return { ...edit, fallback: { ...edit, widenFirst: true } };
+}
+
+/**
+ * Whether ⌘↩ opens a paragraph in the item at the end of `block`: a paragraph of an item, with no
+ * nested list right under it. Over a nested list the blank lines would end at that list's line,
+ * where Track Changes can't write them as they are; there ⌘↩ makes a new item, as Return does.
+ */
+function opensInItem(state: EditorState, block: Block | null): block is Block {
+  if (!block || block.kind !== 'paragraph' || block.containers.at(-1)?.kind !== 'item')
+    return false;
+  const { next } = neighbours(state, block);
+  if (!next || next.containers.length <= block.containers.length) return true;
+  return state.doc.lineAt(next.lines.from).number !== state.doc.lineAt(block.lines.to).number + 1;
+}
+
+/**
+ * Whether a pending change, or a comment, of someone other than the author lies in the top-level
+ * block that holds `pos`, or round it: read from the parse the editor keeps.
+ */
+function othersInBlock(state: EditorState, pos: number): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return true;
+  let top = syntaxTree(state).resolveInner(pos, 1);
+  while (top.parent && top.parent.parent) top = top.parent;
+  const from = top.parent ? top.from : pos;
+  const to = top.parent ? top.to : pos;
+  const author = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) => segment.open.from <= to && (segment.close ?? segment.content).to >= from,
+      ),
+  );
 }
 
 /**
@@ -1176,9 +1217,9 @@ const richReturnAtEnd = blockKey((view) => {
   // At the end of a list item's paragraph, its last too: a new paragraph in the item, never a new
   // item, which Return makes (#2230). A picture pasted next is the item's.
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
-  const inItem = block && block.kind === 'paragraph' && block.containers.at(-1)?.kind === 'item';
+  const inItem = atEnd && opensInItem(atEnd, block);
   // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
-  const edit = atEnd && (inItem ? paragraphInItem(atEnd, block) : planReturn(atEnd));
+  const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
 });
 
@@ -1191,8 +1232,7 @@ const plainParagraphInItem: Command = (view) => {
   if (view.state.field(viewModeField, false) !== 'raw') return false;
   const atEnd = atBlockEnd(view.state);
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
-  if (!atEnd || !block || block.kind !== 'paragraph') return false;
-  if (block.containers.at(-1)?.kind !== 'item') return false;
+  if (!atEnd || !opensInItem(atEnd, block)) return false;
   const { open: _open, ...edit } = paragraphInItem(atEnd, block);
   return applyKeyEdit(view, edit);
 };
