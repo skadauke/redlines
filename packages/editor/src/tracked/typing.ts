@@ -41,6 +41,7 @@ import {
 import {
   acceptMarks,
   ALERT_LINE,
+  breakAtTextEnd,
   applyChanges,
   changesIn,
   type EditContext,
@@ -1522,6 +1523,33 @@ function foldsOthers(changes: ChangeSet, parsed: Parsed, state: EditorState): bo
   return folds;
 }
 
+/**
+ * Whether a mark that isn't the editing author's stands in the paragraph of a callout's head that
+ * the open paragraph parts (`calloutParted`), from the head's line to the end of the text under it,
+ * or touches it at either edge: in the text the open paragraph's take-back leaves.
+ */
+function othersAtHead(state: EditorState, through: OpenBlockEdit): boolean {
+  const { text } = through;
+  const head = text.lineAt(through.edit.from);
+  let end = head;
+  while (end.number < text.lines && !BLANK_LINE.test(text.line(end.number + 1).text)) {
+    end = text.line(end.number + 1);
+  }
+  const author = state.facet(authorFacet)?.handle;
+  // The marks of the text the take-back leaves: the same as the document's outside the open
+  // paragraph, which holds none of its own.
+  const marks = parse(text.toString(), state.field(parsedField)).marks;
+  return marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some(
+        (segment) =>
+          segment.open.from <= end.to + 1 &&
+          (segment.close?.to ?? segment.content.to) >= head.from - 1,
+      ),
+  );
+}
+
 /** The write through the open paragraph's take-back, turned down for the write as typed. */
 class ThroughRefused extends Error {}
 
@@ -1613,22 +1641,30 @@ function trackedSpec(
   // The empty paragraph's write through its take-back is tried alone first; where it has no fine
   // form, the edit is written as before, in the document as it stands.
   let held: EditError | null = null;
+  // Under a callout's head with another person's pending change in the head's paragraph, or at its
+  // edges, no write of the author's holds the break without reading otherwise in some order of
+  // decisions: the person is asked first (#2018).
+  if (through?.underCallout && !tracked && othersAtHead(start, through)) {
+    held = breakAtTextEnd();
+    through = null;
+  }
   if (through && !through.item && !tracked) {
     try {
-      tracked = track(tr.annotation(widenFirstAnnotation) === true ? 'first' : false);
+      // Under a callout's head the paragraph has no fine form: it is written as the author's
+      // replacement of the head's paragraph at once (#2018).
+      const first = through.underCallout || tr.annotation(widenFirstAnnotation) === true;
+      tracked = track(first ? 'first' : false);
     } catch (error) {
-      if (!(error instanceof EditError) && !(error instanceof ThroughRefused)) throw error;
-      // Under a callout's marker, the paragraph has no fine form: its write widened (#2018). Where
-      // that would fold another person's pending change in, the person is asked to make the edit
-      // without tracking, in the words of the refusal the fine form met.
-      if (error instanceof EditError && through.underCallout) {
-        try {
-          tracked = track(true);
-        } catch (wider) {
-          if (wider instanceof FoldsOthers) held = error;
-          else if (!(wider instanceof EditError) && !(wider instanceof ThroughRefused)) throw wider;
-        }
-      }
+      const turnedDown =
+        error instanceof EditError ||
+        error instanceof ThroughRefused ||
+        error instanceof FoldsOthers;
+      if (!turnedDown) throw error;
+      // Where no write of the paragraph holds it (it would fold another person's pending change in,
+      // or one ends at its edge), the person is asked to make the edit without tracking: written as
+      // typed in the document as it stands, the open paragraph's line breaks would be the file's
+      // own, which a rejection leaves behind.
+      if (through.underCallout) held = error instanceof EditError ? error : breakAtTextEnd();
       if (!tracked) through = null;
     }
   }

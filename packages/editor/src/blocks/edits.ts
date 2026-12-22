@@ -216,6 +216,9 @@ function blankBefore(state: EditorState, line: Line): boolean {
 /** A heading's own syntax for a new heading of its level: `## `. */
 const atxPrefix = (block: Block) => `${'#'.repeat(block.level ?? 1)} `;
 
+/** A marker of a pending change, at the start of a text. */
+const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0-9]+)[ -]/;
+
 /** Whether a block is a GitHub alert's first line, `[!NOTE]`, in a quote. */
 const isAlertLine = (state: EditorState, block: Block) =>
   block.containers.at(-1)?.kind === 'quote' &&
@@ -1874,6 +1877,18 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
     const line = state.doc.lineAt(start);
     const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    // At the start of a callout's text that a marker of a pending change starts, which Markdown
+    // reads as a block of its own under the head (`> [!NOTE]⏎> ‸<!--ins k3x9-->Y…`): the empty
+    // paragraph under the head, as at the start of its text without the marker (#2018).
+    const above = line.number > 1 ? state.doc.line(line.number - 1) : null;
+    if (
+      above &&
+      line.from === block.lines.from &&
+      MARKER_START.test(state.sliceDoc(block.text.from, start)) &&
+      afterAlertMarker(state, block, above)
+    ) {
+      return calloutTextStart(state, block, line, state.sliceDoc(line.from, block.text.from));
+    }
     if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
       const insert = `\\\n${continuation(state, block)}`;
       return {
