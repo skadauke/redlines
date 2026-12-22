@@ -10,6 +10,7 @@ import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { ada, bodyOf, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import { UNTRACKED_SELF_CHECK, untrackedEdit } from './untracked.ts';
 import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
@@ -116,6 +117,41 @@ describe('the fences the judge reads (#2286)', () => {
       expect(divFenceLines(text).every((range) => range.from > text.indexOf('Body.') - 20)).toBe(
         true,
       );
+    });
+  });
+});
+
+describe('the opening fences the judge reads (#2286)', () => {
+  for (const [line, fence] of [
+    ['::: {.callout-note}', true],
+    ['::: callout-note', true],
+    [':::: {.columns} ::::', true],
+    ['::: {.callout-note} trailing words', false],
+    [':::<!--/k3x9-->beta', false],
+    ['::: two words', false],
+  ] as const) {
+    it(`${line}: ${fence ? 'a fence' : 'text'}`, () => {
+      withDialect('pandoc', () => {
+        const text = `Intro.\n\n${line}\nBody.\n:::\n`;
+        expect(divFenceLines(text).length).toBe(fence ? 2 : 0);
+      });
+    });
+  }
+});
+
+describe('an untracked edit that would make the rest of the file code (#2286)', () => {
+  it('is refused in words that name no change where there is none', () => {
+    withDialect('pandoc', () => {
+      const text = file('Intro.\n\n::: {.callout-note}\n```\nx\n```\n:::\n\nAfter.');
+      const at = text.indexOf('}\n```') + 1;
+      expect(() =>
+        untrackedEdit(
+          text,
+          { from: at, to: at + 1, insert: '' },
+          { author: ada, dialect: 'pandoc' },
+        ),
+      ).toThrow(UNTRACKED_SELF_CHECK);
+      expect(UNTRACKED_SELF_CHECK).not.toMatch(/those changes/);
     });
   });
 });

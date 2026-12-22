@@ -477,8 +477,13 @@ its case; each is a bug. The list is what has been found, not a count of what is
 - In a `.qmd` or `.Rmd` file, text typed on the line right under a div's opening fence is a plain
   insertion with its opener alone on that line (format §9.4, #2268), which the judge of a pandoc
   file reads as pandoc does. A CommonMark reader, which takes the fence for text, reads the fence
-  and the body's first paragraph as one paragraph in the newest view and as two in the file. The
-  file's renderers (pandoc, Quarto) read them alike; a plain Markdown preview of a `.qmd` does not.
+  and the body's first paragraph as one paragraph in the newest view and as two in the file: a plain
+  Markdown preview of a `.qmd` reads every such write otherwise than its newest view (583 of 583 in
+  the review's rows), where before #2268 it read them alike. Pandoc reads them alike, as the judge
+  does, which takes a fence line for a thematic break (`asJudged`): it takes any line of three
+  colons and more with text after them for an opening fence, looser than pandoc, which wants
+  attributes or one word. Not at a heading, which Quarto takes for the callout's title: that edit
+  is written as before (#2286).
 - Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
   written as a replacement of the item only where it is its list's first, outside a quote, with no
   marker in the list and the block above and 600 characters at most (#2202, format §3.12).

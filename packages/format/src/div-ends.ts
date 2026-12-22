@@ -22,6 +22,8 @@ interface Div {
 // (`packages/editor/src/preview/divs.ts`, #1530, #1550).
 const OPENING = /^ *:{3,}[ \t]*\S/;
 const CLOSING = /^ *:{3,}[ \t]*$/;
+/** Pandoc's opening fence: attributes in braces or one word, then colons if any (#2286). */
+const PANDOC_OPENING = /^ *:{3,}[ \t]*(?:\{[^}\n]*\}|[^\s{}:<>]+)[ \t]*(?::+[ \t]*)?$/;
 const CODE_FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const MAY_MATTER = /^[ \t]*[`~:]/;
 const FENCE_INDENT = 3;
@@ -69,7 +71,7 @@ function commentLines(text: string): Range[] {
 
 /** The closed divs of a text, in the order of their closing fences; code and front matter hold none.
  * A div is in the quotes and the list items its fences are in, at any depth. */
-function divsOf(text: string): Div[] {
+function divsOf(text: string, opening = OPENING): Div[] {
   const divs: Div[] = [];
   // The comments that hold lines: a marker's payload, the ledger, an HTML comment. A line that starts
   // in one is no fence, for pandoc as for the editor (#2286).
@@ -135,18 +137,19 @@ function divsOf(text: string): Div[] {
         open.pop();
         divs.push({ open: top.line, close: { from: at, to: end } });
       }
-    } else if (OPENING.test(rest)) open.push({ line: { from: at, to: end }, quote: quote.depth });
+    } else if (opening.test(rest)) open.push({ line: { from: at, to: end }, quote: quote.depth });
   }
   return divs;
 }
 
 /**
  * The fence lines of a text's closed divs, without their line breaks, in no order: what pandoc reads
- * as lines of their own, and the format's judge reads so in a pandoc file (format §12, #2268).
+ * as lines of their own, and the format's judge reads so in a pandoc file (format §12, #2268). An
+ * opening fence is of pandoc's shape here: `::: {.x} words` or `:::<!--/id-->beta` is none.
  */
 export function divFenceLines(text: string): Range[] {
   if (!/^[ \t>]*:{3,}/m.test(text)) return [];
-  return divsOf(text).flatMap((div) => [div.open, div.close]);
+  return divsOf(text, PANDOC_OPENING).flatMap((div) => [div.open, div.close]);
 }
 
 /** Whether the line under an opening fence is a block's start for the write in progress

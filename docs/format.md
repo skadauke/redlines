@@ -2043,7 +2043,10 @@ file back byte for byte; rejecting only the split joins the text to the line abo
 split does. Under a callout's marker (`> [!NOTE]`) or a Quarto div's opening fence, with the
 callout's text right under it, the editor opens the empty paragraph between them (#2018); Markdown
 reads the marker and that text as one paragraph, which a split would leave in the old text of the
-change, so what is typed there is the author's replacement of that paragraph, a blank line either
+change (pandoc reads a div's fence as a line of its own, §9.4, but the paragraph typed there is
+written as in any other file: so it reads alike in a plain preview of a `.qmd` too, and only the
+first word typed into a callout's body is the plain insertion of §9.4), so what is typed there is
+the author's replacement of that paragraph, a blank line either
 side of the new one: accepted, it is the file Track Changes off writes, rejected, the file as it
 was. Where that paragraph holds another person's pending change or comment, which the replacement
 would take into its old text, the editor asks to make the edit without tracking instead. A tag alone is a block tag when its name starts an HTML block whatever follows it
@@ -6143,10 +6146,15 @@ A file changes only when its content does.
   (§3.3: `::: {.callout-note}`⏎`<!--ins k3x9-->`⏎⏎`Hi <!--/k3x9-->Body.`). Pandoc reads the fence as a
   line of its own, and so does the judge of a pandoc file (§12), so that line parts nothing that
   pandoc reads as one; a CommonMark reader, for which the fence is text, reads the fence and the
-  body as two paragraphs there (#2268). It was written as a replacement of the fence and the body's
-  first paragraph before, and still is under a fence indented into a list item right under the
+  body as two paragraphs there (#2268). Only at the line's text, though: an edit inside the line's
+  white space or quote markers, or in front of a bullet or a quote marker that starts the body, is
+  written as before #2268, and so is one where the body's first line is, or becomes by the edit, a
+  heading, which Quarto takes for the callout's title and which a line of its own in front of it
+  would cost (#2286). Before #2268 the edit was written as a replacement of the fence and the
+  body's first paragraph, and it still is under a fence indented into a list item right under the
   item's text (no blank line between), where the blank line under the opener would loosen a tight
-  list.
+  list; there, text typed into an empty callout is asked about before it is made without tracking,
+  as it was.
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the

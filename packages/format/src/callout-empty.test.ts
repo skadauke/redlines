@@ -11,7 +11,7 @@ import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
-import { untrackedEdit } from './untracked.ts';
+import { ACCEPT_FIRST, untrackedEdit } from './untracked.ts';
 import { EditError } from './errors.ts';
 import { newestView, originalView } from './views.ts';
 
@@ -73,22 +73,6 @@ describe('the first word typed into an empty callout (#2268)', () => {
           const before = file(mark(lines.join('\n')), marks, threads).replaceAll('\n', eol);
           const fence = before.indexOf(':::');
           const at = before.indexOf(eol, fence) + eol.length + blank.length;
-          console.log(
-            'W',
-            shape,
-            JSON.stringify(
-              bodyOf(
-                applyChanges(
-                  before,
-                  trackedEdits(
-                    before,
-                    [{ from: at, to: at, insert: 'Hi' }],
-                    context(ada, ['k3x9', 'w8nn'], { dialect: 'pandoc' }),
-                  ).changes,
-                ),
-              ),
-            ),
-          );
           const { changes } = trackedEdits(
             before,
             [{ from: at, to: at, insert: 'Hi' }],
@@ -144,9 +128,6 @@ describe('an untracked edit of the fence above a first word', () => {
     it(`${shape}: the file as this writes it is sound`, () => {
       withDialect('pandoc', () => expectSound('before', before));
     });
-    it(`${shape}: the file as this writes it is sound`, () => {
-      withDialect('pandoc', () => expectSound('before', before));
-    });
     const fence = before.indexOf(':::');
     for (let at = fence; at <= fence + 4; at++) {
       for (const [what, edit] of [
@@ -159,7 +140,9 @@ describe('an untracked edit of the fence above a first word', () => {
             try {
               changes = untrackedEdit(before, edit, { author: ada, dialect: 'pandoc' });
             } catch (error) {
+              // Asked to decide Bo's insertion first: no other refusal.
               expect(error, 'refused with a reason').toBeInstanceOf(EditError);
+              expect((error as EditError).message).toBe(ACCEPT_FIRST);
               return;
             }
             const after = applyChanges(before, changes);

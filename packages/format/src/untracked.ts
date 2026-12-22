@@ -88,7 +88,7 @@ export interface UntrackedContext {
 /** The message of an edit that would come out other than the plain edit of the text, which the
  * last check refuses. */
 export const UNTRACKED_SELF_CHECK =
-  "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+  "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
 
 const HIDES =
   'This edit would turn the changes after it into code or an HTML comment, where they would no longer be read. Accept or reject them first, or edit the source in Plain.';
