@@ -69,20 +69,6 @@ export function againInOwnSub(
       (g) => g.open.from < segment.content.to && (g.close?.to ?? g.open.to) > segment.content.from,
     );
   if (parsed.marks.some(inside)) return write();
-  // The new text with the edits in it, and the old text, each without the line breaks around it.
-  const raw = applyChanges(
-    text.slice(segment.content.from, segment.content.to),
-    edits.map((edit) => ({
-      ...edit,
-      from: edit.from - segment.content.from,
-      to: edit.to - segment.content.from,
-    })),
-  );
-  const now = trimmed(raw);
-  const old = segment.payload ?? sub.payload ?? '';
-  // Line prefixes (an item's indentation, a quote's markers) aside: the old text has none.
-  const bare = (t: string) => oneBlankLine(t.replaceAll('\r\n', '\n')).replace(/^[ \t>]*/gm, '');
-  const back = bare(now) === bare(trimmed(old));
   // The ids the first write drew, for the write afresh to draw again.
   const drawn: Uint8Array[] = [];
   const original = ctx.random;
@@ -96,20 +82,48 @@ export function againInOwnSub(
         },
       }
     : ctx;
-  // A write the writers refuse stays refused: the refusal is theirs, and nothing here nests.
-  const first = back ? undefined : writeWith(recording);
+  // The edit as the writers make it, at the cost they make it. A write they refuse stays refused:
+  // the refusal is theirs, and nothing here nests.
+  const first = writeWith(recording);
+  // Where they took the substitution away, as text deleted back to its old text does, that stands.
+  const { open } = segment;
+  if (
+    first.markIds.length === 0 &&
+    first.changes.some((change) => change.from <= open.from && open.to <= change.to)
+  ) {
+    return first;
+  }
+  // The new text with the edits in it, and the old text, each without the line breaks around it.
+  const raw = applyChanges(
+    text.slice(segment.content.from, segment.content.to),
+    edits.map((edit) => ({
+      ...edit,
+      from: edit.from - segment.content.from,
+      to: edit.to - segment.content.from,
+    })),
+  );
+  const now = trimmed(raw);
+  const old = segment.payload ?? sub.payload ?? '';
+  // Line prefixes (an item's indentation, a quote's markers) aside: the old text has none.
+  const bare = (t: string) => oneBlankLine(t.replaceAll('\r\n', '\n')).replace(/^[ \t>]*/gm, '');
+  // Its old text again, which can only be where the two are about as long. Text deleted back to it
+  // is the writers' (format §3.6): only an edit that writes text is read here.
+  const back =
+    edits.some((edit) => edit.insert !== '') &&
+    Math.abs(now.length - old.length) <= 2 * (old.split('\n').length + 2) &&
+    bare(now) === bare(trimmed(old));
   // The edit written in place, with no mark of its own, and no closer left right after a tag alone
-  // on its line: as the writers make it, at the cost they make it.
-  if (first && first.markIds.length === 0 && !LONE_TAG_END.test(raw)) return first;
+  // on its line: as the writers make it.
+  if (!back && first.markIds.length === 0 && !LONE_TAG_END.test(raw)) return first;
   if (payloadMarksOf(parsed).some((found) => found.chain[0]?.owner === sub.id)) {
-    return first ?? write();
+    return first;
   }
   const target = newestView(applyChanges(text, edits)).text;
   let rejected: TextChange[];
   try {
     rejected = reject(text, sub.id, ctx.dialect);
   } catch {
-    return first ?? write();
+    return first;
   }
   const dropped = applyChanges(text, rejected);
   const before = newestView(dropped);
@@ -125,7 +139,7 @@ export function againInOwnSub(
   ) {
     return { changes: changesBetween(text, dropped), markIds: [], extendedIds: [] };
   }
-  const written = first ?? writeWith(recording);
+  const written = first;
   // A write that closes a replacement right after a tag alone on its line, which a reader of the
   // file reads as an HTML block holding the closer, and the newest view as the tag (format §3.5).
   const wrong = (from: string, changes: readonly TextChange[]) =>
