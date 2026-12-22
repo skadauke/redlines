@@ -10,15 +10,50 @@ import ts from 'typescript';
 const MOVES =
   /\.(press|type)\(|\.keyboard\.(press|type|insertText|down|up)\(|\.setDoc\(|\.reloadDoc\(|\.openFile\(|\.setViewMode\(|scrollIntoView: *true|EditorView\.scrollIntoView|\.setTextSize\(/;
 /**
- * Calls that wait for the page to draw, or for a condition: `settle()` and the helpers that settle
- * first (journey.ts), a caret placed by the journey (it settles), and the waits that retry.
+ * The Journey's methods that settle before they return: the lint counts a call of one as a settle,
+ * so each must really settle, and `journeySettlers` (settle-lint.test.ts) holds journey.ts to it.
  */
-const SETTLES =
-  /\.settle\(|\.shot\(|\.shotWithCaret\(|\.baseline\(|\.caretBox\(|\.menu\(|\.dockToolbar\(|\.(place|caretAfter|caretBefore|caretAtEnd|caretAtStart|selectText)\(|expect\s*\.poll\(|\.toPass\(|waitForTimeout\(|waitForFunction\(|requestAnimationFrame|\bframes\(/;
-/** Reads of where the page is scrolled, or of where the editor draws a place. */
-const READS = /\bscrollTop\b|\bscrollY\b|coordsAtPos|lineBlockAt|posAtCoords|elementFromPoint/;
-/** A statement that says why it reads at once: `// settle: <why>` on the line above or after it. */
-const EXEMPT = /\/\/ settle: \S/;
+export const JOURNEY_SETTLERS = [
+  'settle',
+  'shot',
+  'shotWithCaret',
+  'baseline',
+  'caretBox',
+  'menu',
+  'dockToolbar',
+  'place',
+  'caretAfter',
+  'caretBefore',
+  'caretAtEnd',
+  'caretAtStart',
+  'selectText',
+] as const;
+/**
+ * Calls that wait for the page to draw, or for a condition: the Journey's settlers, and the waits
+ * that retry.
+ */
+const SETTLES = new RegExp(
+  `\\.(${JOURNEY_SETTLERS.join('|')})\\(|` +
+    /expect\s*\.poll\(|\.toPass\(|waitForTimeout\(|waitForFunction\(|requestAnimationFrame|\bframes\(/
+      .source,
+);
+/**
+ * A screenshot compared with its baseline, awaited: it takes pictures until two in a row are alike,
+ * so the page has drawn when it returns. It settles for the reads after it, not for a read in its
+ * own statement (which runs before the pictures), and only when awaited.
+ */
+const SHOT = /\bawait\s+expect\([^;]*?\)\s*\.toHaveScreenshot\(/;
+/**
+ * Reads of where the page is scrolled, or of where the editor draws a place; and the Journey's
+ * mouse given a text, which finds where the editor draws it (`pointOf`, `pointAt`).
+ */
+const READS =
+  /\bscrollTop\b|\bscrollY\b|coordsAtPos|lineBlockAt|posAtCoords|elementFromPoint|\.(pointAt|pointOf)\(|\bj\.(click|hover)\(\s*['"`]/;
+/**
+ * A statement that says why it reads at once: `// settle: <why>` on the line above or after it,
+ * the why in three words at least.
+ */
+export const EXEMPT = /\/\/ settle: \S+( +\S+){2,}/;
 
 export interface Finding {
   readonly line: number;
@@ -26,11 +61,16 @@ export interface Finding {
   readonly text: string;
 }
 
-/** The reads in `source` that come after a move with no settle between, in each test's body. */
-export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
+/** Functions by what they do, by name: `await scrollTop()` reads. */
+export interface Helpers {
+  readonly reading: Set<string>;
+  readonly settling: Set<string>;
+  readonly moving: Set<string>;
+}
+
+/** The functions `source` declares, by what they do: a spec's own, or a helper file's. */
+export function helpersOf(source: string, file = 'helpers.ts'): Helpers {
   const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-  // Functions of the file that read, and that settle, by name: `await scrollTop()` reads.
   const reading = new Set<string>();
   const settling = new Set<string>();
   const moving = new Set<string>();
@@ -53,10 +93,25 @@ export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
     ts.forEachChild(node, visitDeclarations);
   };
   visitDeclarations(sf);
+  return { reading, settling, moving };
+}
+
+/**
+ * The reads in `source` that come after a move with no settle between, in each test's body.
+ * `imported` are the helpers of the files the spec imports from.
+ */
+export function readsBeforeSettle(source: string, file = 'spec.ts', imported?: Helpers): Finding[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const own = helpersOf(source, file);
+  const join = (a: Set<string>, b?: Set<string>) => new Set([...a, ...(b ?? [])]);
+  const reading = join(own.reading, imported?.reading);
+  const settling = join(own.settling, imported?.settling);
+  const moving = join(own.moving, imported?.moving);
   const calls = (text: string, names: Set<string>) =>
     [...names].some((name) => new RegExp(`(^|[^.\\w])${name}\\(`).test(text));
 
-  const findings: Finding[] = [];
+  const findings = new Map<number, Finding>();
   const lines = source.split('\n');
   const exempt = (line: number) =>
     EXEMPT.test(lines[line - 1] ?? '') || EXEMPT.test(lines[line - 2] ?? '');
@@ -78,7 +133,8 @@ export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
           ))
       )
         continue;
-      // Loops and branches: their bodies in order, and what they leave behind is a move.
+      // Loops: their bodies in order, twice, since a move at the bottom comes before the read at
+      // the top of the next turn; what they leave behind is a move. A loop's head is read first.
       if (
         ts.isForStatement(statement) ||
         ts.isForOfStatement(statement) ||
@@ -86,10 +142,19 @@ export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
         ts.isWhileStatement(statement) ||
         ts.isDoStatement(statement)
       ) {
-        moved = walk(blockOf(statement.statement), moved);
+        const head = ts.isForStatement(statement)
+          ? statement.condition
+          : ts.isDoStatement(statement)
+            ? undefined
+            : statement.expression;
+        if (head) moved = step(head, moved);
+        const once = walk(blockOf(statement.statement), moved);
+        moved = Math.max(once, walk(blockOf(statement.statement), Math.max(moved, once)));
         continue;
       }
+      // Branches: the condition first, then each branch from where it leaves things.
       if (ts.isIfStatement(statement)) {
+        moved = step(statement.expression, moved);
         const other = statement.elseStatement ? blockOf(statement.elseStatement) : [];
         moved = Math.max(walk(blockOf(statement.thenStatement), moved), walk(other, moved));
         continue;
@@ -98,16 +163,36 @@ export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
         moved = walk(statement.statements, moved);
         continue;
       }
-      const text = statement.getText(sf);
-      const settles = SETTLES.test(text) || calls(text, settling);
-      const reads = /\bawait\b/.test(text) && (READS.test(text) || calls(text, reading));
-      const line = lineOf(statement);
-      if (moved && reads && !settles && !exempt(line)) {
-        findings.push({ line, moved, text: text.split('\n')[0]!.trim() });
+      // A try: its block in order; a catch or a finally may follow any of its statements.
+      if (ts.isTryStatement(statement)) {
+        const tried = walk(statement.tryBlock.statements, moved);
+        const caught = statement.catchClause
+          ? walk(statement.catchClause.block.statements, Math.max(moved, tried))
+          : tried;
+        moved = statement.finallyBlock
+          ? walk(statement.finallyBlock.statements, Math.max(tried, caught))
+          : Math.max(tried, caught);
+        continue;
       }
-      if (settles) moved = 0;
-      if ((MOVES.test(text) || calls(text, moving)) && !settles) moved = line;
+      moved = step(statement, moved);
     }
+    return moved;
+  };
+  /** One statement or expression: a read before a settle is a finding; then what it leaves. */
+  const step = (node: ts.Node, moved: number): number => {
+    const text = node.getText(sf);
+    const settles = SETTLES.test(text) || calls(text, settling);
+    // A read runs when it is awaited, or when it starts a call into the page (an evaluate not yet
+    // awaited reads now); a property of a value read before (`box.scrollTop`) reads nothing.
+    const runs = /\bawait\b|\.(evaluate|evaluateHandle)\(/.test(text);
+    const reads = runs && (READS.test(text) || calls(text, reading));
+    const line = lineOf(node);
+    if (moved && reads && !settles && !exempt(line)) {
+      findings.set(line, { line, moved, text: text.split('\n')[0]!.trim() });
+    }
+    const shot = SHOT.test(text);
+    if (settles || shot) moved = 0;
+    if ((MOVES.test(text) || calls(text, moving)) && !settles && !shot) moved = line;
     return moved;
   };
 
@@ -126,5 +211,49 @@ export function readsBeforeSettle(source: string, file = 'spec.ts'): Finding[] {
     ts.forEachChild(node, visitTests);
   };
   visitTests(sf);
-  return findings;
+  return [...findings.values()].sort((a, b) => a.line - b.line);
+}
+
+/**
+ * The methods of journey.ts's `Journey` that settle after their last move: those that call
+ * `this.settle()`, or another method that settles, after anything in them that moves the caret or
+ * the page (a dispatch, a scroll, a key). The lint counts `JOURNEY_SETTLERS` as settles, and
+ * settle-lint.test.ts holds them to this, so that a settle taken out of one fails a test.
+ */
+export function journeySettlers(source: string): Set<string> {
+  const sf = ts.createSourceFile('journey.ts', source, ts.ScriptTarget.Latest, true);
+  const methods = new Map<string, string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isClassDeclaration(node) && node.name?.text === 'Journey') {
+      for (const member of node.members) {
+        if (ts.isMethodDeclaration(member) && ts.isIdentifier(member.name) && member.body) {
+          methods.set(member.name.text, member.body.getText(sf));
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const moves = new RegExp(`${MOVES.source}|\\.dispatch\\(|\\.run\\(`);
+  const settling = new Set<string>();
+  const settle = methods.get('settle');
+  if (settle && /requestMeasure\(\)/.test(settle) && /requestAnimationFrame/.test(settle)) {
+    settling.add('settle');
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, body] of methods) {
+      if (settling.has(name)) continue;
+      const calls = [...body.matchAll(/this\.(\w+)\(/g)].filter((m) => settling.has(m[1]!));
+      const last = calls.at(-1);
+      if (!last) continue;
+      // Nothing moves after the last settle.
+      const moved = moves.test(body.slice(last.index + last[0].length));
+      if (!moved) {
+        settling.add(name);
+        grew = true;
+      }
+    }
+  }
+  return settling;
 }

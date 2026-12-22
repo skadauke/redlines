@@ -62,6 +62,7 @@ function leaving(seed: number): { failures: string[]; opened: number } {
       const start = runScript(script, { light: true }).file;
       // Return, Tab and ↑ in one play: the file and the open item read after Tab, then after ↑.
       let tab: { file: string; open: boolean } | undefined;
+      let up: { open: boolean } | undefined;
       const left = runScript(
         { ...script, keys: ['Enter', 'Tab', 'ArrowUp'] },
         {
@@ -69,6 +70,8 @@ function leaving(seed: number): { failures: string[]; opened: number } {
           onStep: (editor, i) => {
             if (i === 1)
               tab = { file: editor.getDoc(), open: openBlock(editor.view.state)?.item === true };
+            // After ↑: no item open, so the file read after it is one the item has left (#2195).
+            if (i === 2) up = { open: openBlock(editor.view.state) !== null };
           },
         },
       );
@@ -78,6 +81,10 @@ function leaving(seed: number): { failures: string[]; opened: number } {
       opened++;
       if (tab.file !== start) {
         failures.push(`${name}: open, the file is ${JSON.stringify(tab.file.slice(0, 300))}`);
+        continue;
+      }
+      if (up?.open !== false) {
+        failures.push(`${name}: ↑ ${up ? 'left a block open' : 'was never pressed'}`);
         continue;
       }
       if (left.file !== start) {

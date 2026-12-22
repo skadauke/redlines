@@ -351,7 +351,12 @@ export function planRest(
   };
 }
 
-/** How long, in milliseconds, one paste may wait for the parser, in all. */
+/**
+ * How long, in milliseconds, the paste's own readings of the list and the caret's line wait for
+ * the parser, in all, before they read the lines instead. A paste as a whole has no limit: the
+ * plan of its items reads the tree parsed through the caret's block (`blockAt`), as a key does, and
+ * takes the time that parse takes (#2109, the owner's "Wait, like a key"; #2115).
+ */
 export const PARSE_BUDGET = 500;
 
 /** The time left of one paste's budget for parsing: every step of the paste takes from it. */
