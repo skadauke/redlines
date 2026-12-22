@@ -182,8 +182,13 @@ const LIFTED: Shape[] = [
 ];
 
 /** A text without the line breaks that show nowhere: those at its end, and the one after a closer
- * that stands alone under code or a table. */
-const shown = (text: string): string => text.replace(/\n{3,}/g, '\n\n').trimEnd();
+ * that stands alone under code or a table (on a line of its own, its container's indent before it,
+ * a line of spaces: a blank line, as a line of white space is). */
+const shown = (text: string): string =>
+  text
+    .replace(/^[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
 
 /**
  * A tracked change of `before` holds: the file reads as its newest view in every order of decisions
@@ -555,14 +560,16 @@ const PLAIN_FIRST_LINE = /^ {0,3}(?![>#|`~]|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]
  * Track Changes off's text without the `>` lines it writes between the paragraphs. Undefined for
  * every other write, which reads as Track Changes off's text itself. Narrow on purpose: every mark
  * the write adds is a change of kind from a paragraph (`was=p`), there are two or more, and every
- * block Track Changes off quoted is a plain paragraph at the top level.
+ * block Track Changes off quoted is a plain paragraph at the top level. `doc` is the text the
+ * changes `untracked` are made in: `source` itself, or its newest view where it holds marks.
  */
 function quotesApart(
+  source: string,
   doc: string,
   untracked: readonly TextChange[],
   written: string,
 ): string | undefined {
-  const before = new Set(parse(doc).marks.map((mark) => mark.id));
+  const before = new Set(parse(source).marks.map((mark) => mark.id));
   const added = parse(written).marks.filter((mark) => !before.has(mark.id));
   if (added.length < 2) return undefined;
   const fromParagraph = (id: string) => written.includes(`<!--fmt ${id} was=p-->`);
@@ -615,7 +622,7 @@ function quoteDraw({
     return 'asked';
   }
   const after = applyChanges(doc, changes);
-  const apart = op.on ? quotesApart(doc, untracked, after) : undefined;
+  const apart = op.on ? quotesApart(doc, doc, untracked, after) : undefined;
   expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
   expectHolds(label, doc, changes);
   return 'written';
@@ -660,7 +667,7 @@ describe('a quote level over random documents', () => {
     );
     expect(newestView(after).text).toContain('>   alpha note note review\n\n> alpha alpha text');
     expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['fmt', 'fmt']);
-    expect(quotesApart(doc, untracked, after)).toBe(newestView(after).text);
+    expect(quotesApart(doc, doc, untracked, after)).toBe(newestView(after).text);
   });
 
   it(
@@ -696,10 +703,8 @@ describe('a quote level over random documents', () => {
             quoteLevelEdits(view.text, parse(view.text), seen, false).length > 0 && below(4) > 0;
           const op = lifts ? OFF : ON;
           const label = `seed ${seed} step ${step} ${JSON.stringify(range)} ${op === ON ? 'on' : 'off'}`;
-          const wanted = applyChanges(
-            view.text,
-            quoteLevelEdits(view.text, parse(view.text), seen, op === ON),
-          );
+          const edits = quoteLevelEdits(view.text, parse(view.text), seen, op === ON);
+          const wanted = applyChanges(view.text, edits);
           let changes;
           try {
             changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
@@ -725,7 +730,9 @@ describe('a quote level over random documents', () => {
             continue;
           }
           written++;
-          expect(shown(newestView(applyChanges(doc, changes)).text), label).toBe(shown(wanted));
+          const after = applyChanges(doc, changes);
+          const apart = op === ON ? quotesApart(doc, view.text, edits, after) : undefined;
+          expect(shown(newestView(after).text), label).toBe(shown(apart ?? wanted));
           expectHolds(label, doc, changes);
         }
       }
