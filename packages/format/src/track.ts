@@ -1229,6 +1229,13 @@ function readTokens(
     const end = newline > at && typed[newline - 1] === '\r' ? newline - 1 : newline;
     const syntax = HARD_BREAK.exec(typed.slice(at, end))?.[0] ?? '';
     const start = end - syntax.length;
+    // The typed text's first line, where it starts the line's text, has the line's prefix and
+    // the markers it starts with itself (`- pqa` typed on an empty line is an item's line): the
+    // break after it takes the indentation of that item's lines, as the file reads it (#2191).
+    if (at === 0 && lineStarts) {
+      const line = linePrefix + typed.slice(0, start);
+      prefix = linePrefixAt(line, line.length);
+    }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
     // lone closing fence is no div typed, `wholeDivs`).
