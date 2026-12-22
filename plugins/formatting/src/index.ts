@@ -1031,6 +1031,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * pending change in this paragraph. Make the text bold?"), and Make Edit accepts them and makes
    * it. False where no set does, and the refusal stands.
    */
+  /** The accept-pending question's words, where the edit it makes is not tracked: said before
+   * the question at its end. */
+  const untrackedAfterAccepting = (title: string): string =>
+    title.replace(/(?<=[.!?]) ?([^.!?]*\?)$/, " The edit won't be tracked. $1");
+
   const askedAccept = (
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
     userEvent: string,
@@ -1072,9 +1077,13 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       }));
       // A range inside text that accepting takes away has nowhere to go.
       if (ranges.some((range) => range.from > range.to)) continue;
-      if (!written(choice.changes.apply(state.doc).toString(), ranges)) continue;
+      const accepted = choice.changes.apply(state.doc).toString();
+      if (!written(accepted, ranges)) continue;
+      // With Track Changes on, the question says so where Make Edit can only write it untracked
+      // (#2186).
+      const untracked = tracking && !writeOn(accepted, ranges, true);
       return askAccept(view, {
-        title: choice.words.title,
+        title: untracked ? untrackedAfterAccepting(choice.words.title) : choice.words.title,
         make: (at) => {
           at.dispatch({
             changes: choice.changes,

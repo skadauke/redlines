@@ -149,6 +149,12 @@ describe('a change of kind on your own new item that only accepting can make (#2
         expect(made.asked).toHaveLength(1);
         expect(made.asked[0]).toMatch(/^Making this edit accepts your \d+ pending changes?/);
         expect(made.notices.filter((n) => !n.startsWith('Tracked as a replacement'))).toEqual([]);
+        // The question says so where the edit ends untracked (#2186): no mark of the command's.
+        const before = new Set(parse(doc).marks.map((mark) => mark.id));
+        const untracked = parse(made.after).marks.every((mark) => before.has(mark.id));
+        expect((made.asked[0] ?? '').includes(" The edit won't be tracked. "), made.after).toBe(
+          untracked,
+        );
         // Ada's own changes accepted, the command made: it reads as the Track Changes off bytes.
         const view = newestView(doc);
         const c = view.text.indexOf('fresh') + 1;
