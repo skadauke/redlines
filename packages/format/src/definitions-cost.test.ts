@@ -9,7 +9,8 @@
 // times the file's labels are looked for (`definitionStats`). A count doesn't follow the machine,
 // so every run checks it, and a busy runner can't fail it. It catches each read the reading adds:
 // one more definition than its paragraphs use, the definitions again, or the labels read again on
-// a later key. Work that reads neither (a slower loop over the text) it doesn't see.
+// a later key. Work that reads neither it doesn't see: a scan of the body written anywhere but
+// `definitionPlaces`, which counts only its own, or a slower loop over the text.
 import { describe, expect, it, vi } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { definitionStats } from './definitions.ts';

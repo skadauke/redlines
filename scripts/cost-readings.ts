@@ -7,8 +7,6 @@
 import { appendFileSync } from 'node:fs';
 import { expect } from 'vitest';
 
-const file = process.env['REDLINES_COST_REPORT'];
-
 /** One reading, as `cost-summary.mjs` reads it. */
 export interface Reading {
   file: string;
@@ -36,6 +34,8 @@ function recording(op: '<' | '<=') {
       throw new TypeError(`${String(received)} is not a number`);
     }
     const pass = op === '<' ? reading < bound : reading <= bound;
+    // Read at each reading, so that a test of the recorder can write to a file of its own.
+    const file = process.env['REDLINES_COST_REPORT'];
     if (file && !this.isNot) {
       const line: Reading = {
         file: this.testPath ?? '',

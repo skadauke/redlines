@@ -21,17 +21,34 @@ export const NEAR = 0.85;
  *   pass: boolean }} Reading
  */
 
-/** @param {string} text @returns {Reading[]} */
-export function parseReadings(text) {
-  return text
-    .split('\n')
-    .filter((line) => line.trim())
-    .map((line) => {
-      /** @type {unknown} */
-      const reading = JSON.parse(line);
-      return /** @type {Reading} */ (reading);
-    });
+/**
+ * The report's readings, and how many of its lines were skipped: a line cut short (a run stopped
+ * in the middle of a write), or a reading or bound that isn't a finite number (`toBeLessThan(
+ * Infinity)` is written as `null`). The summary says how many it skipped; it never fails for them,
+ * since it would turn a green run red.
+ * @param {string} text @returns {{ readings: Reading[], skipped: number }}
+ */
+export function parseReport(text) {
+  /** @type {Reading[]} */
+  const readings = [];
+  let skipped = 0;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      /** @type {Partial<Reading>} */
+      const r = /** @type {Partial<Reading>} */ (/** @type {unknown} */ (JSON.parse(line)));
+      if (Number.isFinite(r.reading) && Number.isFinite(r.bound) && typeof r.test === 'string') {
+        readings.push(/** @type {Reading} */ (r));
+      } else skipped++;
+    } catch {
+      skipped++;
+    }
+  }
+  return { readings, skipped };
 }
+
+/** @param {string} text @returns {Reading[]} */
+export const parseReadings = (text) => parseReport(text).readings;
 
 /** A reading's share of its bound; Infinity for a bound of 0 or less that a reading reaches. @param {Reading} r */
 export const shareOf = (r) =>
@@ -68,13 +85,18 @@ function closestOf(readings) {
 const measured = (r) => !Number.isInteger(r.reading);
 
 /**
- * The summary: a line of counts, then a table of each test's closest reading, the closest to its
- * bound first. A test that measured within 85% of a bound, and passed, is a warning too.
+ * The summary: a line of counts, then a table of each test's closest reading: the measurements,
+ * the closest to its bound first, and then the counts, which no runner's load moves (one at 100%
+ * is at its bound, exactly). A test that measured within 85% of a bound, and passed, is a warning
+ * too. A miss heads its table.
  * @param {Reading[]} readings @param {string} root the paths are shown from here
+ * @param {number} [skipped] the report's lines that weren't readings (`parseReport`)
  * @returns {{ markdown: string, warnings: string[] }}
  */
-export function summaryOf(readings, root) {
-  const rows = closestOf(readings).sort((a, b) => shareOf(b) - shareOf(a));
+export function summaryOf(readings, root, skipped = 0) {
+  const rows = closestOf(readings).sort(
+    (a, b) => Number(a.pass) - Number(b.pass) || shareOf(b) - shareOf(a),
+  );
   const failed = rows.filter((r) => !r.pass).length;
   const near = rows.filter((r) => r.pass && measured(r) && shareOf(r) >= NEAR);
   const where = (/** @type {Reading} */ r) =>
@@ -87,20 +109,37 @@ export function summaryOf(readings, root) {
       ? `${readings.length} readings in ${rows.length} tests: ${failed} over a bound, ` +
         `${near.length} measured at ${NEAR * 100}% of it or more.`
       : 'No readings: no timing test ran.',
+    ...(skipped
+      ? [
+          '',
+          `${skipped} ${skipped === 1 ? 'line' : 'lines'} of the report skipped: cut short, or ` +
+            'a reading or bound that is not a finite number.',
+        ]
+      : []),
   ];
-  if (rows.length) {
-    lines.push(
-      '',
-      '| Share of the bound | Reading | Bound | Readings | Test | File |',
-      '| ---: | ---: | ---: | ---: | --- | --- |',
-      ...rows.map(
-        (r) =>
-          `| ${r.pass ? '' : '**over** '}${Math.round(shareOf(r) * 100)}% | ${number(r.reading)} | ` +
-          `${r.op === '<' ? '<' : '≤'} ${number(r.bound)} | ${r.count} | ${cell(r.test)} | ` +
-          `${cell(where(r))} |`,
-      ),
-    );
-  }
+  const table = (/** @type {string} */ title, /** @type {typeof rows} */ some) =>
+    some.length
+      ? [
+          '',
+          `### ${title}`,
+          '',
+          '| Share of the bound | Reading | Bound | Readings | Test | File |',
+          '| ---: | ---: | ---: | ---: | --- | --- |',
+          ...some.map(
+            (r) =>
+              `| ${r.pass ? '' : '**over** '}${Math.round(shareOf(r) * 100)}% | ` +
+              `${number(r.reading)} | ${r.op === '<' ? '<' : '≤'} ${number(r.bound)} | ` +
+              `${r.count} | ${cell(r.test)} | ${cell(where(r))} |`,
+          ),
+        ]
+      : [];
+  lines.push(
+    ...table('Measurements', rows.filter(measured)),
+    ...table(
+      'Counts, which no load moves',
+      rows.filter((r) => !measured(r)),
+    ),
+  );
   const warnings = near.map(
     (r) =>
       `${where(r)}: "${r.test}" read ${number(r.reading)} against ${number(r.bound)}, ` +
@@ -120,8 +159,10 @@ function main(argv) {
     process.stderr.write('usage: node scripts/cost-summary.mjs <readings.jsonl>\n');
     return 2;
   }
-  const readings = existsSync(file) ? parseReadings(readFileSync(file, 'utf8')) : [];
-  const { markdown, warnings } = summaryOf(readings, process.cwd());
+  const { readings, skipped } = existsSync(file)
+    ? parseReport(readFileSync(file, 'utf8'))
+    : { readings: [], skipped: 0 };
+  const { markdown, warnings } = summaryOf(readings, process.cwd(), skipped);
   process.stdout.write(markdown);
   // GitHub reads these from the log as warnings of the job.
   // Not on stdout, which the step sends to the summary; the runner reads both.
