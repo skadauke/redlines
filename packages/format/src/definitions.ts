@@ -1,3 +1,4 @@
+import { pushAll } from './many.ts';
 // Link reference definitions as CommonMark reads them: what ends one, for the rules that keep every
 // marker off a definition's lines (format §3.2) and keep formatting from touching them (§2.6).
 
@@ -303,7 +304,7 @@ export function definitionsUsed(
     const own = lines.slice(first, first + joined.slice(0, end).split('\n').length - 1);
     if (own.some((line) => line.includes('<!--'))) continue;
     const shown = own.map((line) => contentOf(line).trimStart());
-    found.push(...shown);
+    pushAll(found, shown);
     if (at < from) before.add(labelKey(raw));
   }
   if (found.length === 0) return '';

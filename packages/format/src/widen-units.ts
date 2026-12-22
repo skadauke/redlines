@@ -9,6 +9,7 @@ import { bodyStart } from './blocks.ts';
 import { scan } from './scan.ts';
 import { tablesOfText } from './table.ts';
 import type { Parsed, Range } from './types.ts';
+import { maxOf } from './many.ts';
 
 export type UnitKind = 'block' | 'code' | 'table' | 'item' | 'list' | 'quote';
 
@@ -89,10 +90,12 @@ export function unitsOf(text: string, parsed: Parsed, region?: Range): Unit[] {
     from: table.from,
     to: Math.max(
       table.to,
-      ...table.deletions.map(({ mark }) => {
-        const last = mark.segments.at(-1);
-        return (last?.close ?? last?.open)?.to ?? table.to;
-      }),
+      maxOf(
+        table.deletions.map(({ mark }) => {
+          const last = mark.segments.at(-1);
+          return (last?.close ?? last?.open)?.to ?? table.to;
+        }),
+      ),
     ),
   }));
   // The blocks after a deletion line that ends a table, read without it (see `markTables`).

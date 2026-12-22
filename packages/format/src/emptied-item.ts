@@ -15,6 +15,7 @@ import { textLike } from './inline.ts';
 import { parse } from './parse.ts';
 import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
+import { maxOf, minOf } from './many.ts';
 
 /** The most marks around the change that are decided, one at a time. */
 const MOST_NEAR = 8;
@@ -236,16 +237,16 @@ export function emptiesItemInDecisions(
   changes: readonly TextChange[],
 ): boolean {
   if (changes.length === 0 || !edits.some((edit) => edit.from < edit.to)) return false;
-  const first = Math.min(...edits.map((edit) => edit.from));
-  const last = Math.max(...edits.map((edit) => edit.to));
+  const first = minOf(edits.map((edit) => edit.from));
+  const last = maxOf(edits.map((edit) => edit.to));
   const window = around(text, first, last);
   if (!ITEM_LINE.test(text.slice(window.from, window.to))) return false;
   // The changes on the edit's lines (not the ledger's, nor any past them), and where the window
   // ends once they are written.
   const near = changes.filter((change) => change.from <= window.to && change.to >= window.from);
   if (near.length === 0) return false;
-  const from = Math.min(window.from, ...near.map((change) => lineStart(text, change.from)));
-  const to = Math.max(window.to, ...near.map((change) => lineEnd(text, change.to)));
+  const from = Math.min(window.from, minOf(near.map((change) => lineStart(text, change.from))));
+  const to = Math.max(window.to, maxOf(near.map((change) => lineEnd(text, change.to))));
   const written = applyChanges(
     text.slice(from, to),
     near.map((change) => ({ ...change, from: change.from - from, to: change.to - from })),
