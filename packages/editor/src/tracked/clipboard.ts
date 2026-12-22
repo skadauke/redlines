@@ -438,6 +438,12 @@ function foldsOthersIn(state: EditorState, text: string, others: readonly string
   return others.some((mark) => !after.has(mark));
 }
 
+/** Whether pasting `text` at the selection would be refused: the edit leaves the document as it was. */
+function refusedIn(state: EditorState, text: string): boolean {
+  const probe = state.update(state.replaceSelection(text), { userEvent: 'input.paste' });
+  return probe.state.doc.eq(state.doc);
+}
+
 /**
  * Pastes `text`, placed, as plain text does, in a paste event of its own with no HTML; `original`,
  * the paste as it came, where the placed text would fold another person's pending change in and it
@@ -446,6 +452,9 @@ function foldsOthersIn(state: EditorState, text: string, others: readonly string
 function pastePlaced(view: EditorView, text: string, original: string, plain = false): void {
   const { state } = view;
   const doc = state.doc.toString();
+  // Placed text that Track Changes can't write where the paste as it came can be written goes in
+  // as it came: placing it never brings a refusal.
+  if (text !== original && refusedIn(state, text) && !refusedIn(state, original)) text = original;
   if (text !== original && doc.includes('<!--')) {
     const others = othersMarks(state, doc);
     if (

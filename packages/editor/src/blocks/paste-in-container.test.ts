@@ -194,3 +194,26 @@ describe('lines pasted into a quote or an item beside another person’s change 
     }
   }
 });
+
+describe('lines placed in a quote that Track Changes would refuse', () => {
+  // `pqa⏎---` at the end of a quote's line: placed, it starts the quote's own paragraph, which can't
+  // be tracked there; the paste as it came can, and goes in so. Off, it is placed.
+  it('go in as they came, with no refusal', () => {
+    const run = (tc: boolean) =>
+      runScript({
+        name: 'quote, a setext line',
+        doc: '> quote one⏎> quote two‸⏎⏎after⏎',
+        keys: [{ paste: 'pqa\n---' }],
+        tc,
+        expect: {},
+      });
+    const off = run(false);
+    expect(off.file).toBe('> quote one\n> quote two\n>\n> pqa\n> ---\n\nafter\n');
+    const on = run(true);
+    expect(on.refusals, 'no refusal').toEqual([]);
+    expect(newestView(on.file).text).toBe('> quote one\n> quote twopqa\n---\n\nafter\n');
+    expect(newestView(applyChanges(on.file, rejectAll(on.file))).text).toBe(
+      newestView(on.start).text,
+    );
+  });
+});
