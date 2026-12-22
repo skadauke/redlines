@@ -8,7 +8,7 @@ import { applyChanges } from './changes.ts';
 import { addComment } from './comments.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bo, bodyOf, context, expectBlocksAs } from './test-helpers.ts';
@@ -142,6 +142,19 @@ const BLOCKS: [string, string][] = [
   ['a quote of two lines', '> Text here\n> and more.\n\nAfter.\n'],
 ];
 
+/** A tracked write that is refused in words the editor asks about ("… Make the edit without
+ * tracking?"), with no mark folded into a replacement. */
+function expectAsked(write: () => unknown): void {
+  let message = '';
+  try {
+    write();
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    message = error.message;
+  }
+  expect(untrackedWhat(message), message).toBeDefined();
+}
+
 describe("a block's type where a mark starts its text, with Track Changes off (#1601)", () => {
   it('changes exactly where the block without the mark changes, and reads alike in every order', () => {
     let written = 0;
@@ -229,14 +242,13 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
       '- one\n- [ ] <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n- three',
     );
     expectSound('tight, stacked, to task', tightTask);
-    // With Track Changes on the list is replaced, as before.
+    // With Track Changes on the list's replacement would take your own insertion into its old
+    // text, and rejecting it alone would lose it (C3 of #1899's sweep): refused, and the editor
+    // asks to make it without tracking, which writes the form above.
     const at = doc.indexOf('here');
-    const tracked = applyChanges(
-      doc,
-      trackedFormat(doc, { from: at, to: at }, block('task'), context(ada, ['p4q8'])).changes,
+    expectAsked(() =>
+      trackedFormat(doc, { from: at, to: at }, block('task'), context(ada, ['p4q8'])),
     );
-    expect(bodyOf(tracked)).toContain('<!--sub p4q8 ');
-    expectSound('loose, stacked, to task, tracked', tracked);
   });
 
   it('reads a heading under two openers as the heading it is, tracked too', () => {
@@ -250,13 +262,26 @@ describe("a block's type where a mark starts its text, with Track Changes off (#
     expect(bodyOf(off(doc, 'here', 'ul'))).toBe(
       '- <!--del k3x9 Text -->\n  <!--ins m7w2-->\n  New <!--/m7w2-->here.\n\nAfter.',
     );
+    // Tracked, a replacement would take your own insertion in (C3 of #1899's sweep): a change of
+    // type is written where its fine form is, else asked about.
     const at = doc.indexOf('here');
     for (const to of ['p', 'ul', 'ol', 'task', 'quote', 'h2'] as const) {
-      const tracked = applyChanges(
-        doc,
-        trackedFormat(doc, { from: at, to: at }, block(to), context(ada, ['p4q8'])).changes,
-      );
+      let tracked: string;
+      try {
+        tracked = applyChanges(
+          doc,
+          trackedFormat(doc, { from: at, to: at }, block(to), context(ada, ['p4q8'])).changes,
+        );
+      } catch (error) {
+        expect(error, to).toBeInstanceOf(EditError);
+        expect(untrackedWhat((error as Error).message), to).toBeDefined();
+        continue;
+      }
       expectSound(`a heading under two openers, tracked, to ${to}`, tracked);
+      expect(
+        parse(tracked).marks.map((mark) => mark.id),
+        to,
+      ).toEqual(expect.arrayContaining(['k3x9', 'm7w2']));
       expect(newestView(tracked).text, to).toBe(off(newestView(doc).text, 'here', to));
     }
   });
