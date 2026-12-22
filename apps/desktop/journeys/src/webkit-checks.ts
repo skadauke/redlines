@@ -119,3 +119,12 @@ export function judge(
   }
   return { check, done, red, knownRed, stale, unnamed, failures };
 }
+
+/** The most of a red row's detail printed: a row that reports a whole document can't fill the log. */
+export const DETAIL_MAX = 2000;
+
+/** A red row's detail, whole up to `max` characters, and past it its start and how much is left. */
+export function capped(detail: string, max = DETAIL_MAX): string {
+  if (detail.length <= max) return detail;
+  return `${detail.slice(0, max)}… (${detail.length - max} more characters)`;
+}
