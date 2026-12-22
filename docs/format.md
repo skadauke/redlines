@@ -4709,17 +4709,20 @@ of the decisions read. An untracked edit that cuts a delimiter of a pending bold
 tracked write.
 
 **Another person's change in the unit (#2043, open).** A block command (Checkboxes, a list's
-type, Body, a heading, a quote) on a block that holds another person's pending inline change (an
-insertion, a deletion, a substitution or a format change) is written as a change of kind wherever
-one holds: `- [ ] <!--fmt m7w2 was=ul-->⏎  a1<!--ins k3x9-->Z<!--/k3x9--><!--/m7w2-->`. Their mark
-stays live and theirs inside it, and the change of kind is kept only where every order of deciding
-the marks of its blocks, theirs and the author's, three deep, reads as its newest view and no
-decision is refused there, accepting the author's marks gives the bytes Track Changes off writes,
-and rejecting them gives the bytes before. A change of kind can't hold their change at the very
-start of the block's text, where its marker would start the line (§3.2) and rejecting the
-author's mark is refused; nor in another item of a list whose type the command changes, a quote put
-around or taken from items, nested items, lazy lines or headings, or Bold and Clear Formatting
-over their change. There a replacement written for the edit takes their change into its old text,
+type, Body, a heading, a quote, an alert's type) on a block that holds another person's pending
+inline change (an insertion, a deletion, a substitution or a format change) is written as a change
+of kind wherever one holds: `- [ ] <!--fmt m7w2 was=ul-->⏎  a1<!--ins k3x9-->Z<!--/k3x9--><!--/m7w2-->`.
+Their mark stays live and theirs inside it, and the change of kind is kept only where every order of
+deciding the marks of the paragraphs it is in, theirs and the author's, reads as its newest view and
+no decision is refused there, accepting the author's marks gives the bytes Track Changes off writes,
+and rejecting them gives the bytes before. The orders are read in those paragraphs alone, each state
+once: marks in other paragraphs, above or below, are no part of them. Past four marks there, a mark
+that runs out of them, or a hundred states, the change of kind is not kept, and the edit is written
+as below, so that a command never costs more than that reading. A change of kind can't hold their
+change at the very start of the block's text, where its marker would start the line (§3.2) and
+rejecting the author's mark is refused; nor in another item of a list whose type the command
+changes, a quote put around or taken from items, nested items, lazy lines, headings or a paragraph
+with a hard break, or Bold and Clear Formatting over their change. There a replacement written for the edit takes their change into its old text,
 where it reads alike in every order (below) but their text stands plain in the new text: accepting
 the author's change decides theirs without them, and an insertion their reviewer rejected comes
 back once the author's is accepted. The code does this today, silently (#2043). `widen` finds such

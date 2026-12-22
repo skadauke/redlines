@@ -78,6 +78,7 @@ import {
   HOLDS_OTHERS,
   HOLDS_OTHERS_ACCEPT,
   HOLDS_OTHERS_REFUSED,
+  ordersReadNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   Untrackable,
@@ -2798,9 +2799,10 @@ function formatTracked(
 
 /**
  * Whether a change of kind written over another person's pending change holds: every order of
- * deciding the marks of its blocks reads as its newest view (three deep, as
- * `ordersReadOtherwiseNear` bounds it), every other person's mark is live and theirs, accepting the
- * new marks gives the bytes Track Changes off writes, and rejecting them the bytes before.
+ * deciding the marks of its paragraphs reads as its newest view and has no decision refused
+ * (`ordersReadNear`: four marks at most, and as many states as it reads; past that it is not kept),
+ * every other person's mark is live and theirs, accepting the new marks gives the bytes Track
+ * Changes off writes, and rejecting them the bytes before.
  */
 function keptKind(
   text: string,
@@ -2819,46 +2821,30 @@ function keptKind(
   ) {
     return false;
   }
-  const first = Math.min(...written.changes.map((change) => change.from));
-  const last = Math.max(
-    ...written.changes.map((change) => positionAfter(written.changes, change.to)),
-  );
+  // The body's changes: the ledger's, at the end of the file, would stretch the reading to the end
+  // of the body, past the marks of every paragraph below.
+  const ledger = parse(text).ledgerRange?.from ?? text.length;
+  const body = written.changes.filter((change) => change.from < ledger);
+  if (body.length === 0) return false;
+  const first = positionAfter(written.changes, Math.min(...body.map((change) => change.from)));
+  const last = Math.max(...body.map((change) => positionAfter(written.changes, change.to)));
   try {
-    if (ordersReadOtherwiseNear(after, positionAfter(written.changes, first), last)) return false;
-    if (refusedInSomeOrder(after, KIND_PAST_DEPTH)) return false;
+    // Every order of deciding the marks of the paragraphs it is in reads as its newest view, and no
+    // decision is refused in any: read near, once for each state, and no more of them than
+    // `ordersReadNear` reads; past that, not kept (the write as before #2043).
+    if (ordersReadNear(after, first, last, true) !== 'alike') return false;
     // The bodies: the ledger keeps the author among its people.
-    const body = (file: string) => bodyWithoutEnd(file);
-    if (body(applyChanges(after, rejectMarks(after, written.markIds))) !== body(text)) return false;
+    const bodyOf = (file: string) => bodyWithoutEnd(file);
+    if (bodyOf(applyChanges(after, rejectMarks(after, written.markIds))) !== bodyOf(text)) {
+      return false;
+    }
     const untracked = formatUntracked(text, range, op, ctx, { everyMark: true });
     const accepted = applyChanges(after, acceptMarks(after, written.markIds));
-    return body(accepted) === body(applyChanges(text, untracked));
+    return bodyOf(accepted) === bodyOf(applyChanges(text, untracked));
   } catch (error) {
     if (error instanceof EditError) return false;
     throw error;
   }
-}
-
-/** How deep the orders of deciding are tried for a change of kind over another person's change. */
-const KIND_PAST_DEPTH = 3;
-
-/** Whether some order of accepting and rejecting the changes of `file`, `depth` deep, meets a
- * decision that is refused: a mark that can't be decided there. */
-function refusedInSomeOrder(file: string, depth: number): boolean {
-  if (depth === 0) return false;
-  for (const mark of parse(file).marks) {
-    if (mark.kind === 'cmt' || mark.kind === 'hl') continue;
-    for (const decide of [accept, reject]) {
-      let next: string;
-      try {
-        next = applyChanges(file, decide(file, mark.id));
-      } catch (error) {
-        if (error instanceof EditError) return true;
-        throw error;
-      }
-      if (refusedInSomeOrder(next, depth - 1)) return true;
-    }
-  }
-  return false;
 }
 
 /** `formatTracked` once, with a change of kind over another person's change as `kindPast` says. */

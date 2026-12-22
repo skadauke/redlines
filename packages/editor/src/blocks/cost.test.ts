@@ -1331,3 +1331,63 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     }
   },
 );
+
+// A block command on a paragraph that holds another person's pending insertion (#2043): the change
+// of kind it writes there is checked in the orders of deciding the marks of its own paragraphs, read
+// near it, never of every mark in the file (the second look at #2168: 24 pending changes above took
+// 69 s, and a 1 MB file 8 s). Checkboxes with 12 and 24 of Cy's insertions in the paragraphs above,
+// and Checkboxes and Heading 2 in 1 MB with Bo's the only mark, are each held to KIND_PAST_PARSES of
+// the document's parse plus 2 ms, as the Epic's write before it was.
+const KIND_PAST_PARSES = 3;
+
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of a block command over another person’s change',
+  () => {
+    const people = (ids: string[]) =>
+      `people:\n  bo: {name: Bo Chen}\n  cy: {name: Cy}\nmarks:\n  k3x9: {by: bo, at: 2026-12-21T10:00Z}\n${ids.map((id) => `  ${id}: {by: cy, at: 2026-12-21T10:00Z}\n`).join('')}`;
+    const documentAround = (above: number, bytes: number) => {
+      const ids: string[] = [];
+      const paragraphs: string[] = [];
+      for (let n = 0; n < above; n++) {
+        const id = idFor(n + 1);
+        ids.push(id);
+        paragraphs.push(`p${n} some <!--ins ${id}-->more <!--/${id}-->text.`);
+      }
+      let n = 0;
+      while (paragraphs.join('\n\n').length < bytes / 2) paragraphs.push(`${WORDS} ${n++}.`);
+      paragraphs.push('a1 one <!--ins k3x9-->Z<!--/k3x9-->two.');
+      while (paragraphs.join('\n\n').length < bytes) paragraphs.push(`${WORDS} ${n++}.`);
+      return `${paragraphs.join('\n\n')}\n\nEnd.\n\n<!-- redlines\nversion: 1\n${people(ids)}-->\n`;
+    };
+    for (const [label, above, bytes, to] of [
+      ['Checkboxes, 12 pending changes above', 12, 0, 'task'],
+      ['Checkboxes, 24 pending changes above', 24, 0, 'task'],
+      ['Checkboxes in 1 MB', 0, 1_000_000, 'task'],
+      ['Heading 2 in 1 MB', 0, 1_000_000, 'h2'],
+    ] as const) {
+      it(`${label}: at most ${KIND_PAST_PARSES} parses of the document plus 2 ms`, () => {
+        const doc = documentAround(above, bytes);
+        const at = doc.indexOf('a1') + 1;
+        const command = () => {
+          const start = performance.now();
+          const { changes } = trackedFormat(
+            doc,
+            { from: at, to: at },
+            { kind: 'block', to },
+            { author: ada, time: '2026-12-22T10:00Z' },
+          );
+          const took = performance.now() - start;
+          expect(applyChanges(doc, changes)).toMatch(/<!--fmt [a-z0-9]{4} was=p-->/);
+          return took;
+        };
+        command();
+        const attempt = (): Held => againstParse(command, () => doc, KIND_PAST_PARSES);
+        const result = held(attempt(), attempt);
+        console.log(
+          `cost: ${label}: bound ${result.limit.toFixed(2)} ms (${KIND_PAST_PARSES} parses, plus 2), now ${result.ours.toFixed(2)} ms`,
+        );
+        expect(result.ours).toBeLessThan(result.limit);
+      }, 600_000);
+    }
+  },
+);

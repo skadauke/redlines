@@ -1129,7 +1129,9 @@ mode has no counterpart in the desktop app.
   inserted, and with others' changes beside it, #2080); a format that can be written in it (one
   taken away) asks nothing, and no format is written around the whole of a pending insertion, which
   rejecting it would leave behind (`****` reads as a rule): Bold on another person's whole
-  paragraph asks too. Text of your own pending
+  paragraph asks too. With the caret in a word and no selection, the format goes on the word as it
+  reads once the changes are accepted: an insertion that ends or starts the word is part of it then
+  (`a1` and `Z` inserted after it make `**a1Z**`, not `**a1**Z`). Text of your own pending
   insertion takes the format inside it, as typed text of the insertion, with no question (accepting
   keeps it with the rest, rejecting takes it with the rest); only a whole paragraph or item of your
   own, where the syntax would follow the line's opening marker or go around the insertion, asks. With Track

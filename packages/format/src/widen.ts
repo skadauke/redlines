@@ -2166,12 +2166,14 @@ export function ordersReadOtherwiseNear(file: string, first: number, last: numbe
  * How `file` reads in every order of deciding the marks of the paragraphs from `first` to `last`
  * (`ordersReadOtherwiseNear`): `alike` as its newest view in each, `otherwise` in one at least, and
  * `unread` where there are more of them, or of the states, than are read, or a mark runs out of
- * them: a limit of the reading, not a finding.
+ * them: a limit of the reading, not a finding. With `refusedIsOtherwise`, a decision refused in some
+ * state is `otherwise` too, where it would end only that order.
  */
 export function ordersReadNear(
   file: string,
   first: number,
   last: number,
+  refusedIsOtherwise = false,
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
@@ -2229,6 +2231,8 @@ export function ordersReadNear(
           next = applyChanges(current, decide(current, mark.id));
         } catch (error) {
           if (!(error instanceof EditError)) throw error;
+          // (`refusedIsOtherwise`: a mark that can't be decided in some state is a finding.)
+          if (refusedIsOtherwise) return false;
           continue;
         }
         // The ledger changes with a decision; the stretch is what comes before it.

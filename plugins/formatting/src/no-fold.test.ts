@@ -238,6 +238,40 @@ describe('a command whose replacement would take in another person’s change (#
       expect(newestView(after).text).toContain('**a1Z**');
     });
 
+    it("Body on your new item, in a list with Bo's insertion: Make Edit accepts his and yours, then tracks it", async () => {
+      // A replacement of the list takes in Bo's insertion and Ada's own new item: the question
+      // names both, and the command is tracked after (never made untracked on what Ada's own
+      // acceptance alone leaves, with Bo's change still in the way).
+      const doc =
+        '1. o<!--ins bkmp-->X<!--/bkmp-->ne<!--ins m689--><!--split tdgh-->\n2. fresh<!--/m689-->\n2. two<!--ins fz24--> more<!--/fz24-->\n\nAfter.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  bkmp: {by: bo, at: 2026-10-31T09:00Z}\n  m689: {by: ada, at: 2026-10-31T09:00Z}\n  tdgh: {by: ada, at: 2026-10-31T09:00Z}\n  fz24: {by: ada, at: 2026-10-31T09:00Z}\n-->\n';
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const asked: string[] = [];
+      const editor = createEditor(parent, {
+        doc,
+        author,
+        tracking: true,
+        askUntracked: {
+          ask: (reason, words) => {
+            asked.push(`${reason}: ${words.title}`);
+            return Promise.resolve('make');
+          },
+          skip: () => false,
+        },
+      });
+      const remove = createFormatting(editor, { author, notice: () => {} });
+      open.push({ editor, remove });
+      editor.view.dispatch({ selection: { anchor: doc.indexOf('fresh') + 1 } });
+      editor.commands.run('block.body');
+      for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      const after = editor.getDoc();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(/^accept-pending: .*Bo Chen's and your/);
+      expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+      expect(newestView(after).text).toContain('1. oXne\n\nfresh\n\n2. two more');
+      expect(everyOrderReads(after)).toBe(true);
+    });
+
     it("Body on an item with Bo's insertion, which nothing tracked holds: Make Edit accepts his first", async () => {
       const doc = withBo('Above.\n\n- a1 one <!--ins k3x9-->Z<!--/k3x9-->two\n- b1 three', '\n');
       const { after, asked } = await run(doc, 'block.body', 'make');
