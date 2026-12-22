@@ -1,3 +1,4 @@
+// @not-whole-tree: it lists scratch folders
 import {
   chmod,
   mkdtemp,
