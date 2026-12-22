@@ -6,9 +6,17 @@
 // insertion in the quote's text, at the top level and in a quote. Each row either keeps the file as
 // it was or makes the join so that every invariant holds and micromark reads the same text, lists,
 // rules and headings as before, out of the quote.
-import { newestView, parse } from '@redlines/format';
+import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
+import { newestView, originalView, parse } from '@redlines/format';
 import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
+import {
+  createEditor,
+  type UntrackedAnswer,
+  type UntrackedReason,
+  type UntrackedWords,
+} from '../index.ts';
 import { headingsMadeByDecisions } from './decision-headings.ts';
 import { invariantProblems, runScript } from './script.ts';
 
@@ -292,6 +300,102 @@ describe('Delete at the end of a setext heading above a quote, beside Bo’s mar
           others: 'bo',
         });
         expect(headingsMadeByDecisions(on.start, newestView(off.file).text, on.file)).toEqual([]);
+      });
+    }
+  }
+});
+
+// Pressing the answer (the second look at #2156). Beside Bo's pending change the key is refused
+// with Track Changes on, and the question it asks is whether to accept Bo's change (design §3.4,
+// #1601), which comes before the question of making the edit untracked: Make Edit accepts Bo's
+// change, as the question says, and makes the join tracked on the text it leaves, so that every
+// order of deciding the join reads right with no new heading; Cancel leaves the bytes as they were.
+describe('Delete at the end of a setext heading above a quote, beside Bo’s mark: the answer (#2127)', () => {
+  const ledger = (by: string) =>
+    `\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  zbb9: {by: ${by}, at: 2026-11-01T10:00Z}\n-->\n`;
+  const rows: string[] = [];
+  for (const under of ['===', '---']) {
+    for (const below of ['> two⏎more⏎--', '> two⏎more⏎===', '> two⏎---']) {
+      for (const [mark, at] of [
+        ['t<!--ins zbb9-->x<!--/zbb9-->wo', 'two'],
+        ['mo<!--ins zbb9-->x<!--/zbb9-->re', 'more'],
+        ['Ab<!--ins zbb9-->x<!--/zbb9-->ove.', 'Above.'],
+      ] as const) {
+        const doc = `Above.⏎${under}⏎⏎${below}⏎`;
+        if (!doc.includes(at)) continue;
+        rows.push(doc.replace(at, mark));
+      }
+    }
+  }
+  const press = async (text: string, answer: UntrackedAnswer) => {
+    const asked: { reason: UntrackedReason; title: string }[] = [];
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor(parent, {
+      doc: text,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking: true,
+      askUntracked: {
+        ask: (reason: UntrackedReason, words: UntrackedWords) => {
+          asked.push({ reason, title: words.title });
+          return Promise.resolve(answer);
+        },
+        skip: () => false,
+      },
+    });
+    const first = editor.view.state.doc.line(1);
+    editor.view.dispatch({ selection: { anchor: first.to - (first.text.endsWith('\r') ? 1 : 0) } });
+    forceParsing(editor.view, editor.view.state.doc.length, 5000);
+    runScopeHandlers(
+      editor.view,
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }),
+      'editor',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const file = editor.getDoc();
+    editor.destroy();
+    parent.remove();
+    return { asked, file };
+  };
+  for (const lf of rows) {
+    for (const eol of ['⏎', '␍⏎']) {
+      const text =
+        lf.replaceAll('⏎', eol).replaceAll('␍', '\r').replaceAll('⏎', '\n') + ledger('bo');
+      it(`${JSON.stringify(lf.replaceAll('⏎', eol))}: Cancel leaves the bytes`, async () => {
+        const { asked, file } = await press(text, 'cancel');
+        expect(asked).toEqual([
+          {
+            reason: 'accept-pending',
+            title: expect.stringMatching(/^Making this edit accepts Bo Chen's 1 pending change/),
+          },
+        ]);
+        expect(file).toBe(text);
+      });
+      it(`${JSON.stringify(lf.replaceAll('⏎', eol))}: Make Edit accepts Bo's change, as asked, and tracks the join`, async () => {
+        const { asked, file } = await press(text, 'make');
+        expect(asked.map((a) => a.reason)).toEqual(['accept-pending']);
+        const marks = parse(file).marks;
+        // Bo's change is accepted (his text stays, as text), and the join is one change of Ada's.
+        expect(marks.map((m) => m.entry.by)).toEqual(['ada']);
+        const accepted = text.replace('<!--ins zbb9-->x<!--/zbb9-->', 'x');
+        expect(originalView(file).text).toBe(originalView(accepted).text);
+        // What Track Changes off writes, from the text with Bo's change accepted.
+        const off = runScript({
+          name: lf,
+          doc: lf
+            .replace('<!--ins zbb9-->x<!--/zbb9-->', 'x')
+            .replace(/(Above\.|Abxove\.)/, '$1‸')
+            .replaceAll('⏎', eol === '⏎' ? '⏎' : '\r⏎'),
+          keys: ['Delete'],
+          tc: false,
+          expect: {},
+        });
+        // (The replacement's closer may stand on a line of its own after a rule: a blank line more at
+        // the end, which reads the same.)
+        const trimmed = (view: string) => view.replace(/(?:\r?\n)+$/, '');
+        expect(trimmed(newestView(file).text)).toBe(trimmed(newestView(off.file).text));
+        expect(micromark(newestView(file).text)).toBe(micromark(newestView(off.file).text));
+        expect(headingsMadeByDecisions(accepted, newestView(off.file).text, file)).toEqual([]);
       });
     }
   }
