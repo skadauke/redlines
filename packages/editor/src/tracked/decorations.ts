@@ -364,8 +364,13 @@ function unquotedSegments<T extends { segment: Segment }>(list: readonly T[], de
   return list.map((item, i) => ({ ...item, segment: { ...item.segment, payload: texts[i]! } }));
 }
 
-/** How many segments the search for the deletions around whole-block deletions has visited, for tests. */
-export const struckStats = { visited: 0 };
+/** How many segments the search for the deletions around whole-block deletions has visited, and
+ * how many times the original was read for blocks replaced above their new block, for tests. */
+export const struckStats = { visited: 0, wholeRead: 0 };
+
+/** How many replacements one drawing reads the original for; the rest stay struck in the line, so
+ * that a file of thousands of them costs a keystroke no more than this many reads (#2287's review). */
+const WHOLE_READS = 200;
 
 /** A marker, whose text holds no `-->`. */
 const MARKER = /<!--(?:[^-]|-(?!->))*-->/g;
@@ -559,6 +564,7 @@ function replacedAboveBlock(
   const key = text.length <= 4096 ? `${from}\u0000${written.length}\u0000${text}` : undefined;
   let shown = key === undefined ? undefined : wholeRead.get(key);
   if (shown === undefined) {
+    struckStats.wholeRead++;
     const read = wholeBlocksOf(text, from, from + written.length)?.blocks;
     // Drawn inside the opener's quotes, each block must be in them: a block the old text took
     // outside the quote (a paragraph after it) would be drawn with the quote's bar (#2201's third
@@ -631,6 +637,7 @@ function struckBlocks(
     }
     return low;
   };
+  let wholeReads = 0;
   for (const mark of parsed.marks) {
     // The quotes the change is in, whose markers its payload's lines carry and its blocks don't.
     const quotes = mark.segments[0] ? quoteDepth(doc.lineAt(mark.segments[0].open.from).text) : 0;
@@ -660,7 +667,9 @@ function struckBlocks(
     const blocksReplaced = replaced
       ? [replaced]
       : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
-        ? replacedAboveBlock(state, doc, sub.segment, oldText, rawText!)
+        ? wholeReads++ < WHOLE_READS
+          ? replacedAboveBlock(state, doc, sub.segment, oldText, rawText!)
+          : null
         : null;
     if (
       (mark.kind !== 'del' && !blocksReplaced) ||
