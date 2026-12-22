@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+// ⌘↩ at the end of a list item's paragraph, its last too, opens a new paragraph in the item, never a
+// new item, which Return makes (#2230, the owner's choice). A picture pasted next is the item's.
+// Each row typed with Track Changes off and on: on reads as off once accepted, and rejecting it
+// gives the file back, a tight list tight again. ⌘↩ in a paragraph outside a list is unchanged.
+import { acceptAll, applyChanges, newestView, rejectAll } from '@redlines/format';
+import { describe, expect, it } from 'vitest';
+import { checkInvariants, runScript } from './script.ts';
+
+/** The document with the caret, and the body after ⌘↩ and `x` with Track Changes off. */
+const rows: [name: string, doc: string, off: string][] = [
+  [
+    'the last paragraph of a numbered item (the Test Drive step)',
+    '2. Second, log the hour⏎⏎   Write it in the blue book.‸⏎⏎3. Third, lock the door⏎',
+    '2. Second, log the hour⏎⏎   Write it in the blue book.⏎⏎   x‸⏎⏎3. Third, lock the door⏎',
+  ],
+  ['a bulleted item of a tight list', '- a‸⏎- b⏎', '- a⏎⏎  x‸⏎⏎- b⏎'],
+  ['the last item of a tight list', '- a⏎- b‸⏎', '- a⏎- b⏎⏎  x‸⏎'],
+  ['a numbered item', '1. a‸⏎2. b⏎', '1. a⏎⏎   x‸⏎⏎2. b⏎'],
+  ['a task item', '- [ ] t‸⏎- [x] u⏎', '- [ ] t⏎⏎  x‸⏎⏎- [x] u⏎'],
+  ['a nested item', '- a⏎  - b‸⏎- c⏎', '- a⏎  - b⏎⏎    x‸⏎⏎- c⏎'],
+  ['an item in a quote', '> - a‸⏎> - b⏎', '> - a⏎>⏎>   x‸⏎>⏎> - b⏎'],
+  ['the last item in a quote', '> - a⏎> - b‸⏎', '> - a⏎> - b⏎>⏎>   x‸⏎'],
+  ['an item with text after it', '- a‸⏎- b⏎⏎After.⏎', '- a⏎⏎  x‸⏎⏎- b⏎⏎After.⏎'],
+  ['a paragraph, not in a list: unchanged', 'One.‸⏎⏎Two.⏎', 'One.⏎⏎x‸⏎⏎Two.⏎'],
+];
+
+const text = (file: string) => newestView(file).text;
+
+describe('⌘↩ at the end of a list item’s paragraph: a new paragraph in the item (#2230)', () => {
+  for (const [name, doc, off] of rows) {
+    it(name, () => {
+      const plain = runScript({
+        name,
+        doc,
+        keys: ['Mod-Enter', { type: 'x' }],
+        tc: false,
+        expect: {},
+      });
+      expect(plain.refusals).toEqual([]);
+      expect(plain.caret).toBe(off.replace(/⏎$/, '') + (off.endsWith('⏎') ? '⏎' : ''));
+      checkInvariants(plain);
+      const on = runScript({ name, doc, keys: ['Mod-Enter', { type: 'x' }], tc: true, expect: {} });
+      expect(on.refusals, 'no refusal').toEqual([]);
+      expect(text(on.file), 'reads as off').toBe(text(plain.file));
+      expect(text(applyChanges(on.file, acceptAll(on.file))), 'accepted, the off file').toBe(
+        text(plain.file),
+      );
+      expect(text(applyChanges(on.file, rejectAll(on.file))), 'rejected, the start').toBe(
+        text(on.start),
+      );
+      checkInvariants(on);
+    });
+  }
+});
+
+describe('⌘↩ in Plain at the end of a list item’s paragraph: the same paragraph, its indent written (#2230)', () => {
+  for (const [name, doc, off] of rows.slice(0, -1)) {
+    it(name, () => {
+      const plain = runScript({
+        name,
+        doc,
+        keys: ['Mod-Enter', { type: 'x' }],
+        tc: false,
+        expect: {},
+        raw: true,
+      });
+      expect(plain.refusals).toEqual([]);
+      expect(plain.caret).toBe(off);
+      checkInvariants(plain);
+    });
+  }
+});

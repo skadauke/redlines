@@ -164,6 +164,8 @@ export interface Script {
    * on a tree that stops short (#2115, #2172: `parse-stall.test.ts`).
    */
   unparsed?: true;
+  /** The keys are pressed in Plain, the markup view. */
+  raw?: true;
 }
 
 /** What one step did. */
@@ -425,6 +427,7 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
     notice: (message) => refusals.push(message),
   });
   if (script.unparsed) unparsedViews.add(editor.view);
+  if (script.raw) editor.setViewMode('raw');
   // The caret is an offset of the file's text, where a CRLF is two characters; the document has one
   // LF there (#1233: a CRLF script put the caret a character per line break too far).
   const inDocument = (at: number) => at - (expanded.text.slice(0, at).match(/\r\n/g)?.length ?? 0);

@@ -1156,7 +1156,7 @@ function paragraphInItem(state: EditorState, block: Block): KeyEdit {
  * ⌘Return: Return at the end of the block (Word's page break has no Markdown form), and in a list
  * item a new paragraph of the item.
  */
-const returnAtEndKey = blockKey((view) => {
+const richReturnAtEnd = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
   // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
   const open = openBlock(view.state);
@@ -1181,6 +1181,23 @@ const returnAtEndKey = blockKey((view) => {
   const edit = atEnd && (inItem ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
 });
+
+/**
+ * ⌘↩ in Plain at the end of a list item's paragraph, its last too: the same new paragraph of the
+ * item, its indent written, with no hold on the empty paragraph: in Plain the line is text (#2230).
+ * Plain is read-only with Track Changes on. Elsewhere in Plain, CodeMirror's blank line below.
+ */
+const plainParagraphInItem: Command = (view) => {
+  if (view.state.field(viewModeField, false) !== 'raw') return false;
+  const atEnd = atBlockEnd(view.state);
+  const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
+  if (!atEnd || !block || block.kind !== 'paragraph') return false;
+  if (block.containers.at(-1)?.kind !== 'item') return false;
+  const { open: _open, ...edit } = paragraphInItem(atEnd, block);
+  return applyKeyEdit(view, edit);
+};
+
+const returnAtEndKey: Command = (view) => richReturnAtEnd(view) || plainParagraphInItem(view);
 
 /**
  * ↓ from the last line of the last block of the document, when it is a block with nothing after it
