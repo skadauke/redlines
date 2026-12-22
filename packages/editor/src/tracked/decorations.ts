@@ -367,10 +367,12 @@ function unquotedSegments<T extends { segment: Segment }>(list: readonly T[], de
 
 /** How many segments the search for the deletions around whole-block deletions has visited, and
  * how many times the original was read for blocks replaced above their new block, for tests. */
-export const struckStats = { visited: 0, wholeRead: 0 };
+export const struckStats = { visited: 0 };
 
-/** How many replacements one drawing reads the original for; the rest stay struck in the line, so
- * that a file of thousands of them costs a keystroke no more than this many reads (#2287's review). */
+/** How many times one drawing reads the original, a read being a call of `wholeBlocksOf` whose
+ * answer isn't kept yet; the replacements past them stay struck in the line, so that a file of
+ * thousands of them costs a keystroke no more than this many reads (#2287's reviews). A list
+ * replaced by a list (#2106), and an answer already kept, read nothing and count for nothing. */
 const WHOLE_READS = 200;
 
 /** A marker, whose text holds no `-->`. */
@@ -471,6 +473,7 @@ function replacedAboveBlock(
   segment: Segment,
   old: string,
   raw: string,
+  reads: { left: number },
 ): DeletedBlock[] | null {
   const line = doc.lineAt(segment.open.from);
   if (!segment.close || segment.open.to !== line.to || line.number >= doc.lines) return null;
@@ -565,7 +568,8 @@ function replacedAboveBlock(
   const key = text.length <= 4096 ? `${from}\u0000${written.length}\u0000${text}` : undefined;
   let shown = key === undefined ? undefined : wholeRead.get(key);
   if (shown === undefined) {
-    struckStats.wholeRead++;
+    if (reads.left <= 0) return null;
+    reads.left--;
     const read = wholeBlocksOf(text, from, from + written.length)?.blocks;
     // Drawn inside the opener's quotes, each block must be in them: a block the old text took
     // outside the quote (a paragraph after it) would be drawn with the quote's bar (#2201's third
@@ -638,7 +642,7 @@ function struckBlocks(
     }
     return low;
   };
-  let wholeReads = 0;
+  const reads = { left: WHOLE_READS };
   for (const mark of parsed.marks) {
     // The quotes the change is in, whose markers its payload's lines carry and its blocks don't.
     const quotes = mark.segments[0] ? quoteDepth(doc.lineAt(mark.segments[0].open.from).text) : 0;
@@ -668,9 +672,7 @@ function struckBlocks(
     const blocksReplaced = replaced
       ? [replaced]
       : oldText !== null && sub && quoteLevelChange(parsed, mark) === null
-        ? wholeReads++ < WHOLE_READS
-          ? replacedAboveBlock(state, doc, sub.segment, oldText, rawText!)
-          : null
+        ? replacedAboveBlock(state, doc, sub.segment, oldText, rawText!, reads)
         : null;
     if (
       (mark.kind !== 'del' && !blocksReplaced) ||

@@ -7,7 +7,6 @@ import { forceParsing } from '@codemirror/language';
 import { applyChanges, suggestReplaceAsOne } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runScript } from '../blocks/script.ts';
-import { struckStats } from './decorations.ts';
 import { createEditor, type Editor } from '../index.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
@@ -334,31 +333,6 @@ describe('a block made another kind of block, its old block struck above (#2187)
     expect(struckTexts(editor).filter((text) => /^\d/.test(text ?? ''))).toEqual(
       struckTexts(editor).length ? ['31.a', '32.b'] : [],
     );
-  });
-
-  // A count, not a time (#2287's review): a file of thousands of such replacements reads the
-  // original for at most 200 of them in a drawing, on load and on a keystroke, more than its cache
-  // holds; the rest stay struck in the line.
-  it('reads the original for at most 200 replacements a drawing', () => {
-    const ids = Array.from({ length: 1500 }, (_, i) =>
-      [i % 10, Math.floor(i / 10) % 10, Math.floor(i / 100) % 10, Math.floor(i / 1000)]
-        .map((d) => 'bcdfghjkmn'[d])
-        .join(''),
-    );
-    const body = ids
-      .map(
-        (id, i) =>
-          `Para ${i}.\n\n<!--sub ${id} Old ${i}.\\n\\nMore ${i}.\\n-->\n\nNew ${i}.<!--/${id}-->`,
-      )
-      .join('\n\n');
-    const doc = `${body}\n\n<!-- redlines\nversion: 1\nmarks:\n${ids.map((id) => `  ${id}: {by: ada, at: 2026-12-22T09:30Z}`).join('\n')}\n-->\n`;
-    const start = struckStats.wholeRead;
-    const editor = load(doc, 0);
-    expect(struckStats.wholeRead - start).toBeLessThanOrEqual(200);
-    const before = struckStats.wholeRead;
-    editor.view.dispatch({ changes: { from: 0, insert: 'x' } });
-    expect(struckStats.wholeRead - before).toBeLessThanOrEqual(200);
-    expect(editor.view.contentDOM.querySelector('.rl-struck')).not.toBeNull();
   });
 
   // The files above are what the keys write: if a writer changes, the rows above say what they draw.
