@@ -1,3 +1,4 @@
+// @not-whole-tree: the scripts it imports list folders; it gives them none
 // A final PR named on the Epic's issue (#2210): Epic #1899's #2177 merged a pinned build from
 // `coord/build-25`, not from `epic/1899`. No network: GitHub is a stub that answers by query.
 import { spawnSync } from 'node:child_process';

@@ -99,6 +99,7 @@ test.describe('what a right-click selects @review', () => {
     // On the insertion's other words it is the insertion's text, with the comment's markers inside
     // it, and the insertion's card.
     await j.page.keyboard.press('Escape');
+    await j.settle();
     await j.click('ship', { button: 'right' });
     expect((await selection(j)).text).toBe('ship the <!--cmt c2dk-->importer<!--/c2dk--> soon');
     await expect(j.page.locator('.rl-toolbar .rl-bubble')).toContainText('Inserted');
