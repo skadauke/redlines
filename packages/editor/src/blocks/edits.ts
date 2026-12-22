@@ -18,7 +18,7 @@ import type { FormatOp } from '@redlines/format';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { trackingField } from '../tracked/typing.ts';
+import { calloutHead, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -217,12 +217,58 @@ function blankBefore(state: EditorState, line: Line): boolean {
 /** A heading's own syntax for a new heading of its level: `## `. */
 const atxPrefix = (block: Block) => `${'#'.repeat(block.level ?? 1)} `;
 
+/** A marker of a pending change, at the start of a text. */
+const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0-9]+)[ -]/;
+
 /** Whether a block is a GitHub alert's first line, `[!NOTE]`, in a quote. */
 const isAlertLine = (state: EditorState, block: Block) =>
   block.containers.at(-1)?.kind === 'quote' &&
   /^\[!\w+\]$/.test(
     state.doc.lineAt(block.text.from).text.slice(block.text.from - block.lines.from),
   );
+
+/** Whether `line` is the first line of the block's paragraph and a callout's head that Markdown
+ * reads as one paragraph with the text under it: a GitHub alert's marker line (`> [!NOTE]`, a title
+ * after it), or a Quarto div's opening fence (`calloutHead`). */
+const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
+  if (line.from > block.text.from) return false;
+  const quote = calloutHead(state, line.text);
+  if (quote === null) return false;
+  return quote === '' || block.containers.at(-1)?.kind === 'quote';
+};
+
+/**
+ * ⇧↩ at the start of a callout's text, the line under its head (`> [!NOTE]⏎> ‸text`, or a Quarto
+ * div's opening fence): an empty paragraph opened under the head and above the text, the caret in
+ * it (`> [!NOTE]⏎>⏎> ‸⏎>⏎> text`), with Track Changes off and on. It is in the callout, and no part
+ * of the file until something is typed in it. The parse reads the head's line and the text as one
+ * paragraph; a backslash after the head, the hard break the rest of a paragraph's lines take,
+ * would end the callout and make it a quote (#2018).
+ */
+function calloutTextStart(state: EditorState, block: Block, line: Line, lead: string): KeyEdit {
+  // The line's syntax is the block's first line's (`> `, `  > ` in an item): each container's
+  // prefix moves down with it. A lazy line, without the quote's `>`: Return's paragraph break.
+  if (lead !== continuation(state, block)) return planReturn(state) ?? nothing(state);
+  const marker = state.doc.line(line.number - 1);
+  const blank = blankOf(lead);
+  // A paragraph of its own under the marker, a blank line on either side of it, written at the end
+  // of the marker's line in one insertion, as `returnAtEnd` writes one under code: the typing that
+  // fills it is then written as one insertion after the marker (`throughOpenParagraph`).
+  const insert = `\n${blank}\n${lead}\n${blank}`;
+  return {
+    changes: [{ from: marker.to, insert }],
+    selection: EditorSelection.single(marker.to + insert.length - blank.length - 1),
+    userEvent: 'input.break',
+    // The caret is in it: leaving it, up or down, takes it back by the key's own record.
+    open: { at: marker.to, assoc: 1, up: 1 },
+    caretInOpen: true,
+    // With Track Changes on, its line breaks go in as they are, as with it off: the parse reads them
+    // inside the marker's paragraph, where the format would write them as a change of it, and the
+    // empty paragraph is no change of the file. What is typed in it is written as the author's
+    // replacement of the marker's paragraph (`calloutParted` in tracked/typing.ts).
+    plain: !!state.field(trackingField, false),
+  };
+}
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -1834,6 +1880,18 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     // `<li><br />text</li>`). Return would add an item in front of it, which a line break doesn't.
     const line = state.doc.lineAt(start);
     const lead = state.sliceDoc(line.from, start).replace(/<!--[^]*?-->/g, '');
+    // At the start of a callout's text that a marker of a pending change starts, which Markdown
+    // reads as a block of its own under the head (`> [!NOTE]⏎> ‸<!--ins k3x9-->Y…`): the empty
+    // paragraph under the head, as at the start of its text without the marker (#2018).
+    const above = line.number > 1 ? state.doc.line(line.number - 1) : null;
+    if (
+      above &&
+      line.from === block.lines.from &&
+      MARKER_START.test(state.sliceDoc(block.text.from, start)) &&
+      afterAlertMarker(state, block, above)
+    ) {
+      return calloutTextStart(state, block, line, state.sliceDoc(line.from, block.text.from));
+    }
     if (block.containers.at(-1)?.kind === 'item' && ITEM_LEAD.test(lead) && start < end) {
       const insert = `\\\n${continuation(state, block)}`;
       return {
@@ -1876,6 +1934,9 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   ) {
     const above = doc.line(line.number - 1);
     const lead = /^[ \t>]*/.exec(line.text)?.[0] ?? '';
+    // At the start of a callout's first line of text, the line under its marker: an empty
+    // paragraph under the marker, in the callout, not a backslash that would end it (#2018).
+    if (afterAlertMarker(state, block, above)) return calloutTextStart(state, block, line, lead);
     // The caret at the line's text, after its `>` and indent, as at the end of the line above.
     return {
       changes: [{ from: above.to, insert: '\\' }],
