@@ -4,6 +4,7 @@
 // look of what it was (docs/design.md, "Deleted blocks show as blocks"), not as struck source on
 // the new block's line, with the caret in the new block or away from it.
 import { forceParsing } from '@codemirror/language';
+import { applyChanges, suggestReplaceAsOne } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runScript } from '../blocks/script.ts';
 import { createEditor, type Editor } from '../index.ts';
@@ -103,6 +104,68 @@ describe('a block made another kind of block, its old block struck above (#2187)
     const editor = load(doc, doc.indexOf('After'));
     expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
     expect(page(editor)).toContain('Old words.New words. [del:Old words.]');
+  });
+
+  // An agent's rewrite of several paragraphs as one replacement (`suggestReplaceAsOne`) is a word
+  // diff: its replacements start and end mid-paragraph. None of them is whole blocks, so none is
+  // drawn as blocks: no paragraph that never was (`Old`) is struck above (#2201's review).
+  const agent = { handle: 'claude-ada', name: 'Claude', agent: true, for: 'ada' };
+  let byte = 0;
+  const rewrite = (text: string, old: string, added: string) =>
+    applyChanges(
+      text,
+      suggestReplaceAsOne(text, old, added, {
+        author: agent,
+        time: '2026-12-22T09:30Z',
+        random: (n) => Uint8Array.from({ length: n }, () => (byte = (byte * 31 + 17) % 256)),
+      }).changes,
+    );
+  it.each([
+    ['one', 'Intro.\n\nOld one here.\n\nAfter.\n', 'Old one here.', 'Fresh text.'],
+    ['two', 'Intro.\n\nOld one.\n\nOld two.\n\nAfter.\n', 'Old one.\n\nOld two.', 'New words.'],
+    [
+      'three',
+      'Intro.\n\nOld one here.\n\nOld two here.\n\nOld three text.\n\nAfter.\n',
+      'Old one here.\n\nOld two here.\n\nOld three text.',
+      'Fresh three text.',
+    ],
+    // Starting mid-block too: the agent keeps the first words.
+    [
+      'two, kept start',
+      'Intro.\n\nKeep one.\n\nOld two.\n\nAfter.\n',
+      'Keep one.\n\nOld two.',
+      'Keep new.',
+    ],
+  ])('an agent merging %s old paragraphs into one: no struck block', (_, text, old, added) => {
+    const doc = rewrite(text, old, added);
+    const editor = load(doc, doc.indexOf('After'));
+    expect(editor.view.contentDOM.querySelector('.rl-struck'), doc).toBeNull();
+    expect(editor.view.contentDOM.querySelector('.cm-line .rl-del'), doc).not.toBeNull();
+  });
+
+  it('old text that ends mid-paragraph, under a lone opener, stays inline', () => {
+    // Hand-written in the agent's shape: one and a half paragraphs, then the rest of the second.
+    const doc = withLedger(
+      'Intro.\n\n<!--sub k3x9 Old one.\\n\\nOld-->\n\nNew<!--/k3x9--> two.\n\nAfter.',
+    );
+    const editor = load(doc, doc.indexOf('After'));
+    expect(editor.view.contentDOM.querySelector('.rl-struck')).toBeNull();
+    expect(page(editor)).toContain('Old one. OldNew two. [del:Old one. Old]');
+  });
+
+  // An item whose text is a lone `#` (or `##`, `#tag`) is no heading: it is drawn as a struck item
+  // with that text, as before; a heading's closing marks are none of its text.
+  it.each([
+    ['- #', '•#'],
+    ['- ##', '•##'],
+    ['- # ', '•#'],
+    ['- #tag', '•#tag'],
+    ['1. #', '1.#'],
+    ['- # Harbor #', '•Harbor'],
+  ])('a deleted item %j is a struck item', (item, drawn) => {
+    const doc = withLedger(`Before.\n\n<!--del k3x9 ${item}\\n\\n-->\nAfter.`);
+    const editor = load(doc, doc.indexOf('After'));
+    expect(page(editor)).toEqual(['Before.', `~${drawn}~ rl-li`, 'After.']);
   });
 
   // The files above are what the keys write: if a writer changes, the rows above say what they draw.

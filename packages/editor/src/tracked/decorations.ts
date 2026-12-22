@@ -451,10 +451,17 @@ function replacedAboveBlock(doc: Text, segment: Segment, old: string): DeletedBl
     const text = doc.line(n).text;
     return BLANK.test(text.slice(quoteMarks(text, depth)).replace(MARKER, ''));
   };
+  // The old text is whole blocks only where it ends where a block ends: in a line break, or with
+  // the closer ending its line. An agent's word diff ends a replacement mid-paragraph (`Old one.⏎⏎Old`
+  // then ` two.`), which is no block, and stays struck inline (#2201's review).
+  const after = doc.sliceString(segment.close.to, doc.lineAt(segment.close.to).to);
+  if (!old.endsWith('\n') && !BLANK.test(after.replace(MARKER, ''))) return null;
   // A blank line under the opener: a block rewritten whole, its old text struck above the new in
   // the same block, unless the old text is more blocks than one, as a heading and the paragraph a
-  // join made one heading of (#2187), which are drawn as blocks above it.
+  // join made one heading of (#2187), which are drawn as blocks above it. One block has no blank
+  // line in it, so it is not read.
   const spaced = blankAt(line.number + 1);
+  if (spaced && !/\n[ \t>]*\n/.test(old)) return null;
   // An item with no text, as the item Numbered List was given on writes it (#1601), is a struck
   // item still: a zero-width space is its text, which `deletedBlocks` would read as a join without.
   const payload = old.replace(EMPTY_ITEM, '$1 \u200b');

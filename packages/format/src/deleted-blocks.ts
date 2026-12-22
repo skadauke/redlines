@@ -309,10 +309,13 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const width = marker.length + spaces.length;
       const start = indent.length + width;
       // An item whose text is a heading (#2187) is drawn as the item, its text without the marks.
-      const marks = /^#{1,6}(?:[ \t]+|$)/.exec(body)?.[0] ?? '';
+      // Only marks with text after them: `- #` is an item whose text is `#` (#2201's review). A
+      // heading's closing marks go too.
+      const marks = /^#{1,6}[ \t]+(?=\S)/.exec(body)?.[0] ?? '';
+      const text = marks ? body.slice(marks.length).replace(/[ \t]+#+[ \t]*$/, '') : body;
       open = {
         kind: { kind: 'item', marker, indent: indent.length, width },
-        pieces: [{ text: body.slice(marks.length).trim(), at: line.at + start + marks.length }],
+        pieces: [{ text: text.trim(), at: line.at + start + marks.length }],
       };
       continue;
     }
