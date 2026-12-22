@@ -12,6 +12,7 @@ import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
 import { parse } from './parse.ts';
 import { accept } from './decide.ts';
 import { addComment } from './comments.ts';
+import { addHighlight } from './highlights.ts';
 import { trackedEdit } from './track.ts';
 import type { Person } from './types.ts';
 import { newestView } from './views.ts';
@@ -206,6 +207,81 @@ describe('an item with no text in a list that changes type (#1601)', () => {
               expect(after, label).not.toContain('<!-\\-');
             }
         }
+  });
+
+  it('never folds a mark that spans items, the caret in the empty item (#2179, second look)', () => {
+    // A comment from the first character of the first item's text to the end of the last's: the
+    // list's new `<!--sub` and the comment's `<!--cmt` share their `<!--`, so the diffed change
+    // started inside the comment's opener and the comment seemed to hold the replacement. Its
+    // siblings: a highlight, an insertion and a deletion, over all items or some, starting or
+    // ending in the empty item, by Bo or by Ada. Written only where every mark stays live.
+    let written = 0;
+    let refused = 0;
+    for (const eol of ['\n', '\r\n'])
+      for (const base of [
+        '- alpha\n- \n- gamma\n',
+        '1. alpha\n2. \n3. gamma\n',
+        '- [ ] alpha\n- [ ] \n- [ ] gamma\n',
+        'Intro.\n\n- alpha\n- \n- gamma\n\nAfter.\n',
+      ]) {
+        const text = base.replaceAll('\n', eol);
+        const a = text.indexOf('alpha');
+        const g = text.indexOf('gamma');
+        const empty = text.search(/^(?:- (?:\[ \] )?|2\. )\r?$/m);
+        const emptyEnd = text.indexOf(eol, empty);
+        const spans: [string, number, number][] = [
+          ['all items', a, g + 5],
+          ['to the middle of the last', a, g + 3],
+          ['from the middle of the first', a + 2, g + 5],
+          ['from the empty item', emptyEnd, g + 5],
+          ['to the empty item', a, emptyEnd],
+        ];
+        for (const [span, from, to] of spans)
+          for (const kind of ['cmt', 'hl', 'ins', 'del'] as const)
+            for (const who of [bo, ada]) {
+              const ctx = context(who, ['k3x9']);
+              let doc: string;
+              try {
+                doc = applyChanges(
+                  text,
+                  kind === 'cmt'
+                    ? addComment(text, { from, to }, 'Hm', ctx).changes
+                    : kind === 'hl'
+                      ? addHighlight(text, { from, to }, ctx).changes
+                      : kind === 'del'
+                        ? trackedEdit(text, { from, to, insert: '' }, ctx)
+                        : trackedEdit(text, { from, to: from, insert: 'Z' }, ctx),
+                );
+              } catch (error) {
+                if (!(error instanceof EditError)) throw error;
+                continue;
+              }
+              const caret = doc.search(/^(?:- (?:\[ \] )?|2\. )(?:<!--[^>]*-->)*\r?$/m);
+              if (caret === -1) continue;
+              const at = doc.indexOf(eol, caret);
+              for (const to of ['ul', 'ol', 'task'] as const) {
+                const label = `${JSON.stringify(base)} ${kind} ${who.handle} ${span} ${to} ${JSON.stringify(eol)}`;
+                let after: string;
+                try {
+                  after = tracked(doc, to, at, at);
+                } catch (error) {
+                  if (!(error instanceof EditError)) throw error;
+                  refused++;
+                  continue;
+                }
+                if (after === doc) continue;
+                written++;
+                expect(
+                  parse(after).marks.some((mark) => mark.id === 'k3x9'),
+                  `${label}: ${after}`,
+                ).toBe(true);
+                expect(after, label).not.toContain('<!-\\-');
+                expectSound(label, after);
+              }
+            }
+      }
+    expect(refused, 'refused').toBeGreaterThan(0);
+    expect(written + refused, 'rows').toBeGreaterThan(100);
   });
 
   it('writes inside a replacement the list is already in, yours or theirs (#2179 review)', () => {

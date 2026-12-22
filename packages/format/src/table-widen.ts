@@ -169,12 +169,20 @@ function emptyItems(text: string, ranges: readonly Range[]): boolean {
 }
 
 /** Whether a mark's text holds every change whole: a replacement the list is already in, which a
- * change written inside it doesn't take in (the review of #2179). */
+ * change written inside it doesn't take in (the review of #2179). Between its markers, not on them:
+ * a change is diffed, so a new `<!--sub` written over another person's `<!--cmt` starts after the
+ * `<!--` the two share, inside the comment's opener, and the comment is then taken in, not held
+ * (the second look at #2179). */
 function holdsAll(mark: MarkRange, changes: readonly TextChange[], end: number): boolean {
-  const start = mark.segments[0]?.open.from ?? 0;
-  const stop = Math.max(...mark.segments.map((s) => s.close?.to ?? s.open.to));
+  const first = mark.segments[0];
+  const last = mark.segments.at(-1);
+  if (!first || !last) return false;
+  const start = first.open.to;
+  const stop = last.close?.from ?? last.open.from;
   // The ledger's own lines are no text of the document.
-  return changes.every((change) => change.from >= end || (start < change.from && change.to < stop));
+  return changes.every(
+    (change) => change.from >= end || (start <= change.from && change.to <= stop),
+  );
 }
 
 /** Whether a change replaces text that holds a pending change or a comment of anyone's, but for

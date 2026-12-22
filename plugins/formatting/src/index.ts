@@ -1083,8 +1083,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           // to undo, as a key's is.
           const made = written(at.state.doc.toString(), ranges);
           if (!made) return;
+          // The caret stays in its words, as any block command's does: not mapped to the
+          // replacement's start, at the top of the list (the second look at #2179).
+          const caret = at === view ? caretInReplacement(made.changes) : null;
           at.dispatch({
             changes: made.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+            ...(caret === null ? {} : { selection: { anchor: caret } }),
             annotations: [
               joinsNewestStep.of(true),
               trackedEditAnnotation.of(true),
