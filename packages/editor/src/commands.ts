@@ -14,6 +14,7 @@ import { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 import { readOnlyDocumentFacet, readOnlyReason } from './read-only.ts';
 import { plainOnlyFacet } from './tracked/field.ts';
 import { trackingField } from './tracked/typing.ts';
+import { parseAtSelection } from './blocks/parse-ahead.ts';
 
 /**
  * The commands that work in a Plain-only file, by the start of their id: Edit's, find and replace,
@@ -192,6 +193,8 @@ export function createCommandRegistry(
    * past a grayed menu item or button) is told, since a command that does nothing and says nothing
    * is a bug. */
   const run = (command: EditorCommand) => {
+    // The command judges the selection's blocks on a tree that reaches them (#2115).
+    parseAtSelection(editor().view);
     const reason = disabledReasonOf(command, editor().view.state);
     if (reason !== undefined) {
       notice(reason);
