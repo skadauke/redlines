@@ -264,6 +264,38 @@ export class BlockDrag {
 /** The drags in progress, by view: what ends one when its view is destroyed. */
 const ending = new WeakMap<EditorView, () => void>();
 
+// Made once, not for each editor: a theme mounts its styles in the document for good (#2194).
+const DROP_THEME = EditorView.baseTheme({
+  // The room that opens where the blocks would land, and the line in it (#1200).
+  '.rl-drop-space': {
+    position: 'relative',
+    height: `calc(${DROP_SPACE}px * var(--rl-text-scale, 1))`,
+    animation: 'rl-drop-open 0.14s ease-out',
+    pointerEvents: 'none',
+  },
+  '@media (prefers-reduced-motion: reduce)': { '.rl-drop-space': { animation: 'none' } },
+  '@keyframes rl-drop-open': { from: { height: '0' } },
+  '.rl-drop-space .rl-drop-line': {
+    position: 'absolute',
+    left: '0',
+    right: '0',
+    top: '50%',
+    height: '3px',
+    marginTop: '-1.5px',
+  },
+  // A faint blue, the one marker of where a drop will land: the blocks', the table's and the
+  // pictures' (`--rl-drop` in the theme).
+  '.rl-drop-line': {
+    position: 'absolute',
+    height: '3px',
+    borderRadius: '2px',
+    backgroundColor: 'var(--rl-drop, rgba(10, 100, 255, 0.45))',
+    pointerEvents: 'none',
+    zIndex: '5',
+  },
+  '&.rl-block-dragging, &.rl-block-dragging .cm-content': { cursor: 'grabbing' },
+});
+
 /** The press, the drag and the drop of selected blocks, and the look of the line. */
 export function blockDrag(): Extension {
   return [
@@ -353,36 +385,7 @@ export function blockDrag(): Extension {
         return true;
       },
     }),
-    EditorView.baseTheme({
-      // The room that opens where the blocks would land, and the line in it (#1200).
-      '.rl-drop-space': {
-        position: 'relative',
-        height: `calc(${DROP_SPACE}px * var(--rl-text-scale, 1))`,
-        animation: 'rl-drop-open 0.14s ease-out',
-        pointerEvents: 'none',
-      },
-      '@media (prefers-reduced-motion: reduce)': { '.rl-drop-space': { animation: 'none' } },
-      '@keyframes rl-drop-open': { from: { height: '0' } },
-      '.rl-drop-space .rl-drop-line': {
-        position: 'absolute',
-        left: '0',
-        right: '0',
-        top: '50%',
-        height: '3px',
-        marginTop: '-1.5px',
-      },
-      // A faint blue, the one marker of where a drop will land: the blocks', the table's and the
-      // pictures' (`--rl-drop` in the theme).
-      '.rl-drop-line': {
-        position: 'absolute',
-        height: '3px',
-        borderRadius: '2px',
-        backgroundColor: 'var(--rl-drop, rgba(10, 100, 255, 0.45))',
-        pointerEvents: 'none',
-        zIndex: '5',
-      },
-      '&.rl-block-dragging, &.rl-block-dragging .cm-content': { cursor: 'grabbing' },
-    }),
+    DROP_THEME,
   ];
 }
 
