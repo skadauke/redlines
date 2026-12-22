@@ -1035,15 +1035,16 @@ function tryRung(
   ) {
     const ending = /(?:\r?\n)*$/.exec(now)![0];
     const closed = `${now.slice(0, now.length - ending.length)}${eol}${unclosed.inner}${unclosed.fence}${ending}`;
-    // Not where another person's pending change is in the unit or around it: the block stays open,
-    // and the rung is written or given up as without this close (the gate decides). In the old
-    // text the replacement would fold their change, and the gate gives up: the editor asks to make
-    // the edit without tracking, which keeps every mark (#2202). Around it, the closed fence read
-    // otherwise in some order of decisions; the write without it is the one the base makes.
-    if (
-      sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`) &&
-      !theirsInUnit(parsed, ctx, rung)
-    ) {
+    // Another person's pending change in the unit's old text would be folded into it, its text the
+    // author's in the new text: the editor asks to make the edit without tracking instead, which
+    // keeps every mark (#2202). Around the unit (their change holds it in its new text), the block
+    // is left open and the rung goes on as without this close: a fence closed there read
+    // otherwise in some order of decisions (the second review of #2292).
+    const theirs = theirsAt(parsed, ctx, rung);
+    const reads =
+      theirs !== 'around' && sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`);
+    if (reads && theirs === 'in') return giveUp('their mark');
+    if (reads) {
       // The newest view the write is held to has the closing fence too.
       const at = meant.indexOf(now, viewFrom);
       if (at !== viewFrom) return giveUp('unclosed fence');
@@ -1362,18 +1363,23 @@ function closesOwnFence(
   );
 }
 
-/** Whether another person's mark stands in the unit's old text, which its replacement would fold,
- * or around it: in the new text of their pending change, the fence that closes the block reads
- * otherwise in some order of decisions (the second review of #2292), and the key is asked. */
-function theirsInUnit(parsed: Parsed, ctx: EditContext, rung: Rung): boolean {
-  return parsed.marks.some(
-    (mark) =>
-      mark.entry.by !== ctx.author.handle &&
-      mark.segments.some(
-        (segment) =>
-          segment.open.from < rung.to && (segment.close?.to ?? segment.open.to) > rung.lineFrom,
-      ),
-  );
+/** Where another person's mark stands: `in` the unit's old text, which its replacement would
+ * fold, or only `around` it, their pending change holding the unit in its new text. Null where
+ * none touches the unit. */
+function theirsAt(parsed: Parsed, ctx: EditContext, rung: Rung): 'in' | 'around' | null {
+  const unit = { from: rung.from, to: rung.to };
+  let found: 'in' | 'around' | null = null;
+  for (const mark of parsed.marks) {
+    if (mark.entry.by === ctx.author.handle) continue;
+    const touching = mark.segments.some(
+      (segment) =>
+        segment.open.from < rung.to && (segment.close?.to ?? segment.open.to) > rung.lineFrom,
+    );
+    if (!touching) continue;
+    if (!encloses(mark, unit)) return 'in';
+    found = 'around';
+  }
+  return found;
 }
 
 /**

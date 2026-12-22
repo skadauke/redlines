@@ -139,6 +139,7 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
       '- a<!--ins k3x9-->q<!--/k3x9-->\n- ```\n  let a = 1;\n',
       '- a<!--ins k3x9-->q<!--/k3x9-->\n\n- ```\n  let a = 1;\n',
       '> a<!--ins k3x9-->q<!--/k3x9-->\n>\n> - ```\n>   let a = 1;\n',
+      '- a<!--ins k3x9-->q<!--/k3x9-->\n  - ```\n    let a = 1;\n\nAfter that.\n',
     ]) {
       const text = file(body, { k3x9: 'bo' });
       expect(refused(text, text.indexOf('let') + 1, 'x')).not.toBe('');
