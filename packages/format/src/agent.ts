@@ -536,10 +536,13 @@ export function changedBlocks(
   if (was.length === now.length && was.every((block, i) => shapeOf(block) === shapeOf(now[i]!))) {
     return undefined;
   }
-  return {
-    first: Math.min(...was.map((block) => block.first)),
-    last: Math.max(...was.map((block) => block.last)),
-  };
+  let first = Infinity;
+  let last = -1;
+  for (const block of was) {
+    first = Math.min(first, block.first);
+    last = Math.max(last, block.last);
+  }
+  return { first, last };
 }
 
 /**
