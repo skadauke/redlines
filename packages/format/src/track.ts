@@ -7231,8 +7231,16 @@ function delimiterOrdersDiffer(
     const to = text.indexOf('\n\n', edit.to);
     return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to < 0 ? text.length : to));
   });
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  // The changes of the body: the ledger's is no paragraph, and reading to the body's end would take
+  // in every mark below it (#2204: a `*` typed beside Bo's italic in a long loose list read
+  // 'unread', and the write was widened over his italic).
+  const bodyEnd = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter(
+    (change) => change.from < bodyEnd || !change.insert.includes('<!-- redlines'),
+  );
+  const near = body.length > 0 ? body : changes;
+  const first = Math.min(...near.map((change) => change.from));
+  const last = Math.max(...near.map((change) => change.from + change.insert.length));
   if (
     italic &&
     (readsOtherMicromark(text, changes) || ordersReadOtherwiseNear(after, first, last))
