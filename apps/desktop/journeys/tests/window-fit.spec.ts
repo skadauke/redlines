@@ -107,13 +107,8 @@ for (const [kind, about, lines] of [
     await page.goto('/about.html');
     const version = page.locator('#version');
     await expect(version).toHaveText(`Version ${about.version} (${about.build})`);
-    // The tag, parentheses and all, is on one line, and the line breaks only before it.
-    const tag = version.locator('.rl-about-build');
-    await expect(tag).toHaveText(`(${about.build})`);
-    const lineHeight = await version.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-    expect((await tag.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1);
-    expect(Math.round((await version.boundingBox())!.height / lineHeight)).toBe(lines);
-    // Every line and the Acknowledgements button, whole in the window.
+    // First the window: every line and the Acknowledgements button whole in it, nothing scrolled
+    // (#2231: at 296 points a test build's line pushed the button out).
     await expect(page.getByRole('button', { name: 'Acknowledgements' })).toBeInViewport({
       ratio: 1,
     });
@@ -122,6 +117,12 @@ for (const [kind, about, lines] of [
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
       windowSize('about').height,
     );
+    // Then the line: the tag, parentheses and all, on one line, which breaks only before it.
+    const lineHeight = await version.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect(Math.round((await version.boundingBox())!.height / lineHeight)).toBe(lines);
+    const tag = version.locator('.rl-about-build');
+    await expect(tag).toHaveText(`(${about.build})`);
+    expect((await tag.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1);
   });
 }
 
@@ -175,7 +176,7 @@ test("setup's cards fit the Preferences window they are shown in, at its own siz
   await fits('Extras, installed');
 });
 
-test('a card that does scroll keeps its words and fields out from under a classic bar (#2232)', async ({
+test('a card that does scroll keeps a gutter for a classic bar, and nothing under it (#2232)', async ({
   page,
 }) => {
   // A window shorter than Preferences ever is, so that the first card must scroll.
@@ -186,11 +187,13 @@ test('a card that does scroll keeps its words and fields out from under a classi
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toContainText('Who are you?');
   expect(await scrolling(page)).toContainEqual(expect.stringMatching(/^rl-onb-content/));
-  // The bar has its own room: the box inside it is narrower than the box, by the bar.
-  const room = await sheet
-    .locator('.rl-onb-content')
-    .evaluate((box) => box.getBoundingClientRect().width - box.clientWidth);
-  expect(room).toBeGreaterThanOrEqual(15);
+  // The box that scrolls keeps a gutter for a classic bar, so that the words are laid out beside
+  // it from the start. Headless WebKit reserves none for a bar styled by `::-webkit-scrollbar`
+  // (its bars are overlay bars), so what is held here is the rule; that it removes the clipping
+  // seen in the built app on a Mac with bars always shown is for the next walk (#2232).
+  expect(
+    await sheet.locator('.rl-onb-content').evaluate((box) => getComputedStyle(box).scrollbarGutter),
+  ).toBe('stable');
   expect(await underTheBar(sheet)).toEqual([]);
   // The card itself is in the window; what it scrolls is below it until scrolled to.
   await expect(sheet).toBeInViewport({ ratio: 1 });
