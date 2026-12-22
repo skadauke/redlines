@@ -1060,9 +1060,11 @@ function tryRung(
       /\n[ \t>]*$/.test(now))
   ) {
     giveUp('delimiter');
-    // A heading that ends in its closing run, whose closer would stand on a line of its own inside
-    // the container (#2010): the ladder may try the same lines with another prefix.
-    if (/^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(lastLineOf(now, rung.prefix))) {
+    // A heading that ends in its closing run, or a link reference definition, whose closer would
+    // stand on a line of its own inside the container (#2010, #1997): the ladder may try the same
+    // lines with another prefix.
+    const last = lastLineOf(now, rung.prefix);
+    if (/^ {0,3}#{1,6}(?:[ \t].*)?[ \t]#+[ \t]*$/.test(last) || RISKY_LINES[4]!.test(last)) {
       gaveUp = 'heading-run';
     }
     return undefined;

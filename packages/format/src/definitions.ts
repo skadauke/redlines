@@ -62,3 +62,48 @@ export function definitionAt(s: string, start: number): number | undefined {
   // With no title, or one with more after it, the address ends the definition, and its line.
   return endsLine(end) ? lineAfter(end) : undefined;
 }
+
+/** A line that starts a link reference definition (not a footnote's), read without its container's
+ * prefix and its markers. */
+const STARTS_DEFINITION = /^ {0,3}\[(?!\^)(?:[^\]\\\r\n]|\\.)+\]:/;
+
+/** The lines of a definition after its first: its address and its title, each on a line of its own. */
+const DEFINITION_LINES = 3;
+
+/** `line` without its markers and its container's prefix: quote marks, list markers, indentation. */
+function contentOf(line: string): string {
+  return line
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/^(?:[ \t]*>)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*[ \t]?/, '');
+}
+
+/**
+ * Whether an edit is on the lines of a link reference definition (format §3.2, rule 9), or brings
+ * one in: a line it touches starts one, or one of the few lines above it in its block does (the
+ * address and the title may stand on lines of their own), or the text it types does. A marker on a
+ * definition's lines leaves it no definition, and every link and picture that uses its label with
+ * no address (#1997): such an edit's fine write is read as the newest view, and the unit that holds
+ * it is replaced where it reads otherwise. A cheap test: true says only that the write is read.
+ */
+export function onDefinitionLines(
+  text: string,
+  edits: readonly { from: number; to: number; insert: string }[],
+): boolean {
+  return edits.some((edit) => {
+    if (edit.insert.split('\n').some((line) => STARTS_DEFINITION.test(contentOf(line)))) {
+      return true;
+    }
+    if (!text.includes(']:')) return false;
+    let start = text.lastIndexOf('\n', edit.from - 1) + 1;
+    const end = text.indexOf('\n', edit.to);
+    const lines = text.slice(start, end === -1 ? text.length : end).split('\n');
+    if (lines.some((line) => STARTS_DEFINITION.test(contentOf(line)))) return true;
+    for (let n = 0; n < DEFINITION_LINES && start > 0; n++) {
+      start = text.lastIndexOf('\n', start - 2) + 1;
+      const line = contentOf(text.slice(start, text.indexOf('\n', start)));
+      if (/^[ \t\r>]*$/.test(line)) return false;
+      if (STARTS_DEFINITION.test(line)) return true;
+    }
+    return false;
+  });
+}

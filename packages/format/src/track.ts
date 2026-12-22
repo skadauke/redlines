@@ -81,6 +81,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
 import {
@@ -159,6 +160,7 @@ import {
   readsOtherMicromark,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
+import { payloadMarksOf } from './payload-marks.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -6602,6 +6604,13 @@ function editsWideningIn(
         ) {
           throw new ReadsOtherwise();
         }
+        // A marker on a definition's lines, which leaves every link that uses it with no address
+        // (#1997): the unit is replaced, holding no other person's mark, or the edit is asked about.
+        if (widening && definitionReadsOtherwise(text, list, written.changes)) {
+          const whole = definitionUnit(text, list, ctx.author.handle, again);
+          if (whole) return whole;
+          throw new ReadsOtherwise();
+        }
         if (widening && (escapedOther || readsOtherAtBoundary(text, asked, written.changes))) {
           // A write the format accepts that a reader of the file reads otherwise than the newest
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
@@ -6748,7 +6757,14 @@ function editsWideningIn(
   // Where no fine form reads alike in every order, it is a replacement of the unit (format §3.12).
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
-    return widenedEdits(text, edits, again(), error);
+    const whole = widenedEdits(text, edits, again(), error);
+    // On a definition's lines, the replacement holds no other person's mark (#1997).
+    if (!onDefinitionLines(text, edits) || !holdsTheirs(text, whole.changes, ctx.author.handle)) {
+      return whole;
+    }
+    const narrow = definitionUnit(text, edits, ctx.author.handle, again);
+    if (narrow) return narrow;
+    throw error;
   }
   // A split's marker on a bullet that reads two ways (#443): the unit is replaced where that reads
   // alike in the file and the newest view, and the person is told where it can't.
@@ -7251,6 +7267,8 @@ export function readsOtherAtBoundary(
   // A write right after a deletion that rejecting would leave a bare marker before reads alike as it
   // stands and otherwise once the deletion is rejected: the unit is replaced (#1104).
   if (edits.some((edit) => afterBareDeletion(text, edit.from))) return true;
+  // An edit on a link reference definition's lines whose markers leave it no definition (#1997).
+  if (definitionReadsOtherwise(text, edits, changes)) return true;
   if (hardBreakBesideDeletionReadsOtherwise(text, edits, changes)) return true;
   // A deletion from the block before a moved block's copy into it (#1517): the unit that holds the
   // whole move is replaced, as for one across the copy's end.
@@ -7304,6 +7322,68 @@ export function readsOtherAtBoundary(
     // asks here, as `trackedEdits` does, so that both replace the unit.
     delimiterOrdersDiffer(text, edits, changes)
   );
+}
+
+/**
+ * Whether `changes`, the fine write of `edits`, puts a marker on the lines of a link reference
+ * definition, or of one the edit makes, so that micromark reads the file otherwise than its newest
+ * view (format §3.2, rule 9, #1997): the definition is text, and what uses its label has no address.
+ */
+function definitionReadsOtherwise(
+  text: string,
+  edits: readonly TextChange[],
+  changes: readonly TextChange[],
+): boolean {
+  return onDefinitionLines(text, edits) && readsOtherMicromark(text, changes);
+}
+
+/** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
+ * deciding the author's change would decide theirs. */
+function holdsTheirs(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.entry.by !== author)
+      .map((mark) => mark.id),
+  );
+  if (theirs.size === 0) return false;
+  return payloadMarksOf(parse(applyChanges(text, changes))).some(({ mark }) =>
+    theirs.has(mark.id),
+  );
+}
+
+/**
+ * The replacement of the unit that holds `edits` on a definition's lines (#1997), where it reads as
+ * its newest view and alike in every order of decisions, and holds no other person's mark in its
+ * old text: their change stays theirs to decide, never folded into the author's. The unit the
+ * ladder takes first, and where that holds their mark, the narrower one without the block beside
+ * it. Undefined where neither is written.
+ */
+function definitionUnit(
+  text: string,
+  edits: readonly TextChange[],
+  author: string,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  for (const narrow of [false, true]) {
+    let whole: TrackedEdits | undefined;
+    try {
+      whole = widenedAtOnce(text, edits, again(), narrow, true);
+    } catch {
+      // no unit holds it
+    }
+    if (
+      !whole ||
+      holdsTheirs(text, whole.changes, author) ||
+      readsOtherMicromark(text, whole.changes)
+    ) {
+      continue;
+    }
+    const after = applyChanges(text, whole.changes);
+    const first = Math.min(...whole.changes.map((change) => change.from));
+    const last = Math.max(...whole.changes.map((change) => change.from + change.insert.length));
+    if (!ordersReadOtherwiseNear(after, first, last)) return whole;
+  }
+  return undefined;
 }
 
 /**

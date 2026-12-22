@@ -1172,7 +1172,14 @@ function endsDefinitions(
     footnote = joined.startsWith('[^', consumed);
     consumed = next;
   }
-  return consumed === joined.length && !footnote && prefix === before.length;
+  // (Up to three spaces past the container's prefix are the paragraph's own white space, which
+  // CommonMark leaves out: an opener after them still starts an HTML block, #1997.)
+  return (
+    consumed === joined.length &&
+    !footnote &&
+    prefix <= before.length &&
+    /^ {0,3}$/.test(before.slice(prefix))
+  );
 }
 
 /** A thematic break, after the indentation of the block it is in. */
