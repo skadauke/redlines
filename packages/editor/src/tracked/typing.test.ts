@@ -2421,9 +2421,11 @@ describe("text typed after another person's pending line break (#107, #276)", ()
       const place = before.indexOf('beta');
       caret(editor, file.indexOf('beta'));
       type(editor, typed);
-      // A space at the start of a block's text, which no reader shows, is written as nothing
-      // where it would take Bo's split into a replacement (#2302): the file stays as it was.
-      if (typed === ' ' && /\n[ >]*\n[ >]*beta/.test(text)) {
+      // A space at the start of a paragraph's or a quote's text after a blank line, which no
+      // reader shows, is written as nothing, where the block's replacement took Bo's split into
+      // its old text (#2302): in these three, the file stays as it was.
+      const nothing = ['a paragraph after a blank line', 'a quote', 'a quote in a list item'];
+      if (typed === ' ' && nothing.includes(name)) {
         expect(docText(editor), name).toBe(file);
         continue;
       }
