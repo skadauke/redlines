@@ -222,11 +222,14 @@ const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0
 
 /**
  * A line that ends the paragraph above it and that no lazy line can be: a rule of `*` or `_`, an
- * opening fence, an ATX heading, or the start of an HTML block that may interrupt a paragraph (not a
- * comment, which Redlines' own markers are).
+ * opening fence, an ATX heading, or the start of an HTML block that may interrupt a paragraph:
+ * CommonMark's types 1 to 6, a comment among them (`<!--`, `<?`, `<!` and a letter, `<![CDATA[`). A
+ * comment's line ends the paragraph, whether it is a person's or one of Redlines' own markers, so
+ * the alert keeps the Epic's write above it, never a replacement that takes in the line below and
+ * whatever pending change of another person's is on it (#2222's third review).
  */
 const ENDS_PARAGRAPH =
-  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
+  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
 
 /**
  * Whether Return at the end of a block writes as at a GitHub alert's first line, `[!NOTE]`, in a
