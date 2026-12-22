@@ -7339,7 +7339,7 @@ function definitionReadsOtherwise(
   return (
     onDefinitionLines(text, edits) &&
     (markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text) ||
-      readsOtherMicromark(text, changes))
+      readsOtherMicromark(text, changes, true))
   );
 }
 
