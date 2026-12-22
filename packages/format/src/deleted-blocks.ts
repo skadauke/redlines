@@ -507,13 +507,19 @@ export function wholeBlocksOf(
   // The cut's blocks, on the text's lines, its items with their marks as the original shows them.
   const offset = lineCount(text, start);
   const shown = itemsShown(whole);
-  const blocks = cut.map((block): WholeBlock => {
+  const blocks: WholeBlock[] = [];
+  for (const block of cut) {
     const first = block.first + offset;
     const at = { ...block, first, last: block.last + offset };
-    const item =
-      block.kind === 'item' ? shown.get(`${first}\u0000${depth(block.path)}`) : undefined;
-    return item ? { ...at, text: item.text, loose: item.loose } : at;
-  });
+    if (block.kind !== 'item') {
+      blocks.push(at);
+      continue;
+    }
+    // An item the original's reading doesn't have where the cut's has it: never a guess.
+    const item = shown.get(`${first}\u0000${depth(block.path)}`);
+    if (!item) return undefined;
+    blocks.push({ ...at, text: item.text, loose: item.loose });
+  }
   return { from: start, to: end, blocks };
 }
 
