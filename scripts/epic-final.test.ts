@@ -349,6 +349,8 @@ describe('the follow-ups of #2213 (Part of #2210)', () => {
     // Its own line after a quoted one: its own wins, the quote is never read.
     expect(namedFinalIn([ownerSays(`> ${theirs}\n\n${mine}`)])?.number).toBe(2177);
     expect(namedFinalIn([ownerSays(`${mine}\n\n\`\`\`\n${theirs}\n\`\`\`\n`)])?.number).toBe(2177);
+    // A line with an info string closes no fence, as on GitHub (the review of #2218).
+    expect(machineLine(`\`\`\`\nx\n\`\`\`js\n${theirs}\n`)).toBeNull();
     // A closed fence lets the mark after it be read; CRLF line ends too.
     expect(machineLine(`\`\`\`\nx\n\`\`\`\r\n${theirs}\r\n`)).toContain('"final":666');
   });
