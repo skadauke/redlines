@@ -248,6 +248,85 @@ describe('Shift-Return', () => {
         off: { file: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z' },
         on: { newest: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z', original: '- [ ] one⏎- [ ]  ' },
       },
+      // A tab after the marker goes to the next tab stop (CommonMark), so the item's text column
+      // after `-\t` is 4, not the marker's width and one: there, with Track Changes on, the third
+      // ⇧↩ made a new item (#2119).
+      ...(
+        [
+          ['- one⏎-\t‸⏎- two', '-\t', ' \t', '- one', '- two'],
+          ['1. one⏎2.\t‸⏎3. two', '2.\t', '  \t', '1. one', '3. two'],
+          ['10. one⏎11.\t‸⏎12. two', '11.\t', '   \t', '10. one', '12. two'],
+          ['- [ ] one⏎- [ ]\t‸⏎- [ ] two', '- [ ]\t', '  ', '- [ ] one', '- [ ] two'],
+          ['> - one⏎> -\t‸⏎> - two', '> -\t', '>  \t', '> - one', '> - two'],
+          ['- one⏎-\t‸', '-\t', ' \t', '- one', ''],
+          ['- [ ] one⏎-\t[ ]\t‸⏎- [ ] two', '-\t[ ]\t', ' \t', '- [ ] one', '- [ ] two'],
+          ['- [ ] one⏎-\t[ ] ‸⏎- [ ] two', '-\t[ ] ', ' \t', '- [ ] one', '- [ ] two'],
+        ] as const
+      ).flatMap(([doc, marker, cont, above, below]) =>
+        ['⏎', '␍⏎'].map((eol) => {
+          const after = below ? `⏎${below}` : '';
+          const lines = `${above}⏎${marker}\\⏎${cont}x\\⏎${cont}y\\⏎${cont}z${after}`.replaceAll(
+            '⏎',
+            eol,
+          );
+          return {
+            name: `in an empty item with a tab after its marker, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ x ⇧↩ y ⇧↩ z (#2119)`,
+            doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+            keys: [
+              'Shift-Enter',
+              { type: 'x' },
+              'Shift-Enter',
+              { type: 'y' },
+              'Shift-Enter',
+              { type: 'z' },
+            ] as Step[],
+            off: { file: lines },
+            on: { newest: lines, original: `${above}⏎${marker}${after}`.replaceAll('⏎', eol) },
+          };
+        }),
+      ),
+      // In a nested item, one and two levels down: a tab alone after the marker goes on to the
+      // item's text column; spaces and a tab mixed keep the one space, where the tracked layer could
+      // not write a line at the tab's column (#2145's review: `- a⏎  1.  \t` was refused).
+      ...(
+        [
+          ['- a⏎  -\t‸', 3, '- a⏎  -\t\\⏎   \tx\\⏎   \ty\\⏎   \tz'],
+          ['- a⏎  1.\t‸', 3, '- a⏎  1.\t\\⏎    \tx\\⏎    \ty\\⏎    \tz'],
+          ['- a⏎  - b⏎    -\t‸', 3, '- a⏎  - b⏎    -\t\\⏎     \tx\\⏎     \ty\\⏎     \tz'],
+          ['- a⏎  - b⏎    1.\t‸', 3, '- a⏎  - b⏎    1.\t\\⏎      \tx\\⏎      \ty\\⏎      \tz'],
+          ['- a⏎  1.  \t‸', 2, '- a⏎  1.  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  1)  \t‸', 2, '- a⏎  1)  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  -\t ‸', 2, '- a⏎  -\t \\⏎    x\\⏎   \t y'],
+          ['- a⏎  1.\t ‸', 2, '- a⏎  1.\t \\⏎     x\\⏎     y'],
+          ['- a⏎  - b⏎    -  \t‸', 2, '- a⏎  - b⏎    -  \t\\⏎      x\\⏎       \ty'],
+          ['- a⏎  - b⏎    1.  \t‸', 2, '- a⏎  - b⏎    1.  \t\\⏎       x\\⏎       y'],
+        ] as const
+      ).flatMap(([doc, presses, file]) =>
+        ['⏎', '␍⏎'].map((eol) => ({
+          name: `in an empty nested item, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ and a letter, ${presses} times (#2119)`,
+          doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['x', 'y', 'z']
+            .slice(0, presses)
+            .flatMap((type): Step[] => ['Shift-Enter', { type }]),
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: doc.replace('‸', '').replaceAll('⏎', eol),
+          },
+        })),
+      ),
+      {
+        // A tab in front of a box with no space after it: the next line keeps the one space, since
+        // at the tab's column the second ⇧↩ was Return's new item with Track Changes on (#2119).
+        name: 'in an empty task with a tab in front of its box and no space after it: ⇧↩ x ⇧↩ y (#2119)',
+        doc: '- [ ] one⏎-\t[ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two',
+          original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
+        },
+      },
       {
         name: 'typing replaces the no-break space',
         doc: 'One two.‸⏎⏎Next.',

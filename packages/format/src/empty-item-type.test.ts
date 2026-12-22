@@ -5,9 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import type { BlockType } from './format-ops.ts';
-import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { fineFormat, trackedFormat, untrackedFormat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
-import { ada, bo, bodyOf, context } from './test-helpers.ts';
+import { ada, bo, bodyOf, context, file } from './test-helpers.ts';
+import { parse } from './parse.ts';
+import { accept } from './decide.ts';
 import { addComment } from './comments.ts';
 import { trackedEdit } from './track.ts';
 import type { Person } from './types.ts';
@@ -313,6 +315,119 @@ describe('a list item that a mark starts, selected from its first line (#1601)',
         refusal(() => off(doc, 'task', from, to)),
         `${from}..${to}`,
       ).toMatch(/^A pending change or a comment starts this block/);
+    }
+  });
+
+  it('keeps the tracked box off a heading whose underline is an empty item (#2027)', () => {
+    // The change's own opener would stand after the box, and its carrier's line break in the
+    // heading, which the newest view reads without it: the fine form is refused, in words true
+    // where no pending change is, and the change is the replacement of the list that holds it
+    // (format §3.12).
+    for (const eol of ['\n', '\r\n']) {
+      const doc = '- a\n  - \n  - c\n- d\n'.replaceAll('\n', eol);
+      for (const [from, to] of [
+        [0, 0],
+        [0, 1],
+        [0, 3],
+        [2, 3],
+      ] as const) {
+        const range = { from, to };
+        expect(
+          refusal(() => fineFormat(doc, range, block('task'), context(ada, ['p4q8']))),
+          `${from}..${to}`,
+        ).toBe(
+          "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.",
+        );
+        const after = tracked(doc, 'task', from, to);
+        expect(bodyOf(after).replaceAll('\r\n', '\n').trimEnd()).toBe(
+          '<!--sub p4q8 - a\\n  - \\n  - c\\n- d-->\n- [ ] a\n  - \n  - c\n- d<!--/p4q8-->',
+        );
+        expectSound(`${from}..${to}`, after);
+      }
+      // Untracked, it is the box in the heading's text, which the file and its views read alike.
+      expect(off(doc, 'task', 0, 1)).toBe('- [ ] a\n  - \n  - c\n- d\n'.replaceAll('\n', eol));
+    }
+  });
+
+  it('replaces both lists where the new task joins the list after it (#2157 review)', () => {
+    // `1. a` made `- [ ] a` joins the bullets under it: the replacement of the numbered list alone
+    // reads otherwise, that of both lists alike, so it is written before the editor asks.
+    for (const eol of ['\n', '\r\n']) {
+      const doc = '1. a\n   - \n- d\n'.replaceAll('\n', eol);
+      for (const [from, to] of [
+        [0, 0],
+        [3, 4],
+      ] as const) {
+        const after = tracked(doc, 'task', from, to);
+        expect(
+          bodyOf(after)
+            .replaceAll('\r\n', '\n')
+            .trimEnd()
+            .replace(/[a-z0-9]{4}(?=-->| )/g, 'ID'),
+        ).toBe('<!--sub ID 1. a\\n   - \\n- d-->\n- [ ] a\n   - \n- d<!--/ID-->');
+        expectSound(`${from}..${to}`, after);
+      }
+    }
+  });
+
+  it("never takes another person's change beside the heading into the replacement (#2157 review)", () => {
+    // The replacement's old text would hold Bo's change, and its new text have it as plain text:
+    // accepting the replacement would accept it for Bo, or give it back after Bo rejected it.
+    // Where the list holds Bo's change, the box is refused in the same words, and the editor asks
+    // to make it without tracking; or written as it was before #2157.
+    const marks: [string, string][] = [
+      ['ins', '<!--ins k3x9-->Z<!--/k3x9-->'],
+      ['del', '<!--del k3x9 Z-->'],
+      ['sub', '<!--sub k3x9 Y-->Z<!--/k3x9-->'],
+      ['cmt', '<!--cmt k3x9-->Z<!--/k3x9-->'],
+    ];
+    const threads = [
+      '  k3x9:',
+      '    by: bo',
+      '    at: 2026-10-31T09:00Z',
+      '    text: |-',
+      '      Why?',
+    ];
+    for (const eol of ['\n', '\r\n']) {
+      for (const [kind, mark] of marks) {
+        for (const [where, body] of [
+          ['sibling', `- a\n  - \n  - c\n- d${mark}`],
+          ['nested line', `- a\n  - \n  - c${mark}\n- d`],
+          ['numbered, sibling', `1. a\n   - \n- d${mark}`],
+          ['---, sibling', `- a\n  ---\n- d${mark}`],
+        ] as const) {
+          const label = `${kind} in the ${where} ${JSON.stringify(eol)}`;
+          const doc = file(
+            body,
+            kind === 'cmt' ? {} : { k3x9: 'bo' },
+            kind === 'cmt' ? threads : [],
+          ).replaceAll('\n', eol);
+          let after: string;
+          try {
+            after = tracked(doc, 'task', 0, 1);
+          } catch (error) {
+            expect(error, label).toBeInstanceOf(EditError);
+            expect((error as Error).message, label).toBe(
+              "This item's text is a heading, read so from the line under it: a box in front of it can't be tracked.",
+            );
+            continue;
+          }
+          expectSound(label, after);
+          // Bo's change is still Bo's own, before and after Ada's are accepted.
+          expect(
+            parse(after).marks.map((one) => one.id),
+            label,
+          ).toContain('k3x9');
+          let decided = after;
+          for (const own of parse(after).marks.filter((one) => one.entry.by === 'ada')) {
+            decided = applyChanges(decided, accept(decided, own.id));
+          }
+          expect(
+            parse(decided).marks.map((one) => one.id),
+            label,
+          ).toContain('k3x9');
+        }
+      }
     }
   });
 });

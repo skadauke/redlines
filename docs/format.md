@@ -606,7 +606,20 @@ it would without the mark, and each view is that view with the type changed: wit
 `1. Text here.` rejected. What stays refused is a block that a pending change holds whole with its
 syntax (an inserted heading: its `#`s are the insertion's), and a block whose type another person's
 pending change changed, which is decided first ("A pending change or a comment starts this block,
-and would have to move. Decide it first.").
+and would have to move. Decide it first."). Nor is the syntax written in front of an insertion
+that holds the whole text of a paragraph, where rejecting it would then leave a block with no text
+that rejecting it leaves none of now (`# `, `- `, `- [ ] `, `> ` with nothing after them, #2101;
+the lines are counted, not their reading, which a marker left alone can change):
+the syntax would stay as a block nobody wrote. In the author's own insertion the syntax goes in
+as typed text of it, as with Track Changes on (`<!--ins k3x9-->⏎⏎# My paragraph.<!--/k3x9-->`),
+and rejecting it takes the block away whole; where the opener starts the paragraph's line with the
+text after it (the older form of §3.3), the opener gets its line first, with Track Changes on or
+off, as an inline format gives it, and so does the opener of the author's own substitution; so it
+does where the change would be refused otherwise and the block is all the author's own new text. Another person's is decided first ("This
+formatting can't be written next to these pending changes…"), which the editor offers to do with
+the change, §3.13. A block that rejecting leaves with no text already, an item whose marker or a
+heading whose `#`s are not the insertion's, is the block whose type changes, and is left of its new
+type.
 
 The block is the same where the selection starts on the line of the opener, before the carrier
 (the start of the item's line, a selection from there into the text, or the whole list): it changes
@@ -620,7 +633,14 @@ would go after the opener and leave the text short of its item. A task's box is 
 starts an item's text where a line of `-` or `=` under the text makes it a heading (an empty item at
 its column, `- a⏎  - `): the carrier's line break would stand in the heading, which the newest view
 reads without it ("A pending change or a comment starts this block…"; decided, the mark is gone and
-the change is written).
+the change is written). Nor, with Track Changes on, in front of the change's own opener, whose
+carrier would stand in the heading the same way: the list is replaced as a unit (§3.12), with the
+list after it where the new task joins it (`1. a⏎   - ⏎- d`, both lists), but not where the list
+holds another person's pending change or comment, which the replacement's old text would take in
+and its new text have as plain text. There, and where no replacement reads alike, the change is
+refused ("This item's text is a heading, read so from the line under it: a box in front of it can't
+be tracked."), and the editor offers to make it with Track Changes off, which writes the box as the
+heading's text (#2027).
 
 An item with no text, only its marker, changes with Track Changes off to a bulleted or a numbered
 list (#1601): its marker is all there is to change, and it is written as the list's other items are
@@ -5420,7 +5440,9 @@ puts `version: 1`.
     is the marks of the group that have the same author and the same `note` (or all have none), so
     each note's marks are one suggestion, and a mark with no `group` is one on its own. Comments are
     not part of one. A client shows a suggestion as one card and accepts or rejects all its marks in
-    one step, or none of them when one can't be decided.
+    one step, or none of them when one can't be decided. A decision asked of one mark of a
+    suggestion by its id (the command line's `accept` and `reject`, an agent's or a script's) is
+    the decision of the whole suggestion: its marks may read right only together (#2161).
   - `move`: the id of the other half of a move, a deletion and an insertion that the editor shows
     as "Moved" and Word export writes as `w:moveFrom` and `w:moveTo`.
   - `parts`: for a substitution made by Simplify markup, a literal copy of the marked-up region it
