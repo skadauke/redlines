@@ -263,6 +263,10 @@ describe('where the lines go in as they came (#2259)', () => {
     const off = run('> q‸⏎', 'pqa\n\n    a\n\n\n    b', false);
     expect(off.file).toBe('> qpqa\n\n    a\n\n\n    b\n');
   });
+  it('at the start of a table’s row in a quote: as it came, as before', () => {
+    const off = run('> ‸| a | b |⏎> | - | - |⏎> | c | d |⏎', 'pqa\n# h', false);
+    expect(off.file).toBe('> pqa\n# h| a | b |\n> | - | - |\n> | c | d |\n');
+  });
   it('between a quote mark and its space: as it came, as before', () => {
     const off = run('> quote one⏎>‸ quote two⏎', 'pqa⏎⏎    a⏎⏎⏎    b'.replace(/⏎/g, '\n'), false);
     expect(off.file).toBe('> quote one\n>pqa\n\n    a\n\n\n    b quote two\n');

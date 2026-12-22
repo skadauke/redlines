@@ -473,6 +473,11 @@ function containedLines(
   const tree = ensureSyntaxTree(state, line.to, clock.left()) ?? syntaxTree(state);
   if (tree.length < line.to) return null;
   let top = tree.resolveInner(from, -1);
+  // A table's row is no line of the container, in a cell or at the row's start: the cell's own
+  // paste handles it (#2225), or it goes in as it came.
+  for (let node: typeof top | null = tree.resolveInner(from, 1); node; node = node.parent) {
+    if (node.name === 'Table') return null;
+  }
   let inContainer = false;
   for (let node: typeof top | null = top; node && node.parent; node = node.parent) {
     // A table's cell is no line of the container: the cell's own paste handles it (#2225).
