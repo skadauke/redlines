@@ -55,7 +55,13 @@ import {
 import { EditError } from './errors.ts';
 import { holdsMisreadItem, marksApart, segmentName } from './format-apart.ts';
 import type { Apart } from './format-apart.ts';
-import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from './format-blocks.ts';
+import {
+  assertCalloutType,
+  BLOCK_UNTRACKED_WHAT,
+  BOX_IN_HEADING,
+  isBlockOp,
+  planBlock,
+} from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds, widenedAtOnce } from './edits-widen.ts';
@@ -2445,9 +2451,89 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
       error,
       text,
       () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
-      (cause) => widenedCellFormat(text, [range], op, recorded.replay(), cause),
+      (cause) =>
+        cause instanceof EditError && cause.message === BOX_IN_HEADING
+          ? boxOverHeading(text, range, op, recorded.replay, cause)
+          : widenedCellFormat(text, [range], op, recorded.replay(), cause),
     );
   }
+}
+
+/**
+ * A task's box in front of an item's text that a line under it makes a heading, tracked (#2027):
+ * the replacement of the list that holds it, or where the new item joins the list beside it (a
+ * numbered item made a bulleted task above bullets), of the lines the lists stand on together. Not
+ * where the replacement would take in another person's pending change or comment: its old text
+ * would hold it, and its new text have it as plain text, which accepting the replacement accepts
+ * for them, or gives back after they rejected it. There, and where no replacement reads alike,
+ * `cause` stands, and the editor asks to make the change without tracking.
+ */
+function boxOverHeading(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  replay: () => EditContext,
+  cause: EditError,
+): TrackedEdits {
+  let done: TrackedEdits;
+  try {
+    done = widenedCellFormat(text, [range], op, replay(), cause);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    done = acrossLists(text, range, op, replay(), cause);
+  }
+  if (takesInOthers(text, done.changes, replay().author.handle))
+    throw new EditError(BOX_IN_HEADING);
+  return done;
+}
+
+/** The replacement of the lines without a blank one between them that hold `range`: lists next to
+ * each other, which a change of one item's marker joins. */
+function acrossLists(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: EditContext,
+  cause: EditError,
+): TrackedEdits {
+  const view = newestView(text);
+  const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
+  const blank = /\r?\n[ \t]*\r?\n/g;
+  let from = 0;
+  let to = view.text.length;
+  for (const gap of view.text.matchAll(blank)) {
+    const end = gap.index + gap[0].length;
+    if (end <= at.from) from = end;
+    else if (gap.index >= at.to) {
+      to = gap.index;
+      break;
+    }
+  }
+  to = from + view.text.slice(from, to).replace(/\s+$/, '').length;
+  const edits = untrackedFormat(view.text, at, op);
+  try {
+    const done = widen(text, edits, ctx, true, { from, to });
+    if (done.touchingOthers.length > 0) throw cause;
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable || error instanceof EditError) throw cause;
+    throw error;
+  }
+}
+
+/** Whether `changes` replace text that holds a pending change or a comment that isn't `me`'s. */
+function takesInOthers(text: string, changes: readonly TextChange[], me: string): boolean {
+  const parsed = parse(text);
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return false;
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.to));
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
+  );
 }
 
 /** `trackedFormat` as marks at the grain of the change only: what reads alike in every order, or
