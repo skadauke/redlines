@@ -330,3 +330,39 @@ export function itemStartSpacesAll(text: string, edits: readonly TextChange[]): 
     return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
   });
 }
+
+/** The line's start up to a block's text: quote markers, a list marker and a task's box, each with
+ * the white space after it. */
+const TEXT_PREFIX = /^(?:[ \t]*>[ \t]?)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
+
+/**
+ * Where `edit` is white space typed at the start of a paragraph's, a quote's or a task's text, on
+ * its first line, that leaves fewer than four columns before the text (so not the way to indented
+ * code): the edit without that white space; else undefined (format §3.2, #2302). Markdown reads no
+ * white space there. The caller writes it so only where the edit as typed would take another
+ * person's pending mark into a replacement, or would stand beside their mark at the text's start.
+ */
+export function paragraphStartLead(text: string, edit: TextChange): TextChange | undefined {
+  if (edit.from !== edit.to || /[\r\n]/.test(edit.insert)) return undefined;
+  const lead = /^[ \t]*/.exec(edit.insert)![0];
+  if (lead === '' || lead.includes('\t')) return undefined;
+  const { from } = edit;
+  const start = startOfLine(text, from);
+  const markers = markerRanges(parse(text));
+  const before = withoutMarkersIn(text, start, from, markers);
+  const prefix = TEXT_PREFIX.exec(before)![0];
+  const spaces = before.slice(prefix.length);
+  if (!/^ *$/.test(spaces) || spaces.length + lead.length >= 4) return undefined;
+  // Text after it on the line, past the markers there: the start of the block's text.
+  const after = withoutMarkersIn(text, from, endOfLine(text, from), markers);
+  if (!/^[^ \t|]/.test(after)) return undefined;
+  // The block's first line: the file's, or under a line with nothing but quote markers, or one with
+  // a list marker of its own.
+  if (start > 0 && !/(?:[-+*]|\d{1,9}[.)])[ \t]/.test(prefix)) {
+    const above = startOfLine(text, start - 1);
+    const line = withoutMarkersIn(text, above, endOfLine(text, above), markers);
+    if (!/^[ \t>]*$/.test(line)) return undefined;
+  }
+  if (!inHeadingText(text, start, from, markers)) return undefined;
+  return { from, to: from, insert: edit.insert.slice(lead.length) };
+}

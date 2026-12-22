@@ -117,7 +117,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
-import { headingStartSpacesAll, itemStartSpacesAll } from './item-spaces.ts';
+import { headingStartSpacesAll, itemStartSpacesAll, paragraphStartLead } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -6220,7 +6220,54 @@ export function trackedEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
+  return withDialect(ctx.dialect, () => {
+    let written: TrackedEdits;
+    try {
+      written = editsWidening(text, edits, ctx, true);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
+      if (bare) return bare;
+      throw error;
+    }
+    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+  });
+}
+
+/**
+ * White space typed at the start of a paragraph's, a quote's or a task's text (`paragraphStartLead`)
+ * is written as nothing where the edit as typed takes another person's pending mark into a
+ * replacement, or is refused where their mark stands in the block (format §3.2, #2302): Markdown
+ * reads no white space there. Elsewhere the edit's own write stands, so that spaces typed one at a
+ * time in a paragraph with no such mark still reach indented code.
+ * Undefined where the edit's own write stands.
+ */
+function leadWrittenAsNothing(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  written: TrackedEdits | undefined,
+): TrackedEdits | undefined {
+  if (edits.length !== 1) return undefined;
+  const [edit] = edits;
+  const bare = edit && paragraphStartLead(text, edit);
+  if (!bare) return undefined;
+  const others = parse(text).marks.filter((mark) => mark.entry.by !== ctx.author.handle);
+  if (others.length === 0) return undefined;
+  // Refused as typed: where another person's mark stands in the block, from its line to the blank
+  // line under it.
+  const blank = /\r?\n[ \t>]*\r?\n/.exec(text.slice(bare.from));
+  const end = blank ? bare.from + blank.index : text.length;
+  const start = text.lastIndexOf('\n', bare.from - 1) + 1;
+  const near = others.some((mark) =>
+    mark.segments.some((segment) => segment.open.from < end && segment.open.to > start),
+  );
+  const after = written ? parse(applyChanges(text, written.changes)) : undefined;
+  const taken = after
+    ? others.some((mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind))
+    : near;
+  if (!taken) return undefined;
+  return bare.insert === '' ? { ...NO_EDITS } : editsWidening(text, [bare], ctx, true);
 }
 
 /**
