@@ -257,17 +257,38 @@ export function dropLine(view: EditorView): {
         view.dom.append(line);
       }
       let lines = shown.get(view);
-      if (!lines) shown.set(view, (lines = new Map()));
+      if (!lines) shown.set(view, (lines = new Map<HTMLElement, () => LinePlace>()));
       if (find) lines.set(line, find);
       else lines.delete(line);
+      followScrolls(view, lines.size > 0);
       put(line, measure(view, { y: clientY, left: clientLeft }));
     },
     hide() {
-      if (line) shown.get(view)?.delete(line);
+      const lines = shown.get(view);
+      if (line) lines?.delete(line);
+      followScrolls(view, (lines?.size ?? 0) > 0);
       line?.remove();
       line = null;
     },
   };
+}
+
+/** The scroll listener of each editor whose drop lines follow a scroll, while a line is shown: a
+ * wheel or a trackpad moves the blocks under a still pointer, and may leave CodeMirror's viewport
+ * as it was (#2313). */
+const scrolls = new WeakMap<EditorView, () => void>();
+
+function followScrolls(view: EditorView, on: boolean): void {
+  const doc = view.dom.ownerDocument;
+  const listening = scrolls.get(view);
+  if (on && !listening) {
+    const listener = () => placeAgain(view);
+    scrolls.set(view, listener);
+    doc.addEventListener('scroll', listener, { capture: true, passive: true });
+  } else if (!on && listening) {
+    scrolls.delete(view);
+    doc.removeEventListener('scroll', listening, { capture: true });
+  }
 }
 
 /** Where a line goes, in the editor's own coordinates, for `place`: null where it is hidden. */
@@ -303,14 +324,22 @@ function put(line: HTMLElement, at: ReturnType<typeof measure>): void {
 export const dropLinesFollow = ViewPlugin.define((view) => ({
   update(update: ViewUpdate) {
     if (!update.docChanged && !update.geometryChanged && !update.viewportChanged) return;
-    const lines = shown.get(view);
-    if (!lines?.size) return;
-    view.requestMeasure({
-      key: dropLinesFollow,
-      read: () => [...lines].map(([line, find]) => [line, measure(view, find())] as const),
-      write: (placed) => {
-        for (const [line, at] of placed) if (line.isConnected) put(line, at);
-      },
-    });
+    placeAgain(view);
+  },
+  destroy() {
+    followScrolls(view, false);
   },
 }));
+
+/** Measures every drop line shown in `view` again, at the gap it finds now. */
+function placeAgain(view: EditorView): void {
+  const lines = shown.get(view);
+  if (!lines?.size) return;
+  view.requestMeasure({
+    key: dropLinesFollow,
+    read: () => [...lines].map(([line, find]) => [line, measure(view, find())] as const),
+    write: (placed) => {
+      for (const [line, at] of placed) if (line.isConnected) put(line, at);
+    },
+  });
+}
