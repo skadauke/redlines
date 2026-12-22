@@ -169,15 +169,13 @@ async function run(check: Check, browser: Browser): Promise<Outcome> {
   }
 }
 
-const short = (text: string) => (text.length > 300 ? `${text.slice(0, 300)}…` : text);
-
 function print(outcome: Outcome): void {
   const prefix = `${outcome.check.toUpperCase()}-CHECK`;
   const counts = outcome.done
     ? `${outcome.done.passed} passed, ${outcome.done.failed} failed`
     : `no done line within ${limit / 1000} s`;
   console.log(`${outcome.failures.length ? 'FAIL' : 'ok  '} ${prefix} ${counts}`);
-  for (const { row, detail } of outcome.red) console.log(`       red: ${row} ${short(detail)}`);
+  for (const { row, detail } of outcome.red) console.log(`       red: ${row} ${detail}`);
   for (const { row, issue } of outcome.knownRed) console.log(`       known red (${issue}): ${row}`);
   for (const { row, issue, seen } of outcome.stale) {
     console.log(`       known red (${issue}) but ${seen}: ${row}; remove it from the list`);
