@@ -1035,9 +1035,11 @@ away.
   (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
   Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
   paragraph between the two halves of the list, or after it, as well as above it, where no other
-  person's change is in the list's lines. A block command's replacement never folds a pending
-  change or a comment of the person's own into its new text's old text, which rejecting the
-  command alone would lose. A block the person typed whole, its text all their own pending
+  person's change is in the list's lines. A block command's replacement (a heading, Body, or a
+  list's kind) never folds a pending change or a comment of the person's own into its new text's
+  old text, which rejecting the command alone would lose. Quote is not yet held to this: on a list
+  item it can still write a replacement of the list that takes the person's own pending words in
+  (#2186). A block the person typed whole, its text all their own pending
   insertions, is typed again in its new kind instead: their insertions and line breaks there are
   taken back and the block written as typing it in one go writes it, accepted the Track Changes
   off bytes, rejected the text before they typed it, and every other person's mark beside it left
