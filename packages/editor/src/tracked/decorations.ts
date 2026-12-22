@@ -81,6 +81,7 @@ import {
 import { QUOTE_DEPTHS, textPx } from '../preview/theme.ts';
 import { colorClass, colorsOf, colorTheme } from './colors.ts';
 import { tintRanges } from './tint-ranges.ts';
+import { struckPictureDOM, struckPictureTheme } from './struck-picture.ts';
 import {
   markEnd,
   marksOverlapping,
@@ -896,6 +897,13 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
           // text, and an underline there runs under the empty space in front of the bullets.
           for (const piece of withoutLinePrefixes(parsed.text, start, to)) {
             model.layers.push({ ...piece, className, color, change: true });
+            // A moved picture's new place: the double underline goes under the picture, which
+            // draws no text to underline (#2188).
+            const text = state.sliceDoc(piece.from, piece.to);
+            if (redlines && moved && pictureOf(text) !== null) {
+              const at = piece.from + text.length - text.trimStart().length;
+              model.rows.push({ at, className: `rl-moved-picture ${author}` });
+            }
           }
         } else if (tinted) {
           model.layers.push({ from, to, className: `rl-cmt ${author}`, color, change: false });
@@ -1413,7 +1421,7 @@ class StruckWidget extends WidgetType {
     );
   }
 
-  override toDOM(): HTMLElement {
+  override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'rl-struck-blocks';
     if (this.after) wrap.dataset['after'] = 'true';
@@ -1474,11 +1482,22 @@ class StruckWidget extends WidgetType {
           }
           div.append(mark);
         }
+        // A paragraph, an item or a quote that is a picture alone is drawn as the picture, struck
+        // (#2188): a paragraph's as a block of its own, the others' in the line, as live.
+        const picture =
+          kind.kind === 'paragraph' || kind.kind === 'item' || kind.kind === 'quote'
+            ? struckPictureDOM(
+                view,
+                block.runs.map((run) => run.text).join(''),
+                kind.kind === 'paragraph' && !quoted,
+              )
+            : null;
+        if (picture) div.append(picture);
         // A block with no text, an empty pair of fences, still stands a line high.
-        if (block.runs.every((run) => run.text === '' || run.text === '¶')) {
+        else if (block.runs.every((run) => run.text === '' || run.text === '¶')) {
           div.append(document.createTextNode('\u200b'));
         }
-        for (const run of block.runs) {
+        for (const run of picture ? [] : block.runs) {
           const span = document.createElement('span');
           span.className = `rl-del ${colorClass(run.color)}`;
           span.textContent = run.text;
@@ -2447,6 +2466,7 @@ const rawHighlighting = ViewPlugin.fromClass(
 );
 
 export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
+  ...struckPictureTheme,
   // CodeMirror pads hidden markers and deleted text with zero-width buffers, where a line may
   // break. With its `break-spaces`, a space after a hidden marker that didn't fit at the end of a
   // line started the next one. With `pre-wrap`, a space at the end of a line hangs in the margin,
