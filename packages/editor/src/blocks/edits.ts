@@ -914,9 +914,13 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // container's first line), the key writes as it does for any task: the new item takes a copy of
     // the box; and where the format refuses the write, too.
     const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
-    const done = isDone
-      ? doneTaskAbove(state, item, box.from, block.text.from, start, between)
-      : null;
+    // A task not done in a list of `*`, under an item, likewise (#2190): there the format writes the
+    // item's own new line as a replacement of the whole list, which takes in another person's marks.
+    const starred = !!box && tracking && item.marker.startsWith('*') && !!item.node.prevSibling;
+    const done =
+      isDone || starred
+        ? doneTaskAbove(state, item, box.from, block.text.from, start, between)
+        : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
