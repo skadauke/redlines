@@ -155,6 +155,10 @@ const JOINS =
 const JOINS_MARKED =
   'A pending change stands in the lines just below your new paragraph, which its line break parts it from. Accept or reject it, your new paragraph and its line break first.';
 
+/** Code on a picture or a link writes its Markdown source in code, which shows in place of the
+ * picture or the link (#2083). */
+export const CODE_PICTURE = "Code would show the picture's Markdown instead of the picture.";
+export const CODE_LINK = "Code would show the link's Markdown instead of the link.";
 const IN_CODE_SPAN = "Text inside code can't be formatted. Select the whole code span instead.";
 
 const IN_VERBATIM = "Text inside code, an HTML block or an HTML comment can't be formatted.";
@@ -688,6 +692,52 @@ function refuseInComment(layout: Layout, clamp: Piece): void {
   }
 }
 
+/** What Code on the selection would show the Markdown of, a picture's or a link's, for the words of
+ * its refusal where Markdown would read it otherwise (#2083); undefined outside a Code command. */
+let codeShown: string | undefined;
+
+/** Notes where Code would show a picture's or a link's Markdown in place of it: the selection holds
+ * some of one, and not only of its text (code there reads as code in the link). A picture, linked or
+ * not, is named first. What is in code already is no picture or link. */
+function noteSourceShown(layout: Layout, clamp: Piece): void {
+  for (const hit of layout.hits) {
+    if (hit.to <= clamp.from || clamp.to <= hit.from) continue;
+    const inner = hit.text ?? hit.alt;
+    if (inner && inner.from <= clamp.from && clamp.to <= inner.to) continue;
+    const reference = hit.kind === 'reference';
+    if (
+      hit.kind === 'image' ||
+      (reference && layout.v.slice(Math.max(0, hit.from - 1), hit.from + 1).includes('!'))
+    )
+      codeShown = CODE_PICTURE;
+    else if (
+      (hit.kind === 'link' || hit.kind === 'autolink' || reference) &&
+      codeShown !== CODE_PICTURE
+    ) {
+      codeShown = CODE_LINK;
+    }
+  }
+}
+
+/** `run`, whose refusal of Code where Markdown would read it otherwise names the picture or the link
+ * whose Markdown Code would show (#2083). Only the words change: what is written, and what is
+ * refused, is as it was. */
+function namingSource<T>(op: FormatOp, run: () => T): T {
+  if (op.kind !== 'inline' || op.format !== 'code' || !op.on) return run();
+  const outer = codeShown;
+  codeShown = undefined;
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof EditError && error.message === READS_OTHERWISE && codeShown) {
+      throw refused(codeShown);
+    }
+    throw error;
+  } finally {
+    codeShown = outer;
+  }
+}
+
 /**
  * Throws unless the tags of `format` in a piece are whole pairs, so that the pair a change writes
  * around it pairs with each other: a closing tag with no opening tag in the piece would close the
@@ -710,6 +760,7 @@ function assertPaired(layout: Layout, piece: Piece, format: InlineFormat): void 
 /** Formats that are off in `clamp` turned on: what has it already is left out. */
 function planOn(planning: Planning, layout: Layout, clamp: Piece, format: InlineFormat): Step[] {
   if (format !== 'code') refuseInCode(layout, clamp);
+  else noteSourceShown(layout, clamp);
   refuseInComment(layout, clamp);
   const start = trimmed(layout, clamp);
   if (!start) return [];
@@ -2435,10 +2486,12 @@ export function trackedFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () =>
-    op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
-      : formatOrWidened(text, range, op, ctx),
+  return namingSource(op, () =>
+    withDialect(ctx.dialect, () =>
+      op.kind === 'quote'
+        ? quoteTracked(text, range, op.on, ctx)
+        : formatOrWidened(text, range, op, ctx),
+    ),
   );
 }
 
@@ -2550,10 +2603,12 @@ export function fineFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () =>
-    op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
-      : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
+  return namingSource(op, () =>
+    withDialect(ctx.dialect, () =>
+      op.kind === 'quote'
+        ? quoteTracked(text, range, op.on, ctx)
+        : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
+    ),
   );
 }
 
@@ -2574,24 +2629,26 @@ export function trackedFormatRanges(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => {
-    if (op.kind === 'quote') {
-      const [range, ...more] = ranges;
-      if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
-      return quoteTracked(text, range, op.on, ctx);
-    }
-    const recorded = recordIds(ctx);
-    try {
-      return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
-    } catch (error) {
-      return afterRefusal(
-        error,
-        text,
-        () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
-      );
-    }
-  });
+  return namingSource(op, () =>
+    withDialect(ctx.dialect, () => {
+      if (op.kind === 'quote') {
+        const [range, ...more] = ranges;
+        if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
+        return quoteTracked(text, range, op.on, ctx);
+      }
+      const recorded = recordIds(ctx);
+      try {
+        return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
+      } catch (error) {
+        return afterRefusal(
+          error,
+          text,
+          () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
+          (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+        );
+      }
+    }),
+  );
 }
 
 /** A range that lies in the text, or the error every writer throws for one that doesn't. */
@@ -3507,12 +3564,14 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  const grid = withDialect(ctx.dialect, () =>
-    gridFormatted(text, range, op, (part) =>
-      formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
-    ),
-  );
-  return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  return namingSource(op, () => {
+    const grid = withDialect(ctx.dialect, () =>
+      gridFormatted(text, range, op, (part) =>
+        formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
+      ),
+    );
+    return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  });
 }
 
 /**

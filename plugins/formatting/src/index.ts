@@ -52,6 +52,8 @@ import {
 } from '@redlines/editor';
 import {
   type BlockType,
+  CODE_LINK,
+  CODE_PICTURE,
   EditError,
   GITHUB_TYPES,
   type FormatOp,
@@ -671,6 +673,36 @@ function inlineReason(state: EditorState): string | undefined {
   }
   if (nodes.some(({ name }) => name === 'LinkReference')) return DEFINES_HINT;
   return undefined;
+}
+
+/** Code's reason: an inline command's, or, where the selection holds a whole picture or link, that
+ * Code would show its Markdown in place of it, in the words the format library refuses it in: the
+ * picture named first where the selection holds some of one, and not only its alt text (#2083). */
+function codeReason(state: EditorState): string | undefined {
+  const reason = inlineReason(state);
+  if (reason !== undefined) return reason;
+  const range = formatTarget(state);
+  if (!range) return undefined;
+  let whole = false;
+  let picture = false;
+  ensureSyntaxTree(state, range.to, 50)?.iterate({
+    from: range.from,
+    to: range.to,
+    enter: (node) => {
+      if (node.to <= range.from || range.to <= node.from) return undefined;
+      if (node.name !== 'Image' && node.name !== 'Link' && node.name !== 'Autolink') {
+        return undefined;
+      }
+      if (range.from <= node.from && node.to <= range.to) whole = true;
+      // In a link's text or a picture's alt text only: code there reads as code in the link.
+      const [open, close] = node.node.getChildren('LinkMark');
+      if (open && close && open.to <= range.from && range.to <= close.from) return undefined;
+      if (node.name === 'Image') picture = true;
+      return undefined;
+    },
+  });
+  if (!whole) return undefined;
+  return picture ? CODE_PICTURE : CODE_LINK;
 }
 
 /**
@@ -1694,7 +1726,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title,
       shortcut,
       run: inline(format_),
-      disabledReason: inlineReason,
+      disabledReason: format_ === 'code' ? codeReason : inlineReason,
       isActive: (state) => atSelection(state).some(({ name }) => name === INLINE_NODE[format_]),
     });
 
