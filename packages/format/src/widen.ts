@@ -296,6 +296,16 @@ export function drainWidenings(): WidenedUnit[] {
   return heard.splice(0, heard.length);
 }
 
+/** How many units have been heard: what `forgetWidenings` goes back to. */
+export function widenedSoFar(): number {
+  return heard.length;
+}
+
+/** Forgets the units heard since `widenedSoFar` said `count`: a widening tried, and not written. */
+export function forgetWidenings(count: number): void {
+  heard.splice(count);
+}
+
 /**
  * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
  * parser, and a table to the person who is told what was replaced (format §9.7).

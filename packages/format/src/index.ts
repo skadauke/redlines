@@ -69,9 +69,11 @@ export { suggestionOf, suggestions } from './suggestion.ts';
 export {
   formatChange,
   INSIDE as TYPE_INSIDE,
+  LIST_PENDING,
   NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD,
   QUOTE_BLOCKS as TYPE_QUOTE_BLOCKS,
   QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
+  TAKES_IN,
 } from './format-blocks.ts';
 export { parseFormatOps } from './format-ops.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
