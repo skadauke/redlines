@@ -1,0 +1,113 @@
+// The small windows at their own size (#2231, #2232): About Redlines with a test build's long
+// version line, and setup's cards in the 560 by 440 point Preferences window, where the first start
+// shows them. Each is the page at the size its window has (src-tauri/tauri.conf.json), and nothing
+// in it runs past the window's edges.
+
+import { readFileSync } from 'node:fs';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from '../src/journey.ts';
+
+/** The window's size in the app's own config, by its label. */
+function windowSize(label: string): { width: number; height: number } {
+  const config = JSON.parse(
+    readFileSync(new URL('../../src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+  ) as { app: { windows: { label: string; width: number; height: number }[] } };
+  const window = config.app.windows.find((each) => each.label === label);
+  if (!window) throw new Error(`tauri.conf.json has no ${label} window`);
+  return { width: window.width, height: window.height };
+}
+
+/** The page in the look of the run: its scheme, with no motion. */
+async function look(page: Page): Promise<void> {
+  const scheme = test.info().project.name.startsWith('dark') ? 'dark' : 'light';
+  await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+}
+
+/** Every visible element of `root` that runs past the window's edges, by its class and text. */
+async function outside(root: Locator): Promise<string[]> {
+  return root.evaluate((element) => {
+    const { innerWidth: width, innerHeight: height } = window;
+    return [element, ...element.querySelectorAll('*')]
+      .filter((each) => {
+        const box = each.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(each).visibility === 'hidden') {
+          return false;
+        }
+        return box.left < 0 || box.top < 0 || box.right > width + 0.5 || box.bottom > height + 0.5;
+      })
+      .map((each) => `${each.className || each.tagName}: ${(each.textContent ?? '').slice(0, 40)}`);
+  });
+}
+
+for (const [kind, about, lines] of [
+  ['a test build', { version: '0.2.0-dev', build: 'build 25 · a67e48c-20261222.0447' }, 2],
+  ['a release', { version: '0.2.0', build: '1a2b3c4' }, 1],
+] as const) {
+  test(`About Redlines with ${kind}'s version line: the build tag whole, every button whole (#2231)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(windowSize('about'));
+    await look(page);
+    // The app's side of the page: its name, version and build, and the mark its icon shows.
+    await page.addInitScript((answer) => {
+      let callbacks = 0;
+      Object.assign(window, {
+        __TAURI_INTERNALS__: {
+          metadata: {
+            currentWindow: { label: 'about' },
+            currentWebview: { windowLabel: 'about', label: 'about' },
+          },
+          transformCallback: () => ++callbacks,
+          unregisterCallback: () => {},
+          invoke: (command: string) =>
+            Promise.resolve(
+              command === 'about'
+                ? { name: 'Redlines', ...answer }
+                : command === 'app_icon_mark'
+                  ? 'caret'
+                  : null,
+            ),
+        },
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+      });
+    }, about);
+    await page.goto('/about.html');
+    const version = page.locator('#version');
+    await expect(version).toHaveText(`Version ${about.version} (${about.build})`);
+    // The tag, parentheses and all, is on one line, and the line breaks only before it.
+    const tag = version.locator('.rl-about-build');
+    await expect(tag).toHaveText(`(${about.build})`);
+    const lineHeight = await version.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect((await tag.boundingBox())!.height).toBeLessThanOrEqual(lineHeight + 1);
+    expect(Math.round((await version.boundingBox())!.height / lineHeight)).toBe(lines);
+    // Every line and the Acknowledgements button, whole in the window.
+    await expect(page.getByRole('button', { name: 'Acknowledgements' })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(await outside(page.locator('main'))).toEqual([]);
+  });
+}
+
+test("setup's cards fit the Preferences window they are shown in, at its own size (#2232)", async ({
+  page,
+}) => {
+  await page.setViewportSize(windowSize('preferences'));
+  await look(page);
+  // The first start's guess, with the line that says where it came from.
+  await page.goto('/preferences.html?welcome&identity-from=mixed');
+  const sheet = page.locator('.rl-onb');
+  await expect(sheet).toContainText('Who are you?');
+  expect(await outside(sheet), 'Who are you?').toEqual([]);
+  // A name and handle longer than the field shrink to it, and the card stays in the window.
+  await sheet.getByLabel('Name').fill('Augusta Ada King, Countess of Lovelace and of Ockham');
+  expect(await outside(sheet), 'a long name').toEqual([]);
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  expect(await outside(sheet), 'Your agent').toEqual([]);
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  expect(await outside(sheet), 'Extras').toEqual([]);
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  expect(await outside(sheet), 'Extras, installed').toEqual([]);
+});
