@@ -95,12 +95,20 @@ describe('Shift-Return', () => {
         name: 'the same under a code fence, and with Return (#621)',
         doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
         keys: ['Enter'],
-        off: { caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b' },
-        // Track Changes on: the tracked layer takes the edit out, so nothing happens (no new item);
-        // the widening of lane R is the way to write it.
+        // Track Changes on too: the lines that open the empty paragraph go in as they are, since the
+        // file never gets them (#2003).
+        ...same('- a⏎⏎  ```⏎  x⏎  ```⏎  ⏎⏎  ‸b'),
+      },
+      {
+        // Delete then takes the empty paragraph's line break and the item's text out, as a deletion
+        // (#2088's review): rejected, one blank line more than before, which reads alike.
+        name: 'the same, Return under a code fence, then Delete',
+        doc: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
+        keys: ['Enter', 'Delete'],
+        off: { file: '- a⏎⏎  ```⏎  x⏎  ```⏎  ' },
         on: {
-          caret: '- a⏎⏎  ```⏎  x⏎  ```⏎  ‸b',
-          refusal: "Changes on a line made only of formatting symbols can't be tracked.",
+          newest: '- a⏎⏎  ```⏎  x⏎  ```⏎',
+          original: '- a⏎⏎  ```⏎  x⏎  ```⏎⏎  b',
         },
       },
       {

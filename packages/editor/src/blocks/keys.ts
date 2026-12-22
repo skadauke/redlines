@@ -37,7 +37,7 @@ import {
   untrackedTitle,
   wasHeld,
 } from '../tracked/ask.ts';
-import { recordedAs } from '../tracked/intent.ts';
+import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import {
   acceptChoices,
   caretAfterNewestText,
@@ -302,7 +302,11 @@ export function keyEditAnnotations(
     annotations.push(openAnnotation.of(located));
   }
   if (edit.open?.line) annotations.push(holdViewAnnotation.of(true));
+  // A plain edit goes past the tracked layer, which records the intent of every other: its changes
+  // as they are (the open empty paragraph's lines, at a quote's start or indented code's end).
   if (edit.intent) annotations.push(recordedAs(edit.intent));
+  else if (edit.plain)
+    annotations.push(recordedAs(plainIntent(state, state.changes(edit.changes))));
   if (edit.plain) annotations.push(trackedEditAnnotation.of(true));
   if (edit.widenFirst) annotations.push(widenFirstAnnotation.of(true));
   if (edit.openPlain) annotations.push(openPlainAnnotation.of(edit.openPlain));
