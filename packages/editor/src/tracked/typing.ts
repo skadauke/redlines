@@ -119,6 +119,7 @@ import {
 } from './field.ts';
 import { picturesOn } from '../picture-line.ts';
 import { calloutOf } from '../preview/callout.ts';
+import { treeThrough } from '../blocks/structure.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -1345,7 +1346,7 @@ function opensAtEnd(text: Text, pos: number, insert: string): boolean {
  * hasn't reached `pos`.
  */
 function splitsFromText(state: EditorState, pos: number): boolean {
-  const tree = syntaxTree(state);
+  const tree = treeThrough(state, pos);
   if (tree.length < pos) return false;
   // A Quarto div's closing fence, which a marker after it would keep from closing (#1848).
   if (
