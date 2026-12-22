@@ -34,10 +34,10 @@ const many = 'A spread passes each item as an argument, and a long array overflo
  * `fromCodePoint`, `new Array` or `Array.of`; and the same by `apply` or `Reflect.apply`. A literal
  * array that spreads nothing is bounded and allowed; one that spreads is not.
  */
-const LONG_SPREAD_RULES = [
+const LONG_SPREAD_RULES = /** @type {[string, string][]} */ ([
   ['push|unshift', 'use pushAll (many.ts)'],
   ['splice|concat', 'use pushAll (many.ts), or a loop'],
-]
+])
   .flatMap(([names, use]) =>
     [SPREAD, SPREAD_INSIDE].map((spread) => ({
       selector: `CallExpression${named(names)} > ${spread}`,
@@ -45,7 +45,7 @@ const LONG_SPREAD_RULES = [
     })),
   )
   .concat(
-    [
+    /** @type {[string, string][]} */ ([
       [
         `CallExpression[callee.object.name="Math"]${named('min|max')}`,
         'use minOf or maxOf (many.ts)',
@@ -56,7 +56,7 @@ const LONG_SPREAD_RULES = [
       ],
       ['NewExpression[callee.name="Array"]', 'use Array.from or a loop'],
       [`CallExpression[callee.object.name="Array"]${named('of')}`, 'use Array.from or a loop'],
-    ].flatMap(([call, use]) =>
+    ]).flatMap(([call, use]) =>
       [SPREAD, SPREAD_INSIDE].map((spread) => ({
         selector: `${call} > ${spread}`,
         message: `${many}: ${use}.`,
