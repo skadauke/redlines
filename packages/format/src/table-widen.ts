@@ -205,7 +205,8 @@ function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange
 
 /** Whether the file `changes` make reads otherwise than its newest view in some order of deciding
  * the marks of the paragraphs from the one before the change to the one after it (and those the
- * marks there run into): the change's own and those beside it (the third look at #2179). */
+ * marks there run into), where a deletion or a replacement already pending is among them (the
+ * third look at #2179). */
 function readsApart(text: string, changes: readonly TextChange[]): boolean {
   const end = parse(text).ledgerRange?.from ?? text.length;
   const body = changes.filter((change) => change.from < end);
@@ -216,12 +217,28 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   let delta = 0;
   for (const change of body) delta += change.insert.length - (change.to - change.from);
   const stop = last.to + delta;
-  // The paragraph before the change and the one after it.
+  // The paragraph before the change and the one after it. (`ordersReadNear` parts paragraphs at
+  // `\n\n`: with CRLF it reads the whole body, and so are the marks looked for.)
   const before = after.lastIndexOf('\n\n', Math.max(0, first.from - 1));
   const next = after.indexOf('\n\n', stop);
   const from = before > 0 ? before - 1 : 0;
   const to = next < 0 ? stop : next + 2;
-  return ordersReadNear(after, from, to) !== 'alike';
+  const crlf = after.includes('\r\n');
+  const start = crlf || before <= 0 ? 0 : after.lastIndexOf('\n\n', before - 1) + 1;
+  const ending = next < 0 ? -1 : after.indexOf('\n\n', next + 2);
+  const finish = crlf || ending < 0 ? after.length : ending;
+  // Only a change with old text there, which a decision brings back or takes away (a deletion, a
+  // replacement, a move's): the replacement's own decisions read as Track Changes off's write.
+  const own = new Set(parse(text).marks.map((mark) => mark.id));
+  const beside = parse(after).marks.some(
+    (mark) =>
+      own.has(mark.id) &&
+      (mark.kind === 'del' || mark.kind === 'sub') &&
+      mark.segments.some(
+        (segment) => segment.open.from <= finish && (segment.close?.to ?? segment.open.to) >= start,
+      ),
+  );
+  return beside && ordersReadNear(after, from, to) !== 'alike';
 }
 
 /**
