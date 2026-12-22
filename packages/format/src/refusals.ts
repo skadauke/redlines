@@ -730,6 +730,30 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'the words of the refusal in format-blocks.ts above, where it is thrown',
   ],
   [
+    'packages/format/src/widen.ts',
+    'HOLDS_OTHERS',
+    'alert',
+    "#2043, outcome `untracked-ask` (not the default until #2043 is decided): a unit that holds another person's pending change is not replaced; the editor asks to make the change without tracking",
+  ],
+  [
+    'packages/format/src/widen.ts',
+    'HOLDS_OTHERS_ACCEPT',
+    'alert',
+    "#2043, outcome `accept-pending-ask` (not the default): the editor asks to accept the other person's change, then tracks the edit, as the keys do (format §3.13)",
+  ],
+  [
+    'packages/format/src/widen.ts',
+    'HOLDS_OTHERS_REFUSED',
+    'keep',
+    '#2043, outcome `refuse` (not the default): one of the choices put to the owner; the default writes the replacement as before',
+  ],
+  [
+    'packages/format/src/table-widen.ts',
+    'error.message',
+    'info',
+    "#2043: a format change whose unit holds another person's pending change, in the words of the outcome chosen (`HOLDS_OTHERS`, `HOLDS_OTHERS_ACCEPT`, `HOLDS_OTHERS_REFUSED` in widen.ts), which have their tiers",
+  ],
+  [
     'packages/format/src/table-widen.ts',
     'There is no such table.',
     'keep',

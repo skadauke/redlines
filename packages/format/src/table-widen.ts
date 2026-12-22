@@ -337,6 +337,11 @@ export function widenedCellFormat(
     if (!asks) throw first;
     takenIn = done.changes;
   } catch (error) {
+    // A unit that holds another person's pending change, where it isn't replaced (#2043): in the
+    // words of the outcome chosen (`setOthersHeldOutcome`), whatever the fine form's were.
+    if (error instanceof Untrackable && error.reason === 'holds-others') {
+      throw new EditError(error.message, 'no-legal-placement');
+    }
     // No unit holds it, or the format has no meaning there: the first refusal stands.
     if (error instanceof Untrackable || error instanceof EditError) return retypedOr(first);
     throw error;
