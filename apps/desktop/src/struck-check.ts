@@ -83,6 +83,34 @@ Last paragraph.
 
 After the replaced table.
 
+<!--del n2n2 A paragraph moved away.\\n\\n-->
+
+Between the old places.
+
+<!--del r5r5 \\| Moved \\| Table \\|\\n\\| - \\| - \\|\\n\\| a \\| b \\|\\n\\n-->
+
+Between the old places again.
+
+<!--del s6s6 ![A moved picture](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARElEQVR42u3PQQ0AAAgEoIttHOMYyxZ+ZKMAqZ5XIiwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsfGsB2ipxWgk/Pp4AAAAASUVORK5CYII=)\\n\\n-->
+
+The new places, below.
+
+<!--ins p3p3-->
+
+A paragraph moved away.<!--/p3p3--><!--split q4q4-->
+
+<!--ins t7t7-->
+
+| Moved | Table |
+| - | - |
+| a | b |<!--/t7t7--><!--split v8v8-->
+
+<!--ins w9w9-->
+
+![A moved picture](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAoCAIAAADmAupWAAAARElEQVR42u3PQQ0AAAgEoIttHOMYyxZ+ZKMAqZ5XIiwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsfGsB2ipxWgk/Pp4AAAAASUVORK5CYII=)<!--/w9w9--><!--split x2x2-->
+
+After the new places.
+
 ${filler(15, 8)}
 
 <!-- redlines
@@ -101,6 +129,15 @@ marks:
   j8j8: {by: bo, at: 2026-10-31T09:36Z}
   k9k9: {by: ada, at: 2026-10-31T09:37Z}
   m2m2: {by: bo, at: 2026-10-31T09:38Z}
+  n2n2: {by: bo, at: 2026-10-31T09:39Z, group: z2z2, move: p3p3}
+  p3p3: {by: bo, at: 2026-10-31T09:39Z, group: z2z2, move: n2n2}
+  q4q4: {by: bo, at: 2026-10-31T09:39Z, group: z2z2}
+  r5r5: {by: bo, at: 2026-10-31T09:40Z, group: z3z3, move: t7t7}
+  t7t7: {by: bo, at: 2026-10-31T09:40Z, group: z3z3, move: r5r5}
+  v8v8: {by: bo, at: 2026-10-31T09:40Z, group: z3z3}
+  s6s6: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: w9w9}
+  w9w9: {by: bo, at: 2026-10-31T09:41Z, group: z4z4, move: s6s6}
+  x2x2: {by: bo, at: 2026-10-31T09:41Z, group: z4z4}
 -->
 `;
 
@@ -300,6 +337,52 @@ const drawing: Check[] = [
         problems['neighborsBar'] = true;
       }
       return problemsOf(problems);
+    },
+  },
+  {
+    // #2235: the old place of a move is struck with two lines, as a moved row's is; a deletion
+    // that is no move keeps one.
+    name: 'moved-blocks-old-places-are-struck-twice-and-a-deleted-paragraph-once-in-redlines',
+    async run(editor) {
+      await open(editor, 'redlines', 'Between the old places.');
+      const paragraph = blockWith(editor, 'A paragraph moved away.');
+      const table = editor.view.contentDOM.querySelector('.rl-ghost-table[data-mark="r5r5"]');
+      const picture = editor.view.contentDOM.querySelector(
+        '.rl-struck[data-mark="s6s6"] .rl-image-struck .rl-image-frame',
+      );
+      if (!paragraph || !table || !picture) {
+        return {
+          note: 'nothing drawn',
+          paragraph: !!paragraph,
+          table: !!table,
+          picture: !!picture,
+        };
+      }
+      const style = (el: Element | null) => (el ? getComputedStyle(el).textDecorationStyle : null);
+      const problems: Problem = {};
+      const moved = paragraph.querySelector('.rl-del');
+      if (style(moved) !== 'double') problems['paragraph'] = style(moved);
+      const cell = table.querySelector('.rl-del');
+      if (style(cell) !== 'double') problems['table'] = style(cell);
+      // Two lines through the picture: a border above and below a 4 px band at its middle.
+      const line = getComputedStyle(picture, '::after');
+      const lines = [line.borderTopStyle, line.borderBottomStyle, line.height];
+      if (lines.join() !== 'solid,solid,4px') problems['picture'] = lines;
+      // A deletion that is no move, further up: one line.
+      await open(editor, 'redlines', 'After the deleted paragraph.');
+      const once = blockWith(editor, 'This paragraph was deleted whole.')?.querySelector('.rl-del');
+      if (style(once ?? null) !== 'solid') problems['deleted'] = style(once ?? null);
+      return problemsOf(problems);
+    },
+  },
+  {
+    name: 'moved-blocks-old-places-are-not-drawn-in-simple',
+    async run(editor) {
+      await open(editor, 'simple', 'Between the old places.');
+      const drawn = editor.view.contentDOM.querySelector(
+        '[data-mark="n2n2"], [data-mark="r5r5"], [data-mark="s6s6"]',
+      );
+      return drawn ? { drawn: drawn.className } : null;
     },
   },
   {
