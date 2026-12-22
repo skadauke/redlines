@@ -10,6 +10,8 @@
 // and a view draws it as the deletion of the text that it is.
 
 import { plainPayload } from './changes.ts';
+import { readBlocks } from './block-read.ts';
+import type { BlockRead } from './block-read.ts';
 import { CONTAINER_PREFIX } from './blocks.ts';
 import { parse } from './parse.ts';
 import { readTables } from './table.ts';
@@ -412,4 +414,51 @@ export function deletedTable(payload: string): { columns: number; rows: number }
   if (tables.length !== 1 || !table) return null;
   if (!isBreak(payload.slice(0, table.from)) || !isBreak(payload.slice(table.to))) return null;
   return { columns: table.aligns.length, rows: table.rows.length };
+}
+
+/**
+ * Whether the text from `from` to `to` in `text` is whole blocks (#2187), and if so its blocks, as
+ * the block reader (`readBlocks`) reads them: the blocks of `text` are the blocks of the text
+ * before the cut, then the blocks of the cut, then the blocks of the text after it, each the same
+ * leaf (paragraph, heading, rule, code, fence or HTML block), with the same text, in the same kinds
+ * of containers. The cut is read on whole lines, each with its own quote marks, so a block is read
+ * at the container depth it really has, from every line of it, not only its first: a quote's whole
+ * paragraph is whole blocks, and a paragraph after the quote that the cut runs on into keeps the top
+ * level. An item is whole only with its marker and every line of it inside the cut: its marker
+ * line alone is a paragraph that goes on after the cut, and its later lines alone are no item.
+ *
+ * `text` is the original (each change in it rejected), or a run of its whole lines that starts at
+ * the top level and goes on past the cut as far as a block after it may reach. The cut starts at a
+ * line's start or after its quote marks and indentation, never after an item's marker (whose item
+ * the cut would hold only part of), and ends at a line's end or at the next line's start.
+ * Undefined where it is not whole blocks, holds none, or the reader does not read the text (see
+ * block-read.ts: a tab, an empty item and the rest): those stay struck in the line.
+ */
+export function wholeBlocks(text: string, from: number, to: number): BlockRead[] | undefined {
+  if (from < 0 || to > text.length || from >= to) return undefined;
+  const start = text.lastIndexOf('\n', from - 1) + 1;
+  if (!/^[ >]*$/.test(text.slice(start, from))) return undefined;
+  let end = to;
+  if (text[to - 1] !== '\n') {
+    const lineEnd = text.indexOf('\n', to);
+    const rest = text.slice(to, lineEnd < 0 ? text.length : lineEnd);
+    if (!/^[ \r]*$/.test(rest)) return undefined;
+    end = lineEnd < 0 ? text.length : lineEnd + 1;
+  }
+  const whole = readBlocks(text);
+  const before = start > 0 ? readBlocks(text.slice(0, start)) : [];
+  const cut = readBlocks(text.slice(start, end));
+  const after = end < text.length ? readBlocks(text.slice(end)) : [];
+  if (!whole || !before || !cut || !after) return undefined;
+  const leaves = (blocks: readonly BlockRead[]) =>
+    blocks
+      .filter((block) => block.kind !== 'quote' && block.kind !== 'item')
+      .map((block) => `${block.path.replace(/\d+/g, '')}\u0000${block.kind}\u0000${block.text}`);
+  const own = leaves(cut);
+  if (own.length === 0) return undefined;
+  const read = leaves(whole);
+  const parts = [...leaves(before), ...own, ...leaves(after)];
+  return read.length === parts.length && read.every((leaf, i) => leaf === parts[i])
+    ? cut
+    : undefined;
 }
