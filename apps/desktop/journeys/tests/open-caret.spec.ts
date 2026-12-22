@@ -7,6 +7,8 @@ import { expect, test, type Journey } from '../src/journey.ts';
 const HEADING = '# Redlines design\n\nThe first paragraph.\n';
 const QUOTE = '> > Quoted twice.\n\nAfter.\n';
 const ITEM = '- One\n- Two\n';
+const ALERT = '> [!NOTE]\n> Read this first.\n\nAfter.\n';
+const RULE = '***\n\n## Heading\n';
 
 const open = (j: Journey, path: string, text: string) =>
   j.page.evaluate(([file, body]) => window.__redlines!.openFile(file!, body!), [path, text]);
@@ -62,5 +64,35 @@ test.describe('the caret of a file that opens @files', () => {
     await j.press('Control+Meta+ArrowLeft');
     await expect.poll(() => j.text()).toBe(HEADING);
     expect((await j.caret()).head).toBe(left);
+  });
+
+  // #2257: an alert opens with the caret at its text, under `[!NOTE]`, and stays an alert.
+  test('typing at once goes into an alert’s text, and it stays an alert', async ({ start }) => {
+    const j = await start({ doc: ALERT, file: 'alert.md', tracking: false });
+    expect((await j.caret()).head).toBe('> [!NOTE]\n> '.length);
+    await j.shotWithCaret('alert-opened');
+    await j.type('Hi ');
+    expect(await j.text()).toBe('> [!NOTE]\n> Hi Read this first.\n\nAfter.\n');
+    // Drawn as an alert still: its head is the title, not `[!NOTE]` as text.
+    await expect(j.content.getByText('[!NOTE]')).toHaveCount(0);
+    await j.shotWithCaret('alert-typed');
+  });
+
+  test('with Track Changes on, an alert’s text takes what is typed, and it stays an alert', async ({
+    start,
+  }) => {
+    const j = await start({ doc: ALERT, file: 'alert.md', tracking: true });
+    await j.type('Hi ');
+    const text = await j.text();
+    expect(text).toMatch(/^> \[!NOTE\]/);
+    expect(text).toContain('Hi ');
+    expect(text).not.toMatch(/<!--sub [a-z0-9]{4} >/);
+  });
+
+  test('a rule first: the caret opens at the heading after it', async ({ start }) => {
+    const j = await start({ doc: RULE, file: 'rule.md', tracking: false });
+    expect((await j.caret()).head).toBe('***\n\n## '.length);
+    await j.type('Hi ');
+    expect(await j.text()).toBe('***\n\n## Hi Heading\n');
   });
 });

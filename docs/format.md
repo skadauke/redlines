@@ -2634,8 +2634,10 @@ split of its own:
 - in front of a break that a bullet follows, in front of it, where the bullet keeps the two lines
   apart, or behind it when the new break carries a list number (the editor numbered it for the
   place behind);
-- next to another person's break of one line, nowhere: Enter is refused until that change is
-  decided.
+- next to another person's break of one line, nowhere: Enter there is written as a replacement of
+  the unit that holds the break, their split in its old text (§3.12), as text typed in their break
+  is (above): Enter after `One <!--split k3x9-->⏎two` gives
+  `<!--sub w8nn One <!-\-split k3x9-\->\ntwo-->⏎⏎One ⏎⏎two<!--/w8nn-->`.
 
 **Two breaks side by side.** A split's break is read when the split is decided, and it takes a
 blank line that follows it and the prefix of the line it reads last; how much of that line's
@@ -4564,6 +4566,24 @@ Such a list is a rung of its own after the blocks of its first item whose lines 
 own, not the same rung tried again, for an edit that takes the item's marker out: no block in the
 item holds it, and the list does (a heading item, or an item with a sublist under its text, #1952).
 An edit inside the item keeps the rungs it had.
+Backspace at the start of the text of a list's first item, under another block, takes the item's
+marker out (#2202). Where the item's text then reads as a heading (its next line an underline, three
+spaces in at most, or its first line `#` marks), the fine write would be a replacement that starts at
+the end of the block above and ends in the new heading's text, `Intro.<!--sub k3x9 \n\n- Harbor-->`,
+whose old text is a break, a marker and a word and not the item: every order reads right, but
+nothing could draw the old item as a struck block above the new heading. The item's unit is
+replaced instead, as the same key writes it at the file's first block. Under a code fence or a rule,
+where the fine write is refused (its marker would stand on the fence's or the rule's line), the item
+is replaced the same way. Only where that replacement is small and folds nothing
+(`fine-crossing.ts`): the item is its list's first (the line of text above it is no list's, and
+not a quote's right above it), it is in no quote, and the stretch from the blank line before the
+block above to the end of the item's list holds no marker and at most 600 characters. Anywhere else
+the fine write stays as it was, and under a fence or a rule the editor asks to make the edit without
+tracking, as before; with another person's change or comment in that stretch, in words that say
+why ("This change can't be tracked without taking in the pending changes and comments next to it."),
+and Make Edit keeps their marks. It is never the question whether to accept their change, which
+accepting would let the replacement be written: no answer of this key decides another person's
+change.
 A line of two dashes or more and nothing else right under a paragraph's line (`one`⏎`  ---`, three
 spaces in at most) is the paragraph's underline, as micromark reads it: the heading is one unit with
 its underline, as with `===`, and no rule stands apart from it (`- - -` stays a rule). A single dash

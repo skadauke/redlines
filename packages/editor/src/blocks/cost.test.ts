@@ -1454,3 +1454,59 @@ describe.skipIf(!process.env['REDLINES_COST'])(
     }
   },
 );
+
+// Backspace at the start of a heading item's text, the first of its list under a paragraph, is
+// written as a replacement of the item's list and the paragraph (#2202, format §3.12), which costs
+// more than the fine write the same key makes at a plain item, and grows with the list: the
+// replacement is written only where the stretch is 600 characters at most (`MOST_STRETCH`). Held at
+// that size to the fine write's key, the two taking turns: measured at about seven times it at a
+// load of 40 (`epic/2199`, the dev Mac), and ten at 85 items (twice the bound's size), so the
+// bound, twelve times plus 2 ms, catches a stretch that is no longer bounded.
+describe.skipIf(!process.env['REDLINES_COST'])(
+  'the cost of Backspace at a heading item under a paragraph',
+  () => {
+    const items = (first: string) => {
+      const lines = [first];
+      for (let n = 1; lines.join('\n').length < 560; n++) lines.push(`- Item ${n} of the list`);
+      return `Intro.\n\n${lines.join('\n')}\n\nAfter.\n`;
+    };
+    const heading = items('- Harbor log\n  ---');
+    const plain = items('- Harbor log');
+
+    /** Milliseconds for the key; `whole`: that it wrote the replacement of the list. */
+    function backspace(doc: string, whole: boolean): number {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, { doc, author: ada, tracking: true });
+      open.push(editor);
+      const { view } = editor;
+      forceParsing(view, doc.length, 10_000);
+      view.dispatch({ selection: EditorSelection.cursor(doc.indexOf('Harbor')) });
+      const start = performance.now();
+      press(view, 'Backspace');
+      const took = performance.now() - start;
+      const opener = /<!--sub [a-z0-9]+ [^]*?-->/.exec(editor.getDoc())?.[0] ?? '';
+      expect(opener.includes('Item 1 of'), 'the list replaced').toBe(whole);
+      return took;
+    }
+
+    it('is at most twelve times the fine write’s key, plus 2 ms', () => {
+      backspace(heading, true);
+      backspace(plain, false);
+      const attempt = (): Held => {
+        const ours: number[] = [];
+        const fine: number[] = [];
+        for (let turn = 0; turn < 7; turn++) {
+          ours.push(backspace(heading, true));
+          fine.push(backspace(plain, false));
+        }
+        return { ours: median(ours), limit: 12 * median(fine) + 2 };
+      };
+      const result = held(attempt(), attempt);
+      console.log(
+        `cost: Backspace at a heading item: bound ${result.limit.toFixed(2)} ms, now ${result.ours.toFixed(2)} ms`,
+      );
+      expect(result.ours, 'Backspace at a heading item').toBeLessThan(result.limit);
+    }, 120_000);
+  },
+);

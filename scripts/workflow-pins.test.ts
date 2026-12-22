@@ -1,3 +1,4 @@
+// @whole-tree: every YAML file under .github
 // Every action a workflow uses is pinned to a commit (`owner/repo@<40 hex> # vX.Y.Z`), as
 // release.yml's were first: a tag or a branch can be moved to other code, a commit can't. A local
 // action or workflow (`./...`) is this repository's own, at the commit being run. Every YAML file

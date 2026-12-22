@@ -11,6 +11,7 @@ import { readTables } from './table.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { readsOtherAsIs } from './widen.ts';
+import { maxOf } from './many.ts';
 
 /** Whether a file has a change pending in a table: an inserted, deleted or moved row or column. */
 export function hasTableChange(text: string): boolean {
@@ -28,7 +29,7 @@ export function marksOfTablesAt(text: string, range: Range): Set<string> {
   for (const table of readTables(text, parsed)) {
     const last = table.deletions.reduce(
       (end, deletion) =>
-        Math.max(end, ...deletion.mark.segments.map((seg) => seg.close?.to ?? seg.open.to)),
+        Math.max(end, maxOf(deletion.mark.segments.map((seg) => seg.close?.to ?? seg.open.to))),
       table.to,
     );
     // A little before and after: a marker beside the table's edge is in it.

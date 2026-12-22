@@ -91,11 +91,7 @@ const AT_START =
   'A pending change or a comment starts this block, and would have to move. Decide it first.';
 /** Why a task's box can't be tracked in front of a heading's text in an item (#2027): the change's
  * own opener would stand after the box, and its carrier's line break in the heading. */
-/** Why a block command that only the replacement of its list or block could track is refused: the
- * replacement would take in a pending change or a comment there. The editor asks to make it
- * without tracking, which keeps them as they are. */
-export const TAKES_IN =
-  "This change can't be tracked without taking in the pending changes and comments next to it.";
+export { TAKES_IN } from './takes-in.ts';
 
 /** Why a block command is refused where the replacement of its list would take in another
  * person's pending change and no write without tracking can be made either (the review of #2170):
