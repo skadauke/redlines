@@ -3856,7 +3856,8 @@ function formatUntrackedIn(
       } else if (step.kind === 'relink') {
         edits.push({ ...step.url, insert: step.insert });
       } else if (step.kind === 'block') {
-        // Spaces put at the start of a line move the line (under an item whose marker gets wider):
+        // Spaces put at the start of a line, and nothing else, move the line (under an item whose
+        // marker gets wider, or in any other block step: `movesLine`):
         // they are written there as they are, since typed at the start of a mark's carrier they
         // would go where the caret stands, after the opener (#1601).
         edits.push(
