@@ -10,6 +10,7 @@ import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
+import { TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
@@ -474,8 +475,11 @@ describe('a quote level, as a tracked change', () => {
       quoteOf(file('- a <!--cmt c8d2-->two<!--/c8d2-->\n- b\n', {}, thread('c8d2', 'bo'))),
     ).toBe('on');
     expect(quoteOf(file('- a <!--hl h4mw-->two<!--/h4mw-->\n- b\n', { h4mw: 'bo' }))).toBe('on');
-    // The author's own pending insertion is taken into the new text, as their own: a change of words.
-    expect(quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))).toBe(null);
+    // The author's own pending insertion is never taken in: rejecting Quote alone would lose it
+    // (#2186). Asked about instead.
+    expect(
+      refusal(() => quoteOf(file('- a <!--ins n5pd-->two<!--/n5pd-->\n- b\n', { n5pd: 'ada' }))),
+    ).toBe(TAKES_IN);
     expect(quoteOf(file('- a <!--ins m2bd-->two<!--/m2bd-->\n- b\n', { m2bd: 'bo' }))).toBe(null);
   });
 
@@ -711,7 +715,9 @@ describe('a quote level over random documents', () => {
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
             expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
-            asked++;
+            // Your own pending change in the list, which the replacement would take in (#2186), is
+            // asked about by design: not counted against the replacements written.
+            if (error.message !== TAKES_IN) asked++;
             // Asked, it is made without tracking, or refused in words (their change at an edge).
             let off;
             try {

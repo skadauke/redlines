@@ -131,7 +131,7 @@ const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-mar
 
 /** Whether a change replaces text that holds a pending change or a comment of the person's own:
  * rejecting the change alone would lose it. */
-function foldsOwn(
+export function foldsOwn(
   parsed: ReturnType<typeof parse>,
   changes: readonly TextChange[],
   ctx: EditContext,
@@ -248,7 +248,7 @@ export function widenedCellFormat(
  * the words say what to do (`LIST_PENDING`): no question is asked about another's changes yet
  * (#2043).
  */
-function refusedFor(
+export function refusedFor(
   text: string,
   parsed: ReturnType<typeof parse>,
   ranges: readonly Range[],
