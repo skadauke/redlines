@@ -30,12 +30,17 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text (except on a link reference definition's
    lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
    or, where no unit can be written, made
-   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
+   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
+   exception: a list command that touches an item with no text never takes a pending change or a
+   comment into its list's replacement, anyone's; it is asked about instead (§2.6, #2179). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
    whether to make the edit without tracking, as for any edit that no unit holds, and an agent is
-   refused (#1601). A key that
+   refused (#1601). So too where a replacement would take another person's change or comment into
+   its old text, as Backspace taking a heading item out of its list under a fence would (#2202):
+   the question is to make the edit without tracking, which keeps their marks, never to accept
+   theirs so that the replacement can be written. A key that
    does nothing and says nothing is a bug. `refusals.node.test.ts` holds it: every place in the sources that refuses an
    edit has a tier in `refusals.ts`, and a new one is a red test.
    Typing a reference or a citation next to another person's insertion in a `.qmd`, with Track Changes
@@ -454,8 +459,8 @@ its case; each is a bug. The list is what has been found, not a count of what is
   is written inside the brackets, where the file reads no link and the newest view reads one: the
   narrowed reading says so since #2165, and nothing writes otherwise yet (the review of #2162, M1).
   Typing beside another person's pending text right above or under a definition can still split
-  their insertion, or leave a newest view a line off: 229 of the 8,627 edits that #2165's
-  differential draws on and beside definitions read otherwise, at the Epic and since.
+  their insertion, or leave a newest view a line off: the review of #2165 drew 42,282 edits on and
+  beside definitions, and 2,530 of them read otherwise, at the Epic and since.
   `definitionLines` (`definitions.ts`) misses a definition right after indented code, and takes
   definition-like lines in an HTML comment or `<pre>` that spans blank lines for definitions: the
   review of #2165 found 12 of 4,228 narrowed reads that disagree with the whole body's, 4 of them
@@ -466,6 +471,13 @@ its case; each is a bug. The list is what has been found, not a count of what is
   person's change in it, is asked about (16 rows). In 1 MB with 5,000 definitions a key beside
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
+
+- Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
+  written as a replacement of the item only where it is its list's first, outside a quote, with no
+  marker in the list and the block above and 600 characters at most (#2202, format §3.12).
+  Anywhere else it keeps the fine write, whose old text is the break, the marker and a word: every
+  order of decisions reads right, but the old item is not drawn as a struck block above the new
+  heading.
 
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
@@ -537,7 +549,7 @@ its case; each is a bug. The list is what has been found, not a count of what is
   words that say whose change to decide first (such a file is still accepted and rejected byte for
   byte); and files that already hold an opener at the left edge between two items, or another
   person's widened replacement with an empty item under the text, which new edits no longer write,
-  are not checked.
+  are not checked (both #2277).
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
@@ -617,6 +629,10 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
   table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
   the quote has an empty line above the table or is in a quote.
+- A tracked edit in a table inside another person's insertion, comment or highlight (one that runs
+  on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
+  first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
+  editor asks): no replacement there leaves their mark out of its old text.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is

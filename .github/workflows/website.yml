@@ -37,6 +37,7 @@ on:
       - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
+      - '.github/actions/browser-system-packages/**'
   push:
     branches: [main]
     paths:
@@ -56,6 +57,7 @@ on:
       - 'plugins/themes/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
+      - '.github/actions/browser-system-packages/**'
 
 permissions:
   contents: read
@@ -69,13 +71,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -130,27 +132,28 @@ jobs:
       # Playwright's version, the system packages and the browsers are installed apart, each tries
       # twice and each try is cut off at two minutes (a normal one takes under a minute), and a
       # stall fails with a message that names what stalled.
+      #
+      # The system packages' archives are cached too (.github/actions/browser-system-packages).
+      # This job only restores them: website-system-packages.yml keeps one shared copy on main and
+      # on each Epic's branch, which a pull request reads from its base branch or from main, so that
+      # no pull request saves a copy of its own.
       - name: Find Playwright's version
         id: playwright
         working-directory: website
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Restore the browsers
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium-webkit
 
       - name: Install the browsers' system packages
-        working-directory: website
         timeout-minutes: 6
-        run: |
-          for attempt in 1 2; do
-            timeout -k 10 120 npx playwright install-deps chromium webkit && exit 0
-            echo "::warning::Installing the system packages stalled or failed (try $attempt of 2)"
-          done
-          echo "::error::The browsers' system packages did not install in two tries of two minutes: apt or its mirror is stalled, not the site"
-          exit 1
+        uses: ./.github/actions/browser-system-packages
+        with:
+          playwright: ${{ github.workspace }}/website/node_modules/.bin/playwright
+          version: ${{ steps.playwright.outputs.version }}
 
       - name: Install the browsers
         working-directory: website

@@ -29,7 +29,7 @@ and [docs/format.md](docs/format.md) (the file format).
 | `apps/desktop/redlines` | The `redlines` program in the app: Rust, QuickJS, `packages/cli` bundled  |
 | `apps/desktop/quicklook` | `@redlines/quicklook`: the Quick Look preview in the app: the renderer (TypeScript, run in JavaScriptCore) and the Swift extension (`swift/`) |
 | `apps/desktop/journeys` | `@redlines/journeys`: Playwright journeys in WebKit against the desktop dev page, screenshot baselines, the look review (not shipped) |
-| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size (not shipped) |
+| `apps/embed-smoke`      | `@redlines/embed-smoke`: the smallest embed of the core and review, which holds the core's size, measured minified as a host ships it (not shipped) |
 | `apps/website-embed`    | `@redlines/website-embed`: the editor, review and a scripted agent, bundled for the website |
 | `plugins/review`        | `@redlines/review`: margin notes, change cards and the review bar         |
 | `plugins/agents`        | `@redlines/agents`: the @ picker, the runs a posted mention starts, and Ask |
@@ -63,9 +63,18 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in `packages/format/src` and `markdown-linear.test.ts` in `plugins/agents/src` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
-  `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
-  `@vitest-environment happy-dom` comment.
+- `pnpm test`: `vitest run`. The timing tests run only with `REDLINES_COST=check`, since a busy
+  machine can't time them. They are every test file that reads `REDLINES_COST`, such as
+  `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `cost.test.ts` in
+  `packages/editor/src/history` (its comparison with CodeMirror's history; the replay's text is
+  checked in every run), `indented-code.test.ts` and `delimiter-cost.test.ts` in
+  `packages/format/src`, and `markdown-linear.test.ts` in `plugins/agents/src`. CI's `timing` job
+  sets it, on a runner of its own, in the full runs (the schedule's and a dispatch's, which test the
+  open Epic's branch every two hours) and in every pull request, which runs those its change
+  reaches, all of them in the Epic-to-main one. A push skips them (#1346, #432). Tests are
+  `src/**/*.test.ts` files under `apps/*`, `packages/*` and `plugins/*`, and `scripts/*.test.ts` for
+  the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM
+  starts with a `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
 - `node scripts/unused.mjs` lists what nothing uses: source files no entry point reaches, exports
   nothing imports, and dependencies no file of their package names, from the workspace's own
@@ -309,6 +318,16 @@ repo root.
 - The `windows` job of `ci.yml` runs `cargo check` on the app and the `redlines` program for
   Windows, when the Rust job runs: what is the Mac's alone, and what is shared, is listed in
   [docs/platforms.md](docs/platforms.md). Code for one system adds its row there.
+- The tests that hold the whole tree run on every change (#2195): a test that finds the files it
+  holds by listing the repository's folders (every style source, every journey spec, every
+  workflow), or reads a file outside its own sources (a Rust file, `docs/format.md`, another
+  package's code), starts with a `// @whole-tree` line, and `ci.yml`'s thin runs run every file
+  with that line, whatever the change reaches; `whole-tree.yml` runs them for the changes `ci.yml`
+  leaves out (docs, the website, Markdown). A test that needn't starts with
+  `// @not-whole-tree: <why>`. `scripts/whole-tree.test.ts` fails when a test that lists folders or
+  reads outside its sources, by itself or through a file it imports, has neither line. An import
+  (`?raw` too) needs no mark, nor a read of a `fixtures/` folder, a change to which reruns every
+  test (`forceRerunTriggers`); `ci.yml` runs for the Markdown under `src/` and `fixtures/`.
 - The `quicklook` job of `ci.yml` runs on macOS, only in a dispatch with `-f mac=true` and when its
   flag is set: it builds the Quick Look extension and checks it (`scripts/build-quicklook --check`).
   The release build compiles the Swift too, so a break is caught there at the latest.
@@ -335,6 +354,16 @@ repo root.
   build without them says loudly what it lacks. Dependencies are installed and the app compiled
   before any credential is unpacked, and third-party actions are pinned to commits. It checks that
   the `redlines` program in the signed app runs with an empty environment.
+- Before a lane starts, `node scripts/pr-overlap.mjs --base epic/<n>` (Node, `gh`, no install;
+  #2238) lists each pair of open pull requests against the branch that change the same file: the
+  hot files first (where Epic #1899's re-merges conflicted: `design.md`, the export lists,
+  `decorations.ts`, `formatting.ts`, `widen.ts`, `main.ts`, and `track.ts` and `edits.ts`), each
+  one's branch and draft or ready, and how close their changed lines come (not the diffs' context):
+  `overlap` where git's merge conflicts, `near` within three lines, or `apart`. It says how far
+  behind the base each one is and whether it conflicts with it now, and marks the pairs whose file
+  the base changed since, whose numbers may not line up. `--verify` asks `git merge-tree` of the
+  two heads for each pair; `--json` for data; it exits 0 unless `--fail-on-hot` and a hot file is
+  changed near or over by two.
 - An Epic's final PR closes only what its lane PRs fixed: `node scripts/epic-fixes.mjs <n>` (Node
   24, no install) prints the `Fixes #N` lines for it, one for each issue a PR merged into
   `epic/<n>` closes by GitHub's words (`Fixes`, `Closes`, `Resolves`; "Part of" and "Refs" close

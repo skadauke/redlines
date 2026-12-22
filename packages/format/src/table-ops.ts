@@ -79,6 +79,7 @@ import type { RowItem } from './table-rows.ts';
 import type { UntrackedContext } from './untracked.ts';
 import { originalView } from './views.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, TextChange } from './types.ts';
+import { pushAll } from './many.ts';
 
 /**
  * An operation on a table. `table` is the offset of the table's first character; `after` is the row
@@ -1541,7 +1542,7 @@ export function decideRows(
       const marker = rowMarker(text, table.rows[i] as TableRowRead);
       if (marker) changes.push({ ...marker, insert: '' });
     }
-    changes.push(...removeDeletionLines(text, table, decidedLines));
+    pushAll(changes, removeDeletionLines(text, table, decidedLines));
     // A comment that the deleted row kept is a point comment now, where the rule puts the comment of
     // a row that leaves (rule 4): in the row after it, or the row before it for the last. That row is
     // the nearest deleted row that waits at the same place, in its payload, where there is one in
@@ -1550,7 +1551,7 @@ export function decideRows(
     const passed = new Map<number, { start: string[]; end: string[] }>();
     const pass = (line: number, side: 'start' | 'end', markers: string[]) => {
       const now = passed.get(line) ?? { start: [], end: [] };
-      now[side].push(...markers);
+      pushAll(now[side], markers);
       passed.set(line, now);
     };
     const columns = table.aligns.length;
@@ -1646,13 +1647,11 @@ export function decideRows(
   if (cur.length === 0)
     throw new EditError('A table keeps at least one row.', 'no-legal-placement');
   const pending = new Set(table.deletions.map((_, k) => k).filter((k) => !decidedLines.has(k)));
-  changes.push(
-    ...arrangeRows(text, table, cur, eol),
-    ...removeDeletionLines(text, table, decidedLines),
-    ...setPositions(text, table, positions, pending),
-  );
+  pushAll(changes, arrangeRows(text, table, cur, eol));
+  pushAll(changes, removeDeletionLines(text, table, decidedLines));
+  pushAll(changes, setPositions(text, table, positions, pending));
   if (!original) {
-    changes.push(...commentsOf(parsed, table, leaving));
+    pushAll(changes, commentsOf(parsed, table, leaving));
     for (const mark of parsed.marks) {
       if (mark.kind !== 'cmt' && mark.kind !== 'hl') continue;
       // An end in a row that leaves is written again as a point (`commentsOf`), the closer too when the
@@ -1743,7 +1742,10 @@ function releaseKept(text: string, at: number): TextChange[] {
     }
     if (points.length === 0) continue;
     const rewritten = deletionRewritten(deletion, payloadWithoutKept(parsed, deletion.mark, 'cmt'));
-    if (rewritten) changes.push(rewritten, ...points);
+    if (rewritten) {
+      changes.push(rewritten);
+      pushAll(changes, points);
+    }
   }
   return joinPoints(changes.toSorted((a, b) => a.from - b.from || a.to - b.to));
 }

@@ -1,3 +1,4 @@
+// @whole-tree: the shipped packages and crates
 // The acknowledgements list every third-party package the app ships (#1656): the file
 // `src-tauri/notices/third-party-notices.txt` is written by `scripts/make-notices.ts` from the npm
 // packages of the page and of the Quick Look renderer and the Rust crates of the app and of its

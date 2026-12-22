@@ -16,7 +16,7 @@ import {
   Text,
   type Transaction,
 } from '@codemirror/state';
-import { newestView, type TextChange } from '@redlines/format';
+import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   bodyEnd,
@@ -37,9 +37,10 @@ import {
   untrackedTitle,
   wasHeld,
 } from '../tracked/ask.ts';
-import { recordedAs } from '../tracked/intent.ts';
+import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import {
   acceptChoices,
+  caretAfterNewestText,
   caretKeptFromEnd,
   probeAnnotation,
   refusedEditEffect,
@@ -185,6 +186,7 @@ const keyCaret = Prec.highest(
       const found = tr.newDoc.sliceString(from).indexOf(caret.afterText.text);
       if (found < 0) return tr;
       pos = from + found + caret.afterText.text.length;
+      pos = afterTextInReplacement(tr, pos, caret.afterText.from, caret.afterText.text);
     }
     // Never inside text the caret steps over (the closer of a mark and the deletion after it).
     let shown = visibleSelection(tr.state, EditorSelection.single(pos)).main.head;
@@ -202,6 +204,24 @@ const keyCaret = Prec.highest(
     return [tr, { selection: EditorSelection.cursor(shown), sequential: true }];
   }),
 );
+
+/**
+ * A caret asked for after the text before a block (`afterText`), where the key's write is a
+ * replacement of that block (format §3.12) that holds the place: the caret is found in the newest
+ * text, where the new text starts, as it is when the block is the file's first (#2202). Found in the
+ * file, it would stand in front of the hidden opener, and be taken back over it to the end of the
+ * block above, or in a copy of the block above that the replacement took in.
+ */
+function afterTextInReplacement(tr: Transaction, pos: number, from: number, text: string): number {
+  let held = false;
+  const edits: TextChange[] = [];
+  tr.changes.iterChanges((fromA, toA, fromB, toB, insert) => {
+    edits.push({ from: fromA, to: toA, insert: insert.toString() });
+    if (fromB <= pos && pos < toB && insert.toString().includes('<!--sub ')) held = true;
+  });
+  if (!held) return pos;
+  return caretAfterNewestText(tr.startState, edits, from, text) ?? pos;
+}
 
 /**
  * Where a caret that stood inside text that a replacement of its unit took in (format §3.12) goes:
@@ -280,7 +300,11 @@ export function keyEditAnnotations(
     annotations.push(openAnnotation.of(located));
   }
   if (edit.open?.line) annotations.push(holdViewAnnotation.of(true));
+  // A plain edit goes past the tracked layer, which records the intent of every other: its changes
+  // as they are (the open empty paragraph's lines, at a quote's start or indented code's end).
   if (edit.intent) annotations.push(recordedAs(edit.intent));
+  else if (edit.plain)
+    annotations.push(recordedAs(plainIntent(state, state.changes(edit.changes))));
   if (edit.plain) annotations.push(trackedEditAnnotation.of(true));
   if (edit.widenFirst) annotations.push(widenFirstAnnotation.of(true));
   if (edit.openPlain) annotations.push(openPlainAnnotation.of(edit.openPlain));
@@ -459,6 +483,20 @@ function askedAccept(view: EditorView, accepted: NonNullable<KeyEdit['accepted']
   return true;
 }
 
+/** Whether the tracked layer holds a key's edit in `state` because writing it would take in the
+ * pending changes next to it (`TAKES_IN`): it asks to make it without tracking. */
+function takesIn(state: EditorState, edit: KeyEdit): boolean {
+  const tr = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+    ...(edit.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+  });
+  return tr.effects.some(
+    (effect) => effect.is(heldEditEffect) && !!effect.value.words?.title.startsWith(TAKES_IN),
+  );
+}
+
 /** Whether the tracked layer would refuse or hold a key's edit in `state`, as its dispatch would. */
 function refusedIn(state: EditorState, edit: KeyEdit): boolean {
   if (edit.final || edit.plain) return false;
@@ -508,6 +546,10 @@ function planOrAsk<T extends unknown[]>(
     // for the try (the review of #1951).
     if (!edit.othersNear || edit.changes.length === 0 || edit.final || edit.plain) return edit;
     if (!refusedIn(state, edit)) return edit;
+    // A key whose replacement would take another person's changes into its old text is asked
+    // about as an edit made without tracking, which keeps them (#2202): accepting them is no price
+    // of the key, which, refused for them, never asked it before.
+    if (takesIn(state, edit)) return edit;
     const choices = acceptChoices(state);
     if (!choices.length) return edit;
     const accepted = acceptable(choices);

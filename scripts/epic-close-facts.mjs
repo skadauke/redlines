@@ -5,21 +5,40 @@
 // Reading costs about 25 requests a run, of the 5000 an hour a person's token has.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import {
   STEPS,
   isInert,
+  JOURNEYS_DIR,
+  addedHole,
+  heldChange,
+  journeyKeys,
+  LIST_ENV,
+  unknownSkip,
+  missingJourney,
   formatProof,
   formatReport,
   journeysOf,
+  recordRefusal,
   leftOf,
   readProofs,
   stateOf,
   step,
   sizeCheckOf,
+  ALLOWANCE_WARNING,
   wake,
   withList,
 } from './epic-close.mjs';
@@ -645,20 +664,31 @@ async function sizeCheckAt(gh, head) {
   const { body } = await gh.fetch(
     `${api}/commits/${head}/check-runs?check_name=static&filter=all&per_page=100`,
   );
-  /** @type {{ check_runs: { name: string, conclusion: string | null, html_url: string,
-   *   head_sha: string, started_at: string | null, app: { slug: string } | null,
-   *   check_suite: { id: number } }[] }} */
+  /** @type {{ check_runs: { id: number, name: string, conclusion: string | null,
+   *   html_url: string, head_sha: string, started_at: string | null,
+   *   app: { slug: string } | null, check_suite: { id: number } }[] }} */
   const found = /** @type {any} */ (body);
-  const checks = found.check_runs
-    .filter((each) => each.app?.slug === 'github-actions')
-    .map((each) => ({
+  const checks = [];
+  for (const each of found.check_runs.filter((one) => one.app?.slug === 'github-actions')) {
+    // A passing run that measured a bundle over its budget says so in a warning (check-size.ts):
+    // it had the Epic's allowance, whatever its event says.
+    const notes =
+      each.conclusion === 'success'
+        ? await gh.pages(
+            `${api}/check-runs/${each.id}/annotations?per_page=100`,
+            (page) => /** @type {{ message: string | null }[]} */ (page),
+          )
+        : [];
+    checks.push({
       name: each.name,
       conclusion: each.conclusion,
       url: each.html_url,
       sha: each.head_sha,
       startedAt: each.started_at,
       suite: each.check_suite.id,
-    }));
+      allowanceUsed: notes.some((note) => (note.message ?? '').includes(ALLOWANCE_WARNING)),
+    });
+  }
   // The CI workflow's runs at the head: their event and branch say whether they had the allowance.
   const listed = await gh.fetch(
     `${api}/actions/workflows/ci.yml/runs?head_sha=${head}&per_page=100`,
@@ -732,8 +762,10 @@ async function inertSince(gh, head, shas, warnings) {
     try {
       const { body } = await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${sha}...${head}`);
       const compared = /** @type {{ status: string, files?: { filename: string }[] }} */ (body);
-      const files = compared.files ?? [];
+      // A comparison without its list of files shows nothing of what changed: not inert.
+      const files = Array.isArray(compared.files) ? compared.files : null;
       out[sha] =
+        !!files &&
         compared.status === 'ahead' &&
         files.length < 300 &&
         files.every((f) => isInert(f.filename));
@@ -745,6 +777,76 @@ async function inertSince(gh, head, shas, warnings) {
     }
   }
   return out;
+}
+
+/**
+ * How the commits of the newest journeys and look-review proofs stand to the final PR's merge into
+ * main, for those that aren't the finished code (`laterOf` in epic-close.mjs, #2210). Two
+ * comparisons each: the merge with the commit (after it, and the files between), and the commit
+ * with main (main has it). A comparison that fails, or lists 300 files (GitHub's most, so the rest
+ * can't be seen), counts as a file outside.
+ * @param {GitHub} gh @param {Facts} facts @param {string} merge @param {string[]} warnings
+ * @returns {Promise<Record<string, import('./epic-close.mjs').Later>>}
+ */
+export async function laterAt(gh, facts, merge, warnings) {
+  const head = facts.finalPr?.headSha ?? facts.branchSha;
+  /** @type {Set<string>} */
+  const shas = new Set();
+  for (const id of ['journeys', 'look-review']) {
+    const newest = facts.records
+      .filter((record) => record.step === id)
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .at(-1);
+    const sha = newest?.sha;
+    if (sha && sha !== head && sha !== merge && facts.inert[sha] !== true) shas.add(sha);
+  }
+  /** @type {Record<string, import('./epic-close.mjs').Later>} */
+  const out = {};
+  for (const sha of shas) {
+    try {
+      const after = /** @type {{ status: string, files?: CompareFile[] }} */ (
+        (await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${merge}...${sha}`)).body
+      );
+      const onMain = /** @type {{ status: string }} */ (
+        (await gh.fetch(`/repos/${gh.owner}/${gh.name}/compare/${sha}...main?per_page=1`)).body
+      );
+      // A comparison without its list of files shows nothing of what changed: a file outside.
+      const files = Array.isArray(after.files) ? after.files : null;
+      out[sha] = {
+        from: merge,
+        ahead: after.status === 'ahead',
+        onMain: onMain.status === 'ahead' || onMain.status === 'identical',
+        outside: files ? outsideJourneys(files) : "GitHub's comparison, which listed no files",
+        held: files ? heldChange(files) : null,
+        changed: (files ?? [])
+          .filter((file) => file.filename.startsWith(JOURNEYS_DIR))
+          .map((file) => file.filename.slice(JOURNEYS_DIR.length)),
+      };
+    } catch (error) {
+      warnings.push(
+        `the comparison of ${sha.slice(0, 9)} with main: ${String(error).split('\n')[0]}`,
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * @typedef {{ filename: string, previous_filename?: string, status?: string }} CompareFile
+ */
+
+/**
+ * The first file of a comparison that isn't under the journeys' folder, by either of a rename's
+ * names, or null when there is none. GitHub lists at most 300 files: a list that long may hide one.
+ * @param {CompareFile[]} files @returns {string | null}
+ */
+export function outsideJourneys(files) {
+  for (const file of files) {
+    for (const name of [file.filename, file.previous_filename]) {
+      if (name !== undefined && !name.startsWith(JOURNEYS_DIR)) return name;
+    }
+  }
+  return files.length >= 300 ? `${files.length} files or more (GitHub lists 300 at most)` : null;
 }
 
 /**
@@ -1012,6 +1114,8 @@ export async function gather(epic, args) {
     warnings,
   };
   if (head) facts.inert = await inertSince(gh, head, candidates(facts), warnings);
+  const merge = facts.finalPr?.mergeSha;
+  if (merge) facts.later = await laterAt(gh, facts, merge, warnings);
   if (merged) {
     const until = new Date(Date.parse(merged) + 24 * HOUR).toISOString();
     if (until <= facts.now) {
@@ -1070,6 +1174,92 @@ async function leads(gh, link) {
 }
 
 /**
+ * For a run at a later commit of main (#2210): hold it to the finished code's own journeys, or
+ * throw why it isn't. The merge's journeys are listed from the merge's own files (`git archive`
+ * of that commit into a scratch folder, with this checkout's installed packages, which the later
+ * commit can't change without changing the lockfile, outside the folder), so nothing the later
+ * commit holds changes that list. The run's list must have every journey of it, in every look;
+ * the folder's changes since the merge may add no skip and no `@long`, and may change neither the
+ * journeys' config nor their package, nor remove or rename a spec.
+ * @param {string} top this checkout @param {string} merge the final PR's merge commit
+ * @param {string} sha this checkout's commit @param {unknown} list its own `--list`
+ * @param {import('./epic-close.mjs').Excused[]} excused the run's excused skips, each of which
+ *   the merge's own spec must make (`unknownSkip`)
+ * @returns {{ sha: string, listed: number, skips: number } | null} null: the commit isn't after
+ *   the merge
+ */
+export function heldToFinished(top, merge, sha, list, excused) {
+  if (run('git', ['cat-file', '-e', `${merge}^{commit}`], top) === null) {
+    throw new Error(`this checkout doesn't have the merge ${merge.slice(0, 9)}: fetch main`);
+  }
+  // A commit not after the merge (the Epic's own, before it merged) is judged as the finished
+  // code or not by the check itself (`isHead`); there is nothing later to hold.
+  if (run('git', ['merge-base', '--is-ancestor', merge, sha], top) === null) return null;
+  const names = run('git', ['diff', '--name-status', '-M', merge, sha], top) ?? '';
+  const files = names
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [code = '', first = '', second] = line.split('\t');
+      const status = code.startsWith('R') ? 'renamed' : code === 'D' ? 'removed' : 'modified';
+      return second
+        ? { status, filename: second, previous_filename: first }
+        : { status, filename: first };
+    });
+  const outside = outsideJourneys(files);
+  if (outside) {
+    throw new Error(`\`${outside}\` changed since the merge, outside the journeys' folder`);
+  }
+  const held = heldChange(files);
+  if (held) throw new Error(`since the merge, ${held}: the finished code's journeys are held`);
+  const hole = addedHole(run('git', ['diff', merge, sha, '--', JOURNEYS_DIR], top) ?? '');
+  if (hole) throw new Error(`since the merge, ${hole}: a later run excuses no new skip`);
+  const scratch = mkdtempSync(path.join(tmpdir(), 'journeys-finished-'));
+  try {
+    const tar = path.join(scratch, 'merge.tar');
+    const tree = path.join(scratch, 'tree');
+    if (run('git', ['archive', '-o', tar, merge], top) === null) {
+      throw new Error(`\`git archive ${merge.slice(0, 9)}\` failed`);
+    }
+    execFileSync('mkdir', [tree]);
+    execFileSync('tar', ['-xf', tar, '-C', tree]);
+    const journeys = path.join(tree, JOURNEYS_DIR);
+    symlinkSync(path.join(top, JOURNEYS_DIR, 'node_modules'), path.join(journeys, 'node_modules'));
+    const listed = run(
+      path.join(journeys, 'node_modules/.bin/playwright'),
+      ['test', '--list', '--reporter=json'],
+      journeys,
+      LIST_ENV,
+    );
+    if (!listed)
+      throw new Error(`\`playwright test --list\` failed at the merge ${merge.slice(0, 9)}`);
+    const finished = journeyKeys(/** @type {unknown} */ (JSON.parse(listed)));
+    const count = [...finished.values()].reduce((sum, n) => sum + n, 0);
+    if (!count) throw new Error(`the merge ${merge.slice(0, 9)} lists no journeys`);
+    const gone = missingJourney(finished, journeyKeys(list));
+    if (gone) {
+      throw new Error(
+        `the run's list lacks "${gone}", a journey of the finished code (${merge.slice(0, 9)}): ` +
+          'a later run has all its journeys',
+      );
+    }
+    const unknown = unknownSkip(excused, (file) => {
+      const spec = path.join(journeys, 'tests', file);
+      return existsSync(spec) ? readFileSync(spec, 'utf8') : null;
+    });
+    if (unknown) {
+      throw new Error(
+        `the run skips ${unknown.at} in ${unknown.look} ("${unknown.reason}"), which the finished ` +
+          `code's spec (${merge.slice(0, 9)}) doesn't: a later run skips only where it did`,
+      );
+    }
+    return { sha: merge, listed: count, skips: excused.length };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
  * `--prove`, `--waits` and `--record`: one comment on the Epic's issue.
  * @param {Args} args
  */
@@ -1106,10 +1296,7 @@ export async function prove(args) {
       'pnpm',
       ['exec', 'playwright', 'test', '--list', '--reporter=json'],
       journeys,
-      {
-        JOURNEYS_PROJECTS: 'all',
-        JOURNEYS_LONG: '',
-      },
+      LIST_ENV,
     );
     if (!list) throw new Error(`\`playwright test --list\` failed in ${journeys}`);
     const ran = journeysOf(
@@ -1117,22 +1304,20 @@ export async function prove(args) {
       /** @type {unknown} */ (JSON.parse(list)),
     );
     if (!ran.listed) throw new Error(`the suite lists no journeys in ${journeys}`);
-    const passed = ran.passed + ran.flaky;
-    if (ran.absent || ran.skipped || passed + ran.failed + ran.excused.length < ran.listed) {
-      const refused = ran.refused
-        .slice(0, 10)
-        .map((skip) => `\n- ${skip.at} in ${skip.look}: ${skip.why}`);
-      throw new Error(
-        `the run is partial: of ${ran.listed} journeys in the four looks, ${passed} passed, ` +
-          `${ran.failed} failed, ${ran.absent} aren't in the report and ${ran.skipped} were ` +
-          'skipped. Run them all: `JOURNEYS_PROJECTS=all pnpm journeys`, with no -g and no file. ' +
-          "A skip counts only when it is the test's own `test.skip` with a reason and the test " +
-          `passed in another look${refused.join('')}` +
-          (ran.refused.length > refused.length
-            ? `\n- and ${ran.refused.length - refused.length} more`
-            : ''),
-      );
-    }
+    const refusal = recordRefusal(ran);
+    if (refusal) throw new Error(refusal);
+    // A run at a later commit of main than the merge is held to the merge's own journeys.
+    const final = (await finalFor(gh, epic, (await epicIssue(gh, epic)).comments)).finalPr;
+    const finished =
+      final?.mergeSha && sha !== final.mergeSha && sha !== final.headSha
+        ? heldToFinished(
+            top,
+            final.mergeSha,
+            sha,
+            /** @type {unknown} */ (JSON.parse(list)),
+            ran.excused,
+          )
+        : null;
     const committed = run('git', ['show', '-s', '--format=%cI', sha], top)?.trim() ?? '';
     if (ran.startedAt && committed && Date.parse(ran.startedAt) < Date.parse(committed)) {
       throw new Error(
@@ -1150,7 +1335,10 @@ export async function prove(args) {
       flaky: ran.flaky,
       skipped: ran.skipped,
       absent: ran.absent,
+      retries: ran.retries ?? 0,
+      ...(ran.retried.length ? { retried: ran.retried } : {}),
       ...(ran.excused.length ? { excused: ran.excused } : {}),
+      ...(finished ? { finished } : {}),
     });
     await comment(gh, epic, body, args.dryRun);
     return;

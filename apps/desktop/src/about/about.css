@@ -81,6 +81,12 @@ body {
   line-height: 18px;
 }
 
+/* The build tag never breaks inside itself (#2231): a test build's line, longer than the window,
+   breaks before its parenthesis, and the tag goes whole to the next line. */
+.rl-about-build {
+  white-space: nowrap;
+}
+
 /* Acknowledgements: a quiet link under the copyright, which opens them in a window of their own. */
 .rl-about-link {
   margin: 10px 0 0;

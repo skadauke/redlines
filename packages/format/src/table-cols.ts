@@ -37,6 +37,7 @@ import {
   waitingBeside,
 } from './table-kept.ts';
 import type { MarkRange, Parsed, Range, TextChange } from './types.ts';
+import { minOf, pushAll } from './many.ts';
 
 /** The lines of a table as cells: the header, the delimiter row, and the body rows. */
 export interface Grid {
@@ -381,7 +382,7 @@ export function newColumnShape(text: string, grid: Grid): { dashes: number; empt
     (cell) => text.slice(cell.contentFrom, cell.contentTo).replace(/[ \t:]/g, '').length,
   );
   const padded = grid.table.padded;
-  const dashes = padded ? 3 : Math.max(1, Math.min(3, ...widths));
+  const dashes = padded ? 3 : Math.max(1, Math.min(3, minOf(widths)));
   return { dashes, empty: ' '.repeat(padded ? 5 : 2) };
 }
 
@@ -490,7 +491,7 @@ export function decideCols(
       const to = /^[ \t]/.test(text.charAt(open.to)) ? open.to + 1 : open.to;
       changes.push({ from: open.from, to, insert: '' });
     }
-    changes.push(...removeDeletionLines(text, table, decidedLines));
+    pushAll(changes, removeDeletionLines(text, table, decidedLines));
     // A comment that a cell of the deleted column kept is a point comment now, in the same row, where
     // the rule puts the comment of a column that leaves (rule 4): in the cell after it, or the cell
     // before it for the last column. That cell is the one of the nearest deleted column that waits

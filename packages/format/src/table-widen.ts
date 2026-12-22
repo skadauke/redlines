@@ -140,6 +140,7 @@ export function foldsOwn(
   return parsed.marks.some(
     (mark) =>
       mark.entry.by === ctx.author.handle &&
+      !holdsAll(mark, changes, end) &&
       mark.segments.some((s) =>
         changes.some(
           (change) =>
@@ -149,6 +150,95 @@ export function foldsOwn(
         ),
       ),
   );
+}
+
+/** Whether a line the ranges touch is a list item with no text that shows, only its marker (and
+ * box): a selection from an item with text to one with none counts (the review of #2179). */
+function emptyItems(text: string, ranges: readonly Range[]): boolean {
+  return ranges.some((range) => {
+    const from = text.lastIndexOf('\n', range.from - 1) + 1;
+    const next = text.indexOf('\n', range.to);
+    const lines = text.slice(from, next === -1 ? text.length : next).split('\n');
+    // The markers of changes are no text.
+    return lines.some((line) =>
+      /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?\r?$/.test(
+        line.replace(/<!--[\s\S]*?-->/g, ''),
+      ),
+    );
+  });
+}
+
+/** Whether a mark's text holds every change whole: a replacement the list is already in, which a
+ * change written inside it doesn't take in (the review of #2179). Between its markers, not on them:
+ * a change is diffed, so a new `<!--sub` written over another person's `<!--cmt` starts after the
+ * `<!--` the two share, inside the comment's opener, and the comment is then taken in, not held
+ * (the second look at #2179). */
+function holdsAll(mark: MarkRange, changes: readonly TextChange[], end: number): boolean {
+  const first = mark.segments[0];
+  const last = mark.segments.at(-1);
+  if (!first || !last) return false;
+  const start = first.open.to;
+  const stop = last.close?.from ?? last.open.from;
+  // The ledger's own lines are no text of the document.
+  return changes.every(
+    (change) => change.from >= end || (start <= change.from && change.to <= stop),
+  );
+}
+
+/** Whether a change replaces text that holds a pending change or a comment of anyone's, but for
+ * one it is written inside (`holdsAll`). */
+function foldsAny(parsed: ReturnType<typeof parse>, changes: readonly TextChange[]): boolean {
+  const end = parsed.ledgerRange?.from ?? Infinity;
+  return parsed.marks.some(
+    (mark) =>
+      !holdsAll(mark, changes, end) &&
+      mark.segments.some((s) =>
+        changes.some(
+          (change) =>
+            change.from < end &&
+            s.open.from < change.to &&
+            (s.close?.to ?? s.open.to) > change.from,
+        ),
+      ),
+  );
+}
+
+/** Whether the file `changes` make reads otherwise than its newest view in some order of deciding
+ * the marks of the paragraphs from the one before the change to the one after it (and those the
+ * marks there run into), where a deletion or a replacement already pending is among them (the
+ * third look at #2179). */
+function readsApart(text: string, changes: readonly TextChange[]): boolean {
+  const end = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  const first = body[0];
+  const last = body.at(-1);
+  if (!first || !last) return false;
+  const after = applyChanges(text, changes);
+  let delta = 0;
+  for (const change of body) delta += change.insert.length - (change.to - change.from);
+  const stop = last.to + delta;
+  // The paragraph before the change and the one after it. (`ordersReadNear` parts paragraphs at
+  // `\n\n`: with CRLF it reads the whole body, and so are the marks looked for.)
+  const before = after.lastIndexOf('\n\n', Math.max(0, first.from - 1));
+  const next = after.indexOf('\n\n', stop);
+  const from = before > 0 ? before - 1 : 0;
+  const to = next < 0 ? stop : next + 2;
+  const crlf = after.includes('\r\n');
+  const start = crlf || before <= 0 ? 0 : after.lastIndexOf('\n\n', before - 1) + 1;
+  const ending = next < 0 ? -1 : after.indexOf('\n\n', next + 2);
+  const finish = crlf || ending < 0 ? after.length : ending;
+  // Only a change with old text there, which a decision brings back or takes away (a deletion, a
+  // replacement, a move's): the replacement's own decisions read as Track Changes off's write.
+  const own = new Set(parse(text).marks.map((mark) => mark.id));
+  const beside = parse(after).marks.some(
+    (mark) =>
+      own.has(mark.id) &&
+      (mark.kind === 'del' || mark.kind === 'sub') &&
+      mark.segments.some(
+        (segment) => segment.open.from <= finish && (segment.close?.to ?? segment.open.to) >= start,
+      ),
+  );
+  return beside && ordersReadNear(after, from, to) !== 'alike';
 }
 
 /**
@@ -224,7 +314,21 @@ export function widenedCellFormat(
     // (C3 of #1899's sweep).
     const asks = op.kind === 'block' && outsideCells && foldsOwn(parsed, done.changes, ctx);
     const touching = done.touchingOthers.length > 0 && outsideCells;
-    if (!asks && !touching) return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    // An item with no text changes type by its list's replacement (C3 of #1899's sweep): not where
+    // the list holds a pending change or a comment, anyone's, which the replacement would take in.
+    // Another person's: the refusal stands, and the editor asks to make it without tracking, which
+    // keeps them. The person's own: asked about as any block command's (below).
+    const empty = op.kind === 'block' && outsideCells && emptyItems(text, ranges);
+    const emptyFolds = empty && foldsAny(parsed, done.changes);
+    // Nor where a mark beside the replacement is decided otherwise than its newest view reads: a
+    // pending deletion that runs into the list, or takes its first item's text, leaves the items
+    // before the replacement in the list or not, as it is rejected or accepted, and the opener's
+    // line parts them from it (the third look at #2179). Held back to the next rung: the editor
+    // asks to make it without tracking, or the first refusal stands.
+    const emptyApart = empty && !asks && !touching && !emptyFolds && readsApart(text, done.changes);
+    if (!asks && !touching && !emptyFolds && !emptyApart) {
+      return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+    }
     // Not written: the editor is not told of it.
     forgetWidenings(heardBefore);
     // Outside a table's cells, another person's mark at the unit's edge keeps the refusal (#107).

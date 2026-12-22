@@ -649,12 +649,28 @@ both before and after: the first line of the body, after a blank line, or under 
 same container in front of it, past that item's own lines (its text on more lines, a lazy line,
 the carriers of the marks that start it, the items nested in it); under an item with another kind
 of marker it starts a list of its own, and is an item still. Under a paragraph's line an empty item
-can't interrupt the paragraph, and is its setext underline or its text. It changes to no other
-type: `- [ ]` with nothing after it is no task to a Markdown reader, and a paragraph, a heading or a
-quote would have no text; nor does a task's empty box, `- [ ] `, change to a bulleted or numbered
-list, since the box is the item's text. Those stay refused ("This block can't change type…").
-Tracked, the marker holds no text for a mark to stand against: the list is replaced as a unit
-(§3.12), the empty item alone, a part of the list or the whole list selected. An item already of the
+can't interrupt the paragraph, and is its setext underline or its text. It changes to a task list
+too, and an empty task item, `- [ ] `, to a bulleted or numbered list (C3 of #1899's sweep): to a
+Markdown reader `- [ ]` with nothing after it is an item whose text is `[ ]`, and the editor draws
+its box, so the box is written and taken away as the marker is, as typing writes it; the item is a
+task once it has text. A numbered item after an empty one starts a list of its own (there is no
+text to read it into), so an empty item between two numbered ones changes type too
+(`1. a⏎- ⏎3. c`). It changes to no other type: a paragraph, a heading or a quote would have no
+text ("This block can't change type…"). Tracked, the marker holds no text for a mark to stand
+against: the list is replaced as a unit (§3.12), the empty item alone, a part of the list or the
+whole list selected. Where the selection touches an empty item (alone, or with items that have
+text) and the list's replacement would take a pending change or a comment into its old text,
+anyone's, it isn't written: a mark of the person's own is asked about as any block command's is
+(make it without tracking, or accept those changes first), and another person's keeps the refusal,
+which the editor asks about to make it without tracking. Where that mark starts the empty item (a
+deletion of its text, a comment at it) the refusal says what to decide first instead ("Accept or
+reject the changes in this paragraph first."). A replacement the list is already in, the person's
+own or another's, isn't taken in: the change is written inside it, and it stays pending. Nor is it
+written where a pending change beside it would read otherwise once decided: a deletion that runs
+into the list, or takes its first item's text, leaves that item in the list or out of it, and the
+replacement's opener would part it from the rest; it is asked about to make it without tracking,
+or refused, as before. An item
+already of the
 type asked for changes in nothing, also where the marks that start its text keep its block from
 being read.
 
@@ -1606,8 +1622,11 @@ No line of a paragraph, heading, list item, block quote, footnote, table row or 
 paragraph begins with a marker after its container prefix (indentation, `>`, list bullet,
 checkbox) and up to three spaces. A checkbox ends the prefix: what follows it is the task's text,
 a bullet or a number as much as a word, so a marker after `- [ ] - ` stands in the line and takes no
-carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). This includes continuation and lazy
-lines. In CommonMark, a line
+carrier (`- [ ] - <!--ins k3x9-->New <!--/k3x9-->Text`, #1980). A file written before in the other
+shape, `- [ ] - <!--ins k3x9-->⏎  New <!--/k3x9-->Text here.`, is read by this rule with no edit:
+the line break is the insertion's own text, so its newest view is `- [ ] - ⏎  New Text here.`,
+which the file reads as, accepting writes that break, and rejecting gives `- [ ] - Text here.` as
+before (#2116). This includes continuation and lazy lines. In CommonMark, a line
 that starts with `<!--` starts an HTML block: the rest of the line renders as raw text, and in the
 middle of a paragraph it splits the paragraph.
 
@@ -2377,7 +2396,11 @@ setext heading, is refused with Track Changes on. So is the join of the block be
 would write the underline again behind the joined text, as an insertion whose closer ends the
 underline's line, and no order of the marks gives a line of only `=` or `-` there: a renderer reads
 that line as text, and the newest view as a heading. A line break typed inside a paragraph is
-a split too, and so is each break in typed text, but for the breaks inside a fenced code block,
+a split too. At a soft line break, the end of a source line inside a paragraph, a tracked Return
+writes its paragraph break in front of the soft one: two inserted line breaks, a split, with the
+soft line break after them as it was (`One two<!--split s3vb-->⏎⏎⏎three.`: three line breaks,
+which read as one paragraph break). One line break there is not written, since rejecting its split would take the
+soft line break with it. Each break in typed text is a split too, but for the breaks inside a fenced code block,
 which are its text (§3.5); breaks after the last typed text go behind the insertion that holds it,
 so that its closer does not start a line. When the new text of an insertion ends with a line break
 of one line (and the prefix of its container) and the next line is a list item, that line break is
@@ -2563,15 +2586,19 @@ and the break stays, plain: a blank line there changes nothing that is rendered,
 its white space and its line break out plain too, leaving the blocks as far apart as the original
 has them. Where the next block follows with no blank line and the blocks would read otherwise, the
 split is cancelled as before.
-Taking the last line break out of the break cancels the split. In another person's break, the text
-is refused until that change is decided, white space too: it would part the break, and rejecting the
-split would then take one of its line breaks away and leave the other. Deleting the text again gives
-the blank line back: where a deletion brings two of your splits together, the second right behind
-the first's break, the first's break takes the second's in, as far as it reads, and the second's
-marker goes, or moves behind it with the rest of its break, as Enter makes them. Deleting such a
-line together with a line break of it leaves the other line break, as in plain text: a deletion of
-nothing but your own pending text and splits writes no marker, wherever it starts. Where the marker
-of a comment stands in it, which stays, the deletion is placed as any change is.
+Taking the last line break out of the break cancels the split. In another person's break, text
+(white space too) can't stand as an insertion of its own: it would part the break, and rejecting
+the split would then take one of its line breaks away and leave the other. It is written as a
+replacement of the unit that holds the break, their split in its old text (§3.12). With
+`One two <!--split k3x9-->⏎⏎three four.`, an `x` typed on the blank line is
+`<!--sub w8nn One two <!-\-split k3x9-\->\n\nthree four.-->⏎⏎One two ⏎x⏎three four.<!--/w8nn-->`.
+The same holds for lines and blocks typed in another person's break in a list item. Deleting the
+text again gives the blank line back: where a deletion brings two of your splits together, the
+second right behind the first's break, the first's break takes the second's in, as far as it reads,
+and the second's marker goes, or moves behind it with the rest of its break, as Enter makes them.
+Deleting such a line together with a line break of it leaves the other line break, as in plain text:
+a deletion of nothing but your own pending text and splits writes no marker, wherever it starts.
+Where the marker of a comment stands in it, which stays, the deletion is placed as any change is.
 
 **Typing under a bullet that the view reads as an underline.** A line break typed at the start of
 the text of a bullet item that stands under a line of text, or under the line of the item it is in,
@@ -2626,8 +2653,10 @@ split of its own:
 - in front of a break that a bullet follows, in front of it, where the bullet keeps the two lines
   apart, or behind it when the new break carries a list number (the editor numbered it for the
   place behind);
-- next to another person's break of one line, nowhere: Enter is refused until that change is
-  decided.
+- next to another person's break of one line, nowhere: Enter there is written as a replacement of
+  the unit that holds the break, their split in its old text (§3.12), as text typed in their break
+  is (above): Enter after `One <!--split k3x9-->⏎two` gives
+  `<!--sub w8nn One <!-\-split k3x9-\->\ntwo-->⏎⏎One ⏎⏎two<!--/w8nn-->`.
 
 **Two breaks side by side.** A split's break is read when the split is decided, and it takes a
 blank line that follows it and the prefix of the line it reads last; how much of that line's
@@ -3277,14 +3306,16 @@ text where it is, line breaks and prefixes too, and nothing around it is widened
 of it stays and its closer stays behind text; where that leaves it reading as its old text with a
 run of a quote's blank lines read as one line, which renders the same, it goes too, and its new
 text stays, plain.
-Any other edit in the new text of your own substitution (one segment, no other marker in it or
-mark in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
-change of yours inside it. Where text it writes gives the old text back, up to the line breaks
-around it and the blank line its closer's own line leaves, the substitution and its ledger entry
-go, and the bytes are as they were before it (text deleted back to it is the rule above).
-Otherwise, where it would be written as a mark of its own, it is written as the one substitution
-of the old text by the text it now reads, as the first edit was, with a new id; only where that
-write would read otherwise is the mark of its own kept. An edit that is refused stays refused.
+Any other edit in the new text of your own substitution (one segment, no other marker in it or mark
+in its old text, no note, group or move), such as a picture aligned again (#2031), writes no
+substitution of yours inside it. (Return there still writes a split of yours inside it, as in an
+insertion: `<!--sub k3x9 old words-->new <!--split w8nn-->⏎⏎nice words<!--/k3x9-->`.) Where text it
+writes gives the old text back, up to the line breaks around it and the blank line its closer's own
+line leaves, the substitution and its ledger entry go, and the bytes are as they were before it
+(text deleted back to it is the rule above). Otherwise, where it would be written as a mark of its
+own, it is written as the one substitution of the old text by the text it now reads, as the first
+edit was, with a new id; only where that write would read otherwise is the mark of its own kept. An
+edit that is refused stays refused.
 Another person's substitution is not yours: an edit in its new text is a change of yours inside
 it.
 Replacing text inside someone else's insertion is a substitution inside it, and deleting there is a
@@ -4554,6 +4585,24 @@ Such a list is a rung of its own after the blocks of its first item whose lines 
 own, not the same rung tried again, for an edit that takes the item's marker out: no block in the
 item holds it, and the list does (a heading item, or an item with a sublist under its text, #1952).
 An edit inside the item keeps the rungs it had.
+Backspace at the start of the text of a list's first item, under another block, takes the item's
+marker out (#2202). Where the item's text then reads as a heading (its next line an underline, three
+spaces in at most, or its first line `#` marks), the fine write would be a replacement that starts at
+the end of the block above and ends in the new heading's text, `Intro.<!--sub k3x9 \n\n- Harbor-->`,
+whose old text is a break, a marker and a word and not the item: every order reads right, but
+nothing could draw the old item as a struck block above the new heading. The item's unit is
+replaced instead, as the same key writes it at the file's first block. Under a code fence or a rule,
+where the fine write is refused (its marker would stand on the fence's or the rule's line), the item
+is replaced the same way. Only where that replacement is small and folds nothing
+(`fine-crossing.ts`): the item is its list's first (the line of text above it is no list's, and
+not a quote's right above it), it is in no quote, and the stretch from the blank line before the
+block above to the end of the item's list holds no marker and at most 600 characters. Anywhere else
+the fine write stays as it was, and under a fence or a rule the editor asks to make the edit without
+tracking, as before; with another person's change or comment in that stretch, in words that say
+why ("This change can't be tracked without taking in the pending changes and comments next to it."),
+and Make Edit keeps their marks. It is never the question whether to accept their change, which
+accepting would let the replacement be written: no answer of this key decides another person's
+change.
 A line of two dashes or more and nothing else right under a paragraph's line (`one`⏎`  ---`, three
 spaces in at most) is the paragraph's underline, as micromark reads it: the heading is one unit with
 its underline, as with `===`, and no rule stands apart from it (`- - -` stays a rule). A single dash
@@ -4734,7 +4783,10 @@ split's break right in front of the unit or an insertion right after it (`touchi
 `widen`), where the block beside the unit (see Delimiters) does not hold it either: it is decided
 with the block next to it, the replacement would not read as the original in some order (#107),
 and the edit is not written. A change that holds the unit in its new text is
-no neighbour: the unit is written inside it. The rest of this paragraph is what is written. Marks in a payload are written in the payload's
+no neighbour: the unit is written inside it. For a grid table (§9.7), another person's insertion, comment or highlight around all of it, at the
+top of the document, with its opener on a line of markers of its own above the table and its closer
+on one under it or further down, is no neighbour either: the table is written without those lines, inside the mark, which
+stays whole and theirs (§3.6; #2278). The rest of this paragraph is what is written. Marks in a payload are written in the payload's
 encoding (§2.5): `<!--ins k3x9-->` is `<!-\-ins k3x9-\->`. A decoded payload's marker is a mark
 when its id has a ledger entry (a thread, for a comment) and stands nowhere else in the file, its
 opener and closer are in the same payload, and payloads nest at most three deep
@@ -4937,9 +4989,10 @@ the first deletion of the group in `move`, and each deletion's names the first i
 changes no reading and no decision: every order of deciding reads as it did, and the group still
 decides the marks together, so that a half of a move that has a group (unlike a half with none, §3.7)
 is decided like any mark. What it adds is that a reader can tell a move from an insertion and a
-deletion that happen to share text: Redlines names it `Moved block` on one card, and draws the new
-place with a double underline, as the new place of a moved row, after Word's marks for a move. A
-move written as a widened substitution is a replacement, and is drawn as one.
+deletion that happen to share text: Redlines names it `Moved block` on one card, draws the new
+place with a double underline and strikes the old place's text (or picture, or ghost table) with
+two lines, as the two places of a moved row, after Word's marks for a move. A move written as a
+widened substitution is a replacement, and is drawn as one: one line through its old text.
 
 A link whose partner is gone is ignored, and dropped when the ledger is next written: the block moved
 again, or deleted at its new place, leaves the first deletion's `move` naming a mark that no longer
@@ -5383,6 +5436,15 @@ front matter in R Markdown and Quarto.
   it, and writes no second ledger beside it. The editor wrote such ledgers before in files whose
   first line break is a CR. It still reads them, and with the next edit writes them again with the
   line breaks above.
+- A ledger whose YAML builds, through its aliases, a value that holds itself, where the reader
+  reads that value, can't be read either: no reading of it ends. The value can hold itself through
+  an alias inside it (`bcdf: &x {by: ada, self: *x}`, `wobble: &x [[*x]]`), or through an anchor
+  set in a key and named in a value (`wobble: &x {? &k {v: *x} : 1, other: *k}`). Redlines changes
+  nothing in it, as above, and reading it says the ledger is damaged. A map that is a key is read
+  as text, so a key that names the map it stands in (`&x {? *x : 1}`) is read as before, and so is
+  such a value where the reader takes only text: in a setting, a version, a mark's `at` or note, and
+  a reply's text or `likes`. A mark's `by` and a person's name are no such places: a value there
+  that is not text is a damaged ledger, whether it holds itself or not.
 - Text after the ledger is tolerated, though the editor never puts any there. It stays where it
   is: the ledger is written again in place, and removing the ledger leaves that text after the
   body. A change that another tool makes there stays there, and has its entry in the ledger in
@@ -6287,9 +6349,22 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   (§3.3). A closer after the blank line would leave its own line as a second blank line when the
   change is decided, one more under the table with every change accepted; in its place, accepting
   gives the file that the edit makes with Track Changes off, byte for byte. pandoc ends a grid table
-  at its last rule, and the line of closers is an HTML block of its own. A later edit by the same person in the new table is part of that replacement and adds no
+  at its last rule, and the line of closers is an HTML block of its own. Where a line of closers
+  alone stands right under the table already (another person's mark around it), the closer goes at
+  the start of that line, and the line break above it into the old text, so that deciding the
+  replacement leaves no line of its own (#2278). A later edit by the same person in the new table is part of that replacement and adds no
   mark. Accepting gives the fitted table and rejecting the table as it was, since the mark is one
   substitution of a block.
+  Another person's pending change is never in its old text, where accepting it would decide theirs,
+  and neither is their comment or highlight unless it stands in the new text too (#2278). Their
+  insertion, comment or highlight around the table, its opener on a line of its own above it and
+  its closer on a line of its own under it or further down (at the end of the paragraph under the
+  table, where the library writes a comment from a cell to there), stays around it, and the
+  replacement is written inside it (§3.12); their change in the block beside the table, which a
+  blank line parts from it, stays out, and the table alone is replaced where every order of
+  deciding the two reads alike. Where neither holds (the table in a quote or an item inside their
+  mark, or an order that reads otherwise), the edit is refused (`GRID_TRACK`) and the editor asks
+  to make it untracked.
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
   another, the last first, each to the table as the ones after it left it, and written as one
   change of the table.

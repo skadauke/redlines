@@ -12,7 +12,8 @@ export {
   openerRange,
   prefixLength,
 } from './blocks.ts';
-export { deletedBlocks, deletedTable } from './deleted-blocks.ts';
+export { deletedBlocks, deletedTable, wholeBlocksOf } from './deleted-blocks.ts';
+export type { WholeBlock } from './deleted-blocks.ts';
 export type {
   DeletedBlock,
   DeletedBlockKind,
@@ -185,3 +186,4 @@ export {
 export type { HtmlHandling } from './github-html.ts';
 export { htmlTwin, NO_TWIN } from './html-twin.ts';
 export type { Twin, TwinKind, TwinPlace, TwinRead } from './html-twin.ts';
+export { maxOf, minOf, pushAll, spliceAll } from './many.ts';

@@ -1,3 +1,4 @@
+import { maxOf, pushAll } from './many.ts';
 // HTML with a Markdown twin (#690, design: "Markdown twins"): the shapes of HTML that have an exact
 // form in Markdown, and the converter that writes it. A heading, a blockquote, a simple list, a
 // simple table, a rule, and a pre with code are drawn and edited as the HTML they are; a command
@@ -220,7 +221,7 @@ function pre(source: string): Twinned {
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
   if (code === '') return notExact('code block');
-  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+  const longest = Math.max(0, maxOf((code.match(/`+/g) ?? []).map((run) => run.length)));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   // A fence's own line can't have an info string made of the code's first line, which is on the
   // next line: nothing to guard. Code that begins with a blank line keeps it.
@@ -284,7 +285,7 @@ function listLines(reader: Reader, indent: string): string[] | null {
       const nested = listLines(reader, indent + ' '.repeat(marker.length));
       // A numbered list under a line of text is a list only when it starts with 1.
       if (!nested || !/^\s*(?:-|1\.) /.test(nested[0] as string)) return null;
-      lines.push(...nested);
+      pushAll(lines, nested);
     }
     if (!reader.close('li')) return null;
     items++;

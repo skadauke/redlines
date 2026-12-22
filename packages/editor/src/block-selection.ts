@@ -31,6 +31,7 @@ import {
 import { blockAt } from './blocks/structure.ts';
 import { INACTIVE_SELECTION } from './preview/theme.ts';
 import { viewModeField } from './tracked/field.ts';
+import { pushAll } from './many.ts';
 
 /** A run of lines the selection covers whole: one block, or blocks that touch or overlap. */
 interface Whole {
@@ -376,7 +377,7 @@ const bands = layer({
     // What is tinted beside the bands on its own: the tables the selection reaches, and the text of
     // the blocks it starts and ends in, when they come right before and after the first and the
     // last band.
-    pieces.push(...tablesReached(view));
+    pushAll(pieces, tablesReached(view));
     const { from, to } = view.state.selection.main;
     const above = lineBeside(first, 'previousElementSibling');
     const upper = above && docLine(view, above);

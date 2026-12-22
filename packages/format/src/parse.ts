@@ -484,8 +484,12 @@ export function parse(text: string, previous?: Parsed, change?: Change): Parsed 
   return parsed;
 }
 
-/** @internal How many long texts were read in full (not found among the latest), for the cost tests. */
-export const parseStats = { long: 0 };
+/**
+ * @internal For the cost tests: `long`, how many long texts were read in full (not found among the
+ * latest); `chars`, how many characters every parse that wasn't found was given, long or short,
+ * whole or near an edit. A parse found among the latest counts in neither.
+ */
+export const parseStats = { long: 0, chars: 0 };
 
 /** The parses of long texts read lately, by text, the latest last. */
 const recent = new Map<string, Parsed>();
@@ -496,6 +500,7 @@ const RECENT_MIN = 20_000;
 const RECENT_MAX = 2_000_000;
 
 function parseText(text: string, previous?: Parsed, change?: Change): Parsed {
+  parseStats.chars += text.length;
   const scanned = (previous && change && scanChanged(previous.text, text, change)) || scan(text);
   const spans = findLedgers(text, scanned);
   const span = spans.at(-1) ?? null;
