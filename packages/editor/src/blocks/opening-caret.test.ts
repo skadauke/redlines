@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // Where the caret is when a file opens (#2229): at the start of the first block's text, past its
 // markers, in every view but Plain, which opens at the file's start.
+import { newestView, originalView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ViewMode } from '../api.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
-import { openingCaret } from './opening-caret.ts';
+import { OPENING_BUDGET, openingCaret } from './opening-caret.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -15,17 +16,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function mount(doc: string, tracking = false): Editor {
+function mount(doc: string, tracking = false, dialect?: 'pandoc'): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = parsed(createEditor(parent, { doc, author: ada, tracking }));
+  const editor = parsed(
+    createEditor(parent, { doc, author: ada, tracking, ...(dialect ? { dialect } : {}) }),
+  );
   mounted.push(editor);
   return editor;
 }
 
 /** The file with `‸` where the caret opens, in `mode`. */
-function opening(doc: string, mode: ViewMode = 'clean'): string {
-  const editor = mount(doc);
+function opening(doc: string, mode: ViewMode = 'clean', dialect?: 'pandoc'): string {
+  const editor = mount(doc, false, dialect);
   editor.setViewMode(mode);
   const at = openingCaret(editor.view.state);
   return `${doc.slice(0, at)}‸${doc.slice(at)}`;
@@ -95,8 +98,7 @@ describe('the caret of a file that opens (#2229)', () => {
     expect(opening('```\n```\n')).toBe('‸```\n```\n');
   });
 
-  it('is at the start of a rule, a picture and an empty file, as before', () => {
-    expect(opening('---\n\nText.\n')).toBe('‸---\n\nText.\n');
+  it('is at the start of a picture and an empty file, as before', () => {
     expect(opening('![A cat](cat.png)\n')).toBe('‸![A cat](cat.png)\n');
     expect(opening('')).toBe('‸');
   });
@@ -123,5 +125,78 @@ describe('the caret of a file that opens (#2229)', () => {
     expect(on.getDoc()).toMatch(
       /^# <!--ins [a-z0-9]{4}-->Hi <!--\/[a-z0-9]{4}-->Redlines design\n/,
     );
+  });
+});
+
+// The rows the review of #2242 found wrong (#2257): an alert, and first blocks that take no text.
+describe('the caret of a file whose first block takes no text there (#2257)', () => {
+  const ROWS: [string, string, 'pandoc'?][] = [
+    // A callout: the line under its head, never in front of `[!NOTE]` or on the `:::` fence.
+    ['> [!NOTE]\n> Body.\n\nAfter.\n', '> [!NOTE]\n> ‸Body.\n\nAfter.\n'],
+    ['> [!TIP] A title\n> Body.\n', '> [!TIP] A title\n> ‸Body.\n'],
+    ['- > [!NOTE]\n  > Body.\n', '- > [!NOTE]\n  > ‸Body.\n'],
+    ['::: {.callout-note}\nBody.\n:::\n', '::: {.callout-note}\n‸Body.\n:::\n', 'pandoc'],
+    ['::: {.column}\nBody.\n:::\n', '::: {.column}\n‸Body.\n:::\n', 'pandoc'],
+    // A head with no text under it takes none: the block after it.
+    ['> [!NOTE]\n\nAfter.\n', '> [!NOTE]\n\n‸After.\n'],
+    // Blocks that take no text: passed over.
+    ['***\n\nText.\n', '***\n\n‸Text.\n'],
+    ['---\n\n# Title\n', '---\n\n# ‸Title\n'],
+    ['---\ntitle: A\n---\n\n---\n\nText.\n', '---\ntitle: A\n---\n\n---\n\n‸Text.\n'],
+    ['-\n  Text.\n', '-\n  ‸Text.\n'],
+    ['-\nText.\n', '-\n‸Text.\n'],
+    ['```\n```\n\nText.\n', '```\n```\n\n‸Text.\n'],
+    ['| - | - |\n\nText.\n', '| - | - |\n\n‸Text.\n'],
+    ['---\ntitle: A\n\nText.\n', '---\n‸title: A\n\nText.\n'],
+    ['<div>\nHi\n</div>\n\nText.\n', '<div>\nHi\n</div>\n\n‸Text.\n'],
+    ['[a]: https://example.com\n\nText.\n', '[a]: https://example.com\n\n‸Text.\n'],
+    ['[^1]: A note.\n\nText.\n', '[^1]: A note.\n\n‸Text.\n'],
+    ['$$\nx\n$$\n\nText.\n', '$$\nx\n$$\n\n‸Text.\n'],
+    ['***\n\n---\n\n> Quoted.\n', '***\n\n---\n\n> ‸Quoted.\n'],
+    // A byte-order mark: past the heading's `#`, which Markdown reads as a heading.
+    ['\uFEFF# Title\n', '\uFEFF# ‸Title\n'],
+  ];
+
+  it('opens where its text starts, past the blocks that take none', () => {
+    for (const mode of ['clean', 'simple', 'redlines'] as const) {
+      for (const [doc, want, dialect] of ROWS) expect(opening(doc, mode, dialect)).toBe(want);
+    }
+  });
+
+  it('with nothing after them that takes text, at the first block’s place, as before', () => {
+    expect(opening('***\n')).toBe('‸***\n');
+    expect(opening('---\ntitle: A\n---')).toBe('---\ntitle: A\n---‸');
+    expect(opening('<div>\n</div>\n\n***\n')).toBe('‸<div>\n</div>\n\n***\n');
+  });
+
+  it('types into the text, with Track Changes off and on, and the block stays what it was', () => {
+    for (const [doc, want, dialect] of ROWS) {
+      const at = want.indexOf('‸');
+      const off = mount(doc, false, dialect);
+      typeAtOpening(off, 'Hi ');
+      expect(off.getDoc()).toBe(`${doc.slice(0, at)}Hi ${doc.slice(at)}`);
+      const on = mount(doc, true, dialect);
+      typeAtOpening(on, 'Hi ');
+      const text = on.getDoc();
+      // It reads as the same typing with it off, and the file before it is the original view (a
+      // blank line more or less between blocks reads the same: a rule's, written as a change).
+      const read = (view: string) => view.trimEnd().replace(/\n{2,}/g, '\n');
+      expect(read(newestView(text).text)).toBe(read(newestView(off.getDoc()).text));
+      expect(read(originalView(text).text)).toBe(read(originalView(doc).text));
+      // No replacement of a whole block: at most the line break under an alert's head. (A Quarto
+      // div's whole is replaced, typed at the start of its text, wherever the caret is put: #2268.)
+      if (!dialect) expect(text).not.toMatch(/<!--sub [a-z0-9]{4} [^\\]/);
+    }
+  });
+
+  it('holds its parse to a budget: past it, the first line’s markers place it', () => {
+    // A heading over a paragraph of 200,000 lines: the parse needs its end to know the next block.
+    const long = `# Title\n\n${'word '.repeat(5).concat('\n').repeat(200_000)}`;
+    // The state with the text, never drawn: the view would take long to draw it, not the caret.
+    const state = mount('').view.state.update({ changes: { from: 0, insert: long } }).state;
+    const start = performance.now();
+    const at = openingCaret(state);
+    expect(performance.now() - start).toBeLessThan(OPENING_BUDGET + 60);
+    expect(at).toBe('# '.length);
   });
 });

@@ -2,10 +2,12 @@
 // Markdown markers, so that the first letters typed go into the heading, the quote or the item the
 // file starts with, not in front of its `#`, `>` or `-`, where they would make it another block.
 
+import { ensureSyntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import { viewModeField } from '../tracked/field.ts';
+import { calloutHead } from '../tracked/typing.ts';
 import { continuation, textStart } from './edits.ts';
-import { type Block, firstBlock, neighbours } from './structure.ts';
+import { type Block, firstBlock, neighbours, throughNextBlock } from './structure.ts';
 
 /** A fence that opens a code block, after its containers' syntax. */
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
@@ -13,41 +15,183 @@ const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const CLOSER = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
 /** A table row's leading pipe and the spaces after it, up to the first cell's text. */
 const ROW_START = /^\|?[ \t]*/;
+/** A table's alignment row, alone: no table without a header above it, and no text to type in. */
+const ALIGN_ROW = /^\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+/** A footnote's definition, `[^1]: `, which the parse reads as a paragraph. */
+const FOOTNOTE = /^\[\^[^\]]+\]:/;
+/** A Quarto div's closing fence. */
+const DIV_CLOSER = /^:{3,}[ \t]*$/;
+/** A byte-order mark and a heading's `#`s after it, which the parse reads as a paragraph. */
+const BOM_HEADING = /^\uFEFF[ ]{0,3}#{1,6}[ \t]+/;
+/** A first block's markers, read from its text alone, for a file whose parse would take too long. */
+const MARKERS =
+  /^[ \t]*(?:(?:>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d{1,9}[.)][ \t]+)[ \t]*)*(?:#{1,6}[ \t]+|\|[ \t]*)?/;
+
+/** Front matter's opening fence, and the closing one it takes. */
+const FRONT_MATTER = /^(---|\+\+\+)[ \t]*$/;
+
+/** How long the parse of the blocks at a file's start may take when it opens, in milliseconds. */
+export const OPENING_BUDGET = 50;
+/** How long the first blocks may be, in characters, for the parse to read them at open. */
+const OPENING_CHARS = 100_000;
+/** How many blocks that take no text the caret passes over, at most, for one that does. */
+const PASSED_OVER = 20;
 
 /**
  * The caret for a file that has just opened, in the view it opened in. Plain shows the file as it
- * is, so its start is the file's start. Elsewhere it is where the first block's text starts:
+ * is, so its start is the file's start. Elsewhere it is where the first block that takes text
+ * starts its text, so that typing at once goes into it and never unmakes a block (#2229, #2257):
  *
  * - a paragraph, a heading, a quote, an item, a task: past its markers, where Home puts the caret
  *   (`textStart`): inside an insertion that starts its text, and in front of a comment's anchor;
- * - front matter: passed over, for the block after it; with none after it, the line after it;
- * - a table: in its first cell; a fenced code block: at the start of its first line of code; one
- *   with no line of code, and indented code: at its first character;
- * - a rule, HTML, display math, a link definition: at its start, as before, since none takes text.
+ * - a callout (a GitHub alert's `> [!NOTE]`, a Quarto div's `:::` fence): the line under its head,
+ *   where its text starts; one with no text under its head takes none;
+ * - a table: in its first cell; a fenced code block: at the start of its first line of code;
+ *   indented code: at its first character;
+ * - blocks that take no text are passed over, for the next block: front matter, a rule, HTML,
+ *   display math, a link's or a footnote's definition, a code block with no line of code, an
+ *   alignment row alone, an item with no text on its marker's line. With no block after them, the
+ *   caret is where it would be with none passed over: the line after front matter, the start of
+ *   any other.
  *
- * An empty file, and one with nothing but the ledger, opens at 0.
+ * A file that starts with a byte-order mark and a heading opens past the heading's `#`s, which
+ * Markdown reads as a heading there and the parse does not. An empty file, and one with nothing
+ * but the ledger, opens at 0.
+ *
+ * The parse of the blocks it reads is held to `OPENING_BUDGET`, and blocks longer than
+ * `OPENING_CHARS` are not parsed at all (a file that starts with a huge table, or a paragraph of
+ * thousands of lines, would keep the window from showing): then the caret is put by the first
+ * line's markers alone (`MARKERS`), and the parse goes on in the background.
  */
 export function openingCaret(state: EditorState): number {
   if (state.field(viewModeField, false) === 'raw') return 0;
-  let block = firstBlock(state);
-  if (block?.kind === 'front-matter') {
-    const after = neighbours(state, block).next;
-    if (!after) return Math.min(block.lines.to + 1, state.doc.length);
-    block = after;
+  const deadline = Date.now() + OPENING_BUDGET;
+  /** Whether the parse reaches past the block at `pos` and the next in the time left. */
+  const parsed = (pos: number) =>
+    !!ensureSyntaxTree(state, throughNextBlock(state, pos), Math.max(0, deadline - Date.now()));
+  const n = firstLine(state, 1);
+  const start = n > state.doc.lines ? state.doc.length : state.doc.line(n).from;
+  if (tooLong(state, start) || !parsed(start)) return byMarkers(state);
+  const bom = BOM_HEADING.exec(state.doc.lineAt(0).text);
+  if (bom) return bom[0].length;
+  const first = firstBlock(state);
+  if (!first) return 0;
+  let block: Block | null = first;
+  for (let passed = 0; block && passed <= PASSED_OVER; passed++) {
+    const at = caretIn(state, block);
+    if (at !== null) return at;
+    if (tooLong(state, block.lines.to) || !parsed(block.lines.to)) break;
+    block = neighbours(state, block).next;
   }
-  if (!block) return 0;
+  // Nothing after the blocks passed over that takes text: the first's place.
+  if (first.kind === 'front-matter') return Math.min(first.lines.to + 1, state.doc.length);
+  return first.text.from;
+}
+
+/** Where typing at once goes into `block`'s text, or null for a block that takes no text there. */
+function caretIn(state: EditorState, block: Block): number | null {
   switch (block.kind) {
     case 'paragraph':
-    case 'heading':
+    case 'heading': {
+      const head = state.doc.lineAt(block.text.from);
+      if (block.kind === 'paragraph') {
+        // The head from its quote's `>` on: an alert in an item is `- > [!NOTE]`.
+        const quote = block.containers.find((container) => container.kind === 'quote');
+        const callout = calloutHead(
+          state,
+          state.sliceDoc(quote?.prefix.from ?? head.from, head.to),
+        );
+        if (callout !== null && (callout === '' || block.containers.at(-1)?.kind === 'quote')) {
+          return underHead(state, block, head.number);
+        }
+        const text = state.sliceDoc(block.text.from, block.text.to);
+        if (FOOTNOTE.test(text) || (!text.includes('\n') && ALIGN_ROW.test(text))) return null;
+      }
+      // An item's marker with its text on the next line: the marker's line takes none.
+      if (block.text.from === block.text.to && block.containers.length) return null;
       return textStart(state, block);
+    }
     case 'table':
       return firstCell(state, block);
-    case 'code':
-      return firstCodeLine(state, block);
+    case 'code': {
+      const at = firstCodeLine(state, block);
+      return at === block.text.from && FENCE.test(state.doc.lineAt(at).text) ? null : at;
+    }
     default:
-      return block.text.from;
+      return null;
   }
 }
+
+/** The start of a callout's text, on the line under its head; null for a head with none. */
+function underHead(state: EditorState, block: Block, head: number): number | null {
+  const { doc } = state;
+  if (head >= doc.lines || doc.line(head + 1).from > block.lines.to) return null;
+  const next = doc.line(head + 1);
+  const syntax = continuation(state, block);
+  const lead = next.text.startsWith(syntax) ? syntax.length : 0;
+  if (DIV_CLOSER.test(next.text.slice(lead))) return null;
+  return next.from + lead;
+}
+
+/**
+ * Whether the block at `pos` and the block after it hold more than `OPENING_CHARS`, read from the
+ * text by its blank lines: the parse finishes a block in one step, which no time budget stops, so
+ * a block that long is not parsed at open.
+ */
+function tooLong(state: EditorState, pos: number): boolean {
+  const { doc } = state;
+  // From the first line that isn't blank: blank lines cost the parse little.
+  const start = doc.line(Math.min(doc.lines, firstLine(state, doc.lineAt(pos).number)));
+  let chars = 0;
+  let runs = 0;
+  let blank = /^[ \t]*$/.test(start.text);
+  for (let n = start.number; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    const now = /^[ \t]*$/.test(line.text);
+    // Out of the block at `pos`, then out of the next: both read.
+    if (now && !blank && ++runs === 2) return false;
+    blank = now;
+    chars += line.length + 1;
+    if (chars > OPENING_CHARS) return true;
+  }
+  return false;
+}
+
+/**
+ * The caret by the text alone, for a file whose first blocks are too long to parse at open: past
+ * the blank lines and the front matter at the start, the first line's markers (a quote's, an
+ * item's, a heading's `#`s, a table row's pipe).
+ */
+function byMarkers(state: EditorState): number {
+  const { doc } = state;
+  let n = firstLine(state, 1);
+  const fence = n <= doc.lines ? FRONT_MATTER.exec(doc.line(n).text)?.[1] : undefined;
+  if (fence && n === 1) {
+    let close = n + 1;
+    while (close <= doc.lines && doc.line(close).text.trimEnd() !== fence) close++;
+    // Left open: no front matter, a rule and what follows it.
+    if (close <= doc.lines) n = firstLine(state, close + 1);
+    else return 0;
+  }
+  if (n > doc.lines) return fence ? doc.length : 0;
+  const line = doc.line(n);
+  return line.from + (MARKERS.exec(line.text)?.[0].length ?? 0);
+}
+
+/** The number of the first line from line `n` on that isn't blank; past the last line for none. */
+function firstLine(state: EditorState, n: number): number {
+  const { doc } = state;
+  if (n > doc.lines) return n;
+  // The text searched a piece at a time: a file can start with a million blank lines.
+  for (let from = doc.line(n).from; from < doc.length; from += CHUNK) {
+    const at = doc.sliceString(from, from + CHUNK).search(/[^ \t\n]/);
+    if (at >= 0) return doc.lineAt(from + at).number;
+  }
+  return doc.lines + 1;
+}
+
+/** How much of the text `firstLine` reads at a time. */
+const CHUNK = 65_536;
 
 /** The start of a table's first cell's text: past the row's pipe and the spaces after it. */
 function firstCell(state: EditorState, block: Block): number {
