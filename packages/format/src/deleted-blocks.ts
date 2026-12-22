@@ -157,6 +157,7 @@ function tablesIn(text: string): TableRead[] {
   const known = at === -1 ? undefined : recent[at];
   if (known) {
     // The one just asked about is the last to go.
+    // eslint-disable-next-line no-restricted-syntax -- one item: what `splice(at, 1)` takes.
     if (at > 0) recent.unshift(...recent.splice(at, 1));
     return known.tables;
   }

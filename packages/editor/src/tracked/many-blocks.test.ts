@@ -3,6 +3,9 @@
 // spreads one argument per line or per block into a call. In Node such a spread overflows the
 // stack from about 119,500 blank-line runs (measured on 2026-12-22: 119,023 opened, 119,531 did
 // not), at `model.blocks.push(...)` in `analyze`.
+// It opens plain paragraphs only: a long spread on a path of marks, lists, tables or a long
+// ledger would pass it. What guards those is the lint (`no-restricted-syntax` in eslint.config.js),
+// which refuses such a spread in the two packages' sources.
 import { forceParsing } from '@codemirror/language';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
