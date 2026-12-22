@@ -2692,17 +2692,30 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   '.rl-tc.rl-ins-col.rl-moved-col': { textDecorationStyle: 'double' },
   // A deleted row, a ghost at its place (`table/ghosts.ts`): struck text in the author's color on
   // the author's tint; a moved row's old place has a double strikethrough. Not editable.
-  '.rl-trow.rl-ghost': { display: 'table-row', cursor: 'default', userSelect: 'none' },
+  // The tint is the row's, one box across its cells: each cell's own left a lighter seam where two
+  // met on a fraction of a pixel (#2193).
+  '.rl-trow.rl-ghost': {
+    display: 'table-row',
+    cursor: 'default',
+    userSelect: 'none',
+    backgroundColor: 'var(--rl-color-tint)',
+  },
   // The deleted headers of a table, drawn first: a table's header group stands above its rows
   // wherever it is (`table/ghosts.ts`, #1946).
   '.rl-ghost-head': { display: 'table-header-group' },
-  '.rl-trow.rl-ghost > .rl-tc': { backgroundColor: 'var(--rl-color-tint)' },
   '.rl-trow.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // A deleted column, a ghost cell in each row (`table/colghosts.ts`): the same, a cell among cells.
+  // Its tint runs between the faint lines that divide the columns, which stand halfway across the
+  // gap a cell keeps at its right (#2193): it stops at the next column's line, and reaches back
+  // to its own, so that both lines show at its edges.
   '.rl-tc.rl-ghost-col': {
-    backgroundColor: 'var(--rl-color-tint)',
+    background: `linear-gradient(var(--rl-color-tint), var(--rl-color-tint)) left top / calc(100% - ${textPx(8)}) 100% no-repeat`,
     cursor: 'default',
     userSelect: 'none',
+  },
+  '.rl-tc.rl-ghost-col:last-child': { backgroundSize: '100% 100%' },
+  '.rl-tc.rl-ghost-col:not(:nth-child(1 of .rl-tc))': {
+    boxShadow: `calc(-1 * ${textPx(8)}) 0 0 var(--rl-color-tint)`,
   },
   '.rl-tc.rl-ghost-col.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // Ordinary HTML comments in Redlines: small dimmed notes.
