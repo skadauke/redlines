@@ -113,7 +113,7 @@ test.describe('an image file dropped from Finder', () => {
     const before = await line.evaluate((el) => el.getBoundingClientRect().top);
     // A wheel's scroll, with no move of the pointer: the scroller that holds the editor.
     const scrolled = await j.page.evaluate(() => {
-      let scroller: Element | null = window.__redlines!.editor.view.dom;
+      let scroller: Element | null = window.__redlines!.editor.view.contentDOM;
       while (
         scroller &&
         !(
