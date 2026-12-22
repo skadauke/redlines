@@ -3041,7 +3041,16 @@ Next paragraph.
   file had; the example above is that form. Otherwise (the next line is text, or the block is in a
   quote or a list item) the closer stands alone on the line after the closing fence, with the
   container's prefix, and accepting leaves one blank line more, as any closer after a closing fence
-  does (§3.3). Rejecting gives the old block back, byte for byte. In a quote or a list item the
+  does (§3.3). Rejecting gives the old block back, byte for byte.
+- At the end of the document the closer stands alone on the body's last line, after the closing
+  fence (or the last line of indented code), with only the closers of the replacements around it,
+  each alone on its line, and then the ledger or the file's end after it. There the line break in
+  front of it is its syntax, as after a tag alone on its line (§3.3), and every view takes it with
+  the closer: the block's own last line break is the one that the file keeps after the ledger, or
+  none where the file had none. So the newest view, the original view, accepting and rejecting end
+  as the untracked file does, with or without a final line break, in LF and CRLF, and in every
+  order of the replacements around it (#2019). Before, the closer's line was left in the newest
+  view, and accepting wrote one blank line more at the end of the file. In a quote or a list item the
   opener stands on a line of its own with the container's prefix, and every line of the block keeps
   it.
 - A fenced block with no closing fence runs to the end of its container, or of the file
@@ -4541,6 +4550,14 @@ The break follows the closer as a plain line break, or is the blank line that fo
 already, so that no blank line is added to the file. A text that ends in two or more line breaks, a
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
+
+A replacement's closer alone on the body's last line, with only the closers of other replacements
+alone on their lines and then the ledger or the file's end after it, takes the line break in front
+of it, in every view and decision, as §3.5 says for a code block at the end of the document (#2019,
+`closerRange` in `blocks.ts`): the unit's new text ends with its own last line break, which the file
+keeps after the ledger, so the one in front of the closer is the closer's. The rule reads the file;
+the writer is as it was, so files written before read right too. It is a replacement's closer only:
+an insertion's closer alone on the last line follows a line break that is inserted text.
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
