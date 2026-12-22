@@ -191,8 +191,9 @@ export function place(
   let blockEnd: number | null = null;
   // Parsed to the caret's line first: the state's own tree covers only what the parser has reached,
   // which in a long document can end before the table, the heading or the item the paste is in
-  // (#2091). A paste is no keystroke: it waits on the paste's one budget, which a paste of list
-  // items before it has taken from. Where the parse still can't reach the line, the line is read
+  // (#2091). This reading waits on the paste's clock (`PARSE_BUDGET`), which a paste of list items
+  // before it has taken from; the paste as a whole waits as a key does (#2109). Where the parse
+  // still can't reach the line, the line is read
   // (#2109): a table's row by its pipes under a delimiter row, a heading by its `#`s, a list item
   // or a quote by its marker; a link isn't seen there.
   const lineEnd = state.doc.lineAt(to).to;

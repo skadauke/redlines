@@ -641,7 +641,7 @@ export function clipboard(): Extension {
           read: new Map(),
         };
         const markdown = pastedMarkdown(data, lastCopied, pictures);
-        // One budget for the parser for the paste, whichever way it goes in (#2109).
+        // One clock for the paste's own readings of the tree, whichever way it goes in (#2109).
         const clock = parseClock();
         // List items into a list item are items of that list, whether they came as Markdown or as
         // plain text; one step to undo (blocks/paste.ts).

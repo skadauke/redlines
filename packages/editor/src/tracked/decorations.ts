@@ -207,10 +207,14 @@ interface Model {
   carriedLines: Map<number, number>;
 }
 
-/** A stretch of a struck block's text and the color of whoever deleted it. */
+/**
+ * A stretch of a struck block's text and the color of whoever deleted it; `moved` when the
+ * deletion is the old place of a move (format §3.14), which is struck twice (#2235).
+ */
 interface StruckRun {
   text: string;
   color: number;
+  moved?: boolean;
 }
 
 interface StruckBlock {
@@ -237,7 +241,13 @@ interface Struck {
   blocks: StruckBlock[];
   /** The quotes the blocks were in (#1904): they are drawn in them, inside their bars. */
   quotes: number;
+  /** The old place of a move (format §3.14): struck with two lines, as a moved row is (#2235). */
+  moved: boolean;
 }
+
+/** ` rl-moved` for a deletion that is the old place of a move (format §3.14), struck twice (#2235). */
+const movedDel = (mark: { kind: string; entry: { move?: string } }) =>
+  mark.kind === 'del' && mark.entry.move !== undefined ? ' rl-moved' : '';
 
 /** The span in `spans`, in document order and apart, that holds `pos`, ends included. */
 function spanAt(spans: readonly Span[], pos: number): Span | undefined {
@@ -643,11 +653,11 @@ function struckBlocks(
     // on its line that it is, which the caret rests on (`hideMarkerLines`).
     if (alone && !blocks.every((block) => block.kind.kind === 'table')) continue;
     // Each stretch of the blocks' text in the color of the person who deleted it.
-    const owners: { to: number; color: number }[] = [];
+    const owners: { to: number; color: number; moved: boolean }[] = [];
     let total = 0;
     for (const { segment, mark: owner } of segments) {
       total += plainPayload(segment.payload ?? '').length;
-      owners.push({ to: total, color: colorOf(owner) });
+      owners.push({ to: total, color: colorOf(owner), moved: owner.entry.move !== undefined });
     }
     // The last holds the rest: the text of an empty item that a list replaced reads it with (#2106).
     owners.at(-1)!.to = Infinity;
@@ -660,23 +670,28 @@ function struckBlocks(
         return { kind: { ...block.kind, rows: [] }, runs: [], table };
       }
       const runs: StruckRun[] = [];
-      const add = (text: string, color: number) => {
+      const add = (text: string, color: number, moved: boolean) => {
         const previous = runs.at(-1);
-        if (previous?.color === color) previous.text += text;
-        else runs.push({ text, color });
+        if (previous?.color === color && (previous.moved ?? false) === moved) previous.text += text;
+        else runs.push(moved ? { text, color, moved } : { text, color });
       };
+      const ownMoved = mark.entry.move !== undefined;
       block.pieces.forEach((piece, index) => {
         if (index > 0)
-          add(block.kind.kind === 'code' ? '\n' : ' ', runs.at(-1)?.color ?? colorOf(mark));
+          add(
+            block.kind.kind === 'code' ? '\n' : ' ',
+            runs.at(-1)?.color ?? colorOf(mark),
+            runs.at(-1)?.moved ?? ownMoved,
+          );
         let at = piece.at;
         while (at < piece.at + piece.text.length) {
           const owner = owners.find((candidate) => at < candidate.to) ?? owners.at(-1)!;
           const to = Math.min(piece.at + piece.text.length, owner.to);
-          add(piece.text.slice(at - piece.at, to - piece.at), owner.color);
+          add(piece.text.slice(at - piece.at, to - piece.at), owner.color, owner.moved);
           at = Math.max(to, at + 1);
         }
       });
-      if (marks) add('¶', runs.at(-1)?.color ?? colorOf(mark));
+      if (marks) add('¶', runs.at(-1)?.color ?? colorOf(mark), runs.at(-1)?.moved ?? ownMoved);
       for (const run of runs) drawn.add(run.color);
       return { kind: block.kind, runs };
     });
@@ -688,6 +703,7 @@ function struckBlocks(
       colors: drawn,
       blocks: struckBlock,
       quotes,
+      moved: mark.entry.move !== undefined,
     };
     struck.set(mark, item);
     for (const other of hold) if (other !== mark) absorbed.add(other);
@@ -784,7 +800,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             : null;
           parts.push({
             text,
-            className: text ? `rl-del ${author}` : '',
+            className: text ? `rl-del${movedDel(mark)} ${author}` : '',
             color,
             change: true,
             mark: mark.id,
@@ -1438,6 +1454,7 @@ class StruckWidget extends WidgetType {
         (item, i) =>
           item.id === this.deleted[i]!.id &&
           item.quotes === this.deleted[i]!.quotes &&
+          item.moved === this.deleted[i]!.moved &&
           JSON.stringify(item.blocks) === JSON.stringify(this.deleted[i]!.blocks) &&
           [...item.colors].join() === [...this.deleted[i]!.colors].join(),
       )
@@ -1466,7 +1483,10 @@ class StruckWidget extends WidgetType {
       for (const block of deleted.blocks) {
         // A table is its own element, laid out as a table (`table/ghost-table.ts`), and no item.
         if (block.table) {
-          wrap.append(ghostTableDOM(block.table, deleted.id, bar));
+          const table = ghostTableDOM(block.table, deleted.id, bar);
+          // A moved table's old place is struck twice, as a moved row's is (#2235).
+          if (deleted.moved) table.classList.add('rl-ghost-moved');
+          wrap.append(table);
           item = false;
           continue;
         }
@@ -1524,6 +1544,7 @@ class StruckWidget extends WidgetType {
                 view,
                 block.runs.map((run) => run.text).join(''),
                 kind.kind === 'paragraph' && !quoted,
+                block.runs.some((run) => run.moved),
               )
             : null;
         if (picture) div.append(picture);
@@ -1533,7 +1554,7 @@ class StruckWidget extends WidgetType {
         }
         for (const run of picture ? [] : block.runs) {
           const span = document.createElement('span');
-          span.className = `rl-del ${colorClass(run.color)}`;
+          span.className = `rl-del${run.moved ? ' rl-moved' : ''} ${colorClass(run.color)}`;
           span.textContent = run.text;
           div.append(span);
         }
@@ -2554,6 +2575,10 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     textDecorationColor: 'var(--rl-color)',
     textDecorationThickness: '1px',
   },
+  // The old place of moved blocks: a double strikethrough, after Word's marks for a move, as a
+  // moved row's old place has (#2235).
+  '.rl-del.rl-moved': { textDecorationStyle: 'double' },
+  '.rl-ghost-table.rl-ghost-moved .rl-del': { textDecorationStyle: 'double' },
   // Text whose formatting changed: a quiet dotted underline in its author's color.
   '.rl-fmt': {
     textDecorationLine: 'underline',
