@@ -1,3 +1,4 @@
+// @whole-tree: the workflows and the workspace's packages
 // The website's workflows run for every package and plugin the embed bundles (#1418): a change to
 // the review panel broke the site, and the website job, which a pull request ran only for the site
 // and the embed themselves, never saw it. The lists are held to the embed's workspace

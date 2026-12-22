@@ -17,7 +17,13 @@ export default defineConfig({
     // Vitest otherwise blanks every stylesheet.
     css: { include: /\.css\?raw$/ },
     // A change to CI's workflows runs every test in a pull request's run (`--changed`), as it sets
-    // every flag of the run's other jobs (ci.yml, `changes`).
-    forceRerunTriggers: [...configDefaults.forceRerunTriggers, '**/.github/workflows/**'],
+    // every flag of the run's other jobs (ci.yml, `changes`). So does a change to a fixture, which
+    // tests read rather than import, so that `--changed` can't follow (scripts/whole-tree.test.ts);
+    // fixtures change in a few commits a month.
+    forceRerunTriggers: [
+      ...configDefaults.forceRerunTriggers,
+      '**/.github/workflows/**',
+      '**/fixtures/**',
+    ],
   },
 });

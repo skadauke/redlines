@@ -1,3 +1,4 @@
+// @whole-tree: reads docs/format.md, the spec of record
 import { readFileSync } from 'node:fs';
 import { micromark } from 'micromark';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';

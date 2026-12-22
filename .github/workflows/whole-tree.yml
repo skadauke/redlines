@@ -1,0 +1,57 @@
+# The tests that hold the whole tree, for the changes `ci.yml` leaves out (#2195). A test that finds
+# the files it holds by listing the repository's folders, or reads a file outside its own sources,
+# starts with a `// @whole-tree` line (scripts/whole-tree.test.ts). `ci.yml` runs them in every thin
+# run, whatever the change reaches; it doesn't run for a change only to docs, the website or
+# Markdown, and several of these read those (docs/format.md, docs/design.md, docs/demo, the
+# repository's documents, the skill's text). This runs them for exactly those paths, so that every
+# pull request and every push to main or an Epic's branch runs them in one workflow or the other.
+# A change to both docs and code runs them in both, twice: seconds, and simpler than one workflow
+# that tells the two apart. The tests themselves take seconds; the install takes most of the job.
+name: Whole tree
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'website/**'
+      - '**/*.md'
+  push:
+    branches: [main, 'epic/**']
+    paths:
+      - 'docs/**'
+      - 'website/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whole-tree-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: The tests that hold the whole tree
+        run: |
+          mapfile -t files < <(git grep -l -E '^// @whole-tree(:|$)' -- '*.test.ts')
+          # With no file named, vitest would run every test.
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::No test has a // @whole-tree line"; exit 1; }
+          printf '%s\n' "${files[@]}"
+          pnpm exec vitest run "${files[@]}"
