@@ -429,6 +429,9 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
 function play(editor: Editor, step: Step): boolean {
   const { view } = editor;
   if (typeof step === 'string') return press(view, step);
+  // The whole document parsed first, for every step: typing and a decision read the tree too, and
+  // after the step before CodeMirror parsed for a moment only, which a stall uses up (#2121).
+  forceParsing(view, view.state.doc.length, 5000);
   if ('type' in step) {
     view.dispatch(view.state.replaceSelection(step.type), { userEvent: 'input.type' });
   } else if ('paste' in step) {

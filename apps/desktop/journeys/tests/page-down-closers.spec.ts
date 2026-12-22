@@ -31,6 +31,9 @@ async function landings(j: Journey, column: number): Promise<string[]> {
   for (let i = 1; i <= 40; i++) {
     const at = text.indexOf(`Filler line ${i} `) + column;
     await j.place(at);
+    // Scrolled to the caret first: a page is measured from where the view stands, and the place's
+    // scroll is drawn a frame later (a ⇟ sent before it landed at column 0, once, under load).
+    await j.settle();
     await j.press('PageDown');
     const caret = await j.caret();
     // The short row is the one whose hidden closers the move may be taken back to.
@@ -93,6 +96,7 @@ async function taskLandings(j: Journey, column: number): Promise<string[]> {
   for (let i = 15; i <= 30; i++) {
     const text = await j.cmText();
     await j.place(text.indexOf(`Filler line ${i} `) + column);
+    await j.settle();
     await j.press('PageDown');
     const caret = await j.caret();
     out.push(
