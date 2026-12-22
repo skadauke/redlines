@@ -23,8 +23,10 @@ export function parseAtSelection(view: EditorView): void {
 }
 
 /**
- * Before any key's binding runs, and before typed text goes in, the document is parsed through the
- * caret's block and the next (`parseThrough`).
+ * Before any key's binding runs, before the page's paragraph and line break inputs (dictation, Voice
+ * Control, an input method's Return, which reach the editor as `beforeinput`, not as keys), and
+ * before typed text goes in, the document is parsed through the caret's block and the next
+ * (`parseThrough`).
  */
 export function parseAhead(): Extension {
   return [
@@ -38,9 +40,25 @@ export function parseAhead(): Extension {
         },
       ]),
     ),
-    EditorView.inputHandler.of((view, _from, to) => {
-      parseThrough(view, to);
-      return false;
-    }),
+    Prec.highest(
+      EditorView.domEventHandlers({
+        beforeinput(event, view) {
+          if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') {
+            parseAtSelection(view);
+          }
+          return false;
+        },
+      }),
+    ),
+    // Typed text that comes with a key was parsed for by the key's binding above; this is for text
+    // with no key (an input method's, dictation's). No reader on typing's path needs it today, since
+    // each parses through its block itself (`treeThrough`); it keeps the view's tree through the
+    // text for a reader of `syntaxTree` added later.
+    Prec.highest(
+      EditorView.inputHandler.of((view, _from, to) => {
+        parseThrough(view, to);
+        return false;
+      }),
+    ),
   ];
 }

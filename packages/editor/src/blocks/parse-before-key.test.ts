@@ -2,7 +2,7 @@
 // A key, typing and a command judge their block on a tree that reaches it (#2115, #2172).
 import * as language from '@codemirror/language';
 import { markdown } from '@codemirror/lang-markdown';
-import { EditorState } from '@codemirror/state';
+import { EditorSelection, EditorState } from '@codemirror/state';
 import { runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor } from '../index.ts';
@@ -164,6 +164,13 @@ const CALLERS: [string, string, Script['keys'], on: string, off: string][] = [
     '| a |⏎| - |⏎| b<ins><br><br>X</ins> |⏎⏎Next.',
     '| a |⏎| - |⏎| b<br><br>X |⏎⏎Next.',
   ],
+  [
+    'commands.ts: a command run by the registry (Bold over a bold word), which parses first',
+    'a **[bold]** c',
+    [{ command: 'format.bold' }],
+    'a <fmt -bold>bold</fmt> c',
+    'a bold c',
+  ],
 ];
 
 const callerRows: Script[] = CALLERS.flatMap(([name, doc, keys, on, off]) =>
@@ -206,6 +213,80 @@ function tightList(): void {
   }
 }
 
+/**
+ * The page's paragraph and line break inputs (dictation, Voice Control, an input method's Return),
+ * which reach the editor as `beforeinput`, not as keys, at the end of a table's last row after
+ * `BEFORE`: a `<br>` in the cell, as Return gives. Unhandled, the browser's own break would go
+ * into the row.
+ */
+function inputBreak(inputType: 'insertParagraph' | 'insertLineBreak', tracking: boolean): void {
+  const doc = LF(BEFORE) + '| a |\n| - |\n| b |';
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc,
+    author: { handle: 'ada', name: 'Ada Lovelace' },
+    tracking,
+  });
+  try {
+    if (!stalled) language.forceParsing(editor.view, doc.length, 5000);
+    editor.view.dispatch({ selection: { anchor: doc.length - 2 } });
+    const event = new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true });
+    editor.view.contentDOM.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    const file = shorten(editor.getDoc().replace(/\n*<!-- redlines[^]*$/, ''));
+    expect(file.slice(LF(BEFORE).length)).toBe(
+      tracking ? '| a |\n| - |\n| b<ins><br></ins> |' : '| a |\n| - |\n| b<br> |',
+    );
+  } finally {
+    editor.destroy();
+    parent.remove();
+  }
+}
+
+/**
+ * Backspace after the first character of a wrapped row keeps the caret on that row (#1555), on the
+ * first key at the end of a long document, whose parse puts a new state in the view before the key
+ * (`wrap-caret.ts` notes the row by the document and the selection, not the state). The rows are
+ * the test's own, as in `wrap-caret.test.ts`: happy-dom has no layout.
+ */
+function wrappedBackspace(): void {
+  const long =
+    'The quick brown fox jumps over the lazy dog while the rest of this sentence keeps going so that it wraps onto a second row.';
+  const doc =
+    Array.from({ length: 3000 }, (_, k) => `Paragraph ${k}.`).join('\n\n') + `\n\n${long}\n`;
+  const start = doc.indexOf('The quick');
+  const wrap = start + long.indexOf('it wraps');
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada Lovelace' } });
+  const { view } = editor;
+  try {
+    vi.spyOn(view, 'moveToLineBoundary').mockImplementation((range, forward) => {
+      const line = view.state.doc.lineAt(range.head);
+      const wraps = line.from === start;
+      const upper = range.head < wrap || (range.head === wrap && range.assoc < 0);
+      const [from, to] = !wraps
+        ? [line.from, line.to]
+        : upper
+          ? [line.from, wrap]
+          : [wrap, line.to];
+      return EditorSelection.cursor(forward ? to : from, forward ? -1 : 1);
+    });
+    view.dispatch({ selection: EditorSelection.create([EditorSelection.cursor(wrap + 1, -1)]) });
+    // The tree stops short of the paragraph: the key's parse dispatches before the key.
+    expect(language.syntaxTree(view.state).length).toBeLessThan(start);
+    view.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }),
+    );
+    const { main } = view.state.selection;
+    expect({ head: main.head, assoc: main.assoc }).toEqual({ head: wrap, assoc: 1 });
+  } finally {
+    editor.destroy();
+    parent.remove();
+  }
+}
+
 for (const [clock, before] of [
   ['a normal clock, parsed between steps', () => {}],
   ['a clock that jumps 25 ms a reading, nothing parsed between steps', stall],
@@ -221,6 +302,14 @@ for (const [clock, before] of [
       before();
       tightList();
     });
+    for (const inputType of ['insertParagraph', 'insertLineBreak'] as const) {
+      for (const tracking of [false, true]) {
+        it(`a beforeinput ${inputType} at the end of a table's row, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+          before();
+          inputBreak(inputType, tracking);
+        });
+      }
+    }
     for (const row of callerRows) {
       it(row.name, () => {
         before();
@@ -229,6 +318,10 @@ for (const [clock, before] of [
     }
   });
 }
+
+it('Backspace on a wrapped row keeps its side on the first key at the end of a long document', () => {
+  wrappedBackspace();
+});
 
 describe('treeThrough', () => {
   const doc = Array.from({ length: 3000 }, (_, k) => `Paragraph ${k}, a line of text.`).join(
