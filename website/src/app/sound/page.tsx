@@ -5,7 +5,7 @@ import { Footer } from '../../../components/footer';
 import { BrandMark } from '../../../components/icons';
 import { Points, Rich, SectionBody, SectionTitle, cardGrid } from '../../../components/section';
 import { SoundDiagram } from '../../../components/sound-diagram';
-import { links, sound } from '../../../lib/site';
+import { links, socialImage, sound } from '../../../lib/site';
 import { product } from '../../../site.config.mjs';
 
 // As the layout does for the home page: the canonical and Open Graph URLs only where the deploy
@@ -22,8 +22,8 @@ export const metadata: Metadata = {
     title: sound.title,
     description: sound.description,
     ...(siteUrl ? { url: '/sound/' } : {}),
-    // The site's social image (src/app/opengraph-image.png), which a page's own openGraph replaces.
-    images: [{ url: '/opengraph-image.png', width: 1200, height: 630, type: 'image/png' }],
+    // A page's own openGraph replaces the layout's, image and all.
+    images: [socialImage],
   },
 };
 

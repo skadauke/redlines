@@ -249,7 +249,7 @@ repo root.
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
-  allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
+  allowance (48 KB for the website's embed, 56 KB for the core's since #2140), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
   Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
   bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
