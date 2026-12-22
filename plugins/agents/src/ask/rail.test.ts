@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeProvider, fakeRelay } from '../fake-provider.ts';
 import { createMacAgents } from '../mac-agents.ts';
 import { type Ask, createAsk } from './index.ts';
+import { parsed } from '@redlines/editor/test-editors';
 
 // Ask in the real comment rail: the review interface's rail with its notes, and Ask wired to it
 // through `pinToRail`, as the app wires them (apps/desktop/src/main.ts). happy-dom lays nothing
@@ -91,7 +92,7 @@ async function mount(doc = DOC) {
   });
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada });
+  const editor = parsed(createEditor(parent, { doc, author: ada }));
   // happy-dom fires `selectionchange` while CodeMirror writes a focused editor's selection, in the
   // middle of the update that writes it: the keyboard stays out of the editor here.
   editor.view.focus = () => {};

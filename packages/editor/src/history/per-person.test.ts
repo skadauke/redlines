@@ -12,6 +12,7 @@ import { intentAnnotation } from '../tracked/intent.ts';
 import { refusedEditEffect, setTrackingEffect } from '../tracked/typing.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
 import { history, historyField, remoteStep, undoDepth } from './history.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -23,18 +24,20 @@ function made(doc: string, tracking: boolean) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const said: string[] = [];
-  const editor = createEditor(parent, {
-    doc,
-    author: { handle: 'ada', name: 'Ada Lovelace' },
-    tracking,
-    extensions: [
-      EditorView.updateListener.of((update) => {
-        for (const tr of update.transactions)
-          for (const effect of tr.effects)
-            if (effect.is(refusedEditEffect)) said.push(effect.value);
-      }),
-    ],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      tracking,
+      extensions: [
+        EditorView.updateListener.of((update) => {
+          for (const tr of update.transactions)
+            for (const effect of tr.effects)
+              if (effect.is(refusedEditEffect)) said.push(effect.value);
+        }),
+      ],
+    }),
+  );
   open.push(editor);
   return { editor, said };
 }

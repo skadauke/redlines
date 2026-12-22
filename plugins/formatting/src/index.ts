@@ -7,10 +7,12 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type EditorState, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
+  acceptChoices,
+  askAccept,
   askUntrackedEdit,
   type Author,
   boxChange,
@@ -23,6 +25,7 @@ import {
   commandsSettled,
   type Editor,
   isAskingAhead,
+  joinsNewestStep,
   markupViewFacet,
   parsedField,
   pastHidden,
@@ -123,8 +126,12 @@ const NO_CODE_IN_CONTAINER =
  * (a tracked insertion can't end with an empty quote line, which would take the block after it). */
 const ALERT = '> [!NOTE]\n> Text';
 const ALERT_BODY = 'Text';
-/** The commands that wrap a selection, or insert below one that holds a table (#555). */
-const WRAPS = new Set(['block.code', 'block.alert']);
+/** An empty quote with Track Changes on: its text is selected, to type over. */
+const QUOTE = '> Text';
+const QUOTE_BODY = 'Text';
+/** The commands that wrap a selection, or insert below one that holds a table (#555); Quote puts
+ * the table in the quote with the other blocks (#1882). */
+const WRAPS = new Set(['block.code', 'block.alert', 'block.quote']);
 /** Whether a selection of text reaches out of the one table it is in (or starts outside any). */
 const reachesOut = (state: EditorState): boolean => {
   const { from, to, empty } = state.selection.main;
@@ -133,9 +140,6 @@ const reachesOut = (state: EditorState): boolean => {
 /** Said where a selection can't be wrapped and the block goes below it instead (not a refusal). */
 const NOT_WRAPPED =
   'The selection holds a table, an image or changes that are pending, so the block was put below it.';
-/** What Quote writes where it inserts one: a body whose text is selected, as Alert's is. */
-const QUOTE = '> Text';
-const QUOTE_BODY = 'Text';
 /**
  * The text before a caret that is at the very start of a block's first line: nothing, or only the
  * markers of a heading, a quote, a list item and its box, which the caret is in front of the text of.
@@ -163,6 +167,41 @@ const INLINE_WORD: Record<InlineFormat, string> = {
   sub: 'subscript',
   sup: 'superscript',
 };
+
+/** What a format is called, for a sentence that takes it away. */
+const INLINE_NOUN: Record<InlineFormat, string> = {
+  bold: 'bold',
+  italic: 'italic',
+  strike: 'strikethrough',
+  code: 'code',
+  sub: 'subscript',
+  sup: 'superscript',
+};
+
+/**
+ * What the question of accepting asks last, for a format change (#2080): the keys' "Make the
+ * edit?" with the format's name, "Make the text bold?".
+ */
+function askOf(op: FormatOp): string {
+  switch (op.kind) {
+    case 'inline':
+      return op.on
+        ? `Make the text ${INLINE_WORD[op.format]}?`
+        : `Remove the ${INLINE_NOUN[op.format]}?`;
+    case 'clear':
+      return 'Clear the formatting?';
+    case 'link':
+      return op.url === null ? 'Remove the link?' : 'Make the link?';
+    case 'check':
+      return op.checked ? 'Check the box?' : 'Uncheck the box?';
+    case 'quote':
+      return op.on ? 'Put the text in a quote?' : 'Take the text out of its quote?';
+    case 'indent':
+      return op.by > 0 ? 'Indent the item?' : 'Outdent the item?';
+    default:
+      return 'Make the edit?';
+  }
+}
 
 /** Whether the text of a cell is inside one node of `name` from end to end (hidden markers aside). */
 function wholeIn(state: EditorState, cell: { textFrom: number; textTo: number }, name: string) {
@@ -221,13 +260,41 @@ function activeBlocks(state: EditorState): Set<string> {
 const activeBlocksCache = new WeakMap<EditorState, Set<string>>();
 
 function computeActiveBlocks(state: EditorState): Set<string> {
-  const nodes = atSelection(state);
+  // (One reading of the tree for them all: the menus ask at every change.)
+  const tree = syntaxTree(state);
+  const { empty, head, from, to } = state.selection.main;
+  const chain = (pos: number, side: -1 | 0 | 1) => {
+    const found: SyntaxNode[] = [];
+    for (let node: SyntaxNode | null = tree.resolveInner(pos, side); node; node = node.parent) {
+      found.push(node);
+    }
+    return found;
+  };
+  const nodes = empty ? chain(head, 0) : chain(from, 1);
   const on = new Set<string>();
+  // Quote is on where one quote holds all of the selection, its first and last place too: what it
+  // then takes off its blocks (format §2.6, "Quote levels", #1882). A selection that reaches out
+  // of a quote is in none: Quote puts its blocks in one.
+  const inQuote = (node: SyntaxNode) =>
+    node.name === 'Blockquote' && node.from <= from && to <= node.to;
+  if (chain(from, 1).some(inQuote) || chain(from, -1).some(inQuote)) on.add('block.quote');
+  // Or where every block of the top level that the selection touches is a quote: two paragraphs
+  // that Quote with Track Changes on made a quote each, which it then takes off again (#1958).
+  if (!empty && !on.has('block.quote')) {
+    const touched: SyntaxNode[] = [];
+    for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+      if (node.to > from && node.from < to && !/^(?:Comment|CommentBlock)$/.test(node.name)) {
+        touched.push(node);
+      }
+    }
+    if (touched.length > 1 && touched.every((node) => node.name === 'Blockquote')) {
+      on.add('block.quote');
+    }
+  }
   let list = false;
   for (const { name } of nodes) {
     const heading = HEADING.exec(name)?.[1];
     if (heading) on.add(`block.h${heading}`);
-    else if (name === 'Blockquote') on.add('block.quote');
     else if (CODE_BLOCK.has(name)) on.add('block.code');
     else if (name === 'Task') {
       on.add('block.task');
@@ -383,7 +450,13 @@ function blockReason(
   const toggledOff = to !== 'p' && activeBlocks(state).has(id);
   // An item nested in another is grayed for what holds it (`containerReason`); one at the left edge
   // is taken out of its list where the format can (#1601), and the click says why where it can't.
-  if (onlyEmptyItems(state)) return ITEM_NEEDS_TEXT_HINT;
+  // A bulleted or a numbered list is made of them where the format makes it (#1601).
+  if (onlyEmptyItems(state)) {
+    if (toggledOff || (to !== 'ul' && to !== 'ol')) return ITEM_NEEDS_TEXT_HINT;
+    const said = formatSays(state, to);
+    if (said === PENDING) return PENDING;
+    return said === undefined ? undefined : ITEM_NEEDS_TEXT_HINT;
+  }
   // Grayed only where the format refuses it (#1601), so that a command the click would make is
   // never grayed: for what holds the block, in the format's words where it says them, or in the
   // words of what holds it where the format first says another thing of the same block (the second
@@ -618,12 +691,25 @@ function changeTextOf(state: EditorState, range: Range): Range | undefined {
   return undefined;
 }
 
-/** Whether `range` lies inside one marker comment of a change. */
+/**
+ * Whether `range` lies inside one marker comment of a change. A line that a marker starts is an HTML
+ * block to the editor's parse, the text after the marker with it: there, only the markers the format
+ * reads count, so that the text of a paragraph or an item that another person inserted is text
+ * (#2080).
+ */
 function inMarker(state: EditorState, range: Range): boolean {
-  return around(state, range.from, 1).some(
-    ({ name, from, to }) =>
-      (name === 'Comment' || name === 'CommentBlock') && from <= range.from && to >= range.to,
-  );
+  return around(state, range.from, 1).some(({ name, from, to }) => {
+    if (from > range.from || to < range.to) return false;
+    if (name === 'Comment') return true;
+    if (name !== 'CommentBlock') return false;
+    const markers = state
+      .field(parsedField)
+      .marks.flatMap((mark) => mark.segments.flatMap((segment) => [segment.open, segment.close]))
+      .filter((marker) => marker !== undefined);
+    // A comment of the author's own, with no marker in it, is one comment, as before.
+    if (!markers.some((marker) => from <= marker.from && marker.to <= to)) return true;
+    return markers.some((marker) => marker.from <= range.from && range.to <= marker.to);
+  });
 }
 
 /** The task item that starts at `pos`, or null where no task box is. */
@@ -695,6 +781,32 @@ function personOf(author: Author): Person {
  *
  * Register before the review interface, so that Add Comment is the last item of Format.
  */
+/** The syntax a line of an item with no text is made of: quote markers, indentation, its marker
+ * and box. */
+const EMPTY_ITEM_LINE = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/;
+
+/**
+ * Where the caret goes in the new text of a replacement written as `insert` (its opener
+ * `opener` characters long) for an item with no text on line `line`, the replacement starting on
+ * line `first`: in the new text's line as many lines down from its start, which must be an item with
+ * no text too, after its syntax. An offset in `insert`, counting a line break as one; null where
+ * that line is no such item.
+ */
+function emptyItemIn(insert: string, opener: number, first: Line, line: Line): number | null {
+  let lines = insert.slice(opener).split(/\r\n?|\n/);
+  let at = opener;
+  // An opener alone on its line: the new text starts on the line under it.
+  if (opener > 0 && lines.length > 1 && lines[0] === '') {
+    lines = lines.slice(1);
+    at += 1;
+  }
+  const down = line.number - first.number;
+  const target = lines[down];
+  if (target === undefined || !EMPTY_ITEM_LINE.test(target)) return null;
+  for (let n = 0; n < down; n++) at += lines[n]!.length + 1;
+  return at + target.length;
+}
+
 export function createFormatting(editor: Editor, options: FormattingOptions): () => void {
   const { view } = editor;
   /** How many notices have been shown, to know whether a refusal said something. */
@@ -741,8 +853,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (changes.length === 0) return false;
     const before = view.state.doc;
     const tracked = view.state.field(trackingField);
+    const caret = caretInReplacement(changes);
     view.dispatch({
       changes: changes.map(({ from, to, insert }) => ({ from, to, insert })),
+      ...(caret === null ? {} : { selection: { anchor: caret } }),
       annotations: [
         isolateHistory.of('full'),
         ...(final ? [trackedEditAnnotation.of(true)] : []),
@@ -756,6 +870,50 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       view.dispatch({ effects: setViewModeEffect.of(view.state.facet(markupViewFacet)) });
     }
     return view.state.doc !== before;
+  };
+
+  /**
+   * Where the caret goes when a change replaces its whole line, as a format change written as the
+   * replacement of its unit does (a list, a paragraph, format §3.12): in the same text in the new
+   * text, past the line's syntax (a list item's bullet, a quote's `>`), where that text is there
+   * once. Null elsewhere, where the caret maps as the change moves it. (Mapped, it would go to the
+   * replacement's start, out of the block it was in: Body in a list put it at the heading above,
+   * #2082.)
+   */
+  const caretInReplacement = (changes: readonly TextChange[]): number | null => {
+    const { selection, doc } = view.state;
+    const { head, empty } = selection.main;
+    if (!empty) return null;
+    const line = doc.lineAt(head);
+    // (Another change may stand beside it: the ledger's entry, at the end of the file.)
+    const change = changes.find(({ from, to }) => from <= line.from && to >= line.to);
+    if (!change) return null;
+    const syntax = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?/.exec(
+      line.text,
+    )![0].length;
+    const start = line.from + syntax;
+    const text = doc.sliceString(start, line.to);
+    // The new text follows the replacement's opener.
+    const opener = /^<!--(?:sub|ins) [^]*?-->/.exec(change.insert)?.[0].length ?? 0;
+    const moved = () =>
+      ChangeSet.of(
+        changes.map(({ from, to, insert }) => ({ from, to, insert })),
+        doc.length,
+      );
+    if (text.trim() === '' && syntax > 0 && head >= start) {
+      // An item with no text (#2106): its line, counted from the replacement's start, in the new
+      // text, which is an item with no text too; the caret after its marker and box.
+      const at = emptyItemIn(change.insert, opener, doc.lineAt(change.from), line);
+      return at === null ? null : moved().mapPos(change.from, -1) + at;
+    }
+    if (head < start || text.trim() === '' || text.includes('<!--')) return null;
+    // Up to its closer, whose id may hold the same letters as a short text.
+    const id = /^<!--(?:sub|ins) ([a-z0-9]+)/.exec(change.insert)?.[1];
+    const closer = id === undefined ? -1 : change.insert.lastIndexOf(`<!--/${id}-->`);
+    const newText = closer < 0 ? change.insert : change.insert.slice(0, closer);
+    const at = newText.indexOf(text, opener);
+    if (at < 0 || newText.indexOf(text, at + 1) >= 0) return null;
+    return moved().mapPos(change.from, -1) + at + (head - start);
   };
 
   /** Where ids come from: the editor's source when it has one (a session, a test), else the system's. */
@@ -806,6 +964,72 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     });
   };
 
+  /**
+   * A format change that `error` refused with Track Changes off, where pending changes are in its
+   * way (#2080, design §3.4): the smallest set of them whose acceptance lets it be written is
+   * offered, in the keys' words with the format's name ("Making this edit accepts Bo Chen's 1
+   * pending change in this paragraph. Make the text bold?"), and Make Edit accepts them and makes
+   * it. False where no set does, and the refusal stands.
+   */
+  const askedAccept = (
+    request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
+    userEvent: string,
+  ): boolean => {
+    const { state } = view;
+    if (state.field(trackingField)) return false;
+    const written = (doc: string, ranges: readonly Range[]) => {
+      try {
+        const made = writeFormat(doc, {
+          ...request,
+          ranges,
+          tracking: false,
+          author: personOf(options.author),
+          time: ledgerTime(new Date()),
+          dialect: view.state.facet(dialectFacet),
+          ...sourceOf(),
+        });
+        return made.changes.length > 0 ? made : undefined;
+      } catch (error) {
+        if (error instanceof EditError) return undefined;
+        throw error;
+      }
+    };
+    for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
+      const ranges = request.ranges.map((range) => ({
+        from: choice.changes.mapPos(range.from, 1),
+        to: choice.changes.mapPos(range.to, -1),
+      }));
+      // A range inside text that accepting takes away has nowhere to go.
+      if (ranges.some((range) => range.from > range.to)) continue;
+      if (!written(choice.changes.apply(state.doc).toString(), ranges)) continue;
+      return askAccept(view, {
+        title: choice.words.title,
+        make: (at) => {
+          at.dispatch({
+            changes: choice.changes,
+            annotations: [isolateHistory.of('before'), trackedEditAnnotation.of(true)],
+            userEvent,
+          });
+          // Written again on the text the acceptance left, with ids drawn now, and one step with it
+          // to undo, as a key's is.
+          const made = written(at.state.doc.toString(), ranges);
+          if (!made) return;
+          at.dispatch({
+            changes: made.changes.map(({ from, to, insert }) => ({ from, to, insert })),
+            annotations: [
+              joinsNewestStep.of(true),
+              trackedEditAnnotation.of(true),
+              recordedAs(made.intent),
+            ],
+            userEvent,
+            scrollIntoView: true,
+          });
+        },
+      });
+    }
+    return false;
+  };
+
   /** Changes the format of `range`: tracked, or written directly with Track Changes off. */
   const format = (
     range: Range,
@@ -832,6 +1056,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -992,6 +1217,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -1214,12 +1440,22 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ]);
   };
 
-  const quoteBlock = (): boolean => {
-    if (!editable()) return false;
-    if (view.state.selection.main.empty || wrapRange() === null) {
-      return insertBlock(QUOTE, '> ', 2, QUOTE_BODY.length, true, insertAt(true));
+  /**
+   * Quote (#1882): puts the blocks of the selection in a quote, or, where one quote holds the
+   * selection, takes that quote off them (format §2.6, "Quote levels"). The blocks stay what they
+   * are: a heading a heading, a list a list. On an empty paragraph it writes the quote's `> `
+   * there, as typing it does (#170); with Track Changes on, `> Text` with its text selected, as
+   * Insert Quote did, since a tracked insertion can't end in a bare `> ` (review of #1958).
+   */
+  const quoteLevel = (): boolean => {
+    const { from, to, empty } = view.state.selection.main;
+    if (empty && onEmptyLine()) {
+      return view.state.field(trackingField)
+        ? putOnEmptyLine(QUOTE, '> ', 2, QUOTE_BODY.length)
+        : putOnEmptyLine('> ', '> ', 2);
     }
-    return wrapped('');
+    const on = !activeBlocks(view.state).has('block.quote');
+    return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
 
   const calloutBlock = (): boolean => {
@@ -1404,12 +1640,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     group,
     ...fields,
     // Run past its gray (a caller that doesn't ask the registry), a block command in a cell still
-    // writes nothing: Code Block and Alert would put their block below the table (#1601).
+    // writes nothing: Code Block and Alert would put their block below the table (#1601). Quote
+    // puts the table in a quote, or takes the quote off it: a table is one of the blocks it takes.
     run: (...args) => {
       if (
         menu !== 'format' &&
         selectionInTable(view.state) &&
-        !(WRAPS.has(fields.id) && reachesOut(view.state))
+        !(WRAPS.has(fields.id) && reachesOut(view.state)) &&
+        fields.id !== 'block.quote'
       ) {
         notice(NOT_IN_CELL_HINT);
         return false;
@@ -1423,7 +1661,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       if (
         menu !== 'format' &&
         selectionInTable(state) &&
-        !(WRAPS.has(fields.id) && reachesOut(state))
+        !(WRAPS.has(fields.id) && reachesOut(state)) &&
+        fields.id !== 'block.quote'
       ) {
         return NOT_IN_CELL_HINT;
       }
@@ -1738,7 +1977,16 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     ...([1, 2, 3, 4, 5, 6] as const).map((level) =>
       blockCommand(`block.h${level}`, `Heading ${level}`, `Mod-${level}`, `h${level}`, 'type'),
     ),
-    blockCommand('block.quote', 'Quote', 'Mod-Alt-q', 'quote', 'list'),
+    // One command for a quote (#1882), in the Paragraph menu, the toolbar and its search: checked
+    // where a quote holds the selection, which it then takes off its blocks.
+    command('paragraph', 'list', {
+      id: 'block.quote',
+      title: 'Quote',
+      shortcut: 'Mod-Alt-q',
+      structure: ['heading', 'quote', 'list'],
+      run: quoteLevel,
+      isActive: (state) => activeBlocks(state).has('block.quote'),
+    }),
     blockCommand('block.ul', 'Bulleted List', 'Mod-Alt-u', 'ul', 'list'),
     blockCommand('block.ol', 'Numbered List', 'Mod-Alt-o', 'ol', 'list'),
     blockCommand('block.task', 'Task List', 'Mod-Alt-x', 'task', 'list'),
@@ -1784,27 +2032,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // changed from the menu in its title; selected blocks are wrapped in one instead.
       run: calloutBlock,
     }),
-    // Quote as Insert has it (#555): an empty quote by the placement rule, or the selected blocks
-    // in one. The Paragraph menu's Quote (⌥⌘Q) is another command, which changes the block.
-    {
-      id: 'insert.quote',
-      title: (state) => (state.selection.main.empty ? 'Insert Quote' : 'Make Selection a Quote'),
-      disabledReason: (state) =>
-        rawTracked(state)
-          ? RAW_FORMAT
-          : selectionInTable(state) && !reachesOut(state)
-            ? NOT_IN_CELL_HINT
-            : undefined,
-      isActive: (state) => activeBlocks(state).has('block.quote'),
-      // Run past its gray in a cell, it writes nothing, as the commands made by `command` do.
-      run: () => {
-        if (selectionInTable(view.state) && !reachesOut(view.state)) {
-          notice(NOT_IN_CELL_HINT);
-          return false;
-        }
-        return quoteBlock();
-      },
-    },
     command('insert', 'insert', {
       id: 'block.rule',
       title: 'Horizontal Rule',
@@ -1885,7 +2112,6 @@ export const plugin: Plugin = {
         { id: 'block.table', title: 'Table', shortcut: 'Mod-Alt-t' },
         { id: 'block.details', title: 'Collapsible Section' },
         { id: 'block.alert', title: 'Alert' },
-        { id: 'insert.quote', title: 'Insert Quote' },
         { id: 'block.rule', title: 'Horizontal Rule' },
         { id: 'block.indent', title: 'Indent', shortcut: 'Mod-]' },
         { id: 'block.outdent', title: 'Outdent', shortcut: 'Mod-[' },

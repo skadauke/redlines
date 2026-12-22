@@ -17,6 +17,12 @@ export interface MenuCommands {
   openRecent(path: string): void;
   /** Empties Open Recent. */
   clearRecent(): void;
+  /**
+   * File › Back and Forward (#1865): the file this window showed before the one it shows, and the
+   * one it went back from, as a browser steps through its pages (file-history.ts).
+   */
+  goBack(): void;
+  goForward(): void;
   save(): void;
   saveAs(): void;
   saveCopyWithPictures(): void;
@@ -53,6 +59,7 @@ export interface MenuCommands {
    * only while Redlines shows.
    */
   switchLook(): void;
+  /** Shows the sidebar at what it showed last, Files or Chat, or hides it. */
   toggleSidebar(): void;
   /** Opens the sidebar at the document's chat, or closes it when it is showing the chat. */
   showChat(): void;
@@ -105,6 +112,14 @@ export interface MenuCommands {
   revealDevLog?(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
+  /**
+   * Help › Start as a New Install… and Restore My Setup, in dev builds only (#1874): everything a
+   * first run wouldn't find is set aside, and put back. Restore can be chosen while a setup is set
+   * aside.
+   */
+  startAsNewInstall?(): void;
+  restoreSetup?(): void;
+  canRestoreSetup?(): boolean;
 }
 
 /** What rows can follow: their check marks, whether they can be chosen, and their labels. */
@@ -139,6 +154,10 @@ export interface MenuState {
   quartoRender?: boolean;
   /** The files Open Recent lists, newest first: those that are still there. */
   recent: readonly string[];
+  /** Whether this window has shown a file before the one it shows, for File › Back (#1865). */
+  canGoBack?: boolean;
+  /** Whether Back left a file ahead, for File › Forward. */
+  canGoForward?: boolean;
   /** The editor's `EditorUiState.activeCommands`. */
   activeCommands: readonly string[];
   /** The editor's `EditorUiState.enabledCommands`. */
@@ -411,6 +430,21 @@ export function appMenuModel(
           },
         },
         SEPARATOR,
+        // Between the files this window has shown (#1865), with no button on screen. ⌃⌘← and ⌃⌘→:
+        // ⌥⌘← and ⌥⌘→ are a table's Insert Column Left and Right, and ⌘[ and ⌘] Outdent and Indent.
+        {
+          text: 'Back',
+          accelerator: 'Ctrl+Cmd+ArrowLeft',
+          action: () => commands.goBack(),
+          enabled: (state) => state.canGoBack === true,
+        },
+        {
+          text: 'Forward',
+          accelerator: 'Ctrl+Cmd+ArrowRight',
+          action: () => commands.goForward(),
+          enabled: (state) => state.canGoForward === true,
+        },
+        SEPARATOR,
         { text: 'Save', accelerator: 'CmdOrCtrl+S', action: () => commands.save() },
         { text: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', action: () => commands.saveAs() },
         // One file for sending, each picture inside it; the document is unchanged (#1604).
@@ -544,7 +578,7 @@ export function appMenuModel(
             ...zoomKey,
           },
           SEPARATOR,
-          // Text Zoom's keys keep the Mac's Ctrl and Cmd off the Mac too, as Show Files' do: a row
+          // Text Zoom's keys keep the Mac's Ctrl and Cmd off the Mac too, as Show Sidebar's do: a row
           // has one accelerator for every platform, and Windows and Linux get keys of their own
           // when they are supported.
           {
@@ -566,12 +600,12 @@ export function appMenuModel(
             enabled: (state) => state.textSize > TEXT_LEAST,
           },
           SEPARATOR,
+          // The sidebar holds the files and the chat (#1892): one name for it, everywhere.
           {
-            text: 'Show Files',
+            text: 'Show Sidebar',
             accelerator: 'Ctrl+Cmd+S',
             action: () => commands.toggleSidebar(),
-            textFor: (state) =>
-              state.sidebarOpen && state.sidebarView !== 'chat' ? 'Hide Files' : 'Show Files',
+            textFor: (state) => (state.sidebarOpen ? 'Hide Sidebar' : 'Show Sidebar'),
           },
           {
             text: 'Show Chat',
@@ -667,6 +701,19 @@ export function appMenuModel(
           : []),
         ...(commands.replayOnboarding
           ? [{ text: 'Replay Onboarding', action: () => commands.replayOnboarding?.() }]
+          : []),
+        ...(commands.startAsNewInstall && commands.restoreSetup
+          ? [
+              {
+                text: 'Start as a New Install…',
+                action: () => commands.startAsNewInstall?.(),
+              },
+              {
+                text: 'Restore My Setup',
+                action: () => commands.restoreSetup?.(),
+                enabled: () => commands.canRestoreSetup?.() === true,
+              },
+            ]
           : []),
         SEPARATOR,
         { text: 'Show Agent Logs', action: () => commands.showAgentLogs() },

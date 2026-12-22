@@ -13,8 +13,11 @@ import {
   type Script,
   scriptRows,
 } from './script.ts';
+import { markdown } from '@codemirror/lang-markdown';
+import { EditorSelection, EditorState } from '@codemirror/state';
+import { GFM } from '@lezer/markdown';
 import { fuzzCount, seeded } from '../../../format/src/random-docs.ts';
-import { pastedItems } from './paste.ts';
+import { outermostList, parseClock, pastedItems, planRest } from './paste.ts';
 
 interface Row {
   name: string;
@@ -492,11 +495,20 @@ describe('pastes that are not list items go in as text', () => {
         on: { newest: '- one⏎- twomore⏎' },
       },
       {
-        name: 'an item with a second paragraph',
+        // Its marker stood in the item's text (`- two- a`, #1876): the item is an item, and the
+        // paragraph after it follows the list.
+        name: 'but an item and a paragraph after the list are an item, and a paragraph after the list',
         doc: '- one⏎- two‸⏎',
-        paste: '- a⏎⏎  more',
-        off: { file: '- one⏎- two- a⏎⏎  more⏎' },
-        on: { newest: '- one⏎- two- a⏎⏎  more⏎' },
+        paste: '- a⏎⏎more',
+        off: { file: '- one⏎- two⏎- a⏎⏎more⏎' },
+        on: { newest: '- one⏎- two⏎- a⏎⏎more⏎' },
+      },
+      {
+        name: 'a paragraph and then items: the first line is text at the caret',
+        doc: '- one⏎- two‸⏎',
+        paste: 'more⏎⏎- a',
+        off: { file: '- one⏎- twomore⏎⏎- a⏎' },
+        on: { newest: '- one⏎- twomore⏎⏎- a⏎' },
       },
       {
         name: 'list items into a paragraph outside any list (a follow-up, #510)',
@@ -629,6 +641,95 @@ describe('pasting next to bare markers, other paragraphs, pending changes and ot
         expect: tc ? { newest: '- one⏎- two⏎- pasted⏎' } : { file: '- one⏎- two⏎- pasted⏎' },
       });
       checkInvariants(result);
+    });
+  }
+});
+
+describe('what follows a pasted list, where the parse is behind (#2091)', () => {
+  // The parser covers only so much of a document when the state is made, or right after an edit on
+  // a busy machine: the list the caret is in must be found all the same, or the paragraph that
+  // followed the list in the paste would not go in at all.
+  const above = 'A line of text.\n\n'.repeat(20_000);
+  const stateOf = (doc: string, caret: number) =>
+    EditorState.create({
+      doc,
+      selection: EditorSelection.cursor(caret),
+      extensions: [markdown({ extensions: [GFM] })],
+    });
+  const pasted = pastedItems('- pqa\n\npqc')!;
+
+  it('goes after the list, far down a long document', () => {
+    expect(pasted.at(-1)?.trailing).toEqual(['pqc']);
+    const doc = `${above}- one\n- two\n`;
+    const rest = planRest(stateOf(doc, doc.indexOf('two') + 3), pasted);
+    expect(rest?.changes).toEqual([{ from: doc.length - 1, insert: '\n\npqc' }]);
+  });
+
+  it('goes after the list where the tree is not had in time, never dropped', () => {
+    for (const [tail, at, insert] of [
+      ['- one\n- two\n', '- one\n- two'.length, '\n\npqc'],
+      [
+        '- one\n- two\n  more\n\n  - deep\n\nAfter.\n',
+        '- one\n- two\n  more\n\n  - deep'.length,
+        '\n\npqc',
+      ],
+      [
+        '- one\n- two\nlazy\n- three\nAfter.\n',
+        '- one\n- two\nlazy\n- three\nAfter.'.length,
+        '\n\npqc',
+      ],
+      ['> - one\n> - two\n>\n> In the quote.\n', '> - one\n> - two'.length, '\n>\n> pqc'],
+    ] as const) {
+      const doc = above + tail;
+      const caret = above.length + tail.indexOf('two') + 3;
+      // No time at all to parse: the list's end is read from its lines.
+      const rest = planRest(stateOf(doc, caret), pasted, parseClock(0));
+      expect(rest?.changes, tail).toEqual([{ from: above.length + at, insert }]);
+    }
+  });
+});
+
+describe('the list read from its lines is the one the parser reads (#2091)', () => {
+  // Where the parse can't be had in time, the list around the caret is read from its lines: the
+  // same list, in every shape here, as the parsed tree has it.
+  const above = 'A line of text.\n\n'.repeat(20_000);
+  const stateOf = (doc: string) =>
+    EditorState.create({ doc, extensions: [markdown({ extensions: [GFM] })] });
+  for (const shape of [
+    '- one\n- two\n',
+    '- one\n- two\n  - nested\n\nAfter.\n',
+    '> - one\n> - two\n\nAfter.\n',
+    '> - one\n> - two\n>   - nested\n>\n> In the quote.\n',
+    '- [ ] one\n- [ ] two\n',
+    '```\n- x\n```\n\n- one\n- two\n',
+    '- one\n- two\n\n```\n- x\n```\n',
+    '- one\n- two\n\n  ```\n  code\n  ```\n',
+    '- one\n- two\nlazy\n',
+    '- one\n- two\n# Heading\n',
+    '- one\n- two\n***\n',
+    '- one\n- two\n\n      code\n',
+    '- one\n- two\n\n\nAfter.\n',
+    '- one\n\n- two\n\n- three\n',
+    '* one\n* two\n- three\n',
+    '- zero\n1. one\n2. two\n',
+    '1. one\n2. two\n- three\n',
+    '1. one\n2. two\n\n- three\n',
+    '- one\n- two\n1) three\n',
+    '- one\n- two\n<div>\nx\n</div>\n',
+    '- one\n- two\n\n<div>\nx\n</div>\n',
+    '- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n',
+    '> - one\n>   - two\n> - three\n',
+    '1. one\n   - two\n2. three\n',
+  ]) {
+    it(JSON.stringify(shape), () => {
+      const caret = shape.indexOf('two') + 3;
+      const parsed = outermostList(stateOf(shape), caret);
+      const read = outermostList(stateOf(above + shape), above.length + caret, parseClock(0));
+      expect(parsed).not.toBeNull();
+      expect(read && { from: read.from - above.length, to: read.to - above.length }).toEqual({
+        from: parsed!.from,
+        to: parsed!.to,
+      });
     });
   }
 });

@@ -19,7 +19,7 @@ function setup(over: Partial<WelcomeDeps> = {}) {
     saveColor: vi.fn(),
     agents: () =>
       Promise.resolve([
-        { id: 'claude', name: 'Claude Code' },
+        { id: 'claude', name: 'Claude' },
         { id: 'codex', name: 'Codex' },
       ]),
     defaultAgent: null,
@@ -108,6 +108,24 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(skipAll?.className).toBe('rl-sheet-button rl-onb-skip-all');
   });
 
+  it('counts the setup in three, says no more than the list on the extras, and leaves the agent’s note short (#1871)', async () => {
+    const { container, deps, click } = setup();
+    void runWelcome(deps);
+    const place = () => container.querySelector('.rl-onb-step')?.textContent;
+    expect(place()).toBe('1 of 3');
+    click('Continue');
+    await tick();
+    expect(place()).toBe('2 of 3');
+    expect(container.textContent).not.toContain('It answers an Ask that names none.');
+    expect(container.querySelector('.rl-onb-note')?.textContent).toBe(
+      'Change it any time in Preferences › Agents.',
+    );
+    click('Continue');
+    expect(place()).toBe('3 of 3');
+    expect(container.querySelector('.rl-onb-title')?.textContent).toBe('Extras');
+    expect(container.querySelector('.rl-onb-content .rl-sheet-detail')).toBeNull();
+  });
+
   it('ends from any screen with Skip Setup', async () => {
     const { container, deps, click } = setup();
     const ended = runWelcome(deps);
@@ -116,6 +134,92 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     click('Skip Setup');
     expect(await ended).toBe('skipped');
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
+  });
+
+  it('says the preview and thumbnails are on already, and installs nothing for them (#1872)', async () => {
+    const { container, deps, click } = setup({ quickLookOn: () => Promise.resolve(true) });
+    void runWelcome(deps);
+    click('Continue');
+    await tick();
+    click('Continue');
+    const box = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Quick Look preview"]',
+    )!;
+    await tick();
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(true);
+    const row = box.closest('.rl-onb-install')!;
+    expect(row.textContent).toContain('Already on.');
+    // It says what the preview is, and sends nobody to System Settings.
+    expect(row.textContent).not.toContain('System Settings');
+    click('Install and Continue');
+    await tick();
+    await tick();
+    expect(deps.install.quickLook).not.toHaveBeenCalled();
+    expect(deps.install.commandLine).toHaveBeenCalledOnce();
+    expect(row.textContent).toContain('Already on.');
+  });
+
+  it('turns them on with the others where they aren’t on, or the app can’t tell (#1872)', async () => {
+    for (const quickLookOn of [
+      () => Promise.resolve(false),
+      () => Promise.reject(new Error('no')),
+    ]) {
+      const { container, deps, click } = setup({ quickLookOn });
+      void runWelcome(deps);
+      click('Continue');
+      await tick();
+      click('Continue');
+      await tick();
+      const box = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Quick Look preview"]',
+      )!;
+      expect(box.disabled).toBe(false);
+      click('Install and Continue');
+      await tick();
+      await tick();
+      expect(deps.install.quickLook).toHaveBeenCalledOnce();
+      container.replaceChildren();
+    }
+  });
+
+  it('says under the fields where they came from, until either is edited (#1869)', () => {
+    for (const field of ['Name', 'Handle']) {
+      const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });
+      void runWelcome(deps);
+      const from = () => container.querySelector('.rl-onb-from');
+      expect(from()?.textContent).toBe('Filled in from your git settings.');
+      // Under the two fields, before the color.
+      const fields = container.querySelector('.rl-onb-fields')!;
+      expect(fields.children[2]).toBe(from());
+      // Each field is described by it, so VoiceOver reads it with the field.
+      const inputs = ['Name', 'Handle'].map((label) =>
+        container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!,
+      );
+      expect(from()?.id).toBeTruthy();
+      for (const each of inputs) expect(each.getAttribute('aria-describedby')).toBe(from()?.id);
+      const input = container.querySelector<HTMLInputElement>(`input[aria-label="${field}"]`)!;
+      input.value += 'x';
+      input.dispatchEvent(new Event('input'));
+      // Edited, the line would no longer be true: hidden in its place, so the buttons stay put,
+      // and no field is described by it any more.
+      expect(from()?.classList.contains('is-gone')).toBe(true);
+      expect(fields.children[2]).toBe(from());
+      for (const each of inputs) expect(each.hasAttribute('aria-describedby')).toBe(false);
+      container.replaceChildren();
+    }
+  });
+
+  it('says nothing of where they came from when nothing does, or the fields are empty', () => {
+    const plain = setup();
+    void runWelcome(plain.deps);
+    expect(plain.container.querySelector('.rl-onb-from')).toBeNull();
+    const empty = setup({
+      identity: { name: '', handle: '' },
+      identityFrom: 'Filled in from this Mac’s account.',
+    });
+    void runWelcome(empty.deps);
+    expect(empty.container.querySelector('.rl-onb-from')).toBeNull();
   });
 
   it('says so when no agent is found, and leaves the Quick Look row out when there is no preview', async () => {
@@ -130,6 +234,41 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     click('Skip');
     expect(step()).toBe('3');
     expect(container.textContent).not.toContain('Quick Look');
+  });
+
+  it('keeps Tab in the sheet: it reaches the fields, the chosen color and the buttons, and comes round (#1868)', () => {
+    const { container, deps } = setup();
+    // The Preferences under the sheet have fields of their own, which Tab must never reach.
+    const under = document.createElement('input');
+    under.setAttribute('aria-label', 'Under the sheet');
+    container.before(under);
+    void runWelcome(deps);
+    const tab = (shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.activeElement!.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const at = () => {
+      const node = document.activeElement as HTMLElement;
+      return node.getAttribute('aria-label') ?? node.textContent;
+    };
+    expect(at()).toBe('Name');
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      expect(tab(), 'the sheet moves the focus itself').toBe(true);
+      seen.push(at());
+    }
+    expect(seen).toEqual(['Handle', 'Red', 'Skip Setup', 'Skip', 'Continue', 'Name']);
+    // And back: from the first to the last.
+    tab(true);
+    expect(at()).toBe('Continue');
+    tab(true);
+    expect(at()).toBe('Skip');
   });
 
   it('on Windows, says agents aren’t available, and offers no skill', async () => {
@@ -239,15 +378,16 @@ describe('your color, on the first screen (#1316)', () => {
   });
 });
 
-describe('the tour (#1206)', () => {
-  it('opens the Welcome document and points at the pen, the views button and the palette', async () => {
+describe('the tour (#1206, #1871, #1873)', () => {
+  function tour() {
     const container = document.createElement('div');
     document.body.append(container);
-    for (const key of ['pen', 'views']) {
+    for (const key of ['pen', 'views', 'sidebar', 'report']) {
       const anchor = document.createElement('button');
       anchor.dataset['tour'] = key;
       container.append(anchor);
     }
+    const sidebar = { show: vi.fn(), restore: vi.fn() };
     const deps: TourDeps = {
       container,
       openWelcome: vi.fn(() => Promise.resolve()),
@@ -255,23 +395,106 @@ describe('the tour (#1206)', () => {
         pen: () => container.querySelector('[data-tour="pen"]'),
         views: () => container.querySelector('[data-tour="views"]'),
         palette: () => null,
+        sidebar: () => container.querySelector('[data-tour="sidebar"]'),
+        sidebarTabs: () => container.querySelector('[data-tour="sidebar"]'),
+        report: () => container.querySelector('[data-tour="report"]'),
       },
+      sidebar,
       restoreFocus: vi.fn(),
     };
     const click = (text: string) =>
       [...container.querySelectorAll('button')].find((b) => b.textContent === text)!.click();
+    const card = () => container.querySelector<HTMLElement>('.rl-tour-card');
+    return { container, deps, sidebar, click, card };
+  }
+
+  it('opens the Welcome document and points at the pen, the views button, the palette, the sidebar and the report button', async () => {
+    const { container, deps, click, card } = tour();
     const ended = runTour(deps);
     await tick();
     expect(deps.openWelcome).toHaveBeenCalledOnce();
-    const titles = ['The Redlines pen', 'Views', 'The command palette'];
+    const titles = [
+      'The Redlines pen',
+      'Views',
+      'The command palette',
+      'The sidebar',
+      'Report a problem',
+    ];
     for (const [at, title] of titles.entries()) {
-      expect(container.querySelector('.rl-tour-card')?.getAttribute('aria-label')).toBe(title);
-      expect(container.querySelectorAll('.rl-tour-target')).toHaveLength(at < 2 ? 1 : 0);
+      expect(card()?.getAttribute('aria-label')).toBe(title);
+      // Its own count: the tour is no step of the setup.
+      expect(card()?.querySelector('.rl-onb-step')?.textContent).toBe(`${at + 1} of 5`);
+      expect(container.querySelectorAll('.rl-tour-target')).toHaveLength(
+        title === 'The command palette' ? 0 : 1,
+      );
       click(at === titles.length - 1 ? 'Done' : 'Next');
     }
     await ended;
-    expect(container.querySelector('.rl-tour-card')).toBeNull();
+    expect(card()).toBeNull();
     expect(container.querySelector('.rl-tour-target')).toBeNull();
     expect(deps.restoreFocus).toHaveBeenCalled();
+  });
+
+  it('says the views and the palette’s keys in bold, and the palette’s card stands in the middle with no arrow (#1871)', async () => {
+    const { deps, click, card } = tour();
+    void runTour(deps);
+    await tick();
+    click('Next');
+    expect([...card()!.querySelectorAll('strong')].map((b) => b.textContent)).toEqual([
+      'Clean',
+      'Redlines',
+      'Plain',
+    ]);
+    expect(card()!.textContent).not.toContain('**');
+    click('Next');
+    expect([...card()!.querySelectorAll('strong')].map((b) => b.textContent)).toEqual(['⇧⌘P']);
+    expect(card()!.textContent).not.toContain('button');
+    expect(card()!.classList.contains('rl-tour-card-free')).toBe(true);
+  });
+
+  it('opens the sidebar at Files, shows Chat a moment later, keeps it for the report button, and puts it back (#1873)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps, sidebar, click, card } = tour();
+      const ended = runTour(deps);
+      await vi.advanceTimersByTimeAsync(0);
+      click('Next');
+      click('Next');
+      expect(sidebar.show).not.toHaveBeenCalled();
+      click('Next');
+      expect(card()?.getAttribute('aria-label')).toBe('The sidebar');
+      // Beside the sidebar, its arrow on the tabs: it covers neither Files nor Chat.
+      expect(card()!.classList.contains('rl-tour-card-right')).toBe(true);
+      expect(sidebar.show).toHaveBeenLastCalledWith('files');
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(sidebar.show).toHaveBeenLastCalledWith('chat');
+      // The card keeps the keyboard, though the chat takes it when it shows.
+      expect(document.activeElement?.textContent).toBe('Next');
+      click('Next');
+      expect(card()?.getAttribute('aria-label')).toBe('Report a problem');
+      // Exactly true: the lines around a refusal go in only when the person adds them (#1562).
+      expect(card()!.textContent).toContain(
+        'and your document’s text only if you choose to add it.',
+      );
+      expect(card()!.textContent).not.toContain('never');
+      expect(sidebar.restore).not.toHaveBeenCalled();
+      click('Done');
+      await ended;
+      expect(sidebar.restore).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts the sidebar back when the tour is skipped at its card', async () => {
+    const { deps, sidebar, click } = tour();
+    const ended = runTour(deps);
+    await tick();
+    click('Next');
+    click('Next');
+    click('Next');
+    click('Skip Tour');
+    await ended;
+    expect(sidebar.restore).toHaveBeenCalledOnce();
   });
 });

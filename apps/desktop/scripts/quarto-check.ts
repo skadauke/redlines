@@ -32,6 +32,7 @@ import {
   newestView,
   rejectAll,
   trackedEdits,
+  untrackedEdit,
 } from '@redlines/format';
 import type { EditContext, TextChange } from '@redlines/format';
 
@@ -111,6 +112,188 @@ export function withMarks(engine: Engine): string {
   return applyChanges(text, changes);
 }
 
+const FRUIT = [
+  '+---------+---------+',
+  '| Fruit   | Notes   |',
+  '+=========+=========+',
+  '| Apples  | - red   |',
+  '|         | - green |',
+  '+---------+---------+',
+  '| Pears   | soft    |',
+  '+---------+---------+',
+].join('\n');
+const SPANS = [
+  '+---------------------+----------+',
+  '| Property            | Earth    |',
+  '+=============+=======+==========+',
+  '|             | min   | -89.2 °C |',
+  '| Temperature +-------+----------+',
+  '| 1961-1990   | mean  | 14 °C    |',
+  '|             +-------+----------+',
+  '|             | max   | 56.7 °C  |',
+  '+-------------+-------+----------+',
+].join('\n');
+/** A small table in a list item or a quote (#1999), its lines after the container's prefix. */
+const NESTED = (prefix: string, kind: string, taste: string) =>
+  [
+    '+---------+---------+',
+    `| Kind    | Taste   |`,
+    '+=========+=========+',
+    `| ${kind.padEnd(7)} | ${taste.padEnd(7)} |`,
+    '+---------+---------+',
+  ]
+    .map((line) => prefix + line)
+    .join('\n');
+
+/**
+ * The grid table probe (format §9.7, #1901): pandoc reads a grid table by its lines, so an edit in
+ * one must leave lines it still reads as a table. `plain` is two grid tables as written; `edited`
+ * has edits made with Track Changes off (typed past the padding, Return in a cell, a deletion
+ * across a rule, a letter in a cell over two columns); `marked` has tracked ones, and `accepted`
+ * is `marked` with them accepted. Four more tables are in a list item and in a quote, edited and
+ * commented on too (#1999): two with more of their container under them, and two that end it, with
+ * text after it. `long` and `marker` are what an edit used to write, a line one
+ * character longer and a marker in a cell: the check's guards, which must not read as the tables.
+ */
+export function gridProbe(): Record<
+  'plain' | 'long' | 'marker' | 'edited' | 'marked' | 'accepted',
+  string
+> {
+  const plain = [
+    '---',
+    'title: "Grid probe"',
+    '---',
+    '',
+    'Before the tables.',
+    '',
+    FRUIT,
+    '',
+    'Between the tables.',
+    '',
+    SPANS,
+    '',
+    '- An item with a table:',
+    '',
+    NESTED('  ', 'Plums', 'sweet'),
+    '',
+    '- An item after it.',
+    '',
+    '> A quote with a table:',
+    '>',
+    NESTED('> ', 'Figs', 'dry'),
+    '>',
+    '> The end of the quote.',
+    '',
+    // Two more that end their container, with text after it, which pandoc's lazy lines would take
+    // into the item or the quote if a mark's closer stood at the first column right under it.
+    '- A last item with a table:',
+    '',
+    NESTED('  ', 'Quinces', 'tangy'),
+    '',
+    'Text after the list.',
+    '',
+    '> A quote that ends with a table:',
+    '>',
+    NESTED('> ', 'Limes', 'zesty'),
+    '',
+    'Text after the quote.',
+    '',
+    'After the tables.',
+    '',
+  ].join('\n');
+  const off = (text: string, find: string, to: string, at = find.length, length = 0): string => {
+    const from = text.indexOf(find);
+    if (from < 0) throw new Error(`The grid probe has no "${find}"`);
+    const change = { from: from + at, to: from + at + length, insert: to };
+    return applyChanges(text, untrackedEdit(text, change, { ...CTX }));
+  };
+  let edited = off(plain, 'Apples', ' and plums');
+  edited = off(edited, 'Pears', '\n', 2);
+  edited = off(edited, 'min', '', 0, edited.indexOf('mean') + 2 - edited.indexOf('min'));
+  edited = off(edited, 'Property', 'x');
+  // Emoji, which pandoc counts as two columns each.
+  edited = off(edited, 'soft', '🚀');
+  edited = off(edited, '- red', ' ✅');
+  edited = off(edited, 'Plums', ' and quinces');
+  edited = off(edited, 'Figs', 'x');
+  edited = off(edited, 'Quinces', 'x');
+  edited = off(edited, 'Limes', 'x');
+  let marked = edit(plain, 'Apples', ' and plums', 6, 0);
+  marked = edit(marked, 'Pears', '\n', 2, 0);
+  marked = edit(marked, 'Earth', 'Mars');
+  marked = edit(marked, 'soft', '🚀', 4, 0);
+  marked = edit(marked, 'Plums', ' and quinces', 5, 0);
+  marked = edit(marked, 'Figs', 'x', 4, 0);
+  marked = edit(marked, 'Quinces', 'x', 7, 0);
+  marked = edit(marked, 'Limes', 'x', 5, 0);
+  // A comment on a word of a cell, which is anchored on the whole table.
+  const view = newestView(marked);
+  const word = view.text.indexOf('green');
+  const range = { from: view.map.toSource(word, 1), to: view.map.toSource(word + 5, -1) };
+  const comment = addComment(marked, range, 'Which green?', CTX);
+  marked = applyChanges(marked, comment.changes);
+  // And on a word of each table in a container.
+  for (const [find, note] of [
+    ['sweet', 'How sweet?'],
+    ['dry', 'How dry?'],
+    ['tangy', 'How tangy?'],
+    ['zesty', 'How zesty?'],
+  ] as const) {
+    const now = newestView(marked);
+    const at = now.text.indexOf(find);
+    const span = { from: now.map.toSource(at, 1), to: now.map.toSource(at + find.length, -1) };
+    marked = applyChanges(marked, addComment(marked, span, note, CTX).changes);
+  }
+  return {
+    plain,
+    long: plain.replace('| Apples  |', '| Applesx  |'),
+    marker: plain.replace('| Apples  |', '| Apples<!--ins kmr5-->x<!--/kmr5-->  |'),
+    edited,
+    marked,
+    accepted: applyChanges(marked, acceptAll(marked)),
+  };
+}
+
+/** The words of the probe's cells: as written, after the untracked edits, after the tracked ones. */
+export const GRID_WORDS = {
+  plain: [
+    ...['Fruit', 'Notes', 'Apples', 'red', 'green', 'Pears', 'soft'],
+    ...['Property', 'Earth', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums', 'sweet', 'Figs', 'dry', 'Quinces', 'tangy', 'Limes', 'zesty'],
+  ],
+  edited: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red ✅', 'green', 'Pe', 'ars', 'soft🚀'],
+    ...['Propertyx', 'Earth', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
+  ],
+  marked: [
+    ...['Fruit', 'Notes', 'Apples and plums', 'red', 'green', 'Pe', 'ars', 'soft🚀'],
+    ...['Property', 'Mars', 'min', '89.2', 'Temperature', '1961', 'mean', '14', 'max', '56.7'],
+    ...['Kind', 'Taste', 'Plums and quinces', 'sweet', 'Figsx', 'dry'],
+    ...['Quincesx', 'tangy', 'Limesx', 'zesty'],
+  ],
+};
+
+/**
+ * What is wrong with a render of the grid probe, or null where its tables came out as tables: every
+ * word of the cells is there, between the paragraphs around the tables, and no bar or rule shows.
+ * pandoc gives a grid it can't follow as text with its bars, or leaves rows out: both are seen.
+ */
+export function gridProblem(text: string, words: readonly string[]): string | null {
+  const from = text.indexOf('Before the tables.');
+  const to = text.lastIndexOf('After the tables.');
+  if (from < 0 || to < from) return 'the paragraphs around the tables are not in the output';
+  // Some writers put a backslash in front of a character; pandoc writes three hyphens as a dash.
+  const part = text.slice(from, to).replace(/\\/g, '');
+  const said = `: "${part.slice(0, 240)}"`;
+  const missing = words.find((word) => !part.includes(word));
+  if (missing !== undefined) return `"${missing}" is missing${said}`;
+  if (/\+[-—–=:]{3,}|[-—–=:]{3,}\+/.test(part)) return `a rule shows${said}`;
+  if (part.includes('|')) return `a bar shows${said}`;
+  return null;
+}
+
 /** The text of a rendered file, as one line, to compare two renders of the same words. */
 function textOf(format: Format, folder: string): string {
   const files = readdirSync(folder);
@@ -123,6 +306,8 @@ function textOf(format: Format, folder: string): string {
   if (format === 'html') {
     text = readFileSync(pick('.html'), 'utf8')
       .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/g, ' ')
+      // Comments first: a marker's payload holds `>` (a quote's), which would end a tag there.
+      .replace(/<!--[\s\S]*?-->/g, ' ')
       .replace(/<[^>]*>/g, ' ');
   } else if (format === 'docx') {
     const run = spawnSync('unzip', ['-p', pick('.docx'), 'word/document.xml'], {
@@ -269,6 +454,172 @@ function checkInclude(dir: string, format: Format): Result[] {
   }
 }
 
+/** An edited grid table is still a table to pandoc, with Track Changes off and on. */
+function checkGrid(dir: string, format: Format): Result[] {
+  const files = gridProbe();
+  const results: Result[] = [];
+  const say = (probeName: string, status: Result['status'], detail: string): void => {
+    results.push({ probe: probeName, format, engine: 'markdown', status, detail });
+  };
+  try {
+    const text = {} as Record<keyof typeof files, string>;
+    for (const name of Object.keys(files) as (keyof typeof files)[]) {
+      writeFileSync(join(dir, `grid-${name}.qmd`), files[name]);
+      text[name] = textOf(format, render(dir, `grid-${name}.qmd`, format, `g-${name}`));
+    }
+    const plain = gridProblem(text.plain, GRID_WORDS.plain);
+    say(
+      'grid tables as written are tables',
+      plain ? 'fail' : 'pass',
+      plain ?? 'every word, no bar',
+    );
+    // The guards: what an edit wrote before. Where pandoc reads one whole, the check learned
+    // nothing from it, which is no failure of the edits.
+    for (const [name, what] of [
+      ['long', 'a line one character too long'],
+      ['marker', 'a marker in a cell'],
+    ] as const) {
+      const broken = gridProblem(text[name], GRID_WORDS.plain);
+      say(
+        `a grid table with ${what} is no table (the guard)`,
+        broken ? 'pass' : 'skip',
+        broken ?? 'pandoc reads it whole here',
+      );
+    }
+    const edited = gridProblem(text.edited, GRID_WORDS.edited);
+    say(
+      'a grid table edited with Track Changes off is a table',
+      edited ? 'fail' : 'pass',
+      edited ?? 'every word, no bar',
+    );
+    const marked = gridProblem(text.marked, GRID_WORDS.marked);
+    const same = text.marked === text.accepted;
+    say(
+      'a tracked edit in a grid table renders as accepted, as a table',
+      same && !marked ? 'pass' : 'fail',
+      !same
+        ? `differs: ${firstDifference(text.marked, text.accepted)}`
+        : (marked ?? 'same text, every word, no bar'),
+    );
+  } catch (error) {
+    say(
+      'a grid table',
+      'fail',
+      error instanceof Error ? error.message.split('\n')[0]! : String(error),
+    );
+  }
+  return results;
+}
+
+/** Callouts commented at the start of their bodies, where the markers take lines of their own or
+ * stand in a heading (#1704, format §9.4): in a list item, and under a heading, which Quarto takes
+ * for the callout's title. */
+export function calloutProbe(): string {
+  return [
+    '---',
+    'title: "Callout probe"',
+    '---',
+    '',
+    '- An item',
+    '',
+    '  ::: {.callout-note}',
+    '  The start of the body in an item.',
+    '  :::',
+    '',
+    '::: {.callout-tip}',
+    '## A title',
+    '',
+    'The body under the title.',
+    ':::',
+    '',
+    '- Another item',
+    '',
+    '  ::: {.callout-warning}',
+    '  ## An item title',
+    '',
+    '  The body under the item title.',
+    '  :::',
+    '',
+    '> ::: {.callout-important}',
+    '> The first line in a quote,',
+    '> and its second line.',
+    '> :::',
+    '',
+    '- A third item',
+    '',
+    '  ::: {.callout-caution}',
+    '  The first line in an item,',
+    '  and its second line.',
+    '  :::',
+    '',
+  ].join('\n');
+}
+
+/** The callout probe with a comment from the first column of each body's first line, and, in a
+ * quote and in an item, on the whole first line of a body of two as a triple-click selects it: from
+ * the line's start to the start of the next (the review of #1973). */
+export function calloutsCommented(): string {
+  let text = calloutProbe();
+  for (const words of ['The start', 'A title', 'An item title']) {
+    const view = newestView(text);
+    const at = view.text.indexOf(words);
+    const line = view.text.lastIndexOf('\n', at) + 1;
+    const range = {
+      from: view.map.toSource(line, 1),
+      to: view.map.toSource(at + words.length, -1),
+    };
+    text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
+  }
+  for (const words of ['The first line in a quote', 'The first line in an item']) {
+    const at = text.indexOf(words);
+    const range = { from: text.lastIndexOf('\n', at) + 1, to: text.indexOf('\n', at) + 1 };
+    text = applyChanges(text, addComment(text, range, 'A note.', CTX).changes);
+  }
+  return text;
+}
+
+/** The rendered HTML's body with its comments taken out, as one line: the callouts' kinds, titles
+ * and bodies, to compare a commented file with the same file uncommented. */
+function htmlOf(folder: string): string {
+  const name = readdirSync(folder).find((file) => file.endsWith('.html'));
+  if (!name) throw new Error(`No .html file in ${folder}`);
+  const html = readFileSync(join(folder, name), 'utf8');
+  return (/<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? html)
+    .replace(/<script\b[\s\S]*?<\/script>/g, ' ')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Comments at the start of a callout's body: the output is the uncommented file's, titles and all. */
+function checkCallouts(dir: string, format: Format): Result[] {
+  writeFileSync(join(dir, 'callouts-plain.qmd'), calloutProbe());
+  writeFileSync(join(dir, 'callouts-marked.qmd'), calloutsCommented());
+  const result = (status: Result['status'], detail: string): Result[] => [
+    { probe: 'comments at the start of callouts', format, engine: 'markdown', status, detail },
+  ];
+  try {
+    const plain = render(dir, 'callouts-plain.qmd', format, 'co-p');
+    const marked = render(dir, 'callouts-marked.qmd', format, 'co-m');
+    const [a, b] =
+      format === 'html'
+        ? [htmlOf(marked), htmlOf(plain)]
+        : [textOf(format, marked), textOf(format, plain)];
+    if (a !== b) return result('fail', `differs: ${firstDifference(a, b)}`);
+    if (
+      format === 'html' &&
+      !/callout-title[^]*A title[^]*callout-title[^]*An item title[^]*callout-important[^]*first line in a quote[^]*callout-caution[^]*first line in an item/.test(
+        a,
+      )
+    ) {
+      return result('fail', 'a heading at the start of a body is not its callout’s title');
+    }
+    return result('pass', 'same output, the headings as titles');
+  } catch (error) {
+    return result('fail', error instanceof Error ? error.message.split('\n')[0]! : String(error));
+  }
+}
+
 function probePart(): string {
   return '# Part\n\nThis is the part that is included.\n';
 }
@@ -305,6 +656,8 @@ function run(argv: string[]): number {
     }
   }
   for (const format of formats) results.push(...checkInclude(dir, format));
+  for (const format of formats) results.push(...checkGrid(dir, format));
+  for (const format of formats) results.push(...checkCallouts(dir, format));
   if (argv.includes('--markdown')) {
     process.stdout.write(
       `Quarto ${version.stdout.trim()}\n\n| Probe | Format | Engine | Result |\n| --- | --- | --- | --- |\n`,

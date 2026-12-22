@@ -200,7 +200,11 @@ export function createMacAgents(
       const find = (list: readonly AgentProvider[]) => list.find(({ id }) => id === agent);
       const provider = find(current) ?? (options.more ? find(await look()) : undefined);
       if (!provider) {
-        yield { type: 'error', message: `There is no agent named ${agent} here.` };
+        yield {
+          type: 'error',
+          message: `There is no agent named ${agent} here.`,
+          cause: 'no-agent',
+        };
         return;
       }
       // The model chosen in Preferences, unless the request names one the agent lists.
@@ -223,9 +227,12 @@ export function createMacAgents(
       try {
         line = await relay.open(tools);
       } catch (error) {
+        // Redlines' tools didn't open: the system's words for it stay in the console (#1878).
+        console.error('The tools for an agent run did not open', error);
         yield {
           type: 'error',
-          message: `${provider.name} couldn't be started: ${reasonOf(error)}`,
+          message: `${provider.name} couldn't start Redlines' tools. If it happens again, restart Redlines.`,
+          cause: 'tools',
         };
         return;
       }
@@ -236,7 +243,8 @@ export function createMacAgents(
           if (event.type === 'done' && !line.initialized()) {
             yield {
               type: 'error',
-              message: `${provider.name} couldn't start Redlines' tools. Try again, or restart Redlines.`,
+              message: `${provider.name} couldn't start Redlines' tools. If it happens again, restart Redlines.`,
+              cause: 'tools',
             };
             return;
           }

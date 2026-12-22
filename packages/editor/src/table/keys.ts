@@ -18,6 +18,7 @@ import { blockAt } from '../blocks/structure.ts';
 import { pastHidden, visibleSelection } from '../tracked/decorations.ts';
 import { bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
 import { refusedEditEffect } from '../tracked/typing.ts';
+import { cellLists, itemAt } from './cell-lists.ts';
 import { type Cell, type Row, type Table, cellAt, shownCells } from './model.ts';
 import { missingCaret, missingCells, missingSpec, virtualCell } from './missing.ts';
 import {
@@ -29,15 +30,7 @@ import {
   insertRows,
   moveRows,
 } from './ops.ts';
-import {
-  cellIsEmpty,
-  cellOfRef,
-  cellsOfRect,
-  clearCells,
-  rectOf,
-  selectRect,
-  whole,
-} from './cells.ts';
+import { cellOfRef, cellsOfRect, clearCells, rectOf, selectRect, whole } from './cells.ts';
 import { deleteReach, deleteWholeTableSelection } from './reach.ts';
 import { selectionInTable, shownCellAt } from './stops.ts';
 
@@ -471,6 +464,85 @@ function extendSideways(forward: boolean): Command {
   return (view) => (rectOf(view.state) ? growCells(0, forward ? 1 : -1)(view) : false);
 }
 
+/** The list written as HTML in `cell` whose item holds `pos`, in the document's positions. */
+function listItemAt(state: EditorState, cell: Cell, pos: number) {
+  const lists = cellLists(state.sliceDoc(cell.textFrom, cell.textTo));
+  const found = itemAt(lists, pos - cell.textFrom);
+  if (!found) return null;
+  const at = (n: number) => cell.textFrom + n;
+  const items = found.list.items.map((item) => ({ from: at(item.from), to: at(item.to) }));
+  return {
+    items,
+    index: found.index,
+    item: items[found.index]!,
+    list: { from: at(found.list.from), to: at(found.list.to) },
+  };
+}
+
+/** Whether an item's text, between `from` and `to`, is empty but for Redlines' hidden markers. */
+const emptyItem = (state: EditorState, item: Span) =>
+  state
+    .sliceDoc(item.from, item.to)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim() === '';
+
+/**
+ * ↩ in an item of a list written as HTML in a cell (#1900): the next item, or, in an empty last
+ * item, the end of the list, the caret after it. Over a selection that ends in another item of the
+ * list, the selection goes and the break between the two items stays: one item ends where the
+ * selection starts, the next starts where it ended.
+ */
+function listBreak(view: EditorView, cell: Cell): boolean {
+  const { state } = view;
+  const { from, to } = state.selection.main;
+  const here = listItemAt(state, cell, from);
+  if (!here) return false;
+  if (to > here.item.to && listItemAt(state, cell, to)?.list.from !== here.list.from) return false;
+  const { items, index, item, list } = here;
+  if (from === to && index === items.length - 1 && emptyItem(state, item)) {
+    // The empty item goes, and with it the list if it was the only one.
+    const gone = index === 0 ? list : { from: items[index - 1]!.to, to: item.to };
+    return applyKeyEdit(view, {
+      changes: [gone],
+      selection: EditorSelection.single(list.to - (gone.to - gone.from)),
+      userEvent: 'input.break.line',
+      record: false,
+    });
+  }
+  return applyKeyEdit(view, {
+    changes: [{ from, to, insert: '</li><li>' }],
+    selection: EditorSelection.single(from + '</li><li>'.length),
+    userEvent: 'input.break.line',
+    record: false,
+  });
+}
+
+/**
+ * ⌫ at an item's start (⌦ at its end) in a list written as HTML in a cell: the item joins the one
+ * before (after). The first item's start (the last's end) is an edge, where nothing happens, but for
+ * the only item, empty, which takes its list with it.
+ */
+function listJoin(view: EditorView, cell: Cell, head: number, forward: boolean): boolean | null {
+  const { state } = view;
+  const here = listItemAt(state, cell, head);
+  if (!here) return null;
+  const { items, index, item, list } = here;
+  if (
+    forward ? pastHidden(state, head, true) < item.to : pastHidden(state, head, false) > item.from
+  )
+    return null;
+  const other = items[index + (forward ? 1 : -1)];
+  if (other) {
+    return remove(
+      view,
+      forward ? { from: item.to, to: other.from } : { from: other.to, to: item.from },
+      forward,
+    );
+  }
+  if (items.length === 1 && emptyItem(state, item)) return remove(view, list, forward);
+  return true;
+}
+
 /** ↩ and ⇧↩: a `<br>` at the caret, over a selection in the cell, and the caret after it. */
 const lineBreak: Command = (view) => {
   // Cells selected: nothing to break, and nothing refused.
@@ -479,6 +551,9 @@ const lineBreak: Command = (view) => {
   const here = cellOfSelection(view.state);
   if (!here) return false;
   const { from, to } = view.state.selection.main;
+  // In an item of a list written as HTML, ↩ starts the next item (⇧↩ too: a `<br>` in an item is
+  // GitHub's, but a list's items are what a person means).
+  if (!here.cell.missing && listBreak(view, here.cell)) return true;
   // In a cell its row lacks, the break is the text typed there: its pipes are written first.
   if (here.cell.missing) {
     view.dispatch({
@@ -498,25 +573,23 @@ const lineBreak: Command = (view) => {
 };
 
 /**
- * ⌫ and ⌦ with cells selected: their text goes, as one change. Pressed again, with whole rows, whole
- * columns or the whole table selected and every one of their cells empty (they show no text), the rows,
- * the columns or the table go, by the operation that Delete Row, Delete Column or Delete Table runs,
- * and the notice says what refuses it. Text is only ever cleared by the key: a row that has some is
- * never deleted by one keystroke. Only a rectangle is asked, and only its own cells are read.
+ * ⌫ and ⌦ with cells selected. Whole rows, whole columns or the whole table go, as a selected
+ * picture does (#1877): by the operation that Delete Row, Delete Column or Delete Table runs, tracked
+ * with Track Changes on, and the notice says what refuses it. Any other rectangle of cells loses its
+ * text, as one change, and the cells stay (Clear Contents, in a handle's menu, does that for whole
+ * rows and columns too).
  */
 function clearOrDeleteCells(view: EditorView, onDeleted?: () => void): boolean {
-  const { state } = view;
-  const rect = rectOf(state);
+  const rect = rectOf(view.state);
   if (!rect) return false;
-  const cells = cellsOfRect(rect);
   const kind = whole(rect);
-  if (kind && cells.length > 0 && cells.every((cell) => cellIsEmpty(state, cell))) {
+  if (kind) {
     const done =
       kind === 'table' ? deleteTable(view) : kind === 'row' ? deleteRows(view) : deleteCols(view);
     if (done) onDeleted?.();
     return done;
   }
-  return clearCells(view, cells);
+  return clearCells(view, cellsOfRect(rect));
 }
 
 /** ⌫: nothing at a cell's start, a `<br>` whole after it; a selection or a character is the
@@ -529,6 +602,8 @@ const backspace: Command = (view) => {
   const { state } = view;
   const br = breakAt(state, here.cell, here.head, false);
   if (br) return remove(view, br, false);
+  const joined = listJoin(view, here.cell, here.head, false);
+  if (joined !== null) return joined;
   return atEdge(state, here.cell, here.head, false);
 };
 
@@ -573,6 +648,8 @@ const forwardDelete: Command = (view) => {
   const { state } = view;
   const br = breakAt(state, here.cell, here.head, true);
   if (br) return remove(view, br, true);
+  const joined = listJoin(view, here.cell, here.head, true);
+  if (joined !== null) return joined;
   return atEdge(state, here.cell, here.head, true);
 };
 

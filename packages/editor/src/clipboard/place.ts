@@ -11,9 +11,10 @@
 //
 // Code is the caller's: a paste there is text as it is.
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
+import { parseClock, type ParseClock } from '../blocks/paste.ts';
 
 const markdown = parser.configure(GFM);
 
@@ -38,7 +39,147 @@ const flat = (text: string) => text.replace(/\\?\n/g, ' ').trim();
 /** The quote marks and list marker at the start of a line, with the marker as spaces. */
 const LEADING = /^((?:[ \t]*>)*[ \t]*)((?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
 
-export function place(state: EditorState, text: string, from: number, to: number): Placement {
+/** A row of a table, its quote marks and indent aside: a line with a pipe that isn't escaped. */
+const ROW = /^(?:[ \t]*>)*[ \t]*(?=\S)(?:[^\\|\n]|\\.)*\|/;
+
+/** A table's delimiter row, with at least one pipe (`---` alone is a thematic break). */
+const DELIMITER =
+  /^(?:[ \t]*>)*[ \t]{0,3}(?=[^\n]*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+/** A heading's `#`s, after the line's quote marks and list marker. */
+const ATX = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
+
+/**
+ * Whether line `number` is a row of a table, read from the lines: a row under the table's
+ * delimiter row, or the header row above it. Where the parser hasn't reached the caret (#2109).
+ */
+function inTableByLines(state: EditorState, number: number): boolean {
+  const { doc } = state;
+  const text = (n: number) => doc.line(n).text;
+  if (!ROW.test(text(number)) || DELIMITER.test(text(number))) return false;
+  /** Whether the delimiter row `n` has a header row above it with as many cells. */
+  const table = (n: number) =>
+    n > 1 && ROW.test(text(n - 1)) && cells(text(n - 1)) === cells(text(n));
+  if (number < doc.lines && DELIMITER.test(text(number + 1))) return table(number + 1);
+  for (let n = number - 1; n >= 1; n--) {
+    if (DELIMITER.test(text(n))) return table(n);
+    if (!ROW.test(text(n))) return false;
+  }
+  return false;
+}
+
+/** A row's cells: its pipes that aren't escaped, the outer ones optional. */
+function cells(row: string): number {
+  const inner = row.replace(/^(?:[ \t]*>)*[ \t]*\|?/, '').replace(/(?<!\\)\|[ \t]*$/, '');
+  return (inner.match(/(?<!\\)\|/g)?.length ?? 0) + 1;
+}
+
+/** The quote marks at the start of a line, each with the one space it may take. */
+const QUOTES = /^(?:[ \t]{0,3}>[ \t]?)*/;
+
+/** A list item's marker, after up to 3 spaces. */
+const MARKER = /^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
+
+/** A fence's opener: three or more backticks (with none in the info) or tildes. */
+const FENCE = /^(?:(`{3,})(?!.*`)|(~{3,}))/;
+
+/** The HTML blocks that end at a line holding their closer, not at a blank line, and the closer. */
+const HTML_TO_CLOSER: [RegExp, RegExp][] = [
+  [/^<(?:script|pre|style|textarea)(?:[\s>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<![A-Za-z]/, />/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+];
+
+/** The HTML blocks that end at a blank line: a known block tag, or (not in a paragraph) any tag. */
+const HTML_TO_BLANK =
+  /^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\s/>]|$)/i;
+const HTML_TAG_LINE =
+  /^(?:<[A-Za-z][\w-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][\w-]*\s*>)\s*$/;
+
+/**
+ * Whether line `number` is inside a code fence, an HTML block or indented code, read from the
+ * lines from `start`, the start of a block outside any of them (#2133). Where the parser hasn't
+ * reached the caret, a paste there goes in as written, as code is the caller's. A list's own
+ * indented lines are never taken for code here, nor a one-line comment, which the line reading
+ * then reads as it would any line.
+ */
+function inRawByLines(state: EditorState, start: number, number: number): boolean {
+  let fence: { mark: string; length: number } | null = null;
+  let closer: RegExp | null = null;
+  let toBlank = false;
+  let code = false;
+  let inList = false;
+  let afterBlank = true;
+  let inParagraph = false;
+  let n = start;
+  for (const text of state.doc.iterLines(start, number + 1)) {
+    const last = n++ === number;
+    // The common lines, quickly: blank, or prose that starts with a letter, outside code and HTML.
+    if (!last && !fence && !closer && !toBlank && /^(?:$|[A-Za-z])/.test(text)) {
+      if (text) {
+        if (afterBlank) inList = false;
+        code = false;
+      }
+      inParagraph = !!text;
+      afterBlank = !text;
+      continue;
+    }
+    const body = text.slice(QUOTES.exec(text)![0].length);
+    const blank = body.trim() === '';
+    const indent = /^[ \t]*/.exec(body)![0].replace(/\t/g, '    ').length;
+    const trimmed = body.trimStart().replace(MARKER, '').trimStart();
+    let raw = false;
+    if (fence) {
+      raw = true;
+      const close = /^(`+|~+)[ \t]*$/.exec(trimmed);
+      if (close && close[1]![0] === fence.mark && close[1]!.length >= fence.length) fence = null;
+    } else if (closer) {
+      raw = true;
+      if (closer.test(body)) closer = null;
+    } else if (toBlank && !blank) {
+      raw = true;
+    } else if (code && (blank || indent >= 4)) {
+      raw = !blank;
+    } else if (blank) {
+      toBlank = false;
+      code = false;
+    } else if (indent >= 4 && !inList && !inParagraph) {
+      raw = code = true;
+    } else {
+      code = false;
+      toBlank = false;
+      if (indent === 0 && afterBlank && !MARKER.test(body)) inList = false;
+      if (MARKER.test(body)) inList = true;
+      const open = FENCE.exec(trimmed);
+      const html = indent < 4 ? body.trimStart() : '';
+      const toCloser = html && HTML_TO_CLOSER.find(([opener]) => opener.test(html));
+      if (open) {
+        raw = true;
+        const mark = open[1] ?? open[2]!;
+        fence = { mark: mark[0]!, length: mark.length };
+      } else if (toCloser) {
+        // One line, opened and closed: kept to the line reading (a change's marks start lines).
+        if (!toCloser[1].test(html.slice(2))) raw = !!(closer = toCloser[1]);
+      } else if (html && (HTML_TO_BLANK.test(html) || (!inParagraph && HTML_TAG_LINE.test(html)))) {
+        raw = toBlank = true;
+      }
+    }
+    if (last) return raw;
+    inParagraph = !raw && !blank && !/^[ \t]{0,3}#{1,6}(?:[ \t]|$)/.test(body);
+    afterBlank = blank;
+  }
+  return false;
+}
+
+export function place(
+  state: EditorState,
+  text: string,
+  from: number,
+  to: number,
+  clock: ParseClock = parseClock(),
+): Placement {
   const line = state.doc.lineAt(from);
   const before = state.sliceDoc(line.from, from);
   const after = state.sliceDoc(to, state.doc.lineAt(to).to);
@@ -48,21 +189,42 @@ export function place(state: EditorState, text: string, from: number, to: number
   let inContainer = false;
   /** Where the heading or paragraph the caret is in ends. */
   let blockEnd: number | null = null;
-  for (
-    let node: { name: string; to: number; parent: unknown } | null = syntaxTree(state).resolveInner(
-      from,
-      -1,
-    );
-    node;
-    node = node.parent as typeof node
-  ) {
-    if (node.name === 'TableCell' || node.name === 'TableHeader') inCell = true;
-    else if (/^(?:ATX|Setext)Heading/.test(node.name)) {
-      inHeading = true;
-      blockEnd ??= node.to;
-    } else if (node.name === 'Link' || node.name === 'Image') inLink = true;
-    else if (node.name === 'Paragraph') blockEnd ??= node.to;
-    else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
+  // Parsed to the caret's line first: the state's own tree covers only what the parser has reached,
+  // which in a long document can end before the table, the heading or the item the paste is in
+  // (#2091). A paste is no keystroke: it waits on the paste's one budget, which a paste of list
+  // items before it has taken from. Where the parse still can't reach the line, the line is read
+  // (#2109): a table's row by its pipes under a delimiter row, a heading by its `#`s, a list item
+  // or a quote by its marker; a link isn't seen there.
+  const lineEnd = state.doc.lineAt(to).to;
+  const tree = ensureSyntaxTree(state, lineEnd, clock.left()) ?? syntaxTree(state);
+  const leading = LEADING.exec(before);
+  if (tree.length < lineEnd) {
+    // Code and HTML are read first, from the last block the parse began, which is outside them:
+    // a paste there is text as it is.
+    const start = state.doc.lineAt(tree.topNode.lastChild?.from ?? 0).number;
+    if (!inRawByLines(state, start, line.number)) {
+      inCell = inTableByLines(state, line.number);
+      // After an item's marker, or after the quote marks only: 4 spaces there are no heading.
+      const marked = LEADING.exec(line.text)!;
+      const head = marked[2] !== undefined ? marked[0] : QUOTES.exec(line.text)![0];
+      inHeading = !inCell && ATX.test(line.text.slice(head.length));
+      if (inHeading) blockEnd = line.to;
+      inContainer = !!leading && (leading[1]!.includes('>') || leading[2] !== undefined);
+    }
+  } else {
+    for (
+      let node: { name: string; to: number; parent: unknown } | null = tree.resolveInner(from, -1);
+      node;
+      node = node.parent as typeof node
+    ) {
+      if (node.name === 'TableCell' || node.name === 'TableHeader') inCell = true;
+      else if (/^(?:ATX|Setext)Heading/.test(node.name)) {
+        inHeading = true;
+        blockEnd ??= node.to;
+      } else if (node.name === 'Link' || node.name === 'Image') inLink = true;
+      else if (node.name === 'Paragraph') blockEnd ??= node.to;
+      else if (node.name === 'ListItem' || node.name === 'Blockquote') inContainer = true;
+    }
   }
   const blocks = blocksOf(text);
 
@@ -74,7 +236,6 @@ export function place(state: EditorState, text: string, from: number, to: number
     return { text: cell };
   }
 
-  const leading = LEADING.exec(before);
   const prefix = inContainer && leading ? leading[1]! + ' '.repeat(leading[2]?.length ?? 0) : '';
   /** Rows after the first stay in the container: its indent or `> `. */
   const contained = (rows: string[], keepLast: boolean) => {

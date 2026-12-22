@@ -1,6 +1,7 @@
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { partText, readParts } from '@redlines/word';
 import { describe, expect, it } from 'vitest';
 import { nodeIo } from './node-io.ts';
 import { run } from './run.ts';
@@ -39,6 +40,20 @@ describe('redlines export-docx', () => {
       expect(await readFile(docx, 'utf8')).toBe('mine');
       expect(await run(['export-docx', file, '-o', docx], io)).toBe(0);
       expect([...(await readFile(docx)).subarray(0, 2)]).toEqual([0x50, 0x4b]);
+    });
+  });
+  it('prints a reference with no target in a .qmd part as Quarto does, and leaves a .md one (#1709)', async () => {
+    await inFolder(async (folder, io) => {
+      const text = async (name: string) => {
+        const file = join(folder, name);
+        await writeFile(file, 'These follow @sec-methods.\n');
+        expect(await run(['export-docx', file], io)).toBe(0);
+        const bytes = await readFile(file.replace(/\.[^.]+$/, '.docx'));
+        const xml = partText(readParts(new Uint8Array(bytes)), 'word/document.xml') ?? '';
+        return [...xml.matchAll(/<w:t\b[^>]*>([^<]*)</g)].map((m) => m[1]).join('');
+      };
+      expect(await text('_results.qmd')).toBe('These follow ?@sec-methods.');
+      expect(await text('notes.md')).toBe('These follow @sec-methods.');
     });
   });
   it('needs a file, and refuses an unknown option', async () => {

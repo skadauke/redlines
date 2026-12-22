@@ -4,6 +4,7 @@ import { applyChanges, suggestReplaceAsOne } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addedChanges, type AskChange } from './changes.ts';
 import { type ChangeTracker, trackChanges } from './decisions.ts';
+import { parsed } from '@redlines/editor/test-editors';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const AGENT = { handle: 'claude-ada', name: 'Claude', agent: true, for: 'ada' };
@@ -31,7 +32,7 @@ function open(swaps: [string, string][]) {
   }
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc: PLAN, author: ada });
+  const editor = parsed(createEditor(parent, { doc: PLAN, author: ada }));
   const tracker = trackChanges(editor);
   made.push({ editor, tracker });
   // The agent's edit arrives as a step, as the host writes it.

@@ -24,7 +24,8 @@ import {
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
 import { alignPointIn, indentOf, readLine, readTables } from './table.ts';
-import type { TableDeletionRead, TableRead, TableRowRead } from './table.ts';
+import type { TableCellRead, TableDeletionRead, TableRead, TableRowRead } from './table.ts';
+import { beforeBackslash } from './table-backslash.ts';
 import { closersBelow, deletionLine } from './table-rows.ts';
 import type { MarkRange, Parsed, Person, Range, Segment, TextChange } from './types.ts';
 
@@ -589,19 +590,6 @@ export function ruleThree(
 }
 
 /**
- * Where a comment's point is written at the end of a cell's text (`at`): in front of an unescaped
- * backslash that ends the text, not after it, where the backslash would escape the marker and the file
- * would read otherwise than its newest view (#476, format §3.7, rule 4). The comment moves by one
- * character and nothing is escaped or added; a backslash that is itself escaped (an even run) stays
- * in front of the point.
- */
-function beforeBackslash(text: string, at: number): number {
-  let run = 0;
-  while (text[at - 1 - run] === '\\') run++;
-  return run % 2 === 1 ? at - 1 : at;
-}
-
-/**
  * Rule 4 (format §3.7): comments in rows that leave the table become point comments where the rows
  * were: at the start of the text of the first cell of the next row that stays, or the end of the text
  * of the last cell of the one before it, for the last. A comment with a part that stays loses only the
@@ -613,32 +601,11 @@ export function commentsOf(
   parsed: Parsed,
   table: TableRead,
   leaving: ReadonlySet<number>,
+  /** The comments that the rows' deletion keeps in its payload (`keptInRow`): no point is written. */
+  kept?: ReadonlySet<string>,
 ): TextChange[] {
-  const columns = table.aligns.length;
   const stays = (index: number) => !leaving.has(index) && table.rows[index] !== undefined;
-  // The end of the text of the last cell of the nearest row above `row` that stays.
-  const endAbove = (row: number): number | null => {
-    for (let i = row - 1; i >= 0; i--) {
-      const cells = table.rows[i]?.cells;
-      const cell = cells?.[Math.min(cells.length, columns) - 1];
-      if (stays(i) && cell) return beforeBackslash(parsed.text, cell.textTo);
-    }
-    return null;
-  };
-  const point = (row: number): number | null => {
-    for (let i = row + 1; i < table.rows.length; i++) {
-      const cell = table.rows[i]?.cells[0];
-      if (!stays(i) || !cell) continue;
-      // The start of the text of a row with no pipe at its start can't hold a marker (a renderer
-      // would read the rest of the line as raw HTML): the point goes to the end of the row above.
-      if (!table.rows[i]?.leadingPipe) {
-        const above = endAbove(i);
-        if (above !== null) return above;
-      }
-      return cell.textFrom;
-    }
-    return endAbove(row);
-  };
+  const point = (row: number) => rowPointAt(parsed.text, table, row + 1, stays);
   const rowOf = (at: number): number =>
     table.rows.findIndex((row) => row.from <= at && at <= row.to);
   const writes = new Map<number, string[]>();
@@ -649,7 +616,7 @@ export function commentsOf(
   };
   const removes: TextChange[] = [];
   for (const mark of parsed.marks) {
-    if (mark.kind !== 'cmt') continue;
+    if (mark.kind !== 'cmt' || kept?.has(mark.id)) continue;
     const inside = (range: Range | undefined) =>
       range !== undefined && leaving.has(rowOf(range.from)) && rowOf(range.from) !== -1;
     /** A comment that starts a row with no pipe at its start has its opener parked at the end of the
@@ -698,6 +665,96 @@ export function commentsOf(
     ...removes,
     ...[...writes].map(([at, markers]) => ({ from: at, to: at, insert: markers.join('') })),
   ].sort((a, b) => a.from - b.from || a.to - b.to);
+}
+
+/**
+ * Where the comment of a row that leaves stands as a point (rule 4): the start of the text of the
+ * first cell of the first row from `from` down that stays, or the end of the text of the last cell
+ * of the nearest row above `from` that stays, where there is none below.
+ */
+export function rowPointAt(
+  text: string,
+  table: TableRead,
+  from: number,
+  stays: (index: number) => boolean,
+): number | null {
+  const columns = table.aligns.length;
+  // The end of the text of the last cell of the nearest row above `row` that stays.
+  const endAbove = (row: number): number | null => {
+    for (let i = row - 1; i >= 0; i--) {
+      const cells = table.rows[i]?.cells;
+      const cell = cells?.[Math.min(cells.length, columns) - 1];
+      if (stays(i) && cell) return beforeBackslash(text, cell.textTo);
+    }
+    return null;
+  };
+  for (let i = from; i < table.rows.length; i++) {
+    const cell = table.rows[i]?.cells[0];
+    if (!stays(i) || !cell) continue;
+    // The start of the text of a row with no pipe at its start can't hold a marker (a renderer
+    // would read the rest of the line as raw HTML): the point goes to the end of the row above.
+    if (!table.rows[i]?.leadingPipe) {
+      const above = endAbove(i);
+      if (above !== null) return above;
+    }
+    return cell.textFrom;
+  }
+  return endAbove(from);
+}
+
+/** Where the comment of a column that leaves stands as a point in `row` (rule 4): the start of the
+ * text of the first cell from `from` on that stays, or the end of the text of the nearest cell
+ * before it that stays. */
+export function colPointAt(
+  text: string,
+  table: TableRead,
+  row: TableRowRead,
+  from: number,
+  stays: (col: number) => boolean,
+): number | null {
+  const columns = table.aligns.length;
+  for (let i = from; i < Math.min(row.cells.length, columns); i++) {
+    const cell = row.cells[i];
+    if (stays(i) && cell) return cell.textFrom;
+  }
+  for (let i = Math.min(from, row.cells.length) - 1; i >= 0; i--) {
+    const cell = row.cells[i];
+    if (stays(i) && cell) return beforeBackslash(text, cell.textTo);
+  }
+  return null;
+}
+
+/** Whether every marker of `mark` stands in the text of the cells `cells`. */
+function markersIn(mark: MarkRange, cells: readonly TableCellRead[]): boolean {
+  return mark.segments.every((segment) =>
+    [segment.open, segment.close].every(
+      (range) =>
+        range === undefined ||
+        cells.some((cell) => cell.textFrom <= range.from && range.to <= cell.textTo),
+    ),
+  );
+}
+
+/**
+ * The comments and highlights that the tracked deletion of a row keeps in its payload (format §3.7,
+ * rule 4): those with every marker in the text of the row's cells. One with a part elsewhere, a
+ * marker after the row's closing pipe, or an opener at the end of the row above (a row with no pipe
+ * at its start) is not kept: the rule of a row that leaves applies to it at once.
+ */
+export function keptInRow(parsed: Parsed, row: TableRowRead): MarkRange[] {
+  return parsed.marks.filter(
+    (mark) => (mark.kind === 'cmt' || mark.kind === 'hl') && markersIn(mark, row.cells),
+  );
+}
+
+/** The comments and highlights that the tracked deletion of a column keeps in its payload: those
+ * with every marker in the text of one cell of the column. */
+export function keptInCol(parsed: Parsed, table: TableRead, col: number): MarkRange[] {
+  const cells = table.rows.flatMap((row) => row.cells[col] ?? []);
+  return parsed.marks.filter(
+    (mark) =>
+      (mark.kind === 'cmt' || mark.kind === 'hl') && cells.some((cell) => markersIn(mark, [cell])),
+  );
 }
 
 /** The cell of a row that holds `at`, as its index: the cell whose range from the pipe in front of it
@@ -769,19 +826,12 @@ export function commentsOfCols(
   parsed: Parsed,
   table: TableRead,
   leaving: ReadonlySet<number>,
+  /** The comments and highlights that the columns' deletion keeps in its payload (`keptInCol`):
+   * no point is written, and they are not among those the changes deal with. */
+  kept?: ReadonlySet<string>,
 ): { writes: TextChange[]; anchored: Set<string> } {
-  const columns = table.aligns.length;
-  const point = (row: TableRowRead, col: number): number | null => {
-    for (let i = col + 1; i < Math.min(row.cells.length, columns); i++) {
-      const cell = row.cells[i];
-      if (!leaving.has(i) && cell) return cell.textFrom;
-    }
-    for (let i = Math.min(col, row.cells.length) - 1; i >= 0; i--) {
-      const cell = row.cells[i];
-      if (!leaving.has(i) && cell) return beforeBackslash(parsed.text, cell.textTo);
-    }
-    return null;
-  };
+  const point = (row: TableRowRead, col: number): number | null =>
+    colPointAt(parsed.text, table, row, col + 1, (i) => !leaving.has(i));
   const place = (at: number): { row: TableRowRead; col: number } | null => {
     const row = table.rows.find((r) => r.from <= at && at <= r.to);
     const col = row ? cellIndexAt(row, at) : -1;
@@ -799,7 +849,7 @@ export function commentsOfCols(
     return found !== null && leaving.has(found.col) ? found : null;
   };
   for (const mark of parsed.marks) {
-    if (mark.kind !== 'cmt' && mark.kind !== 'hl') continue;
+    if ((mark.kind !== 'cmt' && mark.kind !== 'hl') || kept?.has(mark.id)) continue;
     if (mark.segments.some((s) => inside(s.open) || inside(s.close))) anchored.add(mark.id);
     if (mark.kind !== 'cmt') continue;
     const staying = mark.segments.some((s) => !inside(s.open) && !inside(s.close));

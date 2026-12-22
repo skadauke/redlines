@@ -15,7 +15,9 @@
 //! has none (`acp_gate.rs`), and the window sends it the document and the thread in its prompt
 //! instead. The command is held to exactly that shape, so that no token or password is ever kept
 //! in the list or in a command line, and the token file, which Redlines never reads, is named by
-//! its path alone.
+//! its path alone. One thing about that file may change, and only on the person's own click: when
+//! other people on the Mac can read it, a question before the one that allows the agent offers to
+//! make it private (`chmod 600`, `make_private`, #401).
 
 use std::fs;
 use std::io::{self, Write};
@@ -295,17 +297,160 @@ fn same_place(path: &str, real: &Path) -> bool {
 /// What is wrong with the token file on a stored bridge's line, if anything: the same words as
 /// when it was added. It is looked at again before each run.
 pub fn bridge_token_problem(args: &[String]) -> Option<String> {
-    let file = args
-        .iter()
-        .skip_while(|arg| *arg != "--token-file")
-        .nth(1)?;
-    token_file_problem(file)
+    token_file_problem(token_file_of(args)?)
 }
 
 /// Whether other people on this Mac can read a file, from its mode alone.
 fn others_can_read(path: &str) -> bool {
     use std::os::unix::fs::PermissionsExt;
     fs::metadata(path).is_ok_and(|found| found.permissions().mode() & 0o044 != 0)
+}
+
+/// Who can read a bridge's token file, as the question that allows the agent says it.
+#[derive(Debug, PartialEq)]
+enum Readers {
+    /// Only the person, as the file was found.
+    Own,
+    /// Other people too: the person was offered the change and left the file as it is.
+    Others,
+    /// Only the person, since their click on the offer a moment ago.
+    MadePrivate,
+    /// Other people still: the person said to make it private, and it couldn't be done.
+    Failed(String),
+}
+
+/// The token file on a bridge's line.
+fn token_file_of(args: &[String]) -> Option<&String> {
+    args.iter().skip_while(|arg| *arg != "--token-file").nth(1)
+}
+
+/// The offer for a token file that other people on this Mac can read: to make it private. It is a
+/// question of its own, before the one that allows the agent, so that the second says of the file
+/// what is then true, and so that the refusal changes nothing.
+fn private_offer(agent: &AcpAgent, file: &str) -> Question {
+    Question {
+        title: "Make the token file private?".to_owned(),
+        message: format!(
+            "Other people on this Mac can read the token file at {file}, and with it the token of \
+             {}'s Gateway. Redlines can make the file private, so that only you can read and \
+             change it (chmod 600). Redlines never reads the file, and nothing in it changes.",
+            agent.name
+        ),
+        yes: "Make Private",
+        no: "Not Now",
+    }
+}
+
+/// Makes a token file the person's alone to read and change (`chmod 600`). Only the person's click
+/// on the offer leads here, for a file that `token_file_problem` has just passed. The file is
+/// opened without following a link, and nothing is read from it; what the system says of the open
+/// file is looked at once more (a file of the person's own, with one name, no larger than a token
+/// file), and the mode is set on the open file, never on the path: a file put in its place since
+/// the look is refused or, at the worst, is such a file too.
+///
+/// A file the person can't read themself can't be opened, and is changed by its name in its
+/// folder instead (`private_by_name`), under the same checks.
+fn make_private(path: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let opened = fs::OpenOptions::new()
+        .read(true)
+        // No link is followed, and a pipe put there can't keep the open waiting.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path);
+    let file = match opened {
+        Ok(file) => file,
+        // A file the person can't read themself (mode 044, say) can't be opened: its mode is set
+        // by its name in its folder instead.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            return private_by_name(path);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let found = file.metadata().map_err(|error| error.to_string())?;
+    if !is_token_shaped(found.is_file(), found.uid(), found.nlink(), found.len()) {
+        return Err(CHANGED.to_owned());
+    }
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|error| error.to_string())
+}
+
+/// Why a token file wasn't made private when it is no longer the file that was asked about.
+const CHANGED: &str = "the file changed while Redlines was asking";
+
+/// Whether what the system says of a file is a token file of the person's own: a regular file, of
+/// one name, holding from a byte to what a token file can.
+fn is_token_shaped(is_file: bool, uid: u32, links: u64, len: u64) -> bool {
+    is_file
+        && uid == unsafe { libc::geteuid() }
+        && links == 1
+        && (1..=MAX_TOKEN_FILE).contains(&len)
+}
+
+/// `make_private` for a file that can't be opened: its folder is opened, without following a
+/// link, and the file is looked at and changed by its name in that folder, never following a link
+/// at its end (`fstatat` and `fchmodat` with `AT_SYMLINK_NOFOLLOW`). It is looked at again after
+/// the change, and a file put in its place in between is said, though by then that file, which
+/// had to be the person's own to be changed at all, is private too.
+fn private_by_name(path: &str) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let path = Path::new(path);
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(CHANGED.to_owned());
+    };
+    let folder = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(folder)
+        .map_err(|error| error.to_string())?;
+    let name = CString::new(name.as_bytes()).map_err(|_| CHANGED.to_owned())?;
+    let look = || {
+        let mut found = std::mem::MaybeUninit::<libc::stat>::uninit();
+        // SAFETY: the folder is open, the name ends in a nul, and `found` is written whole when
+        // the call says it succeeded.
+        let done = unsafe {
+            libc::fstatat(
+                folder.as_raw_fd(),
+                name.as_ptr(),
+                found.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        if done != 0 {
+            return Err(io::Error::last_os_error().to_string());
+        }
+        // SAFETY: written by `fstatat`, which succeeded.
+        Ok(unsafe { found.assume_init() })
+    };
+    let before = look()?;
+    #[allow(clippy::unnecessary_cast)] // The types differ between systems.
+    let shaped = is_token_shaped(
+        before.st_mode & libc::S_IFMT == libc::S_IFREG,
+        before.st_uid,
+        before.st_nlink as u64,
+        before.st_size as u64,
+    );
+    if !shaped {
+        return Err(CHANGED.to_owned());
+    }
+    // SAFETY: as for `fstatat` above.
+    let changed = unsafe {
+        libc::fchmodat(
+            folder.as_raw_fd(),
+            name.as_ptr(),
+            0o600,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if changed != 0 {
+        return Err(io::Error::last_os_error().to_string());
+    }
+    let after = look()?;
+    if (after.st_dev, after.st_ino) != (before.st_dev, before.st_ino) {
+        return Err(CHANGED.to_owned());
+    }
+    Ok(())
 }
 
 /// What the native question says, and its two answers. The first answer is the yes.
@@ -404,12 +549,16 @@ impl AcpAgents {
     /// Adds an agent, or changes the one with the same id, once the person has allowed it. `find`
     /// resolves the command's program, and `ask` puts the question and gives the answer. Returns
     /// the list as it then is.
+    ///
+    /// For OpenClaw's bridge with a token file that other people on this Mac can read, `ask` is
+    /// called twice: first with the offer to make the file private, then with the question that
+    /// allows the agent, which says what became of the file.
     pub fn add(
         &self,
         name: &str,
         command: &str,
         find: impl FnOnce(&str) -> Option<Found>,
-        ask: impl FnOnce(&Question) -> bool,
+        mut ask: impl FnMut(&Question) -> bool,
     ) -> Result<Vec<AcpAgent>, String> {
         let name = name.trim();
         let id = id_for(name)?;
@@ -443,6 +592,22 @@ impl AcpAgents {
         }
 
         let _changing = self.one_at_a_time()?;
+        let readers = match token_file_of(&agent.args).filter(|_| agent.bridge.is_some()) {
+            Some(file) if others_can_read(file) => {
+                let private = ask(&private_offer(&agent, file));
+                // The question may have been up for a long while: the file is looked at again,
+                // whatever the answer, before anything is done to it or asked about it.
+                if let Some(problem) = token_file_problem(file) {
+                    return Err(problem);
+                }
+                match private.then(|| make_private(file)) {
+                    None => Readers::Others,
+                    Some(Ok(())) => Readers::MadePrivate,
+                    Some(Err(error)) => Readers::Failed(error),
+                }
+            }
+            _ => Readers::Own,
+        };
         let mut agents = self.list();
         let replaced = agents.iter().position(|other| other.id == agent.id);
         // Where a link leads, since the file at the end of it is what runs.
@@ -467,7 +632,7 @@ impl AcpAgents {
                         agent.name
                     ),
                 },
-                bridge_message(&agent)
+                bridge_message(&agent, &readers)
             ),
             yes: "Allow",
             no: "Don't Allow",
@@ -627,7 +792,7 @@ pub fn words_of(command: &str) -> Result<Vec<String>, String> {
 
 /// What the question adds for OpenClaw's bridge, which is not like the other agents: where the
 /// document and the thread go, that its token file is never read, and what is worth a warning.
-fn bridge_message(agent: &AcpAgent) -> String {
+fn bridge_message(agent: &AcpAgent, readers: &Readers) -> String {
     if agent.bridge.is_none() {
         return String::new();
     }
@@ -654,8 +819,18 @@ fn bridge_message(agent: &AcpAgent) -> String {
             "\n\nThis address isn't encrypted (ws://), so what goes to it can be read on the way.",
         );
     }
-    if others_can_read(&file) {
-        message.push_str("\n\nOther people on this Mac can read the token file.");
+    match readers {
+        Readers::Own => {}
+        Readers::Others => {
+            message.push_str("\n\nOther people on this Mac can read the token file.");
+        }
+        Readers::MadePrivate => {
+            message.push_str("\n\nRedlines made the token file private: only you can read it now.")
+        }
+        Readers::Failed(error) => message.push_str(&format!(
+            "\n\nOther people on this Mac can still read the token file: Redlines couldn't make \
+             it private ({error})."
+        )),
     }
     message
 }
@@ -1445,9 +1620,10 @@ mod tests {
                     "openclaw acp --url ws://192.168.1.20:18789 --token-file {token} --session agent:moby:main"
                 ),
                 openclaw,
+                // The offer to make the file private is left: the question still warns of it.
                 |asked| {
                     message = asked.message.clone();
-                    true
+                    asked.yes == "Allow"
                 },
             )
             .unwrap();
@@ -1465,6 +1641,341 @@ mod tests {
                 agent: Some("moby".to_owned())
             })
         );
+    }
+
+    fn mode_of(path: &str) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    fn with_mode(path: &str, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// Adds Moby with this token file, answering each question by its yes button's words.
+    fn add_moby(
+        agents: &AcpAgents,
+        token: &str,
+        mut answer: impl FnMut(&Question) -> bool,
+    ) -> (Result<Vec<AcpAgent>, String>, Vec<String>) {
+        let mut asked = Vec::new();
+        let added = agents.add(
+            "Moby",
+            &format!("openclaw acp --url wss://gateway.example.org --token-file {token}"),
+            openclaw,
+            |question| {
+                asked.push(format!("{}\n{}", question.title, question.message));
+                answer(question)
+            },
+        );
+        (added, asked)
+    }
+
+    #[test]
+    fn a_token_file_others_can_read_is_made_private_on_the_persons_click() {
+        // #401: the question used only to warn. Group, everyone, and both.
+        for open in [0o644, 0o640, 0o604, 0o666, 0o444] {
+            let temp = TempFolder::new("acp-openclaw-private");
+            let agents = store(&temp);
+            let token = token_in(&temp);
+            with_mode(&token, open);
+            let mut buttons = Vec::new();
+            let (added, asked) = add_moby(&agents, &token, |question| {
+                buttons.push((question.yes, question.no));
+                true
+            });
+            assert_eq!(added.unwrap().len(), 1, "{open:o}");
+            // The offer first, with its own words on its buttons, then the question as ever.
+            assert_eq!(
+                buttons,
+                [("Make Private", "Not Now"), ("Allow", "Don't Allow")],
+                "{open:o}"
+            );
+            let [offer, allow] = &asked[..] else {
+                panic!("{asked:?}")
+            };
+            assert!(
+                offer.starts_with("Make the token file private?\n"),
+                "{offer}"
+            );
+            assert!(
+                offer.contains(&format!(
+                    "Other people on this Mac can read the token file at {token}"
+                )),
+                "{offer}"
+            );
+            assert!(offer.contains("only you can read and change it (chmod 600)"));
+            assert!(offer.contains("Moby's Gateway"), "{offer}");
+            // The file is the person's alone now, and holds what it held.
+            assert_eq!(mode_of(&token), 0o600, "{open:o}");
+            assert_eq!(fs::read_to_string(&token).unwrap(), "not-a-real-token\n");
+            // The second question says what is true by then.
+            assert!(
+                allow.contains("Redlines made the token file private: only you can read it now."),
+                "{allow}"
+            );
+            assert!(!allow.contains("Other people on this Mac"), "{allow}");
+            for question in &asked {
+                assert!(!question.contains("not-a-real-token"), "{question}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_about_the_token_file_changes_without_that_click() {
+        for open in [0o644, 0o640, 0o604] {
+            let temp = TempFolder::new("acp-openclaw-not-now");
+            let agents = store(&temp);
+            let token = token_in(&temp);
+            with_mode(&token, open);
+            // Not Now, then Allow: the agent is added, and the file is as it was.
+            let (added, asked) = add_moby(&agents, &token, |question| question.yes == "Allow");
+            assert_eq!(added.unwrap().len(), 1, "{open:o}");
+            assert_eq!(asked.len(), 2, "{asked:?}");
+            assert_eq!(mode_of(&token), open);
+            assert!(
+                asked[1].contains("Other people on this Mac can read the token file."),
+                "{}",
+                asked[1]
+            );
+            assert!(!asked[1].contains("made the token file private"));
+        }
+    }
+
+    #[test]
+    fn a_private_token_file_and_any_other_agent_draw_no_offer() {
+        let temp = TempFolder::new("acp-openclaw-no-offer");
+        let agents = store(&temp);
+        let token = token_in(&temp);
+        for private in [0o600, 0o400, 0o700] {
+            with_mode(&token, private);
+            let (added, asked) = add_moby(&agents, &token, |_| true);
+            assert!(added.is_ok());
+            assert_eq!(asked.len(), 1, "{private:o}: {asked:?}");
+            assert_eq!(mode_of(&token), private);
+        }
+        // An agent that isn't the bridge has no token file, whatever its words say.
+        with_mode(&token, 0o644);
+        let mut asked = 0;
+        agents
+            .add(
+                "Goose",
+                &format!("goose --token-file {token}"),
+                gemini,
+                |_| {
+                    asked += 1;
+                    true
+                },
+            )
+            .unwrap();
+        assert_eq!(asked, 1);
+        assert_eq!(mode_of(&token), 0o644);
+    }
+
+    #[test]
+    fn a_token_file_its_owner_cant_read_is_made_private_too() {
+        // #1907's review: only others could read it, so Redlines couldn't open it, and the
+        // person, who can't read their own token, needed the change most.
+        for open in [0o044, 0o004, 0o040, 0o244] {
+            let temp = TempFolder::new("acp-openclaw-owner-cant-read");
+            let agents = store(&temp);
+            let token = token_in(&temp);
+            with_mode(&token, open);
+            let (added, asked) = add_moby(&agents, &token, |_| true);
+            assert_eq!(added.unwrap().len(), 1, "{open:o}");
+            assert_eq!(asked.len(), 2, "{open:o}: {asked:?}");
+            assert_eq!(mode_of(&token), 0o600, "{open:o}");
+            assert_eq!(fs::read_to_string(&token).unwrap(), "not-a-real-token\n");
+            assert!(
+                asked[1].contains("Redlines made the token file private"),
+                "{open:o}: {}",
+                asked[1]
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_cant_be_opened_is_changed_by_its_name_and_never_through_a_link() {
+        let temp = TempFolder::new("acp-private-by-name");
+        let token = token_in(&temp);
+        let path = |name: &str| temp.path().join(name).to_str().unwrap().to_owned();
+        with_mode(&token, 0o044);
+        // A link to it, unreadable or not, is never followed: the file keeps its mode.
+        let link = path("link");
+        std::os::unix::fs::symlink(&token, &link).unwrap();
+        assert!(make_private(&link).is_err());
+        assert!(private_by_name(&link).is_err());
+        assert_eq!(mode_of(&token), 0o044);
+        // Nor is a folder on the way that is a link.
+        let folder = path("folder");
+        fs::create_dir(&folder).unwrap();
+        let through = path("through");
+        std::os::unix::fs::symlink(&folder, &through).unwrap();
+        let inside = format!("{folder}/token");
+        fs::write(&inside, "x").unwrap();
+        with_mode(&inside, 0o044);
+        assert!(private_by_name(&format!("{through}/token")).is_err());
+        assert_eq!(mode_of(&inside), 0o044);
+        // A second name, an empty file, and one too large are left as they are.
+        let second = path("second");
+        fs::hard_link(&token, &second).unwrap();
+        assert_eq!(make_private(&token), Err(CHANGED.to_owned()));
+        assert_eq!(mode_of(&token), 0o044);
+        fs::remove_file(&second).unwrap();
+        for (name, bytes) in [("empty", 0), ("large", 16 * 1024 + 1)] {
+            let file = path(name);
+            fs::write(&file, vec![b'x'; bytes]).unwrap();
+            with_mode(&file, 0o044);
+            assert_eq!(make_private(&file), Err(CHANGED.to_owned()), "{name}");
+            assert_eq!(mode_of(&file), 0o044, "{name}");
+        }
+        // And the token file itself is made private.
+        assert_eq!(make_private(&token), Ok(()));
+        assert_eq!(mode_of(&token), 0o600);
+    }
+
+    /// A change the system refuses (a file locked with `chflags uchg`, which its owner may do and
+    /// which no chmod gets past) goes through `add` to the question, and the file is as it was.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_token_file_that_cant_be_made_private_is_said_so_in_the_question() {
+        let temp = TempFolder::new("acp-openclaw-locked");
+        let agents = store(&temp);
+        let token = token_in(&temp);
+        with_mode(&token, 0o644);
+        let lock = |flags: libc::c_uint| {
+            let name = std::ffi::CString::new(token.as_str()).unwrap();
+            // SAFETY: a path that ends in a nul.
+            assert_eq!(unsafe { libc::chflags(name.as_ptr(), flags) }, 0);
+        };
+        lock(libc::UF_IMMUTABLE);
+        let (added, asked) = add_moby(&agents, &token, |_| true);
+        lock(0);
+        assert_eq!(added.unwrap().len(), 1, "Allow still adds it");
+        assert_eq!(mode_of(&token), 0o644);
+        assert!(
+            asked[1].contains(
+                "Other people on this Mac can still read the token file: Redlines couldn't make \
+                 it private (Operation not permitted (os error 1))."
+            ),
+            "{}",
+            asked[1]
+        );
+    }
+
+    #[test]
+    fn make_private_stays_and_the_agent_is_not_added_when_allow_is_refused() {
+        let temp = TempFolder::new("acp-openclaw-private-only");
+        let agents = store(&temp);
+        let token = token_in(&temp);
+        with_mode(&token, 0o644);
+        let (added, asked) = add_moby(&agents, &token, |question| question.yes == "Make Private");
+        assert_eq!(added, Err("Moby wasn't added.".to_owned()));
+        assert_eq!(asked.len(), 2);
+        assert_eq!(mode_of(&token), 0o600);
+        assert_eq!(agents.list(), []);
+    }
+
+    #[test]
+    fn a_file_put_in_the_token_files_place_while_the_offer_is_up_is_not_touched() {
+        // The question may be up for as long as the person likes. A link or a second name put
+        // where the token file was must not lead the change to another file.
+        for swap in ["link", "second name", "gone"] {
+            let temp = TempFolder::new("acp-openclaw-swapped");
+            let agents = store(&temp);
+            let token = token_in(&temp);
+            with_mode(&token, 0o644);
+            let other = temp.path().join("someone-elses");
+            fs::write(&other, "not a token\n").unwrap();
+            let other = other.to_str().unwrap().to_owned();
+            with_mode(&other, 0o644);
+            let (added, asked) = add_moby(&agents, &token, |question| {
+                assert_eq!(question.yes, "Make Private", "nothing is asked after it");
+                fs::remove_file(&token).unwrap();
+                match swap {
+                    "link" => std::os::unix::fs::symlink(&other, &token).unwrap(),
+                    "second name" => fs::hard_link(&other, &token).unwrap(),
+                    _ => {}
+                }
+                true
+            });
+            let problem = added.expect_err(swap);
+            let expected = match swap {
+                "link" => "is a link",
+                "second name" => "more than one name",
+                _ => "There is no token file",
+            };
+            assert!(problem.contains(expected), "{swap}: {problem}");
+            assert_eq!(asked.len(), 1, "{swap}");
+            assert_eq!(mode_of(&other), 0o644, "{swap}");
+            assert_eq!(agents.list(), [], "{swap}");
+        }
+    }
+
+    #[test]
+    fn only_a_token_file_of_the_persons_own_is_made_private() {
+        let temp = TempFolder::new("acp-make-private");
+        let token = token_in(&temp);
+        with_mode(&token, 0o666);
+        assert_eq!(make_private(&token), Ok(()));
+        assert_eq!(mode_of(&token), 0o600);
+        assert_eq!(fs::read_to_string(&token).unwrap(), "not-a-real-token\n");
+
+        let path = |name: &str| temp.path().join(name).to_str().unwrap().to_owned();
+        // A link is never followed: what it leads to keeps its mode.
+        with_mode(&token, 0o644);
+        let link = path("link");
+        std::os::unix::fs::symlink(&token, &link).unwrap();
+        assert!(make_private(&link).is_err());
+        assert_eq!(mode_of(&token), 0o644);
+        // A file with a second name, an empty one, one too large for a token, and a folder.
+        let second = path("second");
+        fs::hard_link(&token, &second).unwrap();
+        let changed = Err(CHANGED.to_owned());
+        assert_eq!(make_private(&token), changed);
+        assert_eq!(make_private(&second), changed);
+        assert_eq!(mode_of(&token), 0o644);
+        let empty = path("empty");
+        fs::write(&empty, "").unwrap();
+        with_mode(&empty, 0o644);
+        assert_eq!(make_private(&empty), changed);
+        assert_eq!(mode_of(&empty), 0o644);
+        let large = path("large");
+        fs::write(&large, vec![b'x'; 16 * 1024 + 1]).unwrap();
+        with_mode(&large, 0o644);
+        assert_eq!(make_private(&large), changed);
+        assert_eq!(mode_of(&large), 0o644);
+        let folder = path("folder");
+        fs::create_dir(&folder).unwrap();
+        with_mode(&folder, 0o755);
+        assert_eq!(make_private(&folder), changed);
+        assert_eq!(mode_of(&folder), 0o755);
+        assert!(make_private(&path("missing")).is_err());
+    }
+
+    #[test]
+    fn the_question_says_so_when_the_file_could_not_be_made_private() {
+        let agent = AcpAgent {
+            id: "moby".to_owned(),
+            name: "Moby".to_owned(),
+            program: "/opt/homebrew/bin/openclaw".to_owned(),
+            args: words("acp --url wss://gateway.example.org --token-file /Users/ada/.moby-token"),
+            bridge: Some(Bridge { agent: None }),
+        };
+        let failed = Readers::Failed("Operation not permitted (os error 1)".to_owned());
+        let message = bridge_message(&agent, &failed);
+        assert!(
+            message.ends_with(
+                "\n\nOther people on this Mac can still read the token file: Redlines couldn't \
+                 make it private (Operation not permitted (os error 1))."
+            ),
+            "{message}"
+        );
+        for quiet in [Readers::Own, Readers::MadePrivate] {
+            let message = bridge_message(&agent, &quiet);
+            assert!(!message.contains("Other people on this Mac"), "{message}");
+        }
     }
 
     #[test]

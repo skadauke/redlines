@@ -56,6 +56,7 @@ const COMMANDS: &[&str] = &[
     "dev_log_snapshot",
     "dev_log_write",
     "crash_slow",
+    "crash_watching",
     "default_app",
     "document_windows",
     "export_pdf",
@@ -70,6 +71,8 @@ const COMMANDS: &[&str] = &[
     "fetch_remote_image",
     "install_command_line",
     "install_command_line_at_home",
+    "command_line_status",
+    "remove_command_line",
     "keep_running",
     "list_folder",
     "make_default_app",
@@ -91,6 +94,7 @@ const COMMANDS: &[&str] = &[
     "print_window",
     "project_root",
     "quick_look_available",
+    "quick_look_state",
     "quarto_quick_look",
     "quarto_found",
     "quarto_log_reveal",
@@ -102,6 +106,9 @@ const COMMANDS: &[&str] = &[
     "read_office_picture",
     "real_path",
     "relaunch",
+    "setup_state",
+    "start_as_new_install",
+    "restore_setup",
     "relay_answer",
     "relay_close",
     "relay_open",
@@ -152,6 +159,7 @@ const COMMANDS: &[&str] = &[
     "spelling_guesses",
     "spelling_learn",
     "start_file_drag",
+    "turn_on_quick_look",
     "undo_in_field",
     "unwatch_document",
     "update_check",
@@ -169,7 +177,12 @@ const COMMANDS: &[&str] = &[
 mod build_tag;
 
 fn main() {
-    for name in ["REDLINES_RELEASE", "REDLINES_COMMIT", "SOURCE_DATE_EPOCH"] {
+    for name in [
+        "REDLINES_RELEASE",
+        "REDLINES_COMMIT",
+        "SOURCE_DATE_EPOCH",
+        "REDLINES_TEST_BUILD",
+    ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
     let release = build_tag::is_release(std::env::var("REDLINES_RELEASE").ok().as_deref());
@@ -183,6 +196,7 @@ fn main() {
         &build_tag::short_commit(commit.as_deref()),
         built_at,
         release,
+        build_tag::test_build_number(std::env::var("REDLINES_TEST_BUILD").ok().as_deref()),
     );
     println!("cargo:rustc-env=REDLINES_VERSION={}", tag.version);
     println!("cargo:rustc-env=REDLINES_BUILD={}", tag.build);

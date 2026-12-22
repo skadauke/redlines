@@ -58,6 +58,7 @@ function setup(
     agents: ['claude', 'codex'].map((id) => ({
       id,
       name: id === 'claude' ? 'Claude' : 'Codex',
+      ...(id === 'claude' ? { program: 'Claude Code' } : {}),
       detect: (fresh) => detect(id, fresh),
       update: () => updater(id),
       signIn: () => signer(id),
@@ -168,7 +169,7 @@ describe('the Agents pane', () => {
     expect(statusOf(container, 'Claude')).toBe('Checking…');
     await settle();
     expect(statusOf(container, 'Claude')).toBe('Signed in');
-    expect(program(container, 'Claude')).toBe(`${claude} · 2.1.400`);
+    expect(program(container, 'Claude Code')).toBe(`${claude} · 2.1.400`);
     expect(statusOf(container, 'Codex')).toBe('Signed out');
     expect(program(container, 'Codex')).toBe('/opt/homebrew/bin/codex · 0.170.0');
   });
@@ -223,7 +224,7 @@ describe('the Agents pane', () => {
       expect(buttons(container, label)).toEqual(['Update', 'Check Again']);
     }
     expect(row(container, 'Claude').textContent).toContain('Update it to 2.1.318 or newer.');
-    expect(program(container, 'Claude')).toBe(`${claude} · 2.1.201`);
+    expect(program(container, 'Claude Code')).toBe(`${claude} · 2.1.201`);
   });
 
   it('offers only an update to a program too old that says it is signed out', async () => {
@@ -317,7 +318,7 @@ describe('the Agents pane', () => {
     expect(statusOf(container, 'Claude')).toBe('Checking…');
     await settle();
     expect(detect).toHaveBeenLastCalledWith('claude', true);
-    expect(program(container, 'Claude')).toBe('9.9.9');
+    expect(program(container, 'Claude Code')).toBe('9.9.9');
     expect(statusOf(container, 'Claude')).toBe('Signed in');
   });
 
@@ -344,13 +345,20 @@ describe('the Agents pane', () => {
       await settle();
       buttonOf(container, 'Claude', 'Update').click();
       expect(updater).toHaveBeenCalledWith('claude');
-      expect(statusOf(container, 'Claude')).toBe('Updating…');
+      // The chip says it runs, and so does the button; the Account line keeps its state (#1889).
+      expect(container.querySelector('.rl-pref-sheet')?.textContent).toContain('Updating…');
+      expect(statusOf(container, 'Claude')).toBe('Needs an update');
       for (const button of row(container, 'Claude').querySelectorAll('button')) {
         // Everything waits but Cancel, which stops it.
         expect(button.disabled).toBe(button.textContent !== 'Cancel');
       }
+      // The button shows that the update runs (#1889): a spinner and Updating…, and it waits.
+      const running = buttonOf(container, 'Claude', 'Updating…');
+      expect(running.disabled).toBe(true);
+      expect(running.querySelector('.rl-pref-spinner')).not.toBeNull();
+      expect(running.getAttribute('aria-label')).toBe('Updating Claude Code');
       // Asking twice at once would run the updater twice.
-      buttonOf(container, 'Claude', 'Update').click();
+      running.click();
       expect(updater).toHaveBeenCalledTimes(1);
 
       detect.mockImplementation((id) =>
@@ -360,8 +368,59 @@ describe('the Agents pane', () => {
       await settle();
       expect(detect).toHaveBeenLastCalledWith('claude', true);
       expect(statusOf(container, 'Claude')).toBe('Signed in');
-      expect(program(container, 'Claude')).toContain('2.1.400');
+      expect(program(container, 'Claude Code')).toContain('2.1.400');
       expect(buttons(container, 'Claude')).toEqual(['Check Again']);
+      // It ends with the version it came to (#1889).
+      expect(row(container, 'Claude').textContent).toContain('Updated to version 2.1.400.');
+    });
+
+    it('says a failure in plain words, with the updater’s own line small under it (#1889)', async () => {
+      const { deps, container, updater } = setup({
+        claude: tooOld,
+        codex: { found: true, signedIn: true },
+      });
+      updater.mockResolvedValueOnce({
+        ok: false,
+        message: 'It couldn’t reach the internet. Check the connection, then press Update again.',
+        detail: 'npm error code <b>ENOTFOUND</b>',
+        log: true,
+      });
+      renderAgentsPane(container, deps);
+      await settle();
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      const said = row(container, 'Claude').querySelector<HTMLElement>('.rl-pref-failure')!;
+      expect(said.firstChild?.textContent).toBe(
+        'The update didn’t finish. It couldn’t reach the internet. Check the connection, then press Update again.',
+      );
+      const detail = said.querySelector<HTMLElement>('.rl-pref-detail')!;
+      // What the updater printed is text, never markup.
+      expect(detail.textContent).toBe('npm error code <b>ENOTFOUND</b>');
+      expect(detail.querySelector('b')).toBeNull();
+    });
+
+    it('offers the log of an update that failed, which opens the agent logs (#1889)', async () => {
+      const { deps, container, updater, openLogs } = setup({
+        claude: tooOld,
+        codex: { found: true, signedIn: true },
+      });
+      updater.mockResolvedValueOnce({ ok: false, message: 'npm error code EACCES', log: true });
+      renderAgentsPane(container, deps);
+      await settle();
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      expect(row(container, 'Claude').textContent).toContain(
+        'The update didn’t finish: npm error code EACCES',
+      );
+      const show = buttonOf(container, 'Claude', 'Show Log');
+      expect(show.getAttribute('aria-label')).toBe('Show the log of the update of Claude Code');
+      show.click();
+      expect(openLogs).toHaveBeenCalledTimes(1);
+      // A failure with no log, or one stopped, offers none.
+      updater.mockResolvedValueOnce({ ok: false, message: 'EACCES' });
+      buttonOf(container, 'Claude', 'Update').click();
+      await settle();
+      expect(buttons(container, 'Claude')).toEqual(['Update', 'Check Again']);
     });
 
     it('says in a line why an update failed, and checks again all the same', async () => {
@@ -424,7 +483,7 @@ describe('the Agents pane', () => {
       tidy();
       finish(done);
       await settle();
-      expect(statusOf(container, 'Claude')).toBe('Updating…');
+      expect(buttons(container, 'Claude')).toContain('Updating…');
     });
   });
 
@@ -563,7 +622,7 @@ describe('the Agents pane', () => {
       renderAgentsPane(container, deps);
       expect(statusOf(container, 'Claude')).toBe('Updating…');
       // Not offered again, and not asked about while it runs.
-      expect(buttons(container, 'Claude')).toEqual(['Check Again', 'Cancel']);
+      expect(buttons(container, 'Claude')).toEqual(['Updating…', 'Check Again', 'Cancel']);
       for (const button of row(container, 'Claude').querySelectorAll('button')) {
         expect(button.textContent === 'Cancel' ? false : button.disabled).toBe(
           button.textContent !== 'Cancel',
@@ -584,7 +643,7 @@ describe('the Agents pane', () => {
       await settle();
       expect(detect).toHaveBeenLastCalledWith('claude', true);
       expect(statusOf(container, 'Claude')).toBe('Signed in');
-      expect(program(container, 'Claude')).toContain('2.1.400');
+      expect(program(container, 'Claude Code')).toContain('2.1.400');
     });
 
     it('offers Cancel while an update or a sign-in runs, and nothing is said of one that was stopped', async () => {
@@ -640,14 +699,14 @@ describe('the Agents pane', () => {
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old. It said: Already up to date.',
+        'The update ran, but version 2.1.201 is still too old. It said: Already up to date.',
       );
       // With nothing said, nothing is quoted.
       updater.mockResolvedValueOnce({ ok: true, message: '' });
       buttonOf(container, 'Claude', 'Update').click();
       await settle();
       expect(row(container, 'Claude').textContent).toContain(
-        'The update ran, but Claude 2.1.201 is still too old.',
+        'The update ran, but version 2.1.201 is still too old.',
       );
       expect(row(container, 'Claude').textContent).not.toContain('It said');
     });
@@ -2025,6 +2084,42 @@ describe('Update, only when there is a newer version (#527)', () => {
     expect(row(container, 'Claude').textContent).toContain('Version 2.2.0 is available.');
   });
 
+  it('keeps why an update of a working program failed, and its log, through the look after (#1889)', async () => {
+    const { container, deps, updater, openLogs } = withLatest(() => Promise.resolve('2.2.0'));
+    updater.mockResolvedValueOnce({ ok: false, message: 'npm error code EACCES', log: true });
+    renderAgentsPane(container, deps);
+    await settle();
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Update')!
+      .click();
+    await settle();
+    // The program still works, so the look after finds it ready: what failed is still so.
+    expect(row(container, 'Claude').textContent).toContain(
+      'The update didn’t finish: npm error code EACCES',
+    );
+    expect(buttonsOf(container)).toEqual(['Update', 'Check Again', 'Show Log']);
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Show Log')!
+      .click();
+    expect(openLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('says an update that ended well but left the program behind did not bring the newest (#1889)', async () => {
+    const { container, deps, updater } = withLatest(() => Promise.resolve('2.2.0'));
+    updater.mockResolvedValueOnce({ ok: true, message: 'Already up to date' });
+    renderAgentsPane(container, deps);
+    await settle();
+    [...row(container, 'Claude').querySelectorAll('button')]
+      .find((b) => b.textContent === 'Update')!
+      .click();
+    await settle();
+    const text = row(container, 'Claude').textContent;
+    expect(text).toContain(
+      'The update ran, but version 2.1.400 is still installed. It said: Already up to date',
+    );
+    expect(text).not.toContain('Updated to');
+  });
+
   it('offers none when the program is the newest, or ahead', async () => {
     for (const latest of ['2.1.400', '2.1.3']) {
       const { container, deps } = withLatest(() => Promise.resolve(latest));
@@ -2147,10 +2242,10 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     await settle();
     await settle();
     expect(second.querySelector('[data-agent="connection:moby-ada"]')?.textContent).toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
     expect(second.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
     expect(askBox(second, 'Moby').checked).toBe(true);
   });
@@ -2176,7 +2271,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     }
     // The choice of one that cannot answer is passed over: the first ready agent is the default.
     expect(container.querySelector('[data-agent="claude"]')?.textContent).toContain(
-      'Answers Ask when no agent is named',
+      'Default agent',
     );
   });
 
@@ -2208,7 +2303,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
       expect(askBox(container, 'Codex').checked).toBe(true);
       expect(askBox(container, 'Claude').checked).toBe(false);
       expect(container.querySelector('[data-agent="codex"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2227,10 +2322,10 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
       expect(now().defaultAgent).toBe('codex');
       expect(askBox(container, 'Claude').checked).toBe(false);
       expect(container.querySelector('[data-agent="codex"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
       expect(container.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2319,13 +2414,20 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       'Claude',
       'Codex',
     ]);
-    expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe(
-      '@claude · Answers Ask when no agent is named',
-    );
+    // Each says its program's version, the default agent too (#1887).
+    expect(rows[0]?.querySelector('.rl-agent-sub')?.textContent).toBe('@claude · Version 2.1.400');
     expect(rows[1]?.querySelector('.rl-agent-sub')?.textContent).toBe('@codex · Version 0.40.0');
     expect(chips(container)).toEqual(['Ready', 'Not signed in']);
-    expect(rows[0]?.querySelector('.rl-agent-model')?.textContent).toBe('Sonnet');
-    expect(rows[1]?.querySelector('.rl-agent-model')?.textContent).toBe('Default model');
+    // On the right, the model, by name or as its program chooses it, and under it Default agent.
+    const right = (row: Element | undefined) =>
+      [row?.querySelector('.rl-agent-model-name'), row?.querySelector('.rl-agent-tag')].map(
+        (cell) => (cell instanceof HTMLElement && !cell.hidden ? cell.textContent : null),
+      );
+    expect(right(rows[0])).toEqual(['Sonnet', 'Default agent']);
+    expect(right(rows[1])).toEqual(['Set by Codex', null]);
+    expect(rows[0]?.getAttribute('aria-label')).toBe(
+      'Claude, @claude · Version 2.1.400, Ready, Sonnet, Default agent',
+    );
     expect(container.querySelector('.rl-pref-section')?.textContent).toBe('Your agents');
   });
 
@@ -2430,72 +2532,40 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
     renderAgentsPane(container, deps);
     await settle();
     open(container, 'Claude');
-    // The pane under the sheet can't be clicked, but Add Agent… can ask for another from the menu.
-    const add = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (b) => b.textContent === 'Add Agent…',
-    )!;
-    add.click();
-    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find((b) => b.textContent === 'Codex')!
-      .click();
+    // The pane under the sheet can't be clicked by a person; a row asked all the same replaces it.
+    container.querySelector<HTMLButtonElement>('[data-agent="codex"]')!.click();
     expect(container.querySelectorAll('.rl-pref-sheet')).toHaveLength(1);
     expect(container.querySelector('.rl-pref-sheet-title')?.textContent).toBe('Codex');
   });
 
   describe('Add Agent…', () => {
-    it('offers the agents Redlines runs, and OpenClaw on another computer, which opens its setup', async () => {
+    it('adds an OpenClaw agent, on this Mac or another computer, by opening its setup (#1887)', async () => {
       const made = setup({ claude: ready, codex: signedOut });
       const openSetup = vi.fn();
-      made.deps.openclaw = {
-        list: () => Promise.resolve([]),
-        add: () => Promise.reject(new Error('Not here.')),
-        remove: () => Promise.resolve([]),
-        guided: {
-          connections: {
-            list: () => Promise.resolve([]),
-            change: () => Promise.resolve([]),
-            remove: () => Promise.resolve([]),
-          },
-          node: {
-            connect: () => Promise.resolve(),
-            status: () => Promise.resolve(null),
-            stop: () => Promise.resolve(),
-          },
-          chooseFolder: () => Promise.resolve(null),
-          openSetup,
-          poll: { node: 1000 },
-        },
-      };
+      made.deps.openclaw = guidedOpenClaw(openSetup);
       renderAgentsPane(made.container, made.deps);
       await settle();
       const add = [...made.container.querySelectorAll<HTMLButtonElement>('button')].find(
         (b) => b.textContent === 'Add Agent…',
       )!;
+      // The agents Redlines runs are listed already: Add Agent… adds the one kind there is to
+      // add, with no menu of one.
       expect(made.container.textContent).toContain(
-        'Claude Code, Codex, or OpenClaw on another computer.',
+        'An OpenClaw agent, on this Mac or another computer.',
       );
+      expect(add.hasAttribute('aria-haspopup')).toBe(false);
       add.click();
-      const items = [...made.container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-      expect(items.map((item) => item.textContent)).toEqual([
-        'Claude',
-        'Codex',
-        'OpenClaw on another computer…',
-      ]);
-      items[2]!.click();
+      expect(made.container.querySelector('[role="menuitem"]')).toBeNull();
       expect(openSetup).toHaveBeenCalledTimes(1);
     });
 
-    it('offers the agents Redlines runs alone where the app has no OpenClaw setup', async () => {
+    it('is not there where the app has no OpenClaw setup: there is nothing to add', async () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
       renderAgentsPane(container, deps);
       await settle();
-      expect(container.textContent).toContain('Claude Code and Codex.');
-      [...container.querySelectorAll<HTMLButtonElement>('button')]
-        .find((b) => b.textContent === 'Add Agent…')!
-        .click();
       expect(
-        [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ).toEqual(['Claude', 'Codex']);
+        [...container.querySelectorAll('button')].some((b) => b.textContent === 'Add Agent…'),
+      ).toBe(false);
     });
   });
 
@@ -2574,10 +2644,10 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       box.dispatchEvent(new Event('change'));
       expect(now().defaultAgent).toBe('aria');
       expect(container.querySelector('[data-agent="command:aria"]')?.textContent).toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
       expect(container.querySelector('[data-agent="claude"]')?.textContent).not.toContain(
-        'Answers Ask when no agent is named',
+        'Default agent',
       );
     });
 
@@ -2635,10 +2705,44 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       expect(programs.textContent).toContain('Not found on this Mac');
       detect.mockClear();
       [...programs.querySelectorAll('button')]
-        .find((b) => b.getAttribute('aria-label') === 'Check Claude again')!
+        .find((b) => b.getAttribute('aria-label') === 'Check Claude Code again')!
         .click();
       await settle();
       expect(detect).toHaveBeenCalledWith('claude', true);
+    });
+
+    it('names the programs as they are installed: Claude Code, where the agent is Claude (#1870)', async () => {
+      const { deps, container } = setup({
+        claude: {
+          found: false,
+          help: 'x',
+          install: 'curl -fsSL https://claude.ai/install.sh | bash',
+        },
+        codex: signedOut,
+      });
+      renderAgentsPane(container, deps);
+      await settle();
+      const labels = (name: string) =>
+        [...block(container, name)!.querySelectorAll('.rl-pref-arow')].map(
+          (row) => row.firstElementChild?.textContent,
+        );
+      expect(labels('programs')).toEqual(['Claude Code', 'Codex']);
+      expect(labels('install')).toEqual(['Claude Code']);
+      const buttons = [...container.querySelectorAll('button')].map((b) =>
+        b.getAttribute('aria-label'),
+      );
+      expect(buttons).toContain('Check Claude Code again');
+      expect(buttons).toContain('Copy the command that installs Claude Code');
+      // The list and the sheet are the agent's: Claude.
+      expect(container.querySelector('[data-agent="claude"] .rl-agent-name')?.textContent).toBe(
+        'Claude',
+      );
+      open(container, 'Claude');
+      const sheet = container.querySelector<HTMLElement>('.rl-pref-sheet')!;
+      expect(sheet.querySelector('.rl-pref-sheet-title')?.textContent).toBe('Claude');
+      expect(
+        [...sheet.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+      ).toContain('Copy the command that installs Claude Code');
     });
 
     it('lists what installs a program that is not found, with Copy, and nothing for one that is', async () => {
@@ -2736,15 +2840,14 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
   });
 
   describe('what the palette asks of the pane in opening it', () => {
-    it('opens the menu of Add Agent…', async () => {
+    it('does what Add Agent… does: opens the OpenClaw setup', async () => {
       const { deps, container } = setup({ claude: ready, codex: signedOut });
+      const openSetup = vi.fn();
+      deps.openclaw = guidedOpenClaw(openSetup);
       deps.takeAction = () => 'add';
       renderAgentsPane(container, deps);
       await settle();
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(false);
-      expect(
-        [...container.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
-      ).toEqual(['Claude', 'Codex']);
+      expect(openSetup).toHaveBeenCalledTimes(1);
     });
 
     it('looks at every agent again, asking fresh', async () => {
@@ -2754,7 +2857,53 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       await settle();
       expect(detect).toHaveBeenCalledWith('claude', true);
       expect(detect).toHaveBeenCalledWith('codex', true);
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('opens the sheet of the agent a failure’s button names (#1878)', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+    });
+
+    it('starts the agent’s own sign-in for a failure’s Sign In…, once it is found signed out (#1878)', async () => {
+      const { deps, container, signer } = setup({ claude: ready, codex: signedOut });
+      signer.mockImplementationOnce(() => new Promise<SetupResult>(() => {}));
+      deps.takeAction = () => ({ agent: 'codex', signIn: true });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet .rl-pref-sheet-title')?.textContent).toBe(
+        'Codex',
+      );
+      expect(signer).toHaveBeenCalledTimes(1);
+      expect(signer).toHaveBeenCalledWith('codex');
+      // The sheet follows it, as its own Sign In does.
+      expect(container.querySelector('.rl-pref-sheet')?.textContent).toContain('Signing in…');
+    });
+
+    it('starts no sign-in for an agent that is signed in, or with the sheet alone', async () => {
+      const first = setup({ claude: ready, codex: signedOut });
+      first.deps.takeAction = () => ({ agent: 'claude', signIn: true });
+      renderAgentsPane(first.container, first.deps);
+      await settle();
+      expect(first.signer).not.toHaveBeenCalled();
+      const second = setup({ claude: ready, codex: signedOut });
+      second.deps.takeAction = () => ({ agent: 'codex' });
+      renderAgentsPane(second.container, second.deps);
+      await settle();
+      expect(second.signer).not.toHaveBeenCalled();
+    });
+
+    it('opens no sheet for an agent that isn’t listed', async () => {
+      const { deps, container } = setup({ claude: ready, codex: signedOut });
+      deps.takeAction = () => ({ agent: 'gone' });
+      renderAgentsPane(container, deps);
+      await settle();
+      expect(container.querySelector('.rl-pref-sheet')).toBeNull();
     });
 
     it('does nothing more when it asks for nothing', async () => {
@@ -2763,7 +2912,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       renderAgentsPane(container, deps);
       await settle();
       expect(detect.mock.calls.every(([, fresh]) => fresh === undefined)).toBe(true);
-      expect(container.querySelector<HTMLElement>('[role="menu"]')?.hidden).toBe(true);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
     });
   });
 
@@ -2780,3 +2929,27 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
     expect(mayDo?.querySelector('[data-row="Web access"]')).not.toBeNull();
   });
 });
+
+/** An OpenClaw host with the guided setup and nothing connected, whose setup is `openSetup`. */
+function guidedOpenClaw(openSetup: () => void): NonNullable<AgentsPaneDeps['openclaw']> {
+  return {
+    list: () => Promise.resolve([]),
+    add: () => Promise.reject(new Error('Not here.')),
+    remove: () => Promise.resolve([]),
+    guided: {
+      connections: {
+        list: () => Promise.resolve([]),
+        change: () => Promise.resolve([]),
+        remove: () => Promise.resolve([]),
+      },
+      node: {
+        connect: () => Promise.resolve(),
+        status: () => Promise.resolve(null),
+        stop: () => Promise.resolve(),
+      },
+      chooseFolder: () => Promise.resolve(null),
+      openSetup,
+      poll: { node: 1000 },
+    },
+  };
+}

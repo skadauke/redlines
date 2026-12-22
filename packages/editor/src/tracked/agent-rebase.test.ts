@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { agentIntentOf } from './agent-intent.ts';
 import { anchorChanges, rebaseAgentEdit } from './agent-rebase.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const step = { group: 'run-1', agent: 'Claude' };
@@ -227,7 +228,7 @@ describe('in the editor', () => {
   function mount(doc: string): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc, author: ada, tracking: false });
+    const editor = parsed(createEditor(parent, { doc, author: ada, tracking: false }));
     open.push(editor);
     return editor;
   }
@@ -293,18 +294,20 @@ describe('in the editor', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const seen: unknown[] = [];
-    const editor = createEditor(parent, {
-      doc: base,
-      author: ada,
-      extensions: [
-        EditorView.updateListener.of((update) => {
-          for (const tr of update.transactions) {
-            const intent = agentIntentOf(tr);
-            if (intent) seen.push(intent);
-          }
-        }),
-      ],
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: base,
+        author: ada,
+        extensions: [
+          EditorView.updateListener.of((update) => {
+            for (const tr of update.transactions) {
+              const intent = agentIntentOf(tr);
+              if (intent) seen.push(intent);
+            }
+          }),
+        ],
+      }),
+    );
     open.push(editor);
     editor.applyAgentEdit(replace(base, 'Delta four', 'Delta 4'), step, base);
     expect(seen).toMatchObject([{ kind: 'agent', group: 'run-1', agent: 'Claude', base }]);

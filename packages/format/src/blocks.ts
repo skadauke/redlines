@@ -4,20 +4,22 @@
 // the break that a `split` stands for, and where front matter ends. This is not a Markdown
 // parser: it knows prefixes, bullets, quotes, ATX headings, fences, rules and table rows.
 
+import { definitionAt } from './definitions.ts';
 import type { DocView, MarkRange, Range, Segment } from './types.ts';
 
 /** What may come before a marker on its line without the marker starting the line's content:
- * indentation, block quote markers, list bullets and checkboxes (format §3.2). */
+ * indentation, block quote markers, list bullets and checkboxes (format §3.2). A checkbox is the
+ * last: what follows it is the task's text, a bullet as much as a word (#1980). */
 export const CONTAINER_PREFIX =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*$/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*$/;
 
 /** The container prefix at the start of a line, as long as it goes. */
 const PREFIX_START =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]*/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]*/;
 
 /** The prefix of a line as a break takes it: the tokens, and one space after the last. */
 const BREAK_PREFIX =
-  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])|\[[ xX]\](?=[ \t])))*[ \t]?/;
+  /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*(?:[ \t]*\[[ xX]\](?=[ \t]))?[ \t]?/;
 
 /** A list marker and the spaces after it. */
 const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])[ \t]+/g;
@@ -399,7 +401,22 @@ export function splitEnd(
 ): number {
   const end = breakEnd(text, open.to, limit);
   if (end > open.to) return end;
-  const gone = deletions.find((segment) => {
+  const gone = deletedBreakOf(text, open, deletions);
+  return gone ? openerRange(gone).to : open.to;
+}
+
+/**
+ * The deletion of the whole break of a `split`, recorded right after its marker (format §3.4), if
+ * the split's break is deleted so: `open` is the split's marker, and `deletions` the segments of the
+ * deletions of the text. Rejecting the split takes that deletion with it (`splitEnd`), and accepting
+ * that deletion cancels the split, which stands for nothing then (#1811).
+ */
+export function deletedBreakOf(
+  text: string,
+  open: Range,
+  deletions: readonly Segment[],
+): Segment | undefined {
+  return deletions.find((segment) => {
     const { payload } = segment;
     return (
       segment.open.from === open.to &&
@@ -408,7 +425,6 @@ export function splitEnd(
       breakLength(linePrefixAt(text, open.to), payload) === payload.length
     );
   });
-  return gone ? openerRange(gone).to : open.to;
 }
 
 /**
@@ -678,10 +694,18 @@ function readHolder(
   let line = start;
   /** The paragraph's top line so far, after its quote markers. */
   let top: string | undefined;
+  /** Whether the line read last, below this one, starts inside markers. */
+  let carried = false;
   for (let lines = 0; lines < 100 && !isBodyStart(text, line); lines++) {
     line = lineStart(text, line - 1);
     const shown = masked(text, line, lineEnd(text, line), hidden).replace(/\r$/, '');
     const bare = shown.replaceAll('\0', '');
+    // A line of nothing but markers, carried from the line above and on into the line below, is a
+    // link in a chain of carriers (format §3.3), as a second mark's opener under the first one's
+    // stands: the paragraph is in the item whose text the marks start, further up (#2026).
+    const carrier = bare === '' && shown.startsWith('\0') && carried;
+    carried = shown.startsWith('\0');
+    if (carrier) continue;
     const above = quotedColumns(shown.replace(/\0+/g, 'x'));
     if (above.depth !== quotes) return undefined;
     if (HAS_BULLET.test(bare.slice(0, prefixLength(bare)))) {
@@ -1081,6 +1105,75 @@ const INTERRUPTS = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|`{3,}|~{3,}|(?:[-*_=][ \t]*){3,}
 
 /** A list item's start: its indentation, the marker, the spaces after it, and a box. */
 const ITEM_START = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:([ \t]+)(?:\[[ xX]\][ \t]+)?|$)/;
+
+/**
+ * Whether `position`, at the start of a line's text, is right after the link reference definitions
+ * that its paragraph starts with, where CommonMark starts the paragraph's own text. The reading of
+ * the lines (`lineStartKind`) has it as a line of the paragraph; but a marker that starts it can't
+ * go to the end of the line above as on a wrapped line, since no marker stands on a definition's
+ * line (format §3.2): an opener there stands alone on a line of its own, as at a block's start
+ * (#1849).
+ */
+export function afterDefinitions(
+  text: string,
+  position: number,
+  hidden: readonly Range[] = [],
+): boolean {
+  const start = lineStart(text, position);
+  const before = text.slice(start, position);
+  if (!CONTAINER_PREFIX.test(before) || isBodyStart(text, start)) return false;
+  return endsDefinitions(text, start, before, hidden);
+}
+
+/** The most lines of a paragraph that `endsDefinitions` reads back over. */
+const DEFINITION_LINES = 400;
+
+/**
+ * Whether the line above the one at `start` ends the link reference definitions that its paragraph
+ * starts with (the lines above it are all definitions, back to a blank line, the start of the body,
+ * a heading or a thematic break), and the line at `start`, whose prefix is `before`, is in the same
+ * container: CommonMark reads it as the start of the paragraph's text. Not after a footnote
+ * definition, which takes the line after it as its own text, nor for a lazy line.
+ */
+function endsDefinitions(
+  text: string,
+  start: number,
+  before: string,
+  hidden: readonly Range[],
+): boolean {
+  const shown = (at: number) => masked(text, at, lineEnd(text, at), hidden).replaceAll('\0', '');
+  const above = lineStart(text, start - 1);
+  const previous = shown(above);
+  // Cheap first: a definition starts on the line above, or on the one above that (its address or
+  // its title on the next line).
+  const opens = (line: string) => line.slice(prefixLength(line)).trimStart().startsWith('[');
+  const higher = isBodyStart(text, above) ? null : lineStart(text, above - 1);
+  if (!opens(previous) && (higher === null || !opens(shown(higher)))) return false;
+  const lines: string[] = [];
+  // The prefix of the paragraph's first line: the line at `start` is in its container when it has
+  // as long a one (a lazy line has none).
+  let prefix = 0;
+  for (let at = above, n = 0; n < DEFINITION_LINES; n++) {
+    const line = shown(at);
+    const content = line.slice(prefixLength(line));
+    if (content.trim() === '' || /^ {0,3}#{1,6}(?:[ \t]|$)/.test(content) || RULE.test(content)) {
+      break;
+    }
+    lines.unshift(content);
+    prefix = prefixLength(line);
+    if (isBodyStart(text, at)) break;
+    at = lineStart(text, at - 1);
+    if (n === DEFINITION_LINES - 1) return false;
+  }
+  const joined = `${lines.join('\n')}\n`;
+  let consumed = 0;
+  let footnote = false;
+  for (let next = definitionAt(joined, 0); next !== undefined; next = definitionAt(joined, next)) {
+    footnote = joined.startsWith('[^', consumed);
+    consumed = next;
+  }
+  return consumed === joined.length && !footnote && prefix === before.length;
+}
 
 /** A thematic break, after the indentation of the block it is in. */
 const RULE = /^ {0,3}(?:[-*_][ \t]*){3,}$/;
@@ -1508,6 +1601,61 @@ export const HTML_START_7 =
 
 const FENCE_CLOSE = /^ {0,3}:{3,}[ \t]*\r?$/;
 
+const FENCE_CLOSE_IN = /^[ \t>]*:{3,}[ \t]*\r?$/;
+const CLOSER_ALONE_IN = /^[ \t>]*<!--\/\w+-->\r?$/;
+
+const CLOSER_ALONE = /^<!--\/\w+-->\r?$/;
+
+/** Whether the lines under the one that ends at `end` are closers alone, each on its line, down to
+ * the closing fence of a div: the closers of the marks that end with the div's body, one under the
+ * other (the first is right above the fence). */
+function closersLeadToFence(text: string, end: number, closer: RegExp, fence: RegExp): boolean {
+  for (let next = text.indexOf('\n', end); next !== -1; next = text.indexOf('\n', next + 1)) {
+    const line = text.slice(next + 1, lineEnd(text, next + 1));
+    if (fence.test(line)) return true;
+    if (!closer.test(line)) return false;
+  }
+  return false;
+}
+
+/**
+ * Where the line starts that holds `from`, when what stands in front of `from` on it is white space
+ * and quote markers only, one at least, and the line is not the text's first; -1 otherwise. It steps
+ * back over those characters only, no further: a closer in a line's text (most are, and a
+ * deletion's old text is one long line) costs nothing to tell (#1973's cost, `closerLineRange`).
+ */
+export function prefixLineStart(text: string, from: number): number {
+  let start = from;
+  while (start > 0 && /[ \t>]/.test(text[start - 1]!)) start--;
+  return start === from || start === 0 || text[start - 1] !== '\n' ? -1 : start;
+}
+
+/**
+ * The range of a comment's or a highlight's closer that stands on a line of its own beside the
+ * closing fence of a div in a quote or a list item, after the white space and the quote markers of
+ * the fence's line (div-ends.ts, #1704): the line break in front of it and that prefix are its
+ * syntax, as the line break alone is at the left edge (`closerRange`). Any other closer is its own
+ * range.
+ */
+function closerLineRange(text: string, close: Range): Range {
+  const start = prefixLineStart(text, close.from);
+  if (start === -1) return close;
+  const end = lineEnd(text, close.to);
+  if (text.slice(close.to, end).trim() !== '') return close;
+  const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
+  if (id === undefined) return close;
+  if (!text.includes(`<!--cmt ${id}-->`) && !text.includes(`<!--hl ${id}-->`)) return close;
+  const taken = { from: start - (text[start - 2] === '\r' ? 2 : 1), to: close.to };
+  // On the last line of the div's body, above its closing fence.
+  if (closersLeadToFence(text, end, CLOSER_ALONE_IN, FENCE_CLOSE_IN)) return taken;
+  // Under the closing fence, or under the closers of marks already around the div.
+  let at = lineStart(text, start - 1);
+  while (at > 0 && CLOSER_ALONE_IN.test(text.slice(at, lineEnd(text, at)))) {
+    at = lineStart(text, at - 1);
+  }
+  return FENCE_CLOSE_IN.test(text.slice(at, lineEnd(text, at))) ? taken : close;
+}
+
 /**
  * The range that a closer takes away with it. A closer alone on the line after a whole tag that
  * stands alone on its line (after a blank line, or at the start of the file, with no container
@@ -1516,7 +1664,8 @@ const FENCE_CLOSE = /^ {0,3}:{3,}[ \t]*\r?$/;
  * is its own range.
  */
 export function closerRange(text: string, close: Range): Range {
-  if (close.from === 0 || text[close.from - 1] !== '\n') return close;
+  if (close.from === 0) return close;
+  if (text[close.from - 1] !== '\n') return closerLineRange(text, close);
   const next = text.indexOf('\n', close.to);
   if (text.slice(close.to, next === -1 ? text.length : next).trim() !== '') return close;
   const eol = text[close.from - 2] === '\r' ? 2 : 1;
@@ -1525,7 +1674,7 @@ export function closerRange(text: string, close: Range): Range {
   const id = /^<!--\/(\w+)-->$/.exec(text.slice(close.from, close.to))?.[1];
   const ofComment =
     id !== undefined && (text.includes(`<!--cmt ${id}-->`) || text.includes(`<!--hl ${id}-->`));
-  if (ofComment && next !== -1 && FENCE_CLOSE.test(text.slice(next + 1, lineEnd(text, next + 1)))) {
+  if (ofComment && closersLeadToFence(text, lineEnd(text, close.to), CLOSER_ALONE, FENCE_CLOSE)) {
     return { from: close.from - eol, to: close.to };
   }
   const lineEndAt = close.from - eol;

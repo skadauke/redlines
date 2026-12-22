@@ -63,7 +63,7 @@ repo root.
 - `pnpm install` (CI uses `pnpm install --frozen-lockfile`)
 - `pnpm typecheck`: `tsc` at the root, then `pnpm -r typecheck`
 - `pnpm lint`: ESLint (`eslint.config.js`)
-- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks` do) run only with `REDLINES_COST=check` (CI's check job sets it in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours; a push to main, the Epic-to-main pull request, other pull requests and pushes to an Epic branch skip them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
+- `pnpm test`: `vitest run`. The timing tests (every test file that reads `REDLINES_COST`, as `cost.test.ts` and `hidden.test.ts` in `packages/editor/src/blocks`, `indented-code.test.ts` and `delimiter-cost.test.ts` in `packages/format/src` and `markdown-linear.test.ts` in `plugins/agents/src` do) run only with `REDLINES_COST=check` (CI's `timing` job sets it, on a runner of its own: in the full runs, the schedule's and a dispatch's, which test the open Epic's branch every two hours, and in every pull request, which runs those its change reaches, all of them in the Epic-to-main one; a push skips them, #1346, #432), since a busy machine can't time them. Tests are `src/**/*.test.ts` files under `apps/*`, `packages/*` and
   `plugins/*`, and `scripts/*.test.ts` for the repository's own scripts, next to the code they test, run in Node. A test that needs a DOM starts with a
   `@vitest-environment happy-dom` comment.
 - `pnpm format` / `pnpm format:check`: Prettier
@@ -144,7 +144,7 @@ repo root.
   program's: a report whose header names the app's bundle id, or one of the two by its exact name;
   the report of a `cargo test` binary is neither, whatever its name starts with) and a page that
   stops answering are written to `crash.log` in the app's log folder
-  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`), and a gray notification
+  (`~/Library/Logs/md.redlines.editor/crash/`, slow timers in `slow.log`, counted only in a window someone is using: shown, focused, input in the last minute, with a line when a window stops counting and one when it starts again, at most one of each in ten minutes, #2081), and a gray notification
   offers **Report…** (a filled-in GitHub issue with the build, system, trace and the document's
   shape, never its text) and **Reveal Log**; Help has both.
   Builds that aren't releases (no `redlines_release` cfg) also keep `dev.log` there
@@ -176,9 +176,10 @@ repo root.
 - Releases: [docs/releasing.md](docs/releasing.md). The app's version is written in one place,
   `apps/desktop/src-tauri/Cargo.toml` (`tauri.conf.json` has none, and takes Cargo's). Every build
   has a build tag, which About Redlines shows and nothing else does: `0.1.0 (1a2b3c4)` for a
-  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build (`src-tauri/build.rs`,
-  `src-tauri/src/build_tag.rs`; the release workflow sets `REDLINES_RELEASE=1` and
-  `REDLINES_COMMIT`). Only a release build updates itself. The app checks, downloads and installs
+  release, `0.1.0-dev (1a2b3c4-20261101.1430)` for any other build, and
+  `0.1.0-dev (build 25 · 1a2b3c4-20261101.1430)` for a test build given its number
+  (`src-tauri/build.rs`, `src-tauri/src/build_tag.rs`; the release workflow sets
+  `REDLINES_RELEASE=1` and `REDLINES_COMMIT`, and `REDLINES_TEST_BUILD` from its `build` input). Only a release build updates itself. The app checks, downloads and installs
   for every window, and no window owns any of it (`src-tauri/src/updates.rs`,
   `src-tauri/src/updates/checks.rs`, with the schedule's timings); a window shows what the app says
   and asks it (`src/updates.ts`, `src/update-link.ts`, `src/update-notifications.ts`), and has none
@@ -240,15 +241,19 @@ repo root.
   `npm run test:e2e` (the browser smoke test of `out/`, in Chromium and WebKit) and `npm run perf`
   (after a build: the hero editor's load at 4× CPU throttling, limit 250 ms)
 - The website's embed, from the root: `pnpm --filter @redlines/website-embed build` writes the bundle
-  (one hashed JS file, a stylesheet, four woff2 fonts and Vite's `manifest.json`) to
+  (one hashed JS file for the first load, one more that the demo with an agent fetches when it
+  mounts, a stylesheet, four woff2 fonts and Vite's `manifest.json`) to
   `website/public/embed/`, which git ignores; `size` builds it and holds it to
-  `apps/website-embed/size-budget.json` (JS and CSS gzipped, fonts as served; CI runs it as the
+  `apps/website-embed/size-budget.json` (the two JS files, the CSS gzipped, fonts as served; CI runs it as the
   "Website embed size budget" step). Raise the budget deliberately, in a commit of its own, with
   the reason in the file's note. On an Epic's branch, and a pull request into one, CI sets
   `REDLINES_SIZE=epic`, and both checks let the JavaScript go past its budget by the file's Epic
   allowance (48 KB), with a warning, so that lanes landing in parallel don't fail it in turn or
   wait for a raise; the pull request from the Epic to main is held to the budgets, which the
-  Epic's sweep sets to what the Epic measures
+  Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
+  bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
+  nothing, and `--files <module>`, `--json <file>` and `--against <file>` say more);
+  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of
 
 ## CI (`.github/workflows/`)
 
@@ -256,7 +261,7 @@ repo root.
   it and get the **thin** CI below; one PR from it to main, after the final sweep, gets the full
   CI and merges as a merge commit. **Thin** is `ci.yml` on a pull request (but the one from `epic/*` to main, which is full) and on
   a push to `epic/**`: typecheck, lint, format, `vitest run --changed <base>` plus the rule tests,
-  and the Rust, Quick Look and journeys jobs only when their paths change (the journeys on a pull
+  the timing tests the change reaches (a pull request only), and the Rust, Quick Look and journeys jobs only when their paths change (the journeys on a pull
   request by the label, as below; a push runs none). A push that makes a branch has no base, so
   it runs every test. **Full** is a push to main, and the scheduled run.
   **Which branch the scheduled run tests:** a schedule always runs main's copy of `ci.yml`, and its
@@ -269,19 +274,23 @@ repo root.
   (`apps/desktop/quicklook`, `scripts/build-quicklook`, and on main `packages/format`) and `ui` (the desktop's `src` and `journeys`,
   `plugins`, `packages/editor`, `packages/format`); a change to `.github/workflows/**`, or a diff
   that can't be made, sets all. Then:
-  - `check` always runs typecheck, lint, format:check and the two size budgets (with the Epic's
-    allowance on an Epic's branch and the pull requests into it, as above). **On a pull
-    request** its tests are `vitest run --changed <base sha>`: the tests that import, through any
+  - `check` is the one result of the workspace's checks, which a merge reads: it passes when the
+    three jobs beside it passed or were skipped (#1120). `static` always runs typecheck, lint,
+    format:check and the two size budgets (with the Epic's allowance on an Epic's branch, the
+    pull requests into it, and a dispatch of a branch with an open pull request into it, as above). `tests` **on a pull request** is
+    `vitest run --changed <base sha>` split across three runners (`tests (changed 1/3)` to
+    `tests (changed 3/3)`, `--shard=<n>/3`, since a change to `packages/format` reaches nearly every
+    test and one runner passed its 25 minutes): the tests that import, through any
     chain, a file the PR changed (a package's dependents' among them), and all of them when a
-    config or `package.json` changes, plus the tests that read the source files to hold every change
-    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill). **On main** it runs every test but the timing tests, which the scheduled and dispatched full runs add.
+    config, `package.json` or a workflow changes (`forceRerunTriggers` in `vitest.config.ts`), plus, in the first shard, the tests that read the source files to hold every change
+    to a rule (refusals, text contrast and sizes, styles, hints, command permissions, the skill, the agent's name). **On main** (and the Epic's pull request to main) it runs every test but the timing tests, split across three runners (`vitest run --shard=<n>/3`). `timing` runs the test files that read `REDLINES_COST` with `REDLINES_COST=check`, on a runner of its own: on a pull request into an Epic, those the change reaches (`--changed`, as `tests` picks them); on the Epic's pull request to main and in the scheduled and dispatched full runs, all of them; on a push, none (#432: 17 full runs read every one at most 0.84 of its bound).
   - `desktop` (Rust: build the `redlines` program and the frontend, clippy with warnings denied,
     `cargo test` for the program and `src-tauri`) runs only when its flag is set; otherwise the job
     is skipped, which counts as passing. `quicklook` (macOS) runs only in a dispatch with
     `-f mac=true`.
   **A full run** (`schedule`, `23 */2 * * *`, or `workflow_dispatch`, started by
-  `gh workflow run ci.yml --ref <branch>`) sets every flag, runs every test with `REDLINES_COST=check`
-  and, dispatched with `-f mac=true`, the macOS jobs: `quicklook` and `journeys.yml` (the middle tier). It has a concurrency group of its own and is never
+  `gh workflow run ci.yml --ref <branch>`) sets every flag, runs every test (the timing tests in
+  `timing`, with `REDLINES_COST=check`) and, dispatched with `-f mac=true`, the macOS jobs: `quicklook` and `journeys.yml` (the middle tier). It has a concurrency group of its own and is never
   cancelled; a scheduled one is skipped when a finished full run, scheduled or dispatched (not
   cancelled), already tested main's head, meaning nothing has merged since. The workflow **ignores** changes that touch only `docs/**`, `website/**` or `**/*.md`, but for the
   skill's files, which a test checks. The Epic's final sweep runs everything.
@@ -332,8 +341,16 @@ repo root.
   `fixed-on-epic` that no lane PR fixes, and a final PR (from `epic/<n>` into main, or
   `--final <pr>`) that closes more or fewer than that. It asks GitHub about every number a closing
   word names, and leaves off the list, and names, one that is a pull request: prose can name one
-  (#1534). It also lists each fixed issue whose newest comment says it isn't done ("still
-  open", "is left", "not started"), to read before the merge.
+  (#1534). A closing word right after a negation ("does **not** close #N") closes nothing, and the
+  PR that says it is named among the problems, since GitHub would close the issue (#1841). It
+  also lists each fixed issue whose newest comment says it isn't done ("still open", "is left",
+  "not started"), to read before the merge.
+- **An Epic is closed by `node scripts/epic-close.mjs <n>`** (#1858; Node 24, no install), and by
+  nothing else: one list of every closing step, each proving itself (GitHub and the dev Mac where a
+  script can look, a link to what was seen where a person must judge). It exits 1 while a step
+  isn't done, `--json` gives the Epic page its data, and `scripts/epic-close-hourly.sh <n>` runs it
+  every hour while the Epic is open. How to prove a step, schedule the run and read the data:
+  [docs/epics.md](docs/epics.md).
 - `deploy-website.yml`: builds and deploys the site to GitHub Pages. Runs on pushes to `main` that
   touch the site, the embed, the icon masters or the packages the embed bundles; when `release.yml`
   calls it; and by manual dispatch.
@@ -345,15 +362,16 @@ repo root.
   --previous <m>|auto` prints it from anywhere `gh` is signed in): PRs and pace, CI minutes, the
   failure rate and macOS minutes, send-backs (PRs made drafts again, or labelled `sent-back`: put
   that label on a PR you send back), all of them by the lanes' model (from the commits'
-  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone and the final
-  PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
+  `Co-Authored-By` lines), the issues review and the deep run filed, the milestone, the open
+  issues before and after the Epic (#1856), lead time by each issue's `Size:` line (#1824) and the
+  final PR, beside the previous Epic's, and "n/a" where GitHub can't tell. Weekly usage isn't on GitHub,
   so the coordinator fills it in. `gh workflow run epic-postmortem.yml -f epic=<n>` runs it by
   hand, and adds the scorecard as a comment when the issue exists. Every hour, the workflow also
   comments once on each open postmortem whose Epic merged a day ago, with every run on main in
   that day and whether main stayed green (`--main-check`), and ticks the checklist's line when it
   did. **An Epic isn't done until its postmortem issue is closed.**
 
-`.syrus.yml` mirrors the `check` job as graders (the full test run).
+`.syrus.yml` mirrors the `check` job and the jobs it gathers as graders (the full test run).
 
 ## Conventions
 
@@ -388,7 +406,12 @@ repo root.
   person's own action did, in a word or two ("Track Changes on"), is passing words
   (`notice.flash`). The table of design §5.15 has a row for every kind of message each source
   makes: a new message adds its row, and `messages.node.test.ts` fails without it. Updates use
-  notifications (`src/update-notifications.ts`); no dialog ever tells of an update.
+  notifications (`src/update-notifications.ts`); no dialog ever tells of an update. A message that
+  leaves by itself stays by its number of words, by one rule (#1863): `stayMs(text, floor)` in
+  `packages/plugin-api/src/reading.ts` (two seconds and 0.3 a word, never less than the floor), and
+  `leaveWhenRead` beside it (`leaving.ts`), which holds the message while the pointer rests on it. The passing
+  line, a notification's `timeout` and the review cards' `flash` use them: give a new one that
+  leaves by itself the same, never a timer of its own.
 - Interface text is never too small to read: at least 13 px, and 12 px for a caption, a timestamp
   or a hint. Give it the theme's sizes, `var(--rl-size-ui)` and `var(--rl-size-ui-small)`, or,
   where it follows the text size as the margin notes do, `var(--rl-size-ui-scaled)` and
@@ -401,12 +424,20 @@ repo root.
   review bar keep their size.
   `apps/desktop/src/interface-text.node.test.ts` reads every style source of the app and its
   plugins and holds them to it.
+- The agent is called Claude wherever the interface names it (#1870). Claude Code is the program
+  Claude runs through, named only where a sentence is about that program and would be wrong without
+  it (it says to install it, gives its version or an update of it, or names its plugin).
+  `apps/desktop/src/agent-name.node.test.ts` lists those sentences and fails on any other in the
+  sources of the app, the plugins, the packages and the website; comments aren't read.
 - **`docs/format.md` is the source of truth for `packages/format`.** If code and spec disagree,
   the spec decides; change the spec deliberately, not by accident.
 - The app's icon is a red caret on warm paper, one of a family of six marks:
   `apps/desktop/src-tauri/icons/family` holds each as an SVG master and a 1024 px PNG, clear outside
   the tile. The caret is the icon the app is installed with, and the platform icons beside the
-  family are generated from it. After changing a master, run `scripts/make-icons` in `apps/desktop`
+  family are generated from it. The gray lines of text are felt-tip strokes (#1895), which
+  `scripts/felt-tip-lines` in `apps/desktop` draws in every master and in the website's copies
+  (`--check` says whether they are what it writes); change a mark's rows there, not by hand.
+  After changing a master, run `scripts/make-icons` in `apps/desktop`
   (it needs `rsvg-convert`: `brew install librsvg`). The running app shows another mark in its Dock
   at every launch (`src-tauri/src/dock_icon.rs`); it never changes the installed bundle or its
   icon, which would break the bundle's signature. The website's favicon and brand mark draw the

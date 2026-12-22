@@ -38,9 +38,11 @@ import {
   insertedColumnClass,
   insertedColumnsOf,
 } from './colghosts.ts';
-import { type Dirty, dirtyOf, dirtyOfParse, type Span } from './dirty.ts';
+import { type Dirty, dirtyOf, dirtyOfParse, rowEnd, type Span } from './dirty.ts';
 import { type Cell, type Row, type Table, cellAt, tablesField } from './model.ts';
 import { type MissingCaret, missingCaret } from './missing.ts';
+import { dialectFacet } from '../dialect.ts';
+import { cellLists } from './cell-lists.ts';
 import { BR } from './stops.ts';
 
 /** What the layout builds for a state. */
@@ -152,6 +154,76 @@ class BreakWidget extends WidgetType {
   }
 }
 
+/** The start of an item of a list written as HTML in a cell (#1900): its marker, on a line of its own. */
+class ItemWidget extends WidgetType {
+  readonly marker: string;
+  readonly breakBefore: boolean;
+
+  constructor(marker: string, breakBefore: boolean) {
+    super();
+    this.marker = marker;
+    this.breakBefore = breakBefore;
+  }
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof ItemWidget &&
+      other.marker === this.marker &&
+      other.breakBefore === this.breakBefore
+    );
+  }
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'rl-tli';
+    if (this.breakBefore) span.append(document.createElement('br'));
+    const marker = document.createElement('span');
+    marker.className = 'rl-tli-marker';
+    marker.textContent = this.marker;
+    span.append(marker);
+    return span;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * The end of a list written as HTML in a cell: a line break where the cell's text goes on, and in a
+ * Quarto file, a note that Quarto drops the list.
+ */
+class ListEndWidget extends WidgetType {
+  readonly breakAfter: boolean;
+  readonly note: boolean;
+
+  constructor(breakAfter: boolean, note: boolean) {
+    super();
+    this.breakAfter = breakAfter;
+    this.note = note;
+  }
+  override eq(other: WidgetType): boolean {
+    return (
+      other instanceof ListEndWidget &&
+      other.breakAfter === this.breakAfter &&
+      other.note === this.note
+    );
+  }
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'rl-tli-end';
+    if (this.note) {
+      span.append(document.createElement('br'));
+      const note = document.createElement('span');
+      note.className = 'rl-tli-note';
+      note.textContent = 'Quarto drops a list in a table cell';
+      span.append(note);
+    }
+    if (this.breakAfter) span.append(document.createElement('br'));
+    return span;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
 const HIDDEN = Decoration.replace({});
 /** An empty cell's filler, at its stop, between the padding that is hidden before it and after it. */
 const FILLER = Decoration.widget({ widget: new FillerWidget(), side: 1 });
@@ -184,6 +256,34 @@ function markerIn(state: EditorState, cell: Cell): { from: number; to: number } 
   return to === null ? null : { from, to: from + to };
 }
 
+/**
+ * The room under a table, as a block of its own after the table's last row, in the table's box.
+ * CodeMirror counts the room at the end of a box of lines into the block that follows the box, and
+ * only while both are drawn: as padding of the box, the room under a table came and went with the
+ * edge of what is drawn, and the page's length with it (#1875). A block has the height it is
+ * measured at, drawn or not.
+ */
+class RoomWidget extends WidgetType {
+  override eq(other: WidgetType): boolean {
+    return other instanceof RoomWidget;
+  }
+  override toDOM(): HTMLElement {
+    const el = document.createElement('div');
+    el.className = 'rl-tbl-room';
+    el.setAttribute('aria-hidden', 'true');
+    return el;
+  }
+  override get estimatedHeight(): number {
+    return 6;
+  }
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** After the rows deleted under the table's last (`ghosts.ts`, which count up from 1). */
+const ROOM = Decoration.widget({ widget: new RoomWidget(), block: true, side: 100_000 });
+
 /** The rows built, for tests: the layout builds only the rows a change touches. */
 export const layoutStats = { rows: 0 };
 
@@ -203,6 +303,8 @@ function rowDecorations(
   caretOf: () => MissingCaret | null,
 ): void {
   layoutStats.rows++;
+  // pandoc drops a list written as HTML in a cell: a Quarto file's says so (#1900).
+  const quarto = state.facet(dialectFacet) === 'pandoc';
   // The deleted columns drawn in the table, each in the place of the pipe in front of the cell it comes
   // back before (the cell's own mark starts after it), or of the closing pipe for one that comes
   // back after the last (Redlines only).
@@ -243,6 +345,8 @@ function rowDecorations(
   // The delimiter row: its line break and the row, hidden in one piece with the header's end (or held
   // by the ghost that takes the header's closing pipe).
   if (row.header && !appended) out.push(HIDDEN.range(row.to, table.delimiter.to));
+  // The room under the table, with the row it stands under: built and cleared with it.
+  if (row === table.rows[table.rows.length - 1]) out.push(ROOM.range(rowEnd(table, row)));
   out.push(
     Decoration.line({
       class: row.header ? 'rl-trow rl-th' : 'rl-trow',
@@ -340,6 +444,20 @@ function rowDecorations(
       for (const found of text.matchAll(BR)) {
         const at = cell.textFrom + found.index;
         out.push(BREAK.range(at, at + found[0].length));
+      }
+      // A list written as HTML: its tags hidden, an item's start drawn as its marker (#1900).
+      for (const list of cellLists(text)) {
+        for (const run of list.runs) {
+          const from = cell.textFrom + run.from;
+          const to = cell.textFrom + run.to;
+          if (run.marker !== null) {
+            const widget = new ItemWidget(run.marker, run.breakBefore);
+            out.push(Decoration.replace({ widget }).range(from, to));
+          } else if (run.closes && (run.breakAfter || quarto)) {
+            const widget = new ListEndWidget(run.breakAfter, quarto);
+            out.push(Decoration.replace({ widget }).range(from, to));
+          } else out.push(HIDDEN.range(from, to));
+        }
       }
     }
   });
@@ -518,7 +636,7 @@ function withCaret(layout: Layout, tr: Transaction): Layout {
   const dirty: Dirty = {
     tables: [...tables].map(([table, list]) => ({
       table,
-      rows: list.map((row) => ({ row, clear: { from: row.from, to: row.to } })),
+      rows: list.map((row) => ({ row, clear: { from: row.from, to: rowEnd(table, row) } })),
       clear: { from: table.from, to: table.to },
     })),
     gone: [],

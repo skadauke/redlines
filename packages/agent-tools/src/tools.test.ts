@@ -7,6 +7,7 @@ import {
   newestView,
   parse,
   reject,
+  rejectAll,
   reply,
   resolve,
 } from '@redlines/format';
@@ -153,6 +154,39 @@ describe('str_replace, where the host holds an edit back (#1593)', () => {
 });
 
 describe('str_replace', () => {
+  it('sizes an image with text after it on its line as one replacement (#2105)', async () => {
+    const tag = '<img src="b.png" alt="a" width="360">';
+    const shapes = [
+      ['![a](b.png)more\n', '![a](b.png)more', `${tag}\n\nmore`, `${tag}\n\nmore\n`],
+      [
+        'Intro.\n\n![a](b.png)more\ntwo\n',
+        '![a](b.png)',
+        `${tag}\n\n`,
+        `Intro.\n\n${tag}\n\nmore\ntwo\n`,
+      ],
+      ['> ![a](b.png)more\n', '![a](b.png)more', `${tag}\n>\n> more`, `> ${tag}\n>\n> more\n`],
+    ] as const;
+    for (const [lf, old, added, sized] of shapes) {
+      for (const eol of ['\n', '\r\n']) {
+        const crlf = (s: string) => s.replaceAll('\n', eol);
+        const plain = crlf(lf);
+        const doc = fakeDocument(plain);
+        const result = await callTool(fakeContext(doc), 'str_replace', {
+          old_str: old,
+          new_str: crlf(added),
+        });
+        expect(result.isError, result.text).toBe(false);
+        expect(result.text).toMatch(/^Suggested 1 change: \S+$/);
+        const { marks } = parse(doc.text);
+        expect(marks.map((mark) => mark.kind)).toEqual(['sub']);
+        expect(doc.text).not.toMatch(/<img[^>]*><!--/);
+        expect(newestView(doc.text).text).toBe(crlf(sized));
+        expect(applyChanges(doc.text, acceptAll(doc.text))).toBe(crlf(sized));
+        expect(applyChanges(doc.text, rejectAll(doc.text))).toBe(plain);
+      }
+    }
+  });
+
   it('writes a tracked change by the agent, with no group for one mark', async () => {
     const doc = fakeDocument();
     const result = await callTool(fakeContext(doc), 'str_replace', {

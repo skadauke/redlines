@@ -8,6 +8,7 @@ import { createEditor, type Editor, parsedField } from '../index.ts';
 import { loadFile } from '../line-breaks.ts';
 import { longDocument } from '../test-documents.ts';
 import { history } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -26,7 +27,7 @@ const KEYSTROKES = 1000;
 function keystrokes(doc: string, tracking: boolean): ChangeSet[] {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, tracking });
+  const editor = parsed(createEditor(parent, { doc, author: ada, tracking }));
   open.push(editor);
   let state = editor.view.state;
   const marks = state.field(parsedField).marks.length;

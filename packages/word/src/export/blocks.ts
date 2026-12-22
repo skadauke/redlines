@@ -73,6 +73,11 @@ export interface Leaf {
   quote: number;
   /** Of a code line: which code block it is a line of, so that two blocks side by side are two. */
   codeBlock?: number;
+  /**
+   * Where a paragraph that is one picture stands, when its tag says (`<img … align="center">`,
+   * #1866). A picture with no alignment stands at the left, in Word as everywhere.
+   */
+  align?: 'center' | 'right';
 }
 
 interface TableCell {
@@ -152,7 +157,38 @@ function linkAddress(events: Event[], start: number, text: string): string | nul
   return found;
 }
 
-/** The alt text and the address of the image entered at `start`. */
+/** A label as micromark matches it: runs of white space are one space, and case doesn't count. */
+const labelKey = (label: string): string =>
+  label
+    .replace(/[\t\n\r ]+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .toUpperCase();
+
+/** The link definitions of a document by label, the first of each label: what a reference reads. */
+const definitionsOf = new WeakMap<Event[], Map<string, string>>();
+function definitions(events: Event[], text: string): Map<string, string> {
+  const known = definitionsOf.get(events);
+  if (known) return known;
+  const found = new Map<string, string>();
+  let label: string | null = null;
+  for (const [kind, token] of events) {
+    if (kind !== 'enter') continue;
+    if (token.type === 'definitionLabelString') {
+      label = labelKey(text.slice(token.start.offset, token.end.offset));
+    } else if (token.type === 'definitionDestinationString' && label !== null) {
+      if (!found.has(label)) found.set(label, text.slice(token.start.offset, token.end.offset));
+      label = null;
+    }
+  }
+  definitionsOf.set(events, found);
+  return found;
+}
+
+/**
+ * The alt text and the address of the image entered at `start`. A reference-style image
+ * (`![alt][label]`, `![alt][]`, `![alt]`) takes the address of its label's definition (#1849).
+ */
 function imageParts(
   events: Event[],
   start: number,
@@ -162,14 +198,21 @@ function imageParts(
   let alt = '';
   let src: string | null = null;
   let title: string | null = null;
+  let label: string | null = null;
   for (let i = start; i < events.length; i++) {
     const [kind, token] = events[i] as Event;
     if (token.type === 'image') {
       depth += kind === 'enter' ? 1 : -1;
-      if (depth === 0) return { alt, src, title, end: token.end.offset };
+      if (depth === 0) {
+        // A reference names its label, or is its own (`![alt][]`, `![alt]`).
+        if (src === null) src = definitions(events, text).get(labelKey(label ?? alt)) ?? null;
+        return { alt, src, title, end: token.end.offset };
+      }
     } else if (kind === 'enter' && depth === 1) {
       if (token.type === 'labelText') alt = text.slice(token.start.offset, token.end.offset);
-      else if (token.type === 'resourceDestinationString') {
+      else if (token.type === 'referenceString') {
+        label = text.slice(token.start.offset, token.end.offset);
+      } else if (token.type === 'resourceDestinationString') {
         src = text.slice(token.start.offset, token.end.offset);
       } else if (token.type === 'resourceTitleString') {
         title = text.slice(token.start.offset, token.end.offset);
@@ -204,6 +247,27 @@ function imgAttributes(tag: string): Map<string, string> | null {
     );
   }
   return found;
+}
+
+/** Where an `<img>` tag places its picture: `center` or `right`; undefined for the left. */
+function imgAlign(tag: string): 'center' | 'right' | undefined {
+  const align = imgAttributes(tag)?.get('align')?.trim().toLowerCase();
+  return align === 'center' || align === 'right' ? align : undefined;
+}
+
+/**
+ * A paragraph or a division that holds only pictures, `<p align="center"><img …></p>`, which is how
+ * a file centers a picture for GitHub: its opening tag's attributes and what is inside it.
+ */
+const PICTURE_WRAPPER = /^\s*<(p|div)(\s[^>]*)?>([\s\S]*)<\/\1\s*>\s*$/i;
+
+/** Where a wrapper's `align` places what it holds: `center` or `right`; undefined for the left. */
+function wrapperAlign(attributes: string | undefined): 'center' | 'right' | undefined {
+  const align = /(?:^|\s)align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(
+    attributes ?? '',
+  );
+  const value = (align?.[1] ?? align?.[2] ?? align?.[3])?.trim().toLowerCase();
+  return value === 'center' || value === 'right' ? value : undefined;
 }
 
 /** The image an `<img>` tag is, as an atom; null for any other HTML. */
@@ -290,6 +354,37 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
   let inCode = false;
   let codeBlocks = 0;
   let breakFollows = false;
+  // An HTML list in a table cell, GitHub's only way to put one there (#2025), or in a paragraph:
+  // each item is a line, after a bullet or its number, as Word has no list in a line of text.
+  // `gap` is set between the list's tags, where the spaces are no text; `after`, once an item or a
+  // list closes, until the text after it starts its own line or another tag opens.
+  let htmlLists: { ordered: boolean; next: number }[] = [];
+  let htmlListGap = false;
+  let afterHtmlList = false;
+  const resetHtmlLists = () => {
+    htmlLists = [];
+    htmlListGap = false;
+    afterHtmlList = false;
+  };
+  /** A line break before what comes next, where the cell or paragraph has text on this line: the
+   * spaces at the end of that text go, as they would at the end of a line. */
+  const newLine = (at: number) => {
+    const last = sink?.[sink.length - 1];
+    if (!sink || !last || last.kind === 'break') return;
+    if (last.kind === 'text' && !last.task) {
+      const kept = last.text.replace(/\s+$/, '');
+      if (kept === '') sink.pop();
+      else if (kept !== last.text) {
+        sink[sink.length - 1] = {
+          ...last,
+          text: kept,
+          to: last.exact ? last.to - (last.text.length - kept.length) : last.to,
+        };
+      }
+      if (sink.length === 0 || sink[sink.length - 1]?.kind === 'break') return;
+    }
+    sink.push({ kind: 'break', from: at, to: at });
+  };
 
   const fmt = (): Fmt => ({
     bold: bold > 0,
@@ -369,6 +464,7 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'paragraph':
           leaf = startLeaf('paragraph', token);
           sink = leaf.atoms;
+          resetHtmlLists();
           break;
         case 'atxHeading':
         case 'setextHeading':
@@ -412,7 +508,8 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
           if (words.length > 0) {
             const para = startLeaf('paragraph', token);
             for (const piece of words) {
-              // A picture written as a tag, on a line of its own, is the picture.
+              // A picture written as a tag, on a line of its own, is the picture; so is one in a
+              // paragraph or a division of its own, which places it (#1866).
               const tags = [...piece.text.matchAll(/<img\b[^>]*>/gi)];
               const pictures = tags.map((found) =>
                 imgAtom(
@@ -421,12 +518,21 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
                   piece.from + found.index + found[0].length,
                 ),
               );
+              const wrapper = PICTURE_WRAPPER.exec(piece.text);
+              const around = (wrapper ? wrapper[3]! : piece.text).replace(/<img\b[^>]*>/gi, '');
               if (
                 tags.length > 0 &&
                 pictures.every((atom) => atom !== null) &&
-                piece.text.replace(/<img\b[^>]*>/gi, '').trim() === ''
+                around.trim() === ''
               ) {
                 para.atoms.push(...pictures);
+                // A picture alone in its block is placed where its wrapper says, or its own tag.
+                const align = wrapper
+                  ? wrapperAlign(wrapper[2])
+                  : tags.length === 1
+                    ? imgAlign(tags[0]![0])
+                    : undefined;
+                if (align && words.length === 1) para.align = align;
                 continue;
               }
               para.atoms.push({
@@ -459,6 +565,7 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'tableHeader':
         case 'tableData':
           cell = { atoms: [], from: token.start.offset, to: token.end.offset };
+          resetHtmlLists();
           row?.cells.push(cell);
           sink = cell.atoms;
           break;
@@ -519,6 +626,38 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
             sink?.push({ kind: 'break', from: token.start.offset, to: token.end.offset });
             break;
           }
+          const list = /^<(\/?)(ul|ol|li)(?=[\s/>])([^>]*)>$/i.exec(html);
+          if (list && sink) {
+            const closing = list[1] === '/';
+            const tag = list[2]?.toLowerCase();
+            const at = token.start.offset;
+            htmlListGap = true;
+            // A tag that opens starts its own line; text after one that closes (an item's, or a
+            // list's at any depth) starts a line of its own.
+            afterHtmlList = closing;
+            if (tag !== 'li' && !closing) {
+              newLine(at);
+              const start = /\bstart\s*=\s*["']?(-?\d+)/i.exec(list[3] ?? '');
+              htmlLists.push({ ordered: tag === 'ol', next: start ? Number(start[1]) : 1 });
+            } else if (tag !== 'li') {
+              htmlLists.pop();
+            } else if (!closing) {
+              newLine(at);
+              const current = htmlLists[htmlLists.length - 1];
+              const indent = '\u00a0'.repeat(4 * Math.max(0, htmlLists.length - 1));
+              const mark = current?.ordered ? `${current.next++}. ` : '• ';
+              sink.push({
+                kind: 'text',
+                text: indent + mark,
+                from: at,
+                to: at,
+                exact: false,
+                fmt: { ...PLAIN },
+                link: null,
+              });
+            }
+            break;
+          }
           const name = tagName(html);
           // The tags GFM escapes (`<title>`, `<script>` and the others) are shown as written, as
           // text; a tag GitHub drops goes, and is reported, its text staying.
@@ -549,10 +688,22 @@ export function markdownBlocks(text: string, dropped?: Set<string>): Block[] {
         case 'data':
         case 'codeTextData':
           if (sink && !inCode) {
+            let data = slice();
+            let from = token.start.offset;
+            // The spaces between an HTML list's tags, and before an item's text, are no text.
+            if (htmlListGap || afterHtmlList) {
+              const kept = data.replace(/^\s+/, '');
+              if (kept === '') break;
+              from += data.length - kept.length;
+              data = kept;
+              if (afterHtmlList) newLine(from);
+              htmlListGap = false;
+              afterHtmlList = false;
+            }
             sink.push({
               kind: 'text',
-              text: slice(),
-              from: token.start.offset,
+              text: data,
+              from,
               to: token.end.offset,
               exact: true,
               fmt: fmt(),

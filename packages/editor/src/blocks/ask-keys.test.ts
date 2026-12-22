@@ -4,6 +4,7 @@
 // §3.13, #1601). Where the key does nothing with Track Changes off either, the refusal stands.
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
+import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createEditor,
@@ -12,6 +13,7 @@ import {
   type UntrackedReason,
   type UntrackedWords,
 } from '../index.ts';
+import { isWidenedNotice } from '../tracked/intent.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -86,7 +88,7 @@ describe('a block key that Track Changes refuses', () => {
       'Backspace joins a block to a heading underlined in a quote',
       '> Head\n> ===\n>\n> ‸Two.\n',
       'Backspace',
-      "Joining a block to the underlined heading above it can't be tracked.",
+      "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.",
     ],
     [
       'Return at the start of an item under a line that ends in a hard break',
@@ -130,10 +132,11 @@ describe('a block key that Track Changes refuses', () => {
   }
 
   it("asks in the key's own words where its other form only refuses: a bullet on the first line", async () => {
-    // Backspace in front of an item in a list, on the file's first line: the key's edit is asked
+    // Backspace in front of a quote in an item, on the file's first line: the key's edit is asked
     // about, and its other form, the refusal, gives the words. (An item in a quote was the example,
-    // which the quote's replacement now holds, #1759.)
-    const doc = '- - ‸a\n  - b\n';
+    // which the quote's replacement now holds, #1759, and then an item in an item, which the list's
+    // replacement now holds, #1952.)
+    const doc = '- > ‸a\n  > b\n';
     const made = untracked(doc, 'Backspace');
     const { editor, asked, notices } = load(doc, ['make']);
     press(editor, 'Backspace');
@@ -148,6 +151,18 @@ describe('a block key that Track Changes refuses', () => {
     ]);
     expect(notices).toEqual([]);
     expect(editor.getDoc()).toBe(made);
+  });
+
+  it('writes the list’s replacement for an item in an item on the first line, as untracked reads (#1952)', async () => {
+    const doc = '- - ‸a\n  - b\n';
+    const made = untracked(doc, 'Backspace');
+    const { editor, asked, notices } = load(doc, ['make']);
+    press(editor, 'Backspace');
+    await tick();
+    expect(asked).toEqual([]);
+    expect(notices.filter((notice) => !isWidenedNotice(notice))).toEqual([]);
+    expect(editor.getDoc()).not.toBe(doc.replace('‸', ''));
+    expect(newestView(editor.getDoc()).text).toBe(newestView(made).text);
   });
 
   it('keeps the refusal where the key does nothing with Track Changes off either', async () => {

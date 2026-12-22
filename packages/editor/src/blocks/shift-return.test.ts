@@ -84,8 +84,9 @@ describe('Shift-Return', () => {
         name: "at the start of an item's second paragraph: an empty paragraph above, no new item (#621)",
         doc: '- a⏎⏎  ‸b',
         keys: ['Shift-Enter'],
-        off: { caret: '- a⏎⏎  ⏎⏎  ‸b' },
-        on: { caret: '- a⏎⏎  <split>⏎⏎  ‸b' },
+        // With Track Changes on, the same: the empty paragraph's lines go in at the end of the
+        // item's first paragraph, as blank lines, no split (#2003).
+        ...same('- a⏎⏎  ⏎⏎  ‸b'),
       },
       {
         name: 'the same under a code fence, and with Return (#621)',
@@ -112,6 +113,219 @@ describe('Shift-Return', () => {
         keys: ['Shift-Enter'],
         off: { file: '> One two.⏎⏎Next.', caret: '> One two.\\⏎> ‸·⏎⏎Next.' },
         on: { file: '> One two.⏎⏎Next.', caret: '> One two.<ins><split>\\⏎> ‸·</ins>⏎⏎Next.' },
+      },
+      // #2021: in an empty item a line break in the item, the marker given its space.
+      {
+        name: 'in an empty item: an empty line in the item, the file as it was (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter'],
+        off: { file: '- one⏎-⏎- two', caret: '- one⏎- \\⏎  ‸·⏎- two' },
+        on: { file: '- one⏎-⏎- two', caret: '<sub - one⏎-⏎- two>⏎- one⏎- \\⏎  ‸·⏎- two</sub>' },
+      },
+      {
+        // The empty line's take-back is the break and the line: the marker keeps the space it was
+        // given, an empty item as the bare marker was (with Track Changes on, in the list's
+        // replacement, which reads as the list did).
+        name: 'in an empty item, a letter, then Backspace: the empty line again (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Backspace'],
+        off: { file: '- one⏎- ⏎- two', caret: '- one⏎- \\⏎  ‸·⏎- two' },
+        on: {
+          file: '<sub - one⏎-⏎- two>⏎- one⏎- ⏎- two</sub>',
+          caret: '<sub - one⏎-⏎- two>⏎- one⏎- \\⏎  ‸·⏎- two</sub>',
+        },
+      },
+      {
+        name: 'in an empty item, Return on the empty line (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', 'Enter'],
+        // Return takes the line break back, and leaves the list from the empty item (#2004).
+        off: { file: '- one⏎-⏎- two', caret: '- one⏎⏎‸⏎⏎- two' },
+        on: { file: '- one⏎-⏎- two', caret: '<sub - one⏎-⏎- two>⏎- one⏎⏎‸⏎⏎- two</sub>' },
+      },
+      {
+        name: 'in an empty task with its space: the box kept (#2021)',
+        doc: '- [ ] one⏎- [ ] ‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] two' },
+        on: { newest: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] two' },
+      },
+      {
+        // A second ⇧↩ at the end of the item's second line: a third line, its break a backslash. In a
+        // task its later lines were in no block, and wrote a soft break; with Track Changes on, before
+        // the insertion's closer, Return's new item (#2065's review).
+        name: 'in an empty item of a bullet: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '- one⏎-‸⏎- two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- one⏎- \\⏎  x\\⏎  y⏎- two' },
+        on: { newest: '- one⏎- \\⏎  x\\⏎  y⏎- two', original: '- one⏎-⏎- two' },
+      },
+      {
+        name: 'in an empty item of a numbered item: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '1. one⏎2.‸⏎3. two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '1. one⏎2. \\⏎   x\\⏎   y⏎3. two' },
+        on: { newest: '1. one⏎2. \\⏎   x\\⏎   y⏎3. two', original: '1. one⏎2.⏎3. two' },
+      },
+      {
+        name: 'in an empty item of a task: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '- [ ] one⏎- [ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x\\⏎  y⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎- [ ] \\⏎  x\\⏎  y⏎- [ ] two',
+          original: '- [ ] one⏎- [ ]⏎- [ ] two',
+        },
+      },
+      {
+        name: 'in an empty item of a task with its space, the last item, in a quote: ⇧↩ x ⇧↩ y, three lines (#2021)',
+        doc: '> - [x] one⏎> - [x] ‸',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '> - [x] one⏎> - [x] \\⏎>   x\\⏎>   y' },
+        on: { newest: '> - [x] one⏎> - [x] \\⏎>   x\\⏎>   y', original: '> - [x] one⏎> - [x] ' },
+      },
+      {
+        // With Track Changes on the box's space is in the author's insertion, which the parse reads as no task: the new item reads the box through it (#2065's second look).
+        name: 'in an empty task, its box with no space: ⇧↩ x, then Return y, a new task (#2021)',
+        doc: '- [ ] one⏎- [ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] y⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎- [ ] \\⏎  x⏎- [ ] y⏎- [ ] two',
+          original: '- [ ] one⏎- [ ]⏎- [ ] two',
+        },
+      },
+      {
+        name: 'in an empty done task in a quote, its box with no space, the last item: ⇧↩ x, Return y (#2021)',
+        doc: '> - [x] one⏎> - [x]‸',
+        keys: ['Shift-Enter', { type: 'x' }, 'Enter', { type: 'y' }],
+        off: { file: '> - [x] one⏎> - [x] \\⏎>   x⏎> - [ ] y' },
+        on: { newest: '> - [x] one⏎> - [x] \\⏎>   x⏎> - [ ] y', original: '> - [x] one⏎> - [x]' },
+      },
+      {
+        // The new lines go at the item's text column, after the marker's own spaces: at the marker's width and one, x was a lazy line and y under it, and with Track Changes on the third ⇧↩ made a new item (#2065's second look).
+        name: 'in an empty item with two spaces: ⇧↩ x ⇧↩ y ⇧↩ z, at the text column (#2021)',
+        doc: '- one⏎-  ‸⏎- two',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '- one⏎-  \\⏎   x\\⏎   y\\⏎   z⏎- two' },
+        on: { newest: '- one⏎-  \\⏎   x\\⏎   y\\⏎   z⏎- two', original: '- one⏎-  ⏎- two' },
+      },
+      {
+        name: 'in an empty numbered item with two spaces: ⇧↩ x ⇧↩ y ⇧↩ z (#2021)',
+        doc: '1. one⏎2.  ‸⏎3. two',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '1. one⏎2.  \\⏎    x\\⏎    y\\⏎    z⏎3. two' },
+        on: {
+          newest: '1. one⏎2.  \\⏎    x\\⏎    y\\⏎    z⏎3. two',
+          original: '1. one⏎2.  ⏎3. two',
+        },
+      },
+      {
+        name: 'in an empty task with two spaces after its box, the last item: ⇧↩ x ⇧↩ y ⇧↩ z (#2021)',
+        doc: '- [ ] one⏎- [ ]  ‸',
+        keys: [
+          'Shift-Enter',
+          { type: 'x' },
+          'Shift-Enter',
+          { type: 'y' },
+          'Shift-Enter',
+          { type: 'z' },
+        ],
+        off: { file: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z' },
+        on: { newest: '- [ ] one⏎- [ ]  \\⏎  x\\⏎  y\\⏎  z', original: '- [ ] one⏎- [ ]  ' },
+      },
+      // A tab after the marker goes to the next tab stop (CommonMark), so the item's text column
+      // after `-\t` is 4, not the marker's width and one: there, with Track Changes on, the third
+      // ⇧↩ made a new item (#2119).
+      ...(
+        [
+          ['- one⏎-\t‸⏎- two', '-\t', ' \t', '- one', '- two'],
+          ['1. one⏎2.\t‸⏎3. two', '2.\t', '  \t', '1. one', '3. two'],
+          ['10. one⏎11.\t‸⏎12. two', '11.\t', '   \t', '10. one', '12. two'],
+          ['- [ ] one⏎- [ ]\t‸⏎- [ ] two', '- [ ]\t', '  ', '- [ ] one', '- [ ] two'],
+          ['> - one⏎> -\t‸⏎> - two', '> -\t', '>  \t', '> - one', '> - two'],
+          ['- one⏎-\t‸', '-\t', ' \t', '- one', ''],
+          ['- [ ] one⏎-\t[ ]\t‸⏎- [ ] two', '-\t[ ]\t', ' \t', '- [ ] one', '- [ ] two'],
+          ['- [ ] one⏎-\t[ ] ‸⏎- [ ] two', '-\t[ ] ', ' \t', '- [ ] one', '- [ ] two'],
+        ] as const
+      ).flatMap(([doc, marker, cont, above, below]) =>
+        ['⏎', '␍⏎'].map((eol) => {
+          const after = below ? `⏎${below}` : '';
+          const lines = `${above}⏎${marker}\\⏎${cont}x\\⏎${cont}y\\⏎${cont}z${after}`.replaceAll(
+            '⏎',
+            eol,
+          );
+          return {
+            name: `in an empty item with a tab after its marker, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ x ⇧↩ y ⇧↩ z (#2119)`,
+            doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+            keys: [
+              'Shift-Enter',
+              { type: 'x' },
+              'Shift-Enter',
+              { type: 'y' },
+              'Shift-Enter',
+              { type: 'z' },
+            ] as Step[],
+            off: { file: lines },
+            on: { newest: lines, original: `${above}⏎${marker}${after}`.replaceAll('⏎', eol) },
+          };
+        }),
+      ),
+      // In a nested item, one and two levels down: a tab alone after the marker goes on to the
+      // item's text column; spaces and a tab mixed keep the one space, where the tracked layer could
+      // not write a line at the tab's column (#2145's review: `- a⏎  1.  \t` was refused).
+      ...(
+        [
+          ['- a⏎  -\t‸', 3, '- a⏎  -\t\\⏎   \tx\\⏎   \ty\\⏎   \tz'],
+          ['- a⏎  1.\t‸', 3, '- a⏎  1.\t\\⏎    \tx\\⏎    \ty\\⏎    \tz'],
+          ['- a⏎  - b⏎    -\t‸', 3, '- a⏎  - b⏎    -\t\\⏎     \tx\\⏎     \ty\\⏎     \tz'],
+          ['- a⏎  - b⏎    1.\t‸', 3, '- a⏎  - b⏎    1.\t\\⏎      \tx\\⏎      \ty\\⏎      \tz'],
+          ['- a⏎  1.  \t‸', 2, '- a⏎  1.  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  1)  \t‸', 2, '- a⏎  1)  \t\\⏎     x\\⏎      \ty'],
+          ['- a⏎  -\t ‸', 2, '- a⏎  -\t \\⏎    x\\⏎   \t y'],
+          ['- a⏎  1.\t ‸', 2, '- a⏎  1.\t \\⏎     x\\⏎     y'],
+          ['- a⏎  - b⏎    -  \t‸', 2, '- a⏎  - b⏎    -  \t\\⏎      x\\⏎       \ty'],
+          ['- a⏎  - b⏎    1.  \t‸', 2, '- a⏎  - b⏎    1.  \t\\⏎       x\\⏎       y'],
+        ] as const
+      ).flatMap(([doc, presses, file]) =>
+        ['⏎', '␍⏎'].map((eol) => ({
+          name: `in an empty nested item, ${JSON.stringify(doc)}${eol === '⏎' ? '' : ', CRLF'}: ⇧↩ and a letter, ${presses} times (#2119)`,
+          doc: doc.replaceAll('⏎', eol.replace('␍', '\r')),
+          keys: ['x', 'y', 'z']
+            .slice(0, presses)
+            .flatMap((type): Step[] => ['Shift-Enter', { type }]),
+          off: { file: file.replaceAll('⏎', eol) },
+          on: {
+            newest: file.replaceAll('⏎', eol),
+            original: doc.replace('‸', '').replaceAll('⏎', eol),
+          },
+        })),
+      ),
+      {
+        // A tab in front of a box with no space after it: the next line keeps the one space, since
+        // at the tab's column the second ⇧↩ was Return's new item with Track Changes on (#2119).
+        name: 'in an empty task with a tab in front of its box and no space after it: ⇧↩ x ⇧↩ y (#2119)',
+        doc: '- [ ] one⏎-\t[ ]‸⏎- [ ] two',
+        keys: ['Shift-Enter', { type: 'x' }, 'Shift-Enter', { type: 'y' }],
+        off: { file: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two' },
+        on: {
+          newest: '- [ ] one⏎-\t[ ] \\⏎  x\\⏎ \ty⏎- [ ] two',
+          original: '- [ ] one⏎-\t[ ]⏎- [ ] two',
+        },
       },
       {
         name: 'typing replaces the no-break space',
@@ -215,8 +429,8 @@ describe('Shift-Return', () => {
         name: 'the same behind two deletions, in an item, and in a quote (#248)',
         doc: '- one alph‸<del a><del b>⏎  x café',
         keys: ['Shift-Enter'],
-        off: { caret: '- one alph<del a><del b>\\⏎‸  x café' },
-        on: { caret: '- one alph<del a><del b><sub ⏎  x>\\⏎‸  x</sub> café' },
+        off: { caret: '- one alph<del a><del b>\\⏎  ‸x café' },
+        on: { caret: '- one alph<del a><del b><sub ⏎  x>\\⏎  ‸x</sub> café' },
       },
       {
         name: "the same behind another person's deletion (#248)",
@@ -231,6 +445,29 @@ describe('Shift-Return', () => {
         doc: '> one alph‸<del a>⏎> x café',
         keys: ['Shift-Enter', { type: 'y' }, 'Mod-z', 'Mod-z'],
         ...same('> one alph‸<del a>⏎> x café'),
+      },
+      // #1960: the caret goes to the next line's text, after its `>` and its indent, so that what
+      // is typed next goes there, not in front of the quote's syntax.
+      {
+        name: 'at a soft line break in a quote, then a letter (#1960)',
+        doc: '> one‸⏎> two⏎⏎after⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '> one\\⏎> x‸two⏎⏎after⏎' },
+        on: { caret: '> one<sub ⏎> two>\\⏎> x‸two</sub>⏎⏎after', newest: '> one\\⏎> xtwo⏎⏎after⏎' },
+      },
+      {
+        name: 'at a soft line break in a list item, then a letter (#1960)',
+        doc: '- one‸⏎  goes on⏎- two⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '- one\\⏎  x‸goes on⏎- two⏎' },
+        on: { newest: '- one\\⏎  xgoes on⏎- two⏎' },
+      },
+      {
+        name: 'at the start of the next line in a quote, in front of its `>`, then a letter (#1960)',
+        doc: '> one⏎‸> two⏎',
+        keys: ['Shift-Enter', { type: 'x' }],
+        off: { caret: '> one\\⏎> x‸two⏎' },
+        on: { newest: '> one\\⏎> xtwo⏎' },
       },
       {
         name: 'inside emphasis: a hard break inside it',

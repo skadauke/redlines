@@ -17,6 +17,7 @@ import {
   UNDO_IN_PLAIN,
   undo,
 } from './index.ts';
+import { parsed } from '../test-editors.ts';
 
 // A path rather than a URL: under happy-dom, `URL` is the DOM's class, which node:fs rejects.
 const fixture = readFileSync(
@@ -36,7 +37,9 @@ afterEach(() => {
 function load(doc: string, notices: string[] = []): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
-  const editor = createEditor(parent, { doc, author: ada, onNotice: (m) => notices.push(m) });
+  const editor = parsed(
+    createEditor(parent, { doc, author: ada, onNotice: (m) => notices.push(m) }),
+  );
   open.push(editor);
   return editor;
 }

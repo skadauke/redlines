@@ -55,7 +55,7 @@ function cards() {
   };
 }
 
-const claude = { id: 'claude', name: 'Claude Code' };
+const claude = { id: 'claude', name: 'Claude', program: 'Claude Code' };
 const codex = { id: 'codex', name: 'Codex' };
 
 type Options = {
@@ -153,7 +153,7 @@ describe('what can be updated, said in a notification (#1558)', () => {
       skills: { claude: { state: 'older', version: 2, current: 3 } },
     });
     await updates.tick();
-    expect(shown.texts()).toEqual(['The Redlines skill for Claude Code can be updated.']);
+    expect(shown.texts()).toEqual(['The Redlines skill for Claude can be updated.']);
   });
 
   it('says it once for what is found, and in a sentence that names it all', async () => {
@@ -196,7 +196,7 @@ describe('what can be updated, said in a notification (#1558)', () => {
       skills: { claude: { state: 'older', version: 2, current: 3 } },
     });
     await updates.tick();
-    expect(shown.texts()).toEqual(['The Redlines skill for Claude Code can be updated.']);
+    expect(shown.texts()).toEqual(['The Redlines skill for Claude can be updated.']);
   });
 
   it('says what is said, in the words the table of messages holds', () => {
@@ -325,7 +325,7 @@ describe('Not Now', () => {
       skills: { claude: { state: 'older', version: 1, current: 4 } },
     });
     await newer.updates.tick();
-    expect(newer.shown.texts()).toEqual(['The Redlines skill for Claude Code can be updated.']);
+    expect(newer.shown.texts()).toEqual(['The Redlines skill for Claude can be updated.']);
   });
 
   it('still offers what it put away, to the palette’s commands', async () => {
@@ -365,9 +365,7 @@ describe('Update', () => {
     shown.update();
     await settle();
     expect(order).toEqual(['update claude', 'skill claude']);
-    expect(shown.texts().at(-1)).toBe(
-      'Updated Claude Code and the Redlines skill for Claude Code.',
-    );
+    expect(shown.texts().at(-1)).toBe('Updated Claude Code and the Redlines skill for Claude.');
   });
 
   it('says why an update failed, and keeps it on offer', async () => {
@@ -421,7 +419,7 @@ describe('Keep agents’ programs and the Redlines skill up to date', () => {
     expect(host.update).toHaveBeenCalledExactlyOnceWith('claude');
     expect(host.skill.install).toHaveBeenCalledExactlyOnceWith('claude');
     expect(shown.open()).toEqual([]);
-    expect(shown.texts()).toEqual(['Updated Claude Code and the Redlines skill for Claude Code.']);
+    expect(shown.texts()).toEqual(['Updated Claude Code and the Redlines skill for Claude.']);
     expect(changed).toHaveBeenCalledTimes(1);
     expect(updates.offers()).toEqual([]);
   });
@@ -459,7 +457,7 @@ describe('Keep agents’ programs and the Redlines skill up to date', () => {
     });
     await updates.tick();
     expect(host.skill.install).not.toHaveBeenCalled();
-    expect(shown.texts()).toEqual(['The Redlines skill for Claude Code can be updated.']);
+    expect(shown.texts()).toEqual(['The Redlines skill for Claude can be updated.']);
     expect(shown.open()).toHaveLength(1);
   });
 
@@ -473,7 +471,7 @@ describe('Keep agents’ programs and the Redlines skill up to date', () => {
     expect(host.skill.install).not.toHaveBeenCalled();
     expect(shown.texts()).toEqual([
       'Updated Claude Code.',
-      'The Redlines skill for Claude Code can be updated.',
+      'The Redlines skill for Claude can be updated.',
     ]);
   });
 

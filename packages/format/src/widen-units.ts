@@ -95,12 +95,25 @@ export function unitsOf(text: string, parsed: Parsed, region?: Range): Unit[] {
       }),
     ),
   }));
-  if (tables.length > 0) markTables(text, units, tables);
+  // The blocks after a deletion line that ends a table, read without it (see `markTables`).
+  const after = (from: number, to: number) =>
+    read(
+      lines.filter((line) => line.lineFrom >= from && line.to <= to),
+      undefined,
+      false,
+    );
+  if (tables.length > 0) markTables(text, units, tables, after);
   withPrefixes(text, units);
   return units;
 }
 
-function markTables(text: string, units: Unit[], tables: readonly Range[]): void {
+function markTables(
+  text: string,
+  units: Unit[],
+  tables: readonly Range[],
+  /** The top level's blocks between two offsets of the body, read anew. */
+  reread?: (from: number, to: number) => Unit[],
+): void {
   for (let i = 0; i < units.length; i++) {
     const unit = units[i]!;
     const table = tables.find(
@@ -114,11 +127,30 @@ function markTables(text: string, units: Unit[], tables: readonly Range[]): void
       unit.kind = 'table';
       unit.atomic = false;
       // The deletion lines under the table are its own: blocks that start inside it go.
-      const deletion = (next: Unit) =>
-        /^<!--del [a-z0-9]{4} (?:row|col)=/.test(text.slice(next.from, next.to));
-      while (units[i + 1] && units[i + 1]!.from < table.to && deletion(units[i + 1]!)) {
-        unit.to = Math.max(unit.to, units[i + 1]!.to);
+      const deletion = (at: number, next: Unit) =>
+        /^<!--del [a-z0-9]{4} (?:row|col)=/.test(text.slice(at, next.to));
+      // A row's deletion line is markers alone, and is read with the block after it, as an opener's
+      // line is (a list's or a quote's starts its line, not its text): the block after a blank line
+      // is no part of the table, and a replacement of the table that took it in would replace text nobody
+      // changed (#2124). It is read again without the line. (A block right under the line, with no
+      // blank line between, stays with it.)
+      // Only below rows kept by a deletion or a move: a column's deletion line may be all that is
+      // left of the table's original (#891), and is read with the block after it, as before.
+      const apart =
+        reread !== undefined &&
+        /^\r?\n[ \t]*\r?\n/.test(text.slice(table.to)) &&
+        !/<!--del [a-z0-9]{4} col=/.test(text.slice(unit.from, table.to));
+      const own = (next: Unit) =>
+        (next.from < table.to && deletion(next.from, next)) ||
+        (apart && next.lineFrom < table.to && deletion(next.lineFrom, next));
+      while (units[i + 1] && own(units[i + 1]!)) {
+        const next = units[i + 1]!;
+        unit.to = Math.max(unit.to, next.to);
         units.splice(i + 1, 1);
+        if (reread && apart && next.to > table.to) {
+          unit.to = table.to;
+          units.splice(i + 1, 0, ...reread(table.to + 1, next.to));
+        }
       }
     }
     markTables(text, unit.children, tables);
@@ -237,6 +269,11 @@ function reader(text: string, verbatim: readonly { from: number; to: number }[])
           ) {
             end++;
           }
+          // A line of dashes and nothing else right under the paragraph is its underline, a setext
+          // heading, as `===` is, and no rule (`a⏎---`; `- - -` stays a rule): one unit, which a
+          // replacement takes whole (#1952). (One dash is the open empty item the editor writes and
+          // reads as one, #139.)
+          if (lines[end + 1] && /^ {0,3}-{2,}[ \t]*$/.test(lines[end + 1]!.text)) end++;
         }
         while (lines[end + 1] && glueClose(lines[end + 1]!)) end++;
         units.push(make('block', lines[end]!));

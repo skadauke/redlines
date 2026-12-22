@@ -10,7 +10,9 @@ import { Facet, StateEffect } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import {
+  figureId,
   type ImageAlign,
+  type ImageElement,
   IMAGE_NODES,
   imageAt,
   imageOfNode,
@@ -18,9 +20,12 @@ import {
   readMarkdown,
   setImageLook,
 } from '../image-size.ts';
+import { referenceDefinition, referenceLabel } from '../reference-definitions.ts';
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
+import { dragBlockAt } from '../blocks/drag.ts';
+import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -79,7 +84,10 @@ const missingTheme = EditorView.baseTheme({
     lineHeight: '1.4',
     verticalAlign: 'middle',
   },
-  '.rl-image-own.rl-image-box': { display: 'flex', width: 'fit-content', margin: '0 auto' },
+  // The box stands where its picture would: at the left, unless the picture is placed (#1866).
+  '.rl-image-own.rl-image-box': { display: 'flex', width: 'fit-content', margin: '0' },
+  '.rl-image-own.rl-image-center.rl-image-box': { margin: '0 auto' },
+  '.rl-image-own.rl-image-right.rl-image-box': { margin: '0 0 0 auto' },
   '.rl-image-box-name': {
     fontFamily: 'var(--rl-font-mono)',
     overflow: 'hidden',
@@ -205,15 +213,20 @@ export function columnWidth(view: EditorView): number {
   return width > 0 ? width : 720;
 }
 
+/** The handles of a drawn picture, which a press on takes for itself: the resize strips and the move
+ * handle (#1883). */
+const PICTURE_HANDLES = '.rl-image-handle, .rl-image-move';
+
 /** The picture, or its alt text. */
 class ImageWidget extends WidgetType {
   readonly alt: string;
   /** What the image loads from; null draws the alt text. */
   readonly url: string | null;
-  /** The image is a line of its own, which centers it. */
+  /** The image is a line of its own: a block, which an alignment places. */
   readonly own: boolean;
   /** The width the document gives it, in px at the theme's own text size, or null. */
   readonly width: number | null;
+  /** Where it is drawn in its line (`drawnAlign`): at the left unless the document places it. */
   readonly align: ImageAlign;
   /** The local path the host may know the size of, or null. */
   readonly path: string | null;
@@ -221,18 +234,22 @@ class ImageWidget extends WidgetType {
   readonly selected: boolean;
   /** The image is all of a link's text, which opens with the key that opens (design §5.2). */
   readonly linked: boolean;
+  /** Its address is in a link definition: it has no size of its own, and no handles (#1849). */
+  readonly fixed: boolean;
 
   constructor(
     alt: string,
     url: string | null,
     own: boolean,
     width: number | null = null,
-    align: ImageAlign = 'center',
+    align: ImageAlign = 'left',
     path: string | null = null,
     selected = false,
     linked = false,
+    fixed = false,
   ) {
     super();
+    this.fixed = fixed;
     this.path = path;
     this.selected = selected;
     this.linked = linked;
@@ -252,14 +269,15 @@ class ImageWidget extends WidgetType {
       other.align === this.align &&
       other.path === this.path &&
       other.selected === this.selected &&
-      other.linked === this.linked
+      other.linked === this.linked &&
+      other.fixed === this.fixed
     );
   }
 
   override toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('span');
     wrap.className = this.own ? 'rl-image rl-image-own' : 'rl-image';
-    if (this.own && this.align !== 'center') wrap.classList.add(`rl-image-${this.align}`);
+    if (this.own && this.align !== 'left') wrap.classList.add(`rl-image-${this.align}`);
     if (this.selected) wrap.classList.add('rl-image-selected');
     // The link that holds the image is drawn on it: a mark has no text of its own to wrap.
     if (this.linked) wrap.classList.add('rl-link');
@@ -360,6 +378,8 @@ class ImageWidget extends WidgetType {
       // The edge on the side an aligned image is anchored to stays where it is, so a handle there
       // would widen the image without the edge following the pointer (#633): there is none.
       if (this.own && this.align === side) continue;
+      // A size has no place in its text, which holds no address (#1849).
+      if (this.fixed) continue;
       const handle = document.createElement('span');
       handle.className = `rl-image-handle rl-image-handle-${side}`;
       handle.title = 'Drag to resize';
@@ -381,6 +401,8 @@ class ImageWidget extends WidgetType {
       });
       frame.append(handle);
     }
+    // A picture on a line of its own is a block, and has a table's handle at its top left (#1883).
+    if (this.own) frame.append(moveHandle(view, wrap));
     shown.set(wrap, this);
     keepFor(view, this, wrap, frame, img);
     return wrap;
@@ -411,6 +433,7 @@ class ImageWidget extends WidgetType {
       this.path,
       other.selected,
       this.linked,
+      this.fixed,
     ).eq(other);
   }
 
@@ -449,8 +472,43 @@ class ImageWidget extends WidgetType {
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
   override ignoreEvent(event: Event): boolean {
-    return event.target instanceof Element && event.target.closest('.rl-image-handle') !== null;
+    return event.target instanceof Element && event.target.closest(PICTURE_HANDLES) !== null;
   }
+}
+
+/**
+ * The handle at the top left of a picture on a line of its own, as a table has (#1883): a press
+ * selects the picture, and a drag from it moves the picture's line as blocks are moved (one step to
+ * undo, tracked with Track Changes on). A right-click on it is the picture's, as one on the picture
+ * is: the toolbar opens there with the Image menu down.
+ */
+function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
+  const handle = document.createElement('span');
+  handle.className = 'rl-image-move';
+  // A button VoiceOver names and explains; the keyboard selects and moves the picture without it.
+  handle.setAttribute('role', 'button');
+  handle.setAttribute('aria-label', objectHandleLabel('picture'));
+  handle.setAttribute('aria-description', objectHandleDescription('picture'));
+  handle.title = objectHandleLabel('picture');
+  handle.append(handleDots());
+  handle.addEventListener('mousedown', (event) => {
+    // The press is the handle's: the caret doesn't come here, and the source stays hidden.
+    event.preventDefault();
+    event.stopPropagation();
+    // A Control-click is a right-click on a Mac: no drag.
+    if (event.button !== 0 || event.ctrlKey) return;
+    const image = pictureAt(view, wrap);
+    if (!image) return;
+    view.dispatch({
+      selection: { anchor: image.from, head: image.to },
+      userEvent: 'select.pointer',
+    });
+    view.focus();
+    const line = view.state.doc.lineAt(image.from);
+    // The press already selected the picture, which is all a click does: nothing to run.
+    dragBlockAt(view, { from: line.from, to: line.to }, event, () => {});
+  });
+  return handle;
 }
 
 /** The widget each drawn image shows, for `updateDOM` to tell what changed. */
@@ -467,6 +525,8 @@ interface Kept {
   made: number;
   /** Whether its image is another picture's, handed over. */
   given: boolean;
+  /** The width the document gives it, or null for the image's own. */
+  width: number | null;
 }
 const latest = new WeakMap<EditorView, Kept[]>();
 const owners = new WeakMap<HTMLElement, { view: EditorView; entry: Kept }>();
@@ -505,7 +565,15 @@ function keepFor(
   ]);
   let kept = latest.get(view);
   if (!kept) latest.set(view, (kept = []));
-  const entry: Kept = { key, wrap, frame, img, made: finished.get(view) ?? 0, given: false };
+  const entry: Kept = {
+    key,
+    wrap,
+    frame,
+    img,
+    made: finished.get(view) ?? 0,
+    given: false,
+    width: widget.width,
+  };
   kept.push(entry);
   if (kept.length > KEPT) kept.shift();
   owners.set(wrap, { view, entry });
@@ -534,9 +602,17 @@ function handOver(dom: HTMLElement): void {
   // The old image's listeners are the old picture's, over its wrap and frame.
   unbind.get(old)?.();
   unbind.delete(old);
+  // An image is complete before its load event is told, and that event now goes to no one: the
+  // width its load gives it is given here (a picture with a written width has it from the start).
+  // Without it the picture stayed at its natural size, half its width at 200% (#1884, #1850).
+  if (!old.style.width) old.style.setProperty('width', textPx(old.naturalWidth));
   next.frame.replaceChild(old, next.img);
   next.img = old;
   next.given = true;
+  // Its natural width times the text size, as its own load would have given it: an image is complete
+  // before its load event is dispatched, and one handed over in between has lost the listener that
+  // was to set it (#1857: drawn at its own pixels at 200% text).
+  if (next.width === null) old.style.setProperty('width', textPx(old.naturalWidth));
   placeHandles(owner.view, next.wrap, next.frame);
 }
 
@@ -687,13 +763,23 @@ const MARKER = new RegExp(
 /**
  * Whether the image stands alone in its paragraph's line: nothing but space and the markers of a
  * pending change around it. Track Changes on writes the markers beside an image it adds, which must
- * not draw it at the left where the same image is centered with it off.
+ * not draw it in the line of text where the same image is a block with it off.
  */
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
   const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
+}
+
+/**
+ * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
+ * as GitHub, Word and Quick Look draw it. A figure of a pandoc file (`{#fig-sketch}`, alone in its
+ * line) is centered with its caption, as Quarto prints a figure. What the picture is drawn with,
+ * and what the Image menu checks.
+ */
+export function drawnAlign(state: EditorState, image: ImageElement): ImageAlign {
+  return figureId(image) !== null && aloneInItsLine(state, image) ? 'center' : image.align;
 }
 
 /** Whether an image node is inside a link that is drawn as one (it has a destination or a label). */
@@ -752,7 +838,13 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
   let url: string | null = null;
   let path: string | null = null;
   if (source.kind === 'remote') {
-    url = misread(state) || pending(state, image.from, image.to) ? null : source.url;
+    // A reference-style image's address is in its definition, which a pending change may hold.
+    const label = node.getChild('URL') ? null : referenceLabel(state, node);
+    const defined = label === null ? null : referenceDefinition(state, label, false);
+    const held =
+      pending(state, image.from, image.to) ||
+      (defined !== null && pending(state, defined.from, defined.to));
+    url = misread(state) || held ? null : source.url;
   } else if (source.kind === 'data') {
     url = source.url;
   } else if (source.kind === 'local') {
@@ -772,10 +864,11 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       url,
       own,
       image.width,
-      image.align,
+      drawnAlign(state, image),
       path,
       selected,
       isLinked(node),
+      image.definition !== undefined,
     ),
     imageAtom: true,
   });
@@ -912,21 +1005,30 @@ const selectedImageLook = EditorView.editorAttributes.compute(
   },
 );
 
+/**
+ * The text of the picture drawn at `element` (the picture, or anything in it, its handles among
+ * them), or null where no picture is drawn there: what a right-click on it selects (#1883).
+ */
+export function pictureAt(view: EditorView, element: Element): { from: number; to: number } | null {
+  const wrap = element.closest('.rl-image');
+  if (!wrap || !view.contentDOM.contains(wrap)) return null;
+  let node: SyntaxNode | null;
+  try {
+    node = imageNodeAt(view.state, view.posAtDOM(wrap));
+  } catch {
+    return null;
+  }
+  const image = node && imageOfNode(view.state, node);
+  return image ? { from: image.from, to: image.to } : null;
+}
+
 // A click, not the press: a press that starts a drag across text is the editor's own.
 const clickSelects = EditorView.domEventHandlers({
   click(event, view) {
     if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     const target = event.target;
-    if (!(target instanceof Element) || target.closest('.rl-image-handle')) return false;
-    const wrap = target.closest('.rl-image');
-    if (!wrap || !view.contentDOM.contains(wrap)) return false;
-    let node: SyntaxNode | null;
-    try {
-      node = imageNodeAt(view.state, view.posAtDOM(wrap));
-    } catch {
-      return false;
-    }
-    const image = node && imageOfNode(view.state, node);
+    if (!(target instanceof Element) || target.closest(PICTURE_HANDLES)) return false;
+    const image = pictureAt(view, target);
     if (!image) return false;
     view.focus();
     view.dispatch({
@@ -965,7 +1067,7 @@ export function imagePress(
     if (event.detail >= 2) {
       const hit = event.target instanceof Element ? event.target : null;
       const wrap = hit?.closest('.rl-image');
-      if (wrap && view.contentDOM.contains(wrap) && !hit?.closest('.rl-image-handle')) {
+      if (wrap && view.contentDOM.contains(wrap) && !hit?.closest(PICTURE_HANDLES)) {
         first = null;
         let node: SyntaxNode | null = null;
         try {

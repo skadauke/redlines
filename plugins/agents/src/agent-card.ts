@@ -8,7 +8,7 @@ import type { AgentState } from '@redlines/plugin-api';
 import { handleField } from './handle-field.ts';
 import { handleOf } from './handles.ts';
 import { modelField } from './model-field.ts';
-import { button, el, reasonOf, row } from './pane-dom.ts';
+import { button, el, reasonOf, row, spinner } from './pane-dom.ts';
 import type { AgentsPaneDeps, PaneAgent, SetupResult } from './pane-types.ts';
 import { skillControls } from './skill-controls.ts';
 import { isNewer } from './versions.ts';
@@ -69,13 +69,23 @@ export interface AgentCard {
   summary(): CardSummary;
   /**
    * Asks the program again, `fresh` when the host keeps an answer. `updated` is an update that
-   * just ended well, and `viaFocus` a look made because the window came back to the front.
+   * just ended well, `failed` one or a sign-in that just failed, whose words stay, and `viaFocus` a
+   * look made because the window came back to the front.
    */
-  check(fresh: boolean, options?: { updated?: SetupResult; viaFocus?: boolean }): void;
+  check(
+    fresh: boolean,
+    options?: { updated?: SetupResult; failed?: true; viaFocus?: boolean },
+  ): void;
   /** Draws the card for the first time: looks, or follows what is under way already. */
   start(): void;
   /** Whether an update or a sign-in is under way. */
   busy(): boolean;
+  /**
+   * Starts the agent's own sign-in, as its Sign In does, once the card has found it signed out: at
+   * once when it knows, else when the look under way ends (a failed run's Sign In…, #1878). An
+   * agent that is signed in, or can't be signed in from here, is left as it is.
+   */
+  signIn(): void;
   /** Draws the Ask row again, after the default agent changed. */
   syncDefault(): void;
   /** The Redlines skill's folder and state, for Advanced: set once it has been looked at. */
@@ -188,6 +198,8 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
   let asked = 0;
   /** An update or a sign-in is under way: nothing else is started meanwhile. */
   let activity: 'update' | 'sign-in' | null = null;
+  /** A sign-in was asked for before the card knew whether the agent is signed out (#1878). */
+  let signInWanted = false;
   let last: AgentState | null = null;
   /** What the last look that ended found, which stays while the next look is under way. */
   let settled: AgentState | null = null;
@@ -195,6 +207,8 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
   let shownNow: string | undefined = 'Checking…';
   /** A version newer than the one installed, when the host found one (#527). */
   let newer: string | undefined;
+  /** The update that failed last has a log, which Show Log opens (#1889). */
+  let failedWithLog = false;
 
   /** A button of the card, which waits while the card says something is happening (`busy`). */
   const make = (text: string, label: string, run: () => void, busy: boolean) => {
@@ -207,7 +221,11 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
   const draw = (state: AgentState | null, shown?: string) => {
     last = state;
     shownNow = shown;
-    status.textContent = shown ?? (state === null ? 'Couldn’t check' : statusOf(state));
+    // While an update runs, the chip and the button say so (#1889), and the line keeps its state.
+    status.textContent =
+      activity === 'update' && state !== null
+        ? statusOf(state)
+        : (shown ?? (state === null ? 'Couldn’t check' : statusOf(state)));
     const tooOld = state?.found === true && !state.signedIn && state.reason === 'too-old';
     const signedOut = state?.found === true && !state.signedIn && state.reason === 'signed-out';
     // A newer version is kept through a look, so that the button doesn't come and go.
@@ -229,18 +247,30 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
       const code = el('code', 'rl-pref-code', command);
       install.append(code);
       if (deps.copy) {
-        const label = `Copy the command that installs ${agent.name}`;
+        // What is installed and updated is the program (#1870): Claude Code.
+        const label = `Copy the command that installs ${agent.program ?? agent.name}`;
         install.append(make('Copy', label, () => copy(command), busy));
       }
     }
     actions.replaceChildren();
-    if (canUpdate) {
-      actions.append(make('Update', `Update ${agent.name}`, () => updateIt(), busy));
+    // While an update runs, its button says so (#1889): a spinner and Updating…, waiting. Both
+    // name the program, which is what is updated.
+    const program = agent.program ?? agent.name;
+    if (activity === 'update') {
+      const running = make('Updating…', `Updating ${program}`, () => {}, true);
+      running.prepend(spinner());
+      actions.append(running);
+    } else if (canUpdate) {
+      actions.append(make('Update', `Update ${program}`, () => updateIt(), busy));
     }
     if (canSignIn) {
       actions.append(make('Sign In', `Sign in to ${agent.name}`, () => signInIt(), busy));
     }
     actions.append(make('Check Again', `Check ${agent.name} again`, () => check(true), busy));
+    if (failedWithLog && activity === null) {
+      const label = `Show the log of the update of ${program}`;
+      actions.append(make('Show Log', label, () => showLog(), busy));
+    }
     // What is under way can be stopped, which a login the person walked away from needs.
     if (activity !== null && agent.stop) {
       const what = activity === 'update' ? 'update' : 'sign-in';
@@ -264,23 +294,43 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
         if (!alive() || mine !== asked || activity !== null) return;
         settled = state;
         draw(state);
+        if (signInWanted) {
+          signInWanted = false;
+          if (signsIn(state)) signInIt();
+        }
         lookForNewer(state, mine, fresh);
         links.looked(state?.found === true && state.signedIn);
         skillUi.look(state?.found === true);
         const ready = state?.found === true && state.signedIn;
+        // What failed before is no longer so, but for an update that just failed: a program that
+        // still works is ready all the same, and the failure is what there is to say (#1889).
         if (ready) {
           waiting.delete(agent.id);
-          // What failed before is no longer so.
-          said.textContent = '';
+          if (!options?.failed) {
+            said.textContent = '';
+            if (failedWithLog) {
+              failedWithLog = false;
+              draw(state);
+            }
+          }
         } else if (options?.viaFocus) {
           waiting.delete(agent.id);
         }
         // An update that ran and left the program as old as it was says what it said, as there
         // is nothing else to tell why: a package manager's list may lag the version needed.
         if (options?.updated && state?.found && !state.signedIn && state.reason === 'too-old') {
-          const was = state.version === undefined ? agent.name : `${agent.name} ${state.version}`;
+          // The version is the program's, and a name before it would read as a model (#1870).
+          const was = state.version === undefined ? agent.name : `version ${state.version}`;
           const words = options.updated.message;
           said.textContent = `The update ran, but ${was} is still too old.${words ? ` It said: ${words}` : ''}`;
+        } else if (options?.updated && state?.found && state.version !== undefined) {
+          // It ends with the version it came to (#1889), or, where a newer one is out still (a
+          // package manager's list can lag), says it didn't come to it, in its own words.
+          const words = options.updated.message;
+          said.textContent =
+            newer !== undefined && isNewer(newer, state.version)
+              ? `The update ran, but version ${state.version} is still installed.${words ? ` It said: ${words}` : ''}`
+              : `Updated to version ${state.version}.`;
         }
       });
   };
@@ -331,6 +381,7 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
   const follow = async (doing: 'update' | 'sign-in', started: Promise<SetupResult>) => {
     activity = doing;
     said.textContent = '';
+    failedWithLog = false;
     draw(last, DOING[doing]);
     let note = '';
     let finished: SetupResult | undefined;
@@ -339,10 +390,14 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
       if (finished.stopped === true) {
         note = '';
       } else if (!finished.ok) {
+        failedWithLog = doing === 'update' && finished.log === true;
         note =
           doing === 'sign-in' && finished.needsTerminal && agent.signInInTerminal
             ? await openTerminal()
-            : `${doing === 'update' ? 'The update didn’t finish' : 'Sign-in didn’t finish'}: ${finished.message}`;
+            : finished.detail !== undefined
+              ? // A failure the host said in plain words (#1889); its own line goes under it.
+                `The update didn’t finish. ${finished.message}`.trim()
+              : `${doing === 'update' ? 'The update didn’t finish' : 'Sign-in didn’t finish'}: ${finished.message}`;
       }
     } catch (error) {
       note = reasonOf(error);
@@ -350,7 +405,16 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     if (!alive()) return;
     activity = null;
     said.textContent = note;
-    check(true, finished?.ok === true && doing === 'update' ? { updated: finished } : undefined);
+    // The program's own words, small, for a bug report: text, never markup.
+    if (note !== '' && finished?.detail) said.append(el('span', 'rl-pref-detail', finished.detail));
+    check(
+      true,
+      finished?.ok === true && doing === 'update'
+        ? { updated: finished }
+        : note !== ''
+          ? { failed: true }
+          : undefined,
+    );
   };
 
   /** A login that wants a terminal gets one, with its command, and the pane waits for the person. */
@@ -372,8 +436,19 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     }
     void follow(doing, started);
   };
+  /** Whether the agent is signed out and can be signed in from here. */
+  const signsIn = (state: AgentState | null) =>
+    state?.found === true &&
+    !state.signedIn &&
+    state.reason === 'signed-out' &&
+    agent.signIn !== undefined;
   const updateIt = () => begin('update', () => agent.update!());
   const signInIt = () => begin('sign-in', () => agent.signIn!());
+  const showLog = () => {
+    void deps.openLogs().catch(() => {
+      if (alive()) said.textContent = 'Couldn’t open the logs.';
+    });
+  };
   const stopIt = () => {
     const stopped = (error?: unknown) => {
       if (error !== undefined && alive()) said.textContent = 'Couldn’t stop it.';
@@ -415,6 +490,11 @@ export function agentCard(agent: PaneAgent, deps: AgentsPaneDeps, links: CardLin
     },
     check,
     busy: () => activity !== null,
+    signIn() {
+      if (activity !== null) return;
+      if (settled !== null && last === settled && signsIn(settled)) signInIt();
+      else signInWanted = true;
+    },
     start() {
       const going = agent.running?.();
       if (going) void follow(going.doing, going.ended);

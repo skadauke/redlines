@@ -12,9 +12,10 @@
 // text is turned into Markdown (clipboard/paste-html.ts), which then goes in as a plain-text paste
 // does, through the guard above. Paste as Plain Text never reads HTML: it sends the text alone.
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Extension } from '@codemirror/state';
 import type { ImageSpot } from '../api.ts';
+import { dialectFacet } from '../dialect.ts';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import {
   newestView,
@@ -23,7 +24,7 @@ import {
   serializeLedger,
   type Thread,
   type WarningCode,
-  plainPayload,
+  newestOldTextOf,
 } from '@redlines/format';
 import { type FontStacks, destination, fontStack } from '../clipboard/copy-html.ts';
 import { documentHtml } from '../clipboard/document-html.ts';
@@ -45,7 +46,7 @@ import {
 } from '../images.ts';
 import { place } from '../clipboard/place.ts';
 import { pasteListItems } from '../blocks/keys.ts';
-import { looksLikeItems } from '../blocks/paste.ts';
+import { looksLikeItems, parseClock, type ParseClock } from '../blocks/paste.ts';
 import { emojiLookup } from '../preview/emoji.ts';
 import { loadedMathEngine } from '../preview/math.ts';
 import { heldRemoteImages } from '../preview/image.ts';
@@ -189,13 +190,14 @@ function withMarkers(text: string, start: number, end: number): number {
  * hold none.
  */
 function struckText(state: EditorState, ranges: readonly Range[]): string | null {
-  const { marks } = parse(state.doc.toString());
+  const parsed = parse(state.doc.toString());
+  const { marks } = parsed;
   const parts: string[] = [];
   for (const { from, to } of ranges) {
     for (const mark of marks) {
       if (mark.kind !== 'del') continue;
       const open = mark.segments[0]?.open;
-      if (open && open.from < to && from < open.to) parts.push(plainPayload(mark.payload ?? ''));
+      if (open && open.from < to && from < open.to) parts.push(newestOldTextOf(parsed, mark));
     }
   }
   return parts.length ? parts.join(state.lineBreak) : null;
@@ -288,14 +290,15 @@ function embedded(view: EditorView, shown: string): string | null {
   return null;
 }
 
-/** Whether `pos` is in code, where a paste is text as it is. */
+/** Whether `pos` is in code, where a paste is text as it is. The tree is parsed to `pos` first: the
+ * state's own tree covers only what the parser has reached, which can end before it (#2091). */
 function inCode(state: EditorState, pos: number): boolean {
-  for (
-    let node = syntaxTree(state).resolveInner(pos, -1) as { name: string; parent: unknown } | null;
-    node;
-  ) {
-    if (node.name === 'FencedCode' || node.name === 'CodeBlock' || node.name === 'InlineCode')
-      return true;
+  const tree = ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state);
+  for (let node = tree.resolveInner(pos, -1) as { name: string; parent: unknown } | null; node;) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+    // A code span, but not the place right behind its closing mark, which is text again (list
+    // items pasted there left their first marker in the item, #1876).
+    if (node.name === 'InlineCode' && pos < (node as unknown as { to: number }).to) return true;
     node = node.parent as typeof node;
   }
   return false;
@@ -379,16 +382,16 @@ function pasteInCells(view: EditorView, event: ClipboardEvent, ownText: string |
 }
 
 /** A paste of list items into a list item, made; false for any other paste. */
-function listPaste(view: EditorView, text: string): boolean {
+function listPaste(view: EditorView, text: string, clock: ParseClock): boolean {
   if (!looksLikeItems(text)) return false;
   const plain = plainText(text);
-  return plain !== '' && pasteListItems(view, plain);
+  return plain !== '' && pasteListItems(view, plain, clock);
 }
 
 /** Pastes Markdown at the selection, as the person's own insertion, through a paste of plain text. */
-function pasteMarkdown(view: EditorView, markdown: string): void {
+function pasteMarkdown(view: EditorView, markdown: string, clock?: ParseClock): void {
   const { from, to } = view.state.selection.main;
-  const placed = place(view.state, plainText(markdown), from, to);
+  const placed = place(view.state, plainText(markdown), from, to, clock);
   // After a `<` of the document's own, a paste must not begin a tag or a comment.
   if (from > 0 && view.state.sliceDoc(from - 1, from) === '<') {
     placed.text = placed.text.replace(/^[!?/]|^[A-Za-z]/, (c) =>
@@ -592,7 +595,11 @@ export function clipboard(): Extension {
                 embedImage: (shown) => embedded(view, shown),
                 // A formula is the MathML that Word makes an equation of, once the engine is loaded
                 // (#1588); before that, its source.
-                formulas: pageFormulas(loadedMathEngine(view.state), true),
+                formulas: pageFormulas(
+                  loadedMathEngine(view.state),
+                  true,
+                  view.state.facet(dialectFacet),
+                ),
               }),
         );
       };
@@ -634,12 +641,14 @@ export function clipboard(): Extension {
           read: new Map(),
         };
         const markdown = pastedMarkdown(data, lastCopied, pictures);
+        // One budget for the parser for the paste, whichever way it goes in (#2109).
+        const clock = parseClock();
         // List items into a list item are items of that list, whether they came as Markdown or as
         // plain text; one step to undo (blocks/paste.ts).
         if (
           !plainPastes.has(event) &&
           !pictures.pictures.length &&
-          listPaste(view, markdown ?? data.getData('text/plain'))
+          listPaste(view, markdown ?? data.getData('text/plain'), clock)
         ) {
           event.preventDefault();
           return true;
@@ -647,7 +656,7 @@ export function clipboard(): Extension {
         if (markdown === null) return false;
         event.preventDefault();
         if (!pictures.pictures.length && !pictures.unreadable && !pictures.linked) {
-          pasteMarkdown(view, markdown);
+          pasteMarkdown(view, markdown, clock);
           return true;
         }
         void pasteWithPictures(view, markdown, pictures);

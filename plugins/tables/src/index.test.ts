@@ -190,7 +190,7 @@ describe('Select Cell, Row, Column and Table', () => {
     const listed = editor.commands.list().filter((c) => c.id.startsWith('table.select'));
     expect(listed.map((c) => [c.title, c.menu, c.shortcut])).toEqual([
       ['Select Cell', 'table', undefined],
-      ['Select Row', 'table', 'Ctrl-l'],
+      ['Select Row', 'table', /Mac/.test(navigator.platform) ? 'Ctrl-l' : 'Alt-l'],
       ['Select Column', 'table', undefined],
       ['Select Table', 'table', undefined],
     ]);
@@ -253,14 +253,16 @@ describe('Select Cell, Row, Column and Table', () => {
     expect(editor.view.state.selection.main.empty).toBe(true);
   });
 
-  it('binds ⌃L in a table only: elsewhere it is CodeMirror’s select line', () => {
+  it('binds select line’s key in a table only: elsewhere it is CodeMirror’s select line', () => {
+    // ⌃L on a Mac, and Alt+L elsewhere, where Ctrl+L is Align Left (#1884).
+    const key = /Mac/.test(navigator.platform) ? { ctrlKey: true } : { altKey: true };
     const editor = mount(doc);
     select(editor, inCell);
-    expect(press(editor, 'l', { ctrlKey: true })).toBe(true);
+    expect(press(editor, 'l', key)).toBe(true);
     expect(kind(editor)).toBe('row');
     select(editor, 3);
-    // The command lets the key go on (to CodeMirror's select line, which Mac binds to ⌃L).
-    expect(press(editor, 'l', { ctrlKey: true })).toBe(false);
+    // The command lets the key go on, to CodeMirror's select line: no cells are selected.
+    press(editor, 'l', key);
     expect(rectOf(editor.view.state)).toBeNull();
   });
 });
@@ -350,6 +352,66 @@ describe('the row commands', () => {
     expect(tracked.commands.run('table.deleteRow')).toBe(true);
     expect(tracked.getDoc()).toContain('<!--del');
     expect(tracked.getDoc()).toMatch(/row=2 /);
+  });
+
+  // #1877: by the menu, by the command's key, and by ⌫ and ⌦ on the rows selected whole, with Track
+  // Changes on the rows are deleted rows of the format (§3.7), kept below the table.
+  it('writes the same tracked deletion by the menu, by its key and by ⌫ or ⌦ on the selected rows', () => {
+    const written = (act: (editor: Editor) => void, rows: [string, string] = ['21', '32']) => {
+      const editor = mount(doc, true);
+      selectRows(editor, rows[0], rows[1]);
+      act(editor);
+      expect(notices).toEqual([]);
+      // The ids are drawn anew each time: the same text but for them.
+      const text = editor.getDoc();
+      return text.slice(0, text.indexOf('<!-- redlines')).replace(/<!--del \w+ /g, '<!--del ID ');
+    };
+    const menu = written((editor) => editor.commands.run('table.deleteRow'));
+    expect(menu).toContain(
+      '<!--del ID row=2 \\| 21 \\| 22 \\|-->\n<!--del ID row=2 \\| 31 \\| 32 \\|-->',
+    );
+    expect(menu).toContain('| 11 | 12 |\n| 41 | 42 |');
+    expect(
+      written((editor) =>
+        [{ metaKey: true }, { ctrlKey: true }].some((mod) =>
+          press(editor, 'Backspace', { altKey: true, ...mod }),
+        ),
+      ),
+    ).toBe(menu);
+    expect(written((editor) => press(editor, 'Backspace'))).toBe(menu);
+    expect(written((editor) => press(editor, 'Delete'))).toBe(menu);
+    // The header too: the first body row is the header then, and the old one a deleted row 0.
+    const header = written((editor) => press(editor, 'Delete'), ['a ', 'b ']);
+    expect(header).toContain('| 11 | 12 |\n| - | - |\n| 21 | 22 |');
+    expect(header).toContain('<!--del ID row=0 \\| a \\| b \\|-->');
+  });
+
+  it('is gray, with the reason, where the header can’t go: the row below has not its cells', () => {
+    const ragged = doc.replace('| 11 | 12 |', '| 11 |');
+    for (const tracking of [false, true]) {
+      const editor = mount(ragged, tracking);
+      select(editor, ragged.indexOf('| a') + 2);
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBe(
+        'The row below has a different number of cells than the header, so the table would stop reading as a table. Make its cells match the header first.',
+      );
+      expect(editor.commands.run('table.deleteRow')).toBe(false);
+      expect(editor.getDoc()).toBe(ragged);
+      notices.length = 0;
+      // Selected whole, ⌫ on the header says the format's words, and writes nothing.
+      editor.commands.run('table.selectRow');
+      press(editor, 'Backspace');
+      expect(editor.getDoc()).toBe(ragged);
+      expect(notices.splice(0)).toEqual([
+        'This row has a different number of cells than the header, so the table would stop reading as a table. Make its cells match the header first.',
+      ]);
+      // Another row of the table goes, and the header with the row below it.
+      select(editor, ragged.indexOf('21'));
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBeUndefined();
+      editor.view.dispatch({
+        selection: { anchor: ragged.indexOf('| a') + 2, head: ragged.indexOf('| 11') + 3 },
+      });
+      expect(editor.getUiState().disabledReasons['table.deleteRow']).toBeUndefined();
+    }
   });
 
   it('moves rows one place and keeps them selected, and refuses at the top and bottom', () => {
@@ -665,14 +727,10 @@ describe('Delete Table', () => {
     expect(plain.getDoc()).not.toContain('| a |');
   });
 
-  it('has a keyboard path too: Select Table, then ⌫ twice', () => {
+  it('has a keyboard path too: Select Table, then ⌫', () => {
     const editor = mount(doc);
     select(editor, inCell);
     editor.commands.run('table.selectTable');
-    press(editor, 'Backspace');
-    // The cells are cleared, and the table is still there.
-    expect(editor.getDoc()).not.toBe(doc);
-    expect(editor.getDoc()).toContain('| - | - |');
     press(editor, 'Backspace');
     expect(editor.getDoc()).toBe('Intro.\n\nAfter.\n');
   });
@@ -692,23 +750,48 @@ describe('the alignment commands', () => {
   const active = (editor: Editor) =>
     editor.getUiState().activeCommands.filter((id) => id.startsWith('table.align'));
 
-  it('are listed under the Table menu with no key, and enabled in a table only', () => {
+  it('are listed under the Table menu with ⌘L, ⌘E and ⌘R (#1884), and enabled in a table only', () => {
     const editor = mount(doc);
-    for (const [id, title] of [
-      ['table.alignLeft', 'Align Left'],
-      ['table.alignCenter', 'Align Center'],
-      ['table.alignRight', 'Align Right'],
-      ['table.alignDefault', 'Default Alignment'],
+    for (const [id, title, shortcut] of [
+      ['table.alignLeft', 'Align Left', 'Mod-l'],
+      ['table.alignCenter', 'Align Center', 'Mod-e'],
+      ['table.alignRight', 'Align Right', 'Mod-r'],
+      ['table.alignDefault', 'Default Alignment', undefined],
     ] as const) {
       const command = editor.commands.list().find((c) => c.id === id);
       expect(command).toMatchObject({ title, menu: 'table' });
-      expect(command?.shortcut).toBeUndefined();
+      expect(command?.shortcut).toBe(shortcut);
     }
     select(editor, 3);
     expect(editor.getUiState().enabledCommands).not.toContain('table.alignCenter');
     expect(editor.commands.run('table.alignCenter')).toBe(false);
     select(editor, at('11'));
     expect(editor.getUiState().enabledCommands).toContain('table.alignCenter');
+  });
+
+  it('⌘L, ⌘E and ⌘R align the caret’s column in a table, and are another’s outside it (#1884)', () => {
+    const editor = mount(doc);
+    const mod = (key: string) =>
+      press(editor, key, {
+        metaKey: /Mac/.test(navigator.platform),
+        ctrlKey: !/Mac/.test(navigator.platform),
+      });
+    select(editor, at('11'));
+    expect(mod('e')).toBe(true);
+    expect(delimiter(editor)).toBe('| :-: | :-: | -: |');
+    expect(mod('r')).toBe(true);
+    expect(delimiter(editor)).toBe('| --: | :-: | -: |');
+    expect(mod('l')).toBe(true);
+    expect(delimiter(editor)).toBe('| :-- | :-: | -: |');
+    // Already so: the key is still the table's, and says why it does nothing.
+    expect(mod('l')).toBe(true);
+    expect(notices).toEqual(['The column is already aligned this way.']);
+    // Outside the table no binding of the table's takes them.
+    const before = editor.getDoc();
+    select(editor, 3);
+    expect(mod('e')).toBe(false);
+    expect(mod('r')).toBe(false);
+    expect(editor.getDoc()).toBe(before);
   });
 
   it('check the caret’s column: none, center and right here', () => {

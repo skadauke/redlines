@@ -36,6 +36,7 @@
 import { EditorSelection } from '@codemirror/state';
 import type { Editor, Table, TableCell } from '@redlines/editor';
 import { rectOf, tablesOf, touchedCols, undo, wholeRect } from '@redlines/editor';
+import { OBJECT_MENU_EVENT } from '@redlines/plugin-api/context-menu';
 import sample from './sample.md?raw';
 
 const FRUIT = [
@@ -147,6 +148,9 @@ const cellOf = (editor: Editor, row: number, col: number): TableCell => {
   if (!cell) throw new Error(`no cell ${row},${col}`);
   return cell;
 };
+
+/** Whether `el` takes part in the layout: one with `display: none` makes no cell of a row. */
+const drawn = (el: Element): boolean => getComputedStyle(el).display !== 'none';
 
 /** The elements of the table's cells, by row and column, as the page draws them. */
 function cellElements(editor: Editor): HTMLElement[][] {
@@ -323,7 +327,9 @@ const lineElements = (editor: Editor): HTMLElement[] => [
   ...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl > .cm-line.rl-trow'),
 ];
 const ghostElements = (editor: Editor): HTMLElement[] => [
-  ...editor.view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl > .rl-ghost'),
+  ...editor.view.contentDOM.querySelectorAll<HTMLElement>(
+    '.rl-tbl > .rl-ghost, .rl-tbl > .rl-ghost-head > .rl-ghost',
+  ),
 ];
 
 /** The pointer moves over the editor, as it does over a row. */
@@ -335,11 +341,17 @@ function hover(editor: Editor, x: number, y: number): void {
 
 /**
  * A right-click on a grip, which opens its menu: a click on a grip only selects its row or column
- * (5e885b9f), so the menu comes from the `contextmenu` event, as the grip listens for it.
+ * (5e885b9f), so the menu comes from the `contextmenu` event, as the grip listens for it. In the app
+ * the toolbar answers it with its Table menu (#1883, the journeys look at that); here the request is
+ * kept from the toolbar, and the grip's own menu opens, as it does in a page with no toolbar.
  */
 function openGripMenu(grip: HTMLElement): void {
   const box = grip.getBoundingClientRect();
+  const editor = grip.closest('.cm-editor');
+  const unanswered = (event: Event) => event.stopImmediatePropagation();
+  editor?.addEventListener(OBJECT_MENU_EVENT, unanswered, { capture: true });
   mouse(grip, 'contextmenu', box.left + 3, box.top + 3, { button: 2, buttons: 2 });
+  editor?.removeEventListener(OBJECT_MENU_EVENT, unanswered, { capture: true });
 }
 
 /** A mouse event at a point, on `target` (or the element there). */
@@ -773,9 +785,11 @@ const CHECKS: Check[] = [
     async run(editor) {
       await load(editor, FRUIT);
       const lines = [...editor.view.contentDOM.querySelectorAll<HTMLElement>('.cm-line.rl-trow')];
+      // A child that isn't drawn, as a row's count for the page's height (`rl-trow-count`, #1972) and
+      // the widget buffer after it, makes no cell of its own.
       const stray = lines.flatMap((line, r) =>
         [...line.children]
-          .filter((child) => !child.classList.contains('rl-tc'))
+          .filter((child) => !child.classList.contains('rl-tc') && drawn(child))
           .map((child) => `row ${r}: <${child.tagName.toLowerCase()} class="${child.className}">`),
       );
       const counts = lines.map((line) => line.querySelectorAll(':scope > .rl-tc').length);
@@ -2535,8 +2549,10 @@ const CHECKS: Check[] = [
     // The span form of an alignment change, which another tool wrote and Redlines still reads and draws
     // (format §3.7, #281): the opener above the table, the closer below it. In Redlines the new alignment, a
     // dotted underline under the header text of the column changed and a bar on the header row; its card
-    // names the column and the old alignment; and with Track Changes on a letter typed right under its table
-    // is refused, in words naming the person, and writes nothing: the closer stands there.
+    // names the column and the old alignment; and with Track Changes on a letter typed right under its table,
+    // where the closer stands, is widened, not refused (the edit policy; the format library refuses it, in
+    // words naming the person, and the editor tracks a replacement of the blocks around it): the letter is
+    // written, and the notice says the edit was widened (#2045).
     name: 'span-form-alignment-change-from-another-tool-is-still-drawn-and-guards-the-gap',
     async run(editor) {
       await load(editor, WITH_ALIGN_SPAN, false);
@@ -2578,11 +2594,12 @@ const CHECKS: Check[] = [
         userEvent: 'input.type',
       });
       await frames();
-      if (doc(editor) !== before) problems['gap-written'] = doc(editor).slice(at - 20, at + 20);
+      const after = doc(editor);
+      if (after === before || !/xBelow\.<!--\/[a-z0-9]+-->/.test(after))
+        problems['gap-written'] = after.slice(at - 20, at + 40);
       const notice = document.querySelector<HTMLElement>('.rl-notice');
       const said = notice && !notice.hidden ? (notice.textContent ?? '').trim() : null;
-      if (!said?.startsWith("Bo Chen's alignment change to the table above is pending."))
-        problems['gap-notice'] = said;
+      if (!said?.startsWith('Tracked as a replacement of')) problems['gap-notice'] = said;
       return Object.keys(problems).length ? problems : null;
     },
   },
@@ -2718,13 +2735,14 @@ const CHECKS: Check[] = [
         if (text.includes('|') || text.includes('---') || text.includes('<!--'))
           problems[`${place}-source`] = text.slice(0, 120);
         for (const line of lineElements(editor)) {
-          // Nothing but cells in a row (CodeMirror's own line-end `<br>` and widget buffers aside): a
-          // ghost nested in a cell would break the grid.
+          // Nothing but cells in a row (CodeMirror's own line-end `<br>` and widget buffers aside, and
+          // what isn't drawn, as a row's count): a ghost nested in a cell would break the grid.
           const stray = [...line.children].filter(
             (el) =>
               !el.classList.contains('rl-tc') &&
               !el.classList.contains('cm-widgetBuffer') &&
-              el.tagName !== 'BR',
+              el.tagName !== 'BR' &&
+              drawn(el),
           );
           if (stray.length) problems[`${place}-stray`] = stray.map((el) => el.className);
         }
@@ -3594,11 +3612,9 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // ⌫ on a selected row clears its cells and the row stays, with its text or without; ⌫ again, the
-    // cells being empty (what the page shows), deletes it: with Track Changes off the row's text goes
-    // and the caret is in the row then there; on, a ghost row appears (in Redlines) in its place, the
-    // clearing folded into the one deletion line.
-    name: 'second-backspace-deletes-an-emptied-row-and-a-ghost-row-appears-tracked',
+    // ⌫ on a selected row deletes it (#1877): with Track Changes off the row's text goes and the caret
+    // is in the row then there; on, a ghost row appears (in Redlines) in its place, one deletion line.
+    name: 'backspace-deletes-a-selected-row-and-a-ghost-row-appears-tracked',
     async run(editor) {
       const problems: Record<string, unknown> = {};
       for (const tracking of [false, true]) {
@@ -3615,34 +3631,20 @@ const CHECKS: Check[] = [
         }
         press(editor, 'Backspace');
         await frames();
-        // The first: the row's text is cleared (a deletion in each cell, tracked), and the row stays,
-        // selected.
-        if (lineElements(editor).length !== 4 || ghostElements(editor).length)
-          problems[`${label}-first-rows`] = [
-            lineElements(editor).length,
-            ghostElements(editor).length,
-          ];
-        if (!tracking && doc(editor) !== ROWS.replace('| Plums | 4 | ok |', '|  |  |  |'))
-          problems[`${label}-first`] = doc(editor);
-        if (tracking && (doc(editor).match(/<!--del /g) ?? []).length !== 3)
-          problems[`${label}-first-marks`] = doc(editor).match(/<!--del /g)?.length;
-        if (rect(editor)?.whole !== 'row') problems[`${label}-first-selected`] = rect(editor);
-        press(editor, 'Backspace');
-        await frames();
-        // The second: the row goes.
+        // The row goes.
         if (
           lineElements(editor).length !== 3 ||
           firstColumn(editor).join() !== 'Fruit,Apples,Pears'
         )
-          problems[`${label}-second-rows`] = firstColumn(editor);
+          problems[`${label}-rows`] = firstColumn(editor);
         if (!tracking && doc(editor) !== ROWS.replace('| Plums | 4 | ok |\n', ''))
-          problems[`${label}-second`] = doc(editor);
+          problems[`${label}-text`] = doc(editor);
         if (tracking) {
           if (ghostElements(editor).length !== 1)
             problems[`${label}-ghost-row`] = ghostElements(editor).length;
           const marks = doc(editor).match(/<!--del /g) ?? [];
           if (marks.length !== 1 || !/<!--del [a-z0-9]{4} row=2 /.test(doc(editor)))
-            problems[`${label}-second-marks`] = marks.length;
+            problems[`${label}-marks`] = marks.length;
         }
         if (!inText(cellOf(editor, 2, 0), head(editor))) problems[`${label}-caret`] = head(editor);
         editor.setViewMode('clean');
@@ -3654,10 +3656,9 @@ const CHECKS: Check[] = [
     },
   },
   {
-    // The same on a selected column, and on the whole table: ⌫ clears and they stay; ⌫ again deletes the
-    // column (a ghost cell in every row, tracked) or the table (the ghost table, tracked; the text
-    // gone, untracked).
-    name: 'second-backspace-deletes-an-emptied-column-and-the-whole-table',
+    // The same on a selected column, and on the whole table: ⌫ deletes the column (a ghost cell in
+    // every row, tracked) or the table (the ghost table, tracked; the text gone, untracked).
+    name: 'backspace-deletes-a-selected-column-and-the-whole-table',
     async run(editor) {
       const problems: Record<string, unknown> = {};
       for (const tracking of [false, true]) {
@@ -3669,17 +3670,14 @@ const CHECKS: Check[] = [
         await place(editor, cellOf(editor, 1, 1).textFrom);
         editor.commands.run('table.selectColumn');
         await frames();
-        press(editor, 'Backspace');
-        await frames();
-        if (table(editor).columns !== 3 || rect(editor)?.whole !== 'column')
-          problems[`${label}-column-first`] = [table(editor).columns, rect(editor)?.whole];
+        if (rect(editor)?.whole !== 'column') problems[`${label}-column-selected`] = rect(editor);
         press(editor, 'Backspace');
         await frames();
         if (tracking) {
           const ghosts = ghostCols(editor).map((g) => g.textContent);
           if (ghosts.join('|') !== 'Count|3|4|5') problems[`${label}-column-ghosts`] = ghosts;
         } else if (table(editor).columns !== 2 || /\| 3 \|/.test(doc(editor))) {
-          problems[`${label}-column-second`] = doc(editor);
+          problems[`${label}-column`] = doc(editor);
         }
         // The table.
         await load(editor, ROWS, tracking);
@@ -3688,27 +3686,16 @@ const CHECKS: Check[] = [
         await place(editor, cellOf(editor, 2, 1).textFrom);
         editor.commands.run('table.selectTable');
         await frames();
-        press(editor, 'Backspace');
-        await frames();
-        if (
-          editor.view.contentDOM.querySelectorAll('.rl-tbl').length !== 1 ||
-          ghostTables(editor).length ||
-          rect(editor)?.whole !== 'table'
-        )
-          problems[`${label}-table-first`] = [
-            editor.view.contentDOM.querySelectorAll('.rl-tbl').length,
-            ghostTables(editor).length,
-            rect(editor)?.whole,
-          ];
+        if (rect(editor)?.whole !== 'table') problems[`${label}-table-selected`] = rect(editor);
         press(editor, 'Backspace');
         await frames();
         if (editor.view.contentDOM.querySelector('.rl-tbl') || tablesOf(editor.view.state).length)
-          problems[`${label}-table-second`] = 'a table of the document is still drawn';
+          problems[`${label}-table`] = 'a table of the document is still drawn';
         if (tracking) {
           const [ghost] = ghostTables(editor);
           if (ghostTables(editor).length !== 1 || ghost?.dataset['rows'] !== '4')
             problems[`${label}-ghost`] = ghostTables(editor).map((g) => g.dataset['rows']);
-          // The clearing is folded into the deletion: the table is drawn as it read before it.
+          // The table is drawn as it read.
           if (ghost && gridTexts(ghostGrid(ghost))[2] !== 'Plums|4|ok')
             problems[`${label}-ghost-text`] = gridTexts(ghostGrid(ghost));
         } else if (doc(editor) !== 'Intro.\n\nBelow.') {

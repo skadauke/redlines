@@ -12,12 +12,13 @@
 
 import { GFM, parser } from '@lezer/markdown';
 import { headingBefore, headingSize, WORD_LOOK } from '@redlines/word/look';
-import { attributeBlockOf, readTag } from '../image-size.ts';
+import { attributeBlockOf, FIGURE_BLOCK, readTag } from '../image-size.ts';
 import { emojiCodes, type EmojiLookup } from '../preview/emoji.ts';
 import { headingAttributes } from '../preview/heading-attributes.ts';
 import { htmlInline, keptAttributes, readTag as readHtmlTag } from '../preview/html-inline.ts';
 import { pandocScripts } from '../preview/pandoc-scripts.ts';
 import { scriptTags } from '../preview/script.ts';
+import { splitTableFrom, textSource } from '../preview/split-table.ts';
 
 /** The font stacks of a copy. */
 export interface FontStacks {
@@ -323,6 +324,47 @@ function render(
     return `<img src="${escape(shown)}" alt="${escape(value('alt') ?? '')}"${
       office ? pictureSize(shown, set) : set ? ` width="${Math.round(set)}"` : ''
     }>`;
+  }
+
+  /**
+   * Where a picture that is alone in its block stands (#1866): where the tag's `align` says, `center`
+   * or `right`, and null for the left, which is where a picture with no alignment stands everywhere.
+   */
+  function tagAlign(tag: string): 'center' | 'right' | null {
+    const align = readTag(tag)
+      ?.find((a) => a.name === 'align')
+      ?.value?.trim()
+      .toLowerCase();
+    return align === 'center' || align === 'right' ? align : null;
+  }
+
+  /**
+   * A paragraph or a division that holds only pictures, `<p align="center"><img …></p>`, which is
+   * how a file centers a picture for GitHub, as the paragraph a target can paste: the pictures, and
+   * where the wrapper places them. Null for any other HTML, and where a picture stays text.
+   */
+  function wrappedPictures(source: string): string | null {
+    const wrapper = /^\s*<(p|div)(\s[^>]*)?>([\s\S]*)<\/\1\s*>\s*$/i.exec(source);
+    if (!wrapper) return null;
+    const tags = wrapper[3]!.match(/<img\b[^>]*>/gi) ?? [];
+    if (tags.length === 0 || wrapper[3]!.replace(/<img\b[^>]*>/gi, '').trim() !== '') return null;
+    const pictures = tags.map((tag) => tagPicture(tag));
+    if (pictures.some((picture) => picture === null)) return null;
+    const align = /(?:^|\s)align\s*=\s*["']?\s*(center|right)\b/i.exec(wrapper[2] ?? '')?.[1];
+    const placed = align ? (align.toLowerCase() as 'center' | 'right') : null;
+    return `${paragraphOpen(placed)}${pictures.join(' ')}</p>`;
+  }
+
+  /**
+   * Whether a paragraph of the page is one figure of a pandoc file, `![A sketch](s.png){#fig-sketch}`
+   * and nothing else: Quarto prints a figure centered, and the editor draws it so.
+   */
+  function isFigure(node: SyntaxNode): boolean {
+    const image = node.firstChild;
+    if (!page?.pandoc || image?.name !== 'Image' || image.from !== node.from) return false;
+    const block = attributeBlockOf(slice(image.to, node.to));
+    if (block === null || slice(image.to + block.length, node.to).trim() !== '') return false;
+    return FIGURE_BLOCK.test(slice(image.to, image.to + block.length));
   }
 
   /** Whether a table cell is being written. */
@@ -733,10 +775,15 @@ function render(
     return `<h${level}${css ? ` style="${css}"` : ''}>${body}</h${level}>`;
   }
 
-  /** A paragraph's opening tag: in a copy for Word, with its space after it, and a quote's style. */
-  function paragraphOpen(): string {
-    if (!office) return '<p>';
-    const css = margins(0, LOOK.gap);
+  /**
+   * A paragraph's opening tag: in a copy for Word, with its space after it, and a quote's style.
+   * `align` places a picture that is all of the paragraph (#1866): Word and Docs read the style, and
+   * the printed page's sheet reads it too (print.css).
+   */
+  function paragraphOpen(align: 'center' | 'right' | null = null): string {
+    const placed = align ? `text-align:${align}` : '';
+    if (!office) return placed ? `<p style="${placed}">` : '<p>';
+    const css = `${margins(0, LOOK.gap)}${placed ? `;${placed}` : ''}`;
     return inQuote
       ? `<p class="MsoQuote" style="mso-style-name:Quote;${css}">`
       : `<p style="${css}">`;
@@ -778,7 +825,7 @@ function render(
           const body = inlines(node, node.from + note[0].length);
           return `<p class="rl-footnote"><sup>${escape(note[1]!)}</sup> ${body}</p>`;
         }
-        return `${paragraphOpen()}${inlines(node)}</p>`;
+        return `${paragraphOpen(isFigure(node) ? 'center' : null)}${inlines(node)}</p>`;
       }
       case 'Blockquote': {
         if (office) {
@@ -818,7 +865,13 @@ function render(
       }
       case 'HTMLBlock': {
         const picture = tagPicture(slice(node.from, node.to));
-        if (picture !== null) return `${paragraphOpen()}${picture}</p>`;
+        if (picture !== null) {
+          return `${paragraphOpen(tagAlign(slice(node.from, node.to)))}${picture}</p>`;
+        }
+        // The page draws HTML as the editor does; any other copy has the pictures of a paragraph
+        // that holds nothing else, placed as it places them (#1866).
+        const wrapped = page ? null : wrappedPictures(slice(node.from, node.to));
+        if (wrapped !== null) return wrapped;
         if (page) {
           // A comment is not shown; other HTML is drawn as the sanitizer allows.
           const source = slice(node.from, node.to);
@@ -833,9 +886,38 @@ function render(
     }
   }
 
+  /**
+   * A table of Markdown in cells (#1902): HTML blocks with blocks of Markdown between them, which a
+   * browser reads as one table. On a page it is drawn as the editor draws it, its HTML as written and
+   * its Markdown as this renders it, through the sanitizer; in a copy it is its text, whole, as any
+   * HTML block is there. Its last block, or null where `node` opens none (or it isn't drawn).
+   */
+  function splitTable(node: SyntaxNode): { html: string; last: SyntaxNode } | null {
+    const span = splitTableFrom(textSource(src), node);
+    if (!span) return null;
+    let last = node;
+    let html = '';
+    for (let n: SyntaxNode | null = node; n && n.from < span.to; n = n.nextSibling) {
+      html += n.name === 'HTMLBlock' ? `${slice(n.from, n.to)}\n` : block(n);
+      last = n;
+    }
+    if (page) {
+      const drawn = page.html?.(html);
+      if (drawn === null || drawn === undefined) return null;
+      return { html: `<div class="rl-html">${drawn}</div>`, last };
+    }
+    return { html: `<p>${escape(slice(span.from, span.to)).replace(/\n/g, '<br>')}</p>`, last };
+  }
+
   function blocks(node: SyntaxNode): string {
     let out = '';
-    for (let child = node.firstChild; child; child = child.nextSibling) out += block(child);
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      const table = child.name === 'HTMLBlock' ? splitTable(child) : null;
+      if (table) {
+        out += table.html;
+        child = table.last;
+      } else out += block(child);
+    }
     return out;
   }
 

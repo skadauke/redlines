@@ -107,6 +107,31 @@ describe('the command', () => {
     expect(bubble()?.getAttribute('role')).toBe('dialog');
     expect(field().value).toBe('A red square');
   });
+
+  it('opens with ⌃⌘A on a picture, and says why elsewhere (#1884)', () => {
+    const { editor, notices } = mount();
+    const press = () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'a',
+        ctrlKey: true,
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      editor.view.contentDOM.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(editor.commands.list().find(({ id }) => id === 'image.altText')?.shortcut).toBe(
+      'Ctrl-Meta-a',
+    );
+    at(editor, 'Before');
+    expect(press()).toBe(true);
+    expect(bubble()).toBeNull();
+    expect(notices).toEqual([NO_IMAGE]);
+    at(editor, 'A red');
+    expect(press()).toBe(true);
+    expect(field().value).toBe('A red square');
+  });
 });
 
 describe('a typed description', () => {

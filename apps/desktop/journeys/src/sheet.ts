@@ -156,11 +156,26 @@ const openPalette = async (j: Journey) => {
   await j.page.mouse.move(AWAY.x, AWAY.y);
 };
 
-/** The grip menu, from a right-click on the first row's grip. */
+/** The Table menu a grip's right-click opens: the toolbar's, at the pointer, down for the row (#1883). */
+const GRIP_MENU = '.rl-toolbar-menu[aria-label="Table"]:not([hidden])';
+const GRIP_ITEM = `${GRIP_MENU} .rl-toolbar-item`;
+
+/**
+ * Puts the toolbar a grip's right-click opened away: Esc shuts its menu and leaves the toolbar at the
+ * pointer, over the table's grips and the text, and a second Esc takes the toolbar (#1883).
+ */
+const closeToolbar = async (j: Journey) => {
+  for (let i = 0; i < 2 && (await j.page.locator('.rl-toolbar').isVisible()); i++) {
+    await j.page.keyboard.press('Escape');
+  }
+};
+
+/** The grip's menu, from a right-click on the first row's grip. */
 const openGripMenu = async (j: Journey) => {
+  await closeToolbar(j);
   await overCell('1')(j);
   await j.page.locator('.rl-grip').click({ button: 'right' });
-  await j.page.locator('.rl-grip-item').first().waitFor({ state: 'visible' });
+  await j.page.locator(GRIP_ITEM).first().waitFor({ state: 'visible' });
   await j.page.mouse.move(AWAY.x, AWAY.y);
 };
 
@@ -217,16 +232,16 @@ const openFind = async (j: Journey) => {
 /** The sidebar's list of files, from the button that opens it. */
 const openSidebar = async (j: Journey) => {
   await rest(j);
-  // The button says which it is: Show files, or Hide files.
-  const show = j.page.getByRole('button', { name: 'Show files' });
+  // The button says which it is: Show Sidebar, or Hide Sidebar.
+  const show = j.page.getByRole('button', { name: 'Show Sidebar' });
   if (await show.count()) await show.click();
-  await j.page.getByRole('button', { name: 'Hide files' }).waitFor();
+  await j.page.getByRole('button', { name: 'Hide Sidebar' }).waitFor();
   await j.page.waitForTimeout(250);
 };
 const closeSidebar = async (j: Journey) => {
-  const hide = j.page.getByRole('button', { name: 'Hide files' });
+  const hide = j.page.getByRole('button', { name: 'Hide Sidebar' });
   if (await hide.count()) await hide.click();
-  await j.page.getByRole('button', { name: 'Show files' }).waitFor();
+  await j.page.getByRole('button', { name: 'Show Sidebar' }).waitFor();
 };
 
 /** The outline's list of headings, from the pointer on its ticks. */
@@ -500,7 +515,13 @@ export const SPECIMENS: readonly Specimen[] = [
     selector: '.rl-toolbar-menu:not([hidden])',
     reach: { rest: openPalette },
   },
-  { name: 'grip-menu', family: 'cards', selector: '.rl-grip-menu', reach: { rest: openGripMenu } },
+  {
+    name: 'grip-menu',
+    family: 'cards',
+    selector: GRIP_MENU,
+    reach: { rest: openGripMenu },
+    after: closeToolbar,
+  },
   {
     name: 'context-menu',
     family: 'cards',
@@ -549,20 +570,21 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     name: 'grip-menu-item',
     family: 'rows',
-    frame: '.rl-grip-menu',
-    selector: '.rl-grip-item',
-    selectorFor: { hover: '.rl-grip-item:hover', keys: '.rl-grip-item:focus-visible' },
+    frame: GRIP_MENU,
+    selector: GRIP_ITEM,
+    selectorFor: { hover: `${GRIP_ITEM}:hover`, keys: `${GRIP_ITEM}:focus-visible` },
     reach: {
       rest: openGripMenu,
       hover: async (j) => {
         await openGripMenu(j);
-        await hoverItem('.rl-grip-item')(j);
+        await hoverItem(GRIP_ITEM)(j);
       },
       keys: async (j) => {
         await openGripMenu(j);
-        await chooseWithKeys('.rl-grip-item')(j);
+        await chooseWithKeys(GRIP_ITEM)(j);
       },
     },
+    after: closeToolbar,
   },
   {
     name: 'context-menu-item',

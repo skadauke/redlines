@@ -178,3 +178,254 @@ describe('#291: beside the author’s own insertion in the list’s lines, the i
     });
   }
 });
+
+// The shapes #1797 left (#1838), Track Changes on and off: a rule under the second item, a rule
+// indented a space, and a line of the item's text that would underline it once the bullet goes
+// (`--`, `===`), which is written escaped so that it stays text. Each keeps its reading: no new
+// heading, the rule a rule, and every order of decisions as its view.
+describe('#1838: Backspace at a file’s first item above `--`, `===` or a rule', () => {
+  const rows: [doc: string, newest: string][] = [
+    // A rule under the next item, not under this one: the lines under `- two` read as they did.
+    ['- ‸one⏎- two⏎---', 'one⏎- two⏎---'],
+    ['- ‸one⏎- two⏎===', 'one⏎- two⏎==='],
+    ['- ‸one⏎* two⏎--', 'one⏎* two⏎--'],
+    // A rule indented one to three spaces, short of the item's text: the blank line keeps it a rule.
+    ['- ‸one⏎ ---', 'one⏎⏎ ---'],
+    ['1. ‸one⏎ ---', 'one⏎⏎ ---'],
+    ['1. ‸one⏎  ---', 'one⏎⏎  ---'],
+    ['- ‸one⏎ ---⏎⏎after', 'one⏎⏎ ---⏎⏎after'],
+    // A line of the item's text that would underline it: escaped, it stays text.
+    ['- ‸one⏎--', 'one⏎\\--'],
+    ['- ‸one⏎===', 'one⏎\\==='],
+    ['- ‸one⏎=', 'one⏎\\='],
+    ['- ‸one⏎two⏎--', 'one⏎two⏎\\--'],
+    ['- ‸one⏎--⏎⏎after', 'one⏎\\--⏎⏎after'],
+    ['- ‸one⏎--⏎- two', 'one⏎\\--⏎- two'],
+    ['> - ‸one⏎> --', '> one⏎> \\--'],
+    ['- ‸one⏎--⏎2. two', 'one⏎\\--⏎⏎2. two'],
+    ['> 1. ‸one⏎> ===⏎> 2. two', '> one⏎> \\===⏎>⏎> 2. two'],
+    ['Above.⏎⏎- ‸one⏎--', 'Above.⏎⏎one⏎\\--'],
+    ['<!-- c -->⏎- ‸one⏎===', '<!-- c -->⏎⏎one⏎\\==='],
+  ];
+  for (const tc of [true, false]) {
+    // Every invariant of the suite; the views are compared below, where a replacement of the list
+    // may end in a line break of its own.
+    scriptRows(
+      rows.map(([doc]) => ({
+        name: `${doc}, Track Changes ${tc ? 'on' : 'off'}`,
+        doc,
+        keys: ['Backspace'],
+        tc,
+        expect: {},
+      })),
+    );
+  }
+
+  // Read by micromark: the item's text is no heading, and a rule stays a rule.
+  for (const [doc, newest] of rows) {
+    for (const tc of [true, false]) {
+      it(`${doc}, Track Changes ${tc ? 'on' : 'off'}: reads as before, out of the list`, () => {
+        const result = runScript({ name: doc, doc, keys: ['Backspace'], tc, expect: {} });
+        expect(result.refusals).toEqual([]);
+        expect(newestView(result.file).text.replace(/\n$/, '')).toBe(newest.replaceAll('⏎', '\n'));
+        // The caret at the start of the text, in front of the replacement's opener's line.
+        expect(result.caret).toContain('‸one');
+        const before = micromark(doc.replace('‸', '').replaceAll('⏎', '\n'));
+        const after = micromark(newestView(result.file).text);
+        const tags = (html: string) => html.match(/<(h\d|hr)/g) ?? [];
+        expect(tags(after)).toEqual(tags(before));
+      });
+    }
+  }
+});
+
+// Left by #1838, with Track Changes on: a heading item whose underline is its own (indented into
+// the item), and a lazy underline under front matter. The format's replacement keeps the marker
+// there, as the prefix of the text typed over it, so the key keeps the item, as before. With Track
+// Changes off the heading leaves the list a heading, and the line stays text.
+// The shapes #1951 left (#1952): a heading item whose underline is its own, a lazy underline under
+// front matter, a sublist between the item and a lazy line, a quote's list. With Track Changes on,
+// the marker's removal is the list's replacement, written at once: the format reads a dashed
+// underline as the heading it is, and tries the list after the item's blocks on the same lines.
+// Each reads as it does with Track Changes off.
+describe('#1952: Backspace at a file’s first item, the shapes #1951 left', () => {
+  const rows: [string, string, string, string][] = [
+    ['- ‸one⏎  ---', '<sub - one⏎  ---><nl>‸one⏎  ---⏎</sub>', 'one⏎  ---⏎', 'one⏎  ---'],
+    ['- ‸one⏎  ===', '<sub - one⏎  ===><nl>‸one⏎  ===⏎</sub>', 'one⏎  ===⏎', 'one⏎  ==='],
+    ['- ‸one⏎  --', '<sub - one⏎  --><nl>‸one⏎  --⏎</sub>', 'one⏎  --⏎', 'one⏎  --'],
+    [
+      '---⏎title: T⏎---⏎- ‸one⏎--',
+      '---⏎title: T⏎---⏎<sub - one⏎--><nl>‸one⏎\\--</sub>',
+      '---⏎title: T⏎---⏎one⏎\\--',
+      '---⏎title: T⏎---⏎one⏎\\--',
+    ],
+    [
+      '- ‸one⏎  - a⏎--',
+      '<sub - one⏎  - a⏎--><nl>‸one⏎  - a⏎--⏎</sub>',
+      'one⏎  - a⏎--⏎',
+      'one⏎  - a⏎--',
+    ],
+    ['> - ‸one⏎--', '<sub > - one⏎--><nl>⏎> ‸one⏎--⏎</sub>', '> one⏎--⏎', '> one⏎--'],
+  ];
+  for (const [doc, caret, newest, off] of rows) {
+    const original = doc.replace('‸', '');
+    scriptRows([
+      {
+        name: `${doc}, Track Changes on`,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: { caret: caret.replace('<nl>', '⏎'), newest, original },
+      },
+      {
+        name: `${doc}, Track Changes off`,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: { file: off },
+      },
+    ]);
+    it(`${doc}: micromark reads the item's text as it read in the item`, () => {
+      const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      const html = micromark(newestView(on.file).text);
+      const before = micromark(original.replaceAll('⏎', '\n'));
+      // A heading stays a heading of its level; text stays text.
+      for (const tag of ['<h1>', '<h2>', '<hr />']) {
+        expect(html.includes(tag), tag).toBe(before.includes(tag));
+      }
+    });
+  }
+});
+
+// A task item with a lazy line under its text (#1952's review): the editor's blocks read a task's
+// text as its first line alone, where CommonMark reads its lazy lines into it too. Out of the list,
+// a lazy `--` or `===` gets its backslash and a rule its blank line, as under an item without a box:
+// with Track Changes on the key wrote a heading the person didn't make.
+describe('#1952: a task item with a lazy line, out of the list (and a sublist after)', () => {
+  const MATTER = '---⏎title: T⏎---⏎';
+  const rows: [string, string][] = [
+    ['- [ ] ‸one⏎lazy⏎--', 'one⏎lazy⏎\\--'],
+    ['- [ ] ‸one⏎lazy⏎===', 'one⏎lazy⏎\\==='],
+    ['- [ ] ‸one⏎lazy⏎---', 'one⏎lazy⏎⏎---'],
+    ['- [ ] ‸one⏎lazy⏎---⏎After.', 'one⏎lazy⏎⏎---⏎After.'],
+    [`${MATTER}- [ ] ‸one⏎lazy⏎--`, `${MATTER}one⏎lazy⏎\\--`],
+    [`${MATTER}- [ ] ‸one⏎lazy⏎---`, `${MATTER}one⏎lazy⏎⏎---`],
+    // A line as far in as the item's text is the item's own: a sublist there stays a list.
+    ['- ‸one⏎    - a', 'one⏎  - a'],
+  ];
+  for (const [doc, newest] of rows) {
+    const original = doc.replace('‸', '');
+    scriptRows([
+      {
+        name: `${doc}, Track Changes on`,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: { newest, original },
+      },
+      {
+        name: `${doc}, Track Changes off`,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: { file: newest },
+      },
+    ]);
+    it(`${doc}: micromark reads no heading the item didn't have`, () => {
+      const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      const body = (text: string) => text.replace(/^---\ntitle: T\n---\n/, '');
+      const html = micromark(body(newestView(on.file).text));
+      const before = micromark(body(original.replaceAll('⏎', '\n')));
+      expect(html).not.toMatch(/<h\d/);
+      expect(html.includes('<hr />'), 'a rule stays a rule').toBe(before.includes('<hr />'));
+    });
+  }
+});
+
+// The same shapes with a block after them (#1952): written, every invariant holding, but for three
+// whose replacement has no form yet that keeps the blank line before the block, which keep the
+// item, as before (#2051).
+describe('#1952: the shapes #1951 left, with a block after them', () => {
+  const SHAPES = [
+    '- ‸one⏎  ---',
+    '- ‸one⏎  ===',
+    '- ‸one⏎  --',
+    '---⏎title: T⏎---⏎- ‸one⏎--',
+    '- ‸one⏎  - a⏎--',
+    '> - ‸one⏎--',
+  ];
+  const KEPT = ['- ‸one⏎  - a⏎--⏎⏎After.', '> - ‸one⏎--⏎⏎After.', '- ‸one⏎  ---⏎After.'];
+  for (const tail of ['⏎⏎After.', '⏎After.', '⏎⏎- b']) {
+    for (const shape of SHAPES) {
+      const doc = shape + tail;
+      if (KEPT.includes(doc)) continue;
+      scriptRows([
+        { name: `${doc}, Track Changes on`, doc, keys: ['Backspace'], tc: true, expect: {} },
+      ]);
+    }
+  }
+  for (const doc of KEPT) {
+    it(`${doc}: kept, the file as it was (#2051)`, () => {
+      const on = runScript({ name: doc, doc, keys: ['Backspace'], tc: true, expect: {} });
+      expect(on.refusals).toHaveLength(1);
+      expect(on.file).toBe(on.start);
+    });
+  }
+});
+
+// The review of #1951. With Track Changes on, where the format would write the list's replacement
+// otherwise than the key reads (it keeps the marker as the prefix of the new text, beside another
+// person's mark in the list's lines), the key keeps the item in the base's words: it never writes a
+// change the person didn't make. The replacement's new text is the newest view, never a copy of
+// marker text. And a line under the item that a mark at the start of its text made the parse end the
+// paragraph before is still the item's text, escaped.
+describe('#1838, the review of #1951: another person’s mark in the list', () => {
+  const NUMBERED = "Taking this item out of its list can't be tracked.";
+  for (const doc of [
+    // Bo's split ends the next item's line, an underline under it: no pending substitution of Ada's
+    // that leaves the item in its list (the first finding).
+    '- ‸one⏎- two<split>⏎===',
+    // Bo's insertion in the item's text: the base's words, not a paste's (the second).
+    '- ‸one<ins> more</ins>⏎===',
+    '- ‸one<ins> more</ins>⏎--',
+  ]) {
+    it(`${doc}, Track Changes on: kept, in the base's words`, () => {
+      const result = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(result.refusals).toEqual([NUMBERED]);
+      expect(result.file).toBe(result.start);
+    });
+  }
+
+  // The third finding: Bo's insertion starts the item's text, Track Changes off.
+  for (const [doc, newest] of [
+    ['- ‸<ins>one</ins>⏎--', 'one⏎\\--'],
+    ['- ‸<ins>one</ins>⏎===', 'one⏎\\==='],
+    ['> - ‸<ins>one</ins>⏎> --', '> one⏎> \\--'],
+    // A line as far in as the item's text is its underline: the item, a heading, leaves its list
+    // a heading, unescaped.
+    ['- ‸<ins>one</ins>⏎  ===', 'one⏎  ==='],
+  ] as const) {
+    it(`${doc}, Track Changes off: the line stays as it reads`, () => {
+      const result = runScript({
+        name: doc,
+        doc,
+        keys: ['Backspace'],
+        tc: false,
+        expect: {},
+        others: 'bo',
+      });
+      expect(result.refusals).toEqual([]);
+      expect(newestView(result.file).text.replace(/\n$/, '')).toBe(newest.replaceAll('⏎', '\n'));
+      const tags = (html: string) => html.match(/<(h\d|hr)/g) ?? [];
+      const before = micromark(newestView(result.start).text);
+      expect(tags(micromark(newestView(result.file).text))).toEqual(tags(before));
+    });
+  }
+});

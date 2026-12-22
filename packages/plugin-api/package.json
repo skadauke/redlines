@@ -7,7 +7,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./context-menu": "./src/context-menu.ts"
+    "./context-menu": "./src/context-menu.ts",
+    "./leaving": "./src/leaving.ts",
+    "./preferences-link": "./src/preferences-link.ts"
   },
   "scripts": {
     "typecheck": "tsc"

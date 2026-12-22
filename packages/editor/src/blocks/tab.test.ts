@@ -8,6 +8,7 @@ import { createEditor } from '../index.ts';
 import { readTree } from '../preview/spacing.ts';
 import { openBlock } from './open.ts';
 import { type Script, scriptRows, type Step } from './script.ts';
+import { parsed } from '../test-editors.ts';
 
 interface Row {
   name: string;
@@ -467,11 +468,13 @@ describe('Escape, then Tab', () => {
   it('leaves the document: the keys do not take it', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two\n\nA paragraph.\n',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two\n\nA paragraph.\n',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     const key = (name: string, keyCode: number) => {
       const event = new KeyboardEvent('keydown', {
@@ -621,11 +624,13 @@ describe('the open empty item', () => {
   it('is read as an item at its level holding a character, and left out of the file', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>
@@ -658,11 +663,13 @@ describe('the open empty item', () => {
   it('is forgotten when a reload starts the history over, so Undo never opens the file’s own', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: '- one\n- two',
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: false,
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: '- one\n- two',
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: false,
+      }),
+    );
     const { view } = editor;
     view.dispatch({ selection: { anchor: 11 } });
     const press = (key: string) =>

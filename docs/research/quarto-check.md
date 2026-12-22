@@ -45,10 +45,32 @@ The checks, for every format and engine:
    with a change pending renders as the same file with the change accepted: the included file's
    marks are comments to Quarto too. (Whether Quarto expands an include that stands inside a mark
    is not tested: no mark holds an include, which stands alone on its line.)
+6. **Comments at the start of callouts** (markdown engine): a callout in a list item commented from
+   the first column of its body (the opener on a line of the item's own under the fence), and two
+   callouts whose bodies start with a heading, at the top level and in an item, commented from the
+   heading line's first column (the opener in the heading, after its `#`s). The output is the
+   uncommented file's, and in HTML each heading is its callout's title (#1704).
+
+6. **A grid table** (markdown engine; format §9.7, #1901). pandoc reads a grid table by its lines, so
+   an edit in one must leave lines it still reads as a table. A second probe has two grid tables,
+   one with cells over several rows and columns, and two more, one in a list item and one in a
+   quote, each edited both ways and commented on (#1999); six files of it are rendered: the tables as
+   written; with edits made with Track Changes off (text typed past a cell's padding, Return in a
+   cell, a deletion across a rule, a letter in a cell over two columns, and two emoji, 🚀 and ✅,
+   which pandoc counts as two columns each); with tracked edits pending, and a comment on a word of
+   a cell, which is anchored on the whole table;
+   with those accepted; and two guards, which are what an edit used to write: a line a character
+   too long, and a marker in a cell. A render is judged by the text between the paragraphs around
+   the tables: every word of the cells must be there, and no bar and no rule (`+---`, which pandoc
+   writes as dashes) may show, since pandoc gives a grid it can't follow as text or leaves rows
+   out. The guards must fail that, and each says what pandoc made of it; where pandoc reads one
+   whole, it is a skip. The file with tracked edits must also read as the accepted one.
 
 `src/quarto-check.node.test.ts` holds the part that needs no Quarto: the probe is marked at those
 places, no marker stands on a fence line or inside the reference, and accept and reject give files
-that differ.
+that differ; the grid probe's tables have lines of one length with no marker on them, in every
+file but the guards, and hold the words the check looks for; the callout probe has its three
+comments where they are meant to stand.
 
 ## In CI
 
@@ -58,6 +80,17 @@ in #930: it runs on the open Epic branch's schedule and on pull requests that to
 engine only, since the runner has no R or Jupyter set up for it.
 
 ## Results
+
+The grid table probe, in CI (Quarto 1.11.9, the markdown engine, on the pull request that added
+it): the tables as written, the tables edited with Track Changes off, and the tables with tracked
+edits pending (which read as the accepted file) came out as whole tables in HTML, Word and Typst.
+The guards showed what an edit used to make. pandoc reads neither as text: it makes another table.
+With a line one character too long, the row's cells are one cell over all the columns, which
+reads `Applesx | - red | - green |`, and the table has a third, empty column. With a marker in a
+cell, the header row goes into that cell as well, with its rule as text (`Fruit | Notes |
+=========+=========+ Applesx | - red | - green |`), so the table has no header.
+
+The other checks:
 
 Not run yet: the machine where this was written has no Quarto. A person who runs
 `node scripts/quarto-check.ts --markdown` puts the table here, with the version it printed.

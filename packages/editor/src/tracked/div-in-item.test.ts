@@ -4,6 +4,7 @@
 // the list), and only where no form holds it, asked about before it is made without tracking.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
+import { parsed } from '../test-editors.ts';
 
 const open: Editor[] = [];
 afterEach(() => {
@@ -16,20 +17,22 @@ function load(doc: string, at: number, answer: UntrackedAnswer) {
   const parent = document.createElement('div');
   document.body.append(parent);
   const asked: string[] = [];
-  const editor = createEditor(parent, {
-    doc,
-    dialect: 'pandoc',
-    author: { handle: 'ada', name: 'Ada' },
-    tracking: true,
-    view: 'redlines',
-    askUntracked: {
-      ask: (reason) => {
-        asked.push(reason);
-        return Promise.resolve(answer);
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      dialect: 'pandoc',
+      author: { handle: 'ada', name: 'Ada' },
+      tracking: true,
+      view: 'redlines',
+      askUntracked: {
+        ask: (reason) => {
+          asked.push(reason);
+          return Promise.resolve(answer);
+        },
+        skip: () => false,
       },
-      skip: () => false,
-    },
-  });
+    }),
+  );
   open.push(editor);
   editor.view.dispatch({ selection: { anchor: at } });
   return { editor, asked };
@@ -87,4 +90,36 @@ describe('a callout typed in a list item, Track Changes on', () => {
     expect(file).toContain('\n\nAfter.\n');
     expect(fenceMarkers(file)).toEqual([]);
   });
+});
+
+// Text typed at the start of a callout's body in a list item (#1994): no form at the grain of the
+// key reads alike, so the div is replaced, its closer alone under the closing fence in the item.
+// It was asked about as untrackable ("Changes on a ::: line can't be tracked.").
+describe("text typed at the start of a callout's body in a list item, Track Changes on", () => {
+  for (const [label, doc] of [
+    ['an item', '- An item\n\n  ::: {.callout-note}\n  Its body here.\n  :::\n\nAfter.\n'],
+    [
+      'a numbered item',
+      '1. An item\n\n   ::: {.callout-note}\n   Its body here.\n   :::\n\nAfter.\n',
+    ],
+    [
+      'a nested item',
+      '- A\n\n  - B\n\n    ::: {.callout-note}\n    Its body here.\n    :::\n\nAfter.\n',
+    ],
+    [
+      'a quote in an item',
+      '- A\n\n  > ::: {.callout-note}\n  > Its body here.\n  > :::\n\nAfter.\n',
+    ],
+  ] as const) {
+    it(`${label}: written tracked, with no sheet`, async () => {
+      const { editor, asked } = load(doc, doc.indexOf('Its body'), 'cancel');
+      type(editor, 'New ');
+      await tick();
+      expect(asked).toEqual([]);
+      const file = editor.getDoc();
+      expect(file).toContain('<!--sub');
+      expect(file).toContain('New Its body here.');
+      expect(fenceMarkers(file)).toEqual([]);
+    });
+  }
 });

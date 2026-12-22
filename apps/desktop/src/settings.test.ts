@@ -15,6 +15,7 @@ import {
   reopenLastDocument,
   saveSettings,
   shownTheme,
+  sidebarAtFirstFile,
   updateSettings,
   SETTINGS_KEY,
   watchAppearance,
@@ -87,6 +88,7 @@ describe('settings', () => {
       showLineBreakMarks: false,
       showWordCount: true,
       showPlainOnlyFiles: true,
+      showSidebarOnOpen: false,
       toolbarAtBottom: false,
       agentAccess: 'ask',
       consent: {},
@@ -125,6 +127,7 @@ describe('settings', () => {
       showLineBreakMarks: true,
       showWordCount: false,
       showPlainOnlyFiles: false,
+      showSidebarOnOpen: true,
       toolbarAtBottom: true,
       agentAccess: 'document',
       consent: { '*|/notes': 'folder', 'moby|/notes': 'folder' },
@@ -831,6 +834,45 @@ describe('settings', () => {
     expect(await reopenLastDocument({ ...asked, onLaunch: 'new' }, exists(true))).toBe(false);
     expect(await reopenLastDocument({ ...asked, lastDocument: null }, exists(true))).toBe(false);
     expect(opened).toEqual(['/notes/plan.md']);
+  });
+
+  it('opens the sidebar with a window’s first file only when Preferences say so (#1891)', () => {
+    // Off at first: a file opens with no sidebar, whatever a window last left it as.
+    expect(DEFAULT_SETTINGS.showSidebarOnOpen).toBe(false);
+    expect(sidebarAtFirstFile({ ...DEFAULT_SETTINGS, sidebarOpen: true }, false)).toBe(false);
+    expect(sidebarAtFirstFile({ ...DEFAULT_SETTINGS, showSidebarOnOpen: true }, false)).toBe(true);
+    // The document a launch reopens keeps the sidebar as it was left, whatever the setting.
+    const left = (sidebarOpen: boolean, showSidebarOnOpen: boolean) =>
+      sidebarAtFirstFile({ ...DEFAULT_SETTINGS, sidebarOpen, showSidebarOnOpen }, true);
+    expect(left(true, false)).toBe(true);
+    expect(left(false, true)).toBe(false);
+    // A sidebar opened in an Untitled window before its first file stays open, setting off or not.
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, false, true)).toBe(true);
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, true, true)).toBe(true);
+    expect(sidebarAtFirstFile(DEFAULT_SETTINGS, false, true, true)).toBe(true);
+    // Never by itself over the page of a narrow window.
+    const on = { ...DEFAULT_SETTINGS, showSidebarOnOpen: true, sidebarOpen: true };
+    expect(sidebarAtFirstFile(on, false, false, true)).toBe(false);
+    expect(sidebarAtFirstFile(on, true, false, true)).toBe(false);
+    // Kept, and read back as it was stored.
+    updateSettings({ showSidebarOnOpen: true });
+    expect(loadSettings().showSidebarOnOpen).toBe(true);
+    localStorage.setItem(SETTINGS_KEY, '{"showSidebarOnOpen":"yes"}');
+    expect(loadSettings().showSidebarOnOpen).toBe(false);
+  });
+
+  it('keeps a key given to Show Files for Show Sidebar, its new name (#1892)', () => {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ shortcuts: { 'View/Show Files': 'Mod-k', 'File/Save': '' } }),
+    );
+    expect(loadSettings().shortcuts).toEqual({ 'View/Show Sidebar': 'Mod-k', 'File/Save': '' });
+    // A key given under the new name wins over one left under the old.
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ shortcuts: { 'View/Show Files': 'Mod-k', 'View/Show Sidebar': 'Mod-j' } }),
+    );
+    expect(loadSettings().shortcuts).toEqual({ 'View/Show Sidebar': 'Mod-j' });
   });
 
   it('skips a last document that Redlines doesn’t open, and starts as with none', async () => {

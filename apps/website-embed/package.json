@@ -9,7 +9,8 @@
     "build": "vite build",
     "watch": "vite build --watch",
     "check-size": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/check-size.ts",
-    "size": "vite build && pnpm run check-size",
+    "size-report": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/size-report.ts",
+    "size": "vite build && (pnpm run size-report || echo The size report failed, which fails nothing) && pnpm run check-size",
     "typecheck": "tsc"
   },
   "dependencies": {

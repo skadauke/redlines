@@ -64,7 +64,7 @@ describe('the space around a quote', () => {
 });
 
 describe('a table under a table', () => {
-  it('has a spacer between them, which no other pair of blocks has', () => {
+  it('has the space above its first row, in its box, and no block between the two (#1875)', () => {
     const table = '| a | b |\n| - | - |\n| 1 | 2 |\n';
     const parent = document.createElement('div');
     document.body.append(parent);
@@ -76,7 +76,14 @@ describe('a table under a table', () => {
     open.push(editor);
     forceParsing(editor.view, editor.view.state.doc.length, 10_000);
     editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
-    expect(editor.view.contentDOM.querySelectorAll('.rl-space-widget')).toHaveLength(1);
+    // A block between them stood in a box of its own with no line in it, which CodeMirror left
+    // out when it measured the lines drawn from there on (`scroll-steady.spec.ts`).
+    const spaced = [...editor.view.contentDOM.querySelectorAll('.rl-space-block-table')];
+    expect(spaced.map((line) => line.textContent)).toEqual(['ab']);
+    expect(spaced[0]!.matches('.rl-tbl > .cm-line.rl-th')).toBe(true);
+    const tables = [...editor.view.contentDOM.querySelectorAll('.rl-tbl')];
+    expect(tables.map((table) => table.querySelectorAll('.rl-trow').length)).toEqual([2, 2]);
+    expect(tables[1]!.contains(spaced[0]!)).toBe(true);
   });
 });
 
@@ -109,4 +116,30 @@ describe('a block under a Quarto callout (#1183)', () => {
     expect(last).not.toContain('rl-space-block-clip');
     expect(last).not.toContain('rl-space-block-below');
   });
+});
+
+describe('a tight task list', () => {
+  /** The space classes of each line, in order. */
+  const spaces = (doc: string) =>
+    linesOf(doc).map((line) => line.classes.filter((name) => name.startsWith('rl-space-')));
+  /** `doc` with every list marker `- ` or `1. ` made a task's. */
+  const tasks = (doc: string) => doc.replace(/^(\s*(?:> )?\s*(?:-|\d+\.) )/gm, '$1[ ] ');
+
+  // Task items were no leaf blocks before #2076, and a task list had no space at all: none above
+  // it, none between its items. It is spaced exactly as the same list with bullets.
+  const shapes: Record<string, string> = {
+    'after a paragraph': 'Text.\n\n- one\n- two\n- three\n\nAfter.\n',
+    numbered: 'Text.\n\n1. one\n2. two\n3. three\n\nAfter.\n',
+    nested: 'Text.\n\n- one\n  - one a\n  - one b\n- two\n\nAfter.\n',
+    'in a quote': 'Text.\n\n> Quoted.\n>\n> - one\n> - two\n> - three\n\nAfter.\n',
+    'with a pending change on an item':
+      'Text.\n\n- one\n- <!--ins a1b2-->two<!--/a1b2-->\n- three\n\nAfter.\n',
+  };
+  for (const [name, doc] of Object.entries(shapes)) {
+    it(`is spaced as the same list with bullets: ${name}`, () => {
+      const bullets = spaces(doc);
+      expect(bullets.flat()).toContain('rl-space-item');
+      expect(spaces(tasks(doc))).toEqual(bullets);
+    });
+  }
 });

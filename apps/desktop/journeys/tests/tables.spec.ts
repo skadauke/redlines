@@ -27,8 +27,9 @@ test.describe('tables @tables', () => {
     await expect(j.page.locator('.rl-tbl'), 'the table is drawn').toHaveCount(1);
   });
 
-  // #519: a click on a grip selects its row, a right-click opens the menu, a drag moves the row.
-  test('a row grip opens its menu on a right-click, and a left-click selects the row and opens none', async ({
+  // #519: a click on a grip selects its row, a right-click opens the menu, a drag moves the row. The
+  // menu is the toolbar's Table menu (#1883).
+  test('a row grip opens the Table menu on a right-click, and a left-click selects the row and opens none', async ({
     start,
   }) => {
     const j = await start({ doc: `Intro\n\n${TABLE}`, tracking: false, view: 'clean' });
@@ -36,25 +37,27 @@ test.describe('tables @tables', () => {
     await j.hover('1');
     const grip = j.page.locator('.rl-grip').first();
     await expect(grip).toBeVisible();
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
     await grip.click();
-    await expect(j.page.locator('.rl-grip-menu'), 'left-click opens none').toBeHidden();
+    await expect(menu, 'left-click opens none').toBeHidden();
     await expect(j.page.locator('.rl-sel').first(), 'the click selects the row').toBeVisible();
     await j.shot('row-grip-clicked');
     await j.hover('3');
     await grip.click({ button: 'right' });
-    await expect(j.page.locator('.rl-grip-menu'), 'right-click opens the menu').toBeVisible();
+    await expect(menu, 'right-click opens the menu').toBeVisible();
     await j.page.keyboard.press('Escape');
-    await expect(j.page.locator('.rl-grip-menu')).toBeHidden();
+    await expect(menu).toBeHidden();
   });
 
   // The grip's menu is opaque (its background named a token that did not exist), and the grips and
-  // the + have hints after the title bar's delay (the table's look, #518 and #519's hints).
+  // the + have hints after the title bar's delay (the table's look, #518 and #519's hints). The menu
+  // is the toolbar's Table menu (#1883).
   test('the row grip menu is opaque', async ({ start }) => {
     const j = await start({ doc: `Intro\n\n${TABLE}`, tracking: false, view: 'clean' });
     await j.settle();
     await j.hover('1');
     const grip = j.page.locator('.rl-grip').first();
-    const menu = j.page.locator('.rl-grip-menu');
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
     // The menu opens on a right-click (#519).
     await grip.click({ button: 'right' });
     await expect(menu, 'the menu opens').toBeVisible();
@@ -69,27 +72,29 @@ test.describe('tables @tables', () => {
     const j = await start({ doc: `Intro\n\n${TABLE}`, tracking: false, view: 'clean' });
     await j.settle();
     const grip = j.page.locator('.rl-grip').first();
-    const menu = j.page.locator('.rl-grip-menu');
-    const item = (name: string) =>
-      menu.locator('.rl-grip-item', { hasText: new RegExp(`^${name}$`) });
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
+    const item = (command: string) => menu.locator(`[data-command="table.${command}"]`);
     await j.hover('A');
     await grip.click({ button: 'right' });
     await expect(menu).toBeVisible();
-    await expect(item('Move Row Up'), 'disabled at the first row').toHaveAttribute(
+    await expect(item('moveRowUp'), 'disabled at the first row').toHaveAttribute(
       'aria-disabled',
       'true',
     );
-    await expect(item('Move Row Down')).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(item('moveRowDown')).not.toHaveAttribute('aria-disabled', 'true');
     await j.shot('row-grip-menu-first-row');
+    // The toolbar goes, with its menu, and the pointer finds the grips again.
     await j.page.keyboard.press('Escape');
+    if (await j.page.locator('.rl-toolbar').isVisible()) await j.page.keyboard.press('Escape');
+    await expect(j.page.locator('.rl-toolbar')).toBeHidden();
     await j.hover('3');
     await grip.click({ button: 'right' });
     await expect(menu).toBeVisible();
-    await expect(item('Move Row Down'), 'disabled at the last row').toHaveAttribute(
+    await expect(item('moveRowDown'), 'disabled at the last row').toHaveAttribute(
       'aria-disabled',
       'true',
     );
-    await expect(item('Move Row Up')).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(item('moveRowUp')).not.toHaveAttribute('aria-disabled', 'true');
     await j.shot('row-grip-menu-last-row');
   });
 
@@ -298,7 +303,7 @@ test.describe('tables @tables', () => {
       await expect(j.page.locator('.rl-grip-hint')).toHaveText(/move the row/);
       await j.shot(`narrow-${width}-grip-hint`);
       await grip.click({ button: 'right' });
-      const menu = j.page.locator('.rl-grip-menu');
+      const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
       await expect(menu).toBeVisible();
       const m = (await menu.boundingBox())!;
       expect(m.x, 'the menu is inside the window').toBeGreaterThanOrEqual(0);
@@ -391,14 +396,14 @@ test.describe('tables @tables', () => {
     await j.settle();
     await j.hover('1');
     const col = j.page.locator('.rl-col-grip').first();
+    const menu = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
     await col.click();
-    await expect(j.page.locator('.rl-grip-menu'), 'a left-click opens none').toBeHidden();
+    await expect(menu, 'a left-click opens none').toBeHidden();
     // The column's four cells: the header and three rows.
     expect(await selected(j.page), 'the click selects the column').toBe(4);
     await j.shot('column-handle-clicked');
     await j.hover('2');
     await col.click({ button: 'right' });
-    const menu = j.page.locator('.rl-grip-menu');
     await expect(menu, 'a right-click opens the menu').toBeVisible();
     expect(await isOpaque(menu), 'the menu is opaque').toBe(true);
     await expect(menu.locator('[aria-haspopup]'), 'no submenu').toHaveCount(0);
@@ -618,6 +623,12 @@ test.describe('tables @tables', () => {
     });
   });
 
+  /** The pointer goes below the text, and the table's handles with it. */
+  const away = async (j: Journey) => {
+    await j.page.mouse.move(10, 700, { steps: 4 });
+    await expect(j.page.locator('.rl-grip, .rl-col-grip, .rl-table-select')).toHaveCount(0);
+  };
+
   // #522: a selection of cells is one even highlight in each cell; the page's own text highlight is
   // not drawn over it or beside it (it was: boxes on the hidden pipes' widgets, offset from the cell).
   const selections: Record<string, (j: Journey) => Promise<void>> = {
@@ -626,13 +637,17 @@ test.describe('tables @tables', () => {
       const to = await j.pointOf('4');
       await j.drag({ x: from.x + 2, y: from.y }, { x: to.x + 2, y: to.y });
     },
+    // The handle stays under the pointer after its click (#1885): the pointer goes, and the handle
+    // with it, so that the picture is the highlight's.
     row: async (j) => {
       await j.hover('1');
       await j.page.locator('.rl-grip').first().click();
+      await away(j);
     },
     column: async (j) => {
       await j.hover('A');
       await j.page.locator('.rl-col-grip').click();
+      await away(j);
     },
     table: async (j) => {
       await j.caretAfter('1');

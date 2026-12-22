@@ -10,6 +10,7 @@
 // only where the file asks for it (`number-sections: true`), as Quarto does. A file is read once for
 // each text it has, and again only when its text changes.
 
+import { CROSS_REFERENCE } from '@redlines/format';
 import {
   EditorSelection,
   type EditorState,
@@ -41,7 +42,8 @@ const KINDS: Readonly<Record<string, string>> = {
 };
 
 /** A reference token: `@` and a label of a kind that Quarto numbers (format §3.1, rule 9). */
-const TOKEN = /(?<![\w@])@((?:fig|tbl|eq|lst|sec)-[\w][\w:.-]*)(?<![:.-])/g;
+/** A cross-reference: the one rule of the editor, the Word export and Quick Look (#1709). */
+const TOKEN = CROSS_REFERENCE;
 const ATTRIBUTE_ID = /\{[^}\n]*?#((?:fig|tbl|eq|lst|sec)-[\w][\w:.-]*)(?<![:.-])[^}\n]*\}/g;
 const CHUNK_LABEL = /^#\|\s*label:\s*((?:fig|tbl|eq|lst)-[\w][\w:.-]*)\s*$/;
 const FENCE = /^[ \t]*(`{3,}|~{3,})/;
@@ -450,7 +452,9 @@ function targetCard(view: EditorView, target: Target): LinkCard {
   const source = doc.sliceString(target.pos, Math.min(target.end, target.pos + 20_000));
   const figure = /!\[([^\]]*)\]\(<?([^)\s>]+)>?[^)]*\)/.exec(source);
   const caption = /^:[ \t]*(.*\S)[ \t]*\{[^}\n]*\}[ \t]*$/m.exec(source);
-  const formula = mathOf(doc).find((each) => each.from >= target.pos && each.to <= target.end);
+  const formula = mathOf(doc, 'pandoc').find(
+    (each) => each.from >= target.pos && each.to <= target.end,
+  );
   if (target.text.startsWith('Figure') && figure) {
     const url = state.facet(imageResolver)?.(figure[2] ?? '') ?? null;
     if (url) {

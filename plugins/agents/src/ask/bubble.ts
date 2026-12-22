@@ -11,7 +11,10 @@
 import type { AgentInfo, AgentScope } from '@redlines/plugin-api';
 import { icon } from '@redlines/review';
 import { createAgentMenu } from '../agent-menu.ts';
+import { changeLine, totalOf, type ChangeCount } from '../change-line.ts';
 import { attachSuggestion, fitField } from '../field.ts';
+import type { OpenPreferences } from '../failure.ts';
+import type { LinkDeps } from '../links.ts';
 import { fitStatus, renderLiveLine, type LiveLineActions } from '../live-line.ts';
 import type { LiveLine } from '../runs.ts';
 import { askIcon, type AskIconName } from './icons.ts';
@@ -55,32 +58,24 @@ export interface BubbleView {
   /** The changes the agent suggested, for the person to decide (#1593); null shows none. */
   changes?: AskChangesView | null;
   /**
-   * The author color the document gives the agent whose changes these are (#1593), for the dots
-   * of the question and the list: the slot of `rl-author-N`; gray (0) where it is not known.
+   * The author color the document gives the agent whose changes these are (#1593), for the dot of
+   * the question of changes outside the selection: the slot of `rl-author-N`; gray (0) where it is
+   * not known.
    */
   agentColor?: number;
 }
 
-/** What the bubble says of the changes its agents suggested: those undecided, or what was done. */
-export interface AskChangesView {
-  /** Whose changes they are, for the note under them. */
-  agentName: string;
-  /** How many are left to decide. */
-  pending: number;
-  /** With none left, what the person did with them, or null when that is not known to Ask. */
-  decided: 'accepted' | 'rejected' | null;
-}
+/** What the bubble says of the changes its agents suggested (#1880): how many came to what. */
+export type AskChangesView = ChangeCount;
 
-interface BubbleHandlers {
+interface BubbleHandlers extends LinkDeps {
   /** The field was submitted: a question, or a follow-up, possibly empty. */
   submit(text: string): void;
   /** The close button. */
   close(): void;
   /** The answer to the question of changes outside the selection (#1593). */
   answerReach?: (answer: 'allow' | 'selection') => void;
-  /** Accept or Reject on the changes listed, all of them (#1593). */
-  decideChanges?: (decision: 'accept' | 'reject') => void;
-  /** Show on the changes listed: the text where the next one is. */
+  /** Show on the line of the changes: the text where the next undecided one is. */
   showChange?: () => void;
   stop(): void;
   /** An agent and its model were picked in the menu; undefined is the agent's default model. */
@@ -92,13 +87,18 @@ interface BubbleHandlers {
   consent(answer: AgentScope | 'no'): void;
   dismiss(): void;
   showLog?: (path: string) => void;
-  /** Opens Preferences › Agents, for a failure they can put right. */
-  openPreferences?: () => void;
+  /** Opens Preferences › Agents, for a failure they can put right, at `place` in it. */
+  openPreferences?: OpenPreferences;
   /**
    * Asks the question that failed again, of the built-in agent the failure offers (#1595): returns
    * the question it asked, or null when there was none.
    */
   askInstead?: (agent: string) => string | null;
+  /**
+   * Asks the question that failed again, as a failure's Try Again does (#1878): returns the
+   * question it asked, or null when there was none.
+   */
+  askAgain?: () => string | null;
   makeComment(): void;
   openWindow(): void;
   /** Opens the sidebar at the chat, where this exchange is. */
@@ -143,9 +143,6 @@ let count = 0;
 /** The lines the question field grows to before it scrolls. */
 const FIELD_LINES = 8;
 
-/** What takes back the agent's changes, as the person's keyboard names it. */
-const UNDO_KEY = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘Z' : 'Ctrl+Z';
-
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -176,10 +173,9 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   reachCard.setAttribute('role', 'group');
   reachCard.hidden = true;
   const actions = el('div', 'rl-qa-actions');
-  // The changes the agent suggested, which the person decides here (#1593).
+  // What the agent's changes came to, in one quiet line under the answer (#1880): they are decided
+  // in the margin, as anyone's are, and Show goes there.
   const changesBox = el('div', 'rl-qa-changes');
-  changesBox.setAttribute('role', 'group');
-  changesBox.setAttribute('aria-label', 'Suggested changes');
   changesBox.setAttribute('aria-live', 'polite');
   changesBox.hidden = true;
   const composer = el('div', 'rl-note-box rl-qa-composer');
@@ -234,8 +230,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     exchange,
     live,
     reachCard,
-    actions,
     changesBox,
+    actions,
     composer,
     ...edges(),
     grip,
@@ -411,25 +407,30 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   });
   const detachField = handlers.attachToField?.(field) ?? null;
 
+  /**
+   * The question that failed was asked again, from the failure's line. It came back into the field
+   * when it failed, to be asked once more: it is asked, so it goes, and is not asked twice. What
+   * the person has written since stays.
+   */
+  const asked = (question: string | null) => {
+    if (question !== null && field.value.trim() === question.trim()) {
+      field.value = '';
+      size();
+    }
+  };
+
   const liveActions: LiveLineActions = {
     answer: (answer) => handlers.consent(answer),
     stop: () => handlers.stop(),
     dismiss: () => handlers.dismiss(),
     ...(handlers.showLog ? { showLog: (path) => handlers.showLog?.(path) } : {}),
-    ...(handlers.openPreferences ? { openPreferences: () => handlers.openPreferences?.() } : {}),
-    ...(handlers.askInstead
-      ? {
-          askInstead: (agent: string) => {
-            const asked = handlers.askInstead?.(agent) ?? null;
-            // The question came back into the field when it failed, to be asked once more: it is
-            // asked, so it goes, and is not asked twice. What the person has written since stays.
-            if (asked !== null && field.value.trim() === asked.trim()) {
-              field.value = '';
-              size();
-            }
-          },
-        }
+    ...(handlers.openPreferences
+      ? { openPreferences: (place) => handlers.openPreferences?.(place) }
       : {}),
+    ...(handlers.askInstead
+      ? { askInstead: (agent: string) => asked(handlers.askInstead?.(agent) ?? null) }
+      : {}),
+    ...(handlers.askAgain ? { tryAgain: () => asked(handlers.askAgain?.() ?? null) } : {}),
     focusDocument: () => handlers.focusDocument(),
   };
 
@@ -487,49 +488,19 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     reachCard.replaceChildren(title, note, answers);
   };
 
-  /** What the list shows now, to draw it again only when it changes. */
+  /** What the line says now, to draw it again only when it changes. */
   let changesShown = '';
-  /** The changes the agent suggested: how many are left, with Accept, Reject and Show (#1593). */
-  const drawChanges = (changes: AskChangesView | null, color: number) => {
-    const shown = changes !== null && (changes.pending > 0 || changes.decided !== null);
+  /** What the agent's changes came to: one quiet line, with Show while one is undecided (#1880). */
+  const drawChanges = (changes: AskChangesView | null) => {
+    const shown = changes !== null && totalOf(changes) > 0;
     changesBox.hidden = !shown;
-    const wanted = !shown
-      ? ''
-      : `${changes.agentName}\n${changes.pending}\n${changes.decided}\n${color}`;
+    const wanted = shown ? JSON.stringify(changes) : '';
     if (wanted === changesShown) return;
     changesShown = wanted;
     if (!shown) return changesBox.replaceChildren();
-    const title = el('div', 'rl-qa-changes-title');
-    const note = el('div', 'rl-qa-changes-note');
-    if (changes.pending === 0) {
-      title.append(
-        icon(changes.decided === 'rejected' ? 'reject' : 'accept', 14),
-        document.createTextNode(changes.decided === 'rejected' ? 'Rejected' : 'Accepted'),
-      );
-      note.textContent = `${UNDO_KEY} takes it back.`;
-      return changesBox.replaceChildren(title, note);
-    }
-    const many = changes.pending !== 1;
-    title.classList.add(`rl-author-${color}`);
-    title.append(
-      el('span', 'rl-dot'),
-      document.createTextNode(`${changes.pending} suggested ${many ? 'changes' : 'change'}`),
+    changesBox.replaceChildren(
+      changeLine(changes, () => handlers.showChange?.(), 'rl-qa-change-line'),
     );
-    const row = el('div', 'rl-qa-changes-row');
-    const decide = (label: string, name: 'accept' | 'reject') => {
-      const made = button('', () => handlers.decideChanges?.(name), 'rl-qa-decide');
-      made.append(icon(name, 14), document.createTextNode(label));
-      return made;
-    };
-    row.append(
-      decide('Accept', 'accept'),
-      decide('Reject', 'reject'),
-      button('Show', () => handlers.showChange?.(), 'rl-qa-changes-show'),
-    );
-    note.textContent = many
-      ? `${changes.agentName}’s changes are tracked changes in the text. ${UNDO_KEY} takes them back.`
-      : `${changes.agentName}’s change is a tracked change in the text. ${UNDO_KEY} takes it back.`;
-    changesBox.replaceChildren(title, row, note);
   };
 
   /**
@@ -549,6 +520,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       renderAnswer(answer, {
         has: (quote) => handlers.has(quote),
         show: (quote) => handlers.show(quote),
+        openLink: handlers.openLink,
+        findFile: handlers.findFile,
       }),
       // Said when the agent used the web for this answer (#529), so that its sources are read as such.
       ...(web === true ? [webNote()] : []),
@@ -675,8 +648,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       const reach = view.reach ?? null;
       drawReach(reach, view.agentColor ?? 0);
 
-      // The changes it suggested, under the answer, for the person to decide (#1593).
-      drawChanges(view.changes ?? null, view.agentColor ?? 0);
+      // What its changes came to, in one line under the answer (#1880).
+      drawChanges(view.changes ?? null);
 
       // The actions, once there is an answer to keep and nothing is going on (and no question).
       actions.replaceChildren();

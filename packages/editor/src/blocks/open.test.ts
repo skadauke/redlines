@@ -16,6 +16,7 @@ import {
   takeBack,
   textWithoutOpen,
 } from './open.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -39,18 +40,20 @@ function mount(doc: string, options: { tracking?: boolean } = {}): Mounted {
   document.body.append(parent);
   const changes: string[] = [];
   let n = 0;
-  const editor = createEditor(parent, {
-    doc: lf(doc),
-    author: ada,
-    tracking: options.tracking ?? false,
-    onChange: (text) => changes.push(text),
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc: lf(doc),
+      author: ada,
+      tracking: options.tracking ?? false,
+      onChange: (text) => changes.push(text),
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   mounted.push(editor);
   return { editor, changes };
 }

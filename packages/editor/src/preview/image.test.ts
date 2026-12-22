@@ -2,9 +2,10 @@
 import { forceParsing } from '@codemirror/language';
 import { EditorView, type WidgetType } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { baseThemeSpec } from './theme.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { previewDecorations } from './decorations.ts';
-import { imagePress } from './image.ts';
+import { imagePress, pictureAt } from './image.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
 const open: Editor[] = [];
@@ -63,6 +64,94 @@ describe('a picture on a line of its own (#1552)', () => {
     expect(before ?? after, 'the rule is in the theme').toBeDefined();
     expect(before).toMatch(/position:\s*absolute/);
     expect(after).toMatch(/position:\s*absolute/);
+  });
+});
+
+describe('a picture’s move handle (#1883)', () => {
+  const DOC = 'Before\n\n![A cat](cat.png)\n\nAfter';
+  const from = DOC.indexOf('![');
+  const to = DOC.indexOf(')') + 1;
+
+  it('is at the top left of a picture on a line of its own, as a table’s is, and only there', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    expect(own?.querySelectorAll('.rl-image-move')).toHaveLength(1);
+    expect(own?.querySelector('.rl-image-frame > .rl-image-move')).not.toBeNull();
+    expect(own?.querySelector('.rl-image-move svg')).not.toBeNull();
+    // In a line of text, a picture is no block: nothing to move it by.
+    const [inline] = drawn(editorWith('Before ![A cat](cat.png) after', local, 0));
+    expect(inline?.querySelector('.rl-image-move')).toBeNull();
+    // Its alt text alone has no handles.
+    const [missing] = drawn(editorWith(DOC, () => null, 0));
+    expect(missing?.querySelector('.rl-image-move')).toBeNull();
+  });
+
+  it('is a button VoiceOver names and explains, with six dots (#1893)', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    const handle = own!.querySelector<HTMLElement>('.rl-image-move')!;
+    expect(handle.getAttribute('role')).toBe('button');
+    expect(handle.getAttribute('aria-label')).toBe('Select the picture, or drag it');
+    expect(handle.getAttribute('aria-description')).toMatch(/drag to move it/);
+    expect(handle.querySelectorAll('svg circle')).toHaveLength(6);
+  });
+
+  it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
+    const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
+    expect(rule('.rl-image-move')).toMatchObject({
+      width: '24px',
+      height: '24px',
+      opacity: '0',
+      pointerEvents: 'none',
+    });
+    expect(rule('.rl-image-move::before')).toMatchObject({
+      border: '1px solid var(--rl-ink-3)',
+      backgroundColor: 'var(--rl-card)',
+    });
+    expect(rule('.rl-image-handle::before')).toMatchObject({
+      border: '1px solid var(--rl-ink-3)',
+      backgroundColor: 'var(--rl-card)',
+    });
+    const shown = Object.keys(baseThemeSpec).find((key) =>
+      key.includes('.rl-image-selected .rl-image-move'),
+    )!;
+    expect(rule(shown)).toMatchObject({ opacity: '1', pointerEvents: 'auto' });
+    for (const [selector, style] of Object.entries(baseThemeSpec)) {
+      if (!/\.rl-image-(handle|move)/.test(selector)) continue;
+      const text = JSON.stringify(style);
+      expect(text, selector).not.toMatch(/boxShadow|#[0-9a-f]{3,6}\b|rgba?\(/i);
+    }
+  });
+
+  it('selects the picture on a press, and the press is the handle’s', () => {
+    const editor = editorWith(DOC, local, 0);
+    const handle = editor.view.contentDOM.querySelector<HTMLElement>('.rl-image-move')!;
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    handle.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
+    const { main } = editor.view.state.selection;
+    expect([main.from, main.to]).toEqual([from, to]);
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(editor.getDoc()).toBe(DOC);
+  });
+
+  it('selects nothing on a Control-click, which is a right-click on a Mac', () => {
+    const editor = editorWith(DOC, local, 0);
+    const handle = editor.view.contentDOM.querySelector<HTMLElement>('.rl-image-move')!;
+    handle.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }),
+    );
+    expect(editor.view.state.selection.main.empty).toBe(true);
+  });
+
+  it('is the picture’s, for a right-click: the picture under a handle or the picture itself', () => {
+    const editor = editorWith(DOC, local, 0);
+    const { contentDOM } = editor.view;
+    for (const selector of ['.rl-image', '.rl-image-frame', '.rl-image-move', '.rl-image-handle']) {
+      expect(pictureAt(editor.view, contentDOM.querySelector(selector)!), selector).toEqual({
+        from,
+        to,
+      });
+    }
+    expect(pictureAt(editor.view, contentDOM.querySelector('.cm-line')!)).toBeNull();
   });
 });
 
@@ -187,7 +276,7 @@ describe('images', () => {
     expect(img.hasAttribute('width')).toBe(false);
   });
 
-  it('centers an image alone in its paragraph, with its pending change around it or not', () => {
+  it('draws an image alone in its paragraph as a block, with its pending change around it or not', () => {
     const alone = (doc: string) => drawn(editorWith(doc, local, 0))[0];
     const plain = 'Before\n\n![A cat](cat.png)\n\nAfter';
     expect(alone(plain)?.classList.contains('rl-image-own')).toBe(true);
@@ -540,7 +629,7 @@ describe('an image with a size (#526)', () => {
     expect(drawn(editorWith('Words <b>bold</b> more', local, 0))).toHaveLength(0);
   });
 
-  it('draws a tag alone on its line, an HTML block, centered', () => {
+  it('draws a tag alone on its line, an HTML block, as a block of its own', () => {
     const editor = editorWith('Before\n\n<img src="cat.png" width="200">\n\nAfter', local, 0);
     const [image] = drawn(editor);
     expect(image?.classList.contains('rl-image-own')).toBe(true);
@@ -550,11 +639,13 @@ describe('an image with a size (#526)', () => {
   });
 
   it('has no handle on the edge an aligned image is anchored to', () => {
-    for (const [align, kept] of [
-      ['left', 'right'],
-      ['right', 'left'],
+    // An image with no alignment is anchored at the left, as one that says so is (#1866).
+    for (const [tag, kept] of [
+      ['<img src="cat.png">', 'right'],
+      ['<img src="cat.png" align="left">', 'right'],
+      ['<img src="cat.png" align="right">', 'left'],
     ] as const) {
-      const [image] = drawn(editorWith(`<img src="cat.png" align="${align}">`, local, 0));
+      const [image] = drawn(editorWith(tag, local, 0));
       const handles = [...image!.querySelectorAll('.rl-image-handle')];
       expect(handles.map((h) => h.className)).toEqual([
         expect.stringContaining(`rl-image-handle-${kept}`),
@@ -562,15 +653,25 @@ describe('an image with a size (#526)', () => {
     }
   });
 
-  it('draws a left or right alignment on a line of its own', () => {
-    const [image] = drawn(
-      editorWith('Before\n\n<img src="cat.png" align="left">\n\nAfter', local, 0),
-    );
-    expect(image?.classList.contains('rl-image-left')).toBe(true);
+  it('draws an image with no alignment at the left, and one the file places where it says (#1866)', () => {
+    const placed = (tag: string) => {
+      const [image] = drawn(editorWith(`Before\n\n${tag}\n\nAfter`, local, 0));
+      return ['center', 'right', 'left'].filter((side) =>
+        image?.classList.contains(`rl-image-${side}`),
+      );
+    };
+    // No class is the left: the theme's `.rl-image-own` is a block whose picture starts its line.
+    expect(placed('![A cat](cat.png)')).toEqual([]);
+    expect(placed('<img src="cat.png" width="311">')).toEqual([]);
+    expect(placed('<img src="cat.png" align="left">')).toEqual([]);
+    expect(placed('<img src="cat.png" align="center">')).toEqual(['center']);
+    expect(placed('<img src="cat.png" width="311" align="right">')).toEqual(['right']);
   });
 
-  it('has a handle on each edge, and none on an image that is only its alt text', () => {
-    const [image] = drawn(editorWith('Before\n\n![A cat](cat.png)', local, 0));
+  it('has a handle on each edge of a centered image, and none on an image that is only its alt text', () => {
+    const [image] = drawn(
+      editorWith('Before\n\n<img src="cat.png" alt="A cat" align="center">', local, 0),
+    );
     expect(image?.querySelectorAll('.rl-image-handle')).toHaveLength(2);
     expect(image?.querySelector('.rl-image-handle-left')?.getAttribute('title')).toBe(
       'Drag to resize',
@@ -631,21 +732,41 @@ describe('an image with a size (#526)', () => {
   }
 
   it('resizes with a drag: the image follows the pointer, and the width is written at its end', () => {
-    // A centered image grows at both edges: the edge is at twice the distance.
+    // An image at the left grows at its right edge, which follows the pointer (#1866).
     const editor = editorWith('Before\n\n![A cat](cat.png)\n\nAfter', local, 0);
     // Its position: the widget replaces the image at 8.
     editor.view.posAtDOM = () => 8;
     const { live } = drag(editor, 'right', 50);
+    expect(live).toBe('250px');
+    expect(editor.getDoc()).toBe('Before\n\n<img src="cat.png" alt="A cat" width="250">\n\nAfter');
+  });
+
+  it('grows a centered image at both edges: the edge is at twice the distance', () => {
+    const editor = editorWith(
+      'Before\n\n<img src="cat.png" alt="A cat" align="center">\n\nAfter',
+      local,
+      0,
+    );
+    editor.view.posAtDOM = () => 8;
+    const { live } = drag(editor, 'right', 50);
     expect(live).toBe('300px');
-    expect(editor.getDoc()).toBe('Before\n\n<img src="cat.png" alt="A cat" width="300">\n\nAfter');
+    expect(editor.getDoc()).toBe(
+      'Before\n\n<img src="cat.png" alt="A cat" align="center" width="300">\n\nAfter',
+    );
   });
 
   it('takes the left handle the other way, and keeps the least width', () => {
-    const editor = editorWith('Before\n\n![A cat](cat.png)\n\nAfter', local, 0);
+    const editor = editorWith(
+      'Before\n\n<img src="cat.png" alt="A cat" align="right">\n\nAfter',
+      local,
+      0,
+    );
     editor.view.posAtDOM = () => 8;
     const { live } = drag(editor, 'left', 200);
     expect(live).toBe('24px');
-    expect(editor.getDoc()).toBe('Before\n\n<img src="cat.png" alt="A cat" width="24">\n\nAfter');
+    expect(editor.getDoc()).toBe(
+      'Before\n\n<img src="cat.png" alt="A cat" align="right" width="24">\n\nAfter',
+    );
   });
 
   it('stops at the column', () => {
@@ -657,8 +778,8 @@ describe('an image with a size (#526)', () => {
   it('gives the image its own size again when it is dragged to it', () => {
     const editor = editorWith('Before\n\n<img src="cat.png" width="100">\n\nAfter', local, 0);
     editor.view.posAtDOM = () => 8;
-    // 100 px wide, its own size 400, the column 600: 100 + 2 × 150 = 400.
-    drag(editor, 'right', 150, 100, 400);
+    // 100 px wide, its own size 400, the column 600: 100 + 300 = 400.
+    drag(editor, 'right', 300, 100, 400);
     expect(editor.getDoc()).toBe('Before\n\n![](cat.png)\n\nAfter');
   });
 });

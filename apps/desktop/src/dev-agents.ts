@@ -14,12 +14,52 @@
 // With `?openclaw` it also has a scripted OpenClaw agent, Moby, which has no toolbox: it answers an
 // Ask and the chat from the document and the question in its prompt (#1595), after a long moment, as
 // its Gateway's turns take. `?openclaw=down` is one whose Gateway isn't answering.
+//
+// A question or a comment whose last line says `fail <cause>` (`fail signed-out`) fails as a real
+// run with that cause does, in its words, so that every failure's line can be seen (#1878). One
+// that says `fail once <cause>` fails the first time and answers when it is tried again. A
+// connection's failures (`refused`, `unreachable`) are Moby's alone, as only OpenClaw's has one.
 
 import { fakeProvider, fakeRelay, type FakeScript } from '@redlines/agents/fake-provider';
-import { createMacAgents, type MacAgents, type MacAgentsOptions } from '@redlines/agents';
+import {
+  createMacAgents,
+  FAILURE_CAUSES,
+  type MacAgents,
+  type MacAgentsOptions,
+} from '@redlines/agents';
+import type { AgentFailure } from '@redlines/plugin-api';
 import { newestView } from '@redlines/format';
 import { DEMO_ANSWERS, isDemoQuestion } from './demo-answers.ts';
 import { loadSettings } from './settings.ts';
+
+/** The answer to a question that asks for links (#1881): every kind of link an answer may have. */
+const SCRIPTED_LINKS = [
+  'Some links, for development: [the format](https://example.org/format), and https://example.org/guide.',
+  '',
+  '- The sample opens at its third line: [sample.md](sample.md:3)',
+  '- This one is no link: [run me](javascript:alert(1))',
+].join('\n');
+
+/** The answer to a question that asks for Markdown (#1956): every kind of block an answer may have. */
+const SCRIPTED_MARKDOWN = [
+  'The release, in *Markdown*, for development.',
+  '',
+  '## Two steps',
+  '',
+  '1. Draft the **notes**',
+  '2. Sign them in `release.md`',
+  '',
+  '> Nothing ships on a Friday.',
+  '',
+  '| Step | When | Who |',
+  '| :--- | :---: | ---: |',
+  '| Draft | June 3 | Ada |',
+  '| Sign | June 10 | Bo |',
+  '',
+  '```',
+  'pnpm release --dry-run',
+  '```',
+].join('\n');
 
 /** The first sentence of the document as a reader sees it, which the canned answer cites. */
 function firstSentence(text: string): string {
@@ -28,6 +68,54 @@ function firstSentence(text: string): string {
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The failures of a connection, which only OpenClaw's Moby has: a program on this Mac is never
+ * refused a token (it signs in), nor reached (#1929).
+ */
+type ConnectionFailure = 'refused' | 'unreachable';
+
+/** What a real run of Claude with each cause says, as the providers and the runs word it (#1878). */
+const SCRIPTED_FAILURES: Record<Exclude<AgentFailure, ConnectionFailure>, string> = {
+  'not-installed': "Claude isn't installed on this Mac.",
+  'too-old': 'Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer.',
+  'signed-out': "Claude isn't signed in.",
+  'no-agent': 'There is no agent named claude here.',
+  model: "Claude can't use the model that was chosen.",
+  unsupported: 'Claude speaks a version of the Agent Client Protocol that Redlines doesn’t.',
+  network: "Claude can't reach the network.",
+  limit: 'Claude has hit its usage limit.',
+  busy: 'Claude is overloaded right now.',
+  'timed-out': 'Claude stopped: it took too long.',
+  stopped: 'Stopped.',
+  changed: 'The document changed, so Claude stopped.',
+  tools: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+};
+
+/** What Moby's connection says when it fails, as OpenClaw's bridge is worded (`?openclaw`). */
+const MOBY_FAILURES: Record<ConnectionFailure, string> = {
+  refused: 'Moby stopped: it didn’t accept the token.',
+  unreachable: 'Moby couldn’t be reached: the connection was refused.',
+};
+
+const isConnection = (cause: AgentFailure): cause is ConnectionFailure =>
+  cause === 'refused' || cause === 'unreachable';
+
+/** The failures a `fail once` asked for that have happened, by the words that asked. */
+const failedOnce = new Set<string>();
+
+/** The failure the request's last line asks for, `fail <cause>`, if it asks for one. */
+function scriptedFailure(prompt: string): AgentFailure | undefined {
+  const last = prompt.trim().split('\n').at(-1) ?? '';
+  const [, once, cause] = /\bfail (once )?([a-z-]+)\b/i.exec(last) ?? [];
+  const known = FAILURE_CAUSES.find((one) => one === cause?.toLowerCase());
+  if (known === undefined) return undefined;
+  if (once !== undefined) {
+    if (failedOnce.has(last)) return undefined;
+    failedOnce.add(last);
+  }
+  return known;
+}
 
 /**
  * A moment on a status line, so that it can be seen. A journey that must see each line (the
@@ -44,6 +132,14 @@ export function createDevAgents(
 ): MacAgents {
   const relay = fakeRelay();
   const script: FakeScript = async function* ({ request, tools }) {
+    const failing = scriptedFailure(request.prompt);
+    if (failing !== undefined && !isConnection(failing)) {
+      yield { type: 'started', logPath: '/dev/agent-run.log' };
+      yield { type: 'status', text: 'Thinking…' };
+      await pause(400);
+      yield { type: 'error', message: SCRIPTED_FAILURES[failing], cause: failing };
+      return;
+    }
     await tools.initialize();
     if (request.thread.startsWith('alt-')) {
       // Alt Text's "Describe with Claude": it looks at the one picture it is shown (`view_image`,
@@ -60,6 +156,52 @@ export function createDevAgents(
       return;
     }
     const seen = await tools.call('view', {});
+    // A comment, an Ask or a chat message that asks it to read "the cloud file" reads one that isn't
+    // downloaded to the Mac, which times out, and the window says what to do about it (#383).
+    if (/\bread the cloud file\b/i.test(request.prompt)) {
+      yield {
+        type: 'status',
+        text: 'Couldn’t read plan.md',
+        blocked: {
+          path: '/Users/ada/Library/CloudStorage/Dropbox/plan.md',
+          cause: 'cloud',
+          place: 'Dropbox',
+        },
+      };
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const answer = 'Scripted reply, for development: plan.md timed out.';
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: answer };
+        return;
+      }
+      await tools.call('reply', { text: answer });
+      yield { type: 'done' };
+      return;
+    }
+    // A question or comment that asks for links is answered with each kind (#1881): a Markdown link,
+    // an address written out, a file in the folder at a line, and one that is no link.
+    if (/\bshow links\b/i.test(request.prompt)) {
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: SCRIPTED_LINKS };
+        return;
+      }
+      // A reply is one short paragraph, and the rest is its details.
+      const [text = '', ...details] = SCRIPTED_LINKS.split('\n\n');
+      await tools.call('reply', { text, details: details.join('\n\n') });
+      yield { type: 'done' };
+      return;
+    }
+    // One that asks for Markdown is answered with each kind of block (#1956).
+    if (/\bshow markdown\b/i.test(request.prompt)) {
+      if (request.thread.startsWith('ask-')) {
+        yield { type: 'done', finalText: SCRIPTED_MARKDOWN };
+        return;
+      }
+      const [text = '', ...details] = SCRIPTED_MARKDOWN.split('\n\n');
+      await tools.call('reply', { text, details: details.join('\n\n') });
+      yield { type: 'done' };
+      return;
+    }
     if (request.thread.startsWith('ask-')) {
       // A question that asks for the web (#529) reaches for it: asked first, unless it may.
       if (/\bweb\b/i.test(request.prompt)) {
@@ -174,6 +316,12 @@ export function createDevAgents(
   // Moby has no toolbox: the document is in its prompt, between its markers, as `view` shows it.
   const moby: FakeScript = async function* ({ request }) {
     yield { type: 'status', text: 'Thinking…' };
+    const failing = scriptedFailure(request.prompt);
+    if (failing !== undefined && isConnection(failing)) {
+      await pause(400);
+      yield { type: 'error', message: MOBY_FAILURES[failing], cause: failing };
+      return;
+    }
     await pause(1200);
     if (openclaw === 'down') {
       yield { type: 'error', message: 'Moby couldn’t be reached: the Gateway isn’t answering.' };

@@ -14,6 +14,8 @@
 // - A row of cells, `| a | b |`, and Return: the table's delimiter row (and a first row to type in).
 // - The first letter in an empty item right over its nested list numbered from other than 1: a
 //   blank line between, or the list would be more of the item's text (#1814).
+// - A `#` in a heading's `#`s with Track Changes on: the heading's level, not a letter of its text
+//   (#1861).
 
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
@@ -288,17 +290,80 @@ const apartFromList = EditorState.transactionFilter.of((tr) => {
     if (!own) return tr;
   }
   const blank = `${quotes.replace(/[ \t]+$/, '')}\n`;
+  // With Track Changes on they are in the author's own new text, and go in as they are, as text
+  // typed there: the format, given the two, holds them to the breaks of the replacement they are
+  // in, which the blank line lengthens, and refused them (#2004).
+  const own = start.field(trackingField, false) === true;
   return {
     changes: [
       { from: main.head, insert: typed },
       { from: line.to + 1, insert: blank },
     ],
     selection: EditorSelection.cursor(main.head + String(typed).length),
-    annotations: annotationsOf(tr),
+    annotations: own ? [...annotationsOf(tr), trackedEditAnnotation.of(true)] : annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
+/**
+ * A `#` typed in a heading's `#`s, or at their end, with Track Changes on: the heading's level
+ * changes, as it does with Track Changes off and as a `#` typed in front of them does (#1861). The
+ * format puts text typed inside a block's markers after them (format §3.4), where the `#` would be
+ * a letter of the heading's text. So the edit is given to it as the `#`s in front of the caret
+ * typed again with one more, a change of the heading's prefix, which it writes as it writes
+ * Backspace and Delete there. In new text of the author's own that holds the marks (the heading
+ * typed, or its level changed, and still pending) the `#` goes in as it is, as text typed there.
+ */
+const headingLevel = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw' || !start.field(trackingField, false)) return tr;
+  if (tr.annotation(trackedEditAnnotation) !== undefined) return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  let typed: string | null = null;
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
+    typed = text.toString();
+  });
+  if (!single || !typed || !/^#+$/.test(typed)) return tr;
+  const block = blockAt(start, main.head);
+  if (block?.kind !== 'heading' || block.setext) return tr;
+  const marks = /#+(?=[ \t]*$)/.exec(start.sliceDoc(block.prefix.from, block.text.from));
+  if (!marks) return tr;
+  const from = block.prefix.from + marks.index;
+  if (main.head < from || main.head > from + marks[0].length) return tr;
+  const handle = start.facet(authorFacet)?.handle;
+  const own = start
+    .field(parsedField)
+    .marks.some(
+      (mark) =>
+        (mark.kind === 'ins' || mark.kind === 'sub') &&
+        mark.entry.by === handle &&
+        mark.segments.some((g) => g.content.from <= from && g.content.to >= main.head),
+    );
+  // In front of the marks the format's own write is the heading's replacement already.
+  if (!own && main.head === from) return tr;
+  return {
+    changes: own
+      ? tr.changes
+      : { from, to: main.head, insert: start.sliceDoc(from, main.head) + String(typed) },
+    selection: EditorSelection.cursor(main.head + String(typed).length),
+    annotations: own ? [...annotationsOf(tr), trackedEditAnnotation.of(true)] : annotationsOf(tr),
     effects: tr.effects,
     scrollIntoView: tr.scrollIntoView,
   };
 });
 
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
-export const typedSyntax = Prec.low([closeFence, escapeMarker, startSublist, apartFromList]);
+export const typedSyntax = Prec.low([
+  closeFence,
+  escapeMarker,
+  startSublist,
+  apartFromList,
+  headingLevel,
+]);

@@ -27,7 +27,7 @@ async function open(page: Page, url: string): Promise<void> {
   await page.goto(url);
 }
 
-test('the Welcome mode of Preferences: you, your agent, and set up this Mac', async ({ page }) => {
+test('the Welcome mode of Preferences: you, your agent, and the extras', async ({ page }) => {
   const look = test.info().project.name;
   // Each screen is reached with the keyboard: after a mouse click WebKit draws the focus ring of the
   // select (or leaves it out) as its timing falls, and the pointer is left over whichever button
@@ -71,8 +71,8 @@ test('the Welcome mode of Preferences: you, your agent, and set up this Mac', as
   await shot('2-agent');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
 
-  // 3. Set up this Mac: the three rows, then what each install said.
-  await expect(sheet).toContainText('Set up this Mac');
+  // 3. The extras: the three rows, then what each install said.
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
   await expect(sheet.locator('.rl-onb-install')).toHaveCount(3);
   await shot('3-setup');
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
@@ -86,6 +86,111 @@ test('the Welcome mode of Preferences: you, your agent, and set up this Mac', as
     'finished',
   );
 });
+
+test('the extras say the Quick Look preview is on already, and ask nothing for it (#1872)', async ({
+  page,
+}) => {
+  const look = test.info().project.name;
+  // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
+  await open(page, '/preferences.html?welcome&quick-look=on');
+  const sheet = page.locator('.rl-onb');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet).toContainText('Your agent');
+  await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+  const box = sheet.getByRole('checkbox', { name: 'Quick Look preview' });
+  await expect(box).toBeDisabled();
+  await expect(box).toBeChecked();
+  const row = sheet
+    .locator('.rl-onb-install')
+    .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
+  await expect(row).toContainText('Already on.');
+  await expect(row).not.toContainText('System Settings');
+  await page.mouse.move(2, 790);
+  await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-on-${look}.png`, {
+    timeout: 10_000,
+  });
+  // Install leaves it as it was.
+  await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+  await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+  await expect(row).toContainText('Already on.');
+});
+
+for (const [query, said] of [
+  [
+    'fails',
+    'System Settings is open at the Quick Look extensions: turn on Redlines Quick Look and Redlines Thumbnails there.',
+  ],
+  [
+    'elsewhere',
+    'Only the Redlines in Applications turns these on, and this copy runs from somewhere else. Open the installed Redlines, or turn on Redlines Quick Look and Redlines Thumbnails in System Settings.',
+  ],
+] as const) {
+  test(`the extras say where to turn Quick Look on when the app can’t (${query}, #1872)`, async ({
+    page,
+  }) => {
+    const look = test.info().project.name;
+    // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
+    await open(page, `/preferences.html?welcome&quick-look=${query}`);
+    const sheet = page.locator('.rl-onb');
+    await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+    await expect(sheet).toContainText('Your agent');
+    await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
+    const row = sheet
+      .locator('.rl-onb-install')
+      .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
+    await expect(row.locator('.rl-onb-install-result')).toHaveText(said);
+    await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
+    await page.mouse.move(2, 790);
+    await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-${query}-${look}.png`, {
+      timeout: 10_000,
+    });
+  });
+}
+
+for (const [source, said] of [
+  ['git', 'Filled in from your git settings.'],
+  ['account', 'Filled in from this Mac’s account.'],
+  ['mixed', 'The name is from this Mac’s account, the handle from your git settings.'],
+  ['none', null],
+] as const) {
+  test(`the first step says where the name and handle came from (${source}, #1869)`, async ({
+    page,
+  }) => {
+    const look = test.info().project.name;
+    // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
+    // where they come from `source`.
+    await open(page, `/preferences.html?welcome&identity-from=${source}`);
+    const sheet = page.locator('.rl-onb');
+    await expect(sheet).toContainText('Who are you?');
+    const from = sheet.locator('.rl-onb-from');
+    if (said === null) {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Me');
+      await expect(from).toHaveCount(0);
+    } else {
+      await expect(sheet.getByLabel('Name')).toHaveValue('Ada Lovelace');
+      await expect(from).toHaveText(said);
+    }
+    await page.mouse.move(2, 790);
+    await expect.soft(page).toHaveScreenshot(`onboarding-1-you-from-${source}-${look}.png`, {
+      timeout: 10_000,
+    });
+    if (said === null) return;
+    // VoiceOver reads it with each field.
+    await expect(sheet.getByLabel('Name')).toHaveAccessibleDescription(said);
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription(said);
+    // Edited, the line goes: it would no longer be true. Its line stays, so Continue doesn't move.
+    const continueButton = sheet.getByRole('button', { name: 'Continue' });
+    const before = await continueButton.boundingBox();
+    await sheet.getByLabel('Handle').press('End');
+    await page.keyboard.type('x');
+    await expect(from).toBeHidden();
+    await expect(sheet.getByLabel('Handle')).toHaveAccessibleDescription('');
+    expect(await continueButton.boundingBox()).toEqual(before);
+  });
+}
 
 test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
   page,
@@ -140,29 +245,75 @@ test('every screen fits the Preferences window, its buttons in view, Skip Setup 
   await expect(sheet.locator('select')).toBeVisible();
   await fits('2-agent');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
-  await expect(sheet).toContainText('Set up this Mac');
+  await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
   await fits('3-setup');
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
   await fits('3-setup-done');
 });
 
-test('the tour: the pen, the views button and the command palette', async ({ page }) => {
+test('the tour: the pen, the views button, the palette, the sidebar and the report button', async ({
+  page,
+}) => {
   const look = test.info().project.name;
-  const shot = (name: string) =>
-    expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, { timeout: 10_000 });
+  // The pointer is moved out of the way, as a click on Next leaves it over the next stop's page.
+  const shot = async (name: string) => {
+    await page.mouse.move(700, 795);
+    await expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, { timeout: 10_000 });
+  };
   await open(page, '/?onboarding');
   const card = page.locator('.rl-tour-card');
+  const app = page.locator('[data-sidebar]');
   await expect(card).toContainText('The Redlines pen');
+  // The tour counts its own cards (#1871).
+  await expect(card.locator('.rl-onb-step')).toHaveText('1 of 5');
   await expect(page.locator('[data-tour="pen"]')).toHaveClass(/rl-tour-target/);
   await shot('4a-pen');
   await card.getByRole('button', { name: 'Next' }).click();
   await expect(card).toContainText('Views');
+  await expect(card.locator('strong')).toHaveText(['Clean', 'Redlines', 'Plain']);
   await shot('4b-views');
   await card.getByRole('button', { name: 'Next' }).click();
-  await expect(card).toContainText('⇧⌘P');
+  await expect(card.locator('strong')).toHaveText(['⇧⌘P']);
+  // In the middle of the window, where the palette opens, with no arrow.
+  const box = (await card.boundingBox())!;
+  const size = page.viewportSize()!;
+  expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(2);
   await shot('4c-palette');
+
+  // The sidebar (#1873): it opens at Files, shows Chat a moment later, and the card keeps the keys.
+  await expect(app).toHaveAttribute('data-sidebar', 'closed');
+  await card.getByRole('button', { name: 'Next' }).press('Enter');
+  await expect(card).toContainText('The sidebar');
+  await expect(page.locator('[data-tour="sidebar"]')).toHaveClass(/rl-tour-target/);
+  await expect(app).toHaveAttribute('data-sidebar', 'open');
+  await expect(page.locator('#rl-sidebar-tab-files')).toHaveAttribute('aria-selected', 'true');
+  // Beside the sidebar, so that Files and Chat show.
+  await expect(card).toHaveClass(/rl-tour-card-right/);
+  await page.waitForTimeout(400);
+  const tabs = (await page.locator('.rl-sidebar-tabs').boundingBox())!;
+  expect((await card.boundingBox())!.x).toBeGreaterThanOrEqual(tabs.x + tabs.width);
+  await shot('4d-sidebar-files');
+  await expect(page.locator('#rl-sidebar-tab-chat')).toHaveAttribute('aria-selected', 'true', {
+    timeout: 3000,
+  });
+  await expect(card.getByRole('button', { name: 'Next' })).toBeFocused();
+  await shot('4d-sidebar-chat');
+
+  // The report button, in the sidebar's foot: the card stands above it.
+  await card.getByRole('button', { name: 'Next' }).press('Enter');
+  await expect(card).toContainText('Report a problem');
+  await expect(page.locator('[data-tour="report"]')).toHaveClass(/rl-tour-target/);
+  await expect(card).toHaveClass(/rl-tour-card-above/);
+  const report = (await page.locator('[data-tour="report"]').boundingBox())!;
+  const above = (await card.boundingBox())!;
+  expect(above.y + above.height).toBeLessThanOrEqual(report.y);
+  await shot('4e-report');
   await card.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('.rl-tour-card')).toHaveCount(0);
   await expect(page.locator('.rl-tour-target')).toHaveCount(0);
+  // Closed again, as it was, and at Files.
+  await expect(app).toHaveAttribute('data-sidebar', 'closed');
+  await expect(page.locator('#rl-sidebar-tab-files')).toHaveAttribute('aria-selected', 'true');
 });

@@ -132,6 +132,22 @@ describe('outsideChange', () => {
     expect(newestView(change.text).text).toBe(newestView(disk).text);
   });
 
+  it('brings in a change that leaves a space no view shows as it was written (#1608)', () => {
+    // The first word of a heading deleted, its space left behind: no view shows that space, and the
+    // tracked write leaves it out (format §3.2), so what it writes is not the file's text to the
+    // character, and the file's text is the change. It was written as a substitution of the word
+    // by a space, which read as a heading that starts with one.
+    const base = '## gamma 42\n\nThe importer ships in April.\n';
+    const disk = '##  42\n\nThe importer ships in May.\n';
+    const change = outsideChange(base, disk, options);
+    expect(change).toMatchObject({ text: disk, marks: 0, untracked: 2 });
+    expect(readsAsNewest(change.text)).toBe(true);
+    // With the space gone too, it is a suggestion.
+    const whole = outsideChange(base, '## 42\n\nThe importer ships in May.\n', options);
+    expect(whole).toMatchObject({ marks: 2, untracked: 0 });
+    expect(readsAsNewest(whole.text)).toBe(true);
+  });
+
   it('tracks a new paragraph and a paragraph taken out', () => {
     const base = 'One two.\n\nThree four.\n\nFive six.\n';
     const disk = 'One two.\n\nFive six.\n\nSeven eight.\n';
@@ -259,9 +275,10 @@ describe('outsideChange, at random', () => {
         if (!word) break;
         if (disk === base) overlap = word;
         const insert = REPLACEMENTS[below(REPLACEMENTS.length)]!;
-        // A word deleted goes with its space. (Left behind at a heading's start, the space makes the
-        // word-by-word write read otherwise, as it does for an agent's edit: #1608.)
-        const to = insert === '' && disk[word.to] === ' ' ? word.to + 1 : word.to;
+        // A word deleted goes with its space, or, in every other document, leaves it behind: at
+        // the start of a heading's text that space made the word-by-word write read otherwise
+        // (#1608).
+        const to = insert === '' && disk[word.to] === ' ' && seed % 2 === 1 ? word.to + 1 : word.to;
         disk = disk.slice(0, word.from) + insert + disk.slice(to);
       }
       if (disk === base) return;

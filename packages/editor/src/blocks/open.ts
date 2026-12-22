@@ -163,6 +163,10 @@ export function blankRun(doc: Text, open: OpenBlock): Span & { lines: number } {
   };
 }
 
+/** Whether two runs of blank lines read alike: the same text round them, and as many lines. */
+const sameRun = (a: Locate, b: Locate) =>
+  a.above === b.above && a.below === b.below && a.blanks === b.blanks;
+
 const sameLocate = (a: Locate | null, b: Locate) =>
   a !== null &&
   a.above === b.above &&
@@ -532,9 +536,15 @@ function removableLine(doc: Text, line: Line): boolean {
 export function requestedLine(tr: Transaction, request: OpenRequest): Line {
   const line = mappedLine(tr, request);
   if (!request.locate || request.item || request.line) return line;
+  const at = locateOf(tr.newDoc, line);
+  if (at && at.index !== request.locate.index && sameRun(at, request.locate)) {
+    // In a run of blank lines that reads as the planned one, at another of its lines: the write
+    // replaced the text round the run (a substitution of the list, #2004), and the mapping put the
+    // line at the run's edge. The line the key planned is the one at its place in the run.
+    return tr.newDoc.line(line.number - at.index + request.locate.index);
+  }
   // A blank line the mapping found stays (the tracked layer's markers round it change its context).
-  if (BLANK_LINE.test(line.text) || sameLocate(locateOf(tr.newDoc, line), request.locate))
-    return line;
+  if (BLANK_LINE.test(line.text) || sameLocate(at, request.locate)) return line;
   return locatedLine(tr, request.locate, line.number) ?? line;
 }
 
@@ -554,7 +564,12 @@ function mappedLine(tr: Transaction, request: OpenRequest): Line {
     const at = tr.changes.mapPos(request.at, -1);
     return doc.line(Math.min(doc.lines, doc.lineAt(at).number + request.down));
   }
-  const at = tr.changes.mapPos(request.at, request.assoc);
+  let at = tr.changes.mapPos(request.at, request.assoc);
+  // At the file's end, the ledger the tracked layer adds there in the same change goes after the
+  // position: the open block's line is the body's last, never one of the ledger's (⌘Return twice at
+  // the end of a quote whose last line is lazy, #2047).
+  const ledger = tr.state.field(parsedField, false)?.ledgerRange;
+  if (ledger && at > ledger.from) at = ledger.from;
   return doc.line(Math.max(1, doc.lineAt(at).number - (request.up ?? 0)));
 }
 

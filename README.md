@@ -60,8 +60,10 @@ and when, and the comment threads, are in a block at the end of the file.
   export holds them too. Spelling and grammar are checked as you type, in prose only, and the system's
   autocorrection and text replacements work.
   Find and Replace (⌘F, ⌥⌘F) works on the text you see, and with Track Changes on a replacement is
-  a tracked change. ⌘= and ⌘- zoom the whole window, and a pinch or ⌃⌘= and ⌃⌘- the text alone. A file sidebar (⌃⌘S) lists
-  the folders and documents of the document's project, its repository or else its folder. Plain
+  a tracked change. ⌘= and ⌘- zoom the whole window, and a pinch or ⌃⌘= and ⌃⌘- the text alone. File › Back and Forward (⌃⌘← and ⌃⌘→) step through the files a
+  window has shown. The sidebar (⌃⌘S) lists
+  the folders and documents of the document's project, its repository or else its folder, and
+  holds the chat; Preferences › General says whether it opens with a file (off at first). Plain
   text files (`.txt`) open and save as Markdown files do, and code blocks have syntax colors. Local
   images inside the project show in the document, and an image dropped on the editor, pasted or
   chosen with Insert › Image… is saved in the project’s `images` folder and linked, as a tracked insertion when
@@ -82,7 +84,7 @@ and when, and the comment threads, are in a block at the end of the file.
 - **Preferences** (⌘,): your name and handle, the default folder for new documents, themes, zoom and
   text size (the text alone goes from 25% to 400%), the editor's habits (including where images are saved
   and whether the word count shows), and the agents.
-- **Agents.** Select text and press ⌥⌘A (or Ask in the toolbar) to ask a question, answered in a
+- **Agents.** Select text and press ⌥⌘K (or Ask in the toolbar) to ask a question, answered in a
   bubble beside it. Write `@Claude` or `@Codex` in a comment and post it, and that agent works on the
   thread: one gray line shows what it is doing (with Stop), then a short reply appears in the
   thread, and any change it makes is a tracked change in its name, for you to accept or reject. An
@@ -108,8 +110,8 @@ and when, and the comment threads, are in a block at the end of the file.
   declares those extensions as its own type, in which case macOS asks that app (Preferences ›
   General says when it does for `.qmd`). It comes with the
   app and needs nothing installed (macOS 13.3 or later; System Settings turns it off, with the
-  other Quick Look extensions, and Preferences › General has a button that opens System Settings
-  there); Finder's thumbnails of those files are the page's first blocks, from a second extension. It draws no script and loads nothing from a server. An image that is a file in the
+  other Quick Look extensions, and Preferences › General says whether both extensions are on, and
+  has Turn On while they aren't); Finder's thumbnails of those files are the page's first blocks, from a second extension. It draws no script and loads nothing from a server. An image that is a file in the
   document's project is drawn, and any other is its alt text.
 - **The `redlines` command line** is inside the app, and needs no Node. Preferences › General ›
   Command line › Install links it at `/usr/local/bin/redlines`, so that it works in any new
@@ -162,8 +164,8 @@ Dark; the same pane picks the theme. Its icon is a
 red caret on warm paper, and while the app runs, its Dock icon shows another mark of the same
 family, a different one at each launch; turning off Redlines › Preferences › General › Rotate the Dock
 Icon keeps the caret. Redlines › About Redlines says which build it is: the version and, in parentheses, the
-commit and the time it was built (`0.1.0-dev (1a2b3c4-20261101.1430)`); a release shows its version
-and commit.
+commit and the time it was built (`0.1.0-dev (1a2b3c4-20261101.1430)`), after a test build's
+number where it has one (`build 25 · `); a release shows its version and commit.
 
 **Build the disk image.** After building Redlines.app, in `apps/desktop`:
 

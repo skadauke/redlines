@@ -6,14 +6,17 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
+  type ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
+  type Line,
   Prec,
+  StateField,
   Text,
   type Transaction,
 } from '@codemirror/state';
-import type { TextChange } from '@redlines/format';
+import { newestView, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
   bodyEnd,
@@ -58,7 +61,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
-import { joinsNewestStep, joinsStep } from '../history/index.ts';
+import { joinsNewestStep, joinsStep, undo } from '../history/index.ts';
 import { nextTextStart, planBackspace, planDelete } from './joins.ts';
 import { wrapCaret } from './wrap-caret.ts';
 import {
@@ -70,6 +73,7 @@ import {
   lineText,
   planArrowLeft,
   planArrowRight,
+  planMarksLeft,
   planParagraphMotion,
   transposeCrosses,
 } from './motion.ts';
@@ -78,9 +82,18 @@ import { openIndentedLine, shapeOf, openLineSpaces, planCodeTab } from './code.t
 import { blockDrag } from './drag.ts';
 import { moveBlocks } from './move.ts';
 import { planTab } from './tab.ts';
-import { readTag } from '../image-size.ts';
+import { picturesOn } from '../picture-line.ts';
+import { quartoCalloutBoxes } from '../preview/quarto-callout.ts';
 import { convertTwin, htmlListMoves } from './twin.ts';
-import { bareMarkerAt, pastedItems, planListPaste } from './paste.ts';
+import {
+  bareMarkerAt,
+  inTaskList,
+  parseClock,
+  type ParseClock,
+  pastedItems,
+  planListPaste,
+  planRest,
+} from './paste.ts';
 import {
   closeOpen,
   locateOf,
@@ -239,29 +252,12 @@ function seatCaret(view: EditorView): void {
   selection.collapse(at.node, at.offset);
 }
 
-/**
- * Dispatches a key's edit: one step to undo, apart from the typing around it, recorded by the
- * tracked layer as its user event says, and, for a Return, kept in the record of Returns.
- */
-export function applyKeyEdit(
-  view: EditorView,
+/** The annotations a key's edit is made with: its history step, the Return's record, the tracked
+ * layer's way of writing it and where the caret goes. A probe of the edit is made with them too. */
+export function keyEditAnnotations(
+  state: EditorState,
   edit: KeyEdit & { isolateBefore?: boolean },
-): boolean {
-  if (edit.refusal) {
-    if (edit.untracked && askedUntracked(view, edit.refusal, edit.untracked)) return true;
-    if (edit.accepted && askedAccept(view, edit.accepted)) return true;
-    view.dispatch({ effects: refusedEditEffect.of(edit.refusal) });
-    return true;
-  }
-  if (edit.close && closeOpen(view, edit.selection)) return true;
-  if (!edit.changes.length) {
-    // Never inside text the caret steps over.
-    const selection = visibleSelection(view.state, edit.selection);
-    if (!selection.eq(view.state.selection)) {
-      view.dispatch({ selection, scrollIntoView: true });
-    }
-    return true;
-  }
+): Annotation<unknown>[] {
   // A step that the next joins is isolated only from the step before it.
   const isolate = edit.isolateBefore ? 'before' : edit.join ? 'after' : 'full';
   const annotations: Annotation<unknown>[] = [isolateHistory.of(isolate)];
@@ -276,7 +272,7 @@ export function applyKeyEdit(
     // Where the line stands in the text the key planned, for a write that replaces the text round it.
     let locate: Locate | undefined;
     if (!edit.open.item && !edit.open.line && !edit.final) {
-      const planned = view.state.update({ changes: edit.changes, filter: false });
+      const planned = state.update({ changes: edit.changes, filter: false });
       const at = locateOf(planned.newDoc, requestedLine(planned, edit.open));
       if (at) locate = at;
     }
@@ -300,6 +296,34 @@ export function applyKeyEdit(
   else if (edit.caretAfterText) {
     annotations.push(caretAnnotation.of({ afterText: edit.caretAfterText }));
   }
+  return annotations;
+}
+
+/**
+ * Dispatches a key's edit: one step to undo, apart from the typing around it, recorded by the
+ * tracked layer as its user event says, and, for a Return, kept in the record of Returns.
+ */
+export function applyKeyEdit(
+  view: EditorView,
+  edit: KeyEdit & { isolateBefore?: boolean },
+): boolean {
+  // Another person's change in the key's way: asked to accept it first (#1601, #1862).
+  if (edit.accepted && askedAccept(view, edit.accepted)) return true;
+  if (edit.refusal) {
+    if (edit.untracked && askedUntracked(view, edit.refusal, edit.untracked)) return true;
+    view.dispatch({ effects: refusedEditEffect.of(edit.refusal) });
+    return true;
+  }
+  if (edit.close && closeOpen(view, edit.selection)) return true;
+  if (!edit.changes.length) {
+    // Never inside text the caret steps over.
+    const selection = visibleSelection(view.state, edit.selection);
+    if (!selection.eq(view.state.selection)) {
+      view.dispatch({ selection, scrollIntoView: true });
+    }
+    return true;
+  }
+  const annotations = keyEditAnnotations(view.state, edit);
   if (edit.final) {
     // A block change as the format wrote it: final, markers and all. Made in Clean, it shows in
     // the markup view, as typing's tracked changes do.
@@ -459,20 +483,38 @@ function planOrAsk<T extends unknown[]>(
   ...rest: T
 ): KeyEdit | null {
   const edit = plan(state, ...rest);
-  if (!edit?.refusal || !state.facet(untrackedAskFacet)) return edit;
+  if (!edit || !state.facet(untrackedAskFacet)) return edit;
   // A pending change that accepting lets the key past was what it was refused for: the person is
   // asked to accept it, and the key is made as it is meant to be, tracked with Track Changes on.
   const again = (at: EditorState) => plan(at, ...rest);
-  for (const choice of acceptChoices(state)) {
-    const after = state.update({
-      changes: choice.changes,
-      annotations: trackedEditAnnotation.of(true),
-    }).state;
-    const planned = again(after);
-    if (!planned || planned.refusal || planned.changes.length === 0) continue;
-    if (refusedIn(after, planned)) continue;
-    return { ...edit, accepted: { changes: choice.changes, title: choice.words.title, again } };
+  const acceptable = (choices: ReturnType<typeof acceptChoices>) => {
+    for (const choice of choices) {
+      const after = state.update({
+        changes: choice.changes,
+        annotations: trackedEditAnnotation.of(true),
+      }).state;
+      const planned = again(after);
+      if (!planned || planned.refusal || planned.changes.length === 0) continue;
+      if (refusedIn(after, planned)) continue;
+      return { changes: choice.changes, title: choice.words.title, again };
+    }
+    return null;
+  };
+  if (!edit.refusal) {
+    // A plan the tracked layer would refuse, or ask to make without tracking, where another
+    // person's change is in its way: asked to accept that change first, as for a plan refused
+    // (Backspace at a file's first item, whose line Bo's split ends, #1862). Only a plan that says
+    // another person's mark is near (`othersNear`) is tried before it is made: no other key pays
+    // for the try (the review of #1951).
+    if (!edit.othersNear || edit.changes.length === 0 || edit.final || edit.plain) return edit;
+    if (!refusedIn(state, edit)) return edit;
+    const choices = acceptChoices(state);
+    if (!choices.length) return edit;
+    const accepted = acceptable(choices);
+    return accepted ? { ...edit, accepted } : edit;
   }
+  const accepted = acceptable(acceptChoices(state));
+  if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
   const off = state.update({ effects: setTrackingEffect.of(false) }).state;
   const untracked = plan(off, ...rest);
@@ -481,18 +523,88 @@ function planOrAsk<T extends unknown[]>(
     : edit;
 }
 
+/** A line's quote markers, list marker and box, which a pasted item is written with anew. */
+const PASTED_MARKERS = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\](?:[ \t]+|$))?)?/;
+
+/** The characters of `source` by count, but white space and digits (which a list renumbers). */
+function characters(source: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const char of source)
+    if (!/[\s\d]/.test(char)) counts.set(char, (counts.get(char) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * Whether the newest text of `after` holds every character of the pasted `text` that the newest
+ * text of `before` didn't (its markers and boxes aside, which a paste writes anew): nothing of the
+ * paste was dropped (#2107).
+ */
+export function holdsPaste(before: string, after: string, text: string): boolean {
+  const was = characters(newestView(before).text);
+  const now = characters(newestView(after).text);
+  const wanted = text
+    .split('\n')
+    .map((line) => line.replace(PASTED_MARKERS, ''))
+    .join('\n');
+  for (const [char, count] of characters(wanted)) {
+    if ((now.get(char) ?? 0) - (was.get(char) ?? 0) < count) return false;
+  }
+  return true;
+}
+
 /**
  * A paste of list items into a list item (`planListPaste`): one step to undo, a selection in the
  * item deleted first as typing deletes it. False where the paste is not that, and goes in as text.
+ * It goes in whole or not at all (#2107): a step after the first that the tracked layer would refuse
+ * or ask about, or that has no plan, puts its text in instead, and a paste that still lost some of
+ * its text is taken back and left to the text path.
  */
-export function pasteListItems(view: EditorView, text: string): boolean {
+export function pasteListItems(
+  view: EditorView,
+  text: string,
+  clock: ParseClock = parseClock(),
+): boolean {
   const pasted = pastedItems(text);
   if (!pasted) return false;
   const { state } = view;
   const { main } = state.selection;
   if (state.selection.ranges.length > 1) return false;
-  /** Whether the tracked layer would refuse an edit: it is not made, and the paste goes in as text. */
-  const refused = (at: EditorState, edit: KeyEdit) =>
+  // One budget for the parser for the whole paste (the caller's, which `place` takes from after
+  // it), which every step below takes from: where the parse can't reach the list in it, the list is
+  // read from its lines (#2091).
+  /** What the tracked layer does with an edit on `at`: makes it, refuses it, or asks about it. */
+  const probe = (at: EditorState, edit: KeyEdit): 'made' | 'refused' | 'asked' => {
+    if (edit.refusal) return edit.untracked ? 'asked' : 'refused';
+    if (edit.accepted) return 'asked';
+    // The transaction `applyKeyEdit` makes, not dispatched: with the annotations the edit is made
+    // with (a widened write, a Return's record), the probe's only where the edit has another form.
+    const annotations = keyEditAnnotations(at, edit);
+    if (edit.final) annotations.push(trackedEditAnnotation.of(true));
+    if (edit.fallback && !edit.fallback.refusal) annotations.push(probeAnnotation.of(true));
+    const effects = at.update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations,
+    }).effects;
+    const refusedHere = effects.some((effect) => effect.is(refusedEditEffect));
+    const heldHere = effects.some((effect) => effect.is(heldEditEffect));
+    // Where the edit has another form, `applyKeyEdit` makes that one when this is refused or held,
+    // or asks in the other form's words where that one only refuses.
+    if (edit.fallback && (refusedHere || heldHere)) {
+      if (heldHere && edit.fallback.refusal !== undefined && !edit.fallback.untracked)
+        return 'asked';
+      return probe(at, {
+        ...edit.fallback,
+        ...(edit.join ? { join: true, userEvent: edit.userEvent } : {}),
+      });
+    }
+    if (refusedHere) return 'refused';
+    return heldHere ? 'asked' : 'made';
+  };
+  /** In a list of tasks, whether the tracked layer has no fine form for an edit: the paste goes in
+   * as text there, as before #1876 (#2043). */
+  const unfineInTasks = (at: EditorState, edit: KeyEdit) =>
     at
       .update({
         changes: edit.changes,
@@ -501,6 +613,66 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         annotations: probeAnnotation.of(true),
       })
       .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  /** The text before and after the last step that went in, read only where `rest` needs it. */
+  let written: { before: EditorState; after: EditorState } | null = null;
+  /**
+   * A step after the first: made only where the tracked layer makes it as it is (a question in the
+   * middle of a paste would leave its first steps made and the rest to an answer). Whether it went in.
+   */
+  const step = (edit: KeyEdit | null): boolean => {
+    if (!edit || probe(view.state, edit) !== 'made') return false;
+    const before = view.state;
+    applyKeyEdit(view, edit);
+    if (view.state.doc.eq(before.doc)) return false;
+    written = { before, after: view.state };
+    return true;
+  };
+  /** The paste as text at the caret, joined to its step, where the items didn't go in. */
+  const asText = (): boolean => {
+    const at = view.state.selection.main.head;
+    return step({
+      changes: [{ from: at, insert: text }],
+      selection: EditorSelection.single(at + text.length),
+      userEvent: 'delete.selection',
+      join: true,
+    });
+  };
+  /** What followed the list in the paste, after the list, in the same step to undo; where that
+   * isn't made, after the last pasted item's line, as text: never at a caret with text after it. */
+  const rest = (): void => {
+    const trailing = pasted.at(-1)?.trailing;
+    if (!trailing) return;
+    const planned = planRest(view.state, pasted, clock);
+    if (planned && step({ ...planned, joinsNewest: true })) return;
+    // After the line of the last pasted item. With Track Changes off the caret is after it, where
+    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
+    // line (#2123), and the item is found in what the step wrote.
+    const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
+    step({
+      changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
+      selection: view.state.selection,
+      userEvent: 'input.paste',
+      joinsNewest: true,
+    });
+  };
+  /** The end of a paste whose first step went in: all of it is in, or it is taken back (one Undo,
+   * its steps being one step) and left to the text path, which writes it as text or refuses it
+   * with its own words: never half a paste, and never a paste that says nothing. */
+  const finish = (base: Text): boolean => {
+    if (holdsPaste(base.toString(), view.state.doc.toString(), text)) return true;
+    if (!view.state.doc.eq(state.doc))
+      undo({ state: view.state, dispatch: (tr) => view.dispatch(tr) });
+    if (!view.state.doc.eq(state.doc)) console.error('A list paste taken back left a change');
+    return false;
+  };
+  // The plan is made as it is. Where the tracked layer has no fine form for it (an item that holds
+  // code, another person's mark beside the caret, with Track Changes on), it widens it to the unit
+  // that holds it, written with the items as items, or asks, as for any edit: a paste of items
+  // never goes in as text, which would leave its first marker in the item (#1876). In a list of
+  // tasks the paste goes in as text there, as before (`inTaskList`). Where the first step would be
+  // refused, the paste goes in as text too.
+  const tasks = inTaskList(state, main.head, clock);
   if (main.empty) {
     const bare = bareMarkerAt(state);
     if (bare !== null) {
@@ -517,15 +689,25 @@ export function pasteListItems(view: EditorView, text: string): boolean {
         selection: space.selection,
         annotations: trackedEditAnnotation.of(true),
       }).state;
-      const planned = planListPaste(after, pasted);
-      if (!planned || refused(after, planned)) return false;
+      const planned = planListPaste(after, pasted, clock);
+      if (!planned || probe(after, planned) !== 'made') return false;
       applyKeyEdit(view, space);
-      const edit = planListPaste(view.state, pasted);
-      if (edit) applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true });
-      return true;
+      if (view.state.doc.eq(state.doc)) return false;
+      const items = planListPaste(view.state, pasted, clock);
+      if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+      else asText();
+      return finish(state.doc);
     }
-    const edit = planListPaste(state, pasted);
-    return edit && !refused(state, edit) ? applyKeyEdit(view, edit) : false;
+    const planned = planListPaste(state, pasted, clock);
+    if (!planned) return false;
+    const first = probe(state, planned);
+    if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    if (!applyKeyEdit(view, planned)) return false;
+    // Asked about: the question writes it, or nothing.
+    if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
+    written = { before: state, after: view.state };
+    rest();
+    return finish(state.doc);
   }
   // Over a selection: planned on the text without it first, so that nothing is deleted for a paste
   // that then goes in as text.
@@ -546,31 +728,80 @@ export function pasteListItems(view: EditorView, text: string): boolean {
     // Named as the paste is, which the history joins it to.
     userEvent: 'input.paste',
   };
-  if (refused(state, deletion)) return false;
+  if (probe(state, deletion) !== 'made') return false;
   const without = state.update({ ...deletion, changes: deletion.changes }).state;
-  const planned = planListPaste(without, pasted);
-  if (!planned || refused(without, planned)) return false;
-  const before = state.doc;
+  const planned = planListPaste(without, pasted, clock);
+  if (
+    !planned ||
+    probe(without, planned) === 'refused' ||
+    (tasks && unfineInTasks(without, planned))
+  ) {
+    return false;
+  }
   applyKeyEdit(view, { ...deletion, isolateBefore: true });
   // Refused: nothing more.
-  if (view.state.doc.eq(before)) return true;
-  const edit = planListPaste(view.state, pasted);
+  if (view.state.doc.eq(state.doc)) return true;
+  const deleted = view.state.doc;
   // Named as a deletion, which the history joins to the step before it (only typing and deletions
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
-  // selection above, and no shape the sweeps try (every selection of the swept lists, Track Changes on and
-  // off) plans differently after the real deletion: a plan that is gone is a bug, which is reported, not a paste to lose.
-  // The text goes in rather than lose the paste.
-  if (!edit) console.error('A list paste that planned before its deletion has no plan after it');
-  const at = view.state.selection.main.head;
-  applyKeyEdit(view, {
-    ...(edit ?? {
-      changes: [{ from: at, insert: text }],
-      selection: EditorSelection.single(at + text.length),
-    }),
-    userEvent: 'delete.selection',
-    join: true,
+  // selection above; where it is gone after the real deletion, or isn't made, the text goes in.
+  const items = planListPaste(view.state, pasted, clock);
+  if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+  else asText();
+  return finish(deleted);
+}
+
+/** The last change to the text: the text it was made to, and its changes. */
+const lastChange = StateField.define<{ before: Text; changes: ChangeSet } | null>({
+  create: () => null,
+  update: (value, tr) =>
+    tr.docChanged ? { before: tr.startState.doc, changes: tr.changes } : value,
+});
+
+/**
+ * With Track Changes on, where the last pasted item's text ends in what the tracked step that made
+ * `after` of `before` wrote (its changes, in the body): never text that stood there before, as a
+ * search of the document could find. Null with Track Changes off, where the step was several
+ * changes, or where the item's text isn't in what it wrote.
+ */
+function itemsEnd(
+  before: EditorState,
+  after: EditorState,
+  pasted: readonly PastedItem[],
+): number | null {
+  if (!after.field(trackingField, false)) return null;
+  const last = after.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  if (!last || last.before !== before.doc || !text) return null;
+  const bodyBefore = bodyEnd(before.field(parsedField)) ?? before.doc.length;
+  const bodyAfter = bodyEnd(after.field(parsedField)) ?? after.doc.length;
+  let from = -1;
+  let to = -1;
+  // What it wrote in the body: not the ledger, which a tracked step writes too, at the end.
+  last.changes.iterChangedRanges((fromA, _toA, fromB, toB) => {
+    const end = Math.min(toB, bodyAfter);
+    if (fromA > bodyBefore || end <= fromB) return;
+    if (from < 0) from = fromB;
+    to = Math.max(to, end);
   });
-  return true;
+  if (from < 0 || to <= from) return null;
+  const found = after.sliceDoc(from, to).lastIndexOf(text);
+  return found < 0 ? null : from + found + text.length;
+}
+
+/** An item of a pasted list, as `pastedItems` reads it. */
+type PastedItem = NonNullable<ReturnType<typeof pastedItems>>[number];
+
+/** The last line of text of the last pasted item, without its marker: the deepest last one's. */
+function lastPastedText(items: readonly PastedItem[]): string {
+  const item = items.at(-1);
+  if (!item) return '';
+  if (item.more?.some((line) => line.trim() !== '')) {
+    const line = item.more.findLast((each) => each.trim() !== '')!;
+    return line.trim().replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '');
+  }
+  if (item.kids.length) return lastPastedText(item.kids);
+  return item.text.split('\n').at(-1)!.trim();
 }
 
 /** A key that acts in Clean and Redlines, and leaves Plain to CodeMirror. */
@@ -898,6 +1129,21 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
 
 /** ⌘Return: Return at the end of the block (Word's page break has no Markdown form). */
 const returnAtEndKey = blockKey((view) => {
+  // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
+  // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
+  const open = openBlock(view.state);
+  const { main } = view.state.selection;
+  if (
+    open &&
+    !open.item &&
+    !open.line &&
+    main.empty &&
+    main.head >= open.empty.from &&
+    main.head <= open.empty.to &&
+    /^[ \t]*>/.test(view.state.sliceDoc(open.empty.from, open.empty.to))
+  ) {
+    return returnKey(view);
+  }
   const atEnd = atBlockEnd(view.state);
   const edit = atEnd && planReturn(atEnd);
   return edit ? applyKeyEdit(view, edit) : false;
@@ -915,27 +1161,32 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   const { state } = view;
   const { main } = state.selection;
   if (!main.empty || state.selection.ranges.length > 1) return null;
+  const callout = planDownOutOfCallout(view);
+  if (callout) return callout;
   const block = blockAt(state, main.head);
   if (!block || block.kind === 'table') return null;
   const quoted = block.containers.some((c) => c.kind === 'quote');
-  const written = block.kind === 'paragraph' ? state.sliceDoc(block.text.from, block.text.to) : '';
-  // An image alone: `![…](…)`, or a tag (an image with a size, format §3.5.1) that is a paragraph
-  // where a closer follows it on its line (#633).
-  const picture = /^!\[[^\]]*\]\([^)]*\)\s*$/.test(written) || readTag(written) !== null;
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  // The block's last line holds pictures and nothing to type in: drawn on their own, they leave the
+  // caret no line of text there, in any container (#633, #1848).
+  const picture = picturesOn(state, last) !== null;
   if (!quoted && !picture && !['code', 'rule', 'html'].includes(block.kind)) return null;
   // Code with no closing fence runs to the end of the file: a line after it is code (Return writes
   // a plain line break there). ↓ there writes the closing fence first (`closeFenceAtEnd`).
   const unclosed = block.kind === 'code' && !shapeOf(state, block).closes;
   if (unclosed && !shapeOf(state, block).opens) return null;
-  // A block in an item stays with its list's keys (Return leaves it).
-  if (block.containers.some((c) => c.kind === 'item')) return null;
+  // A block in an item stays with its list's keys (Return leaves it), but for a picture: a line
+  // under it, at the end of the file, goes on the picture's paragraph in the file while the view
+  // draws it below the list, and CodeMirror's ↓ from a picture drawn alone can land at the
+  // document's start. ↓ there opens the paragraph below the list (#1848).
+  if (!picture && block.containers.some((c) => c.kind === 'item')) return null;
   if (neighbours(state, block).next) return null;
-  const { doc } = state;
-  const last = doc.lineAt(block.lines.to);
   // On the block's last line; the lines above it are CodeMirror's.
   if (main.head < last.from) return null;
+  // A row of the block below the caret's: ↓ moves to it. A move back is no row below (#1848).
   const moved = view.moveVertically(main, true).head;
-  if (moved !== main.head && moved <= last.to) return null;
+  if (moved > main.head && moved <= last.to) return null;
   // Lines already there to go to: the file's last line break, and the lines of a gap, each a line
   // the caret can rest in once there are two (a blank one and the one to type in). The ledger's
   // gap is one line shorter, since the ledger's own line is no place for the caret.
@@ -964,7 +1215,124 @@ function planDownAtEnd(view: EditorView): KeyEdit | null {
   );
 }
 
+/** A Quarto div's closing fence (`:::`), alone on its line. */
+const CLOSING_FENCE = /^[ \t]*:{3,}[ \t]*$/;
+
+/**
+ * The closing fence of the Quarto callout whose last line of text holds the caret, when the fence ends
+ * the document: it is hidden there, and CodeMirror's ↓ lands on it, where a letter typed would no
+ * longer close the callout (#1848). `gap` is whether the lines of a gap are already under it, for
+ * the caret to go to. Null in every other place, and from a row of the line above its last.
+ */
+function calloutEndingDocument(view: EditorView): { fence: Line; gap: boolean } | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const { doc } = state;
+  const line = doc.lineAt(main.head);
+  // The callout's last line of text, its closing fence hidden (not folded, nor revealed).
+  const box = quartoCalloutBoxes(state).find(
+    (b) => b.open < line.number && line.number < b.close && b.last === b.close - 1,
+  );
+  if (!box) return null;
+  for (let n = line.number + 1; n < box.close; n++) if (doc.line(n).text.trim() !== '') return null;
+  const fence = doc.line(box.close);
+  if (!CLOSING_FENCE.test(fence.text)) return null;
+  // Nothing after the fence but blank lines and the ledger.
+  const parsed = state.field(parsedField, false);
+  const end = parsed?.ledgerRange?.from ?? doc.length;
+  if (doc.sliceString(fence.to, end).trim() !== '') return null;
+  const moved = view.moveVertically(main, true).head;
+  if (moved > main.head && moved <= line.to) return null;
+  // The lines of a gap, as for any block at the end (`planDownAtEnd`).
+  const breaks = (doc.sliceString(fence.to, end).match(/\n/g) ?? []).length;
+  return { fence, gap: breaks - (end < doc.length ? 1 : 0) >= 2 };
+}
+
+/** ↓ out of a callout that ends the document, with no gap under it: the empty paragraph below its
+ * closing fence, as ↓ at the end of an alert opens (`calloutEndingDocument`). */
+function planDownOutOfCallout(view: EditorView): KeyEdit | null {
+  const found = calloutEndingDocument(view);
+  if (!found || found.gap) return null;
+  const { fence } = found;
+  const block = blockAt(view.state, fence.from);
+  if (!block) return null;
+  const at = view.state.update({ selection: EditorSelection.cursor(fence.to) }).state;
+  return returnAtEnd(at, block, true);
+}
+
+/**
+ * ↑ from the first row of a block whose block above ends in a line of pictures alone: the caret
+ * goes to the end of the pictures, where ↓ left it (#1848). CodeMirror's move into a line drawn as
+ * pictures alone has no row of text to land on, and lands at the start of the line, before its
+ * bullet, or at the document's start. Null anywhere else, for CodeMirror's ↑.
+ */
+function planUpOntoPictures(view: EditorView): EditorSelection | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const block = blockAt(state, main.head);
+  if (!block) return null;
+  const line = state.doc.lineAt(main.head);
+  if (line.from > block.lines.from) return null;
+  // A row above in the same line (a line that wraps): CodeMirror's.
+  const moved = view.moveVertically(main, false).head;
+  if (moved < main.head && moved >= line.from) return null;
+  const above = neighbours(state, block).prev;
+  if (!above) return null;
+  const spans = picturesOn(state, state.doc.lineAt(above.lines.to));
+  const end = spans?.at(-1)?.to;
+  return end === undefined ? null : EditorSelection.single(end);
+}
+
+/**
+ * ↑ from the first row of the line under a Quarto callout whose closing fence is hidden: the caret
+ * goes to the callout's last line of text (to the end of its pictures, where ↓ left it), never onto
+ * the fence, where a letter typed would no longer close the callout (#1848). Null anywhere else, for
+ * CodeMirror's ↑.
+ */
+function planUpIntoCallout(view: EditorView): EditorSelection | null {
+  const { state } = view;
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const { doc } = state;
+  const line = doc.lineAt(main.head);
+  // A row above in the same line (a line that wraps): CodeMirror's.
+  const moved = view.moveVertically(main, false).head;
+  if (moved < main.head && moved >= line.from) return null;
+  // The lines between, blank but for the markers of changes (an insertion's opener on its own line).
+  const blank = (n: number) =>
+    doc
+      .line(n)
+      .text.replace(/<!--.*?-->/g, '')
+      .trim() === '';
+  let fence = line.number - 1;
+  while (fence >= 1 && blank(fence)) fence--;
+  const box = quartoCalloutBoxes(state).find((b) => b.close === fence && b.last === b.close - 1);
+  if (!box || !CLOSING_FENCE.test(doc.line(fence).text)) return null;
+  let last = fence - 1;
+  while (last > box.open && blank(last)) last--;
+  if (last <= box.open) return null;
+  const target = doc.line(last);
+  const end = picturesOn(state, target)?.at(-1)?.to;
+  return EditorSelection.single(end ?? Math.min(target.from + (main.head - line.from), target.to));
+}
+
+const upKey = blockKey((view) => {
+  const selection = planUpIntoCallout(view) ?? planUpOntoPictures(view);
+  if (!selection) return false;
+  view.dispatch({ selection, userEvent: 'select', scrollIntoView: true });
+  return true;
+});
+
 const downKey = blockKey((view) => {
+  // A gap already under a callout's hidden closing fence: the caret goes past the fence to it.
+  const past = calloutEndingDocument(view);
+  if (past?.gap) {
+    const to = view.state.doc.line(past.fence.number + 2).from;
+    view.dispatch({ selection: { anchor: to }, scrollIntoView: true, userEvent: 'select' });
+    return true;
+  }
   const edit = planDownAtEnd(view);
   // Code that is never closed: the closing fence, then the empty paragraph below it, one step to
   // undo (#570).
@@ -1040,7 +1408,10 @@ export function blockKeys(): Extension {
         { key: 'Mod-Backspace', run: backspaceKey },
         { key: 'Delete', run: deleteKey },
         { key: 'Alt-Delete', run: deleteKey },
-        { key: 'ArrowLeft', run: motionKey(planArrowLeft) },
+        {
+          key: 'ArrowLeft',
+          run: motionKey((state) => planMarksLeft(state) ?? planArrowLeft(state)),
+        },
         { key: 'ArrowRight', run: motionKey(planArrowRight) },
         { key: 'Shift-ArrowLeft', run: extendKey(false) },
         { key: 'Shift-ArrowRight', run: extendKey(true) },
@@ -1056,6 +1427,7 @@ export function blockKeys(): Extension {
         { key: 'Shift-Tab', run: tabKey(true) },
         { key: 'Mod-Enter', run: returnAtEndKey },
         { key: 'ArrowDown', run: downKey },
+        { key: 'ArrowUp', run: upKey },
         { key: 'Shift-Mod-k', run: deleteLineKey },
         // End, as ⌘→ goes: in front of the closers that end a block's text (#434).
         { key: 'End', run: lineBoundaryKey(true) },
@@ -1079,5 +1451,6 @@ export function blockKeys(): Extension {
     keyCaret,
     blockDrag(),
     Prec.lowest(openLineSpaces),
+    lastChange,
   ];
 }

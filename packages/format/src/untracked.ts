@@ -26,7 +26,7 @@ import {
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
 import { openerPastNewItem } from './opener-nested.ts';
-import { itemStartSpaces } from './item-spaces.ts';
+import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
 import { accept, changesIn, reject } from './decide.ts';
 import { encodePayload } from './payload.ts';
 import { readLine } from './table.ts';
@@ -48,6 +48,7 @@ import type { MarkerRange } from './edit-support.ts';
 
 export { nameOf } from './edit-support.ts';
 import { EditError } from './errors.ts';
+import { GRID_BREAK, changesNothing, gridEdits, gridsStand } from './grid-table.ts';
 import { idsIn, newId } from './ids.ts';
 import { ANY_HTML, markersInIndentedCode, readsAlike } from './indented-code.ts';
 import { DELIMITER_ROW, inspectPlace } from './inline.ts';
@@ -67,6 +68,7 @@ import {
 import type { MarkEntry, MarkRange, Parsed, Person, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalChanges, originalViewOfText } from './views.ts';
 import { atDelimiter, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
+import { editsItemOpenerList } from './placement.ts';
 import { unitsOf } from './widen-units.ts';
 import { wrappedLineStart } from './wrapped-line.ts';
 
@@ -393,6 +395,9 @@ function awayFromMarks(
   const ledger = parsed.ledgerRange;
   if (ledger && edit.from < ledger.to && ledger.from < edit.to) return undefined;
   if (markers.some((marker) => marker.role !== 'ledger' && touches(marker))) return undefined;
+  // An opener that starts an item's text with text after it on its line (an old form) opens an HTML
+  // block: the placement puts it right (#1974), so an edit in its list goes the whole way.
+  if (editsItemOpenerList(text, parsed, edit)) return undefined;
   const limit = parsed.ledgerRange?.from;
   for (const { kind, segments } of parsed.marks) {
     for (const segment of segments) {
@@ -670,9 +675,48 @@ function edited(
   half: boolean,
 ): TextChange[] {
   return withDialect(ctx.dialect, () => {
+    // In a grid table of a pandoc file the edit is fitted to the grid, and beside one it keeps the
+    // blank line between them (format §9.7). The table's lines hold no markers, so the fitted
+    // changes are the edit of both views; a table that is the new text of a pending change can't
+    // take them, since the text typed would be that change's.
+    const grid = gridEdits(text, [edit]);
+    let inTable: TextChange[] = [];
+    if (grid && (grid.inside || changesNothing(text, grid.edits))) {
+      const read = parse(text);
+      // What is changed in the table: the edit, or the part of it that the table's lines take.
+      const span = {
+        from: Math.min(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.from)),
+        to: Math.max(...(grid.fitted.length > 0 ? grid.fitted : [edit]).map((each) => each.to)),
+      };
+      const holder = read.marks.find(
+        (mark) =>
+          (mark.kind === 'ins' || mark.kind === 'sub') &&
+          mark.segments.some(
+            (segment) =>
+              segment.close && segment.open.to <= span.from && span.to <= segment.close.from,
+          ),
+      );
+      if (holder && grid.inside) {
+        throw new EditError(
+          `Text in this grid table can't be edited with Track Changes off: the table is in ${nameOf(read, holder, ctx.author)}, which the edit would have to split inside the table. ${wayAround(holder)}`,
+          'no-legal-placement',
+        );
+      }
+      // An edit that also takes text beside the table: that part is written as any text is.
+      const beside = grid.outside[0];
+      if (!beside) return grid.edits;
+      inTable = grid.fitted;
+      edit = beside;
+    } else if (grid) edit = grid.edits[0] ?? edit;
     // A new item between a range's opener and items nested deeper: the opener goes to them, as
     // Track Changes on writes it (#1570).
-    const changes = openerPastNewItem(text, editedIn(text, edit, ctx, half));
+    const changes = [...openerPastNewItem(text, editedIn(text, edit, ctx, half)), ...inTable].sort(
+      (a, b) => a.from - b.from || a.to - b.to,
+    );
+    // Beside a grid table, a mark that the edit moved onto the table's lines would end it.
+    if (grid && !gridsStand(text, applyChanges(text, changes), grid.tables)) {
+      throw new EditError(GRID_BREAK, 'not-supported');
+    }
     // A delimiter (`*`, `_`, `~`) taken out or put in a paragraph that holds marks can leave a run that
     // a reader of the file reads otherwise than the newest view, where the same edit in the plain text
     // would not (a marker between a `*` and its neighbor, #265). The format has no fine write then,
@@ -722,6 +766,16 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
     }
   }
   const run = /[*_~]+/;
+  const typed = changes.map((change) => change.insert).join('');
+  const typedIn = (delimiters: string) => [...delimiters].some((char) => typed.includes(char));
+  // Where the edit's text stands in the file it makes, and whether one of its ends is at `at`.
+  const edges: number[] = [];
+  let shift = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from)) {
+    edges.push(change.from + shift, change.from + shift + change.insert.length);
+    shift += change.insert.length - (change.to - change.from);
+  }
+  const against = (at: number) => edges.includes(at);
   // Only a marker on the line of the edit is moved: a delimiter typed in the next list item or in a
   // table's separator row pairs with nothing here, and the marker keeps its range.
   const editLine = lineStart(file, Math.min(...changes.map((change) => change.from)));
@@ -733,13 +787,15 @@ function shiftedMarkers(text: string, changes: readonly TextChange[]): TextChang
     )?.[0];
     const after = file.slice(span.to).match(/^[*_~]+/)?.[0];
     const candidates: string[] = [];
-    const typed = changes.map((change) => change.insert).join('');
-    if (before && [...before].some((char) => typed.includes(char))) {
+    // A run whose delimiter the edit typed, or one that the edit stands right against on its outer
+    // side: a letter typed there takes the room that let the run open or close beside the marker
+    // (#1757).
+    if (before && (typedIn(before) || against(span.from - before.length))) {
       candidates.push(
         file.slice(0, span.from - before.length) + marker + before + file.slice(span.to),
       );
     }
-    if (after && [...after].some((char) => typed.includes(char))) {
+    if (after && (typedIn(after) || against(span.to + after.length))) {
       candidates.push(
         file.slice(0, span.from) + after + marker + file.slice(span.to + after.length),
       );
@@ -861,6 +917,12 @@ function editedIn(
     to = Math.max(from, snapOut(markers, edit.to, false));
   }
   if (from === to && typed === '') return [];
+  // Spaces typed at the start of an item's text write nothing where a mark starts the text, as
+  // they do where none does (format §3.2, `itemStartSpaces`, which reads one line and so not the
+  // text under the opener's line, nor past a task's box): no view shows them. In the file they
+  // would go in front of the opener, on the marker's line and apart from the text, where they
+  // move the column of the item, or after a box are read as no text at all (#1948).
+  if (from === to && /^[ \t]+$/.test(typed) && startsItemAtCarrier(text, markers, from)) return [];
   // All the text of a wrapped line goes with the line break in front of it, as it does with Track
   // Changes on (`wrappedLineStart`): the line left empty would part the paragraph (#427).
   if (typed === '' && !half) {

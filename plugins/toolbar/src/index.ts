@@ -17,12 +17,16 @@ import {
 } from '@codemirror/view';
 import {
   askingAhead,
+  cellPosAt,
   columnsPosAt,
   commandsSettled,
   type Editor,
   type EditorCommand,
+  onSelectedCells,
+  pictureAt,
 } from '@redlines/editor';
 import type { Plugin } from '@redlines/plugin-api';
+import { OBJECT_MENU_EVENT, type ObjectMenuRequest } from '@redlines/plugin-api/context-menu';
 import {
   type Dismissal,
   dismiss,
@@ -152,6 +156,35 @@ function narrowest(
 }
 
 /**
+ * Puts the page's own selection back where the editor's is. WebKit moves the page's selection as
+ * it sends a right-click at a place it doesn't take to be in the selection (the empty part of a
+ * selected cell, the room beside a table or a short line), before the page hears the right-click,
+ * and the editor would read that a moment later as the person's own change: the selection that the
+ * toolbar opened for would be gone under it. Where the toolbar moves the selection itself, the move
+ * must be from the editor's selection too: from WebKit's, it left the cells that had been selected
+ * drawn in the page's highlight, over the table, until the text there was drawn again (#1885).
+ */
+function restorePageSelection(view: EditorView): void {
+  const { main } = view.state.selection;
+  const selection = view.dom.ownerDocument.getSelection();
+  if (!selection || !view.hasFocus) return;
+  try {
+    const at = (node: Node | null, offset: number) => (node ? view.posAtDOM(node, offset) : -1);
+    if (
+      at(selection.anchorNode, selection.anchorOffset) === main.anchor &&
+      at(selection.focusNode, selection.focusOffset) === main.head
+    ) {
+      return;
+    }
+    const anchor = view.domAtPos(main.anchor, main.anchor === main.from ? 1 : -1);
+    const head = view.domAtPos(main.head, main.head === main.from ? 1 : -1);
+    selection.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
+  } catch {
+    // A place that isn't drawn: the page's selection stays as it is.
+  }
+}
+
+/**
  * Puts the selection where a right-click is: kept where the pointer is inside it, else the whole of
  * what marks the place (`marked`: a comment, a change, a highlight, a misspelled word or a grammar
  * mistake's stretch, #1576: the marked piece is what is meant, and no word of it is highlighted
@@ -159,15 +192,20 @@ function narrowest(
  * none. The editor's word is the Mac's (an apostrophe inside a word is part of it, `don't`), and the
  * one the spell checker is asked about; CodeMirror's own, which splits at the apostrophe, is for
  * where the editor reads none.
+ *
+ * Selected cells are a selection by their boxes (`onCells`, #1885): the pointer is inside it over
+ * one of them, wherever in its box, and outside it over any other cell and beside the table, though
+ * the place there is between the selection's two ends.
  */
 function moveSelectionTo(
   editor: Editor,
   pos: number,
   marked: { from: number; to: number } | null = null,
+  onCells: boolean | null = null,
 ): void {
   const { view } = editor;
   const { main } = view.state.selection;
-  if (!main.empty && pos >= main.from && pos <= main.to) return;
+  if (onCells ?? (!main.empty && pos >= main.from && pos <= main.to)) return;
   if (marked) {
     view.dispatch({
       selection: EditorSelection.range(marked.from, marked.to),
@@ -527,6 +565,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
    */
   function keepRoom(): void {
     const docked = how === 'docked' && !panel.hidden;
+    dockOnColumn(docked);
     if (docked) {
       const room = `${panel.offsetHeight + DOCK_BOTTOM + DOCK_GAP}px`;
       if (container.style.getPropertyValue('--rl-toolbar-room') !== room) {
@@ -536,7 +575,29 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       container.style.removeProperty('--rl-toolbar-room');
     }
   }
-  // A docked toolbar that wraps in a narrow window changes height.
+  /**
+   * Centers a docked toolbar on its container, the text column, rather than on the window: with the
+   * sidebar open the column is to the right of the window's middle (#1896). The column's edges are
+   * the toolbar's `--rl-dock-left` and `--rl-dock-right`, which its CSS centers it between.
+   */
+  function dockOnColumn(docked: boolean): void {
+    if (!docked) {
+      panel.style.removeProperty('--rl-dock-left');
+      panel.style.removeProperty('--rl-dock-right');
+      return;
+    }
+    const column = container.getBoundingClientRect();
+    const left = `${Math.max(0, Math.round(column.left))}px`;
+    const right = `${Math.max(0, Math.round(win.innerWidth - column.right))}px`;
+    if (panel.style.getPropertyValue('--rl-dock-left') !== left) {
+      panel.style.setProperty('--rl-dock-left', left);
+    }
+    if (panel.style.getPropertyValue('--rl-dock-right') !== right) {
+      panel.style.setProperty('--rl-dock-right', right);
+    }
+  }
+  // A docked toolbar that wraps in a narrow window changes height, and the column it is centered on
+  // moves when the sidebar opens or closes and when the window is resized.
   // (Next frame: what it publishes changes the layout around the toolbar, which an observer's own
   // callback may not do.)
   let sizing = 0;
@@ -548,6 +609,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
           sizing = requestAnimationFrame(keepRoom);
         });
   watchSize?.observe(panel);
+  watchSize?.observe(container);
   /** Tells the host whether the toolbar shows, when that has changed. */
   function tell(): void {
     const shown = how !== null;
@@ -680,17 +742,34 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     redock = wasDocked;
     let at = view.state.selection.main.head;
     if (!fromKeyboard) {
-      // (Over Quarto's columns, the place their drawing reads under the pointer.)
-      at = columnsPosAt(view, x, y) ?? view.posAtCoords({ x, y }, false);
+      // (In a table, the place in the cell whose box is under the pointer; over Quarto's columns,
+      // the place their drawing reads there.)
+      at = cellPosAt(view, x, y) ?? columnsPosAt(view, x, y) ?? view.posAtCoords({ x, y }, false);
     }
+    // A picture, or one of its handles, is the picture's (#1883): it is selected, as a click selects
+    // it, and its menu is the Image menu, open at the pointer.
+    const picture = fromKeyboard || !target ? null : pictureAt(view, target);
     // What the spell checker flagged there, with its suggestions, which came with the underline: the
     // bar never waits for them. (Read before the selection moves: it is the text's, not the caret's.)
-    const flag = editor.spellingAt(at);
-    if (!fromKeyboard) {
+    const flag = picture ? null : editor.spellingAt(at);
+    if (picture) {
+      const { main } = view.state.selection;
+      if (main.from !== picture.from || main.to !== picture.to) {
+        view.dispatch({
+          selection: EditorSelection.range(picture.from, picture.to),
+          userEvent: 'select.pointer',
+        });
+      }
+    } else if (!fromKeyboard) {
       // Where the right-click is: kept inside a selection, else the whole of the comment, change,
       // highlight, misspelled word or grammar mistake that marks the place (the narrowest), else the
       // word under it, else the caret.
-      moveSelectionTo(editor, at, narrowest(flag, options.rangeAt?.({ pos: at, target })));
+      moveSelectionTo(
+        editor,
+        at,
+        narrowest(flag, options.rangeAt?.({ pos: at, target })),
+        onSelectedCells(view, x, y),
+      );
     }
     const card = options.bubbleAt?.({ pos: at, target: fromKeyboard ? null : target }) ?? null;
     const rows: typeof spelling = flag
@@ -718,6 +797,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       rows,
       card,
     );
+    if (picture) drawn?.openMenu('image');
     // From the keyboard, the keyboard goes into the toolbar.
     if (fromKeyboard) drawn?.entry()?.focus();
     // Guesses still on their way (a right-click right after the word was drawn): taken in when
@@ -756,6 +836,9 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       lastPress !== null &&
       event.timeStamp - lastPress.at < PRESS_MS &&
       Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) <= PRESS_PX;
+    // WebKit has moved the page's selection already, to the place it takes the pointer to be at: it
+    // goes back to the editor's first, and the toolbar decides where the selection goes (#1885).
+    if (pressed) restorePageSelection(view);
     openContext(
       event.clientX,
       event.clientY,
@@ -765,6 +848,20 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
     );
   };
   view.contentDOM.addEventListener('contextmenu', onContextMenu);
+
+  // An object's menu, which a right-click on a table's handle asks for (#1883): the toolbar at the
+  // pointer, with the Table menu down for what the handle selected.
+  const onObjectMenu = (event: Event) => {
+    if (options.contextMenu === false || event.defaultPrevented) return;
+    const { detail } = event as CustomEvent<ObjectMenuRequest>;
+    event.preventDefault();
+    const wasDocked = how === 'docked';
+    close();
+    redock = wasDocked;
+    open('context', () => placeAt(detail.x, detail.y));
+    drawn?.openMenu(detail.menu);
+  };
+  view.dom.addEventListener(OBJECT_MENU_EVENT, onObjectMenu);
 
   // The selection keeps its highlight while the toolbar is open: with the keyboard in the toolbar the
   // page draws it as the inactive one (or none), so it is drawn here, under the text's own.
@@ -906,6 +1003,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       container.style.removeProperty('--rl-toolbar-room');
       view.contentDOM.removeEventListener('keydown', onWriting);
       view.contentDOM.removeEventListener('contextmenu', onContextMenu);
+      view.dom.removeEventListener(OBJECT_MENU_EVENT, onObjectMenu);
       view.contentDOM.removeEventListener('mousedown', notePress, true);
       panel.remove();
       tip.remove();

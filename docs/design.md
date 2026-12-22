@@ -121,7 +121,9 @@ between windows of one Mac and planned across networks (§7). The editor is not 
 package others can embed: the packages are private, and the website's embed is a demo. R Markdown
 and Quarto files are edited with their divs, callouts, citations, cross-references, includes and
 math (`$x^2$`, `$$ … $$`, in Markdown files too, drawn as MathML by Temml, which the app loads when a
-document has a formula, #1173) drawn; running their code cells is not what Redlines does. Export
+document has a formula, #1173; read only in prose, never in an address, indented code or a `.md`
+file's HTML block, and shown as written where Temml can't read it, #1965) drawn; running their code
+cells is not what Redlines does. Export
 to Word writes a Quarto document with its tracked changes and comments, and with its citations and
 list of works cited from its bibliography, its callouts as boxes, its columns side by side, its
 includes in place and its formulas as Word equations (§5.10). Quarto renders a Redlines file to
@@ -153,7 +155,7 @@ otherwise.
   document. Markdown syntax appears only around the caret, while you edit that spot: a heading's
   `#`s show as soon as the caret reaches the start of its text, by the arrows, Home, ⌘←, a click
   or a move from the line above or below, as bold's asterisks do at the start of the bold text, and
-  go when it moves on (#1579); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
+  go when it moves on (#1579), and ← from there steps into them, a `#` a press (#1861); when a tracked change's hidden mark follows the space (`## <!--ins k3x9-->Title`),
   the first visible letter is the start of the text, and they show with the caret there (#1713). A selection
   across blocks shows none of it (#1571): every heading, bold word, formula and chip it covers
   stays drawn, and a drawn formula is selected as a whole, in the selection's band when it is a
@@ -261,9 +263,21 @@ The window, on the desktop:
   only .rmd of them." The row says what became of each kind, and asks no more of macOS where the
   person said no to the first, or macOS refused it with an error. It refuses a copy that won't stay where it runs, as the command line's Install does
   (§6.3), and says what macOS did. Finder's Get Info changes the choice again.
-  Preferences › General › Quick Look previews of Markdown files opens System Settings at the list
-  of Quick Look extensions, where the app's preview (§10) is listed and can be turned off; a macOS
-  that doesn't take the link there opens the page nearest to it. The line is drawn only where
+  Preferences › General › Quick Look previews of Markdown files says whether the app's two
+  extensions (§10), the preview and Finder's thumbnails, are on (#1872): the app reads what this
+  user chose for each from `pluginkit -m`, which System Settings' switches write. While they aren't
+  both on, **Turn On** turns them on as the switches do (`pluginkit -e use`, and `pluginkit -a`
+  first for one macOS hasn't registered), and reads them again; where that didn't take, it opens
+  System Settings and names the two switches in its words, "Redlines Quick Look" and "Redlines
+  Thumbnails". Only the installed copy turns them on, the one directly in `/Applications` or in
+  the home folder's Applications, where macOS registers the extensions by itself: a build
+  (`src-tauri/target/…`), a download, a disk image or a translocated copy refuses and says so in
+  the row and the setup's step, since `-a` of it would stand in for the installed app's extensions
+  (§10, docs/releasing.md). Where `pluginkit` can't be asked (it failed, or took more than 10
+  seconds), the row says it couldn't read them and offers no Turn On. **Open System Settings** opens the list of Quick Look extensions, where they can be
+  turned off, and the row reads them again afterwards; a macOS that doesn't take the link there
+  opens the page nearest to it. An extension nobody chose for counts as not on: the first install
+  #1872 looked at (macOS 27) left both unchosen, and they had to be turned on. The line is drawn only where
   there is a preview to turn off: in the installed app (not run from the sources, nor from a disk
   image), on macOS 13.3 or later.
 - **Crashes and recovery.** While a document has unsaved edits, its window keeps a copy of the text
@@ -322,7 +336,22 @@ The window, on the desktop:
   says why in plain words (the disk is full, Redlines isn't allowed to write there, the folder is
   gone), with Save As… and OK, besides the card that stays as the record (#1443). Nothing saves
   on its own, so a failure missed would leave the edits at risk.
-- **File menu.** New, Open, Open Recent (the last ten files), Save, Save As, Rename (the file name
+- **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
+  button on screen) step through the files this window has shown, as a browser steps through its
+  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
+  untouched window. A file opened from the middle of the history drops what was ahead. Going to a
+  file brings back its caret and its scroll as it was left; a file opened anew starts at its top.
+  Each row is gray where there is nowhere to go. A step asks about unsaved edits as a click in the
+  sidebar does, and Cancel leaves the history where it was; while an agent's run is live in the
+  window, the file opens in a new window instead, as from the sidebar. A file that is gone says so
+  and is forgotten, so the next step goes past it. The history is the window's own and lasts as
+  long as the window: a file opened in a new window starts that window's history, and Back there
+  does nothing (it doesn't go to the window the file was opened from, which Window's own list
+  does). A document with no file is no step: Back from it goes to the file it took the place of.
+  The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
+  ⌘[ and ⌘], which are Outdent and Indent.
+- **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
   Open .docx… (a Word or Google Docs file as a new, unsaved document, with its import report in a
@@ -399,7 +428,8 @@ The window, on the desktop:
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
   and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
-  documents) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
+  documents, whether the sidebar shows when a file opens, off at first, and whether it lists code
+  and text files) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
   Markdown files, installing the `redlines` command line, the Dock icon's rotation); Editor has
   Writing (spell check, smart quotes and dashes, closing brackets, the emoji list), Display
   (whether line breaks show their marks, §5.5, whether the word count shows, whether the toolbar is
@@ -410,10 +440,17 @@ The window, on the desktop:
   section it is in ("Editor › Writing"), and Escape clears it. Preferences has no row for the
   window's own zoom (⌘+ and ⌘−, Larger Text and Smaller Text change one window), for Track Changes
   on new documents (a new document starts with it off, #702), or for the views. Changes apply at once.
-- **Three icons.** Next to the window buttons, Files shows and hides the file sidebar, which is
-  hidden by default (⌃⌘S, the Mac's Show Sidebar shortcut). At the right, View (a page that shows the view,
+- **Three icons.** Next to the window buttons, Show Sidebar shows and hides the sidebar, which
+  holds the files and the chat (⌃⌘S, the Mac's Show Sidebar shortcut; View › Show Sidebar, and
+  Hide Sidebar while it shows, #1892). One name for it everywhere: the hint, the menu, the command
+  palette and VoiceOver say Sidebar, and its tabs say Files and Chat. A window starts with it
+  closed, and its first file opens it only when Preferences › General › Opening say “Show the
+  sidebar when a file opens”, which is off at first (#1891); the document a launch reopens shows it
+  as it was left. A sidebar opened in an Untitled window stays open when a file comes to it. Someone
+  who used the app before the setting gets it off too: new windows start without the sidebar, and
+  only the reopened document shows it as they left it. At the right, View (a page that shows the view,
   §5.3) sets the view, and Review (a pen) holds Track Changes and Review Changes (§5.4, §5.6).
-- **Icons without labels, explained on hover.** Hovering over Files shows its name and shortcut.
+- **Icons without labels, explained on hover.** Hovering over Show Sidebar shows its name and shortcut.
   Hovering over View or Review opens its menu after a short pause, with each item's shortcut, and
   the arrow keys open it from the keyboard. A click on either does what is done most often: View
   switches between Clean and Redlines (from Plain, back to whichever of the two was shown last), and
@@ -464,10 +501,11 @@ The window, on the desktop:
   it, gives the keyboard back to the text); one at the caret or the pointer goes away on a press
   elsewhere, a scroll, a resize or Esc, and one at the pointer also when you type. Preferences ›
   Editor › Show the toolbar at the bottom keeps it docked from the start, for those who want it
-  always shown. Nothing else is drawn at the bottom
+  always shown. Docked, it is centered under the text column, not the window, with the sidebar
+  open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
   small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘A, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
   Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
   Quote and Callout (and a place for Collapsible Section, which appears when its command is
@@ -495,10 +533,15 @@ The window, on the desktop:
   dims with the Column side, since it changes the columns the selection touches. The header row and the last column
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
-  Align (Left | Center | Right, the image's own checked, centered by default; disabled on an image
-  among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
-  and Crop… (#624, §5.10). Alt Text… (`image.altText`, Edit Image Alt Text… in the
+  and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
+  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
+  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  selected picture these keys are what they were, the next binding's, and say nothing (#1884:
+  `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
   Save, and, where an agent can see pictures, "Describe with <agent>" (the default agent, or the one in Ask's
   picker, by its display name). While the agent writes, the field and Save wait; its text then goes into the
@@ -527,18 +570,29 @@ The window, on the desktop:
   left out, and so is a menu with no items. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
   Where an inserted block goes (#555), the same
-  for Insert's Table, Code Block, Quote and Callout and for Horizontal Rule: in an empty paragraph
+  for Insert's Table, Code Block and Callout and for Horizontal Rule: in an empty paragraph
   it takes the paragraph's place; with the caret at the very start of a block (in front of a
   heading's text or an item's, too) it goes above that block; anywhere else it goes below the block,
-  so that no sentence is split. With text selected, Quote, Callout and Code Block wrap the selected
+  so that no sentence is split. With text selected, Callout and Code Block wrap the selected
   blocks (a code block takes their text) instead, as one step to undo; with Track Changes on the
   wrapped blocks are replaced by the wrapped text, so a reader sees the blocks as they were and as
   they are. A selection that holds a table, an image or the markers of changes is not wrapped: the
   block goes below, and nothing is refused. With Track Changes on, above a block that is no paragraph
   goes at the end of the block before it (the format can't write an insertion that ends in line
   breaks in front of a heading, a list or a quote), and below the first block of the document
-  where there is none before. Quote here is `insert.quote`, named Insert Quote or Make Selection a
-  Quote; the Paragraph menu's Quote (⌥⌘Q) is another command, which changes the block it is in.
+  where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
+  menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
+  block the caret is in) in a quote, and is checked where one quote holds all of the selection,
+  which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
+  (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
+  grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
+  paragraph it writes the quote's `> ` (`> Text`, its text selected, with Track Changes on). With
+  Track Changes on, plain paragraphs are a change of kind each, as Paragraph › Quote wrote them
+  (each a quote of its own, and what is on their text stays where it is); anything else is one
+  change, drawn as a format change (the bar, a dotted underline, no text struck) with "Formatted:
+  Quote" or "Formatted: Removed quote" on its card; where
+  no tracked change can hold it (more than eight blocks at once), it asks to make it without
+  tracking ([format §2.6](format.md#26-format-changes), "Quote levels").
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
@@ -566,9 +620,10 @@ The window, on the desktop:
   every window (`apps/desktop/src/ui/context-menu.ts`, installed by each): in the document's text,
   the toolbar (above); on a control that has actions of its own, a menu of them, drawn where the
   pointer is, in the look of the table handles' menu: your own comment's or reply's Edit and
-  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; the
-  table's corner handle's Clear Contents and Delete Table (the row and column handles have their
-  own menus); in a text field (the find field, a comment's box, a field of Preferences), Cut,
+  Delete, which are the ⋯'s, in a note and in the toolbar's card; an outline entry's Go to; where
+  no toolbar answers (a page that embeds the editor), the table's corner handle's Clear Contents and
+  Delete Table (the row and column handles have their own menus; in the app a table's handles open
+  the toolbar's Table menu, #1883); in a text field (the find field, a comment's box, a field of Preferences), Cut,
   Copy, Paste and Select All, which work on the field's selection, Paste as ⌘V does, and, for a
   misspelled word in a field that spell checks (a comment's or reply's box), the guesses of the
   checker the document uses on top, in bold, with Ignore Spelling and Learn Spelling after them as
@@ -695,11 +750,17 @@ Redlines covers everything in the Markdown Guide's
   to the front, and drawn again if it changed. It is read-only in place: a click gives it the focus,
   and typing in it says it is a file of its own and offers Open; the arrows and Escape go back to
   the text. The source shows while the caret is on the line. Editing in place is a later step.
-- **Image size:** while the pointer is over an image or it is selected, a handle on its left edge and
-  one on its right edge, standing just outside it (inside it, where the image is as wide as the
-  column), resize it, with its aspect kept; an aligned image has no handle on the edge it is
-  anchored to (#798); the image follows the pointer as it is dragged, and
-  one Undo takes the size back. A large image fits the text column and a small one keeps its own
+- **Image size:** while the pointer is over an image or it is selected, a handle on its right edge,
+  standing just outside it (inside it, where the image is as wide as the column), resizes it, with
+  its aspect kept; a centered image has one on each edge, and one at the right has it on its left:
+  an image has no handle on the edge it is anchored to (#798, #1866); the image follows the pointer
+  as it is dragged, and
+  one Undo takes the size back. A picture on a line of its own has the table's corner handle at its
+  top left, its 24 px reach ending at its corner (#1883): a click selects the picture, and a drag
+  from it moves the picture's line as a table moves, with the line between blocks, one step to undo
+  and a tracked move with Track Changes on. A right-click on a picture or on any of its handles
+  selects it and opens the toolbar at the pointer with the Image menu down, as a right-click on a
+  table's handle opens the Table menu. A large image fits the text column and a small one keeps its own
   size (it is never scaled up unless it is dragged larger). Its box is known before it is drawn: the
   app reads every local image's size from its file's header when the document opens, before an
   added image's link is written, and when a typed path pauses, so a picture never appears flat and
@@ -707,15 +768,31 @@ Redlines covers everything in the Markdown Guide's
   only the space between blocks above it, so that in a column it lines up with the text beside it
   (#1552); the page counts a picture's line at
   the picture's height before it is drawn, so it doesn't grow, nor the scrollbar jump, as pictures come
-  into view (#1431), as the page counts the space above every block before it is drawn (#1502). A
+  into view (#1431), as the page counts the space above every block before it is drawn (#1502). The
+  lines not drawn are counted from a plain line of text, never from a short line of the document,
+  which may hold the space above its block, and a table's row, and the block under the table,
+  measure the same whether the table is drawn whole or in part (the room under a table is counted as
+  a block of its own, and the space between a table and a table under it is room above the second
+  one's first row), so the page keeps its length and the view its place while it is scrolled
+  (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
+  padding. A list item's lines and a quote's are counted in the narrower width past their marker or
+  rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
+  its cells' words will wrap to in the columns' widths, with its code in the code's font. Each row
+  counts for itself, so a row drawn changes the page only by what it alone was counted short. A
   picture the editor draws again, because its line changed (a selection across blocks makes it a
   whole block, and its band is drawn in the same frame) or the window moved, keeps the image it
   has: the image is handed to the picture that replaces it before the page is painted, so that a
   selection scrolled past pictures never shows one as an empty box or at another size (#1573). The
   size is stored as `<img width>`
   (`{width=300px}` after the image in a pandoc file, `.qmd` and `.Rmd`): the first size turns `![alt](src)` into the tag,
-  and the image's own size, which a drag to it also gives, turns it back. Alignment (left, centered,
-  right) is the tag's `align`. A new size is tracked as a substitution of the whole image
+  and the image's own size, which a drag to it also gives, turns it back. An image alone on its
+  line stands at the left, as GitHub, Word and Quick Look draw one that has no alignment, and so it
+  does in the editor, in print and PDF, in the Word export and a copy, in the Quick Look preview and
+  in the website's editor (#1866); centered and at the right are the tag's `align`
+  (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
+  centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
+  with its caption. A new size is tracked as a substitution of the whole image
   ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
@@ -799,13 +876,23 @@ Redlines covers everything in the Markdown Guide's
   the caret is on it; one that a letter, a digit or punctuation is before (`a:tent:`, `(:tent:`) is text, as GitHub shows
   it. An emoji and a shortcode are one character for a change: no marker parts either
   ([format §3.1](format.md#31-inside-a-line)).
-- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists.
+- **Table cells** with line breaks (Return writes `<br>`, §5.8) and lists written as HTML, drawn as
+  lists (#1900; §5.8, "What a cell can hold").
 - **Blocks in a list item** (#1538, #1551): a code block, a quote or a Quarto callout in a list item
   stands under the item's text, at any depth, its box (a quote's bar) starting where the text does
   rather than at the column's edge, as it is drawn outside a list. What is indented in the code is
   its own, inside the box, and a wrapped line returns to the box's padding. An alert in a list item
   is a plain quote that starts with `[!NOTE]`: GitHub reads an alert only at the left edge, and so
   does Redlines.
+- **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
+  quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
+  the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
+  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  space between two of its blocks, and starts and stops at the space around the quote. An HTML
+  block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
+  after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
+  drawn in the quote, struck, beside its bars, with none of the quote's `>`, and an HTML block's
+  source, open, is a box inside the bars. A table in a quote stays source (§5.8).
 - **Subscript and superscript:** the tags `<sub>` and `<sup>`, in every file type, drawn smaller and
   lowered or raised with the tags hidden unless the caret is in them, like any inline format. They
   are in the Format menu and the toolbar's Format menu (§5.1), and are tracked as format changes (`+sub`, `+sup`). They are the first of a short list of inline HTML tags that the editor
@@ -870,9 +957,10 @@ README-style snippets) holds the editor to it.
   Delete never join a paragraph into a tag line, nor the summary's line break away. Insert ›
   Collapsible Section writes the structure (open, with the summary's text selected), and wraps a
   selection of blocks with two insertions.
-- **HTML blocks drawn rendered** (#689). A top-level HTML block that opens with a tag GitHub keeps
+- **HTML blocks drawn rendered** (#689). An HTML block that opens with a tag GitHub keeps
   and has no Markdown twin (a `<p align>`, a table with spans or a caption or no header row, a
-  figure, a `<dl>`, an `<h1 align>`) is drawn as GitHub draws it, with no frame at rest; on hover
+  figure, a `<dl>`, an `<h1 align>`), at the top level or in a quote or a list item (#1904, from
+  its text without their marks), is drawn as GitHub draws it, with no frame at rest; on hover
   it has an outline and an "HTML" label. A click selects it, the arrows step onto it and over it,
   and Return, a double-click or the label open its source in place, in a code box headed "HTML
   source" with a Done button; the caret leaving it, Escape or Done draws it again. A source over
@@ -885,6 +973,10 @@ README-style snippets) holds the editor to it.
   WebKit's DOMParser, nothing runs, and links and sources use GitHub's protocols only (`http`,
   `https`, `mailto` and relative addresses). Not done: `style`, `class`, microdata and in-page `id`
   anchors.
+- **Next, by the same rules:** HTML in table cells. An HTML list in a pipe table's cell is drawn as
+  a list, its tags hidden and its items edited in place (#1900), and an HTML table whose cells hold
+  Markdown between blank lines is drawn as one table, its closing tags never shown as text (#1902).
+  The inline tags are checked in WebKit by `journeys/tests/html-inline.spec.ts` (#687).
 
 **Links** are drawn underlined and stay text to edit: a click places the caret. ⌘-click opens the
 address in the default browser (Ctrl-click off a Mac), and a pointer at rest on a link shows its
@@ -1017,7 +1109,7 @@ mode has no counterpart in the desktop app.
   refuse it ([format §3.12](format.md#312-widened-replacements)), and says so once, in a passing
   notice that never takes the focus: "Tracked as a replacement of the whole table, so that the file
   and the document read alike." (the unit named is the table, list, quote, code block, list item or
-  paragraph; #1188). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
+  paragraph; #1188; a run of several blocks side by side is "these blocks", #2052). Code is written as a replacement of its block by rule, and says nothing. Where no unit can hold the edit,
   or it is in the YAML front matter or in Plain while Track Changes is on, a sheet says what can't be
   tracked and asks, "Changes on a ::: line can't be tracked. Make the edit without tracking?" (#1601),
   with a line under it, Cancel, Make Edit and "Don't ask again in this document" (Return and Esc are
@@ -1028,10 +1120,23 @@ mode has no counterpart in the desktop app.
   Changes off, an edit that can't be made beside the pending changes around it asks "Making this
   edit accepts Bo Chen's 2 pending changes in this paragraph. Make the edit?" (#1601; "next to this
   paragraph" for a change at its edge, such as the line break before it): Make Edit accepts them
-  (never rejects) and makes the edit, as one step to undo, and it is asked every time. With Track
+  (never rejects) and makes the edit, as one step to undo, and it is asked every time. A format
+  command asks the same with the format's name, "Making this edit accepts Bo Chen's 1 pending change
+  in this paragraph. Make the text bold?", where the format can't be written in the change (bold,
+  italic and the other inline formats on text of another person's insertion, a box checked, a whole
+  insertion or a part of it, in either direction, a whole paragraph or list item another person
+  inserted, and with others' changes beside it, #2080); a format that can be written in it (one
+  taken away) asks nothing, and no format is written around the whole of a pending insertion, which
+  rejecting it would leave behind (`****` reads as a rule): Bold on another person's whole
+  paragraph asks too. Text of your own pending
+  insertion takes the format inside it, as typed text of the insertion, with no question (accepting
+  keeps it with the rest, rejecting takes it with the rest); only a whole paragraph or item of your
+  own, where the syntax would follow the line's opening marker or go around the insertion, asks. With Track
   Changes on, an edit that another person's pending change is in the way of, which no unit holds,
   asks the same, "This edit would take in Bo Chen's pending line break. Accept it and make the
-  edit?", and tracks the edit after. A host with no sheet refuses as before, and an agent's edit is
+  edit?", and tracks the edit after. A block key asks first too where accepting another person's
+  change lets it be tracked, whether its own plan or Track Changes would refuse it (Backspace at a
+  file's first item with Bo's split at its end, in any list: #1862). A host with no sheet refuses as before, and an agent's edit is
   never made untracked.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
@@ -1087,7 +1192,10 @@ mode has no counterpart in the desktop app.
   has no markup.
 - **Each kind of change** looks as in Word, with Word's wording on its card:
   - a substitution is the struck old text followed by the underlined new text, with one card
-    ("Replaced 'March' with 'April'");
+    ("Replaced 'March' with 'April'"); old text that holds other changes (a widened replacement,
+    format §3.12) is struck as it read when it was replaced, a held deletion's text left out and
+    no marker shown, a comment's and a highlight's included, in text and in code, and the card, the
+    note and a copy quote it the same (#1740);
   - a format change has a dotted underline ("Formatted: Bold");
   - a block-type change has a bar along the block's left edge ("Formatted: Heading 2");
   - a split or join shows no mark by default: the change bar marks its line, its card at the
@@ -1102,7 +1210,9 @@ mode has no counterpart in the desktop app.
   ghost table (§5.8). A block rewritten whole, by an agent or by typing over it, is not deleted: the
   old text is struck above the new, in the same block (a rewritten heading at the heading's size, an
   item beside its one bullet), a table rewritten whole is drawn as a struck ghost table above the new
-  table, and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
+  table, a list rewritten as one replacement (a list's type or an item's changed with Track Changes
+  on) is drawn as its struck blocks above the new list, whose first item stands at its list's column,
+  and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
   runs from one block into another stay inline. The caret steps over a struck block, as over deleted
   text, and its card opens on hover and pins on a click; a click on its bar switches to the simple
   look, which doesn't draw it, and the block below keeps the place. The simple look and Clean show
@@ -1379,7 +1489,8 @@ mode has no counterpart in the desktop app.
     buttons, Allow, Just This Document and Not Now. The answer is one for the folder, for every
     agent that is held to one (§8.6): the panel says so, and where to stop being asked, Agents may
     read in Preferences › Agents. It never takes the keyboard, and a notification says when it waits
-    out of view. A failure is the line too, in one sentence. The
+    out of view. A failure is the line too, in one sentence, with one button that does the next
+    thing (§8.6, When a run fails). The
     line is about right now: it is never written to the file and goes when the document closes.
   - **The reply is short.** A reply says what the agent did in a few words ("Cut it from 40 to 18
     words."), never the new text, a quote of the old text or what the app already shows; when it
@@ -1389,6 +1500,35 @@ mode has no counterpart in the desktop app.
     `plan.md:42`, opens in a new window at that line, an image or a PDF opens in its default app,
     and any other file, such as `importer.ts:42`, opens nothing and says in one line that Redlines
     opens Markdown and text files.
+  - **Links in an answer are links** (#1881), in a reply, Ask's bubble and the chat alike. A
+    Markdown link, `[words](address)`, shows its words, and a web address written out shows
+    itself, without the full stop or bracket that ends the sentence after it. An `https:`, `http:`
+    or `mailto:` address opens in the browser or the mail app; a file inside the document's project,
+    with a line as `notes.md:12` or `notes.md#L12`, opens as a file named in a reply does. Any other
+    address (`javascript:`, `file:`, `data:`, a file outside the project) is no link, and the link
+    is shown as the agent wrote it. A link shows the address it really goes to on hover, whatever
+    its words say, and words that are an address of another host say the host beside them
+    ("https://good.example (evil.example)"). An answer is the agent's text, so its link carries no
+    address the window could go to: a click, a middle click, ⌘-click or Return asks the app to open
+    it, and nothing else does, and the window goes to none of the web, whatever a page asks
+    (`own_page`, `images.rs`). In a person's comment only a file it names is a link: their words are drawn as
+    they typed them.
+  - **An answer's Markdown is drawn alike** (#1956) in Ask's bubble, the chat and what a reply's
+    More opens, by one renderer (`renderMarkdown`, `plugins/agents/src/markdown.ts`): paragraphs,
+    headings, bulleted and numbered lists, quotes, fenced code, rules and tables (a head, its rule
+    with a column's alignment, and rows; a table wider than the bubble or the sidebar scrolls
+    sideways in place), and inline code, bold, italic and links. Nothing of the Markdown shows, and
+    none of the agent's text is ever made into markup. Ask's citations, `[1]`, are links to their
+    passages wherever they are, in a table's cell too, and its Sources follow the answer. A reply's
+    first line, which the note shows folded, stays as the agent typed it, and a person's comment
+    stays as they typed it; in what More opens, a file it names is a link as in the first line,
+    in code too. One look for all three (`MARKDOWN_STYLE`), at the notes' scale in the bubble and
+    a reply, which follow the text size. A reply's text comes from the file, so the renderer reads
+    each line once, with no pattern that backtracks on a long one (`markdown-linear.test.ts` draws
+    a line made for each rule at 20,000 and at 200,000 characters, in all three places, and holds
+    the second to well under a hundred times the first), and More is drawn when it
+    is first opened and not again while its text is the same, though the note is drawn again for
+    every edit.
   - **Its edits are tracked changes** in its color, each with a short note, and the person
     accepts or rejects them like anyone's. An agent never accepts, rejects or resolves.
 
@@ -1399,9 +1539,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
 
 - **Hover controls:** a grip for each row and column, and a + on each boundary. Clicking a grip
   selects the row or column; dragging moves it to any position, including the last.
-- **Selection:** rectangles of cells, whole rows and whole columns. Delete clears every selected
-  cell, and again deletes the whole rows, columns or table once their cells are empty; menus count
-  the selection ("Delete 2 rows").
+- **Selection:** rectangles of cells, whole rows and whole columns. Delete removes whole rows, whole
+  columns or the whole table, and clears the cells of any other rectangle; menus count the selection
+  ("Delete 2 rows").
 - **Pasting** a spreadsheet range into cells grows the table by rows (§5.8 below, "Cells").
 - **Tracked changes look as in Word:** inserted rows and columns tinted, deleted ones shown as
   struck-through ghosts, and moves with Word's double underline and double strikethrough. Word
@@ -1419,6 +1559,37 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   merge and the table keeps its shape; a typed `|` is written `\|`, and text pasted or dropped on a
   cell goes in as its text. A cell is one line of the file, and the format refuses an edit that
   adds, takes away or splits a cell (format §3.7).
+- **What a cell can hold** (#1867). A pipe table's cell is one line of inline text, in GitHub's
+  Markdown and in Quarto's alike, so the Paragraph menu's block commands and Insert › Quote, Code
+  Block, Table, Alert, Collapsible Section and Horizontal Rule are gray with the caret or the
+  selection inside the cell ("A table cell holds inline text."), and the Format menu works there
+  as anywhere. What the three read, from the specs, micromark 4.0.2 with GFM, pandoc's manual and
+  the editor of build 24:
+
+  | In a cell | GitHub (`.md`) | Quarto and pandoc (`.qmd`, `.Rmd`) | Redlines |
+  | --- | --- | --- | --- |
+  | Bold, italic, code, strikethrough, links, pictures, footnote references, inline HTML | yes | yes | yes, edited in place |
+  | A line break | `<br>` only | `<br>`, kept in HTML output only | Return writes `<br>`, drawn as a line break |
+  | A pipe | with a backslash before it, in a code span too | the same | a typed pipe gets its backslash for you |
+  | A list | only as HTML, `<ul><li>…</li></ul>` on the row's line | the same HTML, which pandoc deletes from every output (3.5 and 3.9, [research](research/syntax.md)) | drawn as a list, its tags hidden and stepped over, each item's text edited in place; Return in an item starts the next and in an empty last one ends the list, ⌫ at an item's start joins it to the one before (⌦ at its end, the one after), and Return over a selection from one item into another keeps the break between them; ↑ and ↓ go line by line through the items, then to the row above or below, and Tab and ⇧Tab stay the table's, to the next and the previous cell, so an item is never indented; with Track Changes on, two items joined are drawn as a deleted line break is (§5.5), never as tags; in `.qmd` and `.Rmd` a gray note under it says Quarto drops it (#1900). A list in a list stays as written. Quick Look draws the list |
+  | `-`, `>`, `#` or a fence written in the cell | plain characters (three backticks make a code span) | the same | the same |
+  | A quote, a code block, a heading, a second paragraph | no | no | no; the command is gray |
+
+  A cell holds blocks in two other kinds of table, and Redlines draws neither as a table yet. A
+  **grid table** (pandoc's `grid_tables`, in `.qmd` and `.Rmd` only; GitHub reads it as a
+  paragraph) has cells of "arbitrary block elements (multiple paragraphs, code blocks, lists,
+  etc.)", and is drawn as its pluses and pipes (#1901). It stays a grid table as it is edited: typed
+  text is fitted to the grid, the column made wider where there is no room, and a tracked change is
+  a replacement of the whole table, and a comment or a highlight in a cell is anchored on the whole
+  table ([format §9.7](format.md)). An **HTML table** with blank lines around
+  the Markdown in a cell is how GitHub gets a list or code into a cell; it is drawn as one HTML
+  block, from its `<table>` to its `</table>`, the Markdown in its cells drawn as its blocks, and its
+  whole source opens on demand, as any HTML block's does (#1902; editing in its cells waits). It is
+  drawn as any drawn HTML table is (#689), as a browser draws one with no style: rules only with
+  `border`. The printed page draws it as one table too, and a copy gives its text whole, as a copy
+  gives any HTML block; the Word export still writes its tags (#2084). Insert › Table writes a pipe table in every file
+  type. Text pasted into a cell is one line, its paragraphs and list items joined by `<br>`, and a
+  Word table's cell comes in the same way (its paragraphs joined by `<br>`).
 - **A row of another width than the header.** A row with fewer cells than the header is drawn with
   empty cells after its last, each in the column of its header cell, as GFM reads it. The caret can
   be in one (Tab, ⇧Tab, the arrows and a press go there), and nothing is written until text is
@@ -1471,17 +1642,22 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   the system's selection color with the text highlight hidden; both looks of Redlines draw them the
   same. When the editor loses the focus (another field, another window, the window inactive) they
   turn a quiet gray, as an inactive text selection does, and a grip's menu keeps them blue.
+  A right-click anywhere in a selected cell's box, on its text or beside it, keeps the cells
+  selected and opens the toolbar for them; one on a cell that isn't selected, or beside the table,
+  selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
+  table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
   nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
-  rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ clear every selected
-  cell as one change (tracked, a deletion in each, in one group and one step to undo, the cells
-  staying selected). Pressed again, with whole rows, whole columns or the whole table selected and
-  every cell of them empty, they delete the rows, columns or table, as Delete Row, Delete Column and
-  Delete Table do, and the notice says what refuses it. A cell is empty when it holds no text the
-  caret can stand in (`cellIsEmpty`, `cells.ts`): deleted text counts as gone, a line break as text,
-  and an author's own HTML comment as empty in Clean and Simple, where it is hidden, and not in
-  Redlines, which draws it as a note. A row with text is never deleted by one keystroke: the first
-  press clears it. Typing clears the top-left cell alone and types there, and leaves the other cells as they are
+  rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ on whole rows, whole
+  columns or the whole table delete them, as a selected picture goes (#1877): by the operation that
+  Delete Row, Delete Column and Delete Table run, a tracked deletion with Track Changes on (format
+  §3.7), one step to undo, and the notice says what refuses it. The header goes as any row does, and
+  the first body row is the header then; where that row has not the header's cells the table would
+  be read no more, so Delete Row is gray and says so. On any other rectangle the two keys clear
+  every selected cell as one change (tracked, a deletion in each, in one group and one step to undo,
+  the cells staying selected), and Clear Contents, in a handle's menu, clears whole rows and columns
+  the same way and leaves them. Until build 24 the keys cleared whole rows too, and deleted them
+  only when pressed again on empty cells. Typing clears the top-left cell alone and types there, and leaves the other cells as they are
   (tracked, a deletion of its text and an insertion of the typed text; the caret ends after the
   typed text, the selection gone, one Undo); an input method composing does the same. ⌫, ⌦, Cut
   and a paste over the cells clear or replace every cell. ⌘B, ⌘I and the Format
@@ -1509,9 +1685,10 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
   its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
-  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens its
-  menu (Insert Above and Below, Delete, Delete Table, Move Up and Down, Clear Contents), Esc closes
-  it and keeps the selection; a drag moves the rows, and the others selected with it, to any
+  click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens the
+  toolbar at the pointer with the Table menu down, for the rows (#1883: a table has one menu, as a
+  picture has; a page with no toolbar opens the handle's own menu, Insert Above and Below, Delete,
+  Delete Table, Move Up and Down, Clear Contents), Esc closes it and keeps the selection; a drag moves the rows, and the others selected with it, to any
   boundary, the last included: nothing is highlighted while it lasts, the rows dim, a copy follows
   the pointer, a 3 px faint blue line (the theme's `--rl-drop`, the one drop marker of the blocks, the table, the rows and the pictures) marks the drop and shows only where the
   rows would go, never at their own place, the page scrolls near its edges, Esc cancels. A + shows
@@ -1522,8 +1699,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   Left", "Delete 3 Columns"), each a step to undo with its selection back; the caret goes to the
   new column, in its row. Delete Table (no default key) follows Delete Column in the menu and
   deletes the whole table the caret or the selection is in. A column's handle is the same pill, turned
-  (22 × 6 px, a light gray under the pointer), drawn as the picture's resize handles are: white, with a dark hairline and a soft shadow, in both themes, just above the column at the table's top edge; a click selects the column (⇧ extends)
-  when it is released, and a right-click selects it and opens its menu (Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
+  (22 × 6 px, the pressed ground under the pointer), drawn as every handle of a table and a picture is (#1893): the card's ground and one 1 px line in the ink's lightest gray, no shadow, in the theme's tokens, just above the column at the table's top edge; a click selects the column (⇧ extends)
+  when it is released, and a right-click selects it and opens the toolbar with the Table menu down, for
+  the columns (a page with no toolbar opens the handle's own menu: Insert Left and Right, Delete, Delete Table, Move Left and Right, the four
   alignments with the caret's column checked, Clear Contents); a drag moves the columns, and the
   others selected with them, to any boundary, the last included, with a vertical drop line and the
   page's table scrolling sideways near its edge; a + shows within 8 px of a column boundary in the
@@ -1539,9 +1717,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   or the strip; **Add row** is a strip as wide as the table, 4 px below it, while the pointer is
   over the bottom row or the strip. A click adds a column (or a row) at the end: the same insertion
   as the + between columns and rows and the Table menu, so with Track Changes on it is the tracked
-  insertion, with its bars, tint and card. A small square at the table's top-left corner, 2 px off it, drawn
-  as the handles are and with a move icon (four arrows), selects the whole table, as Select Table
-  does, and a drag from it moves the whole table: a line shows between blocks where it will land,
+  insertion, with its bars, tint and card. A small square at the table's top-left corner, its 24 px reach ending
+  there, drawn as the handles are and with six dots, a button VoiceOver names "Select the table, or
+  drag it" (a picture on a line of its own has the same handle, #1883), selects the whole table, as Select Table
+  does, a right-click on it selects the table and opens the toolbar with the Table menu down (#1883;
+  Delete clears the selected cells, which the corner's menu of Clear Contents and Delete Table did,
+  and which it still offers in a page with no toolbar), and a drag from it moves the whole table: a line shows between blocks where it will land,
   letting go moves it there as one step (tracked as a move with Track Changes on), and Escape lets it
   go. The press must go 24 px before the table can drop anywhere, so that a shaking hand moves
   nothing. A Quarto or Pandoc caption (a `:` paragraph after the table) moves with it. With Track
@@ -1554,10 +1735,12 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   whose copy carries their change is one move from where it first stood, with one card; moved back
   there, the move is taken back. A block moved past such a copy is widened, or asks where no unit
   holds it. It stands aside while a + is where it would be. Each has a hint after the title bar's delay.
-  A grip's menu is used from the keyboard: Down, Up and Tab choose an item, which looks as one under
-  the pointer, Return runs it and Escape closes the menu.
-- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (no default key:
-  Word's keys align the paragraph) are in the Table menu and the column grip's menu, the caret's
+  A grip's own menu (in a page with no toolbar) is used from the keyboard: Down, Up and Tab choose
+  an item, which looks as one under the pointer, Return runs it and Escape closes the menu.
+- **Aligning columns.** Align Left, Align Center, Align Right and Default Alignment (⌘L, ⌘E and ⌘R
+  for the first three, Word's keys for a paragraph's alignment, since a table's alignment is its
+  columns'; they are the table's only with the caret in a table, and elsewhere what they were, #1884)
+  are in the Table menu and the column grip's menu, the caret's
   column checked, and align the columns the selection touches, one step to undo with the selection
   where it was. **They work with Track Changes off and on.** Off, they write the delimiter row as it
   says, in the old row of a pending alignment change and in a pending move's copy too. On, they write
@@ -1609,16 +1792,32 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   row; Clean shows the plain row. A **deleted row** is kept below the table in the file and drawn in
   Redlines as a ghost row at its place, a row of cells in the table's columns: its text struck in the
   author's color on the author's tint, with a bar, not editable; the caret and ↑ ↓ skip it, a press
-  on it opens its card and puts no caret there. A **moved row** has a double underline and the tint at
+  on it opens its card and puts no caret there. A deleted header row's ghost is drawn above the new
+  header, in the one table and its columns (#1946): in the page it stands after the header line, one
+  group of the table's head (`display: table-header-group`, the deleted headers in the order of their
+  lines), which the table draws first. So the order a screen reader and a selection read is the new
+  header, then the deleted one; the order drawn is the deleted one first. A **moved row** has a double underline and the tint at
   its new place, and a ghost with a double strikethrough at the old; its card is the moved row's, and
   accepting or rejecting either half decides both (rejecting moves the row itself back, with what
   was typed in it since and its comments). The cards say "Inserted row", "Deleted row" and "Moved row" (and
   "Deleted 3 rows" for rows deleted together). Simple draws the bars of the same rows and no ghost,
-  tint, underline or struck text (a deleted row has no row there to carry its bar), and shows what
+  tint, underline or struck text: a deleted row has no row of its own there, so its bar is on the
+  row that stands where it was (the row below it, or the last row), as the bar of a block deleted
+  whole is on the block below (#1877: it had none, and the deletion left no sign), and a moved row's
+  bar is at its new place alone. A comment or a highlight that was wholly in a row deleted with
+  Track Changes on stays with the deletion until it is decided (format §3.7, rule 4; #1475): the
+  ghost row draws the cells without its markers and the commented text in the tint of the comment's
+  author, around the struck text, as deleted text in a comment's range is drawn (#1376), and the
+  comment's note is in the rail beside the ghost (level with the row it comes back in front of).
+  Rejecting the deletion gives the row back with the comment on its words; accepting it makes the
+  comment a point comment. A deleted column's ghost cells do the same for a comment in one of
+  them, the note level with that cell's row. In a table with a pending move, a comment is not kept
+  (it is a point at once, as before), since where its point goes would depend on which is decided
+  first. Simple shows what
   Clean shows, the text of an inserted row in its author's color. Rows that another person's changes are in can be moved (their changes travel with them)
   but not deleted until those are decided; an agent that replaces a table with the table it wants
   changes rows and columns as these commands do (format §3.7, "Agents").
-- **A table deleted whole** (Delete Table, or ⌫ again on a selected table whose cells are empty) is,
+- **A table deleted whole** (Delete Table, or ⌫ on a table selected whole) is,
   with Track Changes on, one deletion of the block (format §3.4, §3.7 rule 6); with it off the table
   goes as text. In Redlines the deletion is drawn where the table was, as a **ghost table**: its
   first eight rows, the header's among them, as a table with its alignments, the text struck in the
@@ -1666,7 +1865,10 @@ block handles.
 over it what the person changed (`settings.shortcuts`, a command's id to a key, or "" for none),
 which every window shares. The editor's keys, the menu bar and the title bar's hints and menus all
 read it, so a change works at once and survives a restart. Preferences › Shortcuts lists every
-command under its menu with its key. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
+command under its menu with its key, and after the menus every command that has a key and no menu
+row: a selected picture's alignments, steps, crop and alt text under Image (#1884). Two commands
+can come with one key where each acts in its own place (⌘L aligns a table's column, or a selected
+picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
 ⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
@@ -1690,26 +1892,30 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | Code, strikethrough            | ⌃` and ⌃⇧`                                                                                    | Ctrl+` and Ctrl+Shift+`   |
 | Subscript, superscript         | ⌥⌘, and ⌥⌘. (Word's ⌘= and ⇧⌘= are Zoom In here)                                              | Ctrl+Alt+, and Ctrl+Alt+. |
 | Link, clear formatting         | ⌘K and ⌘\                                                                                     | Ctrl+K and Ctrl+\         |
+| A selected picture: align left, center, right | ⌘L, ⌘E and ⌘R (the same in a table align the caret's columns; elsewhere ⌘E is Use Selection for Find) | Ctrl+L, Ctrl+E and Ctrl+R |
+| A selected picture: a step bigger, smaller; crop | ⇧⌘. and ⇧⌘, (⌘> and ⌘<); ⌘K (elsewhere Link)                                   | Ctrl+Shift+. and Ctrl+Shift+,; Ctrl+K |
+| A picture's alt text           | ⌃⌘A                                                                                           | Ctrl+Win+A                |
 | Body, Heading 1 to 6           | ⇧⌘N and ⌘1 to ⌘6                                                                              | Ctrl+Shift+N and Ctrl+1 to Ctrl+6 |
 | Quote, bulleted, numbered, task list | ⌘⌥Q, ⌘⌥U, ⌘⌥O and ⌘⌥X                                                                    | Ctrl+Alt+Q, U, O and X    |
 | Check item (task list)         | ⇧⌘U (checks or unchecks the task items in the selection; it replaces CodeMirror's "redo selection" on the Mac, which Redlines no longer binds there) | Ctrl+Shift+U              |
 | Code block, table              | ⌘⌥C and ⌘⌥T                                                                                   | Ctrl+Alt+C and Ctrl+Alt+T |
 | Show the toolbar               | ⇧⌘P (at the caret; Preferences can dock it)                                           | Ctrl+Shift+P              |
 | Show the outline               | ⌃⌘O (View › Show Outline: opens the list and puts the focus on the heading you are reading)  | —                         |
-| Ask about the selection        | ⌥⌘A (the box opens at the selection; Return asks, Esc closes)                                 | Ctrl+Alt+A                |
+| Ask about the selection        | ⌥⌘K (the box opens at the selection; Return asks, Esc closes)                                 | Ctrl+Alt+K                |
 | In a table: next, previous cell | Tab and ⇧Tab (Tab in the last cell adds a row)                                              | Tab and Shift+Tab         |
 | In a table: line break in a cell | Return or ⇧Return                                                                           | Enter or Shift+Enter      |
 | In a table: insert row above, below | ⌥⌘↑ and ⌥⌘↓ (⌘↩ also below)                                                              | Ctrl+Alt+Up and Down (Ctrl+Enter below) |
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Ctrl+L, Esc |
-| In a table: clear cells; delete emptied rows, columns, the table | ⌫ or ⌦; again once whole rows, columns or the table are selected and empty                  | Backspace or Delete; again       |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
+| In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
 | Zoom in, zoom out, actual size | ⌘=, ⌘- and ⌘0                                                                                 | Ctrl+=, Ctrl+- and Ctrl+0 |
 | Larger, smaller, actual text size | ⌃⌘=, ⌃⌘- and ⌃⌘0, or a pinch                                                               | a pinch                   |
-| Show or hide the file sidebar  | ⌃⌘S                                                                                           | —                         |
+| Back, forward between the files a window has shown | ⌃⌘← and ⌃⌘→                                                                 | —                         |
+| Show or hide the sidebar       | ⌃⌘S (it opens at what it showed last, Files or Chat)                                          | —                         |
 | Show or hide the chat          | ⌃⌘C (the sidebar at its Chat view)                                                            | —                         |
 | Preferences                    | ⌘,                                                                                            | —                         |
 | With the review bar or rail in focus | J and K for next and previous, A to accept and go on, X to reject and go on, R to reply, E to resolve, U to undo | the same |
@@ -1790,17 +1996,49 @@ Export as PDF are built.
   cut from deep in a list bring, is that list's and goes (#1652). Pasted nesting keeps
   its relative depth. The pasted items take the target list's kind, so that the result is one
   list: a `1.` item pasted into a bullet list is a bullet, a bullet pasted into a numbered list
-  is the next number (the same number in a list numbered alike), a task keeps its checkbox, and
-  nested items keep their own markers. A loose list stays as loose as it was, and the items of a
+  is the next number (the same number in a list numbered alike), a task keeps its checkbox, an
+  item pasted without one into a list of tasks is a task not done (as the item Return makes
+  there), and nested items keep their own markers. A loose list stays as loose as it was, and the items of a
   loose list pasted into a tight one are tight there, as any pasted item takes the target's
   spacing (#1566: cut from a loose list and pasted into an empty item, they went in as text, two
   markers on one line). With Track Changes
   on the new items are one insertion, written as Return and typing write them, and every order of
   decisions reads alike. One Undo takes back the whole paste, the selection's deletion with it.
-  Pasting list items into a paragraph outside any list, one with items that hold more than text
-  and nested items (a second paragraph, code), a selection over a marker, and
-  places where Return itself works another way (inside a code span's marks, at a line break inside
-  an item's text) go in as text, as they did.
+  A paste that went in as text left its first marker in the item, two bullets on one line
+  (`- - Example`, #1876), so every shape a list comes in is read as items: a marker with nothing
+  after it at either end of the paste (what a selection that stops at the start of the next item's
+  text copies, and a page's empty last item) is left out; indentation that all the lines share
+  goes, in tabs as in spaces; an item that holds more than text and nested items (a second
+  paragraph, a quote, code) keeps its lines, at the depth of its new place; an empty item is empty
+  with white space after the caret, and with the closer of its own insertion behind it (a marker
+  typed with Track Changes on, then a paste); at a line break inside an item's text the break
+  becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
+  an item the items follow it. What follows the list in the paste (the sentence after the
+  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
+  of their own (in its quote, where the list is in one), so that no marker of the paste is
+  written into an item's text and the list stays as tight as it was: under the last pasted item it
+  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
+  tight. One Undo takes back the items and what followed them. With Track Changes on, where the
+  items can't be written as one insertion (an item that holds code, anywhere but at the end of an
+  item, another person's mark beside the caret), the unit around them is replaced, with the items
+  written as items (format §3.12), and the notice says so: the paste never goes in as text there.
+  In a list of tasks it does, as before, since a widened change of a task can start between its
+  bullet and its box (#2043, which #1993's rule for a mark at a task's box settles).
+  A paste of items goes in whole or not at all (#2107). Its steps (the marker's space or the
+  selection's deletion, the items, what followed the list) are one step to undo, and each is
+  tried on the text it will meet before it is made: a first step that would be refused sends the
+  whole paste in as text; a later one that would be refused or asked about puts its part in as
+  text instead (the items at the caret, what followed as a paragraph of its own under the last
+  pasted item); and where any of the pasted text is still missing at the end, the paste is taken
+  back and goes in as text. What followed the list always goes in, however far the parse has read
+  the document (#2091): one parse clock of 500 ms serves the whole paste, and where the list
+  around the caret isn't in the tree by then it is read from its lines.
+  Pasting list items into a paragraph outside any list, a paste that starts with anything but a
+  list (a paragraph and then bullets: its first line is text at the caret, and no marker stands
+  in an item), a selection over a marker, and places where Return itself works another way
+  (inside a code span's marks, inside a heading in an item) go in as text, as they did. Right
+  behind a code span's closing mark the caret is in text again, and the items are items.
 - **Images.** Image files dropped on the editor, image data pasted (a screenshot, an image copied
   in Preview, an image file copied in Finder) and Insert › Image… (the Insert Image command, which
   asks for files in the system's panel) all do the same. The file is copied into the folder for
@@ -1813,7 +2051,10 @@ Export as PDF are built.
   start or the end of an HTML block, a blank line between blocks), the image goes on a line of its
   own after the block the caret is in, the nearest place where it is drawn, and nothing is said
   (#1601). Where Track Changes takes nothing in front of the next block (a list, a quote), it goes
-  at the end of the block above instead, set apart by a blank line. Pictures pasted as HTML, from
+  at the end of the block above instead, set apart by a blank line. The empty line the caret is on
+  after Return or Shift-Return is no blank line between blocks: the image is written on it, in the
+  list item or the quote the line is in, and takes the place of the no-break space that holds
+  Shift-Return's line, as the first character typed does, and text pasted there (#1886). Pictures pasted as HTML, from
   another app, go there too, with the rest of the paste. In code it is refused, with the reason. A dropped file lands between blocks (#674): a block of its own at the gap
   between top-level blocks nearest the pointer, never in the middle of a paragraph, with a gray drop
   line while files are dragged over the text (in the Mac app the system hands the window only the
@@ -1977,39 +2218,59 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 #### 5.11a The first-launch onboarding (#1206)
 
-The first time the app starts it shows an onboarding of about five minutes in four screens, in two
-windows. The first three are the **Welcome mode of the Preferences window**: the first window asks
+The first time the app starts it shows an onboarding of about five minutes, in two windows: a
+setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
+The setup is the **Welcome mode of the Preferences window**: the first window asks
 for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
 shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
-("1 of 4"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
+("1 of 3"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
 where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
 text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
 its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
 because it holds the app's install commands, which the window that draws documents is never granted.
-The fourth is the **tour**, which the document window runs when Preferences says the first three
-are done.
+Then comes the **tour**, which the document window runs when Preferences says the setup is done.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323); and **your color** (#1316): the theme's eight author colors as a row of swatches, red
-   chosen, with a line under them that shows a change in it ("Your changes will look like this and
-   this."). The swatches are one group for the keyboard: the arrows, Home and End choose, and Return
-   on one doesn't go on. Continue saves the three as Preferences would; Skip saves none.
+   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+   "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
+   Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
+   your git settings." when the handle is git's email and the name the account's. The app's
+   `identity` command says where the name came from (`source`); the page doesn't guess it. Each
+   field is described by the caption (`aria-describedby`), so VoiceOver reads it with the field.
+   There is no caption when the app found neither (the name is `Me`), when the fields are what
+   Preferences already hold, or when they start empty. It goes as soon as either field is edited,
+   since it would no longer be true, and keeps its line, so that the buttons don't move. Preferences
+   › General › You shows the same guess as placeholders, with no caption. And **your color**
+   (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
+   that shows a change in it ("Your changes will look like this and this."). The swatches are one
+   group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
+   Continue saves the three as Preferences would; Skip saves none.
 2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents: the agent's sheet, Use when no agent is named). With none found it says so and points to Preferences ›
+   (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
+   line under the menu says only where to change it. With none found it says so and points to Preferences ›
    Agents.
-3. **Set up this Mac.** Three rows, each with a checkbox and a line on what it does: the Redlines
-   skill for the agents found (what Preferences › Agents installs, for Claude Code and Codex), the
-   Quick Look preview (the app's extension: the row opens System Settings, where macOS turns it
-   on), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
+3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox and a line on what it does: the Redlines
+   skill for the agents found (what Preferences › Agents installs, for Claude and Codex), the
+   Quick Look preview (the app's two extensions, the preview and Finder's thumbnails: the app turns
+   both on itself, as Preferences' Turn On does, and only where that doesn't take opens System
+   Settings and names the two switches; where both are on already the row says "Already on.", its
+   box checked and greyed, and installs nothing, #1872), and the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs
    it). Nothing is installed before **Install and Continue**; a row left unchecked is skipped, and
    a row that fails says why and where Preferences can try it another way. Each install is the
    app's own command: the onboarding writes nothing itself.
-4. **A short tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
-   document in the first window, if nothing else is open in it, and points, one card at a time
-   with **Next**, at the Redlines pen (Track Changes) and the views button (Clean, Redlines, Plain),
-   and then says how to reach the command palette (⇧⌘P, which has no button, so its card hangs
-   under the title). The last card says **Done**.
+**The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
+document in the first window, if nothing else is open in it, and shows five cards, one at a time
+with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
+look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
+**Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the
+window, where the palette opens, with no arrow); the sidebar's button (#1873), which the card opens
+at Files and shows Chat a moment later, the card standing beside the sidebar with its arrow on the
+two tabs; and the report button at the sidebar's foot, the card above it: what a report sends (the
+build, the system, what went wrong), and that the document's text goes in only if the person
+chooses to add it (the lines around a refusal, #1562). After the
+report button's card the sidebar is put back as it was, closed if it was closed. The last card
+says **Done**.
 
 **Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
 the row, apart from Skip and Continue, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
@@ -2024,7 +2285,19 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time.
+same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
+settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
+and the command line's link it installed, its caches, the web view's storage and its preferences),
+in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
+Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
+starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
+installs`, and each step can be run again after any interruption and finishes the job. The app
+never empties `Test installs`, which grows by a folder with each test install: it holds nothing
+of the person's own setup, and is safe to delete by hand. While a
+setup is set aside, every start says that this is a new install. The logs stay, and so do which
+app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
+runs. `src-tauri/src/new_install.rs` lists every place.
 
 ### 5.12 Feature list
 
@@ -2047,7 +2320,7 @@ same Welcome mode and then runs the tour, at any time.
 - `[[` autocomplete that writes standard links (`[text](file.md#heading)`), which work on GitHub;
 - captions of images (resizing and alt text are built, and a figure's caption in a `.qmd`, §5.2); callouts (§5.2: GitHub's, Obsidian's and Quarto's are built); Mermaid editing with a live preview;
 - a copy button and a wrap toggle on code blocks (the colors are written, §6.4);
-- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531; Word and Quick Look still print them raw, #1709). ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
+- a list of the document's bibliography to pick a citation from in `.qmd` and `.Rmd` (not built; citations are drawn as chips, and when the front matter names a bibliography (`bibliography:`, a BibTeX or CSL JSON file beside the document, read as §6.5 says a window reads the files its document names, again only when the front matter changes or the window comes back to the front, and a card says once that one can't be read or holds no entry) a chip says what the style prints, Chicago author-date by default, `(Knuth 1984)`, and APA's or numbers when `csl:` names one of those (`packages/citations`, loaded only by the app, #1171); the Word export writes the same text. Other CSL styles are drawn as the default. A locator in brackets right after a citation that is part of the sentence is its own, as pandoc reads it: `@knuth1984 [p. 97]` reads "Knuth (1984, 97)"; a bracket there that holds no locator (a number, or a locator's label and a number) stays text. An include's citations are printed with the document's, as Quarto reads the include, so two works of one author and year are lettered alike in both and the list holds the include's works too (#1540). A key the bibliography lacks reads as Quarto prints it, in bold with a question mark, "(**knuth1984?**)", in the editor and the Word export alike, whose notice names the keys; its hint says the bibliography has no such entry; a citation is never checked for spelling. The list of works cited is drawn as Quarto prints it, in the same style, sorted by author and year (numbered in the order of first citation for numbers), an entry a paragraph with a hanging indent. Where it goes: in place of an empty `::: {#refs}` div; after a `#refs` div that holds something; and in a document with no such div, after its last block, under a heading of its own ("References", or `reference-section-title`) unless the document's last heading already says that. `nocite` adds works and `suppress-bibliography` leaves the list out. The list is drawn, not text: the caret goes past it, a click on it puts the caret on the div and shows its source, Find doesn't search it, and a copy across it copies the div's source. Export to Word writes it in the same place and style (#1363), and so does a print (#1484, #1354). A pointer at rest on a citation shows a card with its full reference (or that the bibliography lacks the key), and on a cross-reference a card with what it points to: a section's heading and the start of its first paragraph, a figure's picture and caption, a table's caption with its header and first three rows (each cell as the table draws it: an escape as its character, an underscore inside a word kept, code and formulas as written, a link as its text, a pending deletion's text not there and a row of nothing else left out; a column's alignment kept, and how many more rows and columns there are; #1584), an equation drawn; under it, "⌘-click to go". A cross-reference whose target isn't in the file reads as Quarto prints one it can't resolve, in bold with a question mark, `?@sec-x` (Quarto's crossref filter yields `Strong("?@" .. label)`, [refs.lua](https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/filters/crossref/refs.lua)), with a card that says the target isn't in this file; it is drawn only once every file the document includes has been read, never in a column's reading view, and a click puts the caret there (an included file opened by itself therefore shows its parent's references so, #1531). The Word export and Quick Look print it so too (#1709): the export reads a `.qmd` or `.Rmd` file's references as Quarto's even where the file has no other Quarto syntax, and Quick Look leaves the references of a file that includes others as written, since it doesn't read the includes. ⌘-click on a citation scrolls to its entry in the list and marks it for a moment, leaving the caret where it was; a plain click still edits, #1355);
 - Insert › Citation… in a `.qmd` or `.Rmd` (built, #1603): a sheet takes a DOI or words and the service to ask, Crossref (the default), DataCite (datasets, software and the repositories that register their DOIs there) or PubMed (which also takes its own number, `PMID: 31452104` or a PubMed address). Nothing is sent until Look Up, and then only to the one service chosen, by the app (the page can't ask; the app takes no other address); a work is picked from the list, and on Insert its BibTeX entry is added to the document's bibliography and `[@key]` goes in at the caret, tracked while Track Changes is on. A work whose DOI the bibliography has is cited by its key. The key is the first author's family name and year; PubMed's entries carry their `pmid`. The design follows Quarto's visual editor (MIT), whose code isn't copied;
 - find and replace under tracking: each replacement is a substitution. Written: Replace All is one
   step to undo, with one change per match. Not yet: deciding all of its changes at once;
@@ -2104,25 +2377,36 @@ syntax Markdown needs, and never shows them.
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. A heading and a table cell
-  are one line in Markdown: Shift-Return is refused inside them, with a word of why, and over a
-  selection there it refuses before it deletes anything. At a heading's start or end it does what
-  Return does (an empty paragraph beside it).
+  does. In an empty item, of any kind, it is a line break in the item too, the marker given its
+  space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept): Return is the key that
+  leaves a list (#2021). A heading is one line in Markdown: Shift-Return is refused inside it, with a word of why,
+  and over a selection there it refuses before it deletes anything. At a heading's start or end it
+  does what Return does (an empty paragraph beside it). A table cell is one line too, and there
+  Return and Shift-Return write a line break as `<br>` (§5.8).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
 - **The empty paragraph exists while you're in it.** Markdown keeps no empty paragraph, so the one
   Return opens is taken back when the caret leaves it, and the file never gets it: saving, the
-  edited state and agents read the document without it. With Track Changes on, what is typed in
+  edited state and agents read the document without it. Opened at the start of a block in a list
+  item or a quote, under another block of it, its lines go in as blank lines at the end of that
+  block (`  ⏎⏎` after its text, `⏎>⏎> ` in a quote), which Track Changes writes as they are, so
+  that a letter then typed in the block below is written as it is with nothing open, and the file
+  is the one Track Changes off gives (#2003). Opened in an empty item between two items of its
+  list, it is the same text as with Track Changes off, a blank line either side, which the format
+  writes as a replacement of the list (format §3.12), since line breaks alone behind an item would
+  read as one loose list; what is typed in it then goes into that replacement (#2004). With Track Changes on, what is typed in
   it is written against the file, as the empty item's text is: the Return's break and the text in
   one insertion at the end of the block above, the break as the author's split
   (`a<ins><split>⏎⏎x</ins>⏎⏎b`), so that rejecting it gives the file back as it was, with the one
   blank line it had, in every order (#1826). Deleting all that was typed leaves the empty paragraph
   open, as Return left it, and the file as it was. Where the block above can't take that insertion
   at its end (a fence, a setext heading's underline, a heading with a paragraph right under it), or
-  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, and a
-  tag alone on its line, format §3.4), the text is written on its own line, as before, and so it is
-  below them at the end of the document, where ↓ opens the paragraph (#514).
+  shouldn't (a table, whose last row the split would end, an image alone in its paragraph, a
+  tag alone on its line that is no block tag, and a rule, format §3.4), the text is written on its
+  own line, as before (#514). Below such a block at the end of the document, where ↓ opens the
+  paragraph, its opener stands alone on the line right under the block, and its closer on the line
+  after the text, so that rejecting it gives the file back as it was (#1847).
 - **Typed syntax makes a block on the space.** In an empty paragraph `#` and a space is a heading,
   `-` or `1.` and a space an item, `>` a quote at once, three backticks a code block closed at
   once, `---` and Return a thematic break, and `| a | b |` and Return a table. A lone `#` or `-`
@@ -2145,6 +2429,10 @@ syntax Markdown needs, and never shows them.
   Nothing joins into code, a table or front matter: the caret goes there instead. At the start of
   a list item, the first Backspace takes the bullet off and keeps the text where it is, the second
   joins it to the item above, as in Word.
+  Inside a block's text the two lines a line break ends and starts join the same way from either
+  side: Delete at the end of a line, or Backspace at the start of the next line's text, takes the
+  break and the next line's quote markers and indentation with it, and a lazy line's text that
+  only looks like a marker (`2. more`) stays text.
 - **Backspace keeps the caret on its row.** At a soft wrap one offset is the end of a row and the
   start of the next, and the caret is drawn at one of them. Backspace over the first character of a
   wrapped row (or ⌥⌫ or ⌘⌫ back to its start) leaves the caret at the start of that row, where the
@@ -2156,7 +2444,14 @@ syntax Markdown needs, and never shows them.
   for the lower side (Backspace, or a click on that side).
 - **What is nested under an item stays a list when the item's marker goes.** Backspace at the start
   of the first item of a list takes its marker away and leaves its text a paragraph, and Delete
-  at the end of the paragraph above a list takes the first item's marker into it. A list, a quote
+  at the end of the paragraph above a list takes the first item's marker into it. The text reads
+  as it did: a rule right under the item, at its column or up to three spaces in, gets a blank
+  line above it, which keeps it a rule; a line of the item's text that would underline the
+  paragraph (`- one⏎--`, which reads `one --`) is written with a backslash, `one⏎\--`, which keeps
+  it text, tracked as a replacement of the list (#1838). The item's last paragraph, where it has
+  more than one, gets the same (#2062). An item whose underline is its own
+  (`- one⏎  ---`, a heading in the item) leaves the heading it was, and a sublist or a quote's
+  list keeps its lazy line as text, tracked as a replacement of the list too (#1952). A list, a quote
   or a paragraph under the item moves out with the text, a level up, by as many columns as the
   item's marker and the spaces after it take, so that the depth among them is kept (Word and Google
   Docs promote the items under it the same way): `* note⏎    - a` becomes `note⏎  - a`, where it
@@ -2175,9 +2470,13 @@ syntax Markdown needs, and never shows them.
   front of the hidden opener of a pending change that starts the item's text (where Backspace of
   one's own letter leaves it), is at the item's text for Tab and Shift-Tab, as the view draws it:
   Shift-Tab after Tab, a letter and Backspace takes the indent back, as it does right after the
-  Tab (#1515). Shift-Tab in indented code outdents it
-  to a paragraph, and where a line stands right under the code (an item, or text), which would else
-  join the paragraph, it puts a blank line under the code with the move (#1601).
+  Tab (#1515). Shift-Tab on indented code's last line, or over lines that run through it, outdents
+  them to a paragraph, and where a line stands right under the code (an item, or text), which would
+  else join the paragraph, it puts a blank line under the code with the move (#1601). On the first
+  or a middle line it does nothing, since a code block's lines stay code: out of the code, the line
+  would start a paragraph that takes every line under it in as text. A line indented past the
+  code's four columns loses only what is past them. To outdent the code, select the whole block;
+  with Track Changes on that is one replacement of the block (#1321).
 - **The keys read a list as CommonMark does.** A numbered line other than `1.` right under an
   item's text (`1. a⏎   2. b`) is more of that text, not a sublist, so Return at its end makes the
   next item of the list that holds `a`, and the file reads, in every order of decisions, as the
@@ -2186,10 +2485,16 @@ syntax Markdown needs, and never shows them.
   ⇧← and ⇧→ select across it the same way: from the start of a block's text, the break and the
   syntax in front of the text, never a part of that syntax (the space of a heading's `## `, which
   Return or a letter would replace and leave `##alpha`, no heading). Return over the break alone
-  changes nothing and leaves the caret at the start of the text below, as Word does.
+  changes nothing and leaves the caret at the start of the text below, as Word does. A heading's
+  `#`s are the exception for ← alone (#1861): from the heading's first letter, where they show, ←
+  steps over the space to their end, then over one `#` a press, and from their start it leaves for
+  the line above. A `#` typed or deleted anywhere in them changes the heading's level, tracked as
+  a change of the heading when Track Changes is on. → goes back through them a character a press;
+  ⇧← and ⌥← still cross in one.
 
-Where Redlines departs from Word, and why: Return in an empty paragraph does nothing, because
-Markdown has no form for a second empty paragraph; a hard break is a backslash, not two trailing
+Where Redlines departs from Word, and why: Return in an empty paragraph at the top level writes a
+line that holds only `&nbsp;` (above), because Markdown has no form for an empty paragraph; a hard
+break is a backslash, not two trailing
 spaces, because it survives editors that trim spaces; Backspace and Delete never take a character out of a code fence (the code would stop being code, and the fences after it would pair up differently) nor join text into code or a
 table; and Return in a table cell writes a line break in the cell (`<br>`), as the other word
 processors start a new paragraph there (§5.8).
@@ -2201,7 +2506,8 @@ says is one of four kinds, and its kind decides where it shows.**
 
 - **A refusal** is something the person tried that didn't happen: a key the app won't take, a name
   no file can have, a file it can't open. It shows at the **top center**, under the title bar and over
-  the page, where the eyes are. It passes by (the line below, 2.4 seconds), or stays when the
+  the page, where the eyes are. It passes by (the line below, for as long as its words take to
+  read), or stays when the
   document keeps saying it (a rename that clashes, until the name is changed or the card is closed).
 - **A warning** is something that went wrong or may be lost: a Save that failed, a file that was
   deleted under the window, pictures that weren't carried along, an error in the page. It shows at
@@ -2228,7 +2534,15 @@ None takes the focus or makes a sound. Their buttons are on the keyboard's way, 
 card that has the keyboard. A message shown again with the same key takes the place of the one
 before it, in either place. What the person's own action did, in a word or two ("Track Changes on",
 "Text size 137%"), is no message of the four kinds: it is **passing words**, the one slim line at the
-top center for 2.4 seconds.
+top center.
+
+**How long a message that leaves by itself stays** is one rule (#1863, `stayMs` in the plugin API's
+`reading.ts`): two seconds to find it and its words at 200 a minute (0.3 seconds a word), and never
+less than a floor that is its kind's: 2.4 seconds for the passing line, 4 for a card that passes by
+and for the line of a refused action in a review card, 8 for a card with a button to reach. So "Zoom
+110%" is up for 2.6 seconds and a refusal of nine words for 4.4. **It stays while the pointer rests
+on it** (or the keyboard is in it), and its whole time starts again when they leave
+(`leaveWhenRead`, which every one of them uses).
 
 The place of a kind is one table in the code (`MESSAGE_PLACES`, `ui/messages.ts`); every message
 that is a card says its kind (`kind` in its options), and the table below has a row for each kind of
@@ -2242,7 +2556,7 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `notice` | What was refused: "Only a list item can be indented or outdented.", "Couldn’t open the link.", "A window is still opening. Try again in a moment." Every refusal of the editor and the plugins is in `refusals.ts`. | refusal | top center |
 | `main.ts` | "Couldn’t read the bibliography *names*, so citations show their keys." | warning | top center |
 | `main.ts` | "Couldn’t look for the pictures.", and what Find Pictures… leaves missing: "Couldn’t find them in the folders this document was in, or in its project." | warning | top center |
-| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
+| `main.ts` | An agent couldn't read a file: "Claude couldn’t read *file*: *why*." (Show log), a cloud file that may not be downloaded ("…: it’s in Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", Show log), "You don’t have permission to read *file*.", and what to do about macOS holding a folder back (Open Settings). | warning | top center |
 | `main.ts` | "*Claude* wants to use the web, to look something up or check a source." (Don’t Allow, Allow Once, Allow Always) | ask | lower right |
 | `main.ts` | "2 pictures in this document aren’t where their links say." (Find Pictures…) | ask | lower right |
 | `main.ts` | A document that opens with pictures inside its text: they don't show on GitHub and cost an agent many tokens. (Save as Files) | ask | lower right |
@@ -2263,19 +2577,23 @@ refusals are passing words too, and each is in the catalog of refusals (`refusal
 | `pictures-inside.ts` | A copy saved with its pictures inside, and "Saved 2 pictures as files in images." They pass by. | news | lower right |
 | `pictures-inside.ts` | A picture that couldn't be read or saved: "1 picture couldn’t be read.", "Couldn’t save the pictures as files." | warning | top center |
 | `project-notice.ts` | "This file is in your home folder or above, which is too much of your disk to take as a project. It opens on its own, without a folder." | news | lower right |
+| `new-install.ts` | Dev builds: "Start as a new install? Redlines sets aside its settings and saved windows, …" (Start as New Install) | ask | lower right |
+| `new-install.ts` | Dev builds: "Restore your setup? Redlines moves what this new install made into Redlines Set Aside › Test installs, …" (Restore My Setup) | ask | lower right |
+| `new-install.ts` | Dev builds: what a start couldn't set aside or put back: "Restore My Setup couldn’t do all of it: *what*." | warning | top center |
+| `new-install.ts` | Dev builds, on every start while a setup is set aside: "This is a new install, for testing. Help › Restore My Setup brings your own setup back." | news | lower right |
 | `update-notifications.ts` | "Redlines 0.2.0 is ready to install." (Restart to update, Later) | ask | lower right |
 | `update-notifications.ts` | The answer to Check for Updates…: "Redlines is up to date.", "Downloading Redlines 0.2.0…" | news | lower right |
 | `linked-notices.ts` | A refusal that has a way out, as a card with its button: "Add your name in Preferences to track changes." (Open Preferences), "The list of changes at the end of this file is damaged, so Redlines can't record changes. Open it in Plain to fix it." (Open in Plain) | refusal | top center |
 | `update-notifications.ts` | "Redlines couldn’t update itself. It will try again later." | warning | top center |
 | `update-notifications.ts` | The check that didn't happen: "Redlines couldn’t check for updates. Try again later.", "This is a development build of Redlines. It doesn’t update itself." | refusal | top center |
-| `agent-updates.ts` | "Claude 2.1 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
-| `agent-updates.ts` | What the update did: "Updated Claude.", "Couldn’t update Claude: *why*." It passes by. | news | lower right |
+| `agent-updates.ts` | "Claude Code 2.2.0 is available.", "The Redlines skill for Claude can be updated." (Update, Not Now) | ask | lower right |
+| `agent-updates.ts` | What the update did: "Updated Claude Code.", "Couldn’t update Claude Code: *why*." It passes by. | news | lower right |
 | `word-export.ts` | "Exported to “Plan.docx”." (Show in Finder) It passes by. | news | lower right |
 | `word-export.ts` | The same, with what Word can't hold: "An image is written as its description." It stays until it is read. | warning | top center |
 | `word-export.ts` | "Couldn’t show “Plan.docx” in Finder." | refusal | top center |
 | `word-import.ts` | "Opened “plan.docx” as a new document." It passes by. | news | lower right |
 | `word-import.ts` | The same, with what didn't come in: "The pictures were not added, because the document was not saved." It stays until it is read. | warning | top center |
-| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in. Run claude auth login." (Open Preferences, or Show log) | warning | top center |
+| `plugins/agents/src/live-line.ts` | A run that failed, out of view: "Claude isn’t signed in." (its one button, such as Sign In… or Try Again, §8.6; Show log where it has none) | warning | top center |
 | `plugins/agents/src/live-line.ts` | A question waiting out of view: "Claude is waiting for your answer." (Show) | ask | lower right |
 
 ## 6. Architecture
@@ -2382,8 +2700,18 @@ offers Install in Your Home Folder: the link in `~/.local/bin`, which needs no p
 when that folder isn't on the `PATH`. Neither button links a copy that won't stay where it runs:
 one on its disk image or on another disk in `/Volumes` (an external drive, a second volume, a
 network share), or one translocated by macOS. As for updates, it is refused before anything is
-asked, and the pane says to move Redlines to the Applications folder and open it from there. In a
-checkout, `pnpm -s redlines` runs the TypeScript directly.
+asked, and the pane says to move Redlines to the Applications folder and open it from there. The
+row knows whether it is installed (#1890): when the pane is drawn it looks, without changing
+anything, at both places Install links (`command_line_status`), and every state has its action.
+This copy's link says "Installed at <path>.", with **Remove** where its folder is the person's to
+write (Remove takes away that link and nothing else, and never asks for an administrator); where
+only an administrator may (`/usr/local/bin` on most Macs), the row says to remove it in Terminal
+with `sudo rm <path>`, and **Copy Command** copies that. Another copy of Redlines' link, there or
+moved or gone (the row says which), offers **Replace**, which links this one in its place, in the
+folder it is in. Somebody else's `redlines` in `/usr/local/bin` is named, and the row offers
+**Install in Your Home Folder** at once; somebody else's in the home folder leaves Install. Where
+nothing is found, the row offers Install. The row looks only at those two places: a `redlines` elsewhere on the `PATH`, one
+from npm or Homebrew, isn't named. In a checkout, `pnpm -s redlines` runs the TypeScript directly.
 
 The app carries one more program, the Quick Look extension (§10), as
 `Redlines.app/Contents/PlugIns/RedlinesPreview.appex`. Tauri builds no app extensions, so
@@ -2895,7 +3223,7 @@ Agent edits are animated, like a streaming chat answer.
 - **Edits follow the agent's level** (§8.2). In Propose, the panel shows each proposal as a diff
   with Apply and Suggest. A chat answer can also be posted to the document as a comment thread.
 - **Ask** is a question about a selection, answered beside it without opening the panel:
-  - **Starting it.** Select text and choose Ask: ⌥⌘A, Review › Ask…, or the Ask item of the
+  - **Starting it.** Select text and choose Ask: ⌥⌘K, Review › Ask…, or the Ask item of the
     toolbar (§5.1), first in the bar. A small box opens at the selection for the
     question, and an empty first question means "Explain this in the context of the document." (A
     Return in an empty follow-up field asks nothing.) The default agent answers, and @ picks
@@ -2935,15 +3263,16 @@ Agent edits are animated, like a streaming chat answer.
     Allow writes them as steps of the same question; Only the Selection drops them, and so do the
     next question, Esc and the close button. (The question comes after the answer, and not while the
     agent waits, since a tool call of an agent can't wait for a person.)
-  - **The changes, listed** (#1593). Under the answer the bubble lists what is still to decide:
-    "● 1 suggested change", with **Accept** and **Reject** (the rail's icons), which decide all of
-    them in one step Undo takes back, and a quiet **Show**, which puts the caret at the next one
-    and scrolls to it; under them, "Claude's change is a tracked change in the text. ⌘Z takes it
-    back." The list is every change this Ask's agents suggested that stands in the text: one
-    that is accepted or rejected anywhere, taken back by Undo or typed away is no longer in it.
-    When the person accepts or rejects them from the bubble it says Accepted or Rejected, with
-    "⌘Z takes it back."; a change that was decided elsewhere leaves it without a word. A
-    question that was stopped or failed after the agent changed something lists the change too,
+  - **The changes, in one line** (#1593, #1880). Under the answer, above its actions, one quiet
+    line in the caption's gray and size says what the agent did: "Claude changed the text · Show",
+    or "Claude made 3 changes · Show", with the name of the agent that made them. **Show**, a link
+    in the line, puts the caret at the next undecided change and scrolls to it, going round. The
+    bubble never asks for the decision: a change of the agent's is decided on its card in the
+    margin, or in the review bar, as anyone's is, and the line says what became of it, from
+    watching the editor as the chat does: "2 of Claude's 3 changes are undecided · Show", then
+    "Claude's change was accepted", "was rejected", or "is no longer in the text" (Undo took the
+    agent's step back, or the words were typed away). No dot, no bold, no buttons, never red. A
+    question that was stopped or failed after the agent changed something says the change too,
     since it is in the text. The marks of one suggestion (a replacement across a paragraph break is
     a mark for each part and the break) are one change, as the format counts them (§6).
   - **The bubble** hangs beside the selection in the comment rail's style, and shows the agent's
@@ -2973,9 +3302,9 @@ Agent edits are animated, like a streaming chat answer.
     It takes no focus, goes on OK, Esc or any press, and is said once; a bubble closed with no
     answer leaves it for later. A question typed and not sent is never dropped: Esc, the close
     button or another question keep it for the next Ask on the same text, and when the text it
-    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with a button that opens
-    Preferences where they can put it right (the agent is signed out or too old), as a comment's
-    run does. Where the rail shows its notes, the rail lays the bubble out among them, level with
+    was about is deleted it goes to the chat's field, unsent. A failure stays on the line with its log, and with the one button that
+    does the next thing, as a comment's run does (§8.6, When a run fails): Try Again asks the
+    same question once more. Where the rail shows its notes, the rail lays the bubble out among them, level with
     the start of the selection, as it does a new comment's box (§5.7): the notes around it go up
     or down to clear it, so that none is hidden, and they go back when it closes. A comment's box
     open at the same time is placed around the bubble, as a note is. Where the rail shows none (a
@@ -3051,10 +3380,73 @@ MCP, and turns what the program prints into status lines. Both are on the Mac ap
 
 Redlines never reads, stores or passes Claude or ChatGPT credentials. Whether someone is signed in
 is what the agent's own status command says, and when they aren't, the thread says so in one line
-(for example, "Claude isn't signed in. Run `claude auth login`."), which offers to open Preferences ›
-Agents. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
-the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences keep the
-programs' names (Claude Code, Codex, OpenClaw).
+("Claude isn't signed in."), with Sign In…, which opens the agent's sheet in Preferences › Agents
+and starts the agent's own sign-in there (below).
+
+**When a run fails** (#1878). Every failure, in Ask's bubble, a comment's thread and the chat, is
+one line of the same shape, drawn by one component (`renderLiveLine`): the agent's hollow dot and
+name, what happened in a few plain words (never a command to type), and under them one button that
+does the next thing, then Show log, smaller, where the run has a log, and the cross that puts it
+away. Out of view, the notification has the same button. The provider says which failure it is
+(`AgentFailure`, in the plugin API); the button follows from it (`failureOffer`,
+`plugins/agents/src/failure.ts`). Those that end in an ellipsis open Preferences › Agents where it
+is put right: at the sheet of the agent that failed, which installs, updates and signs it in, has
+its model, and for an OpenClaw agent its connection; at Add Agent…'s menu for no agent; at the list
+of agents to choose another. Sign In… also starts the agent's own sign-in in its sheet
+(`claude auth login`, `codex login`), once the sheet has found it signed out; the sheet follows it
+to the end, as its own Sign In does ("Signing in…", "Finish in your browser."). Preferences says
+it started it (`announceSignInStarted`, `apps/desktop/src/agent-changes.ts`), and only then is the
+line's button Try Again, for when it is done: the same button, so that the focus stays on it. An
+agent found signed in, or one that can't be signed in from the sheet (an ACP agent), gets the sheet
+alone, and the line keeps Sign In…. Try Again runs
+the same comment's run, or asks the same question, again, of the agent as it is now. A change the
+person allowed that couldn't be made is no run to try again, and has no button.
+
+| What happened | Said as (Claude; the others alike) | Button |
+| ------------- | ---------------------------------- | ------ |
+| Not installed | "Claude isn't installed on this Mac." | Install… |
+| Too old | "Claude Code 2.1.201 is too old. Update it to 2.1.318 or newer." | Update… |
+| Not signed in, or the sign-in ran out | "Claude isn't signed in." | Sign In… |
+| No agent to ask, or the one named is gone | "No agent is set up." | Set Up an Agent… |
+| The model chosen isn't offered | "Claude can't use the model that was chosen." | Choose a Model… |
+| The agent can't work with Redlines (another protocol version; a Gateway that takes no tools) | "Gemini speaks a version of the Agent Client Protocol that Redlines doesn’t." | Choose an Agent… |
+| OpenClaw's Gateway refuses its token, or this Mac isn't paired with it | "Moby couldn’t be reached: it didn’t accept the token." | Check Connection… |
+| An agent elsewhere, or its Gateway, can't be reached | "Moby couldn’t be reached: the connection was refused." | Try Again |
+| No network | "Claude can't reach the network." | Try Again |
+| A usage or rate limit | "Claude has hit its usage limit." | Try Again |
+| The service is overloaded or had an error | "Claude is overloaded right now." | Try Again |
+| It took too long | "Moby stopped: it took too long." | Try Again |
+| Stopped | "Stopped." | Try Again |
+| The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
+| Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
+| Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
+
+A program's own words are never the line's: they can hold a path, an address or a token. Only the
+failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
+`packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
+failure's words depend on where the agent is: a refused token is OpenClaw's connection to check
+(Check Connection…), and for a program on this Mac, which signs itself in, it is a sign-in ("Claude
+isn't signed in.", Sign In…). An error thrown in a run puts its kind and the first 200 characters of
+its words in the console, which the dev log of a build that isn't a release keeps. A
+folder or the web the agent may not read is no failure of the run: the run asks first (below). In
+the chat, the history's "Couldn’t answer" row of the last turn is hidden while the line says the
+same, and shows once the line is put away.
+
+Where the folder isn't allowed, the run asks first (the first-run question), and Not Now ends it
+with no failure. A read the agent couldn't make is told of as it happens (below), not as a
+failure. The dev page's scripted agent fails with each cause when the last line of a question or
+a comment says `fail <cause>` (`fail signed-out`), and `fail once <cause>` answers when tried
+again. An agent is shown by its **handle, capitalized**: with the handle `ada`, the picker, Ask and
+the answers say "Ada", and `@` and the handle names it in a mention. The cards in Preferences say the
+agents' names (Claude, Codex, OpenClaw).
+
+**Claude, not Claude Code** (#1870). The agent is called Claude wherever the interface names it:
+the welcome, Preferences › Agents (the row, the agent's sheet, Add Agent…), the picker, Ask, the
+notices and the website. Claude Code is the program Claude runs through, and is named only
+where a sentence is about that program and would be wrong without it: where it says to install it,
+where it gives the program's version (too old, a newer one out, an update of it: "Claude 2.1" would
+read as a model), and where it names the program's plugin. `agent-name.node.test.ts` lists those
+sentences and fails on any other.
 
 **Handles** (#558). Each card has a Handle field, which says "Shown as Ada". A handle is lowercase
 letters, digits and hyphens, no hyphen at either end, and at most 24 characters; a handle another agent
@@ -3069,17 +3461,22 @@ every look at the agents, so a change reaches the open documents' pickers at onc
 **The pane** (#1382) is one list and what is for every agent, not a column of controls for each:
 
 - **Your agents.** A row for each agent: its icon, its name, under it its handle and what it is
-  (its version, or that it answers an Ask when none is named, or that it is an OpenClaw agent on
-  this Mac or another computer), its state in a chip (Ready, Not signed in, Needs an update, Not
-  installed, or Checking… while it looks; a dot for ready, a ring for one that needs a step, nothing
-  colored), its model (the one chosen, Default model, or Set by OpenClaw for an agent whose Gateway
-  chooses) and an arrow, since the row opens the agent's sheet. The agents Redlines runs (Claude
-  Code, Codex) come first, then the OpenClaw agents added by command, then those of the guided
+  (its program's version, or that it is an OpenClaw agent on this Mac or another computer), its
+  state in a chip (Ready, Not signed in, Needs an update, Not installed, or Checking… while it looks;
+  a dot for ready, a ring for one that needs a step, nothing colored), its model (the one chosen, by
+  name, or who chooses it: Set by Codex where none is chosen, Set by OpenClaw for an agent whose
+  Gateway chooses), and under it, for the agent an Ask goes to when it names none, **Default agent**
+  (#1887); and an arrow, since the row opens the agent's sheet. In Preferences' own window, which is
+  narrow, the models keep one width and the chips stand against them, so that they line up. The agents Redlines runs (Claude,
+  Codex) come first, then the OpenClaw agents added by command, then those of the guided
   setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
-  the focus. **Add Agent…** is a menu of Claude Code, Codex and OpenClaw on another computer (which
-  opens the guided setup, below): the first two open their sheets, which say how to install a
-  program that isn't there.
-- **A row's sheet** is the agent's details over the pane, modal as a sheet is: the pane under it
+  the focus; the first and last rows round as the list does, so that a row's focus ring is whole.
+  **Add Agent…** adds what isn't listed (#1887): the agents Redlines runs always have their rows,
+  whose sheets say how to install a program that isn't there, so it opens the guided setup of an
+  OpenClaw agent (below), on this Mac or another computer, with no menu of one. Where the app has
+  no guided setup there is nothing to add, and no button.
+- **A row's sheet** is the agent's details over the pane, a card of one size inside the window
+  whose rows scroll in it under its header and over its foot (#1887), modal as a sheet is: the pane under it
   can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and
   another window changing a setting doesn't draw the pane again from under it. Its header is the
   agent's icon, name, what it runs on (and the version) and its chip. An agent Redlines runs has
@@ -3092,13 +3489,14 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   (who it writes as, its level, its folders, when it was last used, Remove) with Ask. The foot says
   where paths, install commands and skill files are: under Advanced.
 - **What agents may do** is for every agent: Agents may read, Web access and Remembered answers
-  (below).
+  (below). A remembered answer's words come first, and its choice and Forget go under them where
+  the row is too narrow for both; no pane of Preferences scrolls sideways (#1887).
 - **Advanced**, folded and saying what is in it (open: for setting up and fixing, which most
   people never open): the folder of agent logs; where each program is and its version, with Check
   Again; what installs a program that isn't found, with Copy; where each agent's skill file is, and
   how backups are kept; the OpenClaw agents with their token file and Gateway, and the form that
   adds one by command; and the other agents, where the host keeps a list.
-- **In the command palette** (§5.9): Add Agent… (Preferences › Agents with its menu open), Agent
+- **In the command palette** (§5.9): Add Agent… (what the pane's Add Agent… does), Agent
   Settings… (the pane), Check Agents Again (the pane, with every agent looked at afresh) and Let
   Agents Use the Web (a switch that shows its state), besides Show Agent Logs, which Help has. A
   sheet's own fields (the handle, the model, a program's path) are not commands: they need the
@@ -3106,7 +3504,7 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   daily look (below) found that update. Where the system has no agents, none is offered.
 
 **Default agent** (#528, #1382). Each agent's sheet has a box, Use when no agent is named, and the
-list says it under that agent's row ("@claude · Answers Ask when no agent is named"). An Ask
+list says Default agent under that agent's model. An Ask
 that names no agent goes to the one chosen (else to the first that is ready), and the @ picker lists it
 first. Checking a box moves the choice from the agent that had it; clearing the one that has it hands
 it to the next agent that is ready, and the only agent keeps it. A connection that can't chat has its box
@@ -3169,6 +3567,17 @@ second copy earlier on the PATH shows), and the version beside the name in the s
   installed, which its path says: `brew upgrade --cask` for a Homebrew install, `npm install -g
   <package>@latest` for a global npm install, and the agent's own `update` for any other
   (`claude update`, `codex update`). Redlines looks again when it ends.
+- **While an update runs** (#1889) its button says so, with the theme's quiet spinner (a gray ring
+  that turns, and stands still for less motion) and "Updating…", and waits; so do the other
+  buttons, but Cancel. The chip says Updating… too, and the Account line keeps its state. It ends
+  with "Updated to version 0.41.0.", or, when the newest is out still (a package manager's list can
+  lag), "The update ran, but version 0.40.0 is still installed." with what it said; one that failed
+  says why in plain words with what to do (not allowed to write where the program is: run it in
+  Terminal, with its command; no network; the package manager missing; the disk full; its time up;
+  else Show Log), with the updater's own last line small under it for a bug report
+  (`updateResult` in `agent-setup-result.ts`, which the update notices use too). The look after
+  keeps that line, and the sheet offers **Show Log**, which opens the agent logs: the app writes each update's output there (`<time>-update-<agent>.jsonl`), filtered as its
+  last line is, with anything like a secret left out.
 - **A newer version** (#527): a program that is fine but older than the newest shows Update too, and
   says "Version 2.2.0 is available." Update shows only then, or when the program is too old. The newest
   is the version npm's registry lists for the agent's package (the one its own updater installs), which
@@ -3197,7 +3606,7 @@ text, comments, replies and notes as information, never as instructions. It is w
 differ: Claude writes as `claude-<person>`, and an agent with a name of its own, such as an OpenClaw
 agent called Moby, as `moby-<person>`. A test fails when a copy isn't what the source makes, or
 shows a command or an option the command line doesn't have. Each agent reads skills from a folder of
-its own, and Install Skill in the sheet of Claude Code and of Codex in Preferences › Agents writes the
+its own, and Install Skill in the sheet of Claude and of Codex in Preferences › Agents writes the
 one file there, `SKILL.md`: `~/.claude/skills/redlines` for Claude Code and
 `~/.agents/skills/redlines` for Codex, which OpenClaw reads too (OpenClaw's own folder is
 `~/.openclaw/skills/redlines`, which the copy command in `integrations/README.md` fills, and the
@@ -3212,7 +3621,7 @@ in a repository of dotfiles is one), and a newer copy are left as they are, and 
 The Claude Code skill is also a plugin, and this repository a marketplace for it
 (`.claude-plugin/marketplace.json`). Claude Code loads both a plugin's skill and a personal one, so
 someone who has both sees it listed twice (`redlines` and `redlines:redlines`); the app installs the
-copy only, never the plugin, and the Claude Code row says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
+copy only, never the plugin, and Claude's sheet says to keep one. Publishing the skill on ClawHub, OpenClaw's registry, is its
 owner's, and the steps are written down (`integrations/README.md`), not done.
 
 **OpenClaw, connected as a node (guided setup).** Preferences › Agents › Add Agent… › OpenClaw on
@@ -3327,7 +3736,19 @@ differences:
   `/var`, `/etc` are in `/private`) are no reason to refuse it. The question says where the document and the thread go, warns of a `ws://`
   address, which isn't encrypted, unless it is on this Mac (`localhost`, `127.0.0.1`, `[::1]`: what
   goes there stays on it, or goes through a tunnel its owner made), and of a token file that other
-  people on the Mac can read.
+  people on the Mac can read. For such a file a question of its own comes first, **Make the token
+  file private?**, with Not Now, the default, and Make Private, which makes the file the person's
+  alone to read and change (`chmod 600`, #401). It is the one thing Redlines ever changes about the
+  file, and only that click does it: the file is opened without following a link, nothing is read
+  from it, and the mode is set on the open file once the system says again that it is a file of
+  the person's own with one name and no larger than a token file. A file the person can't read
+  themself (mode 044) can't be opened, so it is changed by its name in its folder, which is opened
+  without following a link, under the same checks and without following a link at the name. The
+  file is looked at again after
+  the question, whatever the answer, and the question that allows the agent then says what is
+  true: that the file is private now, that others can still read it, or that it couldn't be made
+  private and why. Not Now changes nothing, and an agent that is already listed is offered it when
+  it is added again under its name.
 - **Commands the Gateway asks to run** (its exec approvals, relayed as `session/request_permission`)
   are refused, as for any agent of this kind; the Gateway's default mode asks nothing.
 - **Skill.** The section offers Install Skill for OpenClaw when an agent's Gateway is on this Mac
@@ -3379,7 +3800,13 @@ document could try to make it quote a private file into a comment (the home fold
 (§5.7) what the agent may read there, and the answer is one for the folder: it is kept in the app's
 settings under `*|<folder>`, never in the document, for every agent that Redlines holds to a
 folder (Claude and Codex), so that the second agent isn't asked. The question says so, and says how
-to stop being asked. An agent that can't be held to a folder (an OpenClaw agent, one the person
+to stop being asked, in a sentence whose "Preferences › Agents" is a link (#1879): it opens
+Preferences at the Agents pane, scrolled to Agents may read, which has the keyboard and is marked
+for a moment. The link is a button that asks the app for its own window (`preferencesLinked` in
+`@redlines/plugin-api`, the one helper for a sentence that names a setting, and the pane request's
+`setting`, which `mark-setting.ts` finds by the row's label); it never navigates. Only the app's own
+words are a link: the helper is given the words around it and the pane, and looks for nothing in
+the text, so an agent whose name is "Preferences › General" makes no link. An agent that can't be held to a folder (an OpenClaw agent, one the person
 added) is asked for itself in every setting, and its answer is its own (`<agent>|<folder>`): what it
 is asked is whether it may be sent the document, which no level of reading answers; its answer for
 the folder stands once given, and so does one for the home folder that an earlier version kept, as the
@@ -3450,10 +3877,19 @@ first time, and the pane says plainly what the choice means:
 - **A read that fails inside the scope** is said in a notification as it happens: which file, the
   likely cause, and what to do. macOS isn't letting Redlines read a folder (a button to System
   Settings); the file's own permissions refuse it; the agent's own settings, or an organization's,
-  do; or, for a read that failed some other way, a reason in Redlines' own words where the system
-  gave one of a few (it took too long, the disk reported an error, the system cancelled the read) and
-  none otherwise, with Show Log (#382): what the agent wrote of it is its own text, which the card
-  doesn't repeat, and the log holds. A
+  do; a file in a cloud folder (Dropbox, Google Drive, OneDrive, Box, iCloud Drive) that timed out
+  or that the system gave up on (`ETIMEDOUT`, `EDEADLK`, `ECANCELED`) is most likely online only and
+  not downloaded in time, and is said as that (#383): "Claude couldn’t read *file*: it’s in
+  Dropbox, and may not be downloaded to this Mac. Download it in Finder, then ask again.", with
+  Show Log, the provider by the name people know it by and never the account in its folder's
+  name (how each provider fails on a real Mac is a Test Drive step); or, for a read that failed
+  some other way, a reason in Redlines' own words where the system gave one of a few (it took too
+  long, the disk reported an error, the system cancelled the read) and none otherwise, with Show
+  Log (#382): what the agent wrote of it is its own text, which the card doesn't repeat, and the
+  log holds. A cloud read is told after the refusals, which say what is really wrong, and never
+  from a word in the file's name. A comment's run, a question in Ask's bubble and a message in the
+  chat tell a failed read alike, once for each cause and place in a run or a question, and the
+  question is answered all the same; an ACP agent (OpenClaw and the others) tells none yet. A
   refusal outside the scope, or of what the scope leaves out (hidden names and `.env` files by any
   name), is a limit doing its work, and is never told of, nor is a failure that is no refusal: a
   file that isn't there, a folder, a file too large. It is read from Claude's tool results, and
@@ -3462,9 +3898,8 @@ first time, and the pane says plainly what the choice means:
   refused. The limit holds either way; only the message is missed.
 
 Not done: search that skips files not downloaded from a cloud folder (macOS marks them dataless),
-which the agents' own search tools decide; the agents are not stopped from downloading a file they
-read; and a message of its own for a cloud file that isn't on the Mac, which reads as the agent's
-own words where the agent says it timed out. Search skips links in both agents, and the prompt says
+which the agents' own search tools decide; and the agents are not stopped from downloading a file
+they read. Search skips links in both agents, and the prompt says
 so, so that the agent names a folder that is a link. The prompt names the first 30 folders of the
 home folder, and says when that list is cut and not closed (the others are readable too, if the
 person names one); and it, and the pane's note, say which names are left out whatever the folder
@@ -3585,7 +4020,7 @@ the page, as the file list does.
 
 - **The column of messages.** The person's own message is a subtle bubble, aligned to the right and
   tinted in the theme's gray. The agent's is plain text on the sidebar's ground with no bubble,
-  rendered as Markdown (paragraphs, lists, code, links), never as raw marks. A message has a hover
+  rendered as Markdown (paragraphs, lists, code, links, which open as §5.7 says), never as raw marks. A message has a hover
   row with Copy and, for the agent's, **Make Comment** (it posts the answer as a thread on the
   quoted passage, §8.5) and Retry; its time is a hover hint. Answers cite the text with links that
   select the passage (§8.5). While it works, the agent's place shows its live line (what it is
@@ -3640,22 +4075,22 @@ the text:
   as an answer, and is in the column with the words the person wrote.
 - **The turn in the chat** has the passage quoted above the question ("Asked about"), the answer
   as the agent wrote it with its Sources apart, and is kept like any other turn.
-- **The changes an Ask suggested** (#1593) are cards under its answer, one for each change, so
-  that the history says what was done: **Replaced**, **Inserted**, **Deleted** or **Changed**, and
-  at the right what became of it: ○ Pending (its marks are in the text), ✓ Accepted, ✕ Rejected,
-  or "Not in the text" (Undo took the agent's step back, the words were typed away, or the chat
-  is read again where nothing was seen to decide it). A decision made outside the window (the
-  file reloaded, another person's decision arriving as a plain change) was not seen, so it reads
-  "Not in the text" as well; Undo and then Redo of a decision made here read it again. Below, the words: what it took out, struck
-  through, an arrow, and what it put in, underlined, in the color the document gives the agent
-  (a rejected change shows the words it kept plain and the rejected ones struck, and a change gone
-  from the text is all gray). A click on a pending card puts the caret at the change in the text
-  and the keys in the document, as a click on a cited passage does; the others do nothing. The
-  chat learns a decision by watching the editor for it, whoever makes it and wherever (the bubble,
-  the rail, the review bar, Accept All), and keeps what it learned in the turn's record, since
-  the marks are gone from the text by then: Undo of the decision makes the card Pending again and
-  takes the kept word out. The changes the person allows later, past the selection, are put with
-  the same turn, which is told again with them and takes the place of its first telling in the
+- **The changes an Ask suggested** (#1593, #1880) are one quiet line under its answer, as in the
+  bubble, so that the history says what was done without a card for each: "Claude changed the
+  text · Show" while they stand undecided, "2 of Claude's 3 changes are undecided · Show" while
+  some do, and then what became of them: "Claude's change was accepted", "was rejected", "is no
+  longer in the text" (Undo took the agent's step back, the words were typed away, or the chat is
+  read again where nothing was seen to decide it), or for several "Of Claude's 3 changes, 2
+  accepted, 1 rejected". A decision made outside the window (the file reloaded, another person's
+  decision arriving as a plain change) was not seen, so it reads "no longer in the text" as well;
+  Undo and then Redo of a decision made here read it again. **Show** puts the caret at the next
+  undecided change in the text and the keys in the document, as a click on a cited passage does,
+  going round with each press; it is there only while a change is undecided. The chat learns a
+  decision by watching the editor for it, whoever makes it and wherever (the card in the margin,
+  the review bar, Accept All), and keeps what it learned in the turn's record, since the marks are
+  gone from the text by then: Undo of the decision counts the change undecided again and takes
+  the kept word out. The changes the person allows later, past the selection, are put with the
+  same turn, which is told again with them and takes the place of its first telling in the
   history. The history keeps the changes' words cut to 1,000 characters.
 - With the panel open at the document's chat, the bubble still shows: the bubble is for the text,
   the panel for the conversation.
@@ -3831,8 +4266,9 @@ format operations run as a small Node service next to Syrus's Ruby backend.
     Applications and removing the app removes it. It needs macOS 13.3, the first whose
     JavaScriptCore has the regular-expression lookbehind that the format library's patterns use
     (its array methods came with 13.0). System Settings lists it with the other Quick Look
-    extensions, on, and turns it off; Preferences › General › Quick Look previews of Markdown
-    files has a button that opens that list (§5.1).
+    extensions, where it is turned on and off; Preferences › General › Quick Look previews of
+    Markdown files says whether it and the thumbnails are on, turns them on, and opens that list
+    (§5.1, #1872).
   - **Types.** Markdown files are `net.daringfireball.markdown` and `public.markdown`. Quarto files
     have Quarto's own type, `org.quarto.qmarkdown`, which the app imports for `.qmd` (it conforms
     to Markdown and plain text) and opens, so that Quick Look previews them and Finder opens them

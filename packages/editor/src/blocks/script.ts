@@ -69,17 +69,19 @@ type KeyName =
  * A step of a script: a key, text typed over the selection as the keyboard types it, an agent's
  * edit (a paragraph of its own at the top of the document), a command of the registry run by its
  * id (the image size's, #526), a decision on the first pending
- * change (accepted or rejected, where the format decides it), or Track Changes switched on or off
- * for this editor.
+ * change (accepted or rejected, where the format decides it), Track Changes switched on or off
+ * for this editor, or a picture written where the caret is.
  */
 export type Step =
   | KeyName
   | { type: string }
-  | { paste: string; plain?: boolean }
+  | { paste: string; plain?: boolean; html?: string }
   | { agent: string }
   | { command: string }
   | { decide: 'accept' | 'reject' }
-  | { tracking: boolean };
+  | { tracking: boolean }
+  /** A picture written where the caret is, as a pasted one is once its file is saved (`ImageSpot`). */
+  | { image: string };
 
 /** What `checkInvariants` holds every script to, by name, for a script to skip with a reason. */
 export type Invariant =
@@ -134,6 +136,9 @@ export interface Script {
   tc: boolean;
   /** Whether line break marks (¶) are shown (Preferences › Editor, #161). Default: hidden. */
   lineBreakMarks?: boolean;
+  /** The file's Markdown: `pandoc` for a Quarto document (its callouts, attribute blocks). Default
+   * `gfm`. */
+  dialect?: 'gfm' | 'pandoc';
   /** The ids, in order, of the document's shortened markers and then of the marks the keys make. */
   ids?: string[];
   /** Whose the document's shortened markers are: a handle. Default: the editing author's, Ada's. */
@@ -386,6 +391,7 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
     author: ada,
     tracking: script.tc,
     showLineBreakMarks: script.lineBreakMarks ?? false,
+    ...(script.dialect ? { dialect: script.dialect } : {}),
     // The notice of a widened edit says what was written; a refusal is what a row is held to.
     onNotice: (message) => {
       if (!isWidenedNotice(message)) refusals.push(message);
@@ -430,6 +436,8 @@ function play(editor: Editor, step: Step): boolean {
     forceParsing(view, view.state.doc.length, 5000);
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', step.paste);
+    // What a browser or Word puts beside the text: the paste is read from it first.
+    if (step.html !== undefined) clipboardData.setData('text/html', step.html);
     const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
     // Paste as Plain Text: the text goes in as text, whatever it is.
     if (step.plain) plainPastes.add(event);
@@ -445,6 +453,10 @@ function play(editor: Editor, step: Step): boolean {
     return editor.commands.run(step.command);
   } else if ('tracking' in step) {
     editor.setTracking(step.tracking, { inFile: false });
+  } else if ('image' in step) {
+    // The whole document parsed first: the spot reads its place from the tree.
+    forceParsing(view, view.state.doc.length, 5000);
+    return editor.imageSpot()?.insert([step.image]) ?? false;
   } else {
     const mark = parse(editor.getDoc()).marks.find((m) => m.kind !== 'split' && m.kind !== 'cmt');
     if (mark) {

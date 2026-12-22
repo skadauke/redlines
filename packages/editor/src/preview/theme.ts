@@ -25,8 +25,14 @@ export function space(kind: keyof typeof SPACE): string {
 
 type ThemeSpec = Parameters<typeof EditorView.baseTheme>[0];
 
-/** The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. */
-const QUOTE_CLIP = 'inset(var(--rl-clip-top, 0px) -100vw var(--rl-clip-bottom, 0px) -100vw)';
+/**
+ * The clip that keeps a quote's bar out of the space around the quote, and leaves its sides. Where
+ * the quote goes on through the space, above the line or below it (#1904), or there is no space on
+ * a side, that side isn't clipped: a pixel past the line, since a clip at its edge cuts the border
+ * a pixel short where the line's height is fractional, and the bar shows a seam.
+ */
+const QUOTE_CLIP =
+  'inset(var(--rl-quote-clip-top, var(--rl-clip-top, -1px)) -100vw var(--rl-quote-clip-bottom, var(--rl-clip-bottom, -1px)) -100vw)';
 
 /** The tint of a selection in an editor that has lost the focus: the ink, faint on the page, as
  * near the system's inactive text selection (a light gray, a dark one in dark themes) as tokens go. */
@@ -38,14 +44,81 @@ export const INACTIVE_SELECTION =
  * code, front matter or a table, whose first line is tinted or not drawn, and outside an alert's
  * box, above the second of two.
  */
+/** The deepest quote drawn with a bar of its own: a quote deeper still is drawn at this depth. */
+export const QUOTE_DEPTHS = 6;
+
+/** Where the text of a quote `depth` deep starts in its line: after a bar and its padding each. */
+function quoteIn(depth: number): string {
+  return depth === 1 ? s(18) : `calc(${depth} * ${s(18)} + ${(depth - 1) * 2}px)`;
+}
+
+/**
+ * A quote in a quote (#1904): a bar for each quote that holds the line. The outermost is the
+ * line's border, as for every quote, and each inside it a 2 px stripe of the line's background,
+ * where the quote around it has its padding. The space between blocks is padding on a line, above
+ * its text or below it: a quote's bar is drawn through it only where the quote holds the blocks on
+ * both sides. `rl-quote-on-<n>`: the outermost n quotes of the line go on from the block above;
+ * `rl-quote-down-<n>`: to the block below. The bars of the others stop at the space, and the
+ * border, the outermost bar, is clipped where its quote doesn't go on (`QUOTE_CLIP`).
+ */
+function quoteDepthRules(): ThemeSpec {
+  const rules: ThemeSpec = {};
+  for (let depth = 2; depth <= QUOTE_DEPTHS; depth++) {
+    const bars = Array.from({ length: depth - 1 }, (_, i) => i + 2);
+    const top = (bar: number) => `var(--rl-bar-${bar}-top, 0px)`;
+    const bottom = (bar: number) => `var(--rl-bar-${bar}-bottom, 0px)`;
+    // A block widget in a quote is drawn in a shell that is the quote's lines (`rl-quote-shell`):
+    // a struck block (tracked/decorations.ts), the head of an HTML block's source (html-block.ts).
+    rules[`.cm-line.rl-quote-${depth}, .rl-quote-shell.rl-quote-${depth}`] = {
+      '--rl-quote-in': quoteIn(depth),
+      backgroundImage: bars.map(() => 'linear-gradient(var(--rl-rule), var(--rl-rule))').join(', '),
+      backgroundRepeat: 'no-repeat',
+      backgroundSize: bars.map((bar) => `2px calc(100% - ${top(bar)} - ${bottom(bar)})`).join(', '),
+      backgroundPosition: bars.map((bar) => `${quoteIn(bar - 1)} ${top(bar)}`).join(', '),
+    };
+  }
+  rules['.cm-line.rl-quote-on'] = { '--rl-quote-clip-top': '-1px' };
+  rules['.cm-line.rl-quote-down'] = { '--rl-quote-clip-bottom': '-1px' };
+  // Where neither side is clipped, no clip at all: a clip of nothing still cuts the border at the
+  // line's edge, a pixel short where the line's height is fractional, and the bar shows a seam.
+  // After the space rules, whose clips these replace.
+  const clipsTop = ['block', 'h1', 'heading'].map((kind) => `:not(.rl-space-${kind})`).join('');
+  rules[
+    [
+      '.cm-line.rl-quote.rl-quote-on:not([class*="-below"]):not([class*="-clip"])',
+      '.cm-line.rl-quote.rl-quote-on.rl-quote-down',
+      `.cm-line.rl-quote.rl-quote-down${clipsTop}:not([class*="-apart"])`,
+    ].join(', ')
+  ] = { clipPath: 'none' };
+  for (let on = 1; on < QUOTE_DEPTHS; on++) {
+    const tops: Record<string, string> = {};
+    const bottoms: Record<string, string> = {};
+    for (let bar = on + 1; bar <= QUOTE_DEPTHS; bar++) {
+      tops[`--rl-bar-${bar}-top`] = 'var(--rl-clip-top, 0px)';
+      bottoms[`--rl-bar-${bar}-bottom`] = 'var(--rl-clip-bottom, 0px)';
+    }
+    rules[`.cm-line.rl-quote-on-${on}`] = tops;
+    rules[`.cm-line.rl-quote-down-${on}`] = bottoms;
+  }
+  return rules;
+}
+
 function spaceRules(): ThemeSpec {
   const rules: ThemeSpec = {};
   for (const kind of Object.keys(SPACE) as (keyof typeof SPACE)[]) {
     // A struck block (tracked/decorations.ts) takes the space of the kind it was.
     const above = { paddingTop: `calc(${space(kind)} + var(--rl-above, 0px))` };
     rules[`.cm-line.rl-space-${kind}`] = above;
-    rules[`.rl-struck.rl-space-${kind}`] = above;
+    rules[`.rl-struck.rl-space-${kind}, .rl-struck > .rl-space-${kind}`] = above;
     rules[`.cm-line.rl-space-${kind}-below`] = { paddingBottom: space(kind) };
+    // A table under a table: the space is room above the second table's first row, in its box,
+    // with the room a table keeps above itself and the room that stood around the space while it
+    // was a block of its own (the tables are as far apart as they were). A table that is not laid
+    // out as one takes the space as any line does.
+    rules[`.rl-tbl-scroll:has(> .rl-tbl > .rl-space-${kind}-table)`] = {
+      paddingTop: `calc(${space(kind)} + 3 * ${s(6)})`,
+    };
+    rules[`.cm-line.rl-space-${kind}-table:not(.rl-trow)`] = { paddingTop: space(kind) };
     // An alert under an alert (#389): the box's first line takes the space as padding, which the
     // tint would paint, so the tint is clipped to the box (a transparent border would square the
     // box's top corners, which the radius rounds from the border box). The alert's own padding is
@@ -65,6 +138,13 @@ function spaceRules(): ThemeSpec {
         '--rl-clip-top': space(kind),
         clipPath: QUOTE_CLIP,
       };
+    }
+    // A box in a quote (code, a Quarto callout) is drawn as its line's `::before`, which starts
+    // below the space above it and ends above the space below it: the line itself is clipped as a
+    // quote's is, so that the bar goes through the space where the quote does (#1904).
+    for (const box of ['codeblock', 'callout']) {
+      rules[`.cm-line.rl-quote.rl-${box}-first.rl-space-${kind}-apart`] = { clipPath: QUOTE_CLIP };
+      rules[`.cm-line.rl-quote.rl-${box}-last.rl-space-${kind}-clip`] = { clipPath: QUOTE_CLIP };
     }
     rules[`.cm-line.rl-quote.rl-space-${kind}-below`] = {
       '--rl-clip-bottom': space(kind),
@@ -135,6 +215,7 @@ export const baseThemeSpec: ThemeSpec = {
   // block below, whatever blank lines the file has between them, which are hidden. A heading adds
   // the space it keeps above itself.
   ...spaceRules(),
+  ...quoteDepthRules(),
 
   // Headings: the heading font and weight, no rule under them, more space above than below.
   '.rl-h1, .rl-h2, .rl-h3, .rl-h4, .rl-h5, .rl-h6': {
@@ -142,6 +223,12 @@ export const baseThemeSpec: ThemeSpec = {
     fontWeight: 'var(--rl-weight-heading)',
     lineHeight: '1.25',
   },
+  // CodeMirror's zero-width buffers beside hidden syntax (a heading's `#` while the caret is away,
+  // bold's asterisks) are 1em tall on the baseline, which in a heading's tight lines reaches above
+  // the line and makes it taller than with the `#` showing: the text below moved each time the
+  // caret went in and out of the mark (#1987). Hung from the line's top, they fit in it.
+  '.rl-h1 .cm-widgetBuffer, .rl-h2 .cm-widgetBuffer, .rl-h3 .cm-widgetBuffer, .rl-h4 .cm-widgetBuffer, .rl-h5 .cm-widgetBuffer, .rl-h6 .cm-widgetBuffer':
+    { verticalAlign: 'top' },
   // `--rl-above` is the space a heading keeps above itself, added to the space between blocks.
   '.rl-h1': {
     fontSize: 'calc(var(--rl-size-h1) * var(--rl-text-scale, 1))',
@@ -247,6 +334,21 @@ export const baseThemeSpec: ThemeSpec = {
     borderRadius: '6px',
     cursor: 'default',
   },
+  // In a quote's or an item's line (#1904), after the marks and the indentation there: the line's
+  // only box, so that the line is the drawing's height, and as wide as the line's text.
+  '.rl-html-block.rl-html-block-in-line': {
+    display: 'inline-block',
+    width: '100%',
+    boxSizing: 'border-box',
+    verticalAlign: 'top',
+    textIndent: '0',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+  },
+  // Selected, it is drawn with its outline alone, as a selected picture is: none of the browser's
+  // own selection tint over it.
+  '.rl-html-block-in-line::selection, .rl-html-block-in-line *::selection, .cm-line:has(> .rl-html-block-selected)::selection':
+    { backgroundColor: 'transparent' },
   '.rl-html-block:hover, .rl-html-block-selected': {
     boxShadow: '0 0 0 1px var(--rl-rule)',
   },
@@ -376,8 +478,9 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-syntax': { color: 'var(--rl-syntax)' },
 
   '.rl-quote': {
+    '--rl-quote-in': s(18),
     borderLeft: '2px solid var(--rl-rule)',
-    paddingLeft: s(18),
+    paddingLeft: 'var(--rl-quote-in)',
     fontFamily: 'var(--rl-quote-font)',
     fontStyle: 'var(--rl-quote-style)',
     fontSize: 'var(--rl-quote-size)',
@@ -483,8 +586,9 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-callout-menu:focus, .rl-callout-menu:focus-visible': { outline: 'none' },
   '.rl-callout-pending, .rl-callout-pending .rl-callout-icon': { color: 'var(--rl-color)' },
 
-  // Images: no frame. One on a line of its own is centered, at most as wide as the text column;
-  // inline, it sits in the text. A missing one is its alt text, quietly.
+  // Images: no frame. One on a line of its own stands at the left, as every reader of Markdown
+  // draws it (#1866), or where its `align` says, at most as wide as the text column; inline, it sits
+  // in the text. A missing one is its alt text, quietly.
   '.rl-image': { position: 'relative' },
   // The pointer is the frame's, never the picture's: WebKit's Live Text finds the text in a picture
   // the pointer rests on and lays selectable lines over it, which a click on the picture then drew
@@ -492,14 +596,14 @@ export const baseThemeSpec: ThemeSpec = {
   // so a click, a double-click and the handles' hover are the same.
   '.cm-content img': { pointerEvents: 'none', WebkitUserDrag: 'none' },
   '.rl-image img': { maxWidth: '100%', height: 'auto', verticalAlign: 'middle' },
-  '.rl-image-own': { display: 'block', textAlign: 'center', padding: `${s(6)} 0`, textIndent: '0' },
+  '.rl-image-own': { display: 'block', textAlign: 'left', padding: `${s(6)} 0`, textIndent: '0' },
   // CodeMirror's zero-width buffers beside a widget each made a line box of their own next to a picture
   // that is a block: an empty line above it, so that in a column it started a line below the text
   // beside it, and another below (#1552). Out of the flow, they make none.
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
-  '.rl-image-own.rl-image-left': { textAlign: 'left' },
+  '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
     display: 'inline-block',
@@ -545,17 +649,78 @@ export const baseThemeSpec: ThemeSpec = {
   // Where that is outside the text column (a column-wide image): inside the edge, off the margin's notes.
   '.rl-handle-in-left .rl-image-handle-left': { right: 'auto', left: '0' },
   '.rl-handle-in-right .rl-image-handle-right': { left: 'auto', right: '0' },
+  // The pill is a hairline (#1893): the paper's fill and one 1 px line in the theme's gray, darker
+  // with the pressed ground under the pointer, and filled with that gray when pressed. No shadow.
   '.rl-image-handle::before': {
     content: '""',
+    boxSizing: 'border-box',
     width: '6px',
-    height: '40px',
+    height: '32px',
     maxHeight: '60%',
+    border: '1px solid var(--rl-ink-3)',
     borderRadius: '3px',
-    backgroundColor: '#fff',
-    boxShadow: '0 0 0 1px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.35)',
+    backgroundColor: 'var(--rl-card)',
+  },
+  '.rl-image-handle:hover::before': {
+    backgroundColor: 'var(--rl-pressed)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-handle:active::before, .rl-image-resizing .rl-image-handle::before': {
+    backgroundColor: 'var(--rl-ink-2)',
+    borderColor: 'var(--rl-ink-2)',
   },
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
+  // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
+  // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
+  // dots. Hidden, it takes no press: shown with the resize handles, and with the keyboard's focus.
+  '.rl-image-move': {
+    position: 'absolute',
+    right: '100%',
+    bottom: '100%',
+    boxSizing: 'border-box',
+    width: '24px',
+    height: '24px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: 'var(--rl-ink-2)',
+    cursor: 'grab',
+    opacity: '0',
+    pointerEvents: 'none',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+  },
+  '.rl-image-move::before': {
+    content: '""',
+    position: 'absolute',
+    inset: '2px',
+    boxSizing: 'border-box',
+    border: '1px solid var(--rl-ink-3)',
+    borderRadius: '6px',
+    backgroundColor: 'var(--rl-card)',
+  },
+  '.rl-image-move svg': { position: 'relative', pointerEvents: 'none' },
+  '.rl-image-move:hover': { color: 'var(--rl-ink)' },
+  '.rl-image-move:hover::before': {
+    backgroundColor: 'var(--rl-pressed)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-move:active': { cursor: 'grabbing', color: 'var(--rl-card)' },
+  '.rl-image-move:active::before': {
+    backgroundColor: 'var(--rl-ink-2)',
+    borderColor: 'var(--rl-ink-2)',
+  },
+  '.rl-image-move:focus-visible': { outline: 'none' },
+  '.rl-image-move:focus-visible::before': {
+    outline: '2px solid var(--rl-ink)',
+    outlineOffset: '1px',
+  },
+  '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
+    { opacity: '1', pointerEvents: 'auto' },
+  '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
+  // During a crop the picture's own handles go: the crop's are the only ones (#1893).
+  '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
   '.rl-drop-line': {
     position: 'absolute',
@@ -611,9 +776,64 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-codeblock.rl-box-in-item': { textIndent: `calc(var(--rl-box) * -${MONO})` },
   // A quote in an item: its bar is the box's edge, and its text is after the quote's padding, not a
   // callout box's.
-  '.rl-quote.rl-box-in-item': { paddingLeft: s(18) },
+  '.rl-quote.rl-box-in-item': { paddingLeft: 'var(--rl-quote-in)' },
   '.rl-quote.rl-box-in-item.rl-hang': {
-    paddingLeft: `calc(${s(18)} + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
+    paddingLeft: `calc(var(--rl-quote-in) + (var(--rl-hang) - var(--rl-box)) * ${MONO})`,
+  },
+  // Code in a block quote (#1904), as a Quarto callout in one is below: the lines are the quote's,
+  // its bars their border and background, and the code's box starts at the quote's text, after
+  // the bars and their padding, its tint the line's `::before`, below the space above it. The code
+  // starts at the box's padding, as it does outside a quote.
+  '.cm-line.rl-quote.rl-codeblock': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    borderRadius: '0',
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
+  },
+  '.cm-line.rl-quote.rl-codeblock::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: 'var(--rl-clip-bottom, 0px)',
+    left: 'var(--rl-quote-in)',
+    right: '0',
+    width: 'auto',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-codeblock-first::before': {
+    borderTopLeftRadius: '6px',
+    borderTopRightRadius: '6px',
+  },
+  '.cm-line.rl-quote.rl-codeblock-last::before': {
+    borderBottomLeftRadius: '6px',
+    borderBottomRightRadius: '6px',
+  },
+  // The source of an HTML block in a quote (#1904), open: a box as code in a quote is, its head in
+  // a shell of the quote's lines, so that the bars go on beside both.
+  '.rl-quote-shell': { display: 'flow-root' },
+  '.cm-line.rl-quote.rl-html-source': {
+    position: 'relative',
+    isolation: 'isolate',
+    backgroundColor: 'transparent',
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
+  },
+  '.cm-line.rl-quote.rl-html-source::before': {
+    content: '""',
+    position: 'absolute',
+    zIndex: '-1',
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: '0',
+    left: 'var(--rl-quote-in)',
+    right: '0',
+    backgroundColor: 'var(--rl-tint)',
+  },
+  '.cm-line.rl-quote.rl-html-source-last': { marginBottom: '0', paddingBottom: '0.4em' },
+  '.cm-line.rl-quote.rl-html-source-last::before': {
+    bottom: '0.4em',
+    borderBottomLeftRadius: '6px',
+    borderBottomRightRadius: '6px',
   },
   // A Quarto callout in a block quote (#1530): the lines are the quote's, its bar their border, and
   // the box starts at the quote's text, after the bar and its padding (also in a quote in a list
@@ -624,7 +844,7 @@ export const baseThemeSpec: ThemeSpec = {
     isolation: 'isolate',
     backgroundColor: 'transparent',
     borderRadius: '0',
-    paddingLeft: `calc(${s(18)} + ${s(16)})`,
+    paddingLeft: `calc(var(--rl-quote-in) + ${s(16)})`,
   },
   // The space between the box's paragraphs is inside it: the quote's clip is for the space around.
   '.cm-line.rl-quote.rl-quarto-callout:not(.rl-callout-first):not([class*="-clip"])': {
@@ -634,9 +854,9 @@ export const baseThemeSpec: ThemeSpec = {
     content: '""',
     position: 'absolute',
     zIndex: '-1',
-    top: '0',
-    bottom: '0',
-    left: s(18),
+    top: 'var(--rl-clip-top, 0px)',
+    bottom: 'var(--rl-clip-bottom, 0px)',
+    left: 'var(--rl-quote-in)',
     right: '0',
     backgroundColor: 'var(--rl-tint)',
   },
@@ -733,10 +953,26 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-tbl-scroll': {
     overflowX: 'auto',
     margin: '0 0 0 -24px',
-    padding: `${s(6)} 0 ${s(6)} 24px`,
+    padding: `0 0 ${s(6)} 24px`,
     cursor: 'text',
     wordBreak: 'normal',
     overflowWrap: 'break-word',
+  },
+  // The room above a table is kept where its first row is drawn, and only there, and the room under
+  // it is counted as a block of its own after the last row (`RoomWidget`). CodeMirror draws the rows
+  // near the window alone, in a box that then starts or ends in the middle of the table, and counts
+  // the room at the box's edges into a row or into the block after the table: a row was 5 px taller
+  // while it was the first one drawn, the block under a table as much taller while the table's end
+  // was drawn with it, and the page's length changed by that as a table was scrolled past (#1875).
+  // The block lies over the box's bottom padding and takes no room of its own (its margin takes
+  // back its height), so the table's own box is its rows, as it was.
+  '.rl-tbl-scroll:has(.rl-th)': { paddingTop: s(6) },
+  '.rl-tbl-room': {
+    display: 'table-caption',
+    captionSide: 'bottom',
+    height: s(6),
+    marginBottom: `calc(-1 * ${s(6)})`,
+    pointerEvents: 'none',
   },
   '.rl-tbl': {
     display: 'table',
@@ -761,7 +997,7 @@ export const baseThemeSpec: ThemeSpec = {
   // Faint lines divide the columns: each cell but the first draws one at its left, halfway across the
   // gap the cell before it keeps (its right padding). It is drawn, not a border or a padding, so that
   // it changes no cell's measure (`table/widths.ts` reads one cell's padding for every column).
-  '.rl-tc:not(:first-child)::after': {
+  '.rl-tc:not(:nth-child(1 of .rl-tc))::after': {
     content: '""',
     position: 'absolute',
     top: '0',
@@ -779,6 +1015,21 @@ export const baseThemeSpec: ThemeSpec = {
   // with `overflow: hidden` rests its bottom edge on the baseline, so a box as high as a line made the
   // line, and the row, 6.85 px taller than a line of text (measured in Chromium); aligned to the top
   // of the line it is no taller than the line.
+  // A list written as HTML in a cell (#1900): each item's marker, set off from its text, and in a
+  // Quarto file the note that Quarto drops the list.
+  '.rl-tli-marker': {
+    display: 'inline-block',
+    minWidth: '1.2em',
+    paddingRight: '0.3em',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
+  '.rl-tli-note': {
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+    fontWeight: '400',
+    color: 'var(--rl-ink-2)',
+    userSelect: 'none',
+  },
   '.rl-tc-fill': {
     display: 'inline-block',
     width: '0',
@@ -854,7 +1105,7 @@ export const baseThemeSpec: ThemeSpec = {
     color: 'HighlightText',
   },
   '.rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
-  '.rl-tc:not(:first-child):has(.rl-sel)::before': {
+  '.rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before': {
     content: '""',
     position: 'absolute',
     top: '0',
@@ -900,6 +1151,9 @@ export const baseThemeSpec: ThemeSpec = {
     letterSpacing: 'var(--rl-th-track)',
     borderBottomColor: 'var(--rl-ink-3)',
   },
+  // Under a deleted header, drawn above it in the table (`table/ghosts.ts`, #1946), the header keeps
+  // a row's room above its words, as the ghost is a row.
+  '.rl-th:has(~ .rl-ghost-head) .rl-tc': { paddingTop: s(10) },
   // A selected header cell reads as the others do: the quieter gray on the selection's blue was 3.4:1.
   '.rl-th .rl-tc:has(.rl-sel)': { color: 'HighlightText' },
   // In an editor that has lost the focus (another field, another window, the window inactive), the
@@ -910,9 +1164,10 @@ export const baseThemeSpec: ThemeSpec = {
     backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
     color: 'inherit',
   },
-  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:first-child):has(.rl-sel)::before': {
-    backgroundColor: INACTIVE_SELECTION,
-  },
+  '&:not(.cm-focused):not(:focus-within) .rl-tc:not(:nth-child(1 of .rl-tc)):has(.rl-sel)::before':
+    {
+      backgroundColor: INACTIVE_SELECTION,
+    },
   '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
     color: 'inherit',
   },

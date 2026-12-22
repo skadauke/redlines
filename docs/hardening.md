@@ -22,7 +22,7 @@ isn't held*, and a gap is a bug.
 1. **Every edit Redlines writes is meant to read the same in every order its pending changes can be
    decided in.** Each pending change can be accepted or rejected, some only once a neighbour is
    decided (a decision that would hide another change is refused, and says which to decide first:
-   §2.1, §3.4); the words the file reads as must not depend on the order, and are judged by micromark
+   §2.1, §3.4; one decision takes a second mark with it, below); the words the file reads as must not depend on the order, and are judged by micromark
    4.0.2 with GFM tables and strikethrough, the oracle of the suites ([format.md](format.md) §12), and
    not by eye.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
@@ -97,6 +97,28 @@ can't hold a marker, such as code, is changed whole, as a substitution with the 
 payload), §3.1's rule 9 for pandoc's `~x~` and `^x^` (atoms in `.qmd` and `.Rmd` files, #370), and
 §3.7's agreement with micromark on what a table is.
 
+**A decision that takes a second mark with it.** Accepting the deletion of a pending split's whole
+break, recorded right after the split's marker (a join), cancels the split (§3.4, #1811). The split
+had nothing left to decide: with its break deleted, accepting or rejecting it reads the same, so the
+property is not loosened. Left pending, a split with no break read the next line break written after
+its marker as its own, which a later edit could put there. `their-break-typed.test.ts` holds it: the
+join accepted, rejected, and the split rejected with it, in a paragraph, a hard break, a quote and a
+list item, and a deletion that is not the whole break, which cancels nothing.
+
+**A paragraph under the last block, with its opener right under it.** A paragraph typed below a
+table, an image alone, a tag alone that is no block tag or a rule, as the last block of the file,
+has its opener alone on the line right under the block and its closer alone on the line after the
+text (format §3.4, #1847). The rule that makes it hold is in the parse, not the writer: such an
+opener's carrier is its own line break, so the blank line after it is the insertion's, and accepting
+and rejecting both take what the edit wrote and nothing more. The parse passes over lines of markers
+alone, and the blank line above a deleted row's or column's, as the views do, so that deciding them
+leaves the carrier as it was. The writer (`paragraphUnderBlock` in `track.ts`) and the editor
+(`opensAtEnd` in `typing.ts`) ask the same question (`opensUnderBlock` in `parse.ts`), so the editor
+sends the writer only a paragraph it writes this way. `under-block.test.ts` holds the writer, the
+carrier and the deleted row, with LF and CRLF; `picture-down.test.ts` holds each block typed in the
+editor, the file and every order of decisions, and the rows of `<div>` and `<details>`, whose split
+is sound.
+
 ### The random suites: `packages/format/src`
 
 `random-docs.ts` has the seeded generators: `randomDocument` (blocks with other people's insertions,
@@ -163,7 +185,7 @@ tables among paragraphs, headings, lists, HTML blocks, other people's changes an
 moves the table to any gap and then again, and holds each card to give its file back byte for byte.
 It found the fine write putting the move's markers after a picture's tag at the end of the file,
 which made it a paragraph in every move, marks or not: a fine write that marks a tag's line is not
-used (`marksHtmlLine`).
+used (`marksBlockLine`, which holds a thematic break's line to the same).
 
 A move of blocks whose copy another person then edits is decided as a moved row is (format §3.14,
 #1463): rejecting the move takes the copy back with their marks in it, and accepting a change in the
@@ -235,6 +257,23 @@ the file came out). A row or a column moved there would be kept below the table,
 and is widened (`keepsBelowTail` in `table-ops.ts`); `block-move-table-ops.test.ts` holds both,
 every order alike, exactly.
 
+A **grid table** of pandoc, in a `.qmd` or `.Rmd` file, is read by position, which no marker in a
+cell and no longer line survives ([format.md](format.md) §9.7, #1901). `grid-table.test.ts` holds
+that an edit in or beside one leaves it a grid table: its cases (typing into the padding and past
+it, Return, a paste of lines, a deletion across a rule, spans, colons, wide characters, a later key
+by the same person and by another, several edits at once, an agent's change of words, the empty
+lines beside the table, a tracked edit accepted and the edit made untracked, byte for byte, edit
+after edit, and a comment or a highlight on the table, its views and its removal), and a random suite that puts
+one or two of the cases' tables (plain, with spans, with colons and wide characters) in a document,
+with `\n` or `\r\n`, and makes up to five edits in, across and beside them, tracked and
+untracked, by two people in turn, never through the middle of a marker. After every edit the table must be
+one in the file, in the newest view and in the original view, the original view must be as it was
+for a tracked edit, and every order of decisions must read alike where there are four marks or
+fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
+`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
+where Quarto is installed.
+
 ### The session harness: `packages/collab-sim`
 
 Seeded live sessions over the real format library, with an oracle that runs on every confirmed
@@ -303,6 +342,36 @@ holds fails; and a script of a single Return must be taken back by Backspace. `R
 plays 200 walks of each kind; they run in Node's default heap since #286 was fixed (they had run out
 of memory at that count), and take a few minutes. A walk that finds something becomes the smallest
 script that shows it, in `walk-seeds.test.ts`, with the fix.
+
+### The tables of boundaries: `packages/editor/src/blocks/boundaries`
+
+What a key does at a block's edge is written as data, a row for each place, and the tests are made
+from the rows (#1898, option B of the [engine study](research/engine-study.md)). A place is a kind
+of block (a paragraph, a heading, a bullet, a numbered item, a task), the container it stands in (the
+top level, a list item, a quote) and where the caret is (the start, the middle or the end of its
+text, or an empty block); `places.ts` writes the document of each. A family is a key and the places
+it covers, and its table is a list of rows: at this place, the keys give this file, with a letter
+typed last to show where the caret went, and the refusal they meet, if one is meant.
+`boundaries.test.ts` plays every row with Track Changes off, where the file is the row's, and on,
+where the newest view is the row's file and the original view the file before, so a key that does
+otherwise with Track Changes on is a red row. Both are held to every invariant of the script suite.
+A family must have exactly one row for each of its places: a place with no rule is a red test, and
+that is how the table says every case has one answer. Beside the kinds in their containers, each
+family has a row for each odd place of `ODD_PLACES`: the document's start and end, a document of one
+line, a callout's first line, a code block's first line, a table cell, an item after a picture, and
+the text after a hidden closer, the author's own or another person's. A row that is a bug today
+holds, under `known`, its issue and what the keys give now, byte for byte, with its refusal, and
+the test holds that: so it goes red when the behavior changes either way, fixed or broken another
+way. When a fix turns it red, take the `known` mark off the row in the same pull request, which
+then fixes the issue; when something else does, the row says what changed.
+
+The families so far are ⇧↩ (#1568) and ← to a block's start (#1579). To add a family, write its rows
+file and add it to `FAMILIES`; to add a dimension (a kind, a container, a place), add it to
+`places.ts`, and every family's test then asks for the rows it now lacks; an odd place is one line
+of `ODD_PLACES`. Write a row from what the design says; where it says nothing and the answer is a
+matter of taste, write today's and file the question for a decision (#2021 is the first); where
+today's is wrong, write the right row, file the bug and mark the row with it and with what it
+gives today.
 
 ### The cost gates
 
@@ -374,10 +443,11 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
-- Rejecting a paragraph typed below a table, an image alone, a tag alone or a rule at the end of a
-  file that ends with a line break leaves blank lines after the block, which nothing reads (#1847):
-  the paragraph's opener sits alone on its line there (format §3.4), and no form yet takes its blank
-  line back with it. Main has the same; #1846 chose it over a marker on the block's own line.
+- An edit on a link reference definition's own line (Backspace at the end of its address, Return
+  at the end of a definition whose address is on a line of its own) writes its marker on that line,
+  which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label
+  loses its address (#1997). Text typed on the line under the definitions opens on a line of its
+  own since #1849 (format §3.2).
 - A raw line break typed at the start of a bullet item's text under a line of text is written as a
   replacement of its unit where that reads alike in the file and the view, and is otherwise an alert
   (#443, #1098). Left: typing before a deletion that empties a bullet.
@@ -390,37 +460,65 @@ its case; each is a bug. The list is what has been found, not a count of what is
   (#291), above a rule (`---`, which would underline the text as a heading) as well, with Track
   Changes off too; the key still refuses where another person's change is in the item's lines, as
   beside any other person's change.
+- Rejecting an edit gives the file back byte for byte, but where the edit's placement gave another
+  person's opener in the older form (`- <!--ins k3x9-->bob`, which reads otherwise than its newest
+  view, or would after the edit, as where the edit makes the list loose) its own line (format §3.3,
+  #1974): rejecting gives back the newest view's reading with the opener on its line, and does not
+  bring the form that read otherwise back. A list with such an opener that no edit touches keeps
+  reading otherwise.
 - The last check (`selfCheck`) compares letters and digits, and where the edit takes no line break
   away, where the line breaks fall among them: a line break that an edit lost between lines of
   digits or markers is seen (#418). A deletion inside a blank line of a break, and a replacement
   inside the blank line of the break of the author's own pending split, are written as a
   substitution that keeps the break, so that every order of decisions reads as typed (#447, #419).
-- An agent's edit that deletes the first word of a heading and leaves its space (`## gamma 42` to
-  `##  42`) is written word by word as a substitution of `gamma ` by a space, and the file reads
-  with a leading space in the heading where the view has none (#1608). A change on disk under
-  unsaved edits is written the same way.
+- A space at the start of a heading's text that a pending change's marker stands in front of
+  (#1608, narrowed). New edits leave it out (format §3.2), but two shapes still read with a leading
+  space while the change is pending: the author's own replacement of the first word whose new text
+  they then delete (`## <!--sub k3x9 gamma--><!--/k3x9--> 42`; every form that takes the space
+  leaves a decision that reads so), and files written before the rule (`## <!--del k3x9 gamma-->
+  42`). Their decisions read right.
 - Delimiters beside another person's marks (#265, #1135, #1136, #1140). A delimiter beside a
   comment's or a highlight's marker, with Track Changes off, is written with the marker moved across
   the run, so that the delimiter stands against its word in the file as in the view; a run typed at
   the seam of a paragraph made of their insertion, or a deletion's, is written as the replacement of
   the paragraph where the fine form leaves other texts in some orders (`ordersDifferNear`); a run
-  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. Left,
-  and a limit of the oracle, not of the write: a run pasted next to their insertion `_f_` between
-  letters (`x ca<ins _f_>é`), whose own file reads the underscores as emphasis where its view does
-  not (the marker is punctuation to the run), so that rejecting the paste gives that file back
-  (filed on its own). A delimiter beside their pending italic (`x ca<fmt +italic>_f_`) is replaced
+  pasted next to their bold with an HTML tag in it is replaced where its orders read otherwise. The
+  insertion `_f_` between letters (`x ca<ins _f_>é`), whose own file reads the underscores as
+  emphasis where its view does not (the marker is punctuation to the run), is a file no key writes
+  since #1306: text typed or deleted in the author's own pending change is read at its markers as a
+  new change's is, and the change takes a letter beside it (`ownEmphasisTakes`,
+  `own-emphasis.test.ts`), and an edit at the end of the file's last line has its paragraph to be
+  replaced with. A file that holds that insertion already reads so until its author types in it,
+  and a run pasted next to it stays a limit of the oracle, not of the write: rejecting the paste
+  gives that file back. A key at a delimiter that leaves two changes or more in its paragraph, all of
+  the writer's, is read in every order of deciding them (at most four, `ordersReadNear`, whose
+  `unread` is no finding), and replaced as the unit where one reads otherwise (a letter
+  deleted, `._.___` typed in its place, the deletion rejected; #1926,
+  `changesReadOtherwiseInOrders`, `own-emphasis.test.ts`, whose fuzz now holds every order of every
+  session). Left: where the unit that holds the key doesn't hold the change it reads against (an
+  own substitution whose opener has a line of its own, an insertion at the paragraph's end), the
+  replacement reads otherwise as the fine write does, and the key is written as typed (#2036; 2
+  sessions in 800, against 12). A delimiter beside their pending italic
+  (`x ca<fmt +italic>_f_`) is replaced
   as the paragraph at the ten positions of the review, its new text spelling the italic with `*` as
   the view does; typed inside their italic or right after it, the key is refused as before ("This
   would change how their format change reads"), and a pasted `</sub>*` just before its closing `_`
   is still written as the fine form, which reads otherwise.
 - `pre` and `title` inside a quote or a list item are not read as raw text, so markers can go in them
   ([format.md](format.md) §3.5).
-- Deleting the whole text of an item's first paragraph beside another person's pending deletion of
-  the block after it (with a sibling after that), or beside their insertion at the end of the
-  text, is refused, in words that say whose change to decide first: no fine write and no unit
-  holds it (#1519). Next to a rule, a task box or a heading, and a key at a time, it is written and
-  reads alike; files that already hold another person's widened replacement with an empty item
-  under the text, which new edits no longer write, are not checked.
+- Blocks deleted in a list or a quote beside another person's change. Since #1941 and #2095 they
+  are held (#1519 and #1943 are fixed; format §3.4, `deleted-blocks-container.test.ts`,
+  `loose-item-delete.test.ts`): the deletion is written so that its opener's line ends neither the
+  quote nor the list; the text of an item's first paragraph deleted beside their insertion at its
+  end is a replacement of the list, their insertion in its old text (`sameFrame` in `widen.ts`);
+  and a deletion at the end of the text written around their mark is read in every order of
+  decisions, and replaced as the unit where one reads otherwise (`endDeletionReadsOtherwise` in
+  `track.ts`). Left: the same deletion beside their deletion of the block after it, with a sibling
+  after that, in a file written before that deletion's opener left the left edge, is refused in
+  words that say whose change to decide first (such a file is still accepted and rejected byte for
+  byte); and files that already hold an opener at the left edge between two items, or another
+  person's widened replacement with an empty item under the text, which new edits no longer write,
+  are not checked.
 
 **The guard: the refusal that widening keeps (#808, #107).** The engine that replaces refusals
 (`widen.ts`, format §3.12) is called by the writers for tables (#657, #863), lists (#797), blocks
@@ -429,7 +527,8 @@ asked about before it is made untracked (#714, #730, format §3.13). A replaceme
 another person's pending marks: they stay in the payload, and every order of accepting and rejecting
 them and the replacement reads alike (the random suites hold it: `widen-random.test.ts`,
 `block-widen.test.ts`, `typing-order.test.ts`, the walks, and `agent-probe.test.ts`, which counts the
-edits that stay refused). The first guard of #808 refused every such replacement; the failures it
+edits that stay refused; `quote-level.test.ts` for a quote put around blocks or taken off them,
+#1882, a replacement by rule whose new text may be blocks of another kind than the old). The first guard of #808 refused every such replacement; the failures it
 was made for (typing-order seeds 12 and 27, the block move of `walk.test.ts`) were in the harness,
 which decided only the marks that were in the file at the start, not the marks that a decision frees
 (`sampleDecisions` of `blocks/script.ts`); with that fixed, no order of decisions fails.
@@ -479,6 +578,32 @@ key reads alike in every order and no worse than the file did, stretch by stretc
 The gate's runs were checked by a review's probe of about 10,000 random edits and block changes
 beside such places (#1441): with the reading check, none of the 1594 written of 14,755 reads worse
 than the file did.
+
+**Grid tables (#1901).** What §9.7 holds is held for a grid table at the first column, in a list
+item or in a quote, with blank lines around it, and for typing, deleting, pasting and replacing text. Not held:
+
+- A change of blocks (a heading, a list) on a line of a table is written as on any text, and leaves
+  lines that pandoc misreads. The same goes for a table that has a marker on a line already: an
+  edit in it is written as before. A table in a list item or a quote is read (#1999), but one in an
+  item whose indent the library can't tie to the item's line above it is not.
+- In a list item whose blank line under a table is empty, a mark that ends under the table leaves
+  the item's indent on that line when it goes: a blank line of spaces, which reads the same, and
+  is not the file byte for byte (§9.7). Under a table that ends its quote or its item, a mark's
+  closer stands on a line of the container of its own, above the empty line that ends it, and
+  leaves a blank line of the container there when it goes; accepting a tracked edit in such a
+  quote's table leaves one too, once (§9.7).
+- Five shapes pandoc reads as a table in a list item or a quote are not read, and an edit in them
+  writes its markers in the cells: a table that is an item's first child, one with the next item
+  right under it, a quote's table with a lazy line, a tab at the item's content column, and a table
+  in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
+  table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
+  the quote has an empty line above the table or is in a quote.
+- The reader was written after the way pandoc finds cells, and was checked against pandoc only by
+  the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
+  as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
+  counted that way too, and no probe has shown that pandoc agrees.
+- A deletion over two lines of one cell takes the text and leaves both lines, the second empty: the
+  lines are not joined, and a row never loses a line.
 
 **What the spec names.** [format.md](format.md) §13 lists what is not yet tested, among it Word
 import into full history and live sessions with several authors in full history. §7 says what

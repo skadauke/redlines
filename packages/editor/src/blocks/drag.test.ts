@@ -10,6 +10,7 @@ import { openBlock } from './open.ts';
 import { editSourceFacet } from '../tracked/typing.ts';
 import { BlockDrag, type DragGeometry, draggableRead, draggableRun, pickGap } from './drag.ts';
 import { runOfSelection } from './move.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -23,17 +24,19 @@ function mount(doc: string, select: [number, number], tracking: boolean): Editor
   const parent = document.createElement('div');
   document.body.append(parent);
   let n = 0;
-  const editor = createEditor(parent, {
-    doc,
-    author: ada,
-    tracking,
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc,
+      author: ada,
+      tracking,
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   editor.view.dispatch({ selection: EditorSelection.range(select[0], select[1]) });
   mounted.push(editor);
   return editor;

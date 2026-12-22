@@ -13,6 +13,7 @@ import { macBlockCommands } from './keys.ts';
 import { endOf, gapSide, lineEndIn, lineStartIn, restingPlace } from './motion.ts';
 import { type Script, scriptRows } from './script.ts';
 import { blockAt } from './structure.ts';
+import { parsed } from '../test-editors.ts';
 
 const ada = { handle: 'ada', name: 'Ada Lovelace' };
 const mounted: Editor[] = [];
@@ -30,17 +31,19 @@ function mount(doc: string, tracking = false): Editor {
   document.body.append(parent);
   let n = 0;
   const text = lf(doc);
-  const editor = createEditor(parent, {
-    doc: text.replace('‸', ''),
-    author: ada,
-    tracking,
-    extensions: [
-      editSourceFacet.of({
-        now: () => new Date('2026-11-01T10:00Z'),
-        random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
-      }),
-    ],
-  });
+  const editor = parsed(
+    createEditor(parent, {
+      doc: text.replace('‸', ''),
+      author: ada,
+      tracking,
+      extensions: [
+        editSourceFacet.of({
+          now: () => new Date('2026-11-01T10:00Z'),
+          random: (k) => Uint8Array.from({ length: k }, () => n++ % 19),
+        }),
+      ],
+    }),
+  );
   editor.view.dispatch({ selection: EditorSelection.cursor(text.indexOf('‸')) });
   mounted.push(editor);
   return editor;
@@ -63,12 +66,6 @@ const both = (rows: Omit<Script, 'tc'>[]): Script[] =>
 describe('← and → across a break', () => {
   scriptRows(
     both([
-      {
-        name: "← at the start of a heading's text: the end of the text above in one press",
-        doc: 'One.⏎⏎## ‸Two',
-        keys: ['ArrowLeft'],
-        expect: { caret: 'One.‸⏎⏎## Two' },
-      },
       {
         name: "→ at the end of the text above: the start of the heading's text in one press",
         doc: 'One.‸⏎⏎## Two',
@@ -125,6 +122,297 @@ describe('← and → across a break', () => {
       },
     ]),
   );
+});
+
+describe("← from a heading's first letter steps into its # marks (#1861)", () => {
+  const left = (n: number): Script['keys'] => Array.from({ length: n }, () => 'ArrowLeft' as const);
+  scriptRows(
+    both([
+      // The issue's table, at level 2.
+      {
+        name: '←: past the space, to the end of the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: left(1),
+        expect: { caret: 'One.⏎⏎##‸ Title' },
+      },
+      {
+        name: '← ←: one # in',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: left(2),
+        expect: { caret: 'One.⏎⏎#‸# Title' },
+      },
+      {
+        name: '← ← ←: the start of the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: left(3),
+        expect: { caret: 'One.⏎⏎‸## Title' },
+      },
+      {
+        name: 'one more ←: the end of the line above',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: left(4),
+        expect: { caret: 'One.‸⏎⏎## Title' },
+      },
+      // Level 1.
+      {
+        name: 'level 1, ←: after its #',
+        doc: 'One.⏎⏎# ‸Title',
+        keys: left(1),
+        expect: { caret: 'One.⏎⏎#‸ Title' },
+      },
+      {
+        name: 'level 1, ← ←: before its #',
+        doc: 'One.⏎⏎# ‸Title',
+        keys: left(2),
+        expect: { caret: 'One.⏎⏎‸# Title' },
+      },
+      {
+        name: 'level 1, ← ← ←: the end of the line above',
+        doc: 'One.⏎⏎# ‸Title',
+        keys: left(3),
+        expect: { caret: 'One.‸⏎⏎# Title' },
+      },
+      // Level 6: a # a press.
+      ...[0, 1, 2, 3, 4, 5, 6].map((n) => ({
+        name: `level 6, ← ${n + 1} times: ${6 - n} #s in`,
+        doc: 'One.⏎⏎###### ‸Title',
+        keys: left(n + 1),
+        expect: { caret: `One.⏎⏎${'#'.repeat(6 - n)}‸${'#'.repeat(n)} Title` },
+      })),
+      {
+        name: 'level 6, ← 8 times: the end of the line above',
+        doc: 'One.⏎⏎###### ‸Title',
+        keys: left(8),
+        expect: { caret: 'One.‸⏎⏎###### Title' },
+      },
+      // A # typed or deleted at each of these places changes the level.
+      {
+        name: 'a # typed at the end of the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(1), { type: '#' }],
+        expect: { newest: 'One.⏎⏎### Title' },
+      },
+      {
+        name: 'a # typed between the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(2), { type: '#' }],
+        expect: { newest: 'One.⏎⏎### Title' },
+      },
+      {
+        name: 'a # typed at the start of the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(3), { type: '#' }],
+        expect: { newest: 'One.⏎⏎### Title' },
+      },
+      {
+        name: 'Backspace at the end of the marks takes a # off',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(1), 'Backspace'],
+        expect: { newest: 'One.⏎⏎# Title' },
+      },
+      {
+        name: 'Backspace between the marks',
+        doc: 'One.⏎⏎### ‸Title',
+        keys: [...left(2), 'Backspace'],
+        expect: { newest: 'One.⏎⏎## Title' },
+      },
+      {
+        name: 'Delete between the marks',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(2), 'Delete'],
+        expect: { newest: 'One.⏎⏎# Title' },
+      },
+      {
+        name: 'Delete at the start of the marks',
+        doc: 'One.⏎⏎###### ‸Title',
+        keys: [...left(7), 'Delete'],
+        expect: { newest: 'One.⏎⏎##### Title' },
+      },
+      {
+        name: 'a # typed in the marks of a level 1 heading',
+        doc: 'One.⏎⏎# ‸Title',
+        keys: [...left(2), { type: '#' }],
+        expect: { newest: 'One.⏎⏎## Title' },
+      },
+      {
+        name: 'a # deleted from the marks of a level 6 heading',
+        doc: 'One.⏎⏎###### ‸Title',
+        keys: [...left(3), 'Backspace'],
+        expect: { newest: 'One.⏎⏎##### Title' },
+      },
+      {
+        name: 'two #s typed in the marks, one after the other',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(2), { type: '#' }, { type: '#' }],
+        expect: { newest: 'One.⏎⏎#### Title' },
+      },
+      {
+        name: 'a seventh # makes it text, as it reads',
+        doc: 'One.⏎⏎###### ‸Title',
+        keys: [...left(1), { type: '#' }],
+        expect: { newest: 'One.⏎⏎####### Title' },
+      },
+      {
+        name: 'a # typed in the marks of a heading in a list item',
+        doc: '- one⏎- ## ‸Title',
+        keys: [...left(1), { type: '#' }],
+        expect: { newest: '- one⏎- ### Title' },
+      },
+      {
+        name: 'a # typed in the marks of a heading in a quote',
+        doc: '> ## ‸Title',
+        keys: [...left(2), { type: '#' }],
+        expect: { newest: '> ### Title' },
+      },
+      {
+        name: 'a # typed in the marks of a heading just typed, at their end',
+        doc: 'One.⏎⏎Two‸',
+        keys: ['Enter', { type: '## New' }, ...left(4), { type: '#' }],
+        expect: { newest: 'One.⏎⏎Two⏎⏎### New' },
+      },
+      {
+        name: 'a # typed in the marks of a heading just typed, at their start',
+        doc: 'One.⏎⏎Two‸',
+        keys: ['Enter', { type: '## New' }, ...left(6), { type: '#' }],
+        expect: { newest: 'One.⏎⏎Two⏎⏎### New' },
+      },
+      {
+        name: 'a letter typed in the marks is no level',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(2), { type: 'x' }],
+        expect: {},
+      },
+      // → back, a character a press (CodeMirror's own).
+      {
+        name: '→ back through the marks, one at a time',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(3), 'ArrowRight', 'ArrowRight'],
+        expect: { caret: 'One.⏎⏎##‸ Title' },
+      },
+      {
+        name: '→ from the end of the marks: the first letter',
+        doc: 'One.⏎⏎## ‸Title',
+        keys: [...left(1), 'ArrowRight'],
+        expect: { caret: 'One.⏎⏎## ‸Title' },
+      },
+      // The shapes around it.
+      {
+        name: 'more than one space after the marks: over them all',
+        doc: 'One.⏎⏎##   ‸Title',
+        keys: left(1),
+        expect: { caret: 'One.⏎⏎##‸   Title' },
+      },
+      {
+        name: 'a heading in a list item: into its marks, not the bullet',
+        doc: '- one⏎- ## ‸Title',
+        keys: left(3),
+        expect: { caret: '- one⏎- ‸## Title' },
+      },
+      {
+        name: 'a heading in a list item, one more: the end of the item above',
+        doc: '- one⏎- ## ‸Title',
+        keys: left(4),
+        expect: { caret: '- one‸⏎- ## Title' },
+      },
+      {
+        name: 'a heading in a quote',
+        doc: 'One.⏎⏎> # ‸Title',
+        keys: left(2),
+        expect: { caret: 'One.⏎⏎> ‸# Title' },
+      },
+      {
+        name: 'a heading with nothing above it: ← stops at the start of the marks',
+        doc: '## ‸Title',
+        keys: left(5),
+        expect: { caret: '‸## Title' },
+      },
+      {
+        name: 'an empty heading',
+        doc: 'One.⏎⏎## ‸',
+        keys: left(2),
+        expect: { caret: 'One.⏎⏎#‸# ' },
+      },
+      {
+        name: 'a heading that starts with a tracked insertion: from before its first letter',
+        doc: 'One.⏎⏎## <ins>‸Title</ins> here',
+        keys: left(1),
+        expect: { caret: 'One.⏎⏎##‸ <ins>Title</ins> here' },
+      },
+      {
+        name: 'an underlined heading has no marks: the end of the text above in one press',
+        doc: 'One.⏎⏎‸Title⏎===',
+        keys: left(1),
+        expect: { caret: 'One.‸⏎⏎Title⏎===' },
+      },
+    ]),
+  );
+});
+
+describe("a # typed in a heading's marks, tracked, is one change that reads the same decided (#1861)", () => {
+  scriptRows([
+    {
+      name: 'the caret stays where the # was typed, between the marks',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', 'ArrowLeft', { type: '#' }],
+      tc: true,
+      expect: { caret: 'One.<sub ⏎⏎## Title>⏎⏎##‸# Title</sub>' },
+    },
+    {
+      name: 'at the end of the marks',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', { type: '#' }],
+      tc: true,
+      expect: { caret: 'One.<sub ⏎⏎## Title>⏎⏎###‸ Title</sub>' },
+    },
+    {
+      name: 'a second # goes into the same change',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', { type: '#' }, { type: '#' }],
+      tc: true,
+      expect: { caret: 'One.<sub ⏎⏎## Title>⏎⏎####‸ Title</sub>' },
+    },
+    {
+      name: 'and Backspace takes it back whole',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', { type: '#' }, 'Backspace'],
+      tc: true,
+      expect: { file: 'One.⏎⏎## Title', caret: 'One.⏎⏎##‸ Title' },
+    },
+    {
+      name: 'rejected, the heading is as it was',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', 'ArrowLeft', { type: '#' }, { decide: 'reject' }],
+      tc: true,
+      expect: { file: 'One.⏎⏎## Title' },
+    },
+    {
+      name: 'accepted, it has its new level',
+      doc: 'One.⏎⏎## ‸Title',
+      keys: ['ArrowLeft', 'ArrowLeft', { type: '#' }, { decide: 'accept' }],
+      tc: true,
+      expect: { file: 'One.⏎⏎### Title' },
+    },
+    {
+      name: "in a heading that holds another person's insertion",
+      doc: 'One.⏎⏎## ‸<ins>Title</ins> here',
+      keys: ['ArrowLeft', { type: '#' }],
+      tc: true,
+      others: 'bo',
+      expect: { newest: 'One.⏎⏎### Title here' },
+    },
+    {
+      name: 'in a heading just typed, it goes into the insertion',
+      doc: 'One.⏎⏎Two‸',
+      keys: [
+        'Enter',
+        { type: '## New' },
+        ...Array.from({ length: 5 }, () => 'ArrowLeft' as const),
+        { type: '#' },
+      ],
+      tc: true,
+      expect: { caret: 'One.⏎⏎Two<ins><split>⏎⏎##‸# New</ins>' },
+    },
+  ]);
 });
 
 describe('typing at the very end of a document that ends in a closer, after →', () => {
@@ -225,7 +513,9 @@ describe('a click past the end of a block’s text (#434)', () => {
   function mountFile(text = body): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc: text + LEDGER, author: ada, tracking: true });
+    const editor = parsed(
+      createEditor(parent, { doc: text + LEDGER, author: ada, tracking: true }),
+    );
     mounted.push(editor);
     return editor;
   }

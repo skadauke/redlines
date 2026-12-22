@@ -10,6 +10,7 @@ import {
   trackedFormat as trackedFormatOne,
   untrackedFormat,
 } from './formatting.ts';
+import { readHtml, readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
 import { fineEdit as trackedEdit, fineEdits as trackedEdits } from './track.ts';
 import {
@@ -23,7 +24,7 @@ import {
   expectEveryOrderAlike,
   file,
 } from './test-helpers.ts';
-import type { EditContext, Range } from './types.ts';
+import type { EditContext, Range, TextChange } from './types.ts';
 import { newestView, originalView } from './views.ts';
 
 const ctx = (...ids: string[]): EditContext =>
@@ -519,7 +520,6 @@ describe('block types (format §2.6)', () => {
 
   it('refuses a block that does not stand on its own, or that is in another block', () => {
     for (const [text, word, to] of [
-      ['- a\n- b\n- c\n', 'b', 'p'],
       ['- a\n- b\n', 'b', 'h2'],
       ['Text\n- b\n', 'Text', 'quote'],
       ['## Heading\nText under it.\n', 'Heading', 'p'],
@@ -721,6 +721,67 @@ describe('block types (format §2.6)', () => {
     expect(typed('- a\n- b\n- c\n', rangeOf('- a\n- b\n- c\n', 'b'), block('ol'))).toBe(
       '- a\n1. b\n- c\n',
     );
+  });
+});
+
+// Body on an item of a tight list (#2082): with Track Changes off the item leaves its list as a
+// paragraph, with a blank line above and below it where its neighbors have text, and each half of
+// the list stays tight; tracked, the list is replaced (format §3.12), in every order as it reads.
+describe('Body on an item of a tight list (#2082)', () => {
+  const rows: [doc: string, word: string, off: string][] = [
+    ['- a\n- b\n- c\n', 'b', '- a\n\nb\n\n- c\n'],
+    ['- a\n- b\n- c\n', 'a', 'a\n\n- b\n- c\n'],
+    ['- a\n- b\n- c\n', 'c', '- a\n- b\n\nc\n'],
+    ['# Notes\n\n- a\n- b\n- c\n\nAfter.\n', 'b', '# Notes\n\n- a\n\nb\n\n- c\n\nAfter.\n'],
+    ['1. a\n2. b\n3. c\n', 'b', '1. a\n\nb\n\n3. c\n'],
+    ['- a\n- b\n  more\n- c\n', 'b', '- a\n\nb\n  more\n\n- c\n'],
+    ['- [ ] a\n- [ ] b\n- [ ] c\n', 'b', '- [ ] a\n\nb\n\n- [ ] c\n'],
+  ];
+  for (const [doc, word, off] of rows) {
+    it(`${JSON.stringify(doc)} at ${word}`, () => {
+      const range = { from: doc.indexOf(` ${word}`) + 1, to: doc.indexOf(` ${word}`) + 1 };
+      expect(typed(doc, range, block('p')), 'Track Changes off').toBe(off);
+      const { changes, markIds } = trackedFormatOne(doc, range, block('p'), ctx('n8fx'));
+      const on = applyChanges(doc, changes);
+      expectEveryDecision('Body', doc, on, markIds, { structure: block('p') });
+      expect(newestView(on).text.replace(/\n+$/, ''), 'tracked, newest').toBe(
+        off.replace(/\n+$/, ''),
+      );
+      expect(on, 'one replacement of the list').toMatch(/<!--sub n8fx /);
+    });
+  }
+
+  it('still refuses an item with a block under it, which would go with it', () => {
+    const doc = '- a\n- b\n\n  more\n- c\n';
+    expect(message(() => typed(doc, rangeOf(doc, 'b'), block('p')))).toContain(ON_ITS_OWN);
+  });
+
+  it('keeps the refusal, tracked, where the list holds a pending change of your own', () => {
+    // The list's replacement would fold it in, and rejecting Body alone would lose " mine" (the
+    // review of #2135). Bo's insertion there is no fold: it stays his, beside the replacement.
+    const mine = file('- alpha\n- beta<!--ins p9q8--> mine<!--/p9q8-->\n- gamma', { p9q8: 'ada' });
+    const range = { from: mine.indexOf('beta'), to: mine.indexOf('beta') };
+    expect(message(() => trackedFormatOne(mine, range, block('p'), ctx('n8fx')))).toContain(
+      ON_ITS_OWN,
+    );
+    const bos = file('- alpha\n- beta<!--ins p9q8--> his<!--/p9q8-->\n- gamma', { p9q8: 'bo' });
+    const { changes, markIds } = trackedFormatOne(bos, range, block('p'), ctx('n8fx'));
+    const on = applyChanges(bos, changes);
+    expectEveryDecision('Body', bos, on, markIds, { structure: block('p') });
+    expect(rejected(on, 'n8fx'), 'his insertion kept').toContain('beta<!--ins p9q8--> his');
+  });
+
+  it('still refuses an item whose text a lazy line goes on, or that is alone in its list', () => {
+    // `--` is more of b's text: a blank line above it would make it a line of its own.
+    for (const [doc, word] of [
+      ['- a\n- b\n--\n', 'b'],
+      ['- a\n1. b\n', 'a'],
+    ] as const) {
+      expect(
+        message(() => typed(doc, rangeOf(doc, word), block('p'))),
+        doc,
+      ).toContain(ON_ITS_OWN);
+    }
   });
 });
 
@@ -1590,11 +1651,13 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
           };
           const label = JSON.stringify([base, op, side, insert]);
           const refusal = message(() => trackedEdit(made, edit, bos()));
-          // Right after the marker (`1. ‸<!--fmt …-->`, before Ada's opener), typed spaces are left
-          // out (format §3.2, #1565): they show in no view, and four would make code. Nothing is
-          // written, so there is nothing to refuse. After her opener the text's own line starts,
-          // and her change is in the way as before.
-          if (insert === '    ' && base.includes('- Title') && side === -1) {
+          // At an item's text start, right after the marker (`1. ‸<!--fmt …-->`) or after Ada's
+          // opener on the line under it, typed spaces are left out (format §3.2, #1565, #1993):
+          // they show in no view, and four would make code. Nothing is written, so there is
+          // nothing to refuse. White space at the start of a heading's text, on either side of her
+          // opener, is left out too (#1608).
+          const heading = op.kind === 'block' && op.to === 'h2';
+          if (refused && (heading || (insert === '    ' && base.includes('- Title')))) {
             expect(refusal, label).toBe('no error');
             expect(trackedEdit(made, edit, bos()), label).toEqual([]);
           } else if (refused) expect(refusal, label).toBe(DECIDE);
@@ -1629,12 +1692,38 @@ describe('blocks Markdown would read otherwise (format §2.6)', () => {
       }
       return 'no error';
     };
+    // His `x` taken out at the start of the heading's text takes the spaces after it, which show in
+    // no view (#1608): his insertion goes whole, and nothing is left that could read as code.
     expect(
       steps(h2, [
         ['Title', 0, 0, 'x    '],
         ['x    Title', 0, 1, ''],
       ]),
-    ).toBe(DECIDE);
+    ).toBe('no error');
+    {
+      const typed = trackedEdit(
+        h2,
+        (() => {
+          const view = newestView(h2);
+          const at = view.text.indexOf('Title');
+          const to = view.map.toSource(at, 1);
+          return { from: to, to, insert: 'x    ' };
+        })(),
+        context(bo, ['k3x9', 'h4kz', 'g3rp']),
+      );
+      const once = applyChanges(h2, typed);
+      const view = newestView(once);
+      const at = view.text.indexOf('x    Title');
+      const taken = applyChanges(
+        once,
+        trackedEdit(
+          once,
+          { from: view.map.toSource(at, 1), to: view.map.toSource(at + 1, -1), insert: '' },
+          context(bo, ['k3x9', 'h4kz', 'g3rp']),
+        ),
+      );
+      expect(bodyOf(taken)).toBe(bodyOf(h2));
+    }
     expect(
       steps(h2, [
         ['Title', 5, 5, '    '],
@@ -2443,5 +2532,192 @@ describe('an indent change of an item your own new text starts (#1444)', () => {
         body,
       ).toBe(AT_START_OWN);
     }
+  });
+});
+
+describe('a block type on a block whose whole text one pending insertion holds, with Track Changes off (#2101)', () => {
+  const html = (text: string) => readHtml(text).replace(/\n/g, '');
+  const NEAR =
+    "This formatting can't be written next to these pending changes: deciding them could leave stray syntax. Accept or reject them first.";
+  /** The blocks of the whole insertion: its body, where it stands, and the word of its text. */
+  const SHAPES: [string, string, string][] = [
+    ['a paragraph', 'One.\n\n<!--ins k3x9-->\n\nNew para.<!--/k3x9-->\n\nTwo.', 'New para.'],
+    ['the first paragraph', '<!--ins k3x9-->\n\nNew para.<!--/k3x9-->\n\nTwo.', 'New para.'],
+    ['an item', '- one\n- <!--ins k3x9-->\n  New item<!--/k3x9-->', 'New item'],
+    ['a task', '- [ ] one\n- [ ] <!--ins k3x9-->\n  New item<!--/k3x9-->', 'New item'],
+  ];
+  const TO: BlockType[] = ['h1', 'h2', 'ul', 'ol', 'task', 'quote', 'p'];
+
+  /** The blocks with no text that rejecting the insertion leaves. */
+  const emptyBlocks = (text: string) =>
+    (
+      html(rejected(text, 'k3x9')).match(
+        /<(h[1-6]|blockquote|li)>(?:<p>)?(?:\[[ xX]\])?(?:<\/p>)?<\/\1>/g,
+      ) ?? []
+    ).sort();
+
+  for (const [name, written, word] of SHAPES) {
+    for (const to of TO) {
+      for (const eol of ['\n', '\r\n']) {
+        it(`${to} on ${name} that is Bo's, ${eol === '\n' ? 'LF' : 'CRLF'}: no empty block nobody wrote`, () => {
+          const text = file(written, { k3x9: 'bo' }).replaceAll('\n', eol);
+          let after: string;
+          try {
+            after = applyChanges(
+              text,
+              untrackedFormat(text, rangeOf(text, word), block(to), { author: ada }),
+            );
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            // Refused where it would leave one: the editor asks to accept the insertion first.
+            return;
+          }
+          const was = emptyBlocks(text);
+          const now = emptyBlocks(after);
+          // A block that rejecting left with no text before (an item whose marker is not the
+          // insertion's) is the block whose type changed, and may be left of its new type.
+          expect(now.length, `${JSON.stringify(after)}`).toBeLessThanOrEqual(was.length);
+        });
+      }
+    }
+  }
+
+  it("refuses Bo's whole paragraph as a heading, list or quote, which accepting first lets be", () => {
+    const text = file(SHAPES[0]![1], { k3x9: 'bo' });
+    for (const to of ['h1', 'ul', 'ol', 'task', 'quote'] as const) {
+      expect(
+        message(() =>
+          untrackedFormat(text, rangeOf(text, 'New para.'), block(to), { author: ada }),
+        ),
+      ).toBe(NEAR);
+      const taken = accepted(text, 'k3x9');
+      expect(
+        untrackedFormat(taken, rangeOf(taken, 'New para.'), block(to), { author: ada }).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it('writes the syntax into your own whole paragraph, as typed text of it', () => {
+    for (const eol of ['\n', '\r\n']) {
+      for (const [to, syntax, tag] of [
+        ['h1', '# ', '<h1>New para.</h1>'],
+        ['h2', '## ', '<h2>New para.</h2>'],
+        ['ul', '- ', '<ul><li>New para.</li></ul>'],
+        ['ol', '1. ', '<ol><li>New para.</li></ol>'],
+        ['task', '- [ ] ', '<ul><li><input type="checkbox" disabled="" />New para.</li></ul>'],
+        ['quote', '> ', '<blockquote><p>New para.</p></blockquote>'],
+      ] as const) {
+        const text = file(SHAPES[0]![1], { k3x9: 'ada' }).replaceAll('\n', eol);
+        const after = applyChanges(
+          text,
+          untrackedFormat(text, rangeOf(text, 'New para.'), block(to), { author: ada }),
+        );
+        expect(body(after).replaceAll('\r\n', '\n')).toBe(
+          `One.\n\n<!--ins k3x9-->\n\n${syntax}New para.<!--/k3x9-->\n\nTwo.\n`,
+        );
+        expect(parse(after).marks.map((mark) => mark.id)).toEqual(['k3x9']);
+        expect(html(after)).toBe(`<p>One.</p>${tag}<p>Two.</p>`);
+        expect(html(accepted(after, 'k3x9'))).toBe(`<p>One.</p>${tag}<p>Two.</p>`);
+        expect(html(rejected(after, 'k3x9'))).toBe('<p>One.</p><p>Two.</p>');
+        // With Track Changes on it is written alike, in a file of CRLF line breaks too.
+        const on = trackedFormat(text, rangeOf(text, 'New para.'), block(to), ctx());
+        expect(on.markIds).toEqual([]);
+        expect(applyChanges(text, on.changes)).toBe(after);
+        // The Quote command's own change, which puts blocks in a quote, writes it alike.
+        if (to === 'quote') {
+          const quoted = untrackedFormat(
+            text,
+            rangeOf(text, 'New para.'),
+            { kind: 'quote', on: true },
+            { author: ada },
+          );
+          expect(applyChanges(text, quoted)).toBe(after);
+        }
+      }
+    }
+  });
+
+  it('gives the opener of your own paragraph in the older form its line first (#2150 review)', () => {
+    // `<!--ins k3x9-->New para.` starts its line with the opener, an HTML block to Markdown: the
+    // syntax right after it would read as text. The opener gets its line (format §3.3), as an
+    // inline format gives it (#2112), with Track Changes off and on, and so does your own
+    // substitution's.
+    const exactly = (text: string) =>
+      readHtmlExactly(text) === readHtmlExactly(newestView(text).text);
+    for (const [above, opener] of [
+      ['One.\n\n', '<!--ins k3x9-->'],
+      ['', '<!--ins k3x9-->'],
+      ['One.\n\n', '<!--sub k3x9 Old para.-->'],
+    ] as const) {
+      for (const eol of ['\n', '\r\n']) {
+        for (const [to, syntax] of [
+          ['h1', '# '],
+          ['ul', '- '],
+          ['ol', '1. '],
+          ['task', '- [ ] '],
+          ['quote', '> '],
+        ] as const) {
+          const text = file(`${above}${opener}New para.<!--/k3x9-->`, { k3x9: 'ada' }).replaceAll(
+            '\n',
+            eol,
+          );
+          const range = rangeOf(text, 'New para.');
+          const writes: [string, () => TextChange[]][] = [
+            ['on', () => trackedFormat(text, range, block(to), ctx()).changes],
+          ];
+          // With Track Changes off your own substitution keeps its syntax in front, as before.
+          if (opener.startsWith('<!--ins')) {
+            writes.push(['off', () => untrackedFormat(text, range, block(to), { author: ada })]);
+          }
+          for (const [how, write] of writes) {
+            const after = applyChanges(text, write());
+            const label = `${JSON.stringify(above + opener)} ${to} ${how} ${JSON.stringify(eol)}`;
+            expect(body(after).replaceAll('\r\n', '\n'), label).toBe(
+              `${above}${opener}\n\n${syntax}New para.<!--/k3x9-->\n`,
+            );
+            for (const state of [after, accepted(after, 'k3x9'), rejected(after, 'k3x9')]) {
+              expect(exactly(state), label).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('writes a box on a nested item whose text an insertion holds, as before (#2150 review)', () => {
+    // Rejecting the insertion leaves `  - ` under `one`, which a Markdown reader takes for the
+    // underline of a heading: the empty block is judged on the lines, not on that reading.
+    for (const who of ['ada', 'bo']) {
+      for (const eol of ['\n', '\r\n']) {
+        const text = file('- one\n  - <!--ins k3x9-->\n    New item<!--/k3x9-->', {
+          k3x9: who,
+        }).replaceAll('\n', eol);
+        const after = applyChanges(
+          text,
+          untrackedFormat(text, rangeOf(text, 'New item'), block('task'), { author: ada }),
+        );
+        expect(body(after).replaceAll('\r\n', '\n'), `${who} ${JSON.stringify(eol)}`).toBe(
+          '- one\n  - [ ] <!--ins k3x9-->\n    New item<!--/k3x9-->\n',
+        );
+      }
+    }
+  });
+
+  it('keeps a type change of a paragraph that Bo inserted only a part of', () => {
+    const text = file('One.\n\n<!--ins k3x9-->\n\nNew <!--/k3x9-->para.\n\nTwo.', { k3x9: 'bo' });
+    const after = applyChanges(
+      text,
+      untrackedFormat(text, rangeOf(text, 'para.'), block('h1'), { author: ada }),
+    );
+    expect(html(rejected(after, 'k3x9'))).toBe('<p>One.</p><h1>para.</h1><p>Two.</p>');
+  });
+
+  it('changes the list type of an item whose text Bo inserted whole, which rejecting leaves empty', () => {
+    const text = file(SHAPES[2]![1], { k3x9: 'bo' });
+    const after = applyChanges(
+      text,
+      untrackedFormat(text, rangeOf(text, 'New item'), block('ol'), { author: ada }),
+    );
+    expect(html(rejected(after, 'k3x9'))).toBe('<ul><li>one</li></ul><ol><li></li></ol>');
   });
 });

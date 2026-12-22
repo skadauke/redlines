@@ -12,6 +12,7 @@ import { EditorView, type MouseSelectionStyle } from '@codemirror/view';
 import { viewModeField } from '../tracked/field.ts';
 import { rectOf } from './cells.ts';
 import { type Cell, type Table, cellAt } from './model.ts';
+import { cellsSelected } from './reach.ts';
 
 /** A cell found under a point. */
 interface Under {
@@ -108,11 +109,58 @@ function reaching(
   return EditorSelection.single(anchor, placeIn(view, fallback, x, y));
 }
 
+/**
+ * Where a point is in a table's cell: the place in the text of the cell whose box is under it, as a
+ * press there finds it (the engines' own hit-testing finds another cell's text for a point in an
+ * empty cell, or beside a short text). Null outside every cell, and in Plain.
+ */
+export function cellPosAt(view: EditorView, x: number, y: number): number | null {
+  if (view.state.field(viewModeField, false) === 'raw') return null;
+  const under = cellUnder(view, x, y);
+  return under ? placeIn(view, under.cell, x, y) : null;
+}
+
+/**
+ * Whether a point is on the cells the selection has selected (#1885): true over one of them, in
+ * its text or the empty part of its box; false over another cell of their table, and beside the
+ * table on its lines. The selection's range can't say it: it runs from the first cell's text to
+ * the last one's, through every cell between them, selected or not, and the place nearest a point
+ * beside the table is in it. Null where the selection has selected no cells, or the point is on
+ * no table of theirs: there the range decides.
+ */
+export function onSelectedCells(view: EditorView, x: number, y: number): boolean | null {
+  const selected = cellsSelected(view.state);
+  if (selected.length === 0) return null;
+  const under = cellUnder(view, x, y);
+  if (under) {
+    const mine = selected.find(({ table }) => table.id === under.table.id);
+    return mine ? mine.cells.includes(under.cell) : null;
+  }
+  const near = view.posAtCoords({ x, y }, false);
+  return selected.some(({ table }) => near >= table.from && near <= table.to) ? false : null;
+}
+
+/** Whether this is a Mac, read when asked. */
+const onMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
 /** Presses and drags in a table's cells. */
 export function tableMouse(): Extension {
   return [
     EditorView.mouseSelectionStyle.of((view, event): MouseSelectionStyle | null => {
       if (event.button !== 0 || view.state.field(viewModeField, false) === 'raw') return null;
+      // On a Mac a Control-click is a right-click, and its press comes first: on selected cells it
+      // keeps them, so that the menu the right-click opens is for them (#1918).
+      if (
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        onMac() &&
+        onSelectedCells(view, event.clientX, event.clientY) === true
+      ) {
+        const kept = view.state.selection;
+        return { get: () => kept, update: () => false };
+      }
       if (event.altKey || event.metaKey || event.ctrlKey) return null;
       const first = cellUnder(view, event.clientX, event.clientY);
       if (!first) return null;

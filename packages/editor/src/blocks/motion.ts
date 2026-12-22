@@ -1,10 +1,11 @@
 // The caret across breaks, and the other keys and input that edit line breaks (design: block
 // editing, "Arrows, clicks, selection and Mac keys" and "Other keys and input that edit line
-// breaks"). ← at the start of a block's text goes to the end of the text above in one press, and
-// → back; ⌘← and ⌘→ stop at the start and end of a block's text; a click in the upper half of the
-// space between two blocks goes to the block above. The Mac's control keys act as the block keys
-// do, a `beforeinput` of a paragraph or a line break is Return or Shift-Return, and a user edit
-// from anything else that adds or takes away a line break in a hidden run is dropped.
+// breaks"). ← at the start of a block's text goes to the end of the text above in one press (from
+// a heading's, through its `#`s first, #1861), and → back; ⌘← and ⌘→ stop at the start and end of
+// a block's text; a click in the upper half of the space between two blocks goes to the block
+// above. The Mac's control keys act as the block keys do, a `beforeinput` of a paragraph or a line
+// break is Return or Shift-Return, and a user edit from anything else that adds or takes away a
+// line break in a hidden run is dropped.
 
 import {
   cursorLineDown,
@@ -55,7 +56,8 @@ export const startOf = (_state: EditorState, block: Block) => block.text.from;
 
 /**
  * ← at the start of a block's text (or in its prefix, showing or not): the end of the text above,
- * in one press. Null elsewhere, for CodeMirror's ←.
+ * in one press. Null elsewhere, for CodeMirror's ←. The ← key itself first steps through a
+ * heading's `#`s (`planMarksLeft`); ⇧← and ⌥← cross as this does.
  */
 export function planArrowLeft(state: EditorState): KeyEdit | null {
   const { main } = state.selection;
@@ -76,6 +78,25 @@ export function planArrowLeft(state: EditorState): KeyEdit | null {
   // block above an HTML comment for the parse): in front of it.
   const at = outOfHidden(state, endOf(state, prev), false);
   return at < main.head ? moveTo(at) : null;
+}
+
+/**
+ * ← from the first letter of a heading, or in its `#`s: a step into the marks (#1861). The first
+ * press goes over the space, to the end of the `#`s, and each one after it over one `#`, so that a
+ * `#` can be typed or deleted anywhere in them. Null at their start, from where `planArrowLeft`
+ * leaves for the line above, and for a heading that is underlined, which has no marks.
+ */
+export function planMarksLeft(state: EditorState): KeyEdit | null {
+  const { main } = state.selection;
+  if (!main.empty || state.selection.ranges.length > 1) return null;
+  const block = blockAt(state, main.head);
+  if (block?.kind !== 'heading' || block.setext) return null;
+  const marks = /#+(?=[ \t]*$)/.exec(state.sliceDoc(block.prefix.from, block.text.from));
+  if (!marks) return null;
+  const from = block.prefix.from + marks.index;
+  const to = from + marks[0].length;
+  if (main.head <= from || main.head > textStart(state, block)) return null;
+  return moveTo(main.head > to ? to : main.head - 1);
 }
 
 /** A position strictly inside text the caret steps over, moved to its start, or its end. */
@@ -423,12 +444,18 @@ function tailBefore(state: EditorState, pos: number): number | null {
  * (#491). The move meant the end of the row: in front of the closers. A caret that starts on that
  * row, or lands at the start of the next block by its column (not past the end of the row above),
  * is the move's own. Moves up, which CodeMirror takes to the near edge, are as they are.
+ *
+ * A move that aimed at the next block's own row is the move's own too, wherever its column is (#650):
+ * a page that ends on a list item's row with the goal in the item's indent, where a point in the
+ * indent and the far edge of the closers can be one position. `distance` is the move's, as
+ * CodeMirror's `moveVertically` takes it (half a line of text where none is given).
  */
-function settleVertical(
+export function settleVertical(
   view: EditorView,
   start: SelectionRange,
   moved: SelectionRange,
   forward: boolean,
+  distance?: number,
 ): SelectionRange {
   if (!forward || moved.head <= start.head) return moved;
   const row = tailBefore(view.state, moved.head);
@@ -443,6 +470,16 @@ function settleVertical(
   const rect = view.contentDOM.getBoundingClientRect();
   const goal = start.goalColumn ?? from.left - rect.left;
   if (rect.left + goal < end.left - 1) return moved;
+  // The height the move aimed at (CodeMirror's first try): at or below the top of the row it landed
+  // on, below the closers' row, it meant that row. One aimed at the closers' row, or at the space
+  // between the blocks, meant the end of the row (#491). Two ways this differs from CodeMirror's own
+  // reading, both on purpose: `from` is read on the side the caret is drawn (CodeMirror reads -1
+  // when the range has no side), which is the same row for a caret at a line's end; and only the
+  // first try counts, so a first try that fell between the blocks and a retry 10 px lower that
+  // reached the item's row is still taken back, as #491 wants.
+  const aimed = from.bottom + (distance ?? view.defaultLineHeight / 2);
+  const landing = view.coordsAtPos(moved.head, 1);
+  if (landing && landing.top >= end.bottom - 1 && aimed >= landing.top) return moved;
   return EditorSelection.cursor(row, -1, undefined, goal);
 }
 
@@ -537,6 +574,7 @@ function settling(view: EditorView, after: () => void = () => {}): EditorView {
             start,
             target.moveVertically(start, forward, distance),
             forward,
+            distance,
           );
           after();
           return moved;

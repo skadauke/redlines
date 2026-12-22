@@ -59,11 +59,15 @@ import {
   type TextChange,
   fineEdit,
   fineEdits,
+  gridCaret,
+  type MarkdownDialect,
   trackedEdit,
   type Unit,
   type UnitKind,
   unitsOf,
   untrackedEdit,
+  loneInlineTag,
+  opensUnderBlock,
   readsOtherAtBoundary,
   reject,
   widenedFirstEdits,
@@ -113,6 +117,8 @@ import {
   trackedEditAnnotation,
   viewModeField,
 } from './field.ts';
+import { picturesOn } from '../picture-line.ts';
+import { calloutOf } from '../preview/callout.ts';
 
 export const setTrackingEffect = StateEffect.define<boolean>();
 
@@ -783,6 +789,7 @@ function trackEditsWith(
     },
     fileTextFor(state, text),
     true,
+    ctx.dialect,
   );
 }
 
@@ -871,6 +878,8 @@ function untrackEdits(
     backward,
     (doc, edit) => untrackedEdit(doc, edit, { random, author, dialect: state.facet(dialectFacet) }),
     fileTextFor(state, text),
+    false,
+    state.facet(dialectFacet),
   );
   return {
     ...made,
@@ -947,6 +956,7 @@ function formatEdits(
   make: (text: string, edit: TextChange, parsed: Parsed) => TextChange[],
   file: string | null = null,
   tracked = false,
+  dialect?: MarkdownDialect,
 ): Tracked {
   // A file with line breaks of more than one kind is written on its own text, so that the format
   // sees the kind of each break a change takes out (#924); what it writes comes back as the
@@ -997,8 +1007,10 @@ function formatEdits(
         'no-legal-placement',
       );
     }
-    if (edit.main) caret = caretAfter(before, after, mapped, backward);
-    else if (caret !== null) caret = step.mapPos(caret, -1);
+    if (edit.main) {
+      // In a grid table the format fits the edit to the grid, and knows where the caret is then.
+      caret = gridCaret(text, mapped, next, dialect) ?? caretAfter(before, after, mapped, backward);
+    } else if (caret !== null) caret = step.mapPos(caret, -1);
     changes = changes.compose(step);
     text = next;
     before = after;
@@ -1295,8 +1307,10 @@ function throughOpenParagraph(
   // A paragraph of its own: the Return's break, a blank line, first. Where the Return wrote a line
   // of the block above (a single break), the edit is written as typed.
   if (!/^\n[ \t>]*\n/.test(insert)) return null;
-  // Not after a table, a picture or a tag alone, whose last line the split would change.
-  if (!splitsFromText(state, pos)) return null;
+  // Not after a table, a picture or a tag alone, whose last line the split would change, but at the
+  // end of the file, after its line break, where the writer opens the paragraph under the block with
+  // its opener on the line right under it (`opensUnderBlock`, #1847).
+  if (!splitsFromText(state, pos) && !opensAtEnd(text, pos, insert)) return null;
   // The caret goes after what was typed, which the insertion may hold line breaks after.
   const length = (doc.sliceString(from, edit.from) + edit.insert).replace(
     /<!--split [a-z0-9]+-->/g,
@@ -1306,11 +1320,16 @@ function throughOpenParagraph(
   return { back, text, edit: at, caret: { at: start, length }, item: false };
 }
 
-/** An image alone in its paragraph: `![…](…)`, with pandoc's attributes or not, or an `<img>` tag. */
-const PICTURE = /^(?:!\[[^\]]*\]\([^)]*\)(?:\{[^}]*\})?|<img\b[^<>]*>)$/i;
-
-/** A line that is one HTML tag alone, which starts an HTML block only while nothing follows it. */
-const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
+/** Whether `insert`, a paragraph break and a line of text at `pos`, the end of the last block of the
+ * file's text with its line break after it, is one the writer opens under that block (#1847). */
+function opensAtEnd(text: Text, pos: number, insert: string): boolean {
+  const typed = /^\n[ \t]*\n([^\n]*)$/.exec(insert)?.[1];
+  return (
+    typed !== undefined &&
+    /^\r?\n\s*(?:<!-- redlines[\s\S]*)?$/.test(text.sliceString(pos)) &&
+    opensUnderBlock(text.lineAt(pos).text, typed)
+  );
+}
 
 /**
  * Whether the paragraph typed below the text that ends at `pos` (the same in the document and in the
@@ -1318,21 +1337,44 @@ const LONE_TAG = /^[ \t]*<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>[ \t]*$/;
  * (`throughOpenParagraph`, #1826). Not after a table's last row: with the split rejected and the
  * insertion accepted, the text would stand after the row's last pipe, a cell past the header's that
  * every reader drops, so that what was accepted shows nowhere. Nor after an image alone in its
- * paragraph, which a marker on its line keeps from being a figure (format §3.3), nor after a tag
+ * paragraph (`picturesOn`, as the view draws it), which a marker on its line keeps from being a
+ * figure (format §3.3), nor after a tag
  * alone on its line, whose HTML block a marker after it makes a paragraph while the change is
- * pending. There the text is written on its own line below the block, as ↓ at the end of the
+ * pending, nor after a Quarto div's closing fence. There the text is written on its own line below the block, as ↓ at the end of the
  * document wrote it (#514), and the block's lines are left as they are. False where the parse
  * hasn't reached `pos`.
  */
 function splitsFromText(state: EditorState, pos: number): boolean {
   const tree = syntaxTree(state);
   if (tree.length < pos) return false;
+  // A Quarto div's closing fence, which a marker after it would keep from closing (#1848).
+  if (
+    state.facet(dialectFacet) === 'pandoc' &&
+    /^[ \t]*:{3,}[ \t]*$/.test(state.doc.lineAt(pos).text)
+  ) {
+    return false;
+  }
   for (let node: SyntaxNode | null = tree.resolveInner(pos, -1); node; node = node.parent) {
     if (node.name === 'Table') return false;
-    if (node.name === 'Paragraph') return !PICTURE.test(state.sliceDoc(node.from, pos).trim());
-    if (node.name === 'HTMLBlock') return !LONE_TAG.test(state.sliceDoc(node.from, pos));
+    // A paragraph, or a task's text, of one line of pictures alone, in any container (#1848).
+    if (node.name === 'Paragraph' || node.name === 'Task') {
+      const line = state.doc.lineAt(pos);
+      return !(firstDrawnLine(state, node) === line.number && picturesOn(state, line));
+    }
+    if (node.name === 'HTMLBlock') return !loneInlineTag(state.sliceDoc(node.from, pos));
   }
   return true;
+}
+
+/**
+ * The number of a paragraph's first line as the view draws it: its own first line, or, in an alert,
+ * the line after the alert's type (and title), which the view draws as the alert's head (#1848).
+ */
+function firstDrawnLine(state: EditorState, paragraph: SyntaxNode): number {
+  const first = state.doc.lineAt(paragraph.from).number;
+  const quote = paragraph.parent;
+  const alert = quote && calloutOf(state, quote);
+  return alert && state.doc.lineAt(alert.from).number === first ? first + 1 : first;
 }
 
 /**
@@ -1750,6 +1792,8 @@ function acceptWords(
   marks: readonly MarkRange[],
   where: string,
   why?: EditError,
+  /** What the question asks last, for a command that names what it does ("Make the text bold?"). */
+  ask = 'Make the edit?',
 ): UntrackedWords {
   const who = ownersOf(state, parsed, marks);
   const n = marks.length;
@@ -1770,11 +1814,11 @@ function acceptWords(
   if (marks.every((mark) => mark.entry.by === 'unknown')) {
     const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
     return {
-      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. Make the edit?`,
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. ${ask}`,
     };
   }
   const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. Make the edit?` };
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. ${ask}` };
 }
 
 /** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
@@ -1811,12 +1855,17 @@ function acceptPlan(
  * #1601): the changes to accept, in the order `acceptPlan` tries them, each as the changes that
  * accept them and the words of the question. The key is planned again on the text they leave.
  */
-export function acceptChoices(state: EditorState): { changes: ChangeSet; words: UntrackedWords }[] {
-  const { main } = state.selection;
+export function acceptChoices(
+  state: EditorState,
+  /** Where the edit is: the selection, for a key; a command's ranges, for a format (#2080). */
+  ranges: readonly Range[] = [state.selection.main],
+  /** What the question asks last, where the command names what it does ("Make the text bold?"). */
+  ask?: string,
+): { changes: ChangeSet; words: UntrackedWords }[] {
   const text = state.doc.toString();
   const parsed = state.field(parsedField);
   const choices: { changes: ChangeSet; words: UntrackedWords }[] = [];
-  for (const { marks, where } of acceptLadder(text, parsed, [main])) {
+  for (const { marks, where } of acceptLadder(text, parsed, ranges)) {
     try {
       const decided = acceptMarks(
         text,
@@ -1824,7 +1873,7 @@ export function acceptChoices(state: EditorState): { changes: ChangeSet; words: 
       );
       choices.push({
         changes: ChangeSet.of(decided, text.length),
-        words: acceptWords(state, parsed, marks, where),
+        words: acceptWords(state, parsed, marks, where, undefined, ask),
       });
     } catch (error) {
       if (!(error instanceof EditError)) throw error;

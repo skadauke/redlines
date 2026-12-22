@@ -31,10 +31,12 @@ import type { Author } from '@redlines/editor';
 import { newestView, type Person } from '@redlines/format';
 import type {
   AgentEvent,
+  AgentFailure,
   AgentInfo,
   AgentModel,
   AgentRequest,
   AgentScope,
+  BlockedRead,
   HostAgents,
   ProjectRoot,
   ToolLines,
@@ -42,7 +44,14 @@ import type {
 import { DEFAULT_HANDLES } from '../handles.ts';
 import { mentionedAgents } from '../mentions.ts';
 import { decideReach, folderOf } from '../reach.ts';
-import { agentHandle, type LiveLine, type RunDeps } from '../runs.ts';
+import {
+  agentHandle,
+  cannotRun,
+  thrownFailure,
+  type BlockedNotice,
+  type LiveLine,
+  type RunDeps,
+} from '../runs.ts';
 import { splitNext } from './answer.ts';
 import { addedChanges, type AskChange } from './changes.ts';
 
@@ -110,6 +119,16 @@ export interface AskDeps {
   chosenModel?: (agent: string) => string | undefined;
   /** Called with each answered turn, once, as it is added (the chat keeps its history by it). */
   onTurn?: (turn: AskTurn) => void;
+  /**
+   * A read the agent couldn't make inside what it may read, as a comment's run tells it (#383):
+   * once for each cause and place in a question, with the run's log once the program has started.
+   */
+  onBlocked?: (notice: BlockedNotice) => void;
+  /**
+   * The question's line, each time it changes, with the question's own id (#2100): the window's dev
+   * log writes a line when its state changes.
+   */
+  onLine?: (run: string, line: LiveLine | null) => void;
   /**
    * What lets a question suggest changes (#1593). Without it a question changes nothing, as before:
    * the agent is given the tools that read, and the document it reads refuses a write.
@@ -253,6 +272,12 @@ export interface AskSession {
    */
   askInstead(agent: string): string | null;
   /**
+   * Asks again the question whose run just failed, of the agent that would answer it now (#1878):
+   * the agents are looked at afresh, since the one that failed may be signed in, updated or
+   * installed since. Returns the question, or null when there is none to ask again.
+   */
+  askAgain(): string | null;
+  /**
    * The answer to the question of a change outside the selection (#1593): allow it, and any more
    * that this question makes, or only the selection, which refuses it and the rest.
    */
@@ -280,13 +305,6 @@ function reasonOf(error: unknown): string {
 
 function basename(path: string): string {
   return path.split('/').filter(Boolean).at(-1) ?? path;
-}
-
-/** Why an agent found on this Mac can't run, in one line. */
-function cannotRun(agent: AgentInfo, reason: 'signed-out' | 'too-old'): string {
-  const help = agent.state.help ?? '';
-  if (reason === 'too-old') return help || `${agent.name} is too old to run here.`;
-  return `${agent.name} isn't signed in.${help ? ` ${help}` : ''}`;
 }
 
 /** How many of a chat's last turns go to the agent with a new one: the rest stay in the history. */
@@ -407,9 +425,30 @@ export function createAskSession(
   /** The agents as last listed, for the picker to follow a draft without asking the host again. */
   let known: readonly AgentInfo[] = [];
 
+  /** The question whose line was told last, by its id, while it has one (#2100). */
+  let toldRun: string | null = null;
+  /**
+   * Tells the window's dev log of the line, with the id of the question it is about: a line put
+   * away is the one that was told, whichever question is asked by then, and a new question's line
+   * puts the last one away first.
+   */
+  const tellLine = (line: LiveLine | null) => {
+    if (!deps.onLine) return;
+    const now = `ask-${tag}-${epoch}`;
+    try {
+      if (toldRun !== null && (line === null || toldRun !== now)) deps.onLine(toldRun, null);
+      toldRun = line === null ? null : now;
+      if (line !== null) deps.onLine(now, line);
+    } catch (error) {
+      console.error('An Ask line listener failed', error);
+    }
+  };
+
   const set = (next: Partial<AskState>) => {
     if (closed) return;
+    const before = state.line;
     state = { ...state, ...next };
+    if (state.line !== before) tellLine(state.line);
     for (const listener of [...listeners]) {
       try {
         listener(state);
@@ -451,13 +490,38 @@ export function createAskSession(
     return other ? { id: other.id, name: other.name } : undefined;
   };
 
-  /** `setup` says Preferences › Agents can put it right (signed out, too old): the line offers them. */
+  /** Tells the window of a read the agent couldn't make, as a comment's run does (#383). */
+  const tellBlocked = (
+    agent: AgentInfo,
+    thread: string,
+    read: BlockedRead,
+    told: Set<string>,
+    logPath: string | undefined,
+  ): void => {
+    if (!deps.onBlocked) return;
+    const key = `${read.cause}|${read.place ?? read.path.split('/').slice(0, -1).join('/')}`;
+    if (told.has(key)) return;
+    told.add(key);
+    try {
+      deps.onBlocked({
+        agent: agent.id,
+        agentName: agent.name,
+        thread,
+        ...(logPath === undefined ? {} : { logPath }),
+        ...read,
+      });
+    } catch (error) {
+      console.error('Could not tell of a read that was refused', error);
+    }
+  };
+
+  /** `cause` says which of the failures Redlines knows it is: the line's button follows from it. */
   const fail = (
     mine: number,
     agent: AgentInfo | null,
     message: string,
     logPath?: string,
-    setup = false,
+    cause?: AgentFailure | 'final',
   ) => {
     if (mine === epoch) failedQuestion = asking;
     const instead = builtInFor(agent);
@@ -468,7 +532,7 @@ export function createAskSession(
         agentName: agent?.name ?? 'Agent',
         message,
         ...(logPath === undefined ? {} : { logPath }),
-        ...(setup ? { setup: true as const } : {}),
+        ...(cause === undefined ? {} : cause === 'final' ? { final: true as const } : { cause }),
         ...(instead === undefined ? {} : { instead }),
       },
     });
@@ -583,19 +647,24 @@ export function createAskSession(
       if (mine !== epoch) return;
       agent = pick(agents, question);
       if (!agent) {
-        return fail(
-          mine,
-          null,
-          deps.agents.unavailable ??
-            'No agent is set up. Install Claude Code or Codex, and sign in, to ask.',
-        );
+        // Where the host has no agents at all (`unavailable`), there is none to set up either, and
+        // asking again would say the same.
+        return deps.agents.unavailable === undefined
+          ? fail(mine, null, 'No agent is set up.', undefined, 'no-agent')
+          : fail(mine, null, deps.agents.unavailable, undefined, 'final');
       }
       if (run) run.agent = agent;
       lastAgent = agent;
       set({ line: running(agent, STARTING), choice: choiceOf(agent) });
       if (agent.state.found && !agent.state.signedIn) {
         deps.agents.forget?.();
-        return fail(mine, agent, cannotRun(agent, agent.state.reason), undefined, true);
+        return fail(
+          mine,
+          agent,
+          cannotRun(agent, agent.state.reason),
+          undefined,
+          agent.state.reason,
+        );
       }
       const path = deps.document.path();
       const reach = await reachOf(mine, agent, path);
@@ -616,13 +685,9 @@ export function createAskSession(
         },
       );
     } catch (error) {
-      const why = reasonOf(error);
       // As a comment's run says it: what went wrong before the agent was started, or after.
-      fail(
-        mine,
-        agent,
-        agent ? `${agent.name} ${started ? 'stopped' : "didn't start"}: ${why}` : why,
-      );
+      const { message, cause } = thrownFailure(agent?.name ?? null, started, error);
+      fail(mine, agent, message, undefined, cause);
     }
   }
 
@@ -776,6 +841,8 @@ export function createAskSession(
     onStart();
     const events = deps.agents.run(agent.id, request, tools, abort.signal)[Symbol.asyncIterator]();
     let logPath: string | undefined;
+    // The reads this question was told of, by cause and place: each once.
+    const told = new Set<string>();
     try {
       for (;;) {
         const next = await events.next();
@@ -787,8 +854,11 @@ export function createAskSession(
         if (event.type === 'started') logPath = event.logPath;
         else if (event.type === 'status' || event.type === 'web') {
           set({ line: running(agent, event.text) });
+          if (event.type === 'status' && event.blocked) {
+            tellBlocked(agent, request.thread, event.blocked, told, logPath);
+          }
         } else if (event.type === 'error') {
-          return fail(mine, agent, event.message, logPath, event.setup === true);
+          return fail(mine, agent, event.message, logPath, event.cause);
         } else {
           // The suggested next question is the field's, not the answer's (#1380).
           const { answer, next } = splitNext(event.finalText ?? '');
@@ -937,6 +1007,8 @@ export function createAskSession(
                 failed === 1
                   ? 'One of the changes was not made: its passage is no longer as it was.'
                   : `${failed} of the changes were not made: their passages are no longer as they were.`,
+              // No question failed: there is none to ask again.
+              final: true as const,
             },
           }),
     });
@@ -1011,6 +1083,16 @@ export function createAskSession(
       // The agent chosen answers the next questions too, with Preferences' model for it.
       chosen = id;
       picked = null;
+      void turn(question);
+      return question;
+    },
+    askAgain() {
+      if (closed || state.pending !== null || state.line?.kind !== 'failed') return null;
+      const question = failedQuestion;
+      if (question === null) return null;
+      failedQuestion = null;
+      // The agents are looked at afresh: the one that failed may be signed in or installed now.
+      deps.agents.forget?.();
       void turn(question);
       return question;
     },

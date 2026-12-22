@@ -17,7 +17,6 @@ import {
   parseClaudeEvents,
   parseClaudeLine,
   plugin,
-  SIGNED_OUT_HELP,
 } from './index.ts';
 
 const endpoint: McpEndpoint = {
@@ -407,7 +406,8 @@ describe('parseClaudeLine', () => {
     });
     expect(parseClaudeLine(line, newClaudeState())).toEqual({
       type: 'error',
-      message: 'Claude stopped: Something broke',
+      // What Claude Code wrote is never the line's words (review of #1929): the log has it.
+      message: 'Claude stopped. Show log has what it said.',
     });
   });
 
@@ -415,29 +415,52 @@ describe('parseClaudeLine', () => {
     const events = eventsOf(fixture('real-sign-in-expired.jsonl')).filter(
       (event) => event.type !== 'status',
     );
+    // What to do about it is the line's button, never a command to type (#1878).
     expect(events).toEqual([
-      { type: 'error', message: `Claude isn't signed in. ${SIGNED_OUT_HELP}` },
+      { type: 'error', message: "Claude isn't signed in.", cause: 'signed-out' },
     ]);
   });
 
   it.each([
-    ['401', 'authentication_failed', "Claude isn't signed in. Run `claude auth login`."],
-    ['429', 'rate_limit', 'Claude has hit its usage limit. Try again later.'],
-    ['500', 'server_error', "Claude's service had an error. Try again in a minute."],
-    ['529', 'overloaded', 'Claude is overloaded right now. Try again in a minute.'],
-  ])('maps a %s retry (%s) to one line', (status, kind, message) => {
+    ['401', 'authentication_failed', "Claude isn't signed in.", 'signed-out'],
+    ['429', 'rate_limit', 'Claude has hit its usage limit.', 'limit'],
+    ['500', 'server_error', "Claude's service had an error.", 'busy'],
+    ['529', 'overloaded', 'Claude is overloaded right now.', 'busy'],
+  ])('maps a %s retry (%s) to one line, with its cause', (status, kind, message, cause) => {
     const lines = fixture(`scripted-retry-${status}.jsonl`);
     const retry = lines.find((line) => line.includes('api_retry')) ?? '';
     expect(retry).toContain(kind);
-    expect(parseClaudeLine(retry, newClaudeState())).toEqual({ type: 'error', message });
-    expect(eventsOf(lines).at(-1)).toEqual({ type: 'error', message });
+    expect(parseClaudeLine(retry, newClaudeState())).toEqual({ type: 'error', message, cause });
+    expect(eventsOf(lines).at(-1)).toEqual({ type: 'error', message, cause });
   });
+
+  it.each([
+    'There’s an issue with the selected model (opus). It may not exist or you may not have access to it.',
+    'API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}',
+    'The model claude-nope does not exist.',
+  ])(
+    'says a model that isn’t offered is the model, which the line can choose again: %s',
+    (text) => {
+      const line = JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: text,
+      });
+      expect(parseClaudeLine(line, newClaudeState())).toEqual({
+        type: 'error',
+        message: "Claude can't use the model that was chosen.",
+        cause: 'model',
+      });
+    },
+  );
 
   it('counts a toolbox that is not connected as a failure', () => {
     const events = eventsOf(fixture('scripted-toolbox-wont-start.jsonl'));
     expect(events[0]).toEqual({
       type: 'error',
-      message: "Claude couldn't start Redlines' tools. Try again, or restart Redlines.",
+      message: "Claude couldn't start Redlines' tools. If it happens again, restart Redlines.",
+      cause: 'tools',
     });
   });
 
@@ -770,11 +793,11 @@ describe('run', () => {
     );
     expect(failure.filter((event) => event.type !== 'status')).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Claude has hit its usage limit. Try again later.' },
+      { type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' },
     ]);
   });
 
-  it('marks a failed sign-in as one Preferences can put right, and no other failure', async () => {
+  it('says which failure a failed run is: a sign-in, a limit', async () => {
     const run = async (name: string) => {
       const fake = fakeProcesses({ lines: fixture(name), code: 1 });
       const events = await collect(
@@ -788,12 +811,13 @@ describe('run', () => {
     };
     expect(await run('scripted-retry-401.jsonl')).toEqual({
       type: 'error',
-      message: "Claude isn't signed in. Run `claude auth login`.",
-      setup: true,
+      message: "Claude isn't signed in.",
+      cause: 'signed-out',
     });
     expect(await run('scripted-retry-429.jsonl')).toEqual({
       type: 'error',
-      message: 'Claude has hit its usage limit. Try again later.',
+      message: 'Claude has hit its usage limit.',
+      cause: 'limit',
     });
   });
 
@@ -824,8 +848,30 @@ describe('run', () => {
     );
     expect(events).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Claude stopped: error: unknown option --restricted' },
+      { type: 'error', message: 'Claude stopped. Show log has what it said.' },
     ]);
+  });
+
+  it.each([
+    // Signed out, or its sign-in ran out: Sign In…, never a connection Claude doesn't have (#1929).
+    ['401 Unauthorized', { message: "Claude isn't signed in.", cause: 'signed-out' }],
+    ['Error: Authentication required', { message: "Claude isn't signed in.", cause: 'signed-out' }],
+    // A Gateway's words are no program's.
+    ['pairing required', { message: 'Claude stopped. Show log has what it said.' }],
+    [
+      '429 Too Many Requests',
+      { message: 'Claude stopped: its quota or rate limit was reached.', cause: 'limit' },
+    ],
+  ])('reads a last line of "%s" as a program on this Mac', async (stderr, said) => {
+    const fake = fakeProcesses({ code: 1, stderr: `${stderr}\n` });
+    const events = await collect(
+      createClaudeProvider(fake.processes, { emptyFolder }).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(events.at(-1)).toEqual({ type: 'error', ...said });
   });
 
   it('stops the program on the signal and ends with one error, not a hang', async () => {
@@ -842,7 +888,7 @@ describe('run', () => {
     controller.abort();
     expect(await running).toEqual([
       { type: 'started', logPath: '/logs/run.jsonl' },
-      { type: 'error', message: 'Stopped.' },
+      { type: 'error', message: 'Stopped.', cause: 'stopped' },
     ]);
     expect(fake.stopped()).toBeGreaterThan(0);
   });
@@ -953,7 +999,7 @@ describe('hard lines', () => {
     });
     expect(parseClaudeLine(failed, state)).toEqual({
       type: 'error',
-      message: 'Claude stopped: Boom',
+      message: 'Claude stopped. Show log has what it said.',
     });
   });
 
@@ -966,6 +1012,7 @@ describe('hard lines', () => {
       expect(parseClaudeLine(line, newClaudeState())).toEqual({
         type: 'error',
         message: "Claude can't reach the network.",
+        cause: 'network',
       });
     }
   });
@@ -980,7 +1027,7 @@ describe('hard lines', () => {
         new AbortController().signal,
       ),
     );
-    expect(first).toEqual([{ type: 'error', message: "Claude couldn't be started: no shell" }]);
+    expect(first).toEqual([{ type: 'error', message: "Claude couldn't be started." }]);
 
     const throwing = fakeProcesses();
     throwing.processes.start = () =>
@@ -1003,7 +1050,7 @@ describe('hard lines', () => {
     );
     expect(second).toEqual([
       { type: 'started', logPath: '' },
-      { type: 'error', message: 'Claude stopped: pipe broke' },
+      { type: 'error', message: 'Claude stopped.' },
     ]);
   });
 
@@ -1108,9 +1155,7 @@ describe('hard lines', () => {
         new AbortController().signal,
       ),
     );
-    expect(events).toEqual([
-      { type: 'error', message: "Claude couldn't be started: no empty folder to run in" },
-    ]);
+    expect(events).toEqual([{ type: 'error', message: "Claude couldn't be started." }]);
     expect(bad.specs).toHaveLength(0);
   });
 });

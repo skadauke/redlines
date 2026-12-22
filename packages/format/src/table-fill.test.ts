@@ -283,36 +283,72 @@ describe('typing into a cell the row lacks', () => {
       expectNoDecisionRefused('moved, plain', after);
     });
 
-    it('is refused with Track Changes on, and for the pipes alone, naming the mover', () => {
-      // Typed text can be written with Track Changes off, and the words say so; the pipes alone are
-      // refused either way, and turning it off would not help.
-      const typing =
-        "Bo Chen's move of this row is pending. Decide it first, or turn off Track Changes.";
-      const pipes = "Bo Chen's move of this row is pending. Decide it first.";
-      expect(() =>
-        tableEdit(
-          moved,
-          { kind: 'fillCells', table, row: 2, col: 1, text: 'x' },
-          context(ada, ['p5qm']),
-        ),
-      ).toThrow(typing);
-      expect(() =>
-        tableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 }, context(ada)),
-      ).toThrow(pipes);
-      expect(() => untrackedTableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 })).toThrow(
-        pipes,
-      );
-      expect(() =>
-        tableEdit(
-          moved,
-          { kind: 'fillCells', table, row: 2, col: 1, text: 'x' },
-          context(bo, ['p5qm']),
-        ),
-      ).toThrow('Your move of this row is pending. Decide it first, or turn off Track Changes.');
-      expect(() =>
-        tableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 }, context(bo)),
-      ).toThrow('Your move of this row is pending. Decide it first.');
+    it('writes the pipes alone plain in both halves, tracked or not, by anyone (#1983)', () => {
+      // The pipes read alike in both versions (rule 7): a caret put in the cell writes them in the
+      // copy and in the row kept at its old place, and no replacement of the table.
+      const runs = [
+        ['ada', tableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 }, context(ada))],
+        ['bo', tableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 }, context(bo))],
+        ['plain', untrackedTableEdit(moved, { kind: 'fillCells', table, row: 2, col: 1 })],
+      ] as const;
+      for (const [label, made] of runs) {
+        const after = applyChanges(moved, made.changes);
+        expect(after, label).not.toContain('<!--sub');
+        expect(exact(newestView(after).text), label).toBe(`${HEAD}| 2 | 3 | 4 |\n| 1 |  |`);
+        expect(exact(originalView(after).text), label).toBe(`${HEAD}| 1 |  |\n| 2 | 3 | 4 |`);
+        // The caret is in the new cell, between its pipes.
+        expect(after.slice(made.caret - 4, made.caret + 2), label).toBe('1 | ' + ' |');
+        expectInOrder(label, [], after);
+        expectEveryOrderAlike(label, after);
+        expectNoDecisionRefused(label, after);
+      }
     });
+
+    it('writes typed text as the table’s replacement, last in the file or not (#1983)', () => {
+      // Ada's text in the copy alone would go with the copy if the move were rejected: the table is
+      // replaced, with Bo's move in its old text, at the end of the file as above a block. The
+      // replacement ends at the line that keeps the row's old place: the block after the table is
+      // nobody's change, and stays out of it (#2124).
+      const afters = [
+        '',
+        '\n\nAfter.',
+        '\n\n# After',
+        '\n\n- After',
+        '\n\n> After',
+        '\n\n    After',
+      ];
+      for (const after of afters) {
+        for (const eol of ['\n', '\r\n']) {
+          const lf = moved.replace(/(<!--del w8nn row=1 [^\n]*-->)/, `$1${after}`);
+          const doc = lf.replaceAll('\n', eol);
+          const at = readTables(doc, parse(doc))[0]?.from ?? 0;
+          for (const who of [ada, bo]) {
+            const label = `${who.handle}, ${JSON.stringify(after || 'last')}, ${JSON.stringify(eol)}`;
+            const made = tableEdit(
+              doc,
+              { kind: 'fillCells', table: at, row: 2, col: 1, text: 'x' },
+              context(who, ['p5qm']),
+            );
+            const done = applyChanges(doc, made.changes);
+            const lines = (s: string) => exact(s).replaceAll('\r\n', '\n');
+            expect(done, label).toContain('<!--sub p5qm');
+            // The old text ends at the table, and what follows it is as it was.
+            const old = /<!--sub p5qm ([^]*?)-->/.exec(done)?.[1] ?? '';
+            expect(old, label).not.toContain('After');
+            expect(done, label).toContain(`<!--/p5qm-->${after.slice(1).replaceAll('\n', eol)}`);
+            expect(lines(newestView(done).text), label).toBe(
+              `${HEAD}| 2 | 3 | 4 |\n| 1 | x |${after}`,
+            );
+            expect(lines(originalView(done).text), label).toBe(
+              `${HEAD}| 1 |\n| 2 | 3 | 4 |${after}`,
+            );
+            expectInOrder(label, [], done);
+            expectEveryOrderAlike(label, done);
+            expectNoDecisionRefused(label, done);
+          }
+        }
+      }
+    }, 60_000);
 
     it('writes it in another short row of the table, in every order', () => {
       const two = file(`${HEAD}| 1 |\n| 5 |\n| 2 | 3 | 4 |`);

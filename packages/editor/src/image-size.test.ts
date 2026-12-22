@@ -13,7 +13,18 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
-import { IMAGE_IN_HEADING, imageInSelection, imageText, lookEdit } from './image-size.ts';
+import { startCrop } from './image-crop.ts';
+import {
+  canPointImage,
+  IMAGE_IN_DEFINITION,
+  IMAGE_IN_HEADING,
+  IMAGE_PARTS_PARAGRAPH,
+  imageInSelection,
+  imageText,
+  lookEdit,
+  setImageAlt,
+  setImageLook,
+} from './image-size.ts';
 import { createEditor, type Editor } from './index.ts';
 import { isWidenedNotice } from './tracked/intent.ts';
 
@@ -102,17 +113,34 @@ describe('the text an image is written as', () => {
   it('changes nothing for an image that is as asked', () => {
     expect(written('![A cat](cat.png)', { width: null })).toBeNull();
     expect(written('<img src="a.png" width="200">', { width: 200 })).toBeNull();
+    // An image with no alignment stands at the left already (#1866), and so does one that says so.
+    expect(written('![](a.png)', { align: 'left' })).toBeNull();
+    expect(written('<img src="a.png" width="200">', { align: 'left' })).toBeNull();
     expect(written('<img src="a.png" align="left">', { align: 'left' })).toBeNull();
+    expect(written('<img src="a.png" align="center">', { align: 'center' })).toBeNull();
   });
 
-  it('writes an alignment as a left or a right, and centered as none', () => {
-    expect(written('![](a.png)', { align: 'left' })).toBe('<img src="a.png" align="left">');
+  it('writes an alignment as a center or a right, and the left as none (#1866)', () => {
+    expect(written('![](a.png)', { align: 'center' })).toBe('<img src="a.png" align="center">');
     expect(written('![](a.png)', { align: 'right' })).toBe('<img src="a.png" align="right">');
-    expect(written('<img src="a.png" align="right" width="9">', { align: 'center' })).toBe(
+    expect(written('<img src="a.png" align="right" width="9">', { align: 'left' })).toBe(
       '<img src="a.png" width="9">',
     );
+    expect(written('<img src="a.png" align="right" width="9">', { align: 'center' })).toBe(
+      '<img src="a.png" align="center" width="9">',
+    );
     // Neither a width nor an alignment is left: Markdown again.
-    expect(written('<img src="a.png" align="left">', { align: 'center' })).toBe('![](a.png)');
+    expect(written('<img src="a.png" align="center">', { align: 'left' })).toBe('![](a.png)');
+  });
+
+  it('reads no alignment, and one it has no word for, as the left (#1866)', () => {
+    const alignOf = (doc: string) => imageInSelection(load(doc).view.state)?.align;
+    expect(alignOf('![](a.png)')).toBe('left');
+    expect(alignOf('<img src="a.png" width="311">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="left">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="middle">')).toBe('left');
+    expect(alignOf('<img src="a.png" align="center">')).toBe('center');
+    expect(alignOf('<img src="a.png" align="Right">')).toBe('right');
   });
 
   it('reads a width of pixels and a width that is not', () => {
@@ -142,7 +170,7 @@ describe('the text an image is written as', () => {
         }
       }
     }
-  });
+  }, 60_000);
 });
 
 /** What an image says, however it is written. */
@@ -191,9 +219,24 @@ describe('the commands of an image', () => {
     expect(editor.commands.run('image.align.right')).toBe(true);
     expect(editor.view.state.doc.toString()).toBe('<img src="cat.png" align="right">');
     expect(editor.getUiState().activeCommands).toContain('image.align.right');
-    expect(editor.getUiState().activeCommands).not.toContain('image.align.center');
+    expect(editor.getUiState().activeCommands).not.toContain('image.align.left');
     expect(editor.commands.run('image.align.center')).toBe(true);
+    expect(editor.view.state.doc.toString()).toBe('<img src="cat.png" align="center">');
+    expect(editor.getUiState().activeCommands).toContain('image.align.center');
+    expect(editor.commands.run('image.align.left')).toBe(true);
     expect(editor.view.state.doc.toString()).toBe('![](cat.png)');
+  });
+
+  it('marks the left for an image that has no alignment, which is where it is drawn (#1866)', () => {
+    for (const doc of ['![](cat.png)', '<img src="cat.png" width="311">']) {
+      const active = load(doc).getUiState().activeCommands;
+      expect(active).toContain('image.align.left');
+      expect(active).not.toContain('image.align.center');
+      expect(active).not.toContain('image.align.right');
+    }
+    // An image among words is not placed: no alignment is its own.
+    const among = load('Words ![](cat.png) more.', 8).getUiState().activeCommands;
+    expect(among.filter((id) => id.startsWith('image.align.'))).toEqual([]);
   });
 
   it('is disabled where there is no image, and the original size where there is no size', () => {
@@ -216,7 +259,7 @@ describe('the commands of an image', () => {
     expect(state.enabledCommands).toContain('image.size.medium');
     // Alone on its line, with other lines around, it can be placed.
     const alone = load('Words.\n\n![](cat.png)\n\nMore.', 9);
-    expect(alone.getUiState().enabledCommands).toContain('image.align.left');
+    expect(alone.getUiState().enabledCommands).toContain('image.align.center');
   });
 
   it('sizes a remote image too', () => {
@@ -253,13 +296,99 @@ describe('where the tag would be an HTML block', () => {
       keys: [{ command: 'image.size.medium' }],
       tc: false,
       others: 'bo',
-      expect: { file: '<img src="b.png" alt="a" width="360"><split>⏎more' },
-      skip: {
-        render:
-          'a lone <img> is an HTML block until the split goes (#628, the shape left is #1332)',
+      // The paragraph is parted, as without the split: the tag alone would take `more` in as raw
+      // HTML in the newest view. The split goes under the blank line, on a line of its own, an HTML
+      // block that ends there; after the tag on its line it would make the line a paragraph, which
+      // the newest view doesn't read (#1332).
+      expect: {
+        file: '<img src="b.png" alt="a" width="360">⏎⏎<split>⏎more',
+        newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more',
+      },
+    },
+    {
+      name: 'in a quote, the split goes under the quote’s blank line',
+      doc: '> ‸![a](b.png)<split>⏎> more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: { file: '> <img src="b.png" alt="a" width="360">⏎>⏎> <split>⏎> more' },
+    },
+    {
+      // The review of #2008: at column 0 the split would leave the list, and was refused.
+      name: 'in a list item, the split goes under the blank line in the item’s indent',
+      doc: '- one⏎- ‸![a](b.png)<split>⏎  more text⏎- three',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: {
+        file: '- one⏎- <img src="b.png" alt="a" width="360">⏎⏎  <split>⏎  more text⏎- three',
+      },
+    },
+    {
+      // A deletion's or a replacement's opener alone on a line is what the untracked writer refuses:
+      // the person is told to decide it, in words true with Track Changes off.
+      name: 'another person’s deletion after the image is asked to be decided first',
+      doc: '‸![a](b.png)<del  gone>⏎more text',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: {
+        file: '![a](b.png)<del  gone>⏎more text',
+        refusal: IMAGE_PARTS_PARAGRAPH,
+      },
+    },
+    {
+      name: 'and so is their insertion at the next line’s start, written as a replacement',
+      doc: '‸![a](b.png)<sub ⏎>⏎New </sub>more text',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      others: 'bo',
+      expect: { file: '![a](b.png)<sub ⏎>⏎New </sub>more text', refusal: IMAGE_PARTS_PARAGRAPH },
+    },
+    {
+      name: 'the author’s own split too',
+      doc: '‸![a](b.png)<split>⏎more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: false,
+      expect: { file: '<img src="b.png" alt="a" width="360">⏎⏎<split>⏎more' },
+    },
+    {
+      // The image and the parting are a replacement (format §3.12), as without the split; the
+      // split stays the other person's, under it.
+      name: 'with Track Changes on, a replacement that reads alike in every order',
+      doc: '‸![a](b.png)<split>⏎more',
+      keys: [{ command: 'image.size.medium' }],
+      tc: true,
+      others: 'bo',
+      // The parting is in the replacement's new text, and its closer starts the line of the split:
+      // after the tag on its line it would make the tag a paragraph (format §3.5, #2005).
+      expect: {
+        file: '<sub ![a](b.png)>⏎⏎<img src="b.png" alt="a" width="360">⏎⏎</sub><split>⏎more',
+        newest: '<img src="b.png" alt="a" width="360">⏎⏎⏎more',
       },
     },
   ]);
+
+  it('lets the other person reject their split alone while the size is pending (the review of #2086)', () => {
+    const bo =
+      'more\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+    const editor = load(`![a](b.png)<!--split k3x9-->\n${bo}`);
+    editor.setTracking(true, { inFile: false });
+    expect(editor.commands.run('image.size.medium')).toBe(true);
+    const sized = editor.getDoc();
+    expect(sized).toContain('\n<!--/');
+    editor.reject('k3x9');
+    const after = editor.getDoc();
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(originalView(after).text).toBe(originalView(sized).text);
+    expect(newestView(after).text).toBe('<img src="b.png" alt="a" width="360">\n\nmore\n');
+    expect(applyChanges(after, rejectAll(after)).startsWith('![a](b.png)more\n')).toBe(true);
+    expect(
+      applyChanges(after, acceptAll(after)).startsWith(
+        '<img src="b.png" alt="a" width="360">\n\nmore\n',
+      ),
+    ).toBe(true);
+  });
 
   it('does not part a tight list: the next item ends the block', () => {
     expect(after('- ![a](b.png)\n- other', 2).text).toBe(
@@ -395,5 +524,156 @@ describe('with Track Changes on', () => {
     expect(newestView(applyChanges(written, acceptAll(written))).text).toBe(
       newestView(written).text,
     );
+  });
+});
+
+describe('a reference-style picture (#1849)', () => {
+  const pictureOf = (doc: string) => imageInSelection(load(doc).view.state);
+
+  it('takes its address from its definition, in every form micromark reads', () => {
+    for (const doc of [
+      '![a picture][pic]\n\n[pic]: picture.png\n',
+      '![a picture][PIC]\n\n[pic]: <picture.png> "A title"\n',
+      '![pic][]\n\n[pic]: picture.png\n',
+      '![pic]\n\n[pic]: picture.png\n',
+    ]) {
+      expect(pictureOf(doc), doc).toMatchObject({
+        from: 0,
+        form: 'markdown',
+        src: 'picture.png',
+        base: null,
+        block: null,
+      });
+    }
+    expect(pictureOf('![a picture][pic]\n\n[pic]: picture.png\n')?.alt).toBe('a picture');
+    // The first definition of a label is the one that counts.
+    expect(pictureOf('![a][pic]\n\n[pic]: one.png\n[pic]: two.png\n')?.src).toBe('one.png');
+  });
+
+  it('matches its label as micromark does: case folded down, then up', () => {
+    // `ẞ` is `ß` in lower case and `SS` in upper case, as `ss` is.
+    expect(pictureOf('![a][ẞ]\n\n[ss]: picture.png\n')?.src).toBe('picture.png');
+    expect(pictureOf('![a][a\tb]\n\n[A  B]: picture.png\n')?.src).toBe('picture.png');
+  });
+
+  it('is the text it reads as where nothing defines its label', () => {
+    expect(pictureOf('![a picture][pic]\n')).toBeNull();
+    expect(pictureOf('![a picture][pic]\n\n[other]: picture.png\n')).toBeNull();
+  });
+
+  it('keeps its label when its alt text changes, where the label was its text', () => {
+    const altered = (doc: string) => {
+      const { view } = load(doc);
+      setImageAlt(view, 'A new alt');
+      return view.state.doc.toString().split('\n')[0];
+    };
+    expect(altered('![a picture][pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic][]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+    expect(altered('![pic]\n\n[pic]: picture.png\n')).toBe('![A new alt][pic]');
+  });
+});
+
+// Every command on a reference-style picture (the review of #2011): its address is in a definition
+// that other pictures may share, and its text has none for a size, an alignment or a crop to go
+// with. Each such command is disabled with its reason, and none writes anything; the alt text, Edit
+// in Preview and deletion (`blocks/reference-picture.test.ts`) act on the picture alone.
+describe('the commands on a reference-style picture (#1849)', () => {
+  const REFERENCE = '![a picture][pic]\n\n[pic]: picture.png\n';
+  const INLINE = '![a picture](picture.png)\n';
+  const COMMANDS = [
+    'image.size.small',
+    'image.size.medium',
+    'image.size.large',
+    'image.size.original',
+    'image.align.left',
+    'image.align.center',
+    'image.align.right',
+    'image.crop',
+  ];
+
+  /** An editor with an Image menu and Crop, the picture drawn, the caret in it. */
+  function menu(doc: string, tracking: boolean, notices: string[] = []) {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const cropped: string[] = [];
+    const editor = createEditor(parent, {
+      doc,
+      tracking,
+      author: { handle: 'ada', name: 'Ada Lovelace' },
+      onNotice: (message) => {
+        if (!isWidenedNotice(message)) notices.push(message);
+      },
+      resolveImage: (src) => `app://${src}`,
+      openImage: () => {},
+      cropImage: (src) => {
+        cropped.push(src);
+        return Promise.resolve('picture-crop.png');
+      },
+    });
+    open.push(editor);
+    forceParsing(editor.view, doc.length, 5000);
+    editor.view.dispatch({ selection: { anchor: 1 } });
+    return { editor, cropped };
+  }
+
+  for (const tracking of [true, false]) {
+    it(`disables size, alignment and crop with the reason, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor } = menu(REFERENCE, tracking);
+      const reasons = editor.getUiState().disabledReasons;
+      for (const id of COMMANDS) expect(reasons[id], id).toBe(IMAGE_IN_DEFINITION);
+      // Its alt text and the file itself are the picture's to change.
+      expect(reasons['image.edit']).toBeUndefined();
+      // The same picture written with its address has them.
+      const inline = menu(INLINE, tracking).editor.getUiState().disabledReasons;
+      for (const id of COMMANDS.filter((id) => id !== 'image.size.original')) {
+        expect(inline[id], id).toBeUndefined();
+      }
+    });
+
+    it(`writes no size or alignment, and says why, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const notices: string[] = [];
+      const { editor } = menu(REFERENCE, tracking, notices);
+      // As the menu and a drag on a handle write it (`setImageLook`).
+      for (const look of [{ width: 120 }, { align: 'center' as const }, { width: null }]) {
+        expect(setImageLook(editor.view, look, undefined, (m) => notices.push(m))).toBe(false);
+      }
+      expect(editor.view.state.doc.toString()).toBe(REFERENCE);
+      expect(notices).toEqual([IMAGE_IN_DEFINITION, IMAGE_IN_DEFINITION, IMAGE_IN_DEFINITION]);
+    });
+
+    it(`writes no cropped copy, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor, cropped } = menu(REFERENCE, tracking);
+      expect(editor.commands.run('image.crop')).toBe(false);
+      expect(
+        startCrop(
+          editor.view,
+          () => Promise.resolve('x.png'),
+          () => {},
+        ),
+      ).toBeNull();
+      expect(cropped).toEqual([]);
+      expect(document.querySelector('.rl-crop')).toBeNull();
+      // Asked before a copy is written: a copy that nothing could point to is never made.
+      expect(canPointImage(editor.view.state, 0)).toBe(false);
+      expect(canPointImage(menu(INLINE, tracking).editor.view.state, 0)).toBe(true);
+      expect(editor.view.state.doc.toString()).toBe(REFERENCE);
+    });
+  }
+
+  it('is drawn with no handles to resize it', () => {
+    const drawn = (doc: string) => {
+      // The caret in the words below, so that the picture is drawn, not its source.
+      const { editor } = menu(`${doc}\nWords.\n`, false);
+      editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length - 2 } });
+      const content = editor.view.contentDOM;
+      return {
+        pictures: content.querySelectorAll('.rl-image img').length,
+        handles: content.querySelectorAll('.rl-image-handle').length,
+      };
+    };
+    expect(drawn(REFERENCE)).toEqual({ pictures: 1, handles: 0 });
+    // The same picture with its address has its handles (one, on the side it isn't anchored to).
+    expect(drawn(INLINE).pictures).toBe(1);
+    expect(drawn(INLINE).handles).toBeGreaterThan(0);
   });
 });

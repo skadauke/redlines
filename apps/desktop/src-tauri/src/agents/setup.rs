@@ -245,6 +245,12 @@ pub struct Outcome {
     pub stopped: bool,
     /// It failed at once, as a login that wants a terminal does.
     pub quick: bool,
+    /// What it printed went to a log in the agent logs, which the pane's Show Log opens: an
+    /// update's (#1889).
+    pub logged: bool,
+    /// What it printed, line by line, as `last_line` is made: for the log, never for the page.
+    #[serde(skip)]
+    pub printed: Vec<String>,
 }
 
 /// How long a failure can take to count as at once.
@@ -277,6 +283,9 @@ pub struct Setups {
     /// The agents whose command was asked to stop, until it has ended.
     stopping: Mutex<HashSet<Agent>>,
     closing: AtomicBool,
+    /// How long a run waits, in a test, the moment after it is registered (#1668).
+    #[cfg(test)]
+    pause_after_registering: Duration,
 }
 
 impl Setups {
@@ -319,11 +328,16 @@ impl Setups {
             command.stdout(Stdio::piped()).stderr(Stdio::piped());
             let child = start(&mut command)
                 .map_err(|error| format!("Couldn't run {}: {error}", line.shown()))?;
+            // A stop is asked of a registered run, under this lock (`stop`), so a flag left here
+            // isn't this run's. It is cleared before the run is registered, never after: a stop
+            // asked the moment the run is registered is kept (#1668).
+            self.stopping().remove(&agent);
             running.insert(agent, group_of(&child));
             child
         };
+        #[cfg(test)]
+        thread::sleep(self.pause_after_registering);
         let group = group_of(&child);
-        self.stopping().remove(&agent);
         // `stop_all` says it's closing before it looks, so it can't miss this and this not see that.
         if self.closing.load(Ordering::SeqCst) {
             signal_group(group, libc::SIGKILL);
@@ -378,23 +392,28 @@ impl Setups {
         }
         // The agent is free to be set up again the moment its command has ended, whatever still
         // holds its pipes.
-        self.running().remove(&agent);
-        let stopped = self.stopping().remove(&agent);
+        let stopped = {
+            let mut running = self.running();
+            running.remove(&agent);
+            self.stopping().remove(&agent)
+        };
         // Something that has left the group can hold the pipes open forever, and what was printed
         // by then still counts: this is as long as that can hold the end back.
         let _ = readers.recv_timeout(LEFTOVER_GRACE);
 
         let code = status.and_then(|status| status.code());
         let ok = !timed_out && !stopped && code == Some(0);
-        let last_line = last_line_of(&printed.lock().unwrap_or_else(PoisonError::into_inner));
+        let printed = plain_lines(&printed.lock().unwrap_or_else(PoisonError::into_inner));
         Ok(Outcome {
             ran: line.shown(),
             ok,
             code,
-            last_line,
+            last_line: shown_line(printed.last().cloned().unwrap_or_default()),
             timed_out,
             stopped,
             quick: !ok && !timed_out && !stopped && started.elapsed() < quick,
+            logged: false,
+            printed,
         })
     }
 
@@ -404,11 +423,19 @@ impl Setups {
 
     /// Asks the agent's update or sign-in to stop, and returns at once: SIGINT, then SIGTERM, then
     /// SIGKILL, a grace apart, as the app quitting does. What ends is reported as stopped.
+    ///
+    /// The flag that reports it is set under the lock of `running`, while the run is in it, as the
+    /// run clears it when it is registered and when it ends: so it is never lost to the one, nor
+    /// left for the next run by the other. The locks are always taken in that order, `running`
+    /// first.
     pub fn stop(&self, agent: Agent) {
-        let Some(group) = self.running().get(&agent).copied() else {
+        let running = self.running();
+        let Some(group) = running.get(&agent).copied() else {
             return;
         };
-        if self.stopping().insert(agent) {
+        let first = self.stopping().insert(agent);
+        drop(running);
+        if first {
             thread::spawn(move || stop_group(group, STOP_GRACE));
         }
     }
@@ -676,10 +703,28 @@ const LINE_SHOWN: usize = 200;
 /// The last line of what a command printed, as plain words: escapes out, lines split at a line
 /// break or at a carriage return (a progress bar's), control characters out, anything that looks
 /// like a secret left out, and cut to a length a line can show.
+#[cfg(test)]
 pub fn last_line_of(output: &[u8]) -> String {
+    shown_line(plain_lines(output).pop().unwrap_or_default())
+}
+
+/// A line cut to the length a line can show.
+fn shown_line(line: String) -> String {
+    if line.chars().count() <= LINE_SHOWN {
+        line
+    } else {
+        let cut: String = line.chars().take(LINE_SHOWN - 1).collect();
+        format!("{}…", cut.trim_end())
+    }
+}
+
+/// Every line of what a command printed that has words, as `last_line_of` makes its line: escapes
+/// out, split at a line break or a carriage return, control characters out, and anything that looks
+/// like a secret left out. What an update's log holds (#1889).
+pub fn plain_lines(output: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(output);
     let plain = strip_escapes(&text);
-    let line = plain
+    plain
         .split(['\n', '\r'])
         .map(|line| {
             let mut after_scheme = false;
@@ -697,14 +742,8 @@ pub fn last_line_of(output: &[u8]) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .rfind(|line| !line.is_empty())
-        .unwrap_or_default();
-    if line.chars().count() <= LINE_SHOWN {
-        line
-    } else {
-        let cut: String = line.chars().take(LINE_SHOWN - 1).collect();
-        format!("{}…", cut.trim_end())
-    }
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// A word as a shell takes it, whatever is in it.
@@ -1272,6 +1311,39 @@ mod tests {
         setups.stop_running();
         for run in both {
             assert!(run.join().unwrap().unwrap().stopped);
+        }
+    }
+
+    #[test]
+    fn a_stop_asked_the_moment_a_run_is_registered_is_kept() {
+        // #1668: the run cleared its stop flag just after it was registered, outside the lock, so
+        // a stop asked in between was lost and the run said it had ended by itself. That moment is
+        // a few instructions wide, and only a busy machine landed a stop in it; here the run waits
+        // in it, and the stop is asked then.
+        let setups = Arc::new(Setups {
+            pause_after_registering: Duration::from_millis(200),
+            ..Setups::default()
+        });
+        for round in 0..3 {
+            let run = {
+                let setups = Arc::clone(&setups);
+                thread::spawn(move || {
+                    setups.run_timed(
+                        Agent::Claude,
+                        &sh("exec sleep 30"),
+                        &environment(),
+                        A_WHILE,
+                        SHORT,
+                    )
+                })
+            };
+            while !setups.running().contains_key(&Agent::Claude) {
+                thread::yield_now();
+            }
+            setups.stop(Agent::Claude);
+            let outcome = run.join().unwrap().unwrap();
+            assert!(outcome.stopped, "round {round}");
+            assert!(!outcome.timed_out, "round {round}");
         }
     }
 

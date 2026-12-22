@@ -180,7 +180,7 @@ test.describe('the right-click of the app @views', () => {
 
   test('is answered on the sidebar, and the file names in it', async ({ start }) => {
     const j = await start({ doc: 'Hello.\n', tracking: false });
-    await j.page.getByRole('button', { name: 'Show files' }).click();
+    await j.page.getByRole('button', { name: 'Show Sidebar' }).click();
     await j.settle();
     await expectAnswered(j.page, 5);
   });
@@ -366,7 +366,7 @@ test.describe('the menus a right-click shows @views', () => {
     await expect(j.page.locator('.rl-outline[data-floating="true"]')).toHaveCount(0);
   });
 
-  test('a table’s corner handle selects the table and offers Clear Contents and Delete Table', async ({
+  test('a table’s corner handle selects the table and opens the toolbar’s Table menu (#1883)', async ({
     start,
   }) => {
     const j = await start({ doc: TABLE, tracking: false, view: 'clean' });
@@ -375,19 +375,25 @@ test.describe('the menus a right-click shows @views', () => {
     const corner = j.page.locator('.rl-table-select');
     await expect(corner).toBeVisible();
     await corner.click({ button: 'right' });
-    await expect(rows(j)).toHaveText(['Clear Contents', 'Delete Table']);
-    await j.shot('table-menu', { clip: await around(j, menu(j)) });
-    await rows(j).filter({ hasText: 'Delete Table' }).click();
+    const table = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
+    await expect(table).toBeVisible();
+    await expect(menu(j), 'no menu of the handle’s own').toHaveCount(0);
+    await j.shot('table-menu', { clip: await around(j, j.page.locator('.rl-toolbar'), table) });
+    await table.locator('[data-command="table.deleteTable"]').click();
     expect(await j.text()).toBe('# Roadmap\n\nAfter.\n');
   });
 
-  test('the row handle’s own menu is in the same look', async ({ start }) => {
+  test('the row handle opens the same Table menu', async ({ start }) => {
     const j = await start({ doc: TABLE, tracking: false, view: 'clean' });
     const cell = await j.pointOf('Ship');
     await j.page.mouse.move(cell.x + 4, cell.y);
     await j.page.locator('.rl-grip').click({ button: 'right' });
-    await expect(j.page.locator('.rl-grip-menu')).toBeVisible();
-    await j.shot('row-handle-menu', { clip: await around(j, j.page.locator('.rl-grip-menu')) });
+    const table = j.page.locator('.rl-toolbar-menu[aria-label="Table"]');
+    await expect(table).toBeVisible();
+    await expect(j.page.locator('.rl-grip-menu')).toHaveCount(0);
+    await j.shot('row-handle-menu', {
+      clip: await around(j, j.page.locator('.rl-toolbar'), table),
+    });
   });
 
   test('⇧ with the right-click in the text keeps the system’s menu, which has Look Up', async ({

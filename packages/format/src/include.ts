@@ -19,7 +19,17 @@ function includeAt(text: string, position: number): Range | undefined {
  * their own: the marker is then written with a line break, in front of the start and behind the end. */
 export interface AroundInclude extends Range {
   openerLine: boolean;
+  /** A blank line after the opener's own line, between it and the block it starts (a grid table). */
+  openerBlank?: boolean;
   closerLine: boolean;
+  /** What the line under the opener's own line starts with, and what the closer's own line starts
+   * with: the white space and quote markers of the line the marker stands beside, in a quote or a
+   * list item (div-ends.ts). */
+  openerLead?: string;
+  closerLead?: string;
+  /** Written in front of a closer that stands on a line that is there (`closerLine` false): the
+   * part of the container's prefix that the line lacks, under a grid table in a list item (§9.7). */
+  closerIndent?: string;
 }
 
 const OPENERS = /^(?:<!--(?:cmt|hl) \w+-->)+\r?$/;

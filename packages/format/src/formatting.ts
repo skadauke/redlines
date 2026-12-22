@@ -25,6 +25,7 @@
 // repaired when a decision is made later. A line that defines a link is not formatted.
 
 import { withDialect } from './dialect.ts';
+import { definitionAt } from './definitions.ts';
 import {
   breakEnd,
   breakStart,
@@ -32,12 +33,15 @@ import {
   frontMatterEnd,
   lineEnd,
   lineStart,
+  nextLineStart,
   lineStartKind,
   openerRange,
   prefixLength,
+  scaffold,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
-import { accept, acceptAll, acceptMarks, reject } from './decide.ts';
+import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
+import { readHtml } from './micromark-read.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -51,11 +55,29 @@ import {
 import { EditError } from './errors.ts';
 import { holdsMisreadItem, marksApart, segmentName } from './format-apart.ts';
 import type { Apart } from './format-apart.ts';
-import { assertCalloutType, BLOCK_UNTRACKED_WHAT, isBlockOp, planBlock } from './format-blocks.ts';
+import {
+  assertCalloutType,
+  BLOCK_UNTRACKED_WHAT,
+  BOX_IN_HEADING,
+  isBlockOp,
+  planBlock,
+} from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
-import { recordIds } from './edits-widen.ts';
+import { recordIds, widenedAtOnce } from './edits-widen.ts';
+import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
+import type { GridEdits } from './grid-table.ts';
+import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
+import { unitsOf } from './widen-units.ts';
+import type { Unit } from './widen-units.ts';
 import { widenedCellFormat } from './table-widen.ts';
+import {
+  heardAsTables,
+  ordersReadOtherwiseNear,
+  readsOtherMicromark,
+  Untrackable,
+  widen,
+} from './widen.ts';
 import {
   DELIMITER,
   INLINE_FORMATS,
@@ -137,6 +159,14 @@ const IN_CODE_SPAN = "Text inside code can't be formatted. Select the whole code
 const IN_VERBATIM = "Text inside code, an HTML block or an HTML comment can't be formatted.";
 
 const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
+
+/** Why a quote put around blocks isn't tracked: no unit holds the blocks (more than eight, or a
+ * pending change of another person's at their edge). The editor asks to make it without tracking. */
+const QUOTE_NOT_TRACKED =
+  "These blocks can't be put in a quote as a tracked change here. Accept or reject the pending changes next to them first, or quote fewer blocks.";
+/** The same, for a quote taken off blocks. */
+const UNQUOTE_NOT_TRACKED =
+  "These blocks can't be taken out of their quote as a tracked change here. Accept or reject the pending changes next to them first, or take fewer blocks out.";
 
 const HOLDER_UNTRACKED =
   "Text in a pending insertion can't be formatted with Track Changes off. Accept or reject it first, or turn on Track Changes.";
@@ -339,7 +369,13 @@ type Step =
   /** A format change of the author's own changed in place. */
   | { kind: 'edit'; at: number; changes: TextChange[]; id: string; kept: boolean }
   /** A block format change: its changes, with the markers given, or with none the syntax alone. */
-  | { kind: 'block'; at: number; write: (open: string, close: string) => TextChange[] };
+  | {
+      kind: 'block';
+      at: number;
+      write: (open: string, close: string) => TextChange[];
+      /** With Track Changes off: changes written as they are, of a block that ends at `end`. */
+      direct?: { changes: TextChange[]; end: number; onBoxLine?: TextChange[] };
+    };
 
 /** What the planning of one change works with. */
 interface Planning extends FormatReader {
@@ -1006,6 +1042,9 @@ interface Block {
   steps: Step[];
   region: Range;
   typing: boolean;
+  /** For a quote with Track Changes off: its changes, where no marker stands in the lines they
+   * touch, so that no decision reads them and they are written as they are. */
+  plain?: TextChange[];
 }
 
 /** What a change does, block by block. */
@@ -1204,68 +1243,6 @@ function blockRegion(
   byList = false,
 ): Range {
   return closed(paragraph, spans, (range) => blockAround(reader, range, limit, spans, byList));
-}
-
-/**
- * Where a link reference definition that starts at `start` of `s` ends, past its line break, as
- * CommonMark reads one: a label, a colon, an address (in angle brackets, or with no space in it),
- * and a title in quotes or parentheses if there is one, each part on its line or the next, and
- * nothing after it on its line. A footnote definition is its first line. Undefined where none is.
- */
-function definitionAt(s: string, start: number): number | undefined {
-  let i = start;
-  const lineAfter = (at: number) => {
-    const newline = s.indexOf('\n', at);
-    return newline === -1 ? s.length : newline + 1;
-  };
-  const endsLine = (at: number) => /^[ \t]*(?:\n|$)/.test(s.slice(at));
-  /** Spaces, and one line break among them; whether there were any. */
-  const gap = () => {
-    const from = i;
-    while (s[i] === ' ' || s[i] === '\t') i++;
-    if (s[i] === '\n') {
-      i++;
-      while (s[i] === ' ' || s[i] === '\t') i++;
-    }
-    return i > from;
-  };
-  if (s[i] !== '[') return undefined;
-  if (s[i + 1] === '^') return /^\[\^[^\]\s]+\]:/.test(s.slice(i)) ? lineAfter(i) : undefined;
-  const label = /^\[((?:[^[\]\\]|\\.){1,999})\]:/.exec(s.slice(i));
-  if (!label || (label[1] ?? '').trim() === '') return undefined;
-  i += label[0].length;
-  gap();
-  const address = i;
-  if (s[i] === '<') {
-    for (i++; i < s.length && s[i] !== '>'; i += s[i] === '\\' ? 2 : 1) {
-      if (s[i] === '\n' || s[i] === '<') return undefined;
-    }
-    if (s[i] !== '>') return undefined;
-    i++;
-  } else {
-    let depth = 0;
-    // No space and no control character.
-    for (; i < s.length && s.charCodeAt(i) > 0x20 && s.charCodeAt(i) !== 0x7f; i++) {
-      if (s[i] === '\\') i++;
-      else if (s[i] === '(') depth++;
-      else if (s[i] === ')' && depth-- === 0) break;
-    }
-    if (i === address || depth > 0) return undefined;
-  }
-  const end = i;
-  if (gap()) {
-    const close = { '"': '"', "'": "'", '(': ')' }[s[i] ?? ''];
-    if (close !== undefined) {
-      let j = i + 1;
-      for (; j < s.length && s[j] !== close; j += s[j] === '\\' ? 2 : 1) {
-        if (close === ')' && s[j] === '(') break;
-        if (s[j] === '\n' && endsLine(j + 1)) break;
-      }
-      if (s[j] === close && endsLine(j + 1)) return lineAfter(j + 1);
-    }
-  }
-  // With no title, or one with more after it, the address ends the definition, and its line.
-  return endsLine(end) ? lineAfter(end) : undefined;
 }
 
 /** The lines of the paragraph that are link reference or footnote definitions: they stand at its
@@ -1529,7 +1506,12 @@ function planFormat(
       };
       const step: Step =
         plan.kind === 'mark'
-          ? { kind: 'block', at: plan.at, write: plan.write }
+          ? {
+              kind: 'block',
+              at: plan.at,
+              write: plan.write,
+              ...(plan.direct ? { direct: plan.direct } : {}),
+            }
           : { kind: 'edit', at: plan.at, changes: plan.changes, id: plan.id, kept: plan.kept };
       if (!block || lines.from < block.from || lines.to > block.to) {
         block = blockRegion(planning, spans, lines, limit, true);
@@ -1618,6 +1600,8 @@ const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
   [STRADDLES, "This formatting runs across a pending change and can't be tracked."],
   [SELF_CHECK, "This formatting can't be tracked exactly."],
   [NEAR_PENDING, "This formatting can't be tracked next to these pending changes."],
+  [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
+  [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
   ...BLOCK_UNTRACKED_WHAT,
 ]);
 
@@ -1906,6 +1890,39 @@ function proveDecisions(
     }
     throw error;
   }
+}
+
+/** The blocks micromark reads a text as, in order, without what is inside them. */
+const blocksOf = (text: string): string =>
+  (
+    readHtml(text).match(/<\/?(?:p|h[1-6]|hr|pre|ul|ol|li|blockquote|table|tr|th|td)\b/g) ?? []
+  ).join('');
+
+/**
+ * Whether deciding a pending change, each one alone or all of them, leaves blocks after an inline
+ * format of text with Track Changes off that the same decision leaves no trace of before it (#2080):
+ * syntax written around the whole text of another person's insertion stays when it is rejected, and
+ * `****` reads as a rule, `~~~~` as the start of code. The words in a block may change, as the format
+ * changes them; the blocks may not. A decision that can't be made in either is the walk's to judge.
+ */
+function leavesBlocks(before: string, after: string, ids: readonly string[]): boolean {
+  const decided = (text: string, set: readonly string[], action: 'accept' | 'reject') => {
+    try {
+      return applyChanges(text, (action === 'accept' ? acceptMarks : rejectMarks)(text, [...set]));
+    } catch (error) {
+      if (error instanceof EditError) return undefined;
+      throw error;
+    }
+  };
+  const sets = ids.length > 1 ? [...ids.map((id) => [id]), ids] : [ids];
+  for (const set of sets) {
+    for (const action of ['reject', 'accept'] as const) {
+      const was = decided(before, set, action);
+      const now = decided(after, set, action);
+      if (was !== undefined && now !== undefined && blocksOf(now) !== blocksOf(was)) return true;
+    }
+  }
+  return false;
 }
 
 /** What a region is, for the words of a refusal, and how long it is, which is what a decision on
@@ -2412,21 +2429,111 @@ export function trackedFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => {
-    const recorded = recordIds(ctx);
-    try {
-      return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
-    } catch (error) {
-      // Where the fine form has no place, it is a replacement of the unit that holds it; what the
-      // copy's own form of a move can't write is written as before it (`afterRefusal`).
-      return afterRefusal(
-        error,
-        text,
-        () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => widenedCellFormat(text, [range], op, recorded.replay(), cause),
-      );
+  return withDialect(ctx.dialect, () =>
+    op.kind === 'quote'
+      ? quoteTracked(text, range, op.on, ctx)
+      : formatOrWidened(text, range, op, ctx),
+  );
+}
+
+/** A format change as a tracked change: in a grid table its own form, else its fine form, or where
+ * that has no place, the replacement of the unit that holds it. */
+function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditContext): TrackedEdits {
+  const recorded = recordIds(ctx);
+  const grid = gridFormat(text, range, op, ctx);
+  if (grid) return grid;
+  try {
+    return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
+  } catch (error) {
+    // Where the fine form has no place, it is a replacement of the unit that holds it; what the
+    // copy's own form of a move can't write is written as before it (`afterRefusal`).
+    return afterRefusal(
+      error,
+      text,
+      () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
+      (cause) =>
+        cause instanceof EditError && cause.message === BOX_IN_HEADING
+          ? boxOverHeading(text, range, op, recorded.replay, cause)
+          : widenedCellFormat(text, [range], op, recorded.replay(), cause),
+    );
+  }
+}
+
+/**
+ * A task's box in front of an item's text that a line under it makes a heading, tracked (#2027):
+ * the replacement of the list that holds it, or where the new item joins the list beside it (a
+ * numbered item made a bulleted task above bullets), of the lines the lists stand on together. Not
+ * where the replacement would take in another person's pending change or comment: its old text
+ * would hold it, and its new text have it as plain text, which accepting the replacement accepts
+ * for them, or gives back after they rejected it. There, and where no replacement reads alike,
+ * `cause` stands, and the editor asks to make the change without tracking.
+ */
+function boxOverHeading(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  replay: () => EditContext,
+  cause: EditError,
+): TrackedEdits {
+  let done: TrackedEdits;
+  try {
+    done = widenedCellFormat(text, [range], op, replay(), cause);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    done = acrossLists(text, range, op, replay(), cause);
+  }
+  if (takesInOthers(text, done.changes, replay().author.handle))
+    throw new EditError(BOX_IN_HEADING);
+  return done;
+}
+
+/** The replacement of the lines without a blank one between them that hold `range`: lists next to
+ * each other, which a change of one item's marker joins. */
+function acrossLists(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: EditContext,
+  cause: EditError,
+): TrackedEdits {
+  const view = newestView(text);
+  const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
+  const blank = /\r?\n[ \t]*\r?\n/g;
+  let from = 0;
+  let to = view.text.length;
+  for (const gap of view.text.matchAll(blank)) {
+    const end = gap.index + gap[0].length;
+    if (end <= at.from) from = end;
+    else if (gap.index >= at.to) {
+      to = gap.index;
+      break;
     }
-  });
+  }
+  to = from + view.text.slice(from, to).replace(/\s+$/, '').length;
+  const edits = untrackedFormat(view.text, at, op);
+  try {
+    const done = widen(text, edits, ctx, true, { from, to });
+    if (done.touchingOthers.length > 0) throw cause;
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable || error instanceof EditError) throw cause;
+    throw error;
+  }
+}
+
+/** Whether `changes` replace text that holds a pending change or a comment that isn't `me`'s. */
+function takesInOthers(text: string, changes: readonly TextChange[], me: string): boolean {
+  const parsed = parse(text);
+  const end = parsed.ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return false;
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.to));
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
+  );
 }
 
 /** `trackedFormat` as marks at the grain of the change only: what reads alike in every order, or
@@ -2437,7 +2544,11 @@ export function fineFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART));
+  return withDialect(ctx.dialect, () =>
+    op.kind === 'quote'
+      ? quoteTracked(text, range, op.on, ctx)
+      : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
+  );
 }
 
 /**
@@ -2458,6 +2569,11 @@ export function trackedFormatRanges(
   ctx: EditContext,
 ): TrackedEdits {
   return withDialect(ctx.dialect, () => {
+    if (op.kind === 'quote') {
+      const [range, ...more] = ranges;
+      if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
+      return quoteTracked(text, range, op.on, ctx);
+    }
     const recorded = recordIds(ctx);
     try {
       return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
@@ -2470,6 +2586,123 @@ export function trackedFormatRanges(
       );
     }
   });
+}
+
+/** A range that lies in the text, or the error every writer throws for one that doesn't. */
+function assertInText(text: string, range: Range): void {
+  if (range.from < 0 || range.to < range.from || range.to > text.length) {
+    throw new RangeError(
+      `The range ${range.from}-${range.to} is out of order or outside the text (${text.length} characters)`,
+    );
+  }
+}
+
+/** A paragraph's lines as the fine form of a quote takes them: no heading, rule, table or
+ * underline, which a quote keeps and a change of type would not. */
+const PLAIN_LINES = /^(?! {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|=+[ \t]*$))[^|\n]*$/;
+
+/**
+ * A quote put around the blocks of `range`, or taken off them, as a tracked change (format §2.6,
+ * "Quote levels"). Where every block it touches is a plain paragraph at the top level (`on`), or a
+ * quote at the top level that holds one plain paragraph (`off`), it is a change of kind on each
+ * block, `was=p` or `was=quote`, as Paragraph › Quote wrote it before it was a command of its own:
+ * the text isn't touched, so a comment or another person's change on it stays where it is. Each
+ * paragraph is then a quote of its own. Anything else (a heading, a list, a quote in a quote or in an
+ * item, a quote of several blocks) is the replacement of the unit that holds the blocks (§3.12),
+ * which every order of decisions reads alike: the edit is made on the newest view, as Track Changes
+ * off makes it. No kind mark can say it: a kind mark changes one block, and a heading's or a list's
+ * kind is what stays.
+ *
+ * @throws EditError where no unit holds the blocks: the editor asks to make it without tracking.
+ */
+function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext): TrackedEdits {
+  assertInText(text, range);
+  const none: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
+  const view = newestView(text);
+  const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
+  const read = parse(view.text);
+  const level = quoteLevel(view.text, read, at, on);
+  if (!level) return none;
+  const edits = level.changes;
+  const recorded = recordIds(ctx);
+  const apart = kindsApart(view.text, read, at, on);
+  if (apart !== null) {
+    try {
+      const kinds = formatOrWidened(
+        text,
+        range,
+        { kind: 'block', to: on ? 'quote' : 'p' },
+        recorded.ctx,
+      );
+      // The same lines, but for a blank line the mark writes (under a thematic break, rule 2).
+      const lines = (of: string) => of.replace(/\n{2,}/g, '\n');
+      const written = applyChanges(text, kinds.changes);
+      if (kinds.changes.length > 0 && lines(newestView(written).text) === lines(apart)) {
+        return kinds;
+      }
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+    }
+  }
+  try {
+    const done = widen(text, edits, recorded.replay(), true, level.lines);
+    // Another person's mark that ends at the unit's edge is decided with the block next to it, and
+    // the replacement would not read alike in every order with it (#107).
+    if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
+    throw error;
+  }
+}
+
+/**
+ * The newest text that a change of kind on each block writes, where the blocks a quote is asked of
+ * are plain paragraphs at the top level (`on`: each one quoted on its own), or quotes at the top
+ * level that each hold one plain paragraph (`off`: each one's quote taken off). Null otherwise.
+ */
+function kindsApart(text: string, parsed: Parsed, range: Range, on: boolean): string | null {
+  const touched = (unit: { lineFrom: number; to: number }) =>
+    range.from === range.to
+      ? unit.lineFrom <= range.from && range.from <= unit.to
+      : unit.lineFrom < range.to && unit.to > range.from;
+  const units = unitsOf(text, parsed).filter(touched);
+  if (units.length === 0) return null;
+  const plain = (block: { kind: string; from: number; to: number }, prefix: RegExp) =>
+    block.kind === 'block' &&
+    text
+      .slice(block.from, block.to)
+      .split('\n')
+      .every((line) => PLAIN_LINES.test(line.replace(prefix, '')));
+  const fits = (unit: Unit) => {
+    if (on) return plain(unit, /^/);
+    const [only, ...others] = unit.children;
+    return (
+      unit.kind === 'quote' &&
+      only !== undefined &&
+      others.length === 0 &&
+      plain(only, /^ {0,3}> ?/) &&
+      !/^\[!/.test(text.slice(only.from, only.to))
+    );
+  };
+  if (!units.every(fits)) return null;
+  // Each line of each block, its quote marker put on or taken off.
+  const changes: TextChange[] = [];
+  for (const unit of units) {
+    for (let at = unit.lineFrom; at <= unit.to;) {
+      if (on) {
+        changes.push({ from: at, to: at, insert: '> ' });
+      } else {
+        const marker = / {0,3}> ?/y;
+        marker.lastIndex = at;
+        if (marker.exec(text)) changes.push({ from: at, to: marker.lastIndex, insert: '' });
+      }
+      const next = text.indexOf('\n', at);
+      if (next < 0 || next >= unit.to) break;
+      at = next + 1;
+    }
+  }
+  return applyChanges(text, changes);
 }
 
 /** How a change is checked: with the marks apart from it left pending (format §2.6), or, with
@@ -2562,8 +2795,13 @@ function formatTracked(
         if (own !== undefined) {
           if (unwrapped.has(`+${a}:${b}`)) continue;
           unwrapped.add(`+${a}:${b}`);
+          // An opener in front of the text that starts its line gets its line first (#2112).
+          const lines = openerLines(planning, a);
+          const last = lines.at(-1);
+          const joined = last?.to === a;
           const changes = [
-            { from: a, to: a, insert: left },
+            ...(joined ? lines.slice(0, -1) : lines),
+            joined ? { ...last, insert: last.insert + left } : { from: a, to: a, insert: left },
             { from: b, to: b, insert: right },
           ];
           unmarked.push(...changes);
@@ -2640,6 +2878,43 @@ function formatTracked(
   const blockChecking = isBlockOp(op) ? { ...checking, blockChange: true } : checking;
   selfCheck(text, parsed, changes, ledger, changed, created, blockChecking);
   return { changes, markIds: created, extendedIds: [...new Set(extended)] };
+}
+
+/**
+ * The line breaks that give the openers right in front of `at` their lines (format §3.3), where they
+ * start the text of a paragraph at the top level or in a quote, with the text after them on their
+ * line: an older form, which Markdown reads as an HTML block, so that syntax typed at `at` would show
+ * as the characters typed (#2112). Each opener that can carry one is written again with the carrier
+ * that a mark starting the block has, and the text and its syntax go on the line after. A list
+ * item's opener is put right by the placement where its list then reads as its newest view (#1974),
+ * and an opener on a wrapped line of a paragraph keeps its place, which a line of its own would part.
+ */
+function openerLines(reader: FormatReader & { parsed: Parsed }, at: number): TextChange[] {
+  const { text, hidden, parsed } = reader;
+  const spots = parsed.marks.flatMap((mark) =>
+    mark.segments.flatMap((segment) => [
+      { ...segment.open, carries: mark.kind !== 'split' && !segment.carrier },
+      ...(segment.close ? [{ ...segment.close, carries: false }] : []),
+    ]),
+  );
+  const run: (Range & { carries: boolean })[] = [];
+  for (let end = at; ;) {
+    const spot = spots.find((candidate) => candidate.to === end && candidate.from < end);
+    if (!spot) break;
+    run.unshift(spot);
+    end = spot.from;
+  }
+  const first = run[0];
+  if (!first || !run.some((spot) => spot.carries)) return [];
+  const prefix = text.slice(lineStart(text, first.from), first.from);
+  if (!/^(?: {0,3}>[ \t]?)*$/.test(prefix)) return [];
+  if (lineStartKind(text, first.from, hidden) !== 'block') return [];
+  // Each opener is written again with its carrier, as the placement writes one: a line break
+  // after a marker that stays as it is would be read as a carrier nobody wrote.
+  const form = scaffold(prefix, eolOf(text));
+  return run
+    .filter((spot) => spot.carries)
+    .map(({ from, to }) => ({ from, to, insert: text.slice(from, to) + form }));
 }
 
 /** How many markers start a line of the body (format §3.2). */
@@ -2845,11 +3120,14 @@ function ownBlockEdit(
   const { map } = newest;
   const view = newest.text;
   const shown: Range = { from: map.fromSource(range.from), to: map.fromSource(range.to) };
-  /** The lines of the view that a range is on. */
-  const linesOf = ({ from, to }: Range): Range => ({
-    from: view.lastIndexOf('\n', from - 1) + 1,
-    to: (view.indexOf('\n', to) + 1 || view.length + 1) - 1,
-  });
+  /** The lines of the view that a range is on, without their line breaks (a CRLF's `\r` too). */
+  const linesOf = ({ from, to }: Range): Range => {
+    const end = (view.indexOf('\n', to) + 1 || view.length + 1) - 1;
+    return {
+      from: view.lastIndexOf('\n', from - 1) + 1,
+      to: view[end - 1] === '\r' && end > to ? end - 1 : end,
+    };
+  };
   const isOwn = (at: number) => {
     const source = map.toSource(at, 1);
     return owned.some((content) => content.from <= source && source < content.to);
@@ -3008,6 +3286,15 @@ function ownBlockEdit(
     newestView(after).text === applyChanges(view, plain) &&
     originalView(after).text === originalView(text).text &&
     lineStartMarkers(parse(after)) <= lineStartMarkers(parsed);
+  /** Your own marks that the edits are in, which grow. */
+  const extendedBy = (changes: readonly TextChange[]) =>
+    mine
+      .filter((mark) =>
+        mark.segments.some(({ open, content }) =>
+          changes.some((edit) => open.from <= edit.from && edit.to <= content.to),
+        ),
+      )
+      .map((mark) => mark.id);
   // What deciding those marks comes to is tried on the block and the blocks next to it, as for any
   // block change: at a cost that does not grow with the file.
   let region: Range | undefined;
@@ -3038,6 +3325,15 @@ function ownBlockEdit(
       throw error;
     }
   };
+  // Syntax that goes right after openers that start a line with the text after them (the older
+  // form, an HTML block to Markdown) gives them their lines first, as an inline format does (#2112):
+  // it would show as typed characters, the block not read (#2150 review). Written where it is asked.
+  const opened = withOpenerLinesFirst({ ...formatReader(text, parsed), parsed }, edits);
+  if (opened) {
+    const sorted = opened.toSorted((a, b) => a.from - b.from || a.to - b.to);
+    if (!reads(applyChanges(text, sorted)) || !alike(sorted)) return undefined;
+    return { changes: sorted, markIds: [], extendedIds: extendedBy(sorted) };
+  }
   // Typed as typing is, where that makes no mark: the insertion grows, and every order of deciding
   // the marks it stands in reads the same.
   try {
@@ -3054,14 +3350,35 @@ function ownBlockEdit(
   // the same, and rejecting the insertion gives back what it did before.
   const sorted = edits.toSorted((a, b) => a.from - b.from || a.to - b.to);
   if (!reads(applyChanges(text, sorted)) || !alike(sorted)) return undefined;
-  const extended = mine
-    .filter((mark) =>
-      mark.segments.some(({ content }) =>
-        sorted.some((edit) => content.from <= edit.from && edit.to <= content.to),
-      ),
-    )
-    .map((mark) => mark.id);
-  return { changes: sorted, markIds: [], extendedIds: extended };
+  return { changes: sorted, markIds: [], extendedIds: extendedBy(sorted) };
+}
+
+/**
+ * `edits` with the openers in front of the syntax they write given their lines (`openerLines`),
+ * where an edit writes syntax right after openers that start a paragraph's line with its text after
+ * them; undefined where none does.
+ */
+function withOpenerLinesFirst(
+  reader: FormatReader & { parsed: Parsed },
+  edits: readonly TextChange[],
+): TextChange[] | undefined {
+  let lined = false;
+  const out: TextChange[] = [];
+  for (const edit of edits) {
+    const lines = edit.insert === '' ? [] : openerLines(reader, edit.from);
+    const last = lines.at(-1);
+    if (!last || last.to !== edit.from) {
+      out.push(edit);
+      continue;
+    }
+    lined = true;
+    out.push(...lines.slice(0, -1), {
+      from: last.from,
+      to: edit.to,
+      insert: last.insert + edit.insert,
+    });
+  }
+  return lined ? out : undefined;
 }
 
 /** The most marks `decidedAlike` walks every order of. */
@@ -3184,7 +3501,165 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  const grid = withDialect(ctx.dialect, () =>
+    gridFormatted(text, range, op, (part) =>
+      formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
+    ),
+  );
+  return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+}
+
+/**
+ * A format change of text in a grid table of a pandoc file (format §9.7), with Track Changes off:
+ * made on each line of each cell it covers as on a paragraph of that line's text, and fitted to the
+ * grid; the text beside the table that the range takes in is changed by `beside`. Undefined where
+ * no end of the range is in a grid table, or the change is of blocks, which a table's line doesn't
+ * hold.
+ */
+function gridFormatted(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  beside: (part: Range) => TextChange[],
+): GridEdits | undefined {
+  if (isBlockOp(op)) return undefined;
+  const parts = gridParts(text, range);
+  if (!parts || parts.pieces.length === 0) return undefined;
+  // The text beside the table that the range takes in is changed as text is.
+  const changes: TextChange[] = parts.outside.flatMap(beside);
+  for (const { from, to, line } of parts.pieces) {
+    // The line's text from its first character, which as a paragraph is never code.
+    let start = line.from;
+    while (start < from && text[start] === ' ') start++;
+    const own = text.slice(start, line.to);
+    const made = withDialect('gfm', () =>
+      untrackedFormat(own, { from: from - start, to: to - start }, op),
+    );
+    for (const change of made) {
+      changes.push({ ...change, from: change.from + start, to: change.to + start });
+    }
+  }
+  const grid = gridEdits(text, changes);
+  return grid?.inside ? grid : undefined;
+}
+
+/**
+ * A tracked format change of text in a grid table of a pandoc file (format §9.7): the change made
+ * as with Track Changes off, fitted to the grid, written as a replacement of the table, which holds
+ * no marker. Undefined where no part of the change is in a grid table.
+ *
+ * @throws EditError (`GRID_TRACK`) where the replacement can't be written, for the editor to ask.
+ */
+function gridFormat(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const grid = gridFormatted(text, range, op, (part) =>
+    untrackedFormat(text, part, op, { dialect: ctx.dialect }),
+  );
+  if (!grid) return undefined;
+  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  const done = made && closedUnder(made, text);
+  if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
+  throw new EditError(GRID_TRACK, 'no-legal-placement');
+}
+
+/**
+ * A quote put around the blocks of `range`, or taken off them, with Track Changes off (format §2.6,
+ * "Quote levels"): the changes of the lines as one block's step, in the region that holds them, and
+ * as `plain` where no marker stands in the lines they touch or right beside them.
+ */
+function quotePlan(
+  text: string,
+  range: Range,
+  on: boolean,
+  author: Person | undefined,
+): { blocks: Block[] } {
+  assertInText(text, range);
+  const parsed = parse(text);
+  const changes = quoteLevelEdits(text, parsed, range, on);
+  const first = changes[0];
+  const last = changes.at(-1);
+  if (!first || !last) return { blocks: [] };
+  const limit = parsed.ledgerRange?.from ?? text.length;
+  const lines = {
+    from: lineStart(text, Math.max(0, lineStart(text, first.from) - 1)),
+    to: Math.min(limit, lineEnd(text, Math.min(text.length, nextLineStart(text, last.to)))),
+  };
+  const planning: Planning = {
+    ...formatReader(text, parsed),
+    parsed,
+    me: undefined,
+    owner: author?.handle,
+    author,
+    tracked: false,
+  };
+  const spans = (planning.spans ??= spansOf(planning, parsed));
+  const region = blockRegion(planning, spans, lines, limit, true);
+  const step: Step = { kind: 'block', at: first.from, write: () => changes };
+  const block: Block = { steps: [step], region, typing: false };
+  if (
+    !text.slice(lines.from, lines.to).includes('<!--') ||
+    commutes(text, parsed, range, on, changes)
+  ) {
+    block.plain = changes;
+  }
+  return { blocks: [block] };
+}
+
+/**
+ * Whether the lines a quote is put around (or taken off) hold their marks whole, and every decision
+ * of one of them reads, in the quoted file, as the quote made in the file with that decision: the
+ * marks are then as decidable in the quote as out of it, as a marker alone on the line in front of
+ * a block's text (`> <!--cmt c8d2-->⏎>⏎> One`) is. A mark that reaches out of the lines would join
+ * a quoted line to one that isn't, and leaves the edit to the checks of a format.
+ */
+function commutes(
+  text: string,
+  parsed: Parsed,
+  range: Range,
+  on: boolean,
+  changes: readonly TextChange[],
+): boolean {
+  const first = changes[0];
+  const last = changes.at(-1);
+  if (!first || !last) return false;
+  const lines = { from: lineStart(text, first.from), to: lineEnd(text, last.to) };
+  const touching = parsed.marks.filter((mark) =>
+    mark.segments.some(
+      (segment) =>
+        segment.open.from <= lines.to && lines.from <= (segment.close ?? segment.open).to,
+    ),
+  );
+  const inside = (mark: MarkRange) =>
+    mark.segments.every(
+      (segment) =>
+        lines.from <= segment.open.from && (segment.close ?? segment.open).to <= lines.to,
+    );
+  if (!touching.every(inside)) return false;
+  const quoted = applyChanges(text, changes);
+  const warnings = parsed.warnings.length;
+  if (parse(quoted).warnings.length > warnings) return false;
+  for (const mark of touching) {
+    if (mark.kind === 'cmt' || mark.kind === 'hl') continue;
+    for (const decide of [accept, reject]) {
+      try {
+        const decided = applyChanges(text, decide(text, mark.id));
+        const moved = decide(text, mark.id);
+        const at = { from: positionAfter(moved, range.from), to: positionAfter(moved, range.to) };
+        const then = applyChanges(decided, quoteLevelEdits(decided, parse(decided), at, on));
+        const now = applyChanges(quoted, decide(quoted, mark.id));
+        if (newestView(now).text !== newestView(then).text) return false;
+        if (parse(now).warnings.length > warnings) return false;
+      } catch (error) {
+        if (error instanceof EditError) return false;
+        throw error;
+      }
+    }
+  }
+  return true;
 }
 
 /** `untrackedFormat`, checked as `checking` says. */
@@ -3195,7 +3670,154 @@ function formatUntracked(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
-  return withDialect(ctx.dialect, () => formatUntrackedIn(text, range, op, ctx, checking));
+  return withDialect(ctx.dialect, () => {
+    if (op.kind !== 'block' && op.kind !== 'quote') {
+      return formatUntrackedIn(text, range, op, ctx, checking);
+    }
+    // A block that is all the author's own new text takes the syntax as typed text of it, as with
+    // Track Changes on (format §2.6), where the change is refused or would leave its syntax behind
+    // when the insertion is rejected (#2101).
+    const { author } = ctx;
+    let parsed: Parsed | undefined;
+    const emptied = (changes: readonly TextChange[]) =>
+      text.includes('<!--ins ') ? emptiedBy(text, (parsed ??= parse(text)), changes) : [];
+    const typedIn = (): TextChange[] | undefined => {
+      if (!author) return undefined;
+      const own = ownBlockEdit(text, range, op, { author, time: '' });
+      return own && own.markIds.length === 0 && own.changes.length > 0 ? own.changes : undefined;
+    };
+    let changes: TextChange[];
+    try {
+      changes = formatUntrackedIn(text, range, op, ctx, checking);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      let own: TextChange[] | undefined;
+      try {
+        own = typedIn();
+      } catch (ownError) {
+        if (!(ownError instanceof EditError)) throw ownError;
+      }
+      if (own && emptied(own).length === 0) return own;
+      throw error;
+    }
+    if (changes.length === 0) return changes;
+    const left = emptied(changes);
+    if (left.length === 0) return changes;
+    if (left.every((mark) => mark.entry.by === author?.handle)) {
+      const own = typedIn();
+      if (own && emptied(own).length === 0) return own;
+    }
+    throw refused(NEAR_PENDING);
+  });
+}
+
+/**
+ * How many blocks of `text` are block syntax and nothing else: a line of a heading's `#`s, a bullet,
+ * a number or a task's box with nothing after them, alone or in a quote, or a quote all of whose
+ * lines are `>`. A marker after them is something: the carrier of a mark that stays (format §3.3).
+ */
+const syntaxOnlyBlocks = (text: string): number => {
+  let count = 0;
+  let quote: boolean | undefined;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^[ \t]*(?:>[ \t]*)*(?:#{1,6}|[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/.test(line))
+      count++;
+    // A quote's run of lines: empty while every line of it is a bare `>`.
+    if (/^[ \t]{0,3}>/.test(line)) {
+      quote = (quote ?? true) && /^[ \t]*(?:>[ \t]*)+$/.test(line);
+    } else {
+      if (quote) count++;
+      quote = undefined;
+    }
+  }
+  return quote ? count + 1 : count;
+};
+
+/**
+ * The pending insertions that a change of blocks with Track Changes off writes syntax in front of,
+ * where rejecting one then leaves more lines of syntax with no text than rejecting it did before
+ * the change (#2101): the syntax of a heading, a list item, a task or a quote set on a paragraph
+ * whose whole text the insertion holds stays when it goes, as a block nobody wrote. A block that
+ * rejecting leaves with no text already, an item or a heading whose marker is not the insertion's,
+ * is the block whose type changed, and may be left of its new type. The lines are counted, not how a
+ * Markdown reader reads them, which a line of syntax left alone can change (a bare `- ` under an
+ * item is the underline of a heading there). Only the lines of the insertion and of the changes are
+ * read, at a cost that does not grow with the file.
+ */
+function emptiedBy(text: string, parsed: Parsed, changes: readonly TextChange[]): MarkRange[] {
+  const near = parsed.marks.filter(
+    (mark) =>
+      mark.kind === 'ins' &&
+      mark.segments.some(({ open }) =>
+        changes.some((change) => change.from <= open.from && open.from <= change.to),
+      ),
+  );
+  if (near.length === 0) return [];
+  return near.filter((mark) => {
+    const ends = mark.segments.flatMap((segment) => [
+      segment.open.from,
+      segment.close ? closerRange(text, segment.close).to : segment.content.to,
+    ]);
+    const region = {
+      from: lineStart(text, Math.min(...ends, ...changes.map((change) => change.from))),
+      to: lineEnd(text, Math.max(...ends, ...changes.map((change) => change.to))),
+    };
+    const left = (edits: readonly TextChange[]): number | undefined => {
+      try {
+        const local = regionFile(text, parsed.ledger, region, edits);
+        const body = bodyWithoutEnd(applyChanges(local, reject(local, mark.id)));
+        return syntaxOnlyBlocks(body);
+      } catch (error) {
+        if (error instanceof EditError) return undefined;
+        throw error;
+      }
+    };
+    const was = left([]);
+    const now = left(changes);
+    return was !== undefined && now !== undefined && now > was;
+  });
+}
+
+/**
+ * A change of the type of blocks whose type change of your own is pending, every one of them, with
+ * Track Changes off: the pending change is changed in place, as with Track Changes on (format
+ * §2.6, "The author's own change of the type"), and no mark is made. It stays one change with the
+ * first old type, and goes where the block gets that type back. Undefined where it isn't so, or
+ * where that is refused: the change is then made, or refused, as any other.
+ */
+function ownTypeChanged(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: UntrackedContext,
+  checking: Checking,
+): TextChange[] | undefined {
+  const { author } = ctx;
+  if (op.kind !== 'block' || !author || !/<!--fmt [a-z0-9]+ was=/.test(text)) return undefined;
+  try {
+    const steps = planFormat(text, range, op, true, author).blocks.flatMap((block) => block.steps);
+    if (steps.length === 0 || steps.some((step) => step.kind !== 'edit')) return undefined;
+    // No mark is made, so the time and the ids of one are never read.
+    const tracked: EditContext = {
+      author,
+      time: '',
+      ...(ctx.random ? { random: ctx.random } : {}),
+    };
+    const written = formatTracked(text, [range], op, tracked, checking);
+    return written.markIds.length === 0 ? written.changes : undefined;
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
+/** Whether a change of a block step puts spaces at the start of a line, and nothing else. */
+function movesLine(text: string, change: TextChange): boolean {
+  return (
+    change.from === change.to &&
+    /^ +$/.test(change.insert) &&
+    (change.from === 0 || text[change.from - 1] === '\n')
+  );
 }
 
 function formatUntrackedIn(
@@ -3205,36 +3827,94 @@ function formatUntrackedIn(
   ctx: UntrackedContext,
   checking: Checking,
 ): TextChange[] {
-  const { blocks } = planFormat(text, range, op, false, ctx.author);
-  const edits: TextChange[] = [];
-  for (const step of blocks.flatMap((block) => block.steps)) {
-    if (step.kind === 'wrap') {
-      edits.push(
-        { from: step.a, to: step.a, insert: step.left },
-        { from: step.b, to: step.b, insert: step.right },
-      );
-    } else if (step.kind === 'unwrap') {
-      edits.push({ ...step.opens, insert: '' }, { ...step.closes, insert: '' });
-    } else if (step.kind === 'relink') {
-      edits.push({ ...step.url, insert: step.insert });
-    } else if (step.kind === 'block') {
-      edits.push(...step.write('', ''));
+  const folded = ownTypeChanged(text, range, op, ctx, checking);
+  if (folded) return folded;
+  const { blocks } =
+    op.kind === 'quote'
+      ? quotePlan(text, range, op.on, ctx.author)
+      : planFormat(text, range, op, false, ctx.author);
+  // Blocks that hold no marker have no decision to read: the lines are written as they are.
+  const [quote] = op.kind === 'quote' ? blocks : [];
+  if (quote?.plain) return quote.plain;
+  const steps = blocks.flatMap((block) => block.steps);
+  /** The changes, or undefined where a block that a mark starts would read otherwise. `onBoxLine`
+   * writes the openers that start a task on the line of its box (`Step`). */
+  const written = (onBoxLine: boolean): TextChange[] | undefined => {
+    const edits: (TextChange & { was?: string })[] = [];
+    /** The blocks whose text a mark starts, which the change writes around (format §3.3). */
+    const led: Range[] = [];
+    for (const step of steps) {
+      if (step.kind === 'wrap') {
+        edits.push(
+          { from: step.a, to: step.a, insert: step.left },
+          { from: step.b, to: step.b, insert: step.right },
+        );
+      } else if (step.kind === 'unwrap') {
+        edits.push({ ...step.opens, insert: '' }, { ...step.closes, insert: '' });
+      } else if (step.kind === 'relink') {
+        edits.push({ ...step.url, insert: step.insert });
+      } else if (step.kind === 'block') {
+        // Spaces put at the start of a line move the line (under an item whose marker gets wider):
+        // they are written there as they are, since typed at the start of a mark's carrier they
+        // would go where the caret stands, after the opener (#1601).
+        edits.push(
+          ...step
+            .write('', '')
+            .map((change) => (movesLine(text, change) ? { ...change, was: '' } : change)),
+        );
+        // The first line of a block whose text a mark starts, and the mark's carrier, are written as
+        // they are: typed, the syntax would be put where a caret is, and the carrier is no text.
+        if (step.direct) {
+          led.push({ from: step.at, to: step.direct.end });
+          const direct = (onBoxLine && step.direct.onBoxLine) || step.direct.changes;
+          edits.push(
+            ...direct.map((change) => ({
+              ...change,
+              was: text.slice(change.from, change.to),
+            })),
+          );
+        }
+      }
     }
-  }
-  // From the end, so that what comes first is where it was, unless a repair moved it.
-  let todo = inOrder(edits);
-  let changes: TextChange[] = [];
-  let current = text;
-  for (let edit = todo.pop(); edit; edit = todo.pop()) {
-    const step = untrackedEdit(current, edit, ctx);
-    changes = spliceRepairs(text, changes, current, step);
-    current = applyChanges(current, step);
-    todo = todo.map((later) => ({
-      ...later,
-      from: positionAfter(step, later.from),
-      to: positionAfter(step, later.to),
-    }));
-  }
+    // From the end, so that what comes first is where it was, unless a repair moved it.
+    let todo: (TextChange & { was?: string })[] = inOrder(edits);
+    let changes: TextChange[] = [];
+    let current = text;
+    for (let edit = todo.pop(); edit; edit = todo.pop()) {
+      const { was, ...plain } = edit;
+      if (was !== undefined && current.slice(edit.from, edit.to) !== was) throw refused(SELF_CHECK);
+      const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
+      changes = spliceRepairs(text, changes, current, step);
+      current = applyChanges(current, step);
+      todo = todo.map((later) => ({
+        ...later,
+        from: positionAfter(step, later.from),
+        to: positionAfter(step, later.to),
+      }));
+    }
+    // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
+    // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in
+    // the file as it is, which is read whole: the blocks around it decide how it reads (in a loose
+    // list an item's lines are paragraphs, and a second opener's line under a task's box ends the
+    // box's paragraph, so the box would be text of its own).
+    if (led.length > 0) {
+      if (readsOtherMicromark(text, changes, true)) return undefined;
+      const after = applyChanges(text, changes);
+      for (const { from, to } of led) {
+        if (
+          ordersReadOtherwiseNear(after, positionAfter(changes, from), positionAfter(changes, to))
+        ) {
+          return undefined;
+        }
+      }
+    }
+    return changes;
+  };
+  // A task under more openers than one is written with them on the box's line only where the
+  // form of §3.3, each opener on a line of its own, reads otherwise: in a loose list.
+  const boxed = steps.some((step) => step.kind === 'block' && step.direct?.onBoxLine);
+  const changes = written(false) ?? (boxed ? written(true) : undefined);
+  if (!changes) throw refused(READS_OTHERWISE);
   // What the syntax stands against can be decided later, as with Track Changes on: every order of
   // the decisions in the block reads as it would without it.
   const parsed = parse(text);
@@ -3265,6 +3945,9 @@ function formatUntrackedIn(
     if (marks.some((mark) => mark.kind === 'cmt' || mark.kind === 'hl')) {
       const bare = { reading: withoutAnnotations(local) };
       proveDecisions(bare, withoutAnnotations(after), [], others, size, pending);
+    }
+    if (!isBlockOp(op) && others.length > 0 && leavesBlocks(local, after, others)) {
+      throw refused(NEAR_PENDING);
     }
   }
   return changes;

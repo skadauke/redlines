@@ -8,6 +8,7 @@ import { undo, undoDepth } from '../history/index.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { newestView, parse } from '@redlines/format';
 import { rectOf, whole } from './cells.ts';
+import { parsed } from '../test-editors.ts';
 
 interface Row {
   name: string;
@@ -74,18 +75,19 @@ describe('clearing selected cells', () => {
         on: { newest: G('| 11 |  |  |', '| 21 |  |  |') },
       },
       {
-        name: 'a whole row is cleared and stays a row',
-        doc: G('| 11 | 12 | 13 |', '| [21 | 22 | 23] |'),
+        // (A whole row goes with the key, #1877: `emptied.test.ts`.)
+        name: 'all but one cell of a row are cleared, and the row stays',
+        doc: G('| 11 | 12 | 13 |', '| [21 | 22] | 23 |'),
         keys: ['Backspace'],
-        off: { file: G('| 11 | 12 | 13 |', '|  |  |  |') },
-        on: { newest: G('| 11 | 12 | 13 |', '|  |  |  |') },
+        off: { file: G('| 11 | 12 | 13 |', '|  |  | 23 |') },
+        on: { newest: G('| 11 | 12 | 13 |', '|  |  | 23 |') },
       },
       {
         name: 'cells with a <br> and an empty cell among them clear whole',
-        doc: G('| [11<br>x | 12 |  |', '| 21 | 22 | 23] |'),
+        doc: G('| [11<br>x |  | 13 |', '| 21 | 22] | 23 |'),
         keys: ['Backspace'],
-        off: { file: G('|  |  |  |', '|  |  |  |') },
-        on: { newest: G('|  |  |  |', '|  |  |  |') },
+        off: { file: G('|  |  | 13 |', '|  |  | 23 |') },
+        on: { newest: G('|  |  | 13 |', '|  |  | 23 |') },
       },
     ]),
   );
@@ -149,11 +151,13 @@ describe('typing over selected cells, in an editor', () => {
   function mount(text: string, tracking: boolean, from: string, to: string): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc: text,
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking,
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc: text,
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking,
+      }),
+    );
     open.push(editor);
     // A cell's text where it stands as a cell: a mark's id can hold the same digits (`bd22`), and
     // the selection then ended inside the marker, where no rectangle is (one run in 500).
@@ -283,7 +287,7 @@ describe('bold over cells decides on and off from all the selected text', () => 
     const parent = document.createElement('div');
     document.body.append(parent);
     const notices: string[] = [];
-    const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' } });
+    const editor = parsed(createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' } }));
     createFormatting(editor, {
       author: { handle: 'ada', name: 'Ada' },
       notice: (m) => notices.push(m),
@@ -313,7 +317,9 @@ describe('tracked bold over many cells (issue #267)', () => {
     const parent = document.createElement('div');
     document.body.append(parent);
     const notices: string[] = [];
-    const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking });
+    const editor = parsed(
+      createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking }),
+    );
     open.push(editor);
     createFormatting(editor, {
       author: { handle: 'ada', name: 'Ada' },
@@ -354,14 +360,16 @@ describe('a rectangle’s edits are one step to undo', () => {
 
   for (const tracking of [false, true]) {
     it(`restores the rectangle selection, Track Changes ${tracking ? 'on' : 'off'}`, () => {
-      const doc = '| a | b |\n| - | - |\n| 11 | 12 |\n| 21 | 22 |\n';
+      const doc = '| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 | 22 | 23 |\n';
       const parent = document.createElement('div');
       document.body.append(parent);
-      const editor = createEditor(parent, {
-        doc,
-        author: { handle: 'ada', name: 'Ada Lovelace' },
-        tracking,
-      });
+      const editor = parsed(
+        createEditor(parent, {
+          doc,
+          author: { handle: 'ada', name: 'Ada Lovelace' },
+          tracking,
+        }),
+      );
       open.push(editor);
       const anchor = doc.indexOf('11');
       const head = doc.indexOf('22') + 2;
@@ -373,7 +381,8 @@ describe('a rectangle’s edits are one step to undo', () => {
       // The rectangle stays selected after the clear.
       const rect = rectOf(editor.view.state);
       expect(rect?.rows).toEqual([1, 2]);
-      expect(rect && whole(rect)).toBe('row');
+      // No whole rows: these are cleared, where whole rows would go (#1877).
+      expect(rect && whole(rect)).toBeNull();
       expect(undo(editor.view)).toBe(true);
       expect(editor.getDoc()).toBe(doc);
       const { anchor: a, head: h } = editor.view.state.selection.main;
@@ -384,14 +393,16 @@ describe('a rectangle’s edits are one step to undo', () => {
   }
 
   it('writes four deletions in one group with Track Changes on', () => {
-    const doc = '| a | b |\n| - | - |\n| 11 | 12 |\n| 21 | 22 |\n';
+    const doc = '| a | b | c |\n| - | - | - |\n| 11 | 12 | 13 |\n| 21 | 22 | 23 |\n';
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, {
-      doc,
-      author: { handle: 'ada', name: 'Ada Lovelace' },
-      tracking: true,
-    });
+    const editor = parsed(
+      createEditor(parent, {
+        doc,
+        author: { handle: 'ada', name: 'Ada Lovelace' },
+        tracking: true,
+      }),
+    );
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: doc.indexOf('11'), head: doc.indexOf('22') + 2 } });
     editor.view.contentDOM.dispatchEvent(
@@ -422,7 +433,9 @@ describe('an input method composing over selected cells', () => {
   function mount(tracking: boolean): Editor {
     const parent = document.createElement('div');
     document.body.append(parent);
-    const editor = createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking });
+    const editor = parsed(
+      createEditor(parent, { doc, author: { handle: 'ada', name: 'Ada' }, tracking }),
+    );
     open.push(editor);
     editor.view.dispatch({ selection: { anchor: doc.indexOf('12'), head: doc.indexOf('23') + 2 } });
     expect(rectOf(editor.view.state)).not.toBeNull();

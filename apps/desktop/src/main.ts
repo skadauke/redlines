@@ -10,6 +10,7 @@ import { createCodexProvider } from '@redlines/agent-codex';
 import {
   attachPicker,
   blockedMessage,
+  type BlockedNotice,
   createAltDescriber,
   createAltText,
   createAsk,
@@ -22,6 +23,9 @@ import {
   createRuns,
   defaultFirst,
   renderCommentText,
+  type PreferencesPlace,
+  fileLinks,
+  type CommentTextDeps,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
 import {
@@ -54,7 +58,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { trackAgentRuns } from './agent-activity.ts';
-import { announceAgentsChanged, watchAgentsChanged } from './agent-changes.ts';
+import { createRunLog } from './run-log.ts';
+import { announceAgentsChanged, waitForSignIn, watchAgentsChanged } from './agent-changes.ts';
 import { createAgentUpdates, offersOf } from './agent-updates.ts';
 import { hostUpdates } from './agent-updates-host.ts';
 import { agentsUnavailable, noAgents } from './agents-available.ts';
@@ -67,6 +72,7 @@ import {
   listedAcpAgents,
 } from './agent-host.ts';
 import { openCitation, opensFromLink } from './citation-open.ts';
+import { createFileHistory } from './file-history.ts';
 import { openPassageFile } from './chat-sources.ts';
 import { reportIconRotation } from './dock-icon.ts';
 import { createDocumentData, createShelf, memoryStorage } from './document-data.ts';
@@ -147,12 +153,13 @@ import { addRecent, dropRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
 import { displayKey } from './shortcuts.ts';
-import { placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
+import { placeAt, placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
 import {
   authorFrom,
   meetPeopleInSettings,
   loadSettings,
   reopenLastDocument,
+  sidebarAtFirstFile,
   updateSettings,
   keepWindowOwn,
   watchSettings,
@@ -165,6 +172,7 @@ import { bubbleSizeIn, chatHint, SIDEBAR_SLIDE_MS } from './ask-keeping.ts';
 import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
+import { closeQuietly } from './close-window.ts';
 import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
@@ -194,6 +202,7 @@ import { installTitleHints } from './ui/title-hints.ts';
 import { createTitleBar, TOOLTIP_MS } from './ui/titlebar.ts';
 import { createEditorWordCount } from './ui/word-count.ts';
 import { relaunch, tauriUpdateLink } from './update-link.ts';
+import { newInstallCommands } from './new-install.ts';
 import { presentUpdates } from './update-notifications.ts';
 import { windowUpdates } from './updates.ts';
 import {
@@ -238,6 +247,13 @@ function element(selector: string): HTMLElement {
 // The theme first, so the window never shows unstyled, and the window itself in its appearance;
 // both follow every window's changes to them, and the system's (window-theme.ts).
 let settings = loadSettings();
+// A window starts with its sidebar closed: its first file opens it if Preferences say so, and the
+// document a launch reopens shows it as it was left (#1891, `sidebarAtFirstFile`).
+settings = { ...settings, sidebarOpen: false };
+/** The window's first file has opened, and the sidebar is as it said. */
+let firstFileShown = false;
+/** The document a launch reopens is opening. */
+let reopening = false;
 // Whether this launch is the first, which shows the onboarding (onboarding.ts). Worked out before
 // anything can save a setting, which would make the app look as if it had been used before.
 const firstLaunch = shouldOnboard(localStorage);
@@ -323,8 +339,13 @@ const documentNotice = createDocumentNotice(notifications);
 let doc: DocumentState | null = null;
 /** Tells the runs that the document changed; set once they are made. */
 let runsSawChange = () => {};
-/** Each agent run's line, by thread, for a dev log mark. */
-const runLines = new Map<string, string>();
+/**
+ * Each agent run's changes of state, in the dev log (#2100): a comment's run, a question in Ask and
+ * a message in the chat. Its last line for each run is in a dev log mark.
+ */
+const runLog = createRunLog((text) => {
+  if (devLog.enabled) devLog.log('agent', text);
+});
 /** Where the pictures of a drop on the window go while Write to Log… is open, in place of the
  * document. */
 let takeDrop: ((id: number) => void) | null = null;
@@ -1161,6 +1182,45 @@ editor.commands.register([
   },
 ]);
 
+// How a link in a comment or an agent's answer opens (#1881): a web address in the browser, a file
+// inside the document's project in Redlines, at its line.
+const linkOpening: CommentTextDeps = {
+  openLink: (address) => openAddress(address),
+  documentPath: () => controller.state.path,
+  projectFolder: async (path) => {
+    const root = await projectOf(path);
+    // As for images: a folder too broad to be a project is no place to look (#451).
+    return root.tooBroad ? null : root.folder;
+  },
+  // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
+  realPath: isTauri
+    ? (path) => invoke<string>('real_path', { path })
+    : async (path) => {
+        const name = path.replace(/^\/+/, '');
+        if (name === '' || (await host.exists(name))) return path;
+        throw new Error(`${path} does not exist`);
+      },
+  // A document opens in a window, and an image or a PDF in its default app; any other
+  // file, which could be a program or an archive, opens nothing, and says so.
+  opensIn: opensFromLink,
+  open: (path, line) =>
+    void openCitation(
+      {
+        allowDocument: (file) => host.allowDocument(file),
+        openInNewWindow,
+        notice: (message) => notice.flash(message),
+      },
+      path,
+      line,
+    ),
+  openDefault: (path, root) => {
+    host.openDefault(path, root).catch((error: unknown) => {
+      notice.flash(error instanceof Error ? error.message : String(error));
+    });
+  },
+  cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
+};
+
 // A menu lists its commands in the order they are registered: Add Comment and Ask… come last in the Review menu, after its own rows: its
 // commands, and Ask… follows it (createAsk, below).
 const review = createReview(editor, {
@@ -1181,42 +1241,7 @@ const review = createReview(editor, {
   onPosted: (comment) => runs.posted(comment),
   attachToField: attachAgentPicker,
   extras: {
-    renderText: (entry, person) =>
-      renderCommentText(entry, person, {
-        documentPath: () => controller.state.path,
-        projectFolder: async (path) => {
-          const root = await projectOf(path);
-          // As for images: a folder too broad to be a project is no place to look (#451).
-          return root.tooBroad ? null : root.folder;
-        },
-        // A tab's folder is in memory, where a path is what it is: a file that isn't there has none.
-        realPath: isTauri
-          ? (path) => invoke<string>('real_path', { path })
-          : async (path) => {
-              const name = path.replace(/^\/+/, '');
-              if (name === '' || (await host.exists(name))) return path;
-              throw new Error(`${path} does not exist`);
-            },
-        // A document opens in a window, and an image or a PDF in its default app; any other
-        // file, which could be a program or an archive, opens nothing, and says so.
-        opensIn: opensFromLink,
-        open: (path, line) =>
-          void openCitation(
-            {
-              allowDocument: (file) => host.allowDocument(file),
-              openInNewWindow,
-              notice: (message) => notice.flash(message),
-            },
-            path,
-            line,
-          ),
-        openDefault: (path, root) => {
-          host.openDefault(path, root).catch((error: unknown) => {
-            notice.flash(error instanceof Error ? error.message : String(error));
-          });
-        },
-        cannotOpen: () => notice.flash(NOT_A_DOCUMENT),
-      }),
+    renderText: (entry, person) => renderCommentText(entry, person, linkOpening),
     // A run's live line: never in the file.
     footer: (thread) => liveLines.footer(thread),
     // A resolved thread's note stays while its run asks, so that Show has a note to show.
@@ -1274,6 +1299,37 @@ const documentHost: Host = {
   },
 };
 
+/** Where the person is in a file: the selection, and the line at the top of what shows. */
+interface FilePlace {
+  anchor: number;
+  head: number;
+  top: ReadingPlace;
+}
+
+// File › Back and Forward (#1865): the files this window has shown, as a browser keeps its pages.
+// Every document that takes the window is told to it (`showDocument`), whoever opened it.
+const fileHistory = createFileHistory<FilePlace>({
+  // As a click in the sidebar opens a file: the question about unsaved edits, then the keyboard.
+  open: (path) => openHere(path),
+  exists: (path) => host.exists(path),
+  // A run's tools act on this window's document: the file opens in a new window, as from the sidebar.
+  opensElsewhere: () => runs.isLive(),
+  openInNewWindow: (path) => void openInNewWindow(path),
+  onChange: () => render(),
+});
+
+/** Puts the caret and the scroll of a file gone back to where they were left. */
+function putBack(place: FilePlace): void {
+  const { length } = editor.view.state.doc;
+  // The file may have changed meanwhile: a place past its end is its end.
+  editor.view.dispatch({
+    selection: { anchor: Math.min(place.anchor, length), head: Math.min(place.head, length) },
+    effects: placeBack(editor.view, scroller, place.top),
+  });
+  // Drafts that come back for the document leave the place as it is.
+  review.keepPlace();
+}
+
 // A run's document is the editor's: only another document in the editor stops it
 // (`documentReplaced`).
 const controller = new DocumentController(documentHost, editor, showDocument, {
@@ -1284,6 +1340,9 @@ const controller = new DocumentController(documentHost, editor, showDocument, {
   // The editor draws a new document before `showDocument` hears of it: until then its images
   // would be looked for in the folder of the document it replaces.
   onLoading: (path) => {
+    // The place in the document that goes, for Back and Forward to come back to (#1865).
+    const { anchor, head } = editor.view.state.selection.main;
+    fileHistory.leaving({ anchor, head, top: placeAt(editor.view, scroller, null) });
     if (path === imageDocument) return;
     imageDocument = path;
     imageFolder = null;
@@ -1511,10 +1570,23 @@ function showDocument(state: DocumentState): void {
   }
   doc = state;
   imageDocument = state.path;
+  // A step of the window's history (#1865); one that Back or Forward brought has its place back.
+  const leftAt = fileHistory.shows(state.path, controller.generation);
+  if (leftAt) putBack(leftAt);
   if (renamed && isTauri) void getCurrentWindow().setTitle(state.name);
   if (moved || controller.generation !== chatGeneration) {
     chatGeneration = controller.generation;
     chat.follow(state.path, controller.generation, state.name);
+  }
+  if (moved && state.path !== null && !firstFileShown) {
+    firstFileShown = true;
+    const open = sidebarAtFirstFile(
+      loadSettings(),
+      reopening,
+      settings.sidebarOpen,
+      matchMedia(SIDEBAR_COVERS).matches,
+    );
+    if (open !== settings.sidebarOpen) settings = { ...settings, sidebarOpen: open };
   }
   if (moved) void showInSidebar(state.path);
   if (moved) void showImages(state.path);
@@ -1551,6 +1623,32 @@ function reportWindow(): void {
 const changeTracker = trackChanges(editor);
 const memoryChats = isTauri ? null : browserChatStore();
 const chatStore = memoryChats ?? tauriChatStore();
+/**
+ * An agent that couldn't read a file inside what it may read, from a comment's run, Ask or the chat
+ * alike (#383): which file, why and what to do.
+ */
+function tellBlockedRead(notice: BlockedNotice): void {
+  const { text, action } = blockedMessage(notice);
+  notifications.show({
+    key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
+    // The agent couldn't do what it was asked to: a warning, with what to do about it.
+    kind: 'warning',
+    text,
+    ...(action
+      ? {
+          action: {
+            label: action.label,
+            run: (card) => {
+              if (action.do === 'log') showAgentLogs();
+              else openFilesAndFoldersSettings();
+              card.close();
+            },
+          },
+        }
+      : {}),
+  });
+}
+
 const chat = createChat({
   agents,
   author,
@@ -1567,6 +1665,10 @@ const chat = createChat({
   },
   defaultAgent: () => loadSettings().defaultAgent ?? undefined,
   chosenModel: (agent) => loadSettings().agentModels[agent],
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
+  // Its changes of state, in the dev log (#2100).
+  onLine: (run, line) => runLog.seen(run, line),
   store: chatStore,
   changes: changeTracker,
   // Keep in Document (#1592): a kept answer is a comment thread, shown in the margin as it is made.
@@ -1577,8 +1679,10 @@ const chat = createChat({
   }),
   notice: (message) => notice.flash(message),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   openLink: (address) => openAddress(address),
+  // A file an answer links to opens as a comment's link to it does (#1881).
+  ...fileLinks(linkOpening),
   // A cited passage (#1381): one in this document is selected, one in another file opens it.
   passages: documentPassages(
     () => editor.view,
@@ -1815,44 +1919,13 @@ const runs = createRuns({
   ...(isTauri ? { homeReach, homeAccess } : {}),
   settings: agentSettings,
   // An agent that couldn't read a file inside what it may read: which file, why and what to do.
-  onBlocked: (notice) => {
-    const { text, action } = blockedMessage(notice);
-    notifications.show({
-      key: `blocked ${notice.thread} ${notice.cause} ${notice.place ?? ''}`,
-      // The agent couldn't do what it was asked to: a warning, with what to do about it.
-      kind: 'warning',
-      text,
-      ...(action
-        ? {
-            action: {
-              label: action.label,
-              run: (card) => {
-                if (action.do === 'log') showAgentLogs();
-                else openFilesAndFoldersSettings();
-                card.close();
-              },
-            },
-          }
-        : {}),
-    });
-  },
+  onBlocked: tellBlockedRead,
   // The agent may have changed files the sidebar lists.
   onEnded: () => void sidebar.refresh(),
 });
 runsSawChange = () => runs.documentChanged();
-// Each change of an agent run's line is a line of the dev log: which agent, and how it stands.
-if (devLog.enabled) {
-  runs.subscribe((thread) => {
-    const line = runs.line(thread);
-    const text =
-      line === null
-        ? `thread ${thread} line cleared`
-        : `thread ${thread} ${line.agentName} ${line.kind}${line.kind === 'failed' ? `: ${line.message}` : ''}`;
-    if (line === null) runLines.delete(thread);
-    else runLines.set(thread, text);
-    devLog.log('agent', text);
-  });
-}
+// Each change of state of an agent run is a line of the dev log: which agent, and how it stands.
+if (devLog.enabled) runs.subscribe((thread) => runLog.seen(thread, runs.line(thread)));
 // Each thread's live line, drawn again in its note whenever it changes. A failure the person
 // can't see, or a question waiting where nobody sees it, in a thread scrolled away, is also told of
 // in the lower-right corner.
@@ -1863,7 +1936,7 @@ const liveLines = createLiveLines({
   getMet: () => settings.people,
   refresh: (thread) => review.refreshThread(thread),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   showThread: (thread) => review.showThread(thread),
   focusDocument: () => editor.focus(),
   notify: ({ key, kind, text, action }) =>
@@ -1901,7 +1974,12 @@ function openFilesAndFoldersSettings(): void {
 // and Highlight in the Format menu.
 const ask = createAsk(editor, {
   agents,
+  // An answer's links open as a comment's do (#1881).
+  openLink: (address) => openAddress(address),
+  ...fileLinks(linkOpening),
   author,
+  // What became of its changes, as the chat's history says it (#1880).
+  changes: changeTracker,
   document: {
     path: () => controller.state.path,
     generation: () => controller.generation,
@@ -1919,6 +1997,10 @@ const ask = createAsk(editor, {
   chosenModel: (agent) => loadSettings().agentModels[agent],
   // Every answered Ask is a turn in the document's chat too (#1194); Open in Chat shows it there.
   onTurn: (turn) => chat.addTurn(turn),
+  // A read the agent couldn't make, said as a comment's run says it (#383).
+  onBlocked: tellBlockedRead,
+  // Its changes of state, in the dev log (#2100).
+  onLine: (run, line) => runLog.seen(run, line),
   openInChat: (conversation) => openChat(conversation),
   // A question typed and not sent, whose text was deleted, waits in the chat's field (#1378).
   keepInChat: (text) => {
@@ -1956,7 +2038,7 @@ const ask = createAsk(editor, {
   // bubble by the selection itself.
   pinToRail: (el, anchor, lost) => review.pinToRail(el, anchor, lost),
   showLog: () => showAgentLogs(),
-  openPreferences: () => openAgentPreferences(),
+  openPreferences: (place) => openAgentPreferences(place),
   // A long answer worth keeping or editing: an Untitled document in a new window. Ask keeps the
   // bubble until the window is open, and says so in a notice when it can't be (a browser tab is
   // refused text on purpose); this logs why.
@@ -2055,17 +2137,44 @@ async function readImageForAgent(src: string): Promise<{ mimeType: string; data:
  * run's line offers when the agent is too old or signed out. The window can't update or sign in an
  * agent itself; it asks for the pane, and Preferences shows it.
  */
-function openAgentPreferences(): void {
-  openPreferencesPane('agents');
+/**
+ * Opens Preferences › Agents at `place`: a failed run's button opens the sheet of the agent that
+ * failed, or Add Agent… (#1878), and a sentence's link the row of its setting (#1879). For Sign
+ * In…, whether Preferences then started the agent's sign-in.
+ */
+function openAgentPreferences(place?: PreferencesPlace): void | Promise<boolean> {
+  if (typeof place === 'object' && 'setting' in place) {
+    openPreferencesPane('agents', undefined, place.setting);
+    return;
+  }
+  // Listening before asking, so that an answer can't come first.
+  const begun =
+    typeof place === 'object' && place.signIn === true ? waitForSignIn(place.agent) : undefined;
+  openPreferencesPane(
+    'agents',
+    place === 'add'
+      ? 'add'
+      : place
+        ? { agent: place.agent, ...(place.signIn === true ? { signIn: true as const } : {}) }
+        : undefined,
+  );
+  return begun;
 }
 
 /**
  * Opens Preferences on `pane` (the palette's lines for the panes, and the Agents pane above), with
- * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again).
+ * what to do there besides showing it, if anything (the palette's Add Agent…, Check Agents Again),
+ * and the setting to show (a sentence's link to it, #1879).
  */
-function openPreferencesPane(pane: RequestedPane, action?: RequestedAction): void {
+function openPreferencesPane(
+  pane: RequestedPane,
+  action?: RequestedAction,
+  setting?: string,
+): void {
+  // Asked first, in a browser tab too, where the journeys read what was asked and the dev page's
+  // Preferences (preferences.html) takes it.
+  requestPane(pane, Date.now(), action, setting);
   if (!isTauri) return notice.flash('Preferences are in the app.');
-  requestPane(pane, Date.now(), action);
   invoke('open_preferences').catch((error: unknown) => {
     console.error('Could not open Preferences', error);
     notice.flash('Couldn’t open Preferences.');
@@ -2391,10 +2500,9 @@ const toggleWordCount = () => {
   render();
 };
 
+/** Show Sidebar (⌃⌘S): the sidebar open at what it showed last, Files or Chat; again, closed. */
 const toggleSidebar = () => {
-  // Showing the chat, the sidebar shows the files first, and closes at the next press.
-  if (settings.sidebarOpen && sidebar.view === 'chat') sidebar.setView('files');
-  else changeSettings({ sidebarOpen: !settings.sidebarOpen });
+  changeSettings({ sidebarOpen: !settings.sidebarOpen });
   render();
 };
 
@@ -2557,11 +2665,13 @@ const agentUpdates =
           ? await import('./dev-agent-updates.ts').then(({ devUpdateHost }) => devUpdateHost())
           : {
               agents: [
-                { id: 'claude', name: 'Claude Code' },
+                // The agent is Claude; its program, whose version an update gives, is Claude Code.
+                { id: 'claude', name: 'Claude', program: 'Claude Code' },
                 { id: 'codex', name: 'Codex' },
-              ].map(({ id, name }) => ({
+              ].map(({ id, name, program }) => ({
                 id,
                 name,
+                ...(program === undefined ? {} : { program }),
                 // The program as it is now, not as it was found a minute ago.
                 installed: async () => {
                   agents.forget?.();
@@ -2613,7 +2723,10 @@ async function runOnboarding(): Promise<void> {
   }
 }
 
-/** The tour: the Welcome document in this untouched window, and a card for each of three buttons. */
+/**
+ * The tour: the Welcome document in this untouched window, and a card for each of the pen, the views
+ * button, the palette, the sidebar and the report button.
+ */
 async function runWelcomeTour(): Promise<void> {
   // The Preferences window is in front: the tour is in this one.
   if (isTauri)
@@ -2629,18 +2742,87 @@ async function runWelcomeTour(): Promise<void> {
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
       views: () => document.querySelector<HTMLElement>('[data-tour="views"]'),
-      // The palette has no button: ⇧⌘P opens it at the caret.
+      // The palette has no button: its card stands in the middle of the window, where it opens.
       palette: () => null,
+      sidebar: () => document.querySelector<HTMLElement>('[data-tour="sidebar"]'),
+      sidebarTabs: () => document.querySelector<HTMLElement>('.rl-sidebar-tabs'),
+      report: () => document.querySelector<HTMLElement>('[data-tour="report"]'),
     },
+    sidebar: tourSidebar(),
     restoreFocus: () => editor.focus(),
   });
 }
+
+/**
+ * The sidebar as the tour opens it (#1873): at a view, and then as it was before the tour, closed
+ * again if it was closed.
+ */
+function tourSidebar(): { show(view: 'files' | 'chat'): void; restore(): void } {
+  let before: { open: boolean; view: 'files' | 'chat' } | null = null;
+  return {
+    show(view) {
+      before ??= { open: settings.sidebarOpen, view: sidebar.view };
+      sidebar.setView(view);
+      if (!settings.sidebarOpen) changeSettings({ sidebarOpen: true });
+      render();
+    },
+    restore() {
+      if (!before) return;
+      sidebar.setView(before.view);
+      if (settings.sidebarOpen !== before.open) changeSettings({ sidebarOpen: before.open });
+      render();
+      before = null;
+    },
+  };
+}
+
+// Help › Start as a New Install… and Restore My Setup (#1874): dev builds of the app only. In a
+// plain page in development, `?new-install=start` or `?new-install=restore` stands scripted
+// answers in (a setup set aside, and a restore that left the preferences), and asks the question,
+// for a look at the cards.
+const scriptedNewInstall =
+  !isTauri && import.meta.env.DEV ? new URLSearchParams(location.search).get('new-install') : null;
+const newInstallHere =
+  isTauri && devLog.enabled && windows
+    ? newInstallCommands({
+        invoke: (command) => invoke(command),
+        notifications,
+        askEach: () => windows.askEach(new Set()),
+        changed: () => render(),
+      })
+    : scriptedNewInstall !== null
+      ? newInstallCommands({
+          invoke: <T>(command: string) =>
+            Promise.resolve(
+              (command === 'setup_state'
+                ? {
+                    setAside:
+                      '~/Library/Application Support/Redlines Set Aside/2026-12-20 10.00.00',
+                    report: {
+                      step: 'restore',
+                      done: [],
+                      problems: ['the preferences couldn’t go back: import failed'],
+                      testInstall: null,
+                    },
+                  }
+                : undefined) as T,
+            ),
+          notifications,
+          askEach: () => Promise.resolve(false),
+          changed: () => render(),
+        })
+      : null;
+if (newInstallHere && scriptedNewInstall === 'start') newInstallHere.startAsNewInstall();
+if (newInstallHere && scriptedNewInstall === 'restore') newInstallHere.restoreSetup();
+const newInstall = newInstallHere ?? {};
 
 const commands: MenuCommands = {
   create: () => void openInNewWindow(),
   open: () => void controller.openWithDialog().then(focusEditor),
   // Opens as Open does: in this window while it is untouched, else in a new one.
   openRecent: (path) => (controller.untouched ? void openHere(path) : void openInNewWindow(path)),
+  goBack: () => void fileHistory.back(),
+  goForward: () => void fileHistory.forward(),
   clearRecent: () => {
     settings = { ...settings, recent: updateSettings({ recent: [] }).recent };
     void refreshRecent();
@@ -2816,6 +2998,7 @@ const commands: MenuCommands = {
         writeToLog: () => void writeToLog(),
         revealDevLog: () => devLog.reveal(),
         replayOnboarding: () => void runOnboarding(),
+        ...newInstall,
       }
     : {}),
 };
@@ -2875,7 +3058,7 @@ function markState(): MarkState {
       notice: texts('.rl-notice:not([hidden])')[0] || null,
       notifications: texts('.rl-notification-text'),
     },
-    runs: [...runLines.values()],
+    runs: [...runLog.lines().values()],
   };
 }
 
@@ -2910,7 +3093,7 @@ activatePlugins(editor, {}, DESKTOP_PLUGINS, {
 // The menus show the commands registered by now: plugins register theirs above this line.
 if (devLog.enabled) noteCommands(commands, (name) => devLog.noteCommand(name));
 const menuModel = appMenuModel(commands, editor.commands, { browser: !isTauri });
-shortcutBook.setEntries(shortcutEntries(menuModel));
+shortcutBook.setEntries(shortcutEntries(menuModel, editor.commands.list()));
 // The Shortcuts pane of Preferences lists them, and has no menu bar of its own to read them from.
 publishShortcutEntries(shortcutBook.entries());
 const checkDrawnCommands = drawnCommandsCheck(editor.commands);
@@ -3018,6 +3201,8 @@ function render(): void {
     hasFile: doc.path !== null,
     quartoRender: quartoFound && isQuartoFile(doc.path),
     recent: recentShown,
+    canGoBack: fileHistory.canGoBack,
+    canGoForward: fileHistory.canGoForward,
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,
@@ -3052,6 +3237,9 @@ if (isTauri) {
       recovery?.discard();
       runs.stopAll();
       ask.close();
+      // Hidden first, destroyed a few frames later: its web view stops drawing before it goes (#1860).
+      event.preventDefault();
+      await closeQuietly(getCurrentWindow());
     }
   });
   // The document first: drawing the menu bar takes a moment, and a new window shouldn't wait for it
@@ -3143,7 +3331,13 @@ if (isTauri) {
   if (controller.untouched && getCurrentWindow().label === 'main') {
     await reopenLastDocument(settings, async (path) => {
       await host.read(path);
-      await controller.open(path);
+      // It shows the sidebar as it was left (#1891).
+      reopening = true;
+      try {
+        await controller.open(path);
+      } finally {
+        reopening = false;
+      }
     });
   }
   // A new document always starts with Track Changes off (#660): the switch is the document's own,
@@ -3221,6 +3415,7 @@ if (isTauri) {
         const enabled = !row.disabled && (row.enabled?.(menuState) ?? true);
         return {
           enabled,
+          checked: row.checked?.(menuState) ?? false,
           run: () => {
             if (enabled) row.action();
             return enabled;
