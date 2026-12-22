@@ -1423,6 +1423,24 @@ function aboveAt(state: EditorState, block: Block): number {
   return at;
 }
 
+/** Whether `pos` is inside the text of a pending change (not at its edge). */
+function insideMark(state: EditorState, pos: number): boolean {
+  const marks = state.field(parsedField, false)?.marks ?? [];
+  return marks.some(
+    (mark) =>
+      mark.kind !== 'cmt' &&
+      mark.segments.some((segment) => segment.content.from < pos && pos < segment.content.to),
+  );
+}
+
+/** Whether the block's own container is a list item in a quote (`> - a⏎>⏎>   b`). */
+function listInQuote(block: Block): boolean {
+  return (
+    block.containers.at(-1)?.kind === 'item' &&
+    block.containers.some((container) => container.kind === 'quote')
+  );
+}
+
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
 function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
@@ -1442,13 +1460,12 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
   // text inserted (`⏎⏎  `, `⏎>⏎> `): put at that end instead, it writes the same text, as line
   // breaks typed at the end of a block, which the tracked layer writes as they are (format §3.4),
   // a quote's blank lines included, and the open paragraph's line is then out of the file whole.
-  // Put after the syntax, it reads as a paragraph break typed in the block's line, a split of it
-  // with Track Changes on, which typing next to it took into the file (#2003).
+  // Elsewhere it goes after the syntax, as it is (below).
   const text = line.number > 2 ? doc.line(line.number - 2) : null;
   const end = text && !BLANK.test(text.text) ? text.to : -1;
   // Only where the lines are blank lines the format writes plain: an item's indentation, or the
   // markers of the quote the block is right in. In a list in a quote (`>   `) they are blank lines
-  // of the list as well, which the format replaces the item to hold, and the Return stays as it is.
+  // of the list as well, which the format replaces the item to hold: there they go after the syntax.
   const plainLines = /^[ \t]*$/.test(cont) || /^[ \t]*(?:> ?)+$/.test(cont);
   const atEnd =
     plainLines &&
@@ -1465,6 +1482,26 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
       ? { at: end, assoc: 1, pressedIn: { from: start, to: block.lines.to } }
       : { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
+    // In a container, the lines go in as they are: the file never gets them, and a letter typed
+    // then at the block's start is written without them (#2003). As a split of the block's line, the
+    // letter's insertion took them into the file.
+    // Only where the open line is then container syntax alone, which its take-back removes whole: on
+    // a marker's line (`> - > ‸a`, `- > ‸a`) nothing could take them back (#2088's second look).
+    // A paragraph's only: a heading's line typed on reads as the heading's (`> ## ‸Apples`).
+    // Not in a list in a quote (`> - a⏎>⏎>   ‸b`), where a second Return in the open paragraph
+    // would put the first one's lines in the file as they are, untracked; nor inside a pending
+    // change (after a line break in another person's insertion, `- <ins>\⏎  ‸app</ins>`), where a
+    // letter after them would start a line inside it (#2288's first look).
+    ...(!atEnd &&
+    !outside &&
+    block.kind === 'paragraph' &&
+    block.containers.length &&
+    !listInQuote(block) &&
+    !insideMark(state, at) &&
+    changes.length === 1 &&
+    BLANK.test(doc.sliceString(line.from, at))
+      ? { plain: true }
+      : {}),
   };
 }
 
