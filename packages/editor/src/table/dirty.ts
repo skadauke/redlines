@@ -7,6 +7,7 @@
 
 import type { Transaction } from '@codemirror/state';
 import { type Row, type Table, tablesField } from './model.ts';
+import { maxOf, minOf } from '../many.ts';
 
 export interface Span {
   from: number;
@@ -77,8 +78,8 @@ function compute(tr: Transaction): Dirty | null {
   const reaching = (span: Span): Span => {
     const hit = touching(span.from, span.to);
     return {
-      from: Math.min(span.from, ...hit.map((r) => r.from)),
-      to: Math.max(span.to, ...hit.map((r) => r.to)),
+      from: Math.min(span.from, minOf(hit.map((r) => r.from))),
+      to: Math.max(span.to, maxOf(hit.map((r) => r.to))),
     };
   };
   const old = new Map(before.map((table) => [table.id, table]));

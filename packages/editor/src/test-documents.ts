@@ -1,5 +1,7 @@
 // Documents for tests and their measurements: not part of the package.
 
+import { pushAll } from './many.ts';
+
 const REST = 'bcdfghjkmnpqrstvwxz23456789';
 
 /** A valid mark id (format-changes §2) for each number. */
@@ -62,7 +64,7 @@ export function longDocument(options: { table?: boolean } = {}): {
     paragraphs.push(text);
     if (options.table && n === 150) {
       const tableIds = Array.from({ length: 40 }, (_, i) => idFor(1000 + i));
-      ids.push(...tableIds);
+      pushAll(ids, tableIds);
       paragraphs.push(bigTable(300, 40, tableIds));
     }
   }

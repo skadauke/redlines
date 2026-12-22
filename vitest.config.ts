@@ -25,5 +25,8 @@ export default defineConfig({
       '**/.github/workflows/**',
       '**/fixtures/**',
     ],
+    // The timing job records every reading of a test with its bound (scripts/cost-readings.ts),
+    // for the summary of its run.
+    setupFiles: process.env['REDLINES_COST_REPORT'] ? ['scripts/cost-readings.ts'] : [],
   },
 });

@@ -24,6 +24,7 @@ import { fileLineBreak, mixedFileText } from '../line-breaks.ts';
 import { FileView } from './file-view.ts';
 import { deriveReview } from './review-intent.ts';
 import type { ReviewIntent, ReviewOp } from './review-intent.ts';
+import { pushAll } from '../many.ts';
 
 // -- The shape of a table ------------------------------------------------------------------
 
@@ -376,7 +377,7 @@ export function rederiveSteps(state: EditorState, origin: string, intent: StepsI
           'The table you pasted into was changed by someone else, so your paste was not made.',
         );
       }
-      notices.push(...done.notices);
+      pushAll(notices, done.notices);
       total = total.compose(done.changes);
       now = now.update({ changes: done.changes, filter: false }).state;
       const first =

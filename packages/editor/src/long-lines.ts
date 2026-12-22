@@ -12,6 +12,7 @@
 
 import { type EditorState, type Range, StateField, type Text } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
+import { pushAll } from './many.ts';
 
 /** A line longer than this is shortened. */
 export const LONG_LINE = 10_000;
@@ -154,7 +155,7 @@ function chipsBetween(
   let pos = from;
   for (const text of doc.iterLines(doc.lineAt(from).number, doc.lineAt(to).number + 1)) {
     const here = kept.find((chip) => chip.from >= pos && chip.from <= pos + text.length);
-    out.push(...chipsOfLine(text, pos, here ?? null).map(decorate));
+    pushAll(out, chipsOfLine(text, pos, here ?? null).map(decorate));
     pos += text.length + 1;
   }
   return out;
@@ -164,7 +165,7 @@ function build(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   let pos = 0;
   for (const text of state.doc.iterLines()) {
-    if (text.length > LONG_LINE) ranges.push(...chipsOfLine(text, pos).map(decorate));
+    if (text.length > LONG_LINE) pushAll(ranges, chipsOfLine(text, pos).map(decorate));
     pos += text.length + 1;
   }
   return Decoration.set(ranges, true);
