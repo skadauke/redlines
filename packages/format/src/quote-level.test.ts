@@ -425,9 +425,10 @@ describe('a quote level, as a tracked change', () => {
       2,
     ],
     [
-      'another person’s insertion, which only a replacement holds',
+      // Their insertion stays live inside the change of kind (#2043, format §3.12).
+      'another person’s insertion, live in a change of kind',
       file('One <!--ins m2bd-->new <!--/m2bd-->two.\n\nThree.\n', { m2bd: 'bo' }),
-      0,
+      2,
     ],
   ] as const)('plain paragraphs: %s', (name, doc, kinds) => {
     const all = { from: 0, to: bodyOf(doc).trimEnd().length };

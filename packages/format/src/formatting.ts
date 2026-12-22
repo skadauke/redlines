@@ -73,7 +73,10 @@ import type { Unit } from './widen-units.ts';
 import { widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
+  heldOutcome,
   HOLDS_OTHERS,
+  HOLDS_OTHERS_ACCEPT,
+  HOLDS_OTHERS_REFUSED,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   Untrackable,
@@ -1412,6 +1415,7 @@ function planFormat(
   tracked: boolean,
   author: Person | undefined,
   shared?: Planning,
+  kindPast?: KindPast,
 ): Plan {
   if (range.from < 0 || range.to < range.from || range.to > text.length) {
     throw new RangeError(
@@ -1499,7 +1503,12 @@ function planFormat(
         throw others ? refused(IN_PARAGRAPH) : error;
       }
       if (!plan) continue;
-      if (others || (tracked && othersIn(planning, plan.extent))) throw refused(IN_PARAGRAPH);
+      if (others || (tracked && othersIn(planning, plan.extent))) {
+        // A change of kind, written around the text, keeps another person's change in it live
+        // (format §3.12): tried first, and kept only where every order reads right (`keptKind`).
+        if (plan.kind !== 'mark' || !kindPast?.on) throw refused(IN_PARAGRAPH);
+        kindPast.used = true;
+      }
       taken = plan.extent.to;
       const lines = {
         from: Math.min(near.from, plan.extent.from),
@@ -1605,6 +1614,8 @@ const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
     HOLDS_OTHERS,
     "This change would take in another person's pending change, so it can't be tracked.",
   ],
+  // Where accepting their change first can't be offered, the question to make it untracked stays.
+  [HOLDS_OTHERS_ACCEPT, "Formatting beside pending changes can't be tracked."],
   [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
   [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
   ...BLOCK_UNTRACKED_WHAT,
@@ -2452,15 +2463,27 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
   } catch (error) {
     // Where the fine form has no place, it is a replacement of the unit that holds it; what the
     // copy's own form of a move can't write is written as before it (`afterRefusal`).
-    return afterRefusal(
-      error,
-      text,
-      () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
-      (cause) =>
-        cause instanceof EditError && cause.message === BOX_IN_HEADING
-          ? boxOverHeading(text, range, op, recorded.replay, cause)
-          : widenedCellFormat(text, [range], op, recorded.replay(), cause),
-    );
+    try {
+      return afterRefusal(
+        error,
+        text,
+        () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
+        (cause) =>
+          cause instanceof EditError && cause.message === BOX_IN_HEADING
+            ? boxOverHeading(text, range, op, recorded.replay, cause)
+            : widenedCellFormat(text, [range], op, recorded.replay(), cause),
+      );
+    } catch (last) {
+      // Another person's pending change in the paragraph, where nothing tracked holds the change:
+      // asked in the words of the outcome chosen for their changes (#2043), as where a replacement
+      // would take theirs in. `untracked-ask` and `as-today` keep the question to make it untracked.
+      if (last instanceof EditError && last.message === IN_PARAGRAPH) {
+        const outcome = heldOutcome(ctx);
+        if (outcome === 'accept-pending-ask') throw refused(HOLDS_OTHERS_ACCEPT);
+        if (outcome === 'refuse') throw refused(HOLDS_OTHERS_REFUSED);
+      }
+      throw last;
+    }
   }
 }
 
@@ -2740,13 +2763,110 @@ export const tryingEveryMark = {
   ): TextChange[] => formatUntracked(text, range, op, ctx, { everyMark: true }),
 };
 
-/** `trackedFormat`, checked as `checking` says. */
+/** Whether a change of kind may be written over another person's change: `on`, asked; `used`, it
+ * was. */
+interface KindPast {
+  on: boolean;
+  used: boolean;
+}
+
+/**
+ * `trackedFormat`, checked as `checking` says. A block command whose change of kind would stand
+ * over another person's pending change is written so where that reads right (`keptKind`), and
+ * otherwise as before, which refuses it in the paragraph and lets the edit be widened (#2043).
+ */
 function formatTracked(
   text: string,
   ranges: readonly Range[],
   op: FormatOp,
   ctx: EditContext,
   checking: Checking,
+): TrackedEdits {
+  if (!isBlockOp(op)) return formatTrackedOnce(text, ranges, op, ctx, checking);
+  const kind: KindPast = { on: true, used: false };
+  const recorded = recordIds(ctx);
+  try {
+    const written = formatTrackedOnce(text, ranges, op, recorded.ctx, checking, kind);
+    if (!kind.used || keptKind(text, ranges, op, ctx, written)) return written;
+  } catch (error) {
+    if (!kind.used || !(error instanceof EditError)) throw error;
+  }
+  return formatTrackedOnce(text, ranges, op, recorded.replay(), checking);
+}
+
+/**
+ * Whether a change of kind written over another person's pending change holds: every order of
+ * deciding the marks of its blocks reads as its newest view (three deep, as
+ * `ordersReadOtherwiseNear` bounds it), every other person's mark is live and theirs, accepting the
+ * new marks gives the bytes Track Changes off writes, and rejecting them the bytes before.
+ */
+function keptKind(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  written: TrackedEdits,
+): boolean {
+  const [range] = ranges;
+  if (!range || ranges.length !== 1 || written.markIds.length === 0) return false;
+  const after = applyChanges(text, written.changes);
+  const marks = parse(after).marks;
+  const others = parse(text).marks.filter((mark) => mark.entry.by !== ctx.author.handle);
+  if (
+    !others.every((mark) => marks.some((m) => m.id === mark.id && m.entry.by === mark.entry.by))
+  ) {
+    return false;
+  }
+  const first = Math.min(...written.changes.map((change) => change.from));
+  const last = Math.max(
+    ...written.changes.map((change) => positionAfter(written.changes, change.to)),
+  );
+  try {
+    if (ordersReadOtherwiseNear(after, positionAfter(written.changes, first), last)) return false;
+    if (refusedInSomeOrder(after, KIND_PAST_DEPTH)) return false;
+    // The bodies: the ledger keeps the author among its people.
+    const body = (file: string) => bodyWithoutEnd(file);
+    if (body(applyChanges(after, rejectMarks(after, written.markIds))) !== body(text)) return false;
+    const untracked = formatUntracked(text, range, op, ctx, { everyMark: true });
+    const accepted = applyChanges(after, acceptMarks(after, written.markIds));
+    return body(accepted) === body(applyChanges(text, untracked));
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+}
+
+/** How deep the orders of deciding are tried for a change of kind over another person's change. */
+const KIND_PAST_DEPTH = 3;
+
+/** Whether some order of accepting and rejecting the changes of `file`, `depth` deep, meets a
+ * decision that is refused: a mark that can't be decided there. */
+function refusedInSomeOrder(file: string, depth: number): boolean {
+  if (depth === 0) return false;
+  for (const mark of parse(file).marks) {
+    if (mark.kind === 'cmt' || mark.kind === 'hl') continue;
+    for (const decide of [accept, reject]) {
+      let next: string;
+      try {
+        next = applyChanges(file, decide(file, mark.id));
+      } catch (error) {
+        if (error instanceof EditError) return true;
+        throw error;
+      }
+      if (refusedInSomeOrder(next, depth - 1)) return true;
+    }
+  }
+  return false;
+}
+
+/** `formatTracked` once, with a change of kind over another person's change as `kindPast` says. */
+function formatTrackedOnce(
+  text: string,
+  ranges: readonly Range[],
+  op: FormatOp,
+  ctx: EditContext,
+  checking: Checking,
+  kindPast?: KindPast,
 ): TrackedEdits {
   const [first] = ranges;
   if (first === undefined) return { changes: [], markIds: [], extendedIds: [] };
@@ -2757,7 +2877,7 @@ function formatTracked(
   // From the last, as formatting one range after the other would: the first refusal is the last
   // cell's.
   for (const range of ranges.toReversed()) {
-    const plan = planFormat(text, range, op, true, ctx.author, planning);
+    const plan = planFormat(text, range, op, true, ctx.author, planning, kindPast);
     planning = plan.planning;
     blocks.push(...plan.blocks);
   }

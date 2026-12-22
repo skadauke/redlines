@@ -44,7 +44,15 @@ import {
 import { decodePayload, encodePayload } from './payload.ts';
 import { shapeOf, unitsOf } from './widen-units.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
-import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
+import type {
+  EditContext,
+  MarkEntry,
+  MarkRange,
+  OthersHeldOutcome,
+  Parsed,
+  Range,
+  TextChange,
+} from './types.ts';
 import { newestView, originalView } from './views.ts';
 
 /** The most top-level blocks one replacement holds, after closure (format §3.12). A list and a table
@@ -74,16 +82,22 @@ export type UntrackableReason =
  * - `refuse`: the edit is refused, in words that say to decide their change first
  *   (`HOLDS_OTHERS_REFUSED`).
  */
-export type OthersHeldOutcome = 'as-today' | 'untracked-ask' | 'accept-pending-ask' | 'refuse';
+export type { OthersHeldOutcome } from './types.ts';
 
 let othersHeldOutcome: OthersHeldOutcome = 'as-today';
 
-/** Sets what becomes of an edit whose replacement would take in another person's pending change,
- * and gives what it was (for the tests of each, until #2043 is decided). Internal. */
+/** Sets the outcome for edits whose context gives none (`EditContext.othersHeld`), and gives what it
+ * was: for the editor-driven tests of each, until #2043 is decided. Internal, and not exported from
+ * the package: a writer that means one passes it in its context. */
 export function setOthersHeldOutcome(outcome: OthersHeldOutcome): OthersHeldOutcome {
   const was = othersHeldOutcome;
   othersHeldOutcome = outcome;
   return was;
+}
+
+/** The outcome for an edit in `ctx`: its own, or the one set for the tests. */
+export function heldOutcome(ctx: EditContext): OthersHeldOutcome {
+  return ctx.othersHeld ?? othersHeldOutcome;
 }
 
 /** The words of a format change whose unit holds another person's pending change, for
@@ -592,7 +606,7 @@ function widenIn(
     // too, so the ladder ends here, but for `as-today`: in the edit that touches it at the edge, if
     // one was kept, else in the outcome chosen (format §3.12, "Another person's change in the
     // unit").
-    if (done && othersHeldOutcome !== 'as-today') {
+    if (done && heldOutcome(ctx) !== 'as-today') {
       const people = othersHeld(parsed, done.held, ctx);
       if (people.length > 0) {
         trace?.('holds-others');
@@ -668,8 +682,9 @@ function widenIn(
     rung = wider ?? spare;
   }
   if (touching) return touching;
-  if (heldOthers && othersHeldOutcome !== 'as-today') {
-    throw new Untrackable('holds-others', HELD_WORDS[othersHeldOutcome], undefined, heldOthers);
+  const outcome = heldOutcome(ctx);
+  if (heldOthers && outcome !== 'as-today') {
+    throw new Untrackable('holds-others', HELD_WORDS[outcome], undefined, heldOthers);
   }
   trace?.('ladder-end');
   throw new Untrackable(

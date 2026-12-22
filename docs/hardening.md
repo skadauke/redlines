@@ -443,6 +443,13 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
 **Silent wrong writes, and changes that can't be decided, found so far.** Each is an open issue with
 its case; each is a bug. The list is what has been found, not a count of what is there.
 
+- A block command, Bold or Clear Formatting on a block whose replacement takes in another person's
+  pending change writes their text plain in its new text: accepting the author's change decides
+  theirs, and an insertion their reviewer rejected comes back once the author's is accepted
+  (#2043). A change of kind keeps their change live where it reads in every order (format §3.12);
+  left are their change at the start of the block's text, in another item of a list whose type
+  changes, quotes on items, nested items, lazy lines and headings, and Bold and Clear Formatting.
+  What the editor does there waits for a decision.
 - An edit on a link reference definition's own line (Backspace at the end of its address, Return
   at the end of a definition whose address is on a line of its own) writes its marker on that line,
   which format §3.2 rule 9 forbids: micromark reads the definition as text, and what uses its label

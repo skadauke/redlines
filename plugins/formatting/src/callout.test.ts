@@ -201,14 +201,17 @@ describe('the menu in an alert’s title', () => {
     expect(editor.getDoc()).toContain('[!NOTE]');
   });
 
-  it('changes the type over another person’s insertion in the alert, as a replacement', () => {
+  it('changes the type over another person’s insertion in the alert, as a change of kind that keeps it his', () => {
     const doc =
       'Intro.\n\n> [!NOTE]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: bo, at: 2026-10-13T22:30Z}\n-->\n';
     const { editor, notices } = mount(doc, { tracking: true });
     (openMenu(editor).querySelector('[data-type="tip"]') as HTMLElement).click();
     expect(notices).toEqual([]);
-    expect(editor.getDoc()).toContain('<!--sub');
-    expect(editor.getDoc()).toContain('[!TIP]');
+    expect(editor.getDoc()).not.toContain('<!--sub');
+    expect(editor.getDoc()).toMatch(/<!--fmt [a-z0-9]{4} was=callout-note-->/);
+    expect(editor.getDoc()).toContain(
+      '> [!TIP]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.',
+    );
   });
 
   it('is asked for by the effect, and a request for a place with no alert is ignored', () => {

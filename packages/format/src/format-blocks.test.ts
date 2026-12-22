@@ -643,9 +643,14 @@ describe('block types (format §2.6)', () => {
     ).toMatch(/can't change type/);
   });
 
-  it("refuses another person's pending change in the block, and makes it with Track Changes off", () => {
+  it("writes a change of kind over another person's pending change, and makes it with Track Changes off", () => {
     const text = file('Some <!--ins k3x9-->new <!--/k3x9-->text.', { k3x9: 'bo' });
-    expect(message(() => changed(text, rangeOf(text, 'Some'), block('h2')))).toBe(IN_PARAGRAPH);
+    // Their insertion stays live and theirs inside the change of kind (format §3.12, #2043).
+    const kind = changed(text, rangeOf(text, 'Some'), block('h2'));
+    expect(body(kind)).toMatch(
+      /^<!--fmt m2bd was=p-->\n\n## Some <!--ins k3x9-->new <!--\/k3x9-->text\.<!--\/m2bd-->\n$/,
+    );
+    expectEveryOrderAlike('h2 over Bo', kind);
     // With Track Changes off the block's syntax is written, and Bo's insertion stays pending: every
     // order of the decisions reads alike (format §2.6, "Track Changes off").
     for (const to of ['h2', 'quote', 'ul', 'task'] as const) {
@@ -2139,14 +2144,19 @@ describe('task boxes (format §2.6)', () => {
     });
     const after = changed(text, rangeOf(text, 'milk'), check(true));
     expect(body(after)).toContain('> - [x] milk<!--fmt m2bd +check-->');
-    // A change in its own item is in the way, in a quote as anywhere.
+    // A change in its own item stays live beside the box's change, in a quote as anywhere (#2043).
     const own = file('> - [ ] mi<!--ins k3x9-->l<!--/k3x9-->k', { k3x9: 'bo' });
-    expect(message(() => changed(own, rangeOf(own, 'mi'), check(true)))).toBe(IN_PARAGRAPH);
+    const checked = changed(own, rangeOf(own, 'mi'), check(true));
+    expect(body(checked)).toContain('<!--ins k3x9-->l<!--/k3x9-->');
+    expect(body(checked)).toContain('+check');
+    expectEveryOrderAlike('a box beside Bo', checked);
   });
 
-  it("refuses another person's change in the item, and checks with Track Changes off", () => {
+  it("checks beside another person's change in the item, and with Track Changes off", () => {
     const text = file('- [ ] Buy <!--ins k3x9-->oat <!--/k3x9-->milk', { k3x9: 'bo' });
-    expect(message(() => changed(text, all(text), check(true)))).toBe(IN_PARAGRAPH);
+    const checked = changed(text, all(text), check(true));
+    expect(body(checked)).toContain('<!--ins k3x9-->oat <!--/k3x9-->');
+    expectEveryOrderAlike('checked beside Bo', checked);
     expect(typed('- [ ] Buy milk\n', all('- [ ] Buy milk\n'), check(true))).toBe(
       '- [x] Buy milk\n',
     );
@@ -2204,9 +2214,12 @@ describe('indent (format §2.6)', () => {
     expect(message(() => changed('Text\n', all('Text\n'), indent(1)))).toMatch(/list item/);
   });
 
-  it("refuses another person's change in the item it would move", () => {
+  it("moves an item with another person's change in it as a change of kind (#2043)", () => {
     const text = file('- a\n- b <!--ins k3x9-->new<!--/k3x9-->', { k3x9: 'bo' });
-    expect(message(() => changed(text, rangeOf(text, 'b'), indent(1)))).toBe(IN_PARAGRAPH);
+    const moved = changed(text, rangeOf(text, 'b'), indent(1));
+    expect(body(moved)).toContain('was=indent=0');
+    expect(body(moved)).toContain('<!--ins k3x9-->new<!--/k3x9-->');
+    expectEveryOrderAlike('indented with Bo', moved);
   });
 
   it('indents with Track Changes off', () => {

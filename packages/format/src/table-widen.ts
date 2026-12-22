@@ -214,7 +214,7 @@ export function widenedCellFormat(
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
     // A unit that holds another person's pending change, where it isn't replaced (#2043): in the
-    // words of the outcome chosen (`setOthersHeldOutcome`), whatever the fine form's were.
+    // words of the outcome chosen (`EditContext.othersHeld`), whatever the fine form's were.
     if (error instanceof Untrackable && error.reason === 'holds-others') {
       throw new EditError(error.message, 'no-legal-placement');
     }

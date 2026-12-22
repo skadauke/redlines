@@ -145,7 +145,6 @@ export {
   Untrackable,
   WIDEN_MOST_BLOCKS,
   drainWidenings,
-  setOthersHeldOutcome,
   widen,
 } from './widen.ts';
 export { gridCaret } from './grid-table.ts';

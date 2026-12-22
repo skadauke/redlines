@@ -278,4 +278,14 @@ export interface EditContext {
   group?: string;
   /** The dialect of the file (§9.1), from its name; GitHub's when absent. */
   dialect?: MarkdownDialect;
+  /** What becomes of an edit whose replacement would take in another person's pending change
+   * (#2043, `widen`); `as-today` when absent, until that is decided. */
+  othersHeld?: OthersHeldOutcome;
 }
+
+/**
+ * What becomes of an edit whose replacement would take another person's pending change into its old
+ * text (#2043): written as before (`as-today`), the editor asks to make it untracked
+ * (`untracked-ask`) or to accept theirs first (`accept-pending-ask`), or it is refused (`refuse`).
+ */
+export type OthersHeldOutcome = 'as-today' | 'untracked-ask' | 'accept-pending-ask' | 'refuse';

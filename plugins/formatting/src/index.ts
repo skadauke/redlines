@@ -980,7 +980,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const { state } = view;
     // With Track Changes on, only where the change's replacement would take in another person's
     // pending change, and the outcome chosen for it is the keys' question (#2043,
-    // `setOthersHeldOutcome`): Make Edit accepts theirs, and tracks the change after.
+    // `EditContext.othersHeld`): Make Edit accepts theirs, and tracks the change after.
     const tracking = state.field(trackingField);
     if (tracking && error?.message !== HOLDS_OTHERS_ACCEPT) return false;
     const written = (doc: string, ranges: readonly Range[]) => {
@@ -1000,11 +1000,28 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         throw error;
       }
     };
+    // The word under the caret is the word once theirs is accepted: their insertion at its end is
+    // part of it then, as with Track Changes off.
+    const { main } = state.selection;
+    const word = main.empty ? state.wordAt(main.head) : null;
+    const [only] = request.ranges;
+    const ofCaret =
+      word !== null &&
+      request.ranges.length === 1 &&
+      only?.from === word.from &&
+      only.to === word.to;
     for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
-      const ranges = request.ranges.map((range) => ({
-        from: choice.changes.mapPos(range.from, 1),
-        to: choice.changes.mapPos(range.to, -1),
-      }));
+      const now = ofCaret
+        ? state
+            .update({ changes: choice.changes })
+            .state.wordAt(choice.changes.mapPos(main.head, 1))
+        : null;
+      const ranges = now
+        ? [{ from: now.from, to: now.to }]
+        : request.ranges.map((range) => ({
+            from: choice.changes.mapPos(range.from, 1),
+            to: choice.changes.mapPos(range.to, -1),
+          }));
       // A range inside text that accepting takes away has nowhere to go.
       if (ranges.some((range) => range.from > range.to)) continue;
       if (!written(choice.changes.apply(state.doc).toString(), ranges)) continue;
@@ -1061,8 +1078,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
+      // The question to accept their change first, where it is the outcome chosen (#2043), and to
+      // make the edit untracked where no acceptance lets it be written.
       if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
+      if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
       notice(explain(error));
       return false;
     }
@@ -1222,8 +1241,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
+      // The question to accept their change first, where it is the outcome chosen (#2043), and to
+      // make the edit untracked where no acceptance lets it be written.
       if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
+      if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
       notice(explain(error));
       return false;
     }

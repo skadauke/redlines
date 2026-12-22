@@ -176,13 +176,21 @@ describe('where an alert’s type can not change (#311)', () => {
     }
   });
 
-  it('is refused while another person has a pending change in the alert, which is to be decided first', () => {
+  it('is a change of kind beside another person’s pending change in the alert, which stays his (#2043)', () => {
     const marked = file('> [!NOTE]\n> Useful <!--ins k3x9-->new <!--/k3x9-->information.', {
       k3x9: 'bo',
     });
-    expect(
-      messageOf(() => trackedFormat(marked, inside(marked, 'Useful'), callout('tip'), ctx())),
-    ).toMatch(/Accept or reject the changes in this paragraph first/);
+    const written = applyChanges(
+      marked,
+      trackedFormat(marked, inside(marked, 'Useful'), callout('tip'), ctx()).changes,
+    );
+    expect(bodyOf(written)).toMatch(
+      /^<!--fmt [a-z0-9]{4} was=callout-note-->\n\n> \[!TIP\]\n> Useful <!--ins k3x9-->new <!--\/k3x9-->information\.<!--\/[a-z0-9]{4}-->\n*$/,
+    );
+    // Rejecting Bo's insertion leaves no "new", whatever becomes of the type.
+    const rejected = applyChanges(written, reject(written, 'k3x9'));
+    expect(bodyOf(rejected)).not.toContain('new');
+    expect(bodyOf(rejected)).toContain('[!TIP]');
   });
 
   it('is refused where the alert does not stand on its own, a line of text right under it', () => {

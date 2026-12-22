@@ -1215,7 +1215,7 @@ const OTHERS_KEPT_DEPTH = 3;
  * highlights are no changes: they stay in a replacement's old text (format §3.12). For any
  * differential's rows: `start` the file before the edit, `file` after it, `author` the handle of
  * whoever made it. Not one of every script's invariants until #2043 is decided: a block command
- * still writes such a replacement (`setOthersHeldOutcome`'s `as-today`).
+ * still writes such a replacement (`EditContext.othersHeld`'s `as-today`).
  */
 export function othersKeptProblems(start: string, file: string, author = ada.handle): string[] {
   const before = parse(start);
