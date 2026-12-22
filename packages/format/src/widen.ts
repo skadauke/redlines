@@ -1319,13 +1319,18 @@ function lineBefore(text: string, at: number): string {
   return text.slice(from, end).replace(/<!--[^]*?-->/g, '');
 }
 
+/** What stands before a fence on its line, in a container: a quote's marker or a list's (a bullet
+ * and a tab, which the units read from the file don't take for an item). */
+const CONTAINER_LEAD = /(?:^|[ \t])(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])/;
+
 /**
  * Whether the replacement of `rung` closes the fenced block it ends in (format §3.5, #2284): a
  * fence in a container (a list's item, a quote) that was open before the edit, `was` the unit's
  * newest text then, and is the same fence after it, `unclosed` in the new text, the edits all after
- * its line (or at its end). Never a fence at the top level, which runs to the end of the file and holds the ledger,
- * nor one in a unit that reaches the ledger: those keep the refusal of §3.5. Nor a fence that the
- * edit opened, or whose code the edit ends: the rest of the container is then read otherwise.
+ * its fence run (in its info string, or after it). Never a fence at the top level, which runs to
+ * the end of the file and holds the ledger, nor one in a unit that reaches the ledger: those keep
+ * the refusal of §3.5. Nor a fence that the edit opened, or whose code the edit ends: the rest of
+ * the container is then read otherwise.
  */
 function closesOwnFence(
   rung: Rung,
@@ -1339,27 +1344,27 @@ function closesOwnFence(
   const ledger = parsed.ledgerRange;
   if (ledger && rung.to > ledger.from) return false;
   if (/^[ \t>]*<!-- redlines(?:[ \t]|$)/m.test(old)) return false;
+  const before = openFenceAtEnd(old, rung.prefix);
+  if (before === null) return false;
   let code: Unit | undefined = rung.units.at(-1);
   while (code && code.kind !== 'code') code = code.children.at(-1);
-  if (!code || code.parent === undefined) return false;
-  if (openFenceAtEnd(old, rung.prefix) === null) return false;
+  if (code ? code.parent === undefined : !CONTAINER_LEAD.test(before.lead)) return false;
   const opened = openFenceAtEnd(was, rung.prefix);
   return (
     opened !== null &&
     opened.at === unclosed.at &&
     opened.fence === unclosed.fence &&
-    edits.every((edit) => edit.from - viewFrom >= opened.lineTo)
+    edits.every((edit) => edit.from - viewFrom >= opened.fenceTo)
   );
 }
 
-/** Whether another person's mark stands in the unit's old text, which its replacement would fold
- * (one whose text holds the unit is around it, not in it). */
+/** Whether another person's mark stands in the unit's old text, which its replacement would fold,
+ * or around it: in the new text of their pending change, the fence that closes the block reads
+ * otherwise in some order of decisions (the second review of #2292), and the key is asked. */
 function theirsInUnit(parsed: Parsed, ctx: EditContext, rung: Rung): boolean {
-  const unit = { from: rung.from, to: rung.to };
   return parsed.marks.some(
     (mark) =>
       mark.entry.by !== ctx.author.handle &&
-      !encloses(mark, unit) &&
       mark.segments.some(
         (segment) =>
           segment.open.from < rung.to && (segment.close?.to ?? segment.open.to) > rung.lineFrom,
@@ -1422,7 +1427,14 @@ function endOfText(text: string, end: number): number {
 function openFenceAtEnd(
   text: string,
   prefix: string,
-): { fence: string; inner: string; at: number; lineTo: number } | null {
+): {
+  fence: string;
+  inner: string;
+  lead: string;
+  at: number;
+  fenceTo: number;
+  lineTo: number;
+} | null {
   const whole = `${prefix}${text}`;
   const end = whole.replace(/\s+$/, '').length;
   const range = scan(whole).verbatim.find((found) => found.kind === 'fence' && found.to >= end);
@@ -1444,7 +1456,9 @@ function openFenceAtEnd(
   return {
     fence,
     inner: continuationPrefix(open.slice(0, at)),
+    lead: open.slice(0, at),
     at: range.from - prefix.length,
+    fenceTo: range.from - prefix.length + at + fence.length,
     lineTo: range.from - prefix.length + open.length,
   };
 }

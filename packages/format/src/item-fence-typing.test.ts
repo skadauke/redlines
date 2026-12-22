@@ -150,6 +150,35 @@ describe('#2284: a key in fenced code that no fence closes, in a container', () 
     expect(refused(text, text.indexOf('let b') + 4, 'qz\n```')).not.toBe('');
   });
 
+  it("asks inside another person's pending change that holds the unit", () => {
+    const text = file(
+      'Intro that.\n\n<!--sub k3x9 After that.-->\n\n- a\n\n- ```\n  let a = 1;\n\nAfter that.<!--/k3x9-->\n',
+      { k3x9: 'bo' },
+    );
+    expect(refused(text, text.indexOf('let') + 1, 'x')).not.toBe('');
+  });
+
+  it("a key in the fence's info string closes the same block", () => {
+    const text = file('- ```js\n  let a = 1;\n');
+    const at = text.indexOf('js') + 2;
+    const result = trackedEdits(
+      text,
+      [{ from: at - 1, to: at, insert: '' }],
+      context(ada, ['n8fx']),
+    );
+    const after = expectWidened('info string', text, result.changes);
+    expect(newestView(after).text).toContain('- ```j\n  let a = 1;\n  ```');
+    expect(back(after)).toBe(bodyNow(text));
+  });
+
+  it('an item whose bullet a tab follows', () => {
+    const text = file('-\t```\n\tlet a = 1;\n');
+    const after = typed('tab', text);
+    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(newestView(after).text).toContain('lxet a = 1;');
+    expect(back(after)).toBe(bodyNow(text));
+  });
+
   it('a key that closes the code itself: one closing fence, the one typed', () => {
     const text = file('- ```\n  let a = 1;\n');
     const at = text.indexOf('1;') + 2;
