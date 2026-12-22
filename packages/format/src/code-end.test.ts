@@ -41,7 +41,8 @@ describe('a code block at the end of the document, a letter typed in it', () => 
       it(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}, ${final ? 'a final line break' : 'none'}: reads as the untracked file`, () => {
         const before = block.replaceAll('\n', eol) + final;
         const file = typed(before, 'apples', 'x');
-        expect(file).toContain(`${eol}<!--/k3x9-->`);
+        // Alone on its line (a file of one line has no line break to follow: it is written in LF).
+        expect(file).toMatch(/\n<!--\/k3x9-->/);
         expectEnds(file, before.replace('apples', 'xapples'), before);
       });
     }
