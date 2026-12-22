@@ -760,18 +760,27 @@ describe('Body on an item of a tight list (#2082)', () => {
     ['- a\n- b\n  more\n- c\n', 'b', '- a\n\nb\n  more\n\n- c\n'],
     ['- [ ] a\n- [ ] b\n- [ ] c\n', 'b', '- [ ] a\n\nb\n\n- [ ] c\n'],
   ];
-  for (const [doc, word, off] of rows) {
-    it(`${JSON.stringify(doc)} at ${word}`, () => {
-      const range = { from: doc.indexOf(` ${word}`) + 1, to: doc.indexOf(` ${word}`) + 1 };
-      expect(typed(doc, range, block('p')), 'Track Changes off').toBe(off);
-      const { changes, markIds } = trackedFormatOne(doc, range, block('p'), ctx('n8fx'));
-      const on = applyChanges(doc, changes);
-      expectEveryDecision('Body', doc, on, markIds, { structure: block('p') });
-      expect(newestView(on).text.replace(/\n+$/, ''), 'tracked, newest').toBe(
-        off.replace(/\n+$/, ''),
-      );
-      expect(on, 'one replacement of the list').toMatch(/<!--sub n8fx /);
-    });
+  // With CRLF line breaks too: the first item's sibling under it was looked for at the `\n` of its
+  // line's `\r\n`, and Body there was refused (C3 of #1899's sweep).
+  for (const [lf, word, lfOff] of rows) {
+    for (const eol of ['\n', '\r\n']) {
+      const doc = lf.replaceAll('\n', eol);
+      const off = lfOff.replaceAll('\n', eol);
+      it(`${JSON.stringify(doc)} at ${word}`, () => {
+        const range = { from: doc.indexOf(` ${word}`) + 1, to: doc.indexOf(` ${word}`) + 1 };
+        expect(typed(doc, range, block('p')), 'Track Changes off').toBe(off);
+        const { changes, markIds } = trackedFormatOne(doc, range, block('p'), ctx('n8fx'));
+        const on = applyChanges(doc, changes);
+        expectEveryDecision('Body', doc, on, markIds, { structure: block('p') });
+        expect(
+          newestView(on)
+            .text.replace(/\r?\n$/, '')
+            .replace(/(\r?\n)+$/, ''),
+          'tracked, newest',
+        ).toBe(off.replace(/(\r?\n)+$/, ''));
+        expect(on, 'one replacement of the list').toMatch(/<!--sub n8fx /);
+      });
+    }
   }
 
   it('still refuses an item with a block under it, which would go with it', () => {
@@ -912,10 +921,9 @@ describe('Body on an item of a tight list (#2082)', () => {
             // Not written, nor without tracking (the pending line break of the person's own is in
             // the way, and they decide it first): the first item, with Bo's words in the list,
             // which a replacement of the list would take in and no insertion can say before it;
-            // with CRLF, the first item at all, whose Body is refused with Track Changes off too
-            // (#2171's CRLF fix); a numbered item in the middle beside Bo's words.
+            // a numbered item in the middle beside Bo's words.
             const refused =
-              (where === 'first' && (near !== 'none' || eol === '\r\n')) ||
+              (where === 'first' && near !== 'none') ||
               (marker === '1. ' && where === 'middle' && near !== 'none');
             if (refused) {
               expect(() => write(), label).toThrow(EditError);

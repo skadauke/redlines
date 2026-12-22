@@ -14,11 +14,18 @@ import {
   type EditorState,
   type Line,
 } from '@codemirror/state';
-import type { FormatOp } from '@redlines/format';
+import type { FormatOp, MarkRange } from '@redlines/format';
+import { dialectFacet } from '../dialect.ts';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
-import { authorFacet, bodyEnd, parsedField, viewModeField } from '../tracked/field.ts';
+import {
+  authorFacet,
+  bodyEnd,
+  parsedField,
+  trackedEditAnnotation,
+  viewModeField,
+} from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { calloutHead, trackingField } from '../tracked/typing.ts';
+import { acceptChoices, calloutHead, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -258,6 +265,98 @@ const afterAlertMarker = (state: EditorState, block: Block, line: Line) => {
   if (quote === null) return false;
   return quote === '' || block.containers.at(-1)?.kind === 'quote';
 };
+
+/**
+ * In a Quarto document, whether the line under `line` is a div's closing fence (`:::` alone): the
+ * parse reads it as a line of the paragraph above, the div's last, but it closes the div, so the
+ * paragraph's text ends at `line`. A key there writes as at the text's end, never on the fence's line
+ * (`text⏎x:::` would leave the div open).
+ */
+function fenceUnder(state: EditorState, line: Line): boolean {
+  if (!fenceShape(state, line)) return false;
+  const changes = fenceChanges(state, line);
+  if (!changes.length) return true;
+  // With Track Changes on, the author's own change there is written into as any (another person's
+  // is asked about first, `fenceAccept`).
+  const me = state.facet(authorFacet)?.handle;
+  return !!state.field(trackingField, false) && changes.every((mark) => mark.entry.by === me);
+}
+
+/** Return above a Quarto div's closing fence: an empty paragraph under the text, above the fence. */
+function emptyAboveFence(block: Block, line: Line, cont: string): KeyEdit {
+  const at = line.to;
+  const empty = `\n${blankOf(cont)}\n${cont}`;
+  return {
+    changes: [{ from: at, insert: empty }],
+    selection: EditorSelection.single(at + empty.length),
+    userEvent: 'input.break',
+    open: { at, assoc: 1, pressedIn: { from: block.lines.from, to: line.to } },
+  };
+}
+
+/** `fenceUnder`'s shape, whatever pending changes are there. */
+function fenceShape(state: EditorState, line: Line): boolean {
+  if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
+  // A fence's own line (a nested div's closing fence over the outer one's) is no text of the div.
+  if (/^[ \t]*:{3,}/.test(line.text)) return false;
+  return /^[ \t]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
+}
+
+/**
+ * The pending changes (not comments) across the line break at the end of `line`, through the fence
+ * under it and the line break after it. In one, the div is part of a change (a pasted callout,
+ * another person's replacement of it, a paragraph typed after it), and with Track Changes off the
+ * key writes as it did before #2189's fence rows, which say why it can't: an empty paragraph filled
+ * there would lose the line break in front of the fence. A change that ends at the end of the line
+ * (a word deleted there, a selection's) is none of these.
+ */
+function fenceChanges(state: EditorState, line: Line): MarkRange[] {
+  const fence = state.doc.line(line.number + 1);
+  return state.field(parsedField).marks.filter((mark) => {
+    if (mark.kind === 'cmt' || !mark.segments.length) return false;
+    const from = mark.segments[0]!.open.from;
+    const last = mark.segments.at(-1)!;
+    const to = last.close?.to ?? last.content.to;
+    return from <= fence.to + 1 && to > line.to;
+  });
+}
+
+/**
+ * Above a Quarto div's closing fence, with Track Changes on, in another person's pending change
+ * (their replacement of the whole callout): a write there would cut their change in two, which then
+ * can't be rejected. The person is asked to accept it first, and the key is made on the text that
+ * leaves (`again`); where accepting doesn't let it be made, the key writes as before.
+ */
+function fenceAccept(
+  state: EditorState,
+  line: Line,
+  again: (state: EditorState) => KeyEdit | null,
+): KeyEdit | null {
+  if (!state.field(trackingField, false) || !fenceShape(state, line)) return null;
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = new Set(
+    fenceChanges(state, line)
+      .filter((mark) => mark.entry.by !== me)
+      .map((mark) => mark.id),
+  );
+  if (!theirs.size) return null;
+  const at = { from: line.to, to: line.to };
+  for (const choice of acceptChoices(state, [at], undefined, (mark) => theirs.has(mark.id))) {
+    const after = state.update({
+      changes: choice.changes,
+      annotations: trackedEditAnnotation.of(true),
+    }).state;
+    const planned = again(after);
+    if (!planned || planned.refusal || !planned.changes.length) continue;
+    return {
+      changes: [],
+      selection: state.selection,
+      userEvent: 'input.break',
+      accepted: { changes: choice.changes, title: choice.words.title, again },
+    };
+  }
+  return null;
+}
 
 /**
  * ⇧↩ at the start of a callout's text, the line under its head (`> [!NOTE]⏎> ‸text`, or a Quarto
@@ -813,15 +912,14 @@ const NEEDS_BLANK_AFTER_HARD_BREAK = "A blank line right after a hard line break
 function doneTaskAbove(
   state: EditorState,
   item: Item,
-  boxFrom: number,
-  textFrom: number,
   start: number,
   between: string,
 ): KeyEdit | null {
   const { doc } = state;
   const quotes = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
-  const unchecked = state.sliceDoc(boxFrom, textFrom).replace(/^\[[xX]\]/, '[ ]');
-  const line = `\n${item.indent}${item.marker}${item.after}${unchecked}`;
+  // A box not done and one space, as Track Changes off writes a new item (`newItem`), whatever
+  // spacing the done item has after its box.
+  const line = `\n${item.indent}${item.marker}${item.after}[ ] `;
   const n = item.line.number;
   if (n === 1) return null;
   const over = doc.line(n - 1);
@@ -936,9 +1034,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // container's first line), the key writes as it does for any task: the new item takes a copy of
     // the box; and where the format refuses the write, too.
     const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
-    const done = isDone
-      ? doneTaskAbove(state, item, box.from, block.text.from, start, between)
-      : null;
+    const done = isDone ? doneTaskAbove(state, item, start, between) : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
@@ -985,9 +1081,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       // (walk seed 23 of the lists side by side).
       // A task item's box goes with it, as the other forms of the key keep it; a done one's as a box
       // not done.
-      const copy = box
-        ? state.sliceDoc(box.from, block.text.from).replace(isDone ? /^\[[xX]\]/ : /(?!)/, '[ ]')
-        : '';
+      const copy = !box ? '' : isDone ? '[ ] ' : state.sliceDoc(box.from, block.text.from);
       const joined = `\n${blankOf(item.indent)}\n${item.indent}${item.marker}${item.after}${copy}`;
       return {
         changes: [{ from: above.to, insert: joined }],
@@ -1058,6 +1152,25 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     return after;
   }
   const line = state.doc.lineAt(head);
+  if (head === line.to && line.to < block.text.to && fenceShape(state, line)) {
+    // Above a Quarto div's closing fence, which the parse reads as a line of the item's text: the
+    // end of the div's text. In a list in the div, the new item goes under the line, the fence
+    // staying on its own line below it (#2189), never in the new item.
+    const accept = fenceAccept(state, line, planReturn);
+    if (accept) return accept;
+    // A later paragraph of the item, in a div in the item: an empty paragraph in the div.
+    if (fenceUnder(state, line) && !first) {
+      return emptyAboveFence(block, line, continuation(state, block));
+    }
+    if (fenceUnder(state, line)) {
+      const insert = `${between}\n${sibling}`;
+      return {
+        changes: [{ from: line.to, insert }],
+        selection: EditorSelection.single(line.to + insert.length),
+        userEvent: 'input.break',
+      };
+    }
+  }
   if (head === line.to && line.to < block.text.to && !hardBreakAt(state, block, head)) {
     // At a soft line break, the end of a source line inside the item's text: Return at the start
     // of the next line's text, the soft break becoming the new item's line break.
@@ -1307,6 +1420,24 @@ function aboveAt(state: EditorState, block: Block): number {
   return at;
 }
 
+/** Whether `pos` is inside the text of a pending change (not at its edge). */
+function insideMark(state: EditorState, pos: number): boolean {
+  const marks = state.field(parsedField, false)?.marks ?? [];
+  return marks.some(
+    (mark) =>
+      mark.kind !== 'cmt' &&
+      mark.segments.some((segment) => segment.content.from < pos && pos < segment.content.to),
+  );
+}
+
+/** Whether the block's own container is a list item in a quote (`> - a⏎>⏎>   b`). */
+function listInQuote(block: Block): boolean {
+  return (
+    block.containers.at(-1)?.kind === 'item' &&
+    block.containers.some((container) => container.kind === 'quote')
+  );
+}
+
 /** Return at the start of a block's text: an empty paragraph above it, the caret staying. */
 function returnAtStart(state: EditorState, block: Block, start: number, outside = false): KeyEdit {
   const { doc } = state;
@@ -1326,13 +1457,12 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
   // text inserted (`⏎⏎  `, `⏎>⏎> `): put at that end instead, it writes the same text, as line
   // breaks typed at the end of a block, which the tracked layer writes as they are (format §3.4),
   // a quote's blank lines included, and the open paragraph's line is then out of the file whole.
-  // Put after the syntax, it reads as a paragraph break typed in the block's line, a split of it
-  // with Track Changes on, which typing next to it took into the file (#2003).
+  // Elsewhere it goes after the syntax, as it is (below).
   const text = line.number > 2 ? doc.line(line.number - 2) : null;
   const end = text && !BLANK.test(text.text) ? text.to : -1;
   // Only where the lines are blank lines the format writes plain: an item's indentation, or the
   // markers of the quote the block is right in. In a list in a quote (`>   `) they are blank lines
-  // of the list as well, which the format replaces the item to hold, and the Return stays as it is.
+  // of the list as well, which the format replaces the item to hold: there they go after the syntax.
   const plainLines = /^[ \t]*$/.test(cont) || /^[ \t]*(?:> ?)+$/.test(cont);
   const atEnd =
     plainLines &&
@@ -1349,6 +1479,26 @@ function returnAtStart(state: EditorState, block: Block, start: number, outside 
       ? { at: end, assoc: 1, pressedIn: { from: start, to: block.lines.to } }
       : { at, assoc: -1, pressedIn: { from: start, to: block.lines.to } },
     caretAt: start,
+    // In a container, the lines go in as they are: the file never gets them, and a letter typed
+    // then at the block's start is written without them (#2003). As a split of the block's line, the
+    // letter's insertion took them into the file.
+    // Only where the open line is then container syntax alone, which its take-back removes whole: on
+    // a marker's line (`> - > ‸a`, `- > ‸a`) nothing could take them back (#2088's second look).
+    // A paragraph's only: a heading's line typed on reads as the heading's (`> ## ‸Apples`).
+    // Not in a list in a quote (`> - a⏎>⏎>   ‸b`), where a second Return in the open paragraph
+    // would put the first one's lines in the file as they are, untracked; nor inside a pending
+    // change (after a line break in another person's insertion, `- <ins>\⏎  ‸app</ins>`), where a
+    // letter after them would start a line inside it (#2288's first look).
+    ...(!atEnd &&
+    !outside &&
+    block.kind === 'paragraph' &&
+    block.containers.length &&
+    !listInQuote(block) &&
+    !insideMark(state, at) &&
+    changes.length === 1 &&
+    BLANK.test(doc.sliceString(line.from, at))
+      ? { plain: true }
+      : {}),
   };
 }
 
@@ -1561,6 +1711,11 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
   } else if (block.kind === 'heading') {
     insert = `\n${blankOf(cont)}\n${cont}${atxPrefix(block)}`;
   } else if ((head === line.to || onlyHidden(state, head, line.to)) && line.to < block.text.to) {
+    // Above a Quarto div's closing fence, the end of the div's text: an empty paragraph under the
+    // text, as at the end of any text, above the fence (#2189).
+    const accept = fenceAccept(state, line, planReturn);
+    if (accept) return accept;
+    if (fenceUnder(state, line)) return emptyAboveFence(block, line, cont);
     // At a soft line break, the end of a source line inside the paragraph (text that is deleted and
     // hidden after the caret is no text; walk seed 146): the paragraph break is
     // written there, and the caret goes to the start of the line below, which begins the new
@@ -2081,7 +2236,24 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     }
     return planReturn(state);
   }
-  if (head >= end) return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+  if (head >= end) {
+    // At the end of a callout's head whose text line a marker of a pending change starts
+    // (`> [!NOTE]‸⏎> <!--cmt c7q2-->text…`): the marker starts an HTML block, so the head is a
+    // paragraph of its own, but the empty paragraph still goes under the head, as at the start of
+    // the text (#2018). A backslash after the head would end the callout and make it a quote.
+    const line = state.doc.lineAt(head);
+    const below = line.number < state.doc.lines ? state.doc.line(line.number + 1) : null;
+    const lead = below ? (/^[ \t>]*/.exec(below.text)?.[0] ?? '') : '';
+    if (
+      below &&
+      head === line.to &&
+      afterAlertMarker(state, block, line) &&
+      MARKER_START.test(below.text.slice(lead.length))
+    ) {
+      return calloutTextStart(state, block, below, lead);
+    }
+    return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+  }
   const { doc } = state;
   const line = doc.lineAt(head);
   // Right before only hidden text that ends the line (the marker of a pending deletion, `alph‸<del
@@ -2089,6 +2261,25 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
   // break, where the format writes it as the change that takes the break and the word after it
   // (#248). In front of the marker it would be a line break typed in the middle of the text.
   if ((head === line.to || onlyHidden(state, head, line.to)) && line.to < block.text.to) {
+    // At the end of a callout's head with text under it (`> [!NOTE]‸⏎> text`, a title after the
+    // marker, a Quarto div's opening fence): the empty paragraph under the head, as at the start of
+    // the text. A backslash after the head would end the callout and make it a quote (#2189).
+    if (afterAlertMarker(state, block, line)) {
+      const below = doc.line(line.number + 1);
+      return calloutTextStart(state, block, below, /^[ \t>]*/.exec(below.text)?.[0] ?? '');
+    }
+    // Above a Quarto div's closing fence: as at the end of the text (#2189).
+    const accept = fenceAccept(state, line, planShiftReturn);
+    if (accept) return accept;
+    if (fenceUnder(state, line)) {
+      // After a space, Return's paragraph, as `emptyLineAtEnd` has it, read in front of text a
+      // pending deletion hides (a selection's, with Track Changes on), as with it off.
+      const before = pastHidden(state, head, false);
+      if (/[\\ \t]$/.test(state.sliceDoc(Math.max(line.from, before - 1), before))) {
+        return planReturn(state);
+      }
+      return emptyLineAtEnd(state, block, head) ?? planReturn(state);
+    }
     // At a soft line break: the backslash makes it a hard one.
     const brk = line.to;
     if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
