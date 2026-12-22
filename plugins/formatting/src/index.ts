@@ -58,11 +58,13 @@ import {
   type FormatOp,
   idsIn,
   type InlineFormat,
+  type MarkRange,
   newId,
   drainWidenings,
   parse,
   type Person,
   type Range,
+  TAKES_IN,
   type TextChange,
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
@@ -975,21 +977,27 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const askedAccept = (
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose' | 'writer'>,
     userEvent: string,
-    error?: EditError,
+    refusal?: EditError,
   ): boolean => {
     const { state } = view;
-    // With Track Changes on, only where the change's replacement would take in another person's
-    // pending change, and the outcome chosen for it is the keys' question (#2043,
-    // `EditContext.othersHeld`): Make Edit accepts theirs, and tracks the change after.
+    const person = personOf(options.author);
+    // With Track Changes on, a block command that would take in the person's own changes
+    // (TAKES_IN), where nothing can be made without tracking either, asks to accept them first, as
+    // the block keys do (format §3.13, the review of #2170): then it is made tracked on the text
+    // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
+    // person's changes are accepted for it only where that is the outcome chosen for them (#2043,
+    // `EditContext.othersHeld`, `HOLDS_OTHERS_ACCEPT`): then the change is tracked after.
     const tracking = state.field(trackingField);
-    if (tracking && error?.message !== HOLDS_OTHERS_ACCEPT) return false;
-    const written = (doc: string, ranges: readonly Range[]) => {
+    const own = tracking && refusal?.message === TAKES_IN;
+    const theirs = tracking && refusal?.message === HOLDS_OTHERS_ACCEPT;
+    if (tracking && !own && !theirs) return false;
+    const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
           ...request,
           ranges,
-          tracking,
-          author: personOf(options.author),
+          tracking: tracked,
+          author: person,
           time: ledgerTime(new Date()),
           dialect: view.state.facet(dialectFacet),
           ...sourceOf(),
@@ -1000,17 +1008,22 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         throw error;
       }
     };
+    const written = (doc: string, ranges: readonly Range[]) =>
+      theirs
+        ? writeOn(doc, ranges, true)
+        : ((tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false));
+    const only = own ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
     // The word under the caret is the word once theirs is accepted: their insertion at its end is
     // part of it then, as with Track Changes off.
     const { main } = state.selection;
     const word = main.empty ? state.wordAt(main.head) : null;
-    const [only] = request.ranges;
+    const [first] = request.ranges;
     const ofCaret =
       word !== null &&
       request.ranges.length === 1 &&
-      only?.from === word.from &&
-      only.to === word.to;
-    for (const choice of acceptChoices(state, request.ranges, askOf(request.op))) {
+      first?.from === word.from &&
+      first.to === word.to;
+    for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const now = ofCaret
         ? state
             .update({ changes: choice.changes })
@@ -1078,10 +1091,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      // The question to accept their change first, where it is the outcome chosen (#2043), and to
-      // make the edit untracked where no acceptance lets it be written.
-      if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
+      // The question to accept another person's change first, where it is the outcome chosen for
+      // them (#2043); else to make the edit untracked, then to accept the person's own (TAKES_IN).
+      if (
+        error.message === HOLDS_OTHERS_ACCEPT &&
+        askedAccept({ ranges: [range], op }, userEvent, error)
+      )
+        return true;
       if (askedUntracked(error, { ranges: [range], op }, userEvent)) return true;
+      if (askedAccept({ ranges: [range], op }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }
@@ -1241,10 +1259,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
-      // The question to accept their change first, where it is the outcome chosen (#2043), and to
-      // make the edit untracked where no acceptance lets it be written.
-      if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
+      // The question to accept another person's change first, where it is the outcome chosen for
+      // them (#2043); else to make the edit untracked, then to accept the person's own (TAKES_IN).
+      if (
+        error.message === HOLDS_OTHERS_ACCEPT &&
+        askedAccept({ ranges, op, compose: true }, userEvent, error)
+      )
+        return true;
       if (askedUntracked(error, { ranges, op, compose: true }, userEvent)) return true;
+      if (askedAccept({ ranges, op, compose: true }, userEvent, error)) return true;
       notice(explain(error));
       return false;
     }

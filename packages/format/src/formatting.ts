@@ -59,6 +59,7 @@ import {
   assertCalloutType,
   BLOCK_UNTRACKED_WHAT,
   BOX_IN_HEADING,
+  TAKES_IN,
   isBlockOp,
   planBlock,
 } from './format-blocks.ts';
@@ -1618,6 +1619,7 @@ const UNTRACKED_WHAT: ReadonlyMap<string, string> = new Map([
   [HOLDS_OTHERS_ACCEPT, "Formatting beside pending changes can't be tracked."],
   [QUOTE_NOT_TRACKED, "This quote can't be tracked here."],
   [UNQUOTE_NOT_TRACKED, "Taking these blocks out of their quote can't be tracked here."],
+  [TAKES_IN, "This change can't be tracked apart from the pending changes next to it."],
   ...BLOCK_UNTRACKED_WHAT,
 ]);
 
