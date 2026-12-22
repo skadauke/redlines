@@ -10,7 +10,7 @@ import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat, untrackedWhat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
-import { TAKES_IN } from './format-blocks.ts';
+import { LIST_PENDING, TAKES_IN } from './format-blocks.ts';
 import { expectEveryOrderRead, expectSound, expectWidened, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
@@ -714,6 +714,10 @@ describe('a quote level over random documents', () => {
             changes = trackedFormat(doc, range, op, context(ada, IDS)).changes;
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
+            // Your own and another person's changes in the list, which its replacement would take
+            // in, and nothing written without tracking either: refused in words that say what to
+            // do (#2186).
+            if (error.message === LIST_PENDING) continue;
             expect(untrackedWhat(error.message), `${label}: ${error.message}`).toBeDefined();
             // Your own pending change in the list, which the replacement would take in (#2186), is
             // asked about by design: not counted against the replacements written.
