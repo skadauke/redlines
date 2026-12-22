@@ -2383,6 +2383,10 @@ syntax Markdown needs, and never shows them.
 - **Return makes a block, Shift-Return a line break.** Return in a paragraph's text parts it in two;
   at its end it opens an empty paragraph below; at its start, one above, the caret staying with
   the text. In a list it makes an item, and in an empty item it goes up a level or out of the list.
+  In a quote's paragraph, Return at the end of a line whose next line is lazy (has no `>`, as
+  Markdown allows) writes the new paragraph's start in front of that line's text, one insertion,
+  so that the text stays in the quote (#2092); a lazy line that would read as a block of its own,
+  or a quote in a list item, keeps the earlier write.
   At the end of the text of an item that holds a nested list, the new item takes the list, as in
   Word, and stands right above it, with no blank line between: Markdown ends an empty item at a
   blank line (#1814). A letter typed in it then puts a blank line back over a list numbered from

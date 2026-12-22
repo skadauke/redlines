@@ -51,9 +51,15 @@ node scripts/epic-close.mjs <epic> --waits walk "the Test Drive needs the Mac's 
 of the finished code, then record the run there:
 
 ```sh
-JOURNEYS_PROJECTS=all pnpm journeys
+env -u CI JOURNEYS_PROJECTS=all pnpm journeys --retries=0
 node scripts/epic-close.mjs <epic> --record journeys
 ```
+
+The run has no retries (#2210). The journeys' Playwright config gives one retry when `CI` is set
+(`retries: process.env['CI'] ? 1 : 0` in `apps/desktop/journeys/playwright.config.ts`), so the
+command unsets `CI`, and `--retries=0` says it whatever the config says. A retry turns a timing race
+into a pass on the second try, which is no pass; a test that ran more than once and didn't pass
+(its retry failed or skipped itself) is named as that.
 
 It reads Playwright's report (`apps/desktop/journeys/test-results/results.json`, or `--report` inside
 the same checkout's `apps/desktop/journeys`) and the checkout's commit. It holds the report against
@@ -62,14 +68,20 @@ without `@long`), journey by journey and look by look. It refuses:
 
 - a checkout with uncommitted changes, or a report older than the commit;
 - a partial run: a journey of the list absent from the report (a `-g`, a spec file, a shard, a
-  look left out, a run cut short) or skipped, but for the skips below.
+  look left out, a run cut short) or skipped, but for the skips below;
+- a report that doesn't say its retries setting (its config's projects), and a run with retries
+  above 0 in which any test ran more than once: run it again with none. A run with retries in which
+  every test passed on its first try is recorded, and its proof says so;
+- a report that doesn't say its `repeatEach`, a run with `--repeat-each` above 1, and a report
+  that has one test more than once in a look: a pass in one repeat would hide a failure in
+  another. Each test runs once; where a report has it twice, the worst of the two is counted.
 
 A skipped journey is excused only when both hold:
 
 - the skip is the test's own `test.skip` with a reason: the report's annotation of the test in
   that look has the type `skip` and a description. A skip with no reason, a `test.fixme`, or a
   test skipped by a `.only` elsewhere is not;
-- the same test (its file, place and titles) ran and passed, at once or on a second try, in
+- the same test (its file, place and titles) ran and passed on its first try in
   another of the four looks of the same report (a pass in any other project of a report excuses
   nothing). So a journey skipped in all four looks is never excused, nor one that failed or is
   absent everywhere else. Two tests at one place, made in a loop, are told apart by their titles.
@@ -78,12 +90,14 @@ The journeys that skip themselves in the 200% looks (the window zoom drawn at 10
 wide text column leaves no room for) are the case this is for. When a run is refused, the recorder
 lists each skip it didn't excuse, and why.
 
-The proof records how many journeys were listed and how many passed, passed on a second try,
-failed, were skipped or were absent, and each excused skip with its file and line, its titles, its
-look and its reason. The step is done only when every listed journey passed in all four looks or
-was excused, and its line counts the excused skips and names each. A journeys proof without these
-counts is none, and so is one whose excused skip lacks its titles, look or reason, or that excuses
-one test in all four looks.
+The proof records how many journeys were listed and how many passed on their first try, passed
+only on a retry (each by its file, line, titles and look), failed, were skipped or were absent; the
+run's retries setting; and each excused skip with its file and line, its titles, its look and its
+reason. The step is done only when every listed journey passed on its first try in all four looks
+or was excused; a journey that passed only on a retry keeps it open, by name. Its line counts the
+excused skips and names each. A journeys proof without these counts or its retries setting is
+none, and so is one whose excused skip lacks its titles, look or reason, or that excuses one test
+in all four looks.
 
 **What the script reads for itself** is read on GitHub each time, never taken from a comment:
 
