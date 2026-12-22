@@ -1,15 +1,27 @@
 // The extra read that a delimiter key makes in a paragraph that holds a marker (`readsOtherMicromark`,
 // #1016) costs time in the paragraph, not in the file: it reads the paragraphs the key is in, and the
-// whole file only where a fence or a raw HTML block could run past a blank line. The timing tests
-// run with REDLINES_COST=check, as the other cost tests do: the bounds are ratios to a plain key of
-// the same file, which follow the machine.
-import { describe, expect, it } from 'vitest';
+// whole file only where a fence or a raw HTML block could run past a blank line. What it reads is
+// counted exactly, with micromark wrapped (no timer, so every run checks it); the one timing test
+// left runs with REDLINES_COST=check, as the other cost tests do, and its bound is a ratio of the
+// same key in two files, which follows the machine.
+import { describe, expect, it, vi } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { readHtml } from './micromark-read.ts';
-import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { readsOtherMicromark } from './widen.ts';
+
+/** The lengths of the texts micromark reads, in order: every reading of the package goes through it. */
+const reads = vi.hoisted((): number[] => []);
+vi.mock('micromark', async (original) => {
+  const real = await original<typeof import('micromark')>();
+  return {
+    ...real,
+    micromark: ((...args: Parameters<typeof real.micromark>) => {
+      reads.push(String(args[0]).length);
+      return real.micromark(...args);
+    }) as typeof real.micromark,
+  };
+});
 
 const L = 'bcdfghjkmnpqrstvwxz';
 const idOf = (i: number) =>
@@ -47,46 +59,6 @@ function time(fn: () => void, runs = 9): number {
     fastest = Math.min(fastest, performance.now() - start);
   }
   return fastest;
-}
-
-/**
- * How many times `unit` the cost of `fn` is: the median of interleaved rounds, after both are warm,
- * with `unit` run in a batch that takes at least `floor` ms, so that the timer's grain and a pause
- * of the machine weigh alike on both. The fastest of a few runs of each, taken apart, read 10 to 13
- * on one machine and 12 to 15 on CI's (#2195).
- */
-function times(fn: () => void, unit: () => void, rounds = 21, floor = 10): number {
-  for (let i = 0; i < 3; i++) {
-    fn();
-    unit();
-  }
-  const once = performance.now();
-  unit();
-  const batch = Math.max(1, Math.ceil(floor / Math.max(performance.now() - once, 0.01)));
-  const ratios: number[] = [];
-  for (let round = 0; round < rounds; round++) {
-    let slow = 0;
-    let fast = 0;
-    const timeFn = () => {
-      const start = performance.now();
-      fn();
-      slow = performance.now() - start;
-    };
-    const timeUnit = () => {
-      const start = performance.now();
-      for (let i = 0; i < batch; i++) unit();
-      fast = (performance.now() - start) / batch;
-    };
-    if (round % 2) {
-      timeFn();
-      timeUnit();
-    } else {
-      timeUnit();
-      timeFn();
-    }
-    ratios.push(slow / fast);
-  }
-  return ratios.sort((a, b) => a - b)[rounds >> 1]!;
 }
 
 const timed = it.skipIf(!process.env['REDLINES_COST']);
@@ -147,19 +119,22 @@ describe('a delimiter key in a paragraph that holds marks', () => {
     // the file; the limit is for a loaded runner, and a wrong read fails it whatever the time.
   }, 120_000);
 
-  // Counted in micromark's reads of the paragraph, the work that the key adds: a plain key was the
-  // unit before, but it is other work, which machines do at another pace than micromark's (the key
-  // was 12 plain keys here and 15 on CI's runners). Here it is 24 to 25 reads, the same on a busy
-  // machine; reading the paragraph a few more times, or the file, is far more.
-  timed('costs at most 32 reads of its paragraph by micromark (24 to 25 here)', () => {
-    const { before, at } = documentOf(0);
-    const body = before.slice(0, parse(before).ledgerRange!.from);
-    expect(
-      times(
-        () => press(before, at, '*'),
-        () => readHtml(body),
-      ),
-    ).toBeLessThan(32);
+  // One read of the paragraph before and after the key, each as written and in its newest view,
+  // twice over (`readsOtherMicromark` reads the four strings, then all four again: reading each
+  // once would halve the key's cost). A read more, of the paragraph or of the file, fails it, and
+  // so does reading the file in place of the paragraph (#1016) in 100 KB.
+  it('reads its paragraph with micromark at most 8 times, and nothing else, in 5 KB and in 100 KB', () => {
+    for (const more of [0, 200]) {
+      const { before, at } = documentOf(more);
+      const paragraph = before.indexOf('\n\n');
+      reads.length = 0;
+      press(before, at, 'z');
+      expect(reads, `a plain key in ${more} more`).toEqual([]);
+      press(before, at, '*');
+      expect(reads.length, `reads in ${more} more: ${reads.join()}`).toBeLessThanOrEqual(8);
+      const read = reads.reduce((sum, length) => sum + length, 0);
+      expect(read, `characters read in ${more} more`).toBeLessThan(8 * paragraph);
+    }
   });
 
   timed('costs the same in a file of 100 KB as in one of 3 KB more: at most 3 times', () => {
