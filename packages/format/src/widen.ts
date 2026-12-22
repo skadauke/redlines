@@ -1251,8 +1251,13 @@ function sameFrame(
         unit.kind === 'list' ||
         (unit.kind === 'block' && (i === 0 ? paragraphFirst : top[0]?.kind === 'list')) ||
         // (indented code between them, which text that left the list can read as, #2291: not
-        // last, where the replacement's closer would follow it)
-        (unit.kind === 'code' && i > 0 && i < top.length - 1 && top[0]?.kind === 'list'),
+        // last, where the replacement's closer would follow it, and only where no other person's
+        // change is in the list's lines, which the replacement would fold into its old text)
+        (unit.kind === 'code' &&
+          paragraphFirst &&
+          i > 0 &&
+          i < top.length - 1 &&
+          top[0]?.kind === 'list'),
     )
   ) {
     return true;
