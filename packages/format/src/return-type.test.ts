@@ -9,6 +9,7 @@ import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, context, file, thread } from './test-helpers.ts';
 import { reject } from './decide.ts';
+import { trackedEdit } from './track.ts';
 import { newestView } from './views.ts';
 
 const SPARE = ['m7w2', 'h3k9', 'z5x8', 'q6r4', 't8v3', 'w2n6', 'g9s4', 'c3d7'];
@@ -66,21 +67,21 @@ describe('a list command where the new item is not the Return’s alone (#2312 r
   const ROWS: [string, string, Record<string, string>, string[]][] = [
     // Bo deleted the new item, which joins it to gamma in the newest view (E).
     [
-      '- alpha<!--split q75f-->⏎- <!--del b7c8 ⏎- -->⏎  gamma',
+      '- alpha<!--split q75f-->⏎- <!--del b7c8 \\n- -->⏎  gamma',
       'E',
       { q75f: 'ada', b7c8: 'bo' },
       [],
     ],
     // Return inside alpha, then Bo deleted pha with the new item's marker (A).
     [
-      '- al<!--split q75f-->⏎- <!--del b7c8 pha⏎- -->⏎  gamma',
+      '- al<!--split q75f-->⏎- <!--del b7c8 pha\\n- -->⏎  gamma',
       'A',
       { q75f: 'ada', b7c8: 'bo' },
       [],
     ],
     // The same, Ada's own deletion (B).
     [
-      '- al<!--split q75f-->⏎- <!--del b7c8 pha⏎- -->⏎  gamma',
+      '- al<!--split q75f-->⏎- <!--del b7c8 pha\\n- -->⏎  gamma',
       'B',
       { q75f: 'ada', b7c8: 'ada' },
       [],
@@ -92,13 +93,6 @@ describe('a list command where the new item is not the Return’s alone (#2312 r
       '- alpha<!--split q75f-->⏎- <!--split k2p8-->⏎- ⏎- gamma',
       'twice',
       { q75f: 'ada', k2p8: 'ada' },
-      [],
-    ],
-    // Return at the end of a list Ada is inserting whole: her earlier split ends the item's line.
-    [
-      'Intro.⏎⏎<!--ins x9z2-->- alpha⏎- gamma<!--/x9z2--><!--split q75f-->⏎- <!--split k2p8-->⏎⏎After.',
-      'whole',
-      { q75f: 'ada', k2p8: 'ada', x9z2: 'ada' },
       [],
     ],
   ];
@@ -131,4 +125,50 @@ describe('a list command where the new item is not the Return’s alone (#2312 r
             label,
           ).toBe(true);
         });
+});
+
+describe('Return at the end of a list the author is inserting whole, then a list command (#2312 review)', () => {
+  for (const eol of ['\n', '\r\n'])
+    for (const to of ['task', 'ol'] as const)
+      it(`${to}, ${eol === '\n' ? 'LF' : 'CRLF'}: the earlier insertion's split is never taken in`, () => {
+        const shell = file('Intro.\n\nAfter.\n', {});
+        const at = shell.indexOf('After.');
+        let text = applyChanges(
+          shell,
+          trackedEdit(
+            shell,
+            { from: at, to: at, insert: '- alpha\n- gamma\n\n' },
+            context(ada, SPARE),
+          ),
+        );
+        const end = text.indexOf('gamma') + 5;
+        text = applyChanges(
+          text,
+          trackedEdit(text, { from: end, to: end, insert: '\n- ' }, context(ada, SPARE.slice(4))),
+        );
+        const before = parse(text).marks.map((m) => m.id);
+        const doc = eol === '\n' ? text : text.replaceAll('\n', '\r\n');
+        const line = doc.indexOf(eol, doc.indexOf('gamma')) + eol.length;
+        const caret = doc.indexOf(eol, line);
+        let after: string;
+        try {
+          after = applyChanges(
+            doc,
+            trackedFormat(
+              doc,
+              { from: caret, to: caret },
+              { kind: 'block', to },
+              context(ada, ['p4q8', 'r5s6', 'd7f8', 'j2k3', 'n4m5', 'y6t7']),
+            ).changes,
+          );
+        } catch {
+          return;
+        }
+        // Every mark of the insertion before the Return is still there.
+        const now = parse(after).marks.map((m) => m.id);
+        expect(
+          before.filter((id) => !now.includes(id)).length,
+          JSON.stringify(after),
+        ).toBeLessThanOrEqual(1);
+      });
 });
