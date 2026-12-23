@@ -14,7 +14,7 @@ import {
   type EditorState,
   type Line,
 } from '@codemirror/state';
-import type { FormatOp, MarkRange } from '@redlines/format';
+import { TAKES_IN, type FormatOp, type MarkRange } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import {
@@ -280,6 +280,46 @@ function fenceUnder(state: EditorState, line: Line): boolean {
   // is asked about first, `fenceAccept`).
   const me = state.facet(authorFacet)?.handle;
   return !!state.field(trackingField, false) && changes.every((mark) => mark.entry.by === me);
+}
+
+/** The list item before `node` among its siblings, past the quote markers between them. */
+function itemBeforeIn(node: SyntaxNode | null): SyntaxNode | null {
+  let at = node?.prevSibling ?? null;
+  while (at && at.name !== 'ListItem') at = at.prevSibling;
+  return at;
+}
+
+/** Whether another person's mark has a marker in `from`–`to`. */
+function othersMarkAt(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/** Whether the tracked layer writes `edit` so that a mark of another person's is no longer live in
+ * the file: taken into the old text of a replacement. */
+function takesOthersIn(state: EditorState, edit: KeyEdit): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id);
+  if (theirs.length === 0) return false;
+  const after = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+  }).state;
+  if (after.doc === state.doc) return false;
+  const live = new Set(after.field(parsedField).marks.map((mark) => mark.id));
+  return theirs.some((id) => !live.has(id));
 }
 
 /** Return above a Quarto div's closing fence: an empty paragraph under the text, above the fence. */
@@ -1078,7 +1118,19 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       ['paragraph', 'heading', 'table'].includes(aboveBlock.kind) &&
       !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,})[ \t]*$/.test(above.text) &&
       !/^[ \t>]*\[[^\]]+\]:/.test(above.text);
-    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove);
+    // In a quote, a line of the quote's own text right above (a paragraph, a callout's title): the
+    // new item and the blank line it needs go in as one insertion at the end of that line, as in the
+    // text of an item. Two insertions, or a copy of the box at the item's text, were written as a
+    // replacement of the item or the quote, which took in another person's marks in them (#2368).
+    const quoteDepth = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
+    const inQuoteText =
+      !!above &&
+      tracking &&
+      quoteDepth(item.line.text) > 0 &&
+      quoteDepth(above.text) === quoteDepth(item.line.text) &&
+      !HARD_BREAK_END.test(above.text) &&
+      !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,}|`{3,}|~{3,})[ \t]*$/.test(above.text);
+    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove) || inQuoteText;
     if (under && tracking && joinedBreak && HARD_BREAK_END.test(above.text)) {
       // A hard break above: the break typed after its backslash would put a marker right behind it.
       return refuse(NEEDS_BLANK_AFTER_HARD_BREAK);
@@ -1115,6 +1167,21 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       userEvent: 'input.break',
       caretAt: start,
     };
+    // A list's first task item whose own text holds another person's pending mark: where the
+    // tracked layer writes the item's new line as a replacement of the item that takes in their
+    // mark, with no line of text above it in its container to write the new item at the end of, no
+    // write keeps it, and the key asks to make the edit without tracking, which keeps every mark
+    // (#2368). Tried only there: no other key pays for it.
+    if (
+      !done &&
+      tracking &&
+      box &&
+      !itemBeforeIn(item.node) &&
+      othersMarkAt(state, item.line.from, block.lines.to) &&
+      takesOthersIn(state, edit)
+    ) {
+      return { ...nothing(state), refusal: TAKES_IN };
+    }
     return done ? { ...done, fallback: edit } : edit;
   }
   // The start of a later paragraph of the item: an empty paragraph above it, in the item, as in

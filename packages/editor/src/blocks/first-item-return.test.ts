@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+// Return at the start of a list's first item, Track Changes on, with another person's pending mark
+// in the list (#2368). In a quote or a callout under a line of its own text, the new item and the
+// blank line it needs go in at the end of that line, one insertion, as in the text of an item: Bo's
+// marks stay his, and it reads as Track Changes off. Where a task item's own text holds Bo's mark and
+// no such line is above it, no write keeps the mark: the key asks to make the edit without tracking.
+import { applyChanges, newestView, parse, reject, TAKES_IN } from '@redlines/format';
+import { describe, expect, it } from 'vitest';
+import { expectSound, readAs } from '../../../format/src/oracle.ts';
+import { checkInvariants, runScript } from './script.ts';
+
+const body = (file: string) =>
+  file.replace(/\r\n/g, '\n').split('\n\n<!-- redlines')[0]!.replace(/\n+$/, '');
+const bos = (file: string) =>
+  parse(file)
+    .marks.filter((mark) => mark.entry.by === 'bo')
+    .map((mark) => mark.id)
+    .sort()
+    .join(',');
+/** The file with every mark but Bo's rejected. */
+function rejectAda(file: string): string {
+  let text = file;
+  for (let n = 0; n < 20; n++) {
+    const mark = parse(text).marks.find((m) => m.kind !== 'cmt' && m.entry.by !== 'bo');
+    if (!mark) break;
+    text = applyChanges(text, reject(text, mark.id));
+  }
+  return text;
+}
+
+const run = (shape: string, eol: 'lf' | 'crlf', tc: boolean) =>
+  runScript({
+    name: shape,
+    doc: eol === 'crlf' ? shape.replaceAll('⏎', '\r\n') : shape,
+    keys: ['Enter'],
+    tc,
+    others: 'bo',
+    expect: {},
+  });
+
+const written = [
+  // A callout's title above.
+  '> [!NOTE]⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
+  '> [!NOTE]⏎> * [ ] ‸<ins>Z</ins>aa⏎> * [ ] bb',
+  '> [!NOTE]⏎> * [x] ‸aa<ins>Z</ins>⏎> * [x] bb',
+  '> [!NOTE]⏎> * ‸aa⏎> * bb cc<ins>Z</ins>',
+  '> [!NOTE]⏎> * ‸aa⏎> * bb cc<del xx>',
+  '> [!NOTE]⏎> * ‸aa<ins>Z</ins>⏎> * bb cc',
+  '> [!NOTE]⏎> * ‸aa⏎>⏎> * bb cc<ins>Z</ins>',
+  '> [!TIP] Title⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
+  // A paragraph of the quote above.
+  '> tt⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
+  '> tt⏎> * ‸aa<ins>Z</ins>⏎> * bb',
+  '> tt⏎> * ‸aa⏎> * bb<ins>Z</ins>',
+  '> > tt⏎> > * [ ] ‸aa<ins>Z</ins>⏎> > * [ ] bb',
+  // No mark of Bo's in the item: as before.
+  '> * [ ] ‸aa⏎> * [ ] bb<ins>Z</ins>',
+  '> * ‸aa<ins>Z</ins>⏎> * bb',
+];
+
+describe('Return at the start of a first item, written (#2368)', () => {
+  for (const shape of written)
+    for (const eol of ['lf', 'crlf'] as const)
+      it(`${shape} (${eol})`, () => {
+        const off = run(shape, eol, false);
+        const on = run(shape, eol, true);
+        checkInvariants(on);
+        expect(on.refusals).toEqual([]);
+        expectSound(shape, on.file);
+        expect(readAs(body(newestView(on.file).text))).toBe(
+          readAs(body(newestView(off.file).text)),
+        );
+        // Bo's marks stay his, none taken into a replacement of Ada's.
+        expect(bos(on.file)).toBe(bos(on.start));
+        expect(body(rejectAda(on.file))).toBe(body(on.start));
+      });
+});
+
+const asked = [
+  '> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
+  '> * [ ] ‸<ins>Z</ins>aa⏎> * [ ] bb',
+  '> * [x] ‸aa<ins>Z</ins>⏎> * [x] bb',
+  'tt⏎⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
+  '* [ ] ‸aa<ins>Z</ins>⏎* [ ] bb',
+  'tt⏎⏎* [ ] ‸aa<del xx>⏎* [ ] bb',
+];
+
+describe("Return at the start of a first task item that holds Bo's mark, nothing above: asked (#2368)", () => {
+  for (const shape of asked)
+    for (const eol of ['lf', 'crlf'] as const)
+      it(`${shape} (${eol})`, () => {
+        const on = run(shape, eol, true);
+        // Nothing is written until the person answers; Bo's mark is never taken in.
+        expect(on.refusals).toEqual([TAKES_IN]);
+        expect(on.file).toBe(on.start);
+      });
+});

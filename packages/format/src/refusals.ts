@@ -132,6 +132,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
+  [
+    'packages/editor/src/blocks/edits.ts',
+    'TAKES_IN',
+    'alert',
+    "Return at the start of a list's first task item whose text holds another person's mark, with no line of text above it to write the new item at: every write takes the mark into a replacement, so the key asks to make the edit without tracking (#2368)",
+  ],
   ['packages/editor/src/blocks/joins.ts', 'ABSORBED', 'widen', 'inventory #8'],
   ['packages/editor/src/blocks/joins.ts', 'BELOW_CHANGES', 'widen', 'inventory #7'],
   ['packages/editor/src/blocks/joins.ts', 'SETEXT_JOIN', 'widen', 'inventory #11'],
