@@ -151,14 +151,13 @@ for (const [shape, doc] of Object.entries(SHAPES)) {
         range.selectNodeContents(badge);
         const text = range.getBoundingClientRect();
         const box = badge.getBoundingClientRect();
-        return { box: [box.left, box.right], text: [text.left, text.right] };
+        return { left: box.left, right: box.right, textLeft: text.left, textRight: text.right };
       });
-      expect(pill.text[0], 'the text starts in the pill').toBeGreaterThan(pill.box[0]);
-      expect(pill.text[1], 'and ends in it').toBeLessThan(pill.box[1]);
-      expect(
-        pill.box[1] - pill.box[0],
-        'the pill is as wide as its text and padding',
-      ).toBeGreaterThan(pill.text[1] - pill.text[0] + 10);
+      expect(pill.textLeft, 'the text starts in the pill').toBeGreaterThan(pill.left);
+      expect(pill.textRight, 'and ends in it').toBeLessThan(pill.right);
+      expect(pill.right - pill.left, 'the pill is as wide as its text and padding').toBeGreaterThan(
+        pill.textRight - pill.textLeft + 10,
+      );
       await j.shot('list-picture-resize-pill');
       await j.page.mouse.up();
     });
