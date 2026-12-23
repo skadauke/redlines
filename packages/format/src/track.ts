@@ -6223,21 +6223,36 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const write = () =>
+  const write = (made: EditContext) =>
     edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
-      : editsWidening(text, edits, ctx, true);
+      ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
+      : editsWidening(text, edits, made, true);
+  // The ids drawn, for a write that keeps another person's marks out to draw again (#2383).
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const recording: EditContext =
+    original && keepTheirsOut
+      ? {
+          ...ctx,
+          random: (n) => {
+            const bytes = original(n);
+            drawn.push(Uint8Array.from(bytes));
+            return bytes;
+          },
+        }
+      : ctx;
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      written = write();
+      written = write(recording);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    const done = leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    return keepTheirsOut ? theirsOut(text, edits, ctx, done, drawn) : done;
   });
 }
 
@@ -6604,7 +6619,7 @@ function editsWideningAll(
   const grid = gridEdits(text, edits);
   if (!grid) {
     return keepTheirsOut
-      ? theirsOut(text, edits, ctx, widening)
+      ? breakWithPrefix(text, edits, ctx, widening)
       : editsWideningIn(text, edits, ctx, widening);
   }
   if (changesNothing(text, grid.edits)) {
@@ -6657,27 +6672,14 @@ function theirsOut(
   text: string,
   edits: readonly TextChange[],
   ctx: EditContext,
-  widening: boolean,
+  written: TrackedEdits,
+  drawn: readonly Uint8Array[],
 ): TrackedEdits {
-  const drawn: Uint8Array[] = [];
-  const original = ctx.random;
-  const first: EditContext = original
-    ? {
-        ...ctx,
-        random: (n) => {
-          const bytes = original(n);
-          drawn.push(Uint8Array.from(bytes));
-          return bytes;
-        },
-      }
-    : ctx;
-  const written = breakWithPrefix(text, edits, first, widening);
   // A mark held in a replacement's old text is written in the payload's encoding: none, none held.
-  if (!widening || !written.changes.some((change) => change.insert.includes('<!-\\-'))) {
-    return written;
-  }
+  if (!written.changes.some((change) => change.insert.includes('<!-\\-'))) return written;
   if (!foldsOthers(text, written.changes, ctx.author.handle)) return written;
   let next = 0;
+  const original = ctx.random;
   const again: EditContext = original
     ? {
         ...ctx,
@@ -6693,11 +6695,50 @@ function theirsOut(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
   }
+  // Decidable in every order with the marks around it, as the guard of #107 asks of a unit whose
+  // edge another person's mark ends at.
   return apart &&
     !foldsOthers(text, apart.changes, ctx.author.handle) &&
-    !readsOtherMicromark(text, apart.changes)
+    !readsOtherMicromark(text, apart.changes) &&
+    !theirsAtEdge(text, apart.changes, ctx.author.handle) &&
+    readsAlikeAround(text, apart.changes)
     ? apart
     : written;
+}
+
+/** Whether another person's mark ends or starts at an edge of the author's new marks in `changes`,
+ * with nothing but white space, line breaks and quote markers between: it is decided beside the
+ * replacement, which some order reads otherwise (#107). */
+function theirsAtEdge(text: string, changes: readonly TextChange[], author: string): boolean {
+  const known = new Set(parse(text).marks.map((mark) => mark.id));
+  const after = applyChanges(text, changes);
+  const marks = parse(after).marks;
+  const gap = (from: number, to: number) => from <= to && /^[\s>]*$/.test(after.slice(from, to));
+  const mine = marks.filter((mark) => !known.has(mark.id));
+  const theirs = marks.filter((mark) => mark.entry.by !== author && known.has(mark.id));
+  return mine.some((own) =>
+    own.segments.some((segment) =>
+      theirs.some((other) =>
+        other.segments.some((their) => {
+          const ownEnd = (segment.close ?? segment.open).to;
+          const theirEnd = (their.close ?? their.open).to;
+          return gap(theirEnd, segment.open.from) || gap(ownEnd, their.open.from);
+        }),
+      ),
+    ),
+  );
+}
+
+/** Whether every order of deciding the marks from the block before `changes` to their end reads
+ * alike, once they are made: a mark of another person's at the replacement's edge is decided
+ * beside it (#107). A reading past its limits is no answer: the wider write stays. */
+function readsAlikeAround(text: string, changes: readonly TextChange[]): boolean {
+  if (changes.length === 0) return true;
+  const after = applyChanges(text, changes);
+  const first = Math.min(...changes.map((change) => change.from));
+  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  const before = after.lastIndexOf('\n\n', Math.max(0, first - 2));
+  return ordersReadNear(after, Math.max(0, before), last) === 'alike';
 }
 
 /**
