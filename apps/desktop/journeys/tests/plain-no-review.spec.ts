@@ -80,8 +80,8 @@ for (const width of [1400, 820]) {
       expect((await reviewDrawn(j)).length, 'Redlines draws the review').toBeGreaterThan(0);
       await j.shot(`plain-review-${width}-redlines`);
       await chooseView(j, 'Plain');
-      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
       await j.shot(`plain-review-${width}-plain`);
+      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
       await chooseView(j, 'Redlines');
       expect((await reviewDrawn(j)).length, 'back in Redlines').toBeGreaterThan(0);
     });
@@ -97,8 +97,8 @@ for (const width of [1400, 820]) {
       await j.settle();
       await j.shot(`plain-review-${width}-open`);
       await chooseView(j, 'Plain');
-      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
       await j.shot(`plain-review-${width}-open-plain`);
+      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
     });
 
     test('Ask’s bubble open: nothing of the review in Plain', async ({ start }) => {
@@ -110,8 +110,8 @@ for (const width of [1400, 820]) {
       await expect(j.page.locator('.rl-qa')).toBeVisible();
       await j.shot(`plain-review-${width}-ask`);
       await chooseView(j, 'Plain');
-      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
       await j.shot(`plain-review-${width}-ask-plain`);
+      expect(await reviewDrawn(j), 'nothing of the review in Plain').toEqual([]);
       await chooseView(j, 'Clean');
       expect(await reviewDrawn(j), 'nor in Clean').toEqual([]);
       await chooseView(j, 'Redlines');
