@@ -927,6 +927,20 @@ function doneTaskAbove(
   // line, a loose list's with the others (the format puts no closer on the blank line under it).
   const first = BLANK.test(over.text) && n > 2 && quotes(over.text) === quotes(item.line.text);
   if (!item.node.prevSibling && !first) return null;
+  // A list in a quote that starts right under a line of text there (a paragraph, a callout's
+  // title), with a blank line over this, its second item: the format puts a closer on the quote's
+  // blank line, which then reads as two tight lists (the review of #2317). The key writes as before.
+  const itemBefore = (node: typeof item.node | null) => {
+    let at = node?.prevSibling ?? null;
+    while (at && at.name !== 'ListItem') at = at.prevSibling;
+    return at;
+  };
+  const prev = itemBefore(item.node);
+  if (BLANK.test(over.text) && quotes(item.line.text) > 0 && prev && !itemBefore(prev)) {
+    const listLine = doc.lineAt(prev.from).number;
+    const text = listLine > 1 ? doc.line(listLine - 1).text : '';
+    if (!/^[ \t>]*$/.test(text) && quotes(text) === quotes(item.line.text)) return null;
+  }
   if (first && !item.loose) {
     const insert = line;
     return {

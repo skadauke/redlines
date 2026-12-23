@@ -38,6 +38,15 @@ const shapes = [
   '> * [ ] a<ins>Z</ins>⏎> * [ ] ‸c',
   'Intro<ins>Z</ins>⏎⏎* [ ] ‸c⏎* [ ] d',
   '* [ ] a⏎* [ ] ‸c<del  old>',
+  // A nested list's second item.
+  '* pp⏎  * [ ] aa<ins>Z</ins>⏎  * [ ] ‸bb',
+  // A loose list in a quote right under a line of text there, or a callout's title: the key's old
+  // write (the review of #2317), for a task not done and a done one.
+  '> tt⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
+  '> [!NOTE]⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
+  '> [!TIP] Title⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
+  '> [!NOTE]⏎> * [x] aa⏎>⏎> * [x] ‸bb',
+  '> tt⏎> * [x] aa⏎>⏎> * [x] ‸bb',
 ];
 
 for (const shape of shapes) {
@@ -63,13 +72,19 @@ for (const shape of shapes) {
       checkInvariants(on);
       expectSound(shape, on.file);
       expect(on.refusals).toEqual([]);
-      expect(body(newestView(on.file).text)).toBe(body(newestView(off.file).text));
+      // A done task there takes the key's write from before #2285: the empty item above keeps the
+      // box done, `[x]`, where Track Changes off writes `[ ]` (sound; noted on #2190).
+      if (shape.includes('[x]')) {
+        expect(body(newestView(on.file).text)).toBe(
+          body(newestView(off.file).text).replace('* [ ] \n', '* [x] \n'),
+        );
+      } else expect(body(newestView(on.file).text)).toBe(body(newestView(off.file).text));
       // Bo's marks stay his, none taken into a replacement of Ada's.
       expect(bos(on.file)).toBe(bos(on.start));
       expect(parse(on.file).marks.some((mark) => mark.kind === 'sub')).toBe(false);
       expect(body(rejectAda(on.file))).toBe(body(on.start));
       // The caret stays with the item's text.
-      expect(on.caret).toMatch(/\[ \] (?:<ins>)?‸/);
+      expect(on.caret).toMatch(/\[[ x]\] (?:<ins>)?‸/);
     });
   }
 }
