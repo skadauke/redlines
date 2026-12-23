@@ -2126,7 +2126,10 @@ Export as PDF are built.
   or where the write would fold another person's pending change, split it or change it once
   accepted or rejected (#2260). That is tried only where another person's change is in the list,
   so a drag over other lists costs what it did; a file's links are written once it is saved, and
-  the item is asked again then. A gray drop line shows the gap while files are dragged over the
+  the item is asked again then: where it no longer takes the picture, the picture goes under the
+  list, as a drag there puts it, and keeps its link. The list's end is read from a parse that
+  reaches it; where that can't be had at once, or the gap under the list would move another
+  person's pending change, the links aren't written and a notice says so. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image

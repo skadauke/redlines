@@ -148,6 +148,12 @@ in angle brackets or on a line of its own, in a quote and a list item, LF and CR
 insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
 that micromark reads the file as its newest view and every order of decisions alike (#1997).
 
+`code-substitution-random.test.ts` draws keys in code in every container after other people's
+changes. Its second case draws fenced code that no fence closes as the last block of a list item,
+a nested item, an ordered one, a quote's item and an item's later block, which a key widens to a
+replacement that closes it (format §3.5, #2284): every order of decisions reads alike, and
+rejecting everything gives the file before the key.
+
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
 that count, one job per suite, on GitHub's runners (#586); nothing else runs it. In the `collab-sim`

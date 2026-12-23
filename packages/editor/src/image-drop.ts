@@ -6,7 +6,7 @@
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 
 /** The drag's data type, set by the sidebar: the absolute path of an image file of the project. */
 export const PROJECT_IMAGE_TYPE = 'application/x-redlines-project-image';
@@ -234,31 +234,112 @@ export function nearestGap(
   return best;
 }
 
-/** The line that shows the gap a drag is over, in the editor, until it is hidden. */
+/** Where a drop line goes: the gap's client height, and where its line starts in a list item. */
+type LinePlace = { y: number; left?: number | undefined } | null;
+
+/** The drop lines shown in each editor, each with how to find its gap again: each is drawn again
+ * when the document or its layout changes under a drag that hasn't moved (#2193). */
+const shown = new WeakMap<EditorView, Map<HTMLElement, () => LinePlace>>();
+
+/** The line that shows the gap a drag is over, in the editor, until it is hidden. `find` gives
+ * the gap again, for the pointer where it is, when the document changes under it. */
 export function dropLine(view: EditorView): {
-  show(clientY: number, clientLeft?: number): void;
+  show(clientY: number, clientLeft?: number, find?: () => LinePlace): void;
   hide(): void;
 } {
   let line: HTMLElement | null = null;
   return {
-    show(clientY, clientLeft) {
+    show(clientY, clientLeft, find) {
       if (!line) {
         line = view.dom.ownerDocument.createElement('div');
         line.className = 'rl-drop-line';
         line.setAttribute('aria-hidden', 'true');
         view.dom.append(line);
       }
-      const host = view.dom.getBoundingClientRect();
-      const content = view.contentDOM.getBoundingClientRect();
-      line.style.top = `${Math.round(clientY - host.top - 1)}px`;
-      // In a list item, from the item's text: the line shows the picture goes in the item.
-      const left = Math.max(content.left, Math.min(clientLeft ?? content.left, content.right));
-      line.style.left = `${Math.round(left - host.left)}px`;
-      line.style.width = `${Math.round(content.right - left)}px`;
+      let lines = shown.get(view);
+      if (!lines) shown.set(view, (lines = new Map<HTMLElement, () => LinePlace>()));
+      if (find) lines.set(line, find);
+      else lines.delete(line);
+      followScrolls(view, lines.size > 0);
+      put(line, measure(view, { y: clientY, left: clientLeft }));
     },
     hide() {
+      const lines = shown.get(view);
+      if (line) lines?.delete(line);
+      followScrolls(view, (lines?.size ?? 0) > 0);
       line?.remove();
       line = null;
     },
   };
+}
+
+/** The scroll listener of each editor whose drop lines follow a scroll, while a line is shown: a
+ * wheel or a trackpad moves the blocks under a still pointer, and may leave CodeMirror's viewport
+ * as it was (#2313). */
+const scrolls = new WeakMap<EditorView, () => void>();
+
+function followScrolls(view: EditorView, on: boolean): void {
+  const doc = view.dom.ownerDocument;
+  const listening = scrolls.get(view);
+  if (on && !listening) {
+    const listener = () => placeAgain(view);
+    scrolls.set(view, listener);
+    doc.addEventListener('scroll', listener, { capture: true, passive: true });
+  } else if (!on && listening) {
+    scrolls.delete(view);
+    doc.removeEventListener('scroll', listening, { capture: true });
+  }
+}
+
+/** Where a line goes, in the editor's own coordinates, for `place`: null where it is hidden. */
+function measure(
+  view: EditorView,
+  place: LinePlace,
+): { top: number; left: number; width: number } | null {
+  if (!place) return null;
+  const host = view.dom.getBoundingClientRect();
+  const content = view.contentDOM.getBoundingClientRect();
+  // In a list item, from the item's text: the line shows the picture goes in the item.
+  const left = Math.max(content.left, Math.min(place.left ?? content.left, content.right));
+  return {
+    top: Math.round(place.y - host.top - 1),
+    left: Math.round(left - host.left),
+    width: Math.round(content.right - left),
+  };
+}
+
+function put(line: HTMLElement, at: ReturnType<typeof measure>): void {
+  line.style.display = at ? '' : 'none';
+  if (!at) return;
+  line.style.top = `${at.top}px`;
+  line.style.left = `${at.left}px`;
+  line.style.width = `${at.width}px`;
+}
+
+/**
+ * Draws the drop lines again when the document changes, or its layout does, during a drag: a
+ * collaborator's edit, or a save that writes the link of another drop, moves the blocks under a
+ * pointer that stays where it was, and the line follows the gap it is nearest now (#2193).
+ */
+export const dropLinesFollow = ViewPlugin.define((view) => ({
+  update(update: ViewUpdate) {
+    if (!update.docChanged && !update.geometryChanged && !update.viewportChanged) return;
+    placeAgain(view);
+  },
+  destroy() {
+    followScrolls(view, false);
+  },
+}));
+
+/** Measures every drop line shown in `view` again, at the gap it finds now. */
+function placeAgain(view: EditorView): void {
+  const lines = shown.get(view);
+  if (!lines?.size) return;
+  view.requestMeasure({
+    key: dropLinesFollow,
+    read: () => [...lines].map(([line, find]) => [line, measure(view, find())] as const),
+    write: (placed) => {
+      for (const [line, at] of placed) if (line.isConnected) put(line, at);
+    },
+  });
 }
