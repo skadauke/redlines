@@ -1537,6 +1537,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
   [
+    'packages/format/src/grid-beside.ts',
+    'GRID_TRACK',
+    'widen',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking',
+  ],
+  [
     'packages/format/src/untracked.ts',
     "Text in this grid table can't be edited with Tra",
     'alert',

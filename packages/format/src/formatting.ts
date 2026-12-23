@@ -66,6 +66,7 @@ import {
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
 import { recordIds, widenedAtOnce } from './edits-widen.ts';
+import { besideGrid } from './grid-beside.ts';
 import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
 import type { GridEdits } from './grid-table.ts';
 import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
@@ -2440,7 +2441,10 @@ export function trackedFormat(
   return withDialect(ctx.dialect, () =>
     op.kind === 'quote'
       ? quoteTracked(text, range, op.on, ctx)
-      : formatOrWidened(text, range, op, ctx),
+      : // Beside a grid table, never another person's change in the old text (#2289).
+        besideGrid(text, ctx, formatOrWidened(text, range, op, ctx), () =>
+          untrackedFormat(text, range, op, { dialect: ctx.dialect }),
+        ),
   );
 }
 
