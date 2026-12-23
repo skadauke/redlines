@@ -375,8 +375,8 @@ describe('the read-back of a write in or beside a grid table', () => {
     const text = doc(FRUIT);
     const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
     for (const [caret, want] of [
-      [99_999, text.length],
-      [-4, 0],
+      [99_999, undefined],
+      [-4, undefined],
       [Number.NaN, undefined],
       [12, 12],
     ] as const) {
@@ -393,5 +393,122 @@ describe('the read-back of a write in or beside a grid table', () => {
     const text = doc(FRUIT);
     const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
     expect(untracked(text, edit)).toBe(doc(FRUIT.replace('| Apples  |', '| Applesx |')));
+  });
+});
+
+describe('the read-back against fittings that misbehave (the reviews of #2270)', () => {
+  const text = `Before.\n\n${FRUIT}\n\nMiddle.\n\n${SMALL}\n\nAfter.\n`;
+  const edit = { from: at(text, 'Apples', 6), to: at(text, 'Apples', 6), insert: 'x' };
+  const second = at(text, '| a  |');
+  const fit = (t: string, g: Parameters<GridFitting['fit']>[1], e: TextChange) =>
+    gridFitting.fit(t, g, e);
+  /** The edit fitted as it should be, with `stray` added to it, listed beside. */
+  const plus = (stray: TextChange): Partial<GridFitting> => ({
+    fit: (t, g, e) => {
+      const made = fit(t, g, e);
+      return { ...made, edits: [...made.edits, stray], outside: [stray] };
+    },
+  });
+  const refused = (fitting: Partial<GridFitting>, edits: TextChange[] = [edit]) => {
+    const was = useGridTables({ ...gridFitting, ...fitting });
+    try {
+      expect(() => trackedEdits(text, edits, pandoc())).toThrow(GRID_BREAK);
+      for (const each of edits) {
+        expect(() => untrackedEdit(text, each, { dialect: 'pandoc' })).toThrow(GRID_BREAK);
+      }
+    } finally {
+      useGridTables(was);
+    }
+  };
+
+  it('refuses an edit listed beside that is not the part of the edit beside a table', () => {
+    refused(plus({ from: 0, to: 0, insert: 'Z' }));
+    refused(plus({ from: text.length, to: text.length, insert: 'Z' }));
+    refused(plus({ from: second + 2, to: second + 3, insert: 'Q' }));
+    // The edit as it is, listed beside.
+    refused({
+      fit: (_t, _g, e) => ({ edits: [e], fitted: [], outside: [e], inside: false, tables: [] }),
+    });
+    // From a cell to the text under the table: the part beside it dropped, or another in its place.
+    const out = { from: at(text, 'Pears'), to: at(text, 'Middle', 3), insert: '' };
+    for (const outside of [
+      [],
+      [{ from: at(text, 'Middle'), to: at(text, 'Middle', 1), insert: '' }],
+    ])
+      refused(
+        {
+          across: (t, e, head, tail) => {
+            const made = gridFitting.across(t, e, head, tail);
+            return { ...made, edits: [...made.fitted, ...outside], outside };
+          },
+        },
+        [out],
+      );
+    // The fitting registered by default writes it.
+    expect(() => untracked(text, out)).not.toThrow();
+  });
+
+  it('refuses edits that overlap, or one listed as both fitted and beside, with the words', () => {
+    refused({
+      fit: (_t, _g, e) => {
+        const a = { from: e.from - 3, to: e.from + 2, insert: 'xxxxx' };
+        const b = { from: e.from - 1, to: e.from, insert: 'Q' };
+        return { edits: [a, b], fitted: [a, b], outside: [], inside: true, tables: [] };
+      },
+    });
+    refused({
+      fit: (t, g, e) => {
+        const made = fit(t, g, e);
+        return { ...made, outside: [...made.fitted] };
+      },
+    });
+  });
+
+  it('refuses a table named elsewhere, an edit in another table, a blank line taken', () => {
+    const at2 = at(text, SMALL);
+    refused({
+      fit: (_t, _g, e) => ({
+        edits: [e],
+        fitted: [e],
+        outside: [],
+        inside: true,
+        tables: [{ from: at2, text: SMALL }],
+      }),
+    });
+    const other = { from: second + 2, to: second + 3, insert: 'Q' };
+    refused({
+      fit: () => ({ edits: [other], fitted: [other], outside: [], inside: true, tables: [] }),
+    });
+    refused({
+      fit: (t, g, e) => {
+        const made = fit(t, g, e);
+        const gap = { from: g.to, to: g.to + 1, insert: '' };
+        return { ...made, edits: [...made.edits, gap], fitted: [...made.fitted, gap] };
+      },
+    });
+  });
+
+  it('writes the edits of a fitting in any order', () => {
+    const was = useGridTables({
+      ...gridFitting,
+      fit: (t, g, e) => {
+        const made = fit(t, g, e);
+        return { ...made, edits: made.edits.toReversed(), fitted: made.fitted.toReversed() };
+      },
+    });
+    try {
+      expect(untracked(text, edit)).toBe(text.replace('| Apples  |', '| Applesx |'));
+    } finally {
+      useGridTables(was);
+    }
+  });
+
+  it('gives no caret outside the table the edit was in', () => {
+    const was = useGridTables({ ...gridFitting, caret: () => second + 3 });
+    try {
+      expect(gridCaret(text, edit, text, 'pandoc')).toBeUndefined();
+    } finally {
+      useGridTables(was);
+    }
   });
 });

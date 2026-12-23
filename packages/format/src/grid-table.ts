@@ -22,6 +22,7 @@ import {
   GRID_BREAK,
   GRID_MARK,
   apart,
+  changesNothing,
   cellsOf,
   columnsOf,
   gap,
@@ -209,6 +210,24 @@ function endsOf(text: string, edit: TextChange): { first?: Grid; last?: Grid } {
   return { first, last: edit.to === edit.from ? first : gridAt(text, edit.to) };
 }
 
+const same = (a: TextChange, b: TextChange) =>
+  a.from === b.from && a.to === b.to && a.insert === b.insert;
+
+/**
+ * `made`, a fitting's answer, where what it writes beside a table is one of `parts`, the core's own
+ * edits beside it, edit for edit.
+ *
+ * @throws EditError (`GRID_BREAK`) where it is not.
+ */
+function keptBeside(made: Made, ...parts: TextChange[][]): Made {
+  const ok = parts.some(
+    (part) =>
+      part.length === made.outside.length && part.every((edit, i) => same(edit, made.outside[i]!)),
+  );
+  if (!ok) throw new EditError(GRID_BREAK, 'not-supported');
+  return made;
+}
+
 /** What the core reads back of what was made (`stand`), whatever a fitting says of it. */
 interface Seen {
   /** Edits in a table, and what was made of them. */
@@ -229,7 +248,9 @@ function gridEdit(
   const within = (grid: Grid | undefined, at: number) =>
     grid !== undefined && grid.from < at && at < grid.to;
   const fit = (grid: Grid): Made => {
-    const made = fitting ? fitting.fit(text, grid, edit) : asItIs(text, grid, [edit]);
+    const made = fitting
+      ? keptBeside(fitting.fit(text, grid, edit), [])
+      : asItIs(text, grid, [edit]);
     seen.inside.push({ grid, made });
     return made;
   };
@@ -268,7 +289,16 @@ function gridEdit(
   if (head || tail) {
     if (head) seen.named.push({ grid: head, low: head.from, high: head.from });
     if (tail) seen.named.push({ grid: tail, low: tail.from, high: tail.to });
-    return fitting ? fitting.across(text, edit, head, tail) : partsLeft(text, edit, head, tail);
+    if (!fitting) return partsLeft(text, edit, head, tail);
+    // The part beside the tables is the core's (`apart`): with what was typed, or without it where
+    // a cell took it in.
+    const rest = (insert: string) =>
+      apart(text, { from: head ? head.to : edit.from, to: tail ? tail.from : edit.to, insert })
+        .edit;
+    const parts = [rest(edit.insert), rest('')].map((part) =>
+      changesNothing(text, [part]) ? [] : [part],
+    );
+    return keptBeside(fitting.across(text, edit, head, tail), ...parts);
   }
   const beside = apart(text, edit);
   return {
@@ -312,7 +342,9 @@ export function gridEdits(text: string, edits: readonly TextChange[]): GridEdits
     if (group.length === 1) made.push(gridEdit(text, group[0]!, endsOf(text, group[0]!), seen));
     else {
       const one = (text: string, edit: TextChange) => gridEdit(text, edit);
-      const each = fitting ? fitting.several(text, grid, group, one) : asItIs(text, grid, group);
+      const each = fitting
+        ? keptBeside(fitting.several(text, grid, group, one), [])
+        : asItIs(text, grid, group);
       seen.inside.push({ grid, made: each });
       made.push(each);
     }
@@ -363,7 +395,14 @@ function stand(text: string, done: GridEdits, seen: Seen): void {
   const named = seen.named.every(({ low, high }) =>
     done.tables.some((table) => low <= table.from && table.from <= high),
   );
-  if (!each || !named || !done.fitted.every(near)) throw new EditError(GRID_BREAK, 'not-supported');
+  // No edit is listed twice, and none overlaps another: `applyChanges` would throw otherwise.
+  const apartAll = (edits: readonly TextChange[]) =>
+    inOrder(edits).every((edit, i, all) => i === 0 || all[i - 1]!.to <= edit.from);
+  const once = !done.fitted.some((edit) => done.outside.some((other) => same(edit, other)));
+  const sound = once && apartAll(done.edits) && apartAll([...done.fitted, ...done.outside]);
+  if (!sound || !each || !named || !done.fitted.every(near)) {
+    throw new EditError(GRID_BREAK, 'not-supported');
+  }
   if (seen.inside.length === 0) return;
   // The edits in tables alone: what is written beside a table is the writer's (it may move it).
   const edits = inOrder(seen.inside.flatMap((each) => each.made.edits));
@@ -850,8 +889,13 @@ export function gridCaret(
 ): number | undefined {
   if (!fitting || dialect !== 'pandoc' || !before.includes('+-')) return undefined;
   const at = fitting.caret(before, edit, after);
-  // A fitting's answer is a place in `after`, whatever it says.
-  return at === undefined || !Number.isFinite(at)
-    ? undefined
-    : Math.max(0, Math.min(at, after.length));
+  if (at === undefined || !Number.isFinite(at) || at < 0 || at > after.length) return undefined;
+  // An edit in a table leaves the caret in that table, whatever the fitting says: elsewhere, the
+  // editor puts it where it would put it for any edit.
+  const grid = gridAt(before, edit.from);
+  if (grid && grid.from < edit.from && edit.to < grid.to) {
+    const to = grid.to + after.length - before.length;
+    if (at < grid.from || at > to) return undefined;
+  }
+  return at;
 }
