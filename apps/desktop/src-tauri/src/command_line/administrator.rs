@@ -64,16 +64,51 @@ else
 fi
 echo linked"#;
 
+/// The shell script that takes the link away as an administrator, for Start as a New Install in a
+/// build that isn't a release (#2349, `new_install`), with the program as `$1` and the link as `$2`:
+///
+/// - it takes only a full path to a copy of the app's program, and a full path to a link called
+///   `redlines`;
+/// - a link whose target is that program, exactly: the link itself is removed (`rm` doesn't follow
+///   it), and the target is written down by the app beforehand, which makes it again on Restore;
+/// - nothing there: nothing to do;
+/// - anything else, a file, a folder, or a link to anything else, is left as it is.
+///
+/// It prints `removed`, `gone` or `left` and succeeds, or fails with what failed on its standard
+/// error.
+pub(super) const UNLINK_SCRIPT: &str = r#"PATH=/usr/bin:/bin:/usr/sbin:/sbin
+program=$1
+link=$2
+case $program in /*/Contents/MacOS/redlines) ;; *) exit 64 ;; esac
+case $link in /*/redlines) ;; *) exit 64 ;; esac
+if [ -L "$link" ]; then
+  target=$(/usr/bin/readlink -n "$link" && echo x) || exit
+  target=${target%x}
+  if [ "$target" = "$program" ]; then
+    /bin/rm "$link" || exit
+    echo removed
+  else
+    echo left
+  fi
+elif [ -e "$link" ]; then
+  echo left
+else
+  echo gone
+fi"#;
+
 /// What macOS's password dialog says the password is for.
 const PROMPT: &str = "Redlines wants to install its command line in /usr/local/bin.";
 
+/// The same, for taking the link away.
+const UNLINK_PROMPT: &str = "Redlines wants to take its command line out of /usr/local/bin.";
+
 /// The command for `do shell script`, as an AppleScript expression: `set -- '<program>'
-/// '<link>'`, then `SCRIPT`. Each path is `quoted form of` an argument of the script's, so it is
+/// '<link>'`, then `script`. Each path is `quoted form of` an argument of the script's, so it is
 /// never part of the command's code.
-fn command() -> String {
+fn command(script: &str) -> String {
     format!(
         "\"set -- \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv & {}",
-        applescript_text(&format!("\n{SCRIPT}"))
+        applescript_text(&format!("\n{script}"))
     )
 }
 
@@ -87,10 +122,15 @@ fn applescript_text(text: &str) -> String {
 /// that are the same whatever the paths, then the program and the link, after `--`, as the run
 /// handler's `argv`.
 fn osascript_args(program: &str, link: &str) -> Vec<String> {
+    osascript_args_for(SCRIPT, PROMPT, program, link)
+}
+
+/// The same, for `script` with `prompt`: `SCRIPT` or `UNLINK_SCRIPT`, both fixed in this file.
+fn osascript_args_for(script: &str, prompt: &str, program: &str, link: &str) -> Vec<String> {
     let run = format!(
         "return do shell script {} with prompt {} with administrator privileges",
-        command(),
-        applescript_text(PROMPT)
+        command(script),
+        applescript_text(prompt)
     );
     [
         "-e",
@@ -113,6 +153,8 @@ fn privileged(succeeded: bool, stdout: &str, stderr: &str) -> Privileged {
     match (succeeded, stdout.trim()) {
         (true, "linked") => return Privileged::Linked,
         (true, "left") => return Privileged::Left,
+        (true, "removed") => return Privileged::Removed,
+        (true, "gone") => return Privileged::Gone,
         (true, said) => return Privileged::Failed(format!("the script said {said:?}")),
         (false, _) => {}
     }
@@ -142,7 +184,22 @@ fn privileged(succeeded: bool, stdout: &str, stderr: &str) -> Privileged {
 /// Links `link` to `program` as an administrator, for whom macOS asks in its own dialog. Waits
 /// until the person has answered it.
 #[cfg(target_os = "macos")]
-pub(super) fn as_administrator(program: &Path, link: &Path) -> Privileged {
+pub(crate) fn as_administrator(program: &Path, link: &Path) -> Privileged {
+    run_as_administrator(SCRIPT, PROMPT, program, link)
+}
+
+/// Takes `link` away as an administrator, only where it is a link to `program` (`UNLINK_SCRIPT`),
+/// for whom macOS asks in its own dialog. Waits until the person has answered it.
+#[cfg(target_os = "macos")]
+pub(crate) fn unlink_as_administrator(program: &Path, link: &Path) -> Privileged {
+    run_as_administrator(UNLINK_SCRIPT, UNLINK_PROMPT, program, link)
+}
+
+#[cfg(target_os = "macos")]
+fn run_as_administrator(script: &str, prompt: &str, program: &Path, link: &Path) -> Privileged {
+    if let Some(answer) = answer_for_check() {
+        return answer;
+    }
     let (Some(program), Some(link)) = (program.to_str(), link.to_str()) else {
         return Privileged::Failed(format!(
             "{} isn’t a path macOS can be given",
@@ -150,7 +207,7 @@ pub(super) fn as_administrator(program: &Path, link: &Path) -> Privileged {
         ));
     };
     match std::process::Command::new("/usr/bin/osascript")
-        .args(osascript_args(program, link))
+        .args(osascript_args_for(script, prompt, program, link))
         .env_clear()
         .current_dir("/")
         .stdin(std::process::Stdio::null())
@@ -163,6 +220,25 @@ pub(super) fn as_administrator(program: &Path, link: &Path) -> Privileged {
         ),
         Err(error) => Privileged::Failed(format!("couldn’t start osascript: {error}")),
     }
+}
+
+/// The environment variable that answers macOS's administrator dialog in a debug build, for an
+/// unattended check, before the dialog shows: `cancel` is the person cancelling it. Nothing can
+/// give a password for the person, so there is no answer that allows it. A release build never
+/// reads it.
+const ADMIN_ANSWER: &str = "REDLINES_ADMIN_ANSWER";
+
+/// What the check's answer stands for, if it set one.
+#[cfg(target_os = "macos")]
+fn answer_for_check() -> Option<Privileged> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    answer_of(std::env::var(ADMIN_ANSWER).ok()?.as_str())
+}
+
+fn answer_of(answer: &str) -> Option<Privileged> {
+    (answer == "cancel").then_some(Privileged::Cancelled)
 }
 
 #[cfg(test)]
@@ -207,6 +283,31 @@ mod tests {
             )[..7],
             osascript_args(HOSTILE, "/usr/local/bin/redlines")[..7]
         );
+    }
+
+    #[test]
+    fn takes_the_link_away_with_the_same_arguments_and_its_own_fixed_script() {
+        // The paths are arguments here too, and the script never holds them.
+        let args = osascript_args_for(UNLINK_SCRIPT, UNLINK_PROMPT, HOSTILE, "/b/redlines");
+        assert_eq!(&args[7..], [HOSTILE, "/b/redlines"]);
+        assert!(!UNLINK_SCRIPT.contains('\\'));
+        assert!(args[3].contains("with administrator privileges"));
+        assert!(args[3].contains(UNLINK_PROMPT));
+        assert_eq!(
+            osascript_args_for(UNLINK_SCRIPT, UNLINK_PROMPT, "/x", "/y")[..7],
+            args[..7]
+        );
+        assert_ne!(args[3], osascript_args(HOSTILE, "/b/redlines")[3]);
+        assert_eq!(privileged(true, "removed\n", ""), Privileged::Removed);
+        assert_eq!(privileged(true, "gone\n", ""), Privileged::Gone);
+    }
+
+    #[test]
+    fn an_unattended_check_can_only_cancel_the_dialog() {
+        assert_eq!(ADMIN_ANSWER, "REDLINES_ADMIN_ANSWER");
+        assert_eq!(answer_of("cancel"), Some(Privileged::Cancelled));
+        assert_eq!(answer_of("allow"), None);
+        assert_eq!(answer_of(""), None);
     }
 
     #[test]
@@ -256,6 +357,48 @@ mod tests {
         );
     }
 
+    /// The removal script, run as the person running the tests with `sh`, on links in a folder of
+    /// its own: it takes away only a link to the program it is given.
+    #[test]
+    fn the_removal_script_takes_away_only_a_link_to_the_program() {
+        let folder = std::env::temp_dir().join(format!("redlines-unlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = "/Applications/Redlines.app/Contents/MacOS/redlines";
+        let link = folder.join("redlines");
+        let run = |program: &str| {
+            let output = std::process::Command::new("/bin/sh")
+                .args(["-c", UNLINK_SCRIPT, "sh", program])
+                .arg(&link)
+                .env_clear()
+                .output()
+                .unwrap();
+            (
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )
+        };
+        std::os::unix::fs::symlink(program, &link).unwrap();
+        assert_eq!(run(program), (Some(0), "removed".to_owned()));
+        assert!(std::fs::symlink_metadata(&link).is_err());
+        assert_eq!(run(program), (Some(0), "gone".to_owned()));
+        // A link to another copy, or to anything else, a file: each stays.
+        for target in ["/Applications/Redlines Test.app/Contents/MacOS/redlines", "/opt/x"] {
+            std::os::unix::fs::symlink(target, &link).unwrap();
+            assert_eq!(run(program), (Some(0), "left".to_owned()));
+            assert_eq!(std::fs::read_link(&link).unwrap().to_str(), Some(target));
+            std::fs::remove_file(&link).unwrap();
+        }
+        std::fs::write(&link, "mine").unwrap();
+        assert_eq!(run(program), (Some(0), "left".to_owned()));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine");
+        // Only full paths, to a program of the app's.
+        assert_eq!(run("redlines").0, Some(64));
+        assert_eq!(run("/usr/bin/true").0, Some(64));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     /// A folder of its own in the temporary folder.
     #[cfg(target_os = "macos")]
     fn temporary(name: &str) -> std::path::PathBuf {
@@ -289,7 +432,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn its_applescript_gives_the_shell_the_paths_as_they_are() {
-        let run = format!("return do shell script {}", command());
+        let run = format!("return do shell script {}", command(SCRIPT));
         assert!(!run.contains("administrator"), "{run}");
         let folder = temporary("quoted");
         let cwd = folder.join("cwd");

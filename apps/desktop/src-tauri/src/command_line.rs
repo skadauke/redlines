@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-// The one script that runs as an administrator, and how `osascript` is asked to run it. Only macOS
-// asks; elsewhere it is built for its tests alone.
+// The two scripts that run as an administrator, and how `osascript` is asked to run them. Only
+// macOS asks; elsewhere it is built for its tests alone.
 #[cfg(any(target_os = "macos", test))]
 mod administrator;
 #[cfg(target_os = "macos")]
-use administrator::as_administrator;
+pub(crate) use administrator::{as_administrator, unlink_as_administrator};
 
 // The documents open in the app, as a command reaches them (#1351).
 #[cfg(unix)]
@@ -61,6 +61,10 @@ pub enum Privileged {
     Linked,
     /// The script says somebody else's file, folder or link is there, and it left it.
     Left,
+    /// The script took the app's link away (`unlink_as_administrator`).
+    Removed,
+    /// The script found nothing there to take away.
+    Gone,
     /// macOS didn't get an administrator's password: the person cancelled, or couldn't give one.
     Cancelled,
     /// Something else failed: what macOS or the script said.
@@ -110,6 +114,10 @@ pub fn install_shared(
             Privileged::Cancelled => Ok(Installed::Cancelled),
             Privileged::Failed(why) => Ok(Installed::Failed {
                 why: format!("Couldn’t link {}: {why}", link.display()),
+            }),
+            // Only the script that takes a link away says these.
+            Privileged::Removed | Privileged::Gone => Ok(Installed::Failed {
+                why: format!("Couldn’t link {}", link.display()),
             }),
         },
     }
@@ -441,7 +449,13 @@ fn shell_path() -> String {
 
 /// Off macOS, Redlines asks for no administrator, and leaves a folder that needs one as it is.
 #[cfg(not(target_os = "macos"))]
-fn as_administrator(_program: &Path, _link: &Path) -> Privileged {
+pub(crate) fn as_administrator(_program: &Path, _link: &Path) -> Privileged {
+    Privileged::Failed("only an administrator can".to_owned())
+}
+
+/// The same for taking the link away.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn unlink_as_administrator(_program: &Path, _link: &Path) -> Privileged {
     Privileged::Failed("only an administrator can".to_owned())
 }
 
