@@ -25,7 +25,7 @@ To order, from the shed list:
 Order them by Friday.
 `;
 
-const COPIED = 'Cotton wicks\n- Two cans of oil\n\nOrder them by Friday.';
+const COPIED = '- Cotton wicks\n- Two cans of oil\n\nOrder them by Friday.';
 
 const WANT = `- Harbor office
 - Cotton wicks
@@ -49,15 +49,19 @@ test.describe('a sentence pasted with its bullets stays right after them (#2342)
       await j.press('Enter');
       await j.paste(COPIED);
       await j.shotWithCaret(`paste-sentence-${tracking ? 'tracked' : 'untracked'}`);
-      expect(newest(await j.text()), 'the sentence between the pasted items and Visitors').toContain(
-        WANT,
-      );
+      expect(
+        newest(await j.text()),
+        'the sentence between the pasted items and Visitors',
+      ).toContain(WANT);
       expect((await j.caret()).lineText.replace(/<!--[^]*?-->/g, '')).toBe('- Two cans of oil');
-      // One ⌘Z takes the whole paste back, the Return's new item with it or after it.
+      // One ⌘Z takes the whole paste back: the crew list holds nothing of it, and the shed list
+      // below, which it was copied from, is as it was.
       await j.press('Meta+z');
       const back = newest(await j.text());
-      expect(back).not.toContain('- Cotton wicks\n- Two cans of oil\n\nOrder');
-      expect(back.match(/Order them by Friday\./g)?.length, 'only the list’s own sentence').toBe(1);
+      const crew = back.slice(0, back.indexOf('To order'));
+      expect(crew).not.toContain('Cotton');
+      expect(crew).not.toContain('Friday');
+      expect(back.slice(back.indexOf('To order'))).toBe(DOC.slice(DOC.indexOf('To order')));
     });
   }
 });

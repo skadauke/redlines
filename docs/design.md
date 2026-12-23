@@ -2073,10 +2073,16 @@ Export as PDF are built.
   typed with Track Changes on, then a paste); at a line break inside an item's text the break
   becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
   an item the items follow it. What follows the list in the paste (the sentence after the
-  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
-  of their own (in its quote, where the list is in one), so that no marker of the paste is
-  written into an item's text and the list stays as tight as it was: under the last pasted item it
-  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  bullets, a heading, code, more lists after those) goes right after the last pasted item, as
+  blocks of their own outside the list (in its quote, where the list is in one), and the items that
+  were below the caret go on after it as a list (#2342, the owner's decision on #1876): the pasted
+  block stays together, no marker of the paste is written into an item's text, and both lists stay
+  as tight as the list was (inside the last pasted item it would give every item of the list
+  paragraph spacing). Pasted into a nested item, it goes after the item of the outermost list that
+  holds the items, so that no line below has to move. With Track Changes on, where splitting the
+  list there has no fine form, the list's replacement is written, the caret after the last pasted
+  item; where that replacement would write another person's change again, what followed goes after
+  the whole list instead, as before. In a tight list a pasted item's blank line
   goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an

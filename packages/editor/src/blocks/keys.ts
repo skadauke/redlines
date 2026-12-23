@@ -19,6 +19,7 @@ import {
 import { newestView, TAKES_IN, type TextChange } from '@redlines/format';
 import { type Command, type EditorView, keymap } from '@codemirror/view';
 import {
+  authorFacet,
   bodyEnd,
   holdViewAnnotation,
   markupViewFacet,
@@ -93,6 +94,7 @@ import {
   type ParseClock,
   pastedItems,
   planListPaste,
+  outermostList,
   planRest,
 } from './paste.ts';
 import {
@@ -699,8 +701,12 @@ export function pasteListItems(
     // items' step put it; with it on, the caret the tracked layer leaves can stand on another line
     // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
-    const planned = planRest(view.state, pasted, clock, at ?? view.state.selection.main.head);
-    if (planned && step({ ...planned, joinsNewest: true })) return;
+    const itemEnd = at ?? view.state.selection.main.head;
+    const planned = planRestTracked(view.state, pasted, clock, itemEnd);
+    if (planned && step({ ...planned, joinsNewest: true })) {
+      caretAfterItems(view, pasted, trailing);
+      return;
+    }
     // Where that isn't made, after the line of the last pasted item.
     const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
@@ -803,6 +809,86 @@ export function pasteListItems(
   if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
+}
+
+/**
+ * What followed a pasted list, right after the last pasted item (`planRest`, #2342). With Track
+ * Changes on, splitting the list there may have no fine form: the place right after the item's
+ * text is tried too, and where neither is written as it is, the tracked layer writes the list's
+ * replacement, unless the list holds another person's change, which that would write again: then
+ * the text goes after the whole list, as before.
+ */
+function planRestTracked(
+  state: EditorState,
+  pasted: PastedItem[],
+  clock: ParseClock,
+  at: number,
+): KeyEdit | null {
+  const item = planRest(state, pasted, clock, at, 'item');
+  if (!item || !state.field(trackingField, false)) return item;
+  if (!unfine(state, item)) return item;
+  const inside = planRest(state, pasted, clock, at, 'inside');
+  if (inside && !unfine(state, inside)) return inside;
+  const list = outermostList(state, at, clock);
+  if (list && othersMarkIn(state, list.from, list.to)) {
+    return planRest(state, pasted, clock, at, 'list');
+  }
+  return item;
+}
+
+/** Whether the tracked layer has no fine form for `edit`: it would widen it, refuse it or ask. */
+function unfine(state: EditorState, edit: KeyEdit): boolean {
+  return state
+    .update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations: probeAnnotation.of(true),
+    })
+    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+}
+
+/** Whether a mark of another person has a marker in `from`–`to`. */
+function othersMarkIn(state: EditorState, from: number, to: number): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.some(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(
+          ({ open, close }) =>
+            (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+        ),
+    );
+}
+
+/**
+ * The caret after the last pasted item once what followed it went in: where the tracked layer
+ * wrote the list's replacement, the caret it leaves is at the replacement's edge. Found in the
+ * text the step wrote: the last pasted item's text, the last one in front of what followed.
+ */
+function caretAfterItems(
+  view: EditorView,
+  pasted: readonly PastedItem[],
+  trailing: string[],
+): void {
+  const last = view.state.field(lastChange, false);
+  const text = lastPastedText(pasted);
+  const rest = trailing.find((line) => line.trim() !== '')?.trim();
+  if (!last || !text || !rest) return;
+  let from = -1;
+  last.changes.iterChangedRanges((_fromA, _toA, fromB) => {
+    if (from < 0) from = fromB;
+  });
+  const doc = view.state.doc.toString();
+  const restAt = doc.indexOf(rest, Math.max(0, from));
+  if (restAt < 0) return;
+  const textAt = doc.lastIndexOf(text, restAt);
+  if (textAt < 0 || textAt < from - text.length - 1) return;
+  const caret = textAt + text.length;
+  if (view.state.selection.main.head === caret) return;
+  view.dispatch({ selection: EditorSelection.cursor(caret), userEvent: 'select' });
 }
 
 /** The last change to the text: the text it was made to, and its changes. */

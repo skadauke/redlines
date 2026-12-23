@@ -317,6 +317,14 @@ function itemOnly(item: PastedItem, tight: boolean): PastedItem {
 }
 
 /**
+ * Where `planRest` puts what followed the list: after the item of the outermost list that holds the
+ * last pasted item (`item`), the same on that item's line right after its text (`inside`), or after
+ * the whole list (`list`), as before #2342, where Track Changes would have to write another
+ * person's change again to split the list.
+ */
+export type RestPlace = 'item' | 'inside' | 'list';
+
+/**
  * What followed the list in the paste (a paragraph, a heading, code), as an insertion right after
  * the last pasted item, as blocks of their own, outside the list (in its quote, where it is in
  * one), made after the items: the pasted block stays together (#2342, the owner's decision on
@@ -331,6 +339,7 @@ export function planRest(
   pasted: PastedItem[],
   clock: ParseClock = parseClock(),
   at: number = state.selection.main.head,
+  where: RestPlace = 'item',
 ): KeyEdit | null {
   const trailing = pasted.at(-1)?.trailing;
   if (!trailing) return null;
@@ -343,14 +352,19 @@ export function planRest(
   // The containers outside the list (quotes) are written in front of every line, as on its first.
   const prefix = state.sliceDoc(first.from, around.from);
   const blank = prefix.trimEnd();
-  const end = doc.lineAt(list ? outerItemEnd(state, list, at, prefix, clock) : around.to);
+  const end = doc.lineAt(
+    list && where !== 'list' ? outerItemEnd(state, list, at, prefix, clock) : around.to,
+  );
   const next = end.number < doc.lines ? doc.line(end.number + 1) : null;
   const rest = trailing.map((line) => (line ? prefix + line : blank)).join('\n');
   // A blank line after the rest, where a block follows right under the list.
   const follows = next && next.text.trim() !== '' && next.text.trim() !== blank.trim();
   const insert = `\n${blank}\n${rest}${follows ? `\n${blank}` : ''}`;
+  // `inside`: on the last pasted item's own line, right after its text, which with Track Changes
+  // on is in the author's own insertion, in front of the markers that end the line.
+  const from = where === 'inside' && list && doc.lineAt(at).number === end.number ? at : end.to;
   return {
-    changes: [{ from: end.to, insert }],
+    changes: [{ from, insert }],
     // The caret stays after the last pasted item.
     selection: state.selection,
     userEvent: 'input.paste',
