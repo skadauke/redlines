@@ -1295,6 +1295,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
   [
     'plugins/formatting/src/index.ts',
+    'ITEMS_LEFT',
+    'info',
+    'a list type written around another person’s marks: the items that hold them keep their type (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
     'ITEM_NEEDS_TEXT_HINT',
     'disable',
     'an item with no text cannot change type (R6a)',

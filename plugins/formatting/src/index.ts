@@ -113,6 +113,9 @@ const MARKER_ONLY =
 const NOT_IN_ITEM = (what: string) =>
   `A list item can't be made into ${what}. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).`;
 const WRITE_ITEM = 'Write the item first.';
+// What the list commands say of the items of a level they left as they were (#2378's review).
+const ITEMS_LEFT =
+  "The items that hold another person's change keep their list type: accept or reject it, then change them.";
 // What a task box says when it can't change, for a click and for Check Item alike.
 const CHANGE_IN_WAY = 'A pending change in this item is in the way. Accept or reject it first.';
 const BOX_STUCK = "This box can't be changed here. Turn off Track Changes to change it.";
@@ -483,14 +486,16 @@ export function levelRanges(state: EditorState, from: number, to: number): Range
   const item = left && right && right.from > left.from ? right : (left ?? right);
   if (!item || to > item.to) return null;
   // The selection in the item's first paragraph, not in a block nested under it.
-  const first = item.getChild('Paragraph');
+  // A task item's text is its Task node (GFM), not a paragraph (#2378's review).
+  const textOf = (node: SyntaxNode) => node.getChild('Paragraph') ?? node.getChild('Task');
+  const first = textOf(item);
   if (!first || from < item.from || to > first.to) return null;
   const list = item.parent;
   if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
   const ranges: Range[] = [];
   for (let child = list.firstChild; child; child = child.nextSibling) {
     if (child.name !== 'ListItem') continue;
-    const text = child.getChild('Paragraph');
+    const text = textOf(child);
     // An item with no text has no type to change, and a range at it would be refused.
     if (!text) return null;
     ranges.push({ from: text.from, to: text.from });
@@ -1442,17 +1447,26 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       if (level && levelSays === undefined) {
         return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
       }
-      // Another person's change in an item of the level, whose marker the format can't change
-      // without taking their change into a replacement (format §3.12): the caret's item alone, as
-      // before #2339, where it holds none of theirs; where it does, the level is asked about, and
-      // made without tracking on Make Edit (#1601).
-      if (
-        level &&
-        levelSays !== undefined &&
-        untrackedWhat(levelSays) !== undefined &&
-        whyNot({ from, to: end }, { kind: 'block', to }, true) !== undefined
-      ) {
-        return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
+      // Another person's mark in the level: every item whose marker can change with their marks kept
+      // live changes, as one group (#2378's review); the items that can't keep their type, and the
+      // person is told. With the caret in one of those, the others change, and the caret's item is
+      // asked about alone (#1601), or says why it can't change.
+      if (level && levelSays !== undefined) {
+        const op = { kind: 'block', to } as const;
+        const says = level.map((range) => whyNot(range, op, true));
+        const mine = level.reduce((at, range, i) => (range.from <= from ? i : at), 0);
+        const fits = level.filter((_, i) => says[i] === undefined);
+        const rest = fits.filter((range) => range !== level[mine]);
+        if (says[mine] === undefined && whyNot(fits, op, true) === undefined) {
+          const done = formatRanges(fits, op, 'format.block', undefined, true);
+          if (done && fits.length < level.length) notice(ITEMS_LEFT);
+          return done;
+        }
+        if (says[mine] !== undefined && rest.length > 0 && whyNot(rest, op, true) === undefined) {
+          formatRanges(rest, op, 'format.block', undefined, true);
+          const caret = view.state.selection.main;
+          return format({ from: caret.from, to: caret.to }, op, 'format.block');
+        }
       }
       return format(
         { from, to: end },

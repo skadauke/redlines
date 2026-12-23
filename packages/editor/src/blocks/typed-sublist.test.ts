@@ -203,6 +203,73 @@ describe('a list type changes its own level only (#2339)', () => {
         off: { caret: '1. a‸⏎   - b⏎- d' },
         on: { caret: '1. <fmt was=ul was=column=2>⏎   a‸⏎   - b</fmt>⏎- d' },
       },
+      // The review of #2378: a task level changes whole (F5); Bo's marks outside the level, or a
+      // comment of his in it, don't shrink it (F4).
+      {
+        name: 'a task level made numbered',
+        doc: '- [ ] c‸w⏎- [ ] sw⏎- [ ] e',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. c‸w⏎1. sw⏎1. e' },
+        on: {
+          caret:
+            '1. <fmt was=task>⏎   c‸w</fmt>⏎1. <fmt was=task>⏎   sw</fmt>⏎1. <fmt was=task>⏎   e</fmt>',
+        },
+      },
+      {
+        name: "Bo's comment on the parent",
+        doc: '- <cmt>pw</cmt>⏎  - c‸w⏎  - sw⏎- d',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '- <cmt>pw</cmt>⏎  1. c‸w⏎  1. sw⏎- d' },
+        on: {
+          caret:
+            '- <cmt>pw</cmt>⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  1. <fmt was=ul>⏎     sw</fmt>⏎- d',
+        },
+      },
+      {
+        name: "Bo's insertion in the sublist of a sibling",
+        doc: '- pw⏎  - c‸w⏎  - sw⏎    - kw <ins>bo</ins>⏎- d',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: {
+          caret: '- pw⏎  1. c‸w⏎  1. sw⏎     - kw <ins>bo</ins>⏎- d',
+        },
+        on: {
+          caret: '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎    - kw <ins>bo</ins>⏎- d',
+          refusal:
+            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+        },
+      },
+      {
+        name: "Bo's comment on a sibling",
+        doc: '- pw⏎  - c‸w⏎  - <cmt>sw</cmt>⏎  - tw⏎- d',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: {
+          caret: '- pw⏎  1. c‸w⏎  - <cmt>sw</cmt>⏎  1. tw⏎- d',
+          refusal:
+            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+        },
+        on: {
+          caret:
+            '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - <cmt>sw</cmt>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
+          refusal:
+            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+        },
+      },
+      {
+        name: "Bo's insertion in a sibling",
+        doc: '- pw⏎  - c‸w⏎  - sw <ins>bo</ins>⏎  - tw⏎- d',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '- pw⏎  1. c‸w⏎  1. sw <ins>bo</ins>⏎  1. tw⏎- d' },
+        on: {
+          caret:
+            '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw <ins>bo</ins>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
+          refusal:
+            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+        },
+      },
     ]),
   );
 });
