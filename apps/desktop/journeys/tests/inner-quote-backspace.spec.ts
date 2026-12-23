@@ -48,6 +48,7 @@ test.describe('Backspace at the start of a quote in a quote @blocks', () => {
       await card(j).getByRole('button', { name: 'Accept' }).click();
       expect(await j.text()).toBe(DOC.replace(/^> > /gm, '> '));
       await j.press('ControlOrMeta+z');
+      await j.settle();
       await clickIn(j, '\n> The sea keeps no ledger');
       await card(j).getByRole('button', { name: 'Reject' }).click();
       expect(await j.text()).toBe(DOC);
