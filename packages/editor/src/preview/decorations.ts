@@ -51,6 +51,9 @@ import { entityDecoration, pendingBox, roomDecoration, TaskBoxWidget } from './t
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
 const HIDDEN = Decoration.replace({});
+const SYNTAX = Decoration.mark({ class: 'rl-syntax' });
+/** A heading's `#` marks, shown: the hang before a replaced heading's new text reads them (#2193). */
+const HEADING_MARKS = Decoration.mark({ class: 'rl-syntax rl-heading-marks' });
 
 /**
  * A hard line break's syntax (a backslash, or two or more spaces, in front of the line break),
@@ -265,11 +268,9 @@ class Builder {
   }
 
   /** Shows syntax in the syntax color, or hides it. */
-  syntax(from: number, to: number, shown: boolean): void {
+  syntax(from: number, to: number, shown: boolean, mark: Decoration = SYNTAX): void {
     if (from >= to) return;
-    this.push(
-      shown ? Decoration.mark({ class: 'rl-syntax' }).range(from, to) : HIDDEN.range(from, to),
-    );
+    this.push(shown ? mark.range(from, to) : HIDDEN.range(from, to));
   }
 
   /**
@@ -397,7 +398,7 @@ function atxHeading(b: Builder, node: SyntaxNode, level: string): void {
   let hiddenTo = node.from;
   for (const mark of marks) {
     if (shown) {
-      b.syntax(mark.from, mark.to, true);
+      b.syntax(mark.from, mark.to, true, HEADING_MARKS);
     } else if (mark.from === node.from) {
       hiddenTo = spaceAfter(line, mark.to);
       b.syntax(mark.from, hiddenTo, false);

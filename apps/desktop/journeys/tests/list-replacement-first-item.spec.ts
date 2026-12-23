@@ -59,4 +59,30 @@ test.describe('a list replaced whole, drawn @lists', () => {
     );
     await j.shot('list-replacement-body');
   });
+
+  test('under a heading: the heading’s space above the old list, a block’s above the new (#2193)', async ({
+    start,
+  }) => {
+    const doc = TIGHT.replace('# Notes', '## Notes');
+    const j = await start({ doc, tracking: true, view: 'redlines' });
+    await j.settle();
+    const pads = await j.page.evaluate(() => {
+      const pad = (el: Element | null | undefined) =>
+        el ? parseFloat(getComputedStyle(el).paddingTop) : null;
+      const struck = document.querySelector('.rl-struck-blocks');
+      const plain = [...document.querySelectorAll('.cm-content > .cm-line')].find(
+        (line) => line.textContent === 'After.',
+      );
+      return {
+        old: pad(struck?.querySelector(':scope > .rl-struck')),
+        new: pad(struck?.nextElementSibling),
+        block: pad(plain),
+      };
+    });
+    expect(pads.new, 'the new list is a block apart from the old').toBe(pads.block);
+    expect(pads.old!, 'the old list has the heading’s space, less than a block’s').toBeLessThan(
+      pads.block!,
+    );
+    await j.shot('list-replacement-under-heading');
+  });
 });

@@ -94,6 +94,15 @@ describe('a picture’s move handle (#1883)', () => {
     expect(handle.querySelectorAll('svg circle')).toHaveLength(6);
   });
 
+  it('takes no focus, as the table’s doesn’t, and the theme draws no focus for it (#2193)', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    const handle = own!.querySelector<HTMLElement>('.rl-image-move')!;
+    expect(handle.hasAttribute('tabindex')).toBe(false);
+    // A rule for a state the handle can't be in is a rule no one sees.
+    const focus = Object.keys(baseThemeSpec).filter((key) => /rl-image-move[^,]*:focus/.test(key));
+    expect(focus).toEqual([]);
+  });
+
   it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
