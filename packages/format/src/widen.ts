@@ -2184,10 +2184,18 @@ export function delimiterBesideBreak(text: string, edits: readonly TextChange[])
       /<!--(?:split|del) [^>]*-->\s*$/.test(before) || /^\s*<!--(?:split|del) /.test(after);
     if (!beside) return false;
     const around = `${before.replace(/<!--[^]*?-->/g, '').slice(-1)}${after.replace(/<!--[^]*?-->/g, '').slice(0, 1)}`;
+    // A list's bullet `*` that the edit writes at a line's start, before its space, is no delimiter
+    // either (a sublist's marker typed in a new item, #2378's review).
+    const head = before.replace(/<!--[^]*?-->/g, '');
+    const atLineStart = /(?:^|\n)[ \t>]*$/.test(head);
+    const inserted = (atLineStart ? edit.insert.replace(/^\*(?=[ \t])/, '') : edit.insert).replace(
+      /(\n[ \t>]*)\*(?=[ \t])/g,
+      '$1',
+    );
     // A list's bullet `*` that the edit deletes is no delimiter (#1961); one beside it is (see
     // `atDelimiter`).
     return (
-      DELIMITER.test(edit.insert) ||
+      DELIMITER.test(inserted) ||
       DELIMITER.test(unstarredSlice(text, edit.from, edit.to)) ||
       DELIMITER.test(around)
     );

@@ -58,7 +58,7 @@ describe('a marker typed in a new sub-item turns its marker (#2339)', () => {
         doc: '1. a‸',
         keys: ['Enter', 'Tab', ...t('* x')],
         off: { caret: '1. a⏎   * x‸' },
-        on: { caret: '1. <sub a>⏎   a⏎   * x‸</sub>' },
+        on: { caret: '1. a<ins><split>⏎   * x‸</ins>' },
       },
       {
         name: 'after a bullet sibling: a numbered list from there',
@@ -237,7 +237,7 @@ describe('a list type changes its own level only (#2339)', () => {
         on: {
           caret: '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw⏎    - kw <ins>bo</ins>⏎- d',
           refusal:
-            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
         },
       },
       {
@@ -248,13 +248,13 @@ describe('a list type changes its own level only (#2339)', () => {
         off: {
           caret: '- pw⏎  1. c‸w⏎  - <cmt>sw</cmt>⏎  1. tw⏎- d',
           refusal:
-            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
         },
         on: {
           caret:
             '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - <cmt>sw</cmt>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
           refusal:
-            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
         },
       },
       {
@@ -267,7 +267,7 @@ describe('a list type changes its own level only (#2339)', () => {
           caret:
             '- pw⏎  1. <fmt was=ul>⏎     c‸w</fmt>⏎  - sw <ins>bo</ins>⏎  1. <fmt was=ul>⏎     tw</fmt>⏎- d',
           refusal:
-            "The items that hold another person's change keep their list type: accept or reject it, then change them.",
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
         },
       },
     ]),

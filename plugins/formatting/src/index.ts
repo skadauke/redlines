@@ -115,7 +115,7 @@ const NOT_IN_ITEM = (what: string) =>
 const WRITE_ITEM = 'Write the item first.';
 // What the list commands say of the items of a level they left as they were (#2378's review).
 const ITEMS_LEFT =
-  "The items that hold another person's change keep their list type: accept or reject it, then change them.";
+  "Some items of this list keep their type beside another person's change: accept or reject it, then change them.";
 // What a task box says when it can't change, for a click and for Check Item alike.
 const CHANGE_IN_WAY = 'A pending change in this item is in the way. Accept or reject it first.';
 const BOX_STUCK = "This box can't be changed here. Turn off Track Changes to change it.";
@@ -1464,8 +1464,22 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         }
         if (says[mine] !== undefined && rest.length > 0 && whyNot(rest, op, true) === undefined) {
           formatRanges(rest, op, 'format.block', undefined, true);
+          // The caret's item, which the tracked write can't hold beside their change: asked about
+          // alone, and made without tracking on Make Edit (#1601), or its words said; never written
+          // as a replacement that would take their change in.
           const caret = view.state.selection.main;
-          return format({ from: caret.from, to: caret.to }, op, 'format.block');
+          const why = new EditError(says[mine]!, 'would-hide-marks');
+          if (
+            askedUntracked(
+              why,
+              { ranges: [{ from: caret.from, to: caret.to }], op },
+              'format.block',
+            )
+          ) {
+            return true;
+          }
+          notice(says[mine]!);
+          return true;
         }
       }
       return format(

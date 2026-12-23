@@ -167,52 +167,70 @@ describe('a list with an item with no text, selected whole (#1601)', () => {
   });
 });
 
-/** The list type with Bo's pending insertion in an item of the level (#2339's differential): the
- * format can't change that item's marker without taking his insertion into a replacement's old text.
- * With the caret in another item, that item alone changes, as before #2339, and no question; with the
- * caret in his item, the level is asked about, and Make Edit makes it without tracking. */
-const CLEAN_ROWS: [body: string, word: string, command: string][] = [
-  ['- wick oil\n- glass <!--ins k3x9-->brass<!--/k3x9-->\n- flame soot', 'oil', 'block.ol'],
-  ['1. wick oil\n2. glass <!--ins k3x9-->brass<!--/k3x9-->\n3. flame soot', 'soot', 'block.task'],
+/** The list type with Bo's pending insertion in an item of the level (#2339's differential, and
+ * #2378's review): the format can't change that item's marker without taking his insertion into a
+ * replacement's old text. Every other item of the level changes, tracked, as one group; with the
+ * caret in a clean item, his item keeps its type and the person is told; with the caret in his item,
+ * that item alone is asked about, and Make Edit makes it without tracking. */
+// The count of the items that change: in a numbered list, the first item turned to a task would
+// leave the next one starting a list at its own number, which reads otherwise: that one keeps it too.
+const CLEAN_ROWS: [body: string, word: string, command: string, changed: number][] = [
+  ['- wick oil\n- glass <!--ins k3x9-->brass<!--/k3x9-->\n- flame soot', 'oil', 'block.ol', 2],
+  [
+    '1. wick oil\n2. glass <!--ins k3x9-->brass<!--/k3x9-->\n3. flame soot',
+    'soot',
+    'block.task',
+    1,
+  ],
 ];
-const BO_ROWS: [body: string, word: string, command: string, made: string][] = [
+const BO_ROWS: [body: string, word: string, command: string, made: string, kept: string][] = [
   [
     '- wick <!--ins k3x9-->oil<!--/k3x9-->\n- glass brass\n- flame soot',
     'wick',
     'block.ol',
-    '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n1. glass brass\n1. flame soot',
+    '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n1. <!--fmt ',
+    '- wick <!--ins k3x9-->oil<!--/k3x9-->\n1. <!--fmt ',
   ],
 ];
 
-describe('a list type where Bo’s insertion is in the level (#2339)', () => {
-  for (const [body, word, command] of CLEAN_ROWS) {
-    it(`${JSON.stringify(body)}, caret in a clean item: that item alone, not asked`, async () => {
-      const { editor, asked } = mount(`${body}${LEDGER}`, true, [], true, word);
+const LEFT =
+  "Some items of this list keep their type beside another person's change: accept or reject it, then change them.";
+
+describe('a list type where Bo’s insertion is in the level (#2339, #2378)', () => {
+  for (const [body, word, command, changed] of CLEAN_ROWS) {
+    it(`${JSON.stringify(body)}, caret in a clean item: the clean items, his kept and said`, async () => {
+      const { editor, asked, refused } = mount(`${body}${LEDGER}`, true, [], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toEqual([]);
+      expect(refused).toEqual([LEFT]);
       const doc = editor.getDoc();
       expect(doc).toContain('<!--ins k3x9-->brass<!--/k3x9-->');
       expect(doc).not.toContain('<!-\\-ins');
-      expect(doc.match(/<!--fmt /g)).toHaveLength(1);
+      expect(doc.match(/<!--fmt /g)).toHaveLength(changed);
     });
   }
 
-  for (const [body, word, command, made] of BO_ROWS) {
-    it(`${JSON.stringify(body)}, caret in Bo’s item: asked, made untracked on Make Edit`, async () => {
+  for (const [body, word, command, made, kept] of BO_ROWS) {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: the others tracked, his asked, made untracked on Make Edit`, async () => {
       const { editor, asked } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toHaveLength(1);
-      expect(editor.getDoc()).toBe(`${made}${LEDGER}`);
+      const doc = editor.getDoc();
+      expect(doc.startsWith(made)).toBe(true);
+      expect(doc).not.toContain('<!-\\-ins');
+      expect(doc.match(/<!--fmt /g)).toHaveLength(2);
     });
 
-    it(`${JSON.stringify(body)}, caret in Bo’s item: left as it was on Cancel`, async () => {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: his left as it was on Cancel`, async () => {
       const { editor, asked } = mount(`${body}${LEDGER}`, true, ['cancel'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toHaveLength(1);
-      expect(editor.getDoc()).toBe(`${body}${LEDGER}`);
+      const doc = editor.getDoc();
+      expect(doc.startsWith(kept)).toBe(true);
+      expect(doc.match(/<!--fmt /g)).toHaveLength(2);
     });
   }
 });
