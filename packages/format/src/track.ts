@@ -6681,6 +6681,17 @@ function editsWideningIn(
   const asked = edits;
   const taking = edits.length === 1 ? takingEmptiedItem(text, edits[0]!) : undefined;
   if (taking) edits = [taking];
+  // Items written a blank line below a list (#2215): the list's last item, with the blank lines,
+  // holds them. Tried first, as one unit, before the fine forms, which read the whole file again.
+  const below = widening ? itemsFromListAbove(text, edits) : undefined;
+  if (below) {
+    try {
+      const done = widenedAtOnce(text, below, ctx, false, true);
+      if (done) return done;
+    } catch {
+      // no unit holds it: the fine forms are tried
+    }
+  }
   // A block's start typed into an empty item is a block of its own in the newest view, and the file
   // reads it as text of the item (#583): the whole item is written as a replacement.
   if (edits.some((edit) => startsBlockInEmptyItem(text, edit))) {
