@@ -429,7 +429,7 @@ mod tests {
         let app = "/Applications/Redlines.app/Contents/MacOS/redlines";
         let elsewhere = folder.join("redlines");
         std::os::unix::fs::symlink(app, &elsewhere).unwrap();
-        let run = |script: &str, program: &str, link: &Path| {
+        let run = |script: &str, program: &str, link: &std::path::Path| {
             std::process::Command::new("/bin/sh")
                 .args(["-c", script, "sh", program])
                 .arg(link)
@@ -443,7 +443,11 @@ mod tests {
             assert!(out.stdout.is_empty());
             assert_eq!(std::fs::read_link(&elsewhere).unwrap().to_str(), Some(app));
             for program in ["/usr/bin/true", "/tmp/x/redlines", "redlines"] {
-                let out = run(script, program, Path::new("/usr/local/bin/redlines"));
+                let out = run(
+                    script,
+                    program,
+                    std::path::Path::new("/usr/local/bin/redlines"),
+                );
                 assert_eq!(out.status.code(), Some(64), "{program}");
             }
         }
