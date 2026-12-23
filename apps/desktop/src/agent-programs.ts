@@ -8,12 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openClawAgents } from '@redlines/agents';
 
-/** The program `program` names on this machine, or nothing. */
-export const findProgram = (program: string) => invoke<string | null>('agent_which', { program });
-
-/** Runs `program` with `args` to its end, for what it prints. */
-export const runProgram = (program: string, args: string[]) =>
-  invoke<{ code: number | null; stdout: string }>('agent_exec', { program, args });
+export { findProgram, runProgram } from './agent-program-calls.ts';
 
 /**
  * The folders among what an agent may read at This folder and my home folder (Desktop, Documents,
