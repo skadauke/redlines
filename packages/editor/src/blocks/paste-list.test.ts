@@ -615,7 +615,7 @@ describe('pasting next to bare markers, other paragraphs, pending changes and ot
         doc: '```⏎x‸⏎```⏎',
         paste: '- a',
         off: { file: '```⏎x- a⏎```⏎' },
-        on: { newest: '```⏎x- a⏎```⏎⏎' },
+        on: { newest: '```⏎x- a⏎```⏎' },
       },
     ]),
   );
