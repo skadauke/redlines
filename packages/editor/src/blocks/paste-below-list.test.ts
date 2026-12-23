@@ -63,7 +63,8 @@ describe('items pasted a blank line below a list, Track Changes on (#2215)', () 
 describe("items pasted a blank line below a list that holds another person's change", () => {
   for (const doc of [
     '- one <ins>bo</ins>⏎- two⏎⏎‸⏎⏎para⏎',
-    '- one⏎- <del>bo </del>two⏎⏎‸⏎',
+    // Bo's deletion of "bo" (the notation's `<del x>`).
+    '- one⏎- <del bo>two⏎⏎‸⏎',
     '- one <ins>bo</ins>⏎- two⏎⏎‸⏎⏎- three⏎',
   ]) {
     for (const paste of ['- pqa\n- pqb', '- [ ] pqa\n- [x] pqb']) {
@@ -88,5 +89,43 @@ describe("items pasted a blank line below a list that holds another person's cha
         else checkInvariants(on);
       });
     }
+  }
+});
+
+// Bo's change in the block after the list: the replacement is the list's last item with the blank
+// lines, which leaves that block as it was, his change in it his (#2319's review, critical 1).
+describe("items pasted a blank line below a list, another person's change in the block after", () => {
+  for (const doc of [
+    '- one⏎- two⏎⏎‸⏎⏎para <ins>bo</ins> after⏎',
+    '- one⏎- two⏎⏎‸⏎⏎# Head <ins>bo</ins>⏎',
+    '- one⏎- two⏎⏎‸⏎⏎para <del bo> after⏎',
+    '1. one⏎2. two⏎⏎‸⏎⏎para <ins>bo</ins> after⏎',
+  ]) {
+    const paste = doc.startsWith('1.') ? '3. pqa\n4. pqb' : '- pqa\n- pqb';
+    it(`${doc} ← ${JSON.stringify(paste)}`, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: [{ paste }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      const theirs = (file: string) =>
+        JSON.stringify(
+          parse(file)
+            .marks.filter((m) => m.entry.by === 'bo')
+            .map(
+              (m) =>
+                `${m.id} ${m.kind} ${m.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+            ),
+        );
+      expect(on.refusals).toEqual([]);
+      expect(theirs(on.file), 'Bo’s marks as they were').toBe(theirs(on.start));
+      expect(on.file, 'the last item replaced, not the list').toMatch(
+        /<!--sub [a-z0-9]{4} two\\n\\n-->/,
+      );
+      checkInvariants(on);
+    });
   }
 });

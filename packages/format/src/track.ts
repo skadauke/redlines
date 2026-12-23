@@ -159,6 +159,7 @@ import {
   readsOtherExactly,
   readsOtherMicromark,
   itemsFromListAbove,
+  markerAfterItems,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -6797,11 +6798,16 @@ function editsWideningIn(
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
-            whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
-            // Items written below a list, past its blank lines, where no block follows to hold
-            // them: the list's unit holds the same edit made from the list's end (#2215).
-            const below = whole ? undefined : itemsFromListAbove(text, list);
+            // Items written below a list, past its blank lines: the same edit made from the list's
+            // end, which the list's last item holds with the blank lines, first; the list's own
+            // ladder would take the block after it in too (#2215).
+            const below = itemsFromListAbove(text, list);
             if (below) whole = widenedAtOnce(text, below, again(), false, true);
+            // Where that fails, the list's own ladder, unless it would take in a change's marker in
+            // the block after the items, which is never folded into the replacement.
+            if (!whole && !(below && markerAfterItems(text, list))) {
+              whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            }
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.

@@ -34,3 +34,36 @@ describe('items written a blank line below a list', () => {
     });
   }
 });
+
+const LEDGER =
+  '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-12-22T09:00Z}\n-->\n';
+
+/** Bo's marks with their text: what a write must leave as they were. */
+const bos = (file: string) =>
+  [...file.matchAll(/<!--(?:ins|del|sub|hl|cmt) k3x9[^]*?<!--\/k3x9-->/g)].map((m) => m[0]);
+
+describe('the replacement is the list’s last item, never the block after it', () => {
+  // Bo's mark in the paragraph or heading after the list stays his (#2319's review, critical 1).
+  for (const after of [
+    'para <!--ins k3x9-->bo<!--/k3x9--> after',
+    '# Head <!--ins k3x9-->bo<!--/k3x9-->',
+    'para after',
+  ]) {
+    it(after, () => {
+      const text = `- one\n- two\n\n\n\n${after}\n${after.includes('k3x9') ? LEDGER : ''}`;
+      const at = text.indexOf('\n\n') + 2;
+      const file = applyChanges(
+        text,
+        trackedEdits(text, [{ from: at, to: at, insert: '- pqa\n- pqb' }], ctx).changes,
+      );
+      const body = file.split('\n<!-- redlines')[0]!;
+      // The last item and the blank lines are replaced; the block after is as it was.
+      expect(body).toMatch(
+        /^- one\n- <!--sub [a-z0-9]{4} two\\n\\n-->\n {2}two\n\n- pqa\n- pqb<!--\/[a-z0-9]{4}-->\n\n/,
+      );
+      expect(body, 'the block after as it was').toContain(`\n\n${after}`);
+      expect(bos(file)).toEqual(bos(text));
+      expect(readsOtherAsIs(file)).toBe(false);
+    });
+  }
+});

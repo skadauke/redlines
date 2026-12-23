@@ -1054,12 +1054,18 @@ function tryRung(
   const bodyEnd = parsed.ledgerRange?.from ?? text.length;
   if (text.slice(rung.to, bodyEnd).trim() === '') {
     viewTo = Math.max(viewTo, view.text.replace(/\s+$/, '').length);
-    // Items written past a list's blank lines at the end of the body, made from the list's end
-    // (`itemsFromListAbove`, #2215): the unit takes in the blank lines the edit replaces.
-    for (const edit of edits) {
-      if (edit.from <= viewTo && edit.to > viewTo && view.text.slice(viewTo, edit.to).trim() === '')
-        viewTo = edit.to;
-    }
+  }
+  // Items written past a list's blank lines, made from the list's end (`itemsFromListAbove`,
+  // #2215): the unit takes in the blank lines the edit replaces, in the view and in the file. No
+  // other edit does.
+  let rungTo = rung.to;
+  for (const edit of edits) {
+    if (!(edit as ListAboveEdit).listAbove || edit.from > viewTo || edit.to <= viewTo) continue;
+    if (view.text.slice(viewTo, edit.to).trim() !== '') continue;
+    const sourceTo = view.map.toSource(edit.to, -1);
+    if (sourceTo < rungTo || text.slice(rungTo, sourceTo).trim() !== '') continue;
+    viewTo = edit.to;
+    rungTo = sourceTo;
   }
   if (edits.some((edit) => edit.from < viewFrom || edit.to > viewTo)) return giveUp('span');
   let now = applyChanges(
@@ -1068,7 +1074,7 @@ function tryRung(
   );
   // Nothing left of the unit is a deletion of it, not a replacement.
   if (now.trim() === '') return giveUp('empty');
-  const range = { from: rung.lineFrom, to: rung.to };
+  const range = { from: rung.lineFrom, to: rungTo };
   // The new text is one unit of the kind the old one was: an edit that makes an item two, or takes
   // a block of it out of its container, is a change of the unit around it.
   // A list at the top of the document may become several lists: nothing around it holds them (an
@@ -1096,7 +1102,7 @@ function tryRung(
       !encloses(mark, region),
   );
   const from = rung.from;
-  const to = rung.to;
+  const to = rungTo;
   let old = text.slice(from, to);
   if (own.length > 0) {
     // The unit holds its marks whole, so they are decided in it as a file of its own, with the
@@ -2101,6 +2107,33 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
 }
 
 /**
+ * Whether a change's marker (anyone's) is in the block after the items `edit` writes below a list,
+ * past the blank lines: the list's own unit would take that block in (#2215).
+ */
+export function markerAfterItems(text: string, edits: readonly TextChange[]): boolean {
+  return edits.some((edit) => {
+    let at = text.indexOf('\n', edit.from);
+    let seen = false;
+    while (at >= 0 && at < text.length) {
+      const next = text.indexOf('\n', at + 1);
+      const here = text.slice(at + 1, next < 0 ? text.length : next);
+      if (here.startsWith('<!-- redlines')) break;
+      if (/^[ \t>]*\r?$/.test(here)) {
+        if (seen) break;
+      } else {
+        if (here.includes('<!--')) return true;
+        seen = true;
+      }
+      at = next;
+    }
+    return false;
+  });
+}
+
+/** An edit `itemsFromListAbove` made, which the list's unit takes in with its blank lines. */
+type ListAboveEdit = TextChange & { listAbove?: true };
+
+/**
  * `edits` with each that writes items below a list (`itemsBelowList`) starting at the end of the
  * list's last line, the blank lines between taken into its text: the same edit, which the list's
  * unit holds where no block follows it (the end of the file). Undefined where none does.
@@ -2116,7 +2149,13 @@ export function itemsFromListAbove(
     const from = lineStart(text, start - 1);
     const end = from - (text[from - 2] === '\r' ? 2 : 1);
     any = true;
-    return { from: end, to: edit.to, insert: text.slice(end, edit.from) + edit.insert };
+    const made: ListAboveEdit = {
+      from: end,
+      to: edit.to,
+      insert: text.slice(end, edit.from) + edit.insert,
+      listAbove: true,
+    };
+    return made;
   });
   return any ? out : undefined;
 }
