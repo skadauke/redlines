@@ -258,7 +258,9 @@ test('a screen that does scroll shows its bar, and nothing under it (#2232, #235
   // The bar is drawn all the time, not only while the words move: it takes its width beside them,
   // so that the words are laid out beside it, and never under it.
   expect(
-    await sheet.locator('.rl-onb-content').evaluate((box) => box.offsetWidth - box.clientWidth),
+    await sheet
+      .locator('.rl-onb-content')
+      .evaluate((box) => (box as HTMLElement).offsetWidth - box.clientWidth),
   ).toBeGreaterThan(0);
   expect(await underTheBar(sheet)).toEqual([]);
   // The card itself is in the window; what it scrolls is below it until scrolled to.
