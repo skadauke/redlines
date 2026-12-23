@@ -6421,6 +6421,15 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
   deciding the two reads alike. Where neither holds (the table in a quote or an item inside their
   mark, or an order that reads otherwise), the edit is refused (`GRID_TRACK`) and the editor asks
   to make it untracked.
+- **Beside a grid table, the same holds** (#2289). In a file with a grid table, in its body or in
+  the old text of a pending change, a tracked edit outside the table's cells (in the paragraph
+  beside it, at its edge, or anywhere in the file) whose replacement would take another person's
+  pending change into its old text, or their comment or highlight that its new text no longer
+  holds, is written as above: the unit alone, inside their insertion, comment or highlight around
+  it, their change beside it left out where every order reads alike. Where it can't be, the edit is
+  refused (`GRID_TRACK`) and the editor asks to make it untracked. Elsewhere the old text of a
+  replacement may hold another person's marks (§3.12); here a table's file keeps the rule its cells
+  keep, so that accepting the person's own change never decides another's.
 - **Several edits at once in one table** (an agent's change of two words of it) are fitted one after
   another, the last first, each to the table as the ones after it left it, and written as one
   change of the table.
