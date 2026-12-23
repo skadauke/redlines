@@ -29,6 +29,8 @@ mod document_types;
 
 // The running app's icon: a different mark of the icon family at every launch.
 mod dock_icon;
+// The Dock icon's menu lists the recent files, as File › Open Recent does (#2353).
+mod recent_documents;
 
 // The default app for Markdown files, which Preferences makes Redlines. Only macOS is asked;
 // elsewhere the module refuses, and its decisions are built for their tests.
@@ -439,6 +441,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(dock_icon::init())
+        .plugin(recent_documents::init())
         // The preview's images, at the URLs the page makes for them, which the app serves itself
         // from the project folders the sidebars show (images.rs).
         .plugin(images::init())
