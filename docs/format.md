@@ -4651,8 +4651,10 @@ below indented code (no list's), and a list that holds a change's marker, whose 
 hold that change in its old text. No write on this path takes in another person's change or
 comment; where each would, the write is the one it was before, except that a container's
 replacement that would take it in (a quote whose next block holds their change) is not written:
-their change is in the edit's way, and the editor asks, as on a definition's lines (#2329). Only
-these edits reach over blank lines into a unit.
+their change is in the edit's way, and the editor asks, as on a definition's lines (#2329). So are
+blocks typed or pasted on a blank line between two blocks, which neither holds, where the
+replacement of the blocks around them would take in another person's change (#2320). Only these
+edits reach over blank lines into a unit.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the

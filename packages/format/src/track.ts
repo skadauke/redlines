@@ -6982,8 +6982,15 @@ function editsWideningIn(
     // Items below a list never fold another person's change into a replacement (#2319): where the
     // container's own replacement would (a quote whose next block holds their change, #2329), their
     // change is in the edit's way, and the editor asks.
+    // So for blocks typed or pasted on a blank line between two blocks, which neither block holds
+    // (#2320).
+    const between =
+      edits.length === 1 &&
+      edits[0]!.from === edits[0]!.to &&
+      /\r?\n/.test(edits[0]!.insert) &&
+      /^[ \t>]*$/.test(text.slice(lineStart(text, edits[0]!.from), lineEnd(text, edits[0]!.from)));
     if (
-      below &&
+      (below || between) &&
       error instanceof EditError &&
       takesOthers(text, whole.changes, ctx.author.handle)
     ) {
