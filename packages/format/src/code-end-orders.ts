@@ -100,7 +100,7 @@ export function codeEndOrdersDiffer(
   const added = marks.filter((mark) => !before.has(mark.id) && mark.kind === 'sub');
   if (added.length === 0) return undefined;
   for (const outer of marks) {
-    if (outer.kind !== 'sub' || !before.has(outer.id) || !endsWithBreak(after, outer)) continue;
+    if (outer.kind !== 'sub' || !before.has(outer.id)) continue;
     const held = added.filter((mark) => inside(mark, outer));
     if (held.length === 0) continue;
     const within = marks.filter((mark) => mark !== outer && inside(mark, outer));
