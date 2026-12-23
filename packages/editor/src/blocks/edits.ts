@@ -2198,17 +2198,41 @@ function breakAgain(
   // With Track Changes on the paragraph is replaced (format §3.12: a split's marker can't start the
   // line of only a backslash). Another person's change or comment in it would go into the
   // replacement's old text: asked first, to accept it or to make the break without tracking.
-  if (state.field(trackingField, false) && othersIn(state, block.lines.from, block.lines.to)) {
-    return { ...nothing(state), refusal: BREAK_BESIDE_THEIRS };
-  }
   const line = state.doc.lineAt(there.to);
   const lead = state.sliceDoc(line.from, there.to);
   const insert = `\\\n${lead}`;
-  return {
+  const edit: KeyEdit = {
     changes: [{ from: there.to, insert }],
     selection: EditorSelection.single(there.to + insert.length),
     userEvent: 'input.break.line',
   };
+  if (
+    state.field(trackingField, false) &&
+    (othersIn(state, block.lines.from, block.lines.to) || foldsTheirs(state, edit))
+  ) {
+    return { ...nothing(state), refusal: BREAK_BESIDE_THEIRS };
+  }
+  return edit;
+}
+
+/**
+ * Whether the tracked layer's write of `edit` takes another person's pending mark into the old text
+ * of a replacement (the unit it widens to can reach past the paragraph): a mark of theirs that
+ * stands in the text before it and in no place after it.
+ */
+function foldsTheirs(state: EditorState, edit: KeyEdit): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = (
+    parsed: { marks: readonly { id: string; entry: { by: string } }[] } | undefined,
+  ) => new Set(parsed?.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id) ?? []);
+  const before = theirs(state.field(parsedField, false));
+  if (before.size === 0) return false;
+  const after = theirs(
+    state
+      .update({ changes: edit.changes, selection: edit.selection, userEvent: edit.userEvent })
+      .state.field(parsedField, false),
+  );
+  return [...before].some((id) => !after.has(id));
 }
 
 /**
