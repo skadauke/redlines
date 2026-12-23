@@ -1223,6 +1223,9 @@ function itemTypedAlone(where: TypedAt | undefined): boolean {
   );
 }
 
+/** A line's text after one to three spaces, with no tab: a paragraph's, never code nor a marker's. */
+const LEADING_SPACES = /^ {1,3}(?![ \t>]|(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$))\S/;
+
 /** A list or quote marker that starts a line after less than four columns, with no tab before it. */
 const TYPED_MARKER = /^ {0,3}(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))/;
 
@@ -1293,6 +1296,11 @@ function readTokens(
     ) {
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
+    } else if (at === 0 && lineStarts && LEADING_SPACES.test(typed.slice(0, start))) {
+      // A first line indented by one to three spaces is a paragraph's, and the file reads its line
+      // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
+      const line = linePrefix + typed.slice(0, start);
+      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1359,7 +1367,10 @@ const BLANK_IN_BREAK = /\n[ \t>]*\r?\n/;
 /** Whether a token is a line of indented code: text indented four spaces past where the text of
  * its container starts, after the prefix the break before it takes. */
 const isCodeLine = (token: Token | undefined): boolean =>
-  token !== undefined && 'text' in token && token.fence !== true && /^ {4}/.test(token.text);
+  token !== undefined &&
+  'text' in token &&
+  token.fence !== true &&
+  /^(?: {4}| {0,3}\t)/.test(token.text);
 
 /**
  * When the typed text ends with an indented code block, as CommonMark reads it there, or a blank

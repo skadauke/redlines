@@ -109,17 +109,24 @@ const besideDocs = [
   '- one <ins>bo</ins>⏎⏎‸⏎⏎end⏎',
   '> pa <ins>bo</ins>⏎⏎‸⏎⏎end⏎',
 ];
-const indented = ['    pqc⏎    pqd', '    pqc⏎⏎    pqd'];
 /**
- * Lines indented by a tab or by one to three spaces: refused on an empty line, and beside another
- * person's change written as a replacement that holds theirs, before #2191 as after it (a line of
- * its own to fix, #2191's review). Held to that, so that a fix shows here.
+ * Indented code (four spaces or a tab), and lines indented by one to three spaces, which are a
+ * paragraph's: the tab's lines are code as the four spaces' are, and the paragraph's breaks are read
+ * with the first line's spaces, as the file reads them (#2415).
  */
-const known = ['\tpqc⏎\tpqd', '\tpqc⏎⏎\tpqd', ' pqc⏎ pqd', '  pqc⏎  pqd', '   pqc⏎⏎   pqd'];
+const indented = [
+  '    pqc⏎    pqd',
+  '    pqc⏎⏎    pqd',
+  '\tpqc⏎\tpqd',
+  '\tpqc⏎⏎\tpqd',
+  ' pqc⏎ pqd',
+  '  pqc⏎  pqd',
+  '   pqc⏎⏎   pqd',
+];
 
 describe('indented lines pasted beside another person’s change, Track Changes on (#2191)', () => {
   for (const doc of besideDocs) {
-    for (const paste of [...indented, ...known]) {
+    for (const paste of indented) {
       for (const eol of ['LF', 'CRLF']) {
         it(`${doc} ← ${JSON.stringify(paste)} (${eol})`, () => {
           const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
@@ -135,12 +142,6 @@ describe('indented lines pasted beside another person’s change, Track Changes 
             parse(file)
               .marks.filter((m) => m.entry.by === 'bo')
               .map((m) => `${m.id} ${m.kind}`);
-          if (known.includes(paste)) {
-            const kept =
-              on.refusals.length === 0 && theirs(on.file).join() === theirs(on.start).join();
-            expect(kept, 'still refused or folded (a line of its own)').toBe(false);
-            return;
-          }
           expect(on.refusals, 'no refusal').toEqual([]);
           expect(theirs(on.file), 'the other person’s change, never folded').toEqual(
             theirs(on.start),
@@ -149,6 +150,19 @@ describe('indented lines pasted beside another person’s change, Track Changes 
           const text = (file: string) => newestView(file).text.replace(/\r\n/g, '\n');
           expect(text(applyChanges(on.file, rejectAll(on.file, mine))), 'mine rejected').toBe(
             text(on.start),
+          );
+          const off = runScript({
+            name: doc,
+            doc: crlf(doc),
+            keys: [{ paste: crlf(paste).replaceAll('⏎', '\n') }],
+            tc: false,
+            others: 'bo',
+            expect: {},
+          });
+          // As the off file reads (a blank line more after code is the writer's, as before).
+          const blocks = (file: string) => text(file).replace(/\n{3,}/g, '\n\n');
+          expect(blocks(applyChanges(on.file, acceptAll(on.file, mine))), 'mine accepted').toBe(
+            blocks(off.file),
           );
         });
       }
