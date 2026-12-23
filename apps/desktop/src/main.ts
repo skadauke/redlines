@@ -115,7 +115,6 @@ import { exposeForJourneys } from './journey-hook.ts';
 import {
   appMenuModel,
   drawnCommandsCheck,
-  shortcutFor,
   type MenuCommands,
   type MenuState,
 } from './menu-model.ts';
@@ -2466,12 +2465,7 @@ function toolbarCommands(): AppCommand[] {
       menuModel,
       () => menuState,
       ({ row }) => {
-        // A row the person can't give a key of their own (Back, Forward) shows the menu bar's.
-        const key = row.id
-          ? shortcutBook.keyOf(row.id)
-          : row.accelerator
-            ? shortcutFor(row.accelerator)
-            : null;
+        const key = row.id ? shortcutBook.keyOf(row.id) : null;
         return key ? displayKey(key) : undefined;
       },
     ),

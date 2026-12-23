@@ -5,7 +5,6 @@ import {
   appMenuModel,
   drawnCommandsCheck,
   GOES_TO_MOST,
-  shortcutFor,
   type ActionRow,
   type MenuCommands,
   type MenuModel,
@@ -517,9 +516,12 @@ describe('the menu model', () => {
     const long = `${'Quarterly planning notes for the harbor office '.repeat(3)}final.md`;
     const named = back.textFor?.(state({ canGoBack: true, backTo: long })) ?? '';
     expect(named).toMatch(/^Back to “Quarterly planning .*….*final\.md”$/);
-    expect(named.length).toBe('Back to “”'.length + GOES_TO_MOST);
-    expect(shortcutFor('Ctrl+Cmd+ArrowLeft')).toBe('Ctrl-Mod-ArrowLeft');
-    expect(shortcutFor('Shift+CmdOrCtrl+S')).toBe('Shift-Mod-s');
+    expect(Array.from(named).length).toBe('Back to “”'.length + GOES_TO_MOST);
+    // An emoji is never cut in two.
+    const emoji = `${'🌊'.repeat(60)}.md`;
+    const cut = back.textFor?.(state({ canGoBack: true, backTo: emoji })) ?? '';
+    expect(Array.from(cut).length).toBe(Array.from('Back to “”').length + GOES_TO_MOST);
+    expect(cut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
 
     // One name for the sidebar, which holds the files and the chat (#1892).
     const sidebar = actionRow(model, 'View', 'Show Sidebar');

@@ -354,6 +354,14 @@ describe('the menu bar', () => {
       expect(c.openRecent).toHaveBeenCalledWith('/notes/old.md');
     });
 
+    it('shows an & in a file’s name, which the menu library reads as a mnemonic (#2341)', async () => {
+      const menu = await createNativeMenu(modelOf(commands()));
+      menu.update(documentState({ recent: ['/docs/Q&A notes.md', '/docs/R&&D.md'] }));
+      await settle();
+      // Doubled for the native menu, which shows `&&` as one `&`.
+      expect(labels()).toEqual(['Q&&A notes.md', 'R&&&&D.md', undefined, 'Clear Menu']);
+    });
+
     it('greys out Clear Menu when there is nothing to clear', async () => {
       const menu = await createNativeMenu(modelOf(commands()));
       menu.update(documentState({ recent: [] }));
@@ -398,6 +406,26 @@ describe('the menu bar', () => {
     expect(files.text).toBe('Hide Sidebar');
     menu.update(documentState({ sidebarOpen: false }));
     expect(files.text).toBe('Show Sidebar');
+  });
+
+  it('names the file Back and Forward go to, with an & shown as an & (#2341)', async () => {
+    const menu = await createNativeMenu(modelOf(commands()));
+    const back = itemWith('item', 'Back');
+    const forward = itemWith('item', 'Forward');
+    menu.update(
+      documentState({
+        canGoBack: true,
+        backTo: 'Q&A notes.md',
+        canGoForward: true,
+        forwardTo: 'Plan.md',
+      }),
+    );
+    // The menu library reads one & as a mnemonic and drops it; && is an &.
+    expect(back.text).toBe('Back to “Q&&A notes.md”');
+    expect(forward.text).toBe('Forward to “Plan.md”');
+    menu.update(documentState({ canGoBack: false, canGoForward: false }));
+    expect(back.text).toBe('Back');
+    expect(forward.text).toBe('Forward');
   });
 
   it('takes over the Mac’s menu bar and Window menu only when asked, each time', async () => {
@@ -754,9 +782,10 @@ describe('+ typed as a key', () => {
   });
 });
 
-// In the app's window the Mac's text system binds ⌃⌘← and ⌃⌘→ (the paragraph's writing
-// direction): the editable page takes the key press for that, and the menu bar's Back and Forward
-// never ran (#2341). The page runs those rows itself.
+// The Mac's text system binds ⌃⌘← and ⌃⌘→ (the paragraph's writing direction), and the key went
+// to it as well as to the menu bar's Back and Forward: the likeliest cause of the alert sound they
+// played though Back ran (#2341), unproven until heard in the built app. The page runs those rows
+// itself and takes the key, so nothing after the page hears of it.
 describe('keys the text system takes first', () => {
   const type = (init: KeyboardEventInit, target: EventTarget = window) => {
     const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });

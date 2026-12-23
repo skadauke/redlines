@@ -344,8 +344,11 @@ The window, on the desktop:
   40 characters loses its middle. The palette finds them by back, forward, previous, next and
   history. The page takes ⌃⌘← and ⌃⌘→ itself and runs the item (`installTextSystemKeys` in
   `apps/desktop/src/native-menu.ts`): the Mac's text system binds both keys to the text's writing
-  direction, and a key left to it and to the menu bar played the alert sound though Back ran; with
-  nowhere to go the key does nothing, without a sound. Every file that takes the window is a step,
+  direction, and a key left to it as well as to the menu bar is the likeliest cause of the alert
+  sound Back played though it ran, unproven until heard in the built app. With nowhere to go the key
+  does nothing. Preferences, Welcome and OpenClaw's setup take the two keys too, and do nothing with
+  them (`apps/desktop/src/text-system-keys.ts`). The native menu's titles double every `&`, which the
+  menu library would read as a mnemonic and drop (`menuText`); the palette shows the name as it is. Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,

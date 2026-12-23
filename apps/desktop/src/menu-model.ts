@@ -286,15 +286,6 @@ export function acceleratorFor(shortcut: string): string {
   return [...modifiers, key.length === 1 ? key.toUpperCase() : key].join('+');
 }
 
-/** Writes an accelerator in CodeMirror's notation: `Ctrl+Cmd+ArrowLeft` is `Ctrl-Mod-ArrowLeft`. */
-export function shortcutFor(accelerator: string): string {
-  const parts = accelerator.split(/\+(?!$)/);
-  const key = parts.pop() ?? '';
-  const named: Record<string, string> = { CmdOrCtrl: 'Mod', Cmd: 'Mod', Ctrl: 'Ctrl', Alt: 'Alt' };
-  const modifiers = parts.map((part) => named[part] ?? part);
-  return [...modifiers, key.length === 1 ? key.toLowerCase() : key].join('-');
-}
-
 /** "Undo Typing": the item's name and what it does, or just the name for no step or no name. */
 const stepTitle = (verb: string, step: string | null) => (step ? `${verb} ${step}` : verb);
 
@@ -761,9 +752,12 @@ export const GOES_TO_MOST = 40;
 /** `Back to “Build 25.md”`, or the plain word when there is no file to name. */
 export function goesTo(word: string, name: string | null | undefined): string {
   if (!name) return word;
+  // Cut by characters, not UTF-16 units, so that an emoji isn't split in two.
+  const chars = Array.from(name);
+  const half = Math.floor((GOES_TO_MOST - 1) / 2);
   const shown =
-    name.length <= GOES_TO_MOST
+    chars.length <= GOES_TO_MOST
       ? name
-      : `${name.slice(0, Math.ceil((GOES_TO_MOST - 1) / 2))}…${name.slice(-Math.floor((GOES_TO_MOST - 1) / 2))}`;
+      : `${chars.slice(0, GOES_TO_MOST - 1 - half).join('')}…${chars.slice(-half).join('')}`;
   return `${word} to “${shown}”`;
 }
