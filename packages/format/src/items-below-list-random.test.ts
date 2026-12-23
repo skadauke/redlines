@@ -2,22 +2,32 @@
 // or loose, `-` `*` `+` `1.` `1)`, in a quote or not), the items pasted (two or three, any marker,
 // tasks), the block after it (a paragraph, a heading, a list, code or nothing), and Bo's pending
 // insertion, deletion or comment in the list's first or last item, in the block above, or in the
-// block after. Each write is held to the rules: Bo's marks as they were, after Ada's change is
-// written, accepted and rejected; the file reads as its newest view; rejected, the start.
+// block after. Each write is held to the rules (hardening.md, step 2): Bo's marks as they were,
+// after Ada's change is written, accepted and rejected; every order of decisions reads alike, by
+// micromark (\`expectSound\`); rejected, the start.
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
+import { expectSound } from './oracle.ts';
 import { fuzzCount, seeded } from './random-docs.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
-import { itemsFromListAbove, readsOtherAsIs } from './widen.ts';
+import {
+  itemsFromListAbove,
+  itemsJoinListAbove,
+  markerAfterItems,
+  readsOtherAsIs,
+} from './widen.ts';
 
 const ctx = { author: { handle: 'ada', name: 'Ada' }, time: '2026-10-31T09:00Z' };
 const LEDGER =
   '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-12-22T09:00Z}\n-->\n';
+/** The ledger where Bo's mark is a comment: a thread, not a mark's entry. */
+const THREAD_LEDGER =
+  '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nthreads:\n  k3x9:\n    by: bo\n    at: 2026-12-22T09:00Z\n    text: |-\n      A note.\n-->\n';
 
 const pick = <T>(random: () => number, items: readonly T[]): T =>
   items[Math.floor(random() * items.length)]!;
@@ -28,15 +38,11 @@ function bo(random: () => number, word: string): string {
     `<!--ins k3x9-->${word}<!--/k3x9-->`,
     `<!--del k3x9 ${word}-->`,
     `<!--hl k3x9-->${word}<!--/k3x9-->`,
+    `<!--cmt k3x9-->${word}<!--/k3x9-->`,
   ]);
 }
 
-function draw(random: () => number): {
-  text: string;
-  at: number;
-  insert: string;
-  older?: string;
-} {
+function draw(random: () => number): { text: string; at: number; insert: string } {
   const quote = random() < 0.25 ? '> ' : '';
   const marker = pick(random, ['-', '*', '+', '1.', '1)']);
   const loose = random() < 0.3;
@@ -70,10 +76,9 @@ function draw(random: () => number): {
   if (after) lines.push(blank, `${quote}${after}`);
   const body = `${lines.join('\n')}\n`;
   const at = lines.slice(0, caretLine).join('\n').length + 1 + quote.length;
-  const text = body + (body.includes('k3x9') ? LEDGER : '');
-  // Bo's change in the block after, in the same quote: the quote is replaced whole, his change in
-  // it, as at the Epic (an older defect, #2329).
-  return { text, at, insert, ...(quote && where === 'after' && after ? { older: '#2329' } : {}) };
+  const ledger = body.includes('<!--cmt k3x9') ? THREAD_LEDGER : LEDGER;
+  const text = body + (body.includes('k3x9') ? ledger : '');
+  return { text, at, insert };
 }
 
 const bos = (file: string) =>
@@ -92,11 +97,11 @@ describe('items below a list, on random documents (#2215)', () => {
     const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
     for (let seed = 1; seed <= runs; seed++) {
       const random = seeded(seed * 13 + 5);
-      const { text, at, insert, older } = draw(random);
-      if (older) continue;
+      const { text, at, insert } = draw(random);
       if (parse(text).warnings.length > 0) continue;
       // The rule's own shape only: elsewhere the write is the Epic's.
-      if (!itemsFromListAbove(text, [{ from: at, to: at, insert }])) continue;
+      const edits = [{ from: at, to: at, insert }];
+      if (!itemsFromListAbove(text, edits) || !itemsJoinListAbove(text, edits)) continue;
       const label = `seed ${seed} ${JSON.stringify(text.split('\n<!--')[0])} ← ${JSON.stringify(insert)}`;
       let file: string;
       try {
@@ -117,6 +122,10 @@ describe('items below a list, on random documents (#2215)', () => {
       if (file.includes('<!--sub ')) {
         expect(readsOtherAsIs(file), `${label}: reads as its newest view`).toBe(false);
       }
+      // Bo's change in the block after keeps the Epic's write, the insertion as typed, whose
+      // opener's line can part the items from the list in some order (#2320): his marks are held,
+      // not the orders.
+      if (!(markerAfterItems(text, edits) && !file.includes('<!--sub '))) expectSound(label, file);
     }
     expect(written, 'some written').toBeGreaterThan(runs / 10);
   }, 300_000);

@@ -1337,7 +1337,9 @@ function tryRung(
     text: done,
     id,
     unit: {
-      kind: rung.kind,
+      // An item's text that takes in the items written below its list (#2215) is told as the list
+      // item it is, not as a paragraph.
+      kind: rungTo !== rung.to && rung.kind === 'block' ? 'item' : rung.kind,
       rung: index,
       from: rung.from,
       to: rung.to,
