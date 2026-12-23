@@ -365,13 +365,8 @@ async function* follow<S>(
     stop();
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // While the program retries for want of the network, the time it is given to come back.
-  let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  let grace: Promise<'offline'> | undefined;
-  const offline = (): boolean => {
-    const failure = spec.failure?.(state);
-    return failure !== undefined && spec.cause?.(failure) === 'network';
-  };
+  // When the program's unbroken run of retries for want of the network began (#2345).
+  let downSince: number | undefined;
   if (signal.aborted) abort();
   else signal.addEventListener('abort', abort, { once: true });
 
@@ -387,20 +382,8 @@ async function* follow<S>(
             (resolve) => (timer = setTimeout(() => resolve('drained'), DRAIN_MS)),
           ),
       );
-      const got = await Promise.race(grace ? [next, quiet, grace] : [next, quiet]);
+      const got = await Promise.race([next, quiet]);
       clearTimeout(timer);
-      if (got === 'offline') {
-        next.catch(() => {});
-        void lines.return?.()?.catch(() => {});
-        const failure = spec.failure?.(state);
-        if (failure !== undefined) {
-          stop();
-          yield flagged({ type: 'error', message: failure });
-          return;
-        }
-        grace = undefined;
-        continue;
-      }
       if (got === 'drained') {
         next.catch(() => {});
         void lines.return?.()?.catch(() => {});
@@ -409,15 +392,23 @@ async function* follow<S>(
       if (got.done) break;
       const parsed = spec.parse(got.value, state);
       const retrying = spec.held?.(state) === true;
-      // A retry for want of the network is given a few seconds to come back, not the program's
-      // minutes; any other line means the run goes on (#2345).
-      if (retrying && offline()) {
-        grace ??= new Promise<'offline'>(
-          (resolve) => (graceTimer = setTimeout(() => resolve('offline'), NETWORK_GRACE_MS)),
-        );
-      } else if (!retrying && parsed !== null) {
-        clearTimeout(graceTimer);
-        grace = undefined;
+      // A program that can't reach the network retries on its own for minutes, each retry a line.
+      // The network is down while those retries keep coming, and nothing else does: from the
+      // first, it is given NETWORK_GRACE_MS, and a retry for want of the network after that ends
+      // the run. Any other line is a sign of life (a retry that worked, then the answer, however
+      // late; a retry for another reason), and starts the count again: a run that recovered is
+      // never cut, since no retry comes after it (#2345).
+      const failure = retrying ? spec.failure?.(state) : undefined;
+      if (failure !== undefined && spec.cause?.(failure) === 'network') {
+        const now = Date.now();
+        downSince ??= now;
+        if (now - downSince >= NETWORK_GRACE_MS) {
+          stop();
+          yield flagged({ type: 'error', message: failure });
+          return;
+        }
+      } else {
+        downSince = undefined;
       }
       // A retry may still work: it is held back, and reported only if the run then fails.
       if (parsed === null || retrying) continue;
@@ -471,7 +462,6 @@ async function* follow<S>(
   } finally {
     signal.removeEventListener('abort', abort);
     clearTimeout(timer);
-    clearTimeout(graceTimer);
     if (!over) stop();
   }
 }
