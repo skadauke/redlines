@@ -6631,8 +6631,9 @@ function editsWideningAll(
  * A bare line break typed in a block that has a container prefix (an item's indent, a quote's
  * markers) leaves its new line at the left edge, a lazy line of the paragraph. Where that write
  * would replace a unit whose old text takes in another person's pending change (a callout two items
- * deep, #2371), the break is written with the line's continuation prefix instead: the same
- * paragraph to every reader, and the split stands beside their mark, as it does one level up.
+ * deep, #2371), or where it is refused, the break is written with the line's continuation prefix
+ * instead: the same paragraph to every reader, and the split stands beside their mark, as it does
+ * one level up.
  * Elsewhere the break is written as it was typed.
  */
 function breakWithPrefix(
@@ -6660,8 +6661,15 @@ function breakWithPrefix(
         },
       }
     : ctx;
-  const written = editsWideningIn(text, edits, first, widening);
-  if (!foldsOthers(text, written.changes, ctx.author.handle)) return written;
+  let written: TrackedEdits | undefined;
+  let refusal: EditError | undefined;
+  try {
+    written = editsWideningIn(text, edits, first, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    refusal = error;
+  }
+  if (written && !foldsOthers(text, written.changes, ctx.author.handle)) return written;
   let next = 0;
   const again: EditContext = original
     ? {
@@ -6677,9 +6685,12 @@ function breakWithPrefix(
     prefixed = editsWideningIn(text, [{ ...edit, insert: edit.insert + prefix }], again, widening);
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
-    return written;
+    if (written) return written;
+    throw refusal ?? error;
   }
-  return foldsOthers(text, prefixed.changes, ctx.author.handle) ? written : prefixed;
+  if (!foldsOthers(text, prefixed.changes, ctx.author.handle)) return prefixed;
+  if (written) return written;
+  throw refusal!;
 }
 
 /** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
