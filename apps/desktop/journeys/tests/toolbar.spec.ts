@@ -309,7 +309,8 @@ test.describe('the toolbar @views', () => {
       'aria-checked',
       'true',
     );
-    await menu.locator('[data-command="image.size.medium"]').click();
+    // A step of about 12% wider (#2344): the picture is drawn, so it steps from its width.
+    await menu.locator('[data-command="image.size.bigger"]').click();
     expect(await j.text()).toContain('width=');
     await top.click();
     await j.shot('image-menu-after');
