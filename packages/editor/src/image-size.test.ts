@@ -235,6 +235,59 @@ describe('the commands of an image', () => {
     expect(among.filter((id) => id.startsWith('image.align.'))).toEqual([]);
   });
 
+  // A picture that is all of a list item's line is on a line of its own (#2332): the only content of
+  // an item, or the line after a line break in one, in a task, a numbered and a nested item, and in
+  // a quote. It takes Align Left, Center and Right, with Track Changes off and on.
+  describe('a picture that is all of an item’s line (#2332)', () => {
+    const shapes: [string, string][] = [
+      ['the only content of an item', '- Glass chimneys\n- ![](cat.png)\n- Two cans of oil\n'],
+      ['after a line break in an item', '- Cotton wicks\\\n  ![](cat.png)\n- Two cans of oil\n'],
+      ['a task', '- [ ] ![](cat.png)\n'],
+      ['a numbered item', '1. Glass chimneys\n2. ![](cat.png)\n'],
+      ['a nested item', '- Glass chimneys\n  - ![](cat.png)\n'],
+      ['an item in a quote', '> - ![](cat.png)\n'],
+      ['a quote', '> ![](cat.png)\n'],
+    ];
+    for (const [shape, doc] of shapes) {
+      for (const tracking of [false, true]) {
+        it(`${shape}, ${tracking ? 'tracked' : 'untracked'}`, () => {
+          const at = doc.indexOf('![');
+          const editor = load(doc, at + 1);
+          if (tracking) editor.setTracking(true, { inFile: false });
+          const state = editor.getUiState();
+          for (const align of ['left', 'center', 'right']) {
+            expect(state.disabledReasons[`image.align.${align}`]).toBeUndefined();
+          }
+          expect(state.activeCommands).toContain('image.align.left');
+          expect(editor.commands.run('image.align.center')).toBe(true);
+          const text = editor.view.state.doc.toString();
+          const shown = tracking ? newestView(text).text : text;
+          expect(shown).toBe(doc.replace('![](cat.png)', '<img src="cat.png" align="center">'));
+          if (tracking) expect(originalView(text).text).toBe(doc);
+          expect(editor.getUiState().activeCommands).toContain('image.align.center');
+          expect(editor.commands.run('image.align.right')).toBe(true);
+          expect(editor.getUiState().activeCommands).toContain('image.align.right');
+        });
+      }
+    }
+
+    it('keeps a picture beside an item’s words in its line', () => {
+      for (const doc of [
+        '- Wicks ![](cat.png)\n',
+        '- ![](cat.png) wicks\n',
+        '> Wicks ![](cat.png)\n',
+        // (a line that only looks like an item's, in a paragraph: a `2.` can't interrupt one)
+        'Text here\n2. ![](cat.png)\n',
+        '> text\n> 3. ![](cat.png)\n',
+      ]) {
+        const editor = load(doc, doc.indexOf('![') + 1);
+        expect(editor.getUiState().disabledReasons['image.align.center']).toMatch(
+          /line of its own/,
+        );
+      }
+    });
+  });
+
   it('is disabled where there is no image, and the original size where there is no size', () => {
     const none = load('Just words.');
     expect(none.getUiState().enabledCommands).not.toContain('image.size.bigger');

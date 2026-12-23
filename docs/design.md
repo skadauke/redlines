@@ -552,7 +552,7 @@ The window, on the desktop:
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
-  with no alignment (#1866); disabled on an image among words, with the reason), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
+  with no alignment (#1866); disabled on an image among words, with the reason; a picture that is all of a list item's or a quote's line, after its bullet, box or `>`, is on a line of its own and takes it, #2332), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
   picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (its
