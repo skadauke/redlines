@@ -3537,6 +3537,11 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
 | Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
 
+A program that can't reach the network retries on its own, for minutes (Claude Code's retries, Codex's
+reconnects). Redlines gives it five seconds after the first such retry (`NETWORK_GRACE_MS`): if no
+other line has come by then, the run stops and the line says the network is down, with Try Again.
+Any other line before then means the run goes on (#2345).
+
 A program's own words are never the line's: they can hold a path, an address or a token. Only the
 failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
 `packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { RunReach } from '@redlines/agent-process';
+import { NETWORK_GRACE_MS, type RunReach } from '@redlines/agent-process';
 import { describe, expect, it } from 'vitest';
 import type {
   AgentEvent,
@@ -796,6 +796,54 @@ describe('run', () => {
       { type: 'error', message: 'Claude has hit its usage limit.', cause: 'limit' },
     ]);
   });
+
+  it('says the network is down within seconds, not after the program’s own retries (#2345)', async () => {
+    // With the network off, Claude Code retries for minutes, each retry with no HTTP status.
+    const offline = (attempt: number) =>
+      JSON.stringify({
+        type: 'system',
+        subtype: 'api_retry',
+        attempt,
+        max_retries: 10,
+        retry_delay_ms: 500 * 2 ** attempt,
+        error_status: null,
+        error: 'unknown',
+      });
+    const start = fixture('scripted-retry-500.jsonl')[0] ?? '';
+    const hung = fakeProcesses({ lines: [start, offline(1), offline(2)], hang: true });
+    const began = Date.now();
+    const events = await collect(
+      createClaudeProvider(hung.processes, { emptyFolder }).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(Date.now() - began).toBeLessThan(NETWORK_GRACE_MS + 2_000);
+    expect(events.at(-1)).toEqual({
+      type: 'error',
+      message: "Claude can't reach the network.",
+      cause: 'network',
+    });
+    expect(hung.stopped()).toBeGreaterThan(0);
+
+    // Where the network comes back within the grace, the run goes on and answers.
+    const back = fakeProcesses({
+      lines: [
+        start,
+        offline(1),
+        JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Fine.' }),
+      ],
+    });
+    const answered = await collect(
+      createClaudeProvider(back.processes, { emptyFolder }).run(
+        folderRequest,
+        endpoint,
+        new AbortController().signal,
+      ),
+    );
+    expect(answered.at(-1)?.type).toBe('done');
+  }, 15_000);
 
   it('says which failure a failed run is: a sign-in, a limit', async () => {
     const run = async (name: string) => {

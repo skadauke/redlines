@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { NETWORK_GRACE_MS } from '@redlines/agent-process';
 import { describe, expect, it } from 'vitest';
 import type {
   AgentEvent,
@@ -787,6 +788,27 @@ describe('run', () => {
     ]);
     expect(fake.stopped()).toBeGreaterThan(0);
   });
+
+  it('says the network is down within seconds while Codex reconnects (#2345)', async () => {
+    const reconnect = (n: number) =>
+      JSON.stringify({
+        type: 'error',
+        message: `Reconnecting... ${n}/5 (stream disconnected before completion: error sending request)`,
+      });
+    const fake = fakeProcesses({
+      lines: ['{"type":"thread.started","thread_id":"t"}', reconnect(1), reconnect(2)],
+      hang: true,
+    });
+    const began = Date.now();
+    const events = await run(fake);
+    expect(Date.now() - began).toBeLessThan(NETWORK_GRACE_MS + 2_000);
+    expect(events.at(-1)).toEqual({
+      type: 'error',
+      message: "Codex can't reach the network.",
+      cause: 'network',
+    });
+    expect(fake.stopped()).toBeGreaterThan(0);
+  }, 15_000);
 
   it('says so when Codex is gone', async () => {
     const fake = fakeProcesses({ which: null });
