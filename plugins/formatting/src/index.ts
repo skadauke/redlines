@@ -1468,7 +1468,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           // alone, and made without tracking on Make Edit (#1601), or its words said; never written
           // as a replacement that would take their change in.
           const caret = view.state.selection.main;
-          const why = new EditError(says[mine]!, 'would-hide-marks');
+          const why = new EditError(says[mine], 'would-hide-marks');
           if (
             askedUntracked(
               why,
@@ -1478,7 +1478,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           ) {
             return true;
           }
-          notice(says[mine]!);
+          notice(says[mine]);
           return true;
         }
       }
