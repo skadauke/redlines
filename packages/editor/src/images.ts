@@ -760,7 +760,16 @@ function holdSpot(
       if (atSpot && !wrap) {
         // The caret is at the end of the links, as a paste leaves it, where the preview draws the
         // image all the same (`freshImageField`).
-        view.dispatch({ selection: { anchor: end.to }, scrollIntoView: true });
+        // Where Track Changes wrote the links as part of a larger insertion in front of the spot
+        // (an empty paragraph held open with its blank line below, written with them), the end
+        // maps to the insertion's front: the caret goes after the links in it (#2327).
+        const links = paths.map(imageLink).join(' ');
+        let caret = end.to;
+        if (view.state.sliceDoc(caret - links.length, caret) !== links) {
+          const ahead = view.state.sliceDoc(caret, caret + links.length + 512).indexOf(links);
+          if (ahead >= 0) caret += ahead + links.length;
+        }
+        view.dispatch({ selection: { anchor: caret }, scrollIntoView: true });
         // Where the caret rests: the end of the links, or in front of the hidden closer that ends
         // the body's text when that is where the end is (#393), and in front of a closer that
         // hidden lines follow, never between the two.
