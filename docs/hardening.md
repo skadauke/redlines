@@ -330,8 +330,10 @@ An agent's change of blocks written as one replacement (format §3.11, #2187, #2
 `agent-blocks.test.ts`:
 - a random suite over edited and random documents: every change of blocks written whole reads as
   asked, rejected gives the file's bytes back, and reads alike in every order;
-- rows for a pending split, the agent's own, beside the blocks, in a quote and with CRLF;
-- rows that hold a write in a piece of a long file to the file's own write, byte for byte;
+- rows for a pending split, the agent's own, beside the blocks, and in the item above them, in a
+  quote, in an item and with CRLF;
+- rows that hold a write in a piece of a long file to the file's own write, byte for byte, with the
+  edit after or inside each HTML block that a blank line doesn't end;
 - a random suite that holds the quick answer for words changed inside a line to the answer read
   from every block.
 The review's differential compared the writer with the Epic's over 5,348 agent edits: nothing that

@@ -4553,14 +4553,18 @@ widened by the ladder where that is refused):
   the break above the blocks or the one below them: a split runs on to the text after its break, so
   rejecting it would join its line to the replacement's new text in one order of decisions and to
   its old in another (#2305). Every order of deciding the marks from the block above to the one below
-  must give one text, as well;
+  must give one text, and read as its newest view by micromark, as well. The stretch takes in a
+  mark that runs out of it (a split with the break after it, whose blank line starts a block: a split
+  in the item above, #2305's review), a few times over; a stretch that can't be read in bounds counts
+  as reading otherwise, and the edit is then written word by word, as before;
 - it is one substitution, with no marker in its payload, and no other mark inside or next to it;
 - the newest text reads exactly as asked, the original text is as it was, byte for byte, and
   micromark reads the file as its newest view (§3.12's gate).
 
 In a long file the blocks are written in a piece of it (#2305): whole blocks around the edit, three
-on each side, each end a blank line before a line that starts with a letter, outside code, a comment
-and every mark, with the file's ledger after them. The piece's body changes are the file's, and the
+on each side, each end a blank line before a line that starts with a letter, outside code, a comment,
+an HTML block that a blank line doesn't end (`<pre>`, `<script>`, `<style>`, `<textarea>`, `<?`, a
+declaration, CDATA) and every mark, with the file's ledger after them. The piece's body changes are the file's, and the
 file's ledger is written with the piece's new entries. The file with them is then read once, whole,
 and must hold every mark it had, read as asked in its newest view and as before in its original, and
 be read by micromark as its newest view. Where any of that fails, the file is written whole.
