@@ -4498,7 +4498,10 @@ its kind and the containers it is in, and each quote and item where it starts). 
 share at the start and at the end are left out. If blocks are left on both sides and they differ, in
 number or, pair by pair, in kind or in the kinds of the containers they are in, the edit changes
 what kind of block something is (an item made a heading), or joins or splits blocks (a two-item list
-made one paragraph, a paragraph parted in two). Such an edit is written as one substitution of the
+made one paragraph, a paragraph parted in two). A heading's level is its kind (`readBlocks` reads
+`h1` to `h6`), so `# A` made `### A` is one replacement too. Words changed inside one line, in text
+that can't change a block (letters, digits, spaces and `.,;!?'"()`, after a letter on a line that
+no definition, HTML, fence or `$$` starts), are known to change none without reading the blocks. Such an edit is written as one substitution of the
 whole blocks it changes, old blocks to new, as a replacement by rule is (§3.12): the widening ladder
 starts at those blocks, from the first one's line inside its quotes to the last one's end, and goes
 out to their list or container where they alone don't read as asked. The substitution is the
@@ -4506,14 +4509,27 @@ edit's only mark, and the editor draws its old text as the blocks they were, str
 ones (design §4).
 
 It is written only where all of this holds, and otherwise the edit goes on to the comparison below,
-with the same ids, and is written word by word exactly as it would be without this rule:
+with the same ids, and is written exactly as it would be without this rule (word by word, or
+widened by the ladder where that is refused):
 
 - its old text holds no other person's pending change or comment, no change ends at its edges (the
   guard of #808), and none of the agent's own pending changes is folded into it, so that rejecting it
   gives back the file's bytes as they were and accepting it gives the agent's text;
+- no pending split or other change of a line break, anyone's, the agent's own included, stands on
+  the break above the blocks or the one below them: a split runs on to the text after its break, so
+  rejecting it would join its line to the replacement's new text in one order of decisions and to
+  its old in another (#2305). Every order of deciding the marks from the block above to the one below
+  must give one text, as well;
 - it is one substitution, with no marker in its payload, and no other mark inside or next to it;
 - the newest text reads exactly as asked, the original text is as it was, byte for byte, and
   micromark reads the file as its newest view (§3.12's gate).
+
+In a long file the blocks are written in a piece of it (#2305): whole blocks around the edit, three
+on each side, each end a blank line before a line that starts with a letter, outside code, a comment
+and every mark, with the file's ledger after them. The piece's body changes are the file's, and the
+file's ledger is written with the piece's new entries. The file with them is then read once, whole,
+and must hold every mark it had, read as asked in its newest view and as before in its original, and
+be read by micromark as its newest view. Where any of that fails, the file is written whole.
 
 An edit inside blocks that keep their kinds (words, a list number, an item rewritten as an item),
 an edit that only adds blocks or only takes them away, and blocks that `readBlocks` can't read (a

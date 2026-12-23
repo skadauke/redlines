@@ -3303,8 +3303,8 @@ chat panel; and Ask, a question about a selection (§8.5).
   word or phrase it changed.
 - A change of blocks reads as one change: an item made a heading, a list made a paragraph, or two
   paragraphs joined is one replacement of the whole blocks, drawn as the old blocks struck above the
-  new, unless another person's pending change is in them, when it is written word by word (format
-  §3.11, #2187).
+  new, unless another person's pending change is in them, or a change of a line break stands beside
+  them, when it is written as before (format §3.11, #2187).
 - If someone edits the text under a pending suggestion, its marks stay valid, and the thread says
   "Text changed since this suggestion".
 - Each edit can carry its reason in the mark's `note`.

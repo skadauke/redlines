@@ -2,7 +2,7 @@
 // replacement of the whole blocks, old to new, which the editor draws as the old blocks struck
 // above the new (#2187). An edit inside a block is written word by word, as before.
 import { describe, expect, it } from 'vitest';
-import { changedBlocks, suggestReplaceAsOne, wordsInALine } from './agent.ts';
+import { blockPieces, changedBlocks, suggestReplaceAsOne, wordsInALine } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
@@ -190,6 +190,120 @@ describe('what stays word by word', () => {
   });
 });
 
+describe('a change of a line break beside the blocks keeps the edit as before (#2305)', () => {
+  // The agent's own split ends at the text after its break: a replacement of the blocks there is
+  // decided with it, and rejecting the split joins its line to the replacement's new text or to
+  // its old, by the order of decisions. Such an edit is written as before, as a new split.
+  const rows: [string, string, string, string][] = [
+    [
+      'a paragraph made a heading',
+      'One alpha<!--split p3dm-->\n\nNext para.',
+      'Next para.',
+      '## Next para.',
+    ],
+    [
+      'a paragraph made an item',
+      'One alpha<!--split p3dm-->\n\nNext para.\n\nAfter.',
+      'Next para.',
+      '- Next para.',
+    ],
+    ['in a quote', '> One alpha<!--split p3dm-->\n>\n> Next para.', 'Next para.', '## Next para.'],
+  ];
+  for (const eol of ['\n', '\r\n']) {
+    it.each(rows)(`%s${eol === '\n' ? '' : ', with CRLF'}`, (label, body, old, added) => {
+      const crlf = (s: string) => s.replace(/\n/g, eol);
+      const text = file(crlf(body), { p3dm: 'claude-ada' }).replace(/\r?\n/g, eol);
+      const done = suggestReplaceAsOne(text, crlf(old), crlf(added), context(claudeAda, IDS));
+      const out = applyChanges(text, done.changes);
+      expect(
+        parse(out).marks.some((m) => m.kind === 'sub'),
+        label,
+      ).toBe(false);
+      expect(newestView(out).text, label).toBe(
+        newestView(text).text.replace(crlf(old), crlf(added)),
+      );
+      expectSound(label, out);
+    });
+  }
+});
+
+describe('in a long file, the blocks are written in a piece of it (#2305)', () => {
+  // A long file with pending marks of Ada's and Bo's, a quote, a fence with blank lines in it and
+  // a list: each edit is written in a piece of the file, and must be the bytes the file's write is.
+  const section = (i: number, id?: string) =>
+    [
+      `## Part ${i}`,
+      '',
+      id ? `Para ${i} alpha <!--ins ${id}-->beta <!--/${id}-->gamma.` : `Para ${i} alpha beta.`,
+      '',
+      `- item ${i} one`,
+      `- item ${i} two`,
+      '',
+      `> Quote ${i} here.`,
+      '',
+      '```',
+      `code ${i}`,
+      '',
+      'More code.',
+      '```',
+      '',
+      `Last ${i} words.`,
+      '',
+    ].join('\n');
+  const ids = ['b2c3', 'd4f5', 'g6h7', 'j8k9', 'm2n3', 'p4q5', 'r6s7', 't8v9'];
+  const marks: Record<string, string> = {};
+  const parts: string[] = [];
+  for (let i = 0; i < 700; i++) {
+    const id = i % 90 === 3 ? ids[(i - 3) / 90] : undefined;
+    if (id) marks[id] = i % 2 ? 'ada' : 'bo';
+    parts.push(section(i, id));
+  }
+  const body = parts.join('\n');
+  const rows: [string, string, string][] = [
+    ['an item made a heading', '- item 350 one', '## item 350 one'],
+    ['a list made a paragraph', '- item 350 one\n- item 350 two', 'item 350 one, item 350 two'],
+    [
+      'two paragraphs joined',
+      'Para 350 alpha beta.\n\n- item 350 one',
+      'Para 350 alpha beta. item 350 one',
+    ],
+    ['a block in a quote', '> Quote 350 here.', '> ## Quote 350 here.'],
+    ['beside another person’s mark', 'Para 273 alpha', '# Para 273 alpha'],
+    ['near the start', '- item 0 one', '## item 0 one'],
+    ['near the end', 'Last 699 words.', '- Last 699 words.'],
+    ['a fence opened, which is refused', 'Last 350 words.', '```\nLast 350 words.'],
+    ['a setext heading', 'Last 350 words.', 'Last 350 words.\n==='],
+    ['a word', 'Para 350 alpha', 'Para 350 omega'],
+  ];
+  it.each(rows)('%s', (label, old, added) => {
+    const text = file(body, marks);
+    expect(text.length).toBeGreaterThan(blockPieces.from);
+    const write = () => {
+      try {
+        const done = suggestReplaceAsOne(text, old, added, context(claudeAda, IDS));
+        return applyChanges(text, done.changes).replace(/group: [a-z0-9]{4}/g, 'group: G');
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+        return `refused: ${error.message}`;
+      }
+    };
+    const inPiece = write();
+    const was = blockPieces.from;
+    blockPieces.from = Infinity;
+    try {
+      const whole = write();
+      let at = 0;
+      while (at < inPiece.length && inPiece[at] === whole[at]) at++;
+      expect(inPiece.slice(at - 120, at + 200), label).toBe(whole.slice(at - 120, at + 200));
+    } finally {
+      blockPieces.from = was;
+    }
+    if (!inPiece.startsWith('refused')) {
+      expect(newestView(inPiece).text, label).toBe(newestView(text).text.replace(old, added));
+    }
+  });
+});
+
 describe('random documents with other people’s marks', () => {
   const strip = (line: string) => line.replace(/^(?:[ \t]*(?:>|[-*+]|\d+[.)]|#{1,6})[ \t]+)+/, '');
   it('writes every change of blocks as one sound replacement, or as before, never folding a mark', () => {
@@ -242,7 +356,11 @@ describe('random documents with other people’s marks', () => {
             continue;
           whole++;
           expect(newestView(out).text, label).toBe(asked);
-          expect(before(applyChanges(out, reject(out, id))), label).toBe(before(text));
+          // The agent's own pending marks are edited in place (format.md, "Your own pending
+          // changes"): rejecting the new mark gives the file's bytes back only where there were none.
+          if (others.every((mark) => parse(text).ledger.marks[mark.id]?.by !== 'claude-ada')) {
+            expect(before(applyChanges(out, reject(out, id))), label).toBe(before(text));
+          }
           expectSound(label, out);
         }
       });
@@ -265,6 +383,16 @@ describe('changedBlocks reads no blocks for words changed inside a line (#2187)'
     ['a line', 'One two.', 'One\n\ntwo.', false],
     ['a definition made a paragraph', '[a]: /b\n', '[a]: /b c\n', false],
     ['an HTML block’s end', '<pre>\nx\n</pre>\n\nAfter.', '<pre>\nx\n</prex>\n\nAfter.', false],
+    ['a number after a marker', '- one\n- two', '- 1. one\n- two', false],
+    ['a number typed under a list', '- one\n\nPara here.', '- one\n\n1. Para here.', false],
+    ['a setext underline of =', 'Title\nunder', 'Title\n=====', false],
+    ['a setext underline of -', 'Title\nunder', 'Title\n---', false],
+    ['a table’s delimiter row', 'a | b\nc d', 'a | b\n--|--', false],
+    ['a definition’s label', '[ab]: /x\n\nSee [ab].', '[abc]: /x\n\nSee [ab].', false],
+    ['a comment opened', 'One two.\n\nThree.', 'One <!-- two.\n\nThree.', false],
+    ['an autolink opened', 'One two.', 'One <https://x two.', false],
+    ['a fence’s info', '```js\nx\n```', '```jsx\nx\n```', false],
+    ['trailing spaces', 'One two\nthree', 'One two  \nthree', true],
   ];
   it.each(rows)('%s', (_name, before, after, quick) => {
     expect(wordsInALine(before, after)).toBe(quick);

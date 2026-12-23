@@ -19,12 +19,14 @@ import { GRID_TRACK } from './grid-table.ts';
 import { NO_FINE_FORM, fineEdits, trackedEdits as widenedEdits } from './track.ts';
 import { recordIds } from './edits-widen.ts';
 import type { TrackedEdits } from './track.ts';
-import type { EditContext, Parsed, Range, TextChange } from './types.ts';
-import { closerRange } from './blocks.ts';
+import type { DocView, EditContext, MarkRange, Parsed, Range, TextChange } from './types.ts';
+import { bodyStart, closerRange } from './blocks.ts';
 import { emptiedFormats } from './emptied-formats.ts';
 import { newestView, originalView } from './views.ts';
-import { Untrackable, readsOtherMicromark, widen } from './widen.ts';
+import { Untrackable, ordersDifferNear, readsOtherMicromark, widen } from './widen.ts';
 import { readBlocks } from './block-read.ts';
+import { normalizeLedger } from './ledger-order.ts';
+import { setLedger } from './ledger-write.ts';
 import type { BlockRead } from './block-read.ts';
 
 /** The text editor tool's messages, which models are trained on. */
@@ -460,6 +462,78 @@ function replayable(random: EditContext['random']): {
 /** A tag alone on its line in a new text, with a line break after it. */
 const PARTED_TAG = /(?:^|\n)[ \t>]*<[A-Za-z][^<>\n]*>[ \t]*\r?\n/;
 
+/** The most text read in every order around a replacement: past it, only the rule above holds. */
+const MOST_AROUND = 20_000;
+
+/**
+ * Whether the marks from the block above `from` to the block below `to` (four at most) give one
+ * text in one order of deciding them and another in another. Only that stretch is read, with the
+ * ledger after it, so that the cost doesn't grow with the file; a mark that runs out of it, or a
+ * stretch past `MOST_AROUND`, isn't read.
+ */
+function ordersDifferAround(out: string, parsed: Parsed, from: number, to: number): boolean {
+  const { above, below } = breaksAround(out, from, to);
+  const ledger = parsed.ledgerRange?.from ?? out.length;
+  const blank = /\r?\n[ \t]*\r?\n/g;
+  let start = 0;
+  for (const found of out.slice(0, above).matchAll(blank)) start = found.index + found[0].length;
+  blank.lastIndex = below;
+  const next = blank.exec(out);
+  const end = next && next.index < ledger ? next.index : ledger;
+  if (end - start > MOST_AROUND) return false;
+  for (const mark of parsed.marks) {
+    for (const part of mark.segments) {
+      const stop = (part.close ?? part.open).to;
+      if (stop > start && part.open.from < end && (part.open.from < start || stop > end)) {
+        return false;
+      }
+    }
+  }
+  const eol = out.includes('\r\n') ? '\r\n' : '\n';
+  const cut = out.slice(start, end) + eol + eol + out.slice(ledger);
+  return ordersDifferNear(cut, 0, end - start);
+}
+
+/** From the end of the text above `from` to the start of the text below `to`: the breaks, blank
+ * lines and quote markers on both sides of the blocks. */
+function breaksAround(out: string, from: number, to: number): { above: number; below: number } {
+  let above = from;
+  while (above > 0 && /[\s>]/.test(out[above - 1]!)) above--;
+  let below = to;
+  while (below < out.length && /[\s>]/.test(out[below]!)) below++;
+  return { above, below };
+}
+
+/**
+ * Whether a pending change of a line break, anyone's, the agent's own included, stands on the
+ * break before the replaced blocks or the one after them: a split ends at the text after its
+ * break, so a replacement there is decided with it, and every order of decisions would not read
+ * alike (a split rejected joins its line to the replacement's new text, or to its old).
+ */
+function breakChangeBeside(
+  out: string,
+  from: number,
+  to: number,
+  marks: readonly MarkRange[],
+  self: MarkRange,
+): boolean {
+  const { above, below } = breaksAround(out, from, to);
+  return marks.some(
+    (other) =>
+      other !== self &&
+      other.segments.some((part) => {
+        const end = (part.close ?? part.open).to;
+        const touches =
+          (part.open.from <= from && end >= above) || (part.open.from <= below && end >= to);
+        if (!touches) return false;
+        const inner = part.close ? out.slice(part.open.to, part.close.from) : '';
+        return (
+          other.kind === 'split' || (other.payload ?? '').includes('\n') || /[\r\n]/.test(inner)
+        );
+      }),
+  );
+}
+
 /** The written edit, where it is one replacement holding no other mark and next to none, and the
  * file it makes reads as asked: its newest view `asked`, its original view as before, and micromark
  * reading it as its newest view. The form that reads alike in every order of decisions (format
@@ -471,7 +545,8 @@ function loneReplacement(
 ): TrackedEdits | undefined {
   const out = applyChanges(text, written.changes);
   const [id, ...more] = written.markIds;
-  const marks = parse(out).marks;
+  const parsed = parse(out);
+  const marks = parsed.marks;
   const mark = marks.find((found) => found.id === id);
   const segment = mark?.segments[0];
   if (
@@ -490,12 +565,15 @@ function loneReplacement(
             (part.close ?? part.open).to >= segment.open.from,
         ),
     ) ||
+    breakChangeBeside(out, segment.open.from, segment.close.to, marks, mark) ||
     readsOtherMicromark(text, written.changes) ||
     newestView(out).text !== asked ||
     originalView(out).text !== originalView(text).text
   ) {
     return undefined;
   }
+  // As well: every order of deciding the marks from the block above to the one below gives one text.
+  if (ordersDifferAround(out, parsed, segment.open.from, segment.close.to)) return undefined;
   return written;
 }
 
@@ -555,6 +633,16 @@ export function changedBlocks(
   quick = true,
 ): { first: number; last: number } | undefined {
   if (quick && wordsInALine(before, after)) return undefined;
+  const lines = blocksChanged(before, after);
+  return lines && { first: lines.first, last: lines.last };
+}
+
+/** `changedBlocks` read in full, with how many blocks are the same before (`head`) and after
+ * (`tail`) the changed ones. */
+function blocksChanged(
+  before: string,
+  after: string,
+): { first: number; last: number; head: number; tail: number } | undefined {
   const read = (text: string) => readBlocks(text.replace(/\r\n/g, '\n'));
   const old = read(before);
   const made = read(after);
@@ -581,7 +669,7 @@ export function changedBlocks(
     first = Math.min(first, block.first);
     last = Math.max(last, block.last);
   }
-  return { first, last };
+  return { first, last, head, tail };
 }
 
 /**
@@ -605,49 +693,249 @@ function blocksAsOne(
     const view = newestView(text);
     const start = uniqueMatch(view.text, before);
     const asked = view.text.slice(0, start) + after + view.text.slice(start + before.length);
-    const lines = changedBlocks(view.text, asked);
-    if (!lines) return undefined;
-    // The blocks' lines in the newest view, from the first line's text inside its quotes.
-    const starts = [0];
-    for (const end of view.text.matchAll(/\n/g)) starts.push(end.index + 1);
-    const lineFrom = starts[lines.first]!;
-    const lineTo = (starts[lines.last + 1] ?? view.text.length + 1) - 1;
-    const quotes = /^(?:[ ]{0,3}>[ ]?)*/.exec(view.text.slice(lineFrom, lineTo))![0].length;
-    const blocks = {
-      from: lineFrom + quotes,
-      to: lineTo - (view.text[lineTo - 1] === '\r' ? 1 : 0),
-    };
-    let head = 0;
-    while (head < before.length && head < after.length && before[head] === after[head]) head++;
-    let tail = 0;
-    while (
-      tail < before.length - head &&
-      tail < after.length - head &&
-      before[before.length - 1 - tail] === after[after.length - 1 - tail]
-    ) {
-      tail++;
+    if (wordsInALine(view.text, asked)) return undefined;
+    // In a long file, the blocks are written in a piece of it, a few blocks on each side with the
+    // ledger after them, so that the cost does not grow with the file (#2305); the file with the
+    // piece's changes is then read whole once.
+    const piece =
+      text.length > blockPieces.from ? pieceAround(text, view, start, before.length) : null;
+    // Where the piece isn't written, the ids it drew are given again to the file's write.
+    const ids = replayable(ctx.random);
+    if (piece) {
+      const local = piece.view.text;
+      const at = start - piece.viewFrom;
+      const pieceAsked = local.slice(0, at) + after + local.slice(at + before.length);
+      const written = blocksIn(
+        piece.text,
+        local,
+        at,
+        before,
+        after,
+        pieceAsked,
+        {
+          ...ctx,
+          ...ids.first,
+        },
+        true,
+      );
+      if (written !== 'whole') {
+        if (!written) return undefined;
+        const changes = piece.toFile(written.changes, applyChanges(piece.text, written.changes));
+        if (changes && readsAsAsked(text, changes, asked, written.markIds[0]!)) {
+          return { ...written, changes };
+        }
+      }
     }
-    const edit = {
-      from: start + head,
-      to: start + before.length - tail,
-      insert: after.slice(head, after.length - tail),
-    };
-    const done = widen(text, [edit], ctx, false, blocks);
-    if (done.held.length > 0 || done.touchingOthers.length > 0 || done.folded.length > 0) {
-      return undefined;
-    }
-    // No mark or comment of the file, anyone's, is taken into the old text, escaped as text of it.
-    const kept = new Set(parse(applyChanges(text, done.changes)).marks.map((mark) => mark.id));
-    if (parse(text).marks.some((mark) => !kept.has(mark.id))) return undefined;
-    return loneReplacement(
-      text,
-      { changes: done.changes, markIds: [done.id], extendedIds: [] },
-      asked,
-    );
+    const whole = { ...ctx, ...(piece ? ids.again : {}) };
+    const written = blocksIn(text, view.text, start, before, after, asked, whole, false);
+    return written === 'whole' ? undefined : written;
   } catch (error) {
     if (error instanceof EditError || error instanceof Untrackable) return undefined;
     throw error;
   }
+}
+
+/** A file longer than `from` is written in a piece of it (`pieceAround`); tests set it, to compare
+ * a write in a piece with the file's. */
+export const blockPieces = { from: 50_000 };
+/** The whole blocks on each side of the changed ones that the piece holds. */
+const PIECE_MARGIN = 3;
+/** How far from the edit a piece may reach, on each side. */
+const PIECE_REACH = 64_000;
+
+/**
+ * `blocksAsOne` in `text` (a file, or a piece of one), whose newest view is `viewText`, with the
+ * edit at `start`. With `inPiece`, `'whole'` where the change reaches the piece's first or last
+ * block: the file is written whole instead.
+ */
+function blocksIn(
+  text: string,
+  viewText: string,
+  start: number,
+  before: string,
+  after: string,
+  asked: string,
+  ctx: EditContext,
+  inPiece: boolean,
+): TrackedEdits | undefined | 'whole' {
+  const lines = blocksChanged(viewText, asked);
+  if (!lines) return undefined;
+  if (inPiece && (lines.head < PIECE_MARGIN - 1 || lines.tail < PIECE_MARGIN - 1)) return 'whole';
+  // The blocks' lines in the newest view, from the first line's text inside its quotes.
+  const starts = [0];
+  for (const end of viewText.matchAll(/\n/g)) starts.push(end.index + 1);
+  const lineFrom = starts[lines.first]!;
+  const lineTo = (starts[lines.last + 1] ?? viewText.length + 1) - 1;
+  const quotes = /^(?:[ ]{0,3}>[ ]?)*/.exec(viewText.slice(lineFrom, lineTo))![0].length;
+  const blocks = {
+    from: lineFrom + quotes,
+    to: lineTo - (viewText[lineTo - 1] === '\r' ? 1 : 0),
+  };
+  let head = 0;
+  while (head < before.length && head < after.length && before[head] === after[head]) head++;
+  let tail = 0;
+  while (
+    tail < before.length - head &&
+    tail < after.length - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  const edit = {
+    from: start + head,
+    to: start + before.length - tail,
+    insert: after.slice(head, after.length - tail),
+  };
+  const done = widen(text, [edit], ctx, false, blocks);
+  if (done.held.length > 0 || done.touchingOthers.length > 0 || done.folded.length > 0) {
+    return undefined;
+  }
+  // No mark or comment of the file, anyone's, is taken into the old text, escaped as text of it.
+  const kept = new Set(parse(applyChanges(text, done.changes)).marks.map((mark) => mark.id));
+  if (parse(text).marks.some((mark) => !kept.has(mark.id))) return undefined;
+  return loneReplacement(
+    text,
+    { changes: done.changes, markIds: [done.id], extendedIds: [] },
+    asked,
+  );
+}
+
+/**
+ * Whether `text` with `changes`, written in a piece of it, holds the replacement `id` and every
+ * mark it had, reads as `asked` in its newest view and as before in its original, and is read by
+ * micromark as its newest view where the changes are: the file read whole, once.
+ */
+function readsAsAsked(
+  text: string,
+  changes: readonly TextChange[],
+  asked: string,
+  id: string,
+): boolean {
+  const out = applyChanges(text, changes);
+  const ids = new Set(parse(out).marks.map((mark) => mark.id));
+  return (
+    ids.has(id) &&
+    parse(text).marks.every((mark) => ids.has(mark.id)) &&
+    newestView(out).text === asked &&
+    originalView(out).text === originalView(text).text &&
+    !readsOtherMicromark(text, changes)
+  );
+}
+
+interface Piece {
+  /** The piece: whole blocks of the file around the edit, then the file's ledger. */
+  text: string;
+  view: DocView;
+  /** Where the piece's body starts in the file's newest view. */
+  viewFrom: number;
+  /** The piece's changes as the file's, `out` the piece with them: its body's, and the file's ledger
+   * with the new entries and people of the piece's; null where a change is in neither. */
+  toFile(changes: readonly TextChange[], out: string): TextChange[] | null;
+}
+
+/**
+ * Whole blocks of `text` around the newest view's `[start, start + length)`, `PIECE_MARGIN` on
+ * each side, with the ledger after them. Each end is a blank line followed by a line of text at
+ * the start of its line, outside code, a comment and every mark. Null where there is no ledger, or
+ * no such ends near the edit, or the piece's newest view is not the file's there.
+ */
+function pieceAround(text: string, view: DocView, start: number, length: number): Piece | null {
+  const parsed = parse(text);
+  const ledger = parsed.ledgerRange;
+  if (!ledger) return null;
+  const body = bodyStart(text);
+  let end = ledger.from;
+  while (end > body && /\s/.test(text[end - 1]!)) end--;
+  const from = view.map.toSource(start, 1);
+  const to = Math.max(from, view.map.toSource(start + length, -1));
+  // A line that starts a paragraph whatever is above it, after a blank line.
+  const opens = (at: number) =>
+    /^\p{L}/u.test(text[at] ?? '') && /\n[ \t]*\r?\n$/.test(text.slice(Math.max(0, at - 40), at));
+  const crossed = (at: number) =>
+    parsed.marks.some((mark) =>
+      mark.segments.some((part) => part.open.from < at && (part.close ?? part.open).to >= at - 2),
+    );
+  let pieceFrom = body;
+  let found = 0;
+  for (let at = text.lastIndexOf('\n', from - 1); at > body; at = text.lastIndexOf('\n', at - 1)) {
+    if (from - at > PIECE_REACH) return null;
+    if (opens(at + 1) && !crossed(at + 1) && ++found === PIECE_MARGIN) {
+      pieceFrom = at + 1;
+      break;
+    }
+  }
+  let pieceTo = end;
+  found = 0;
+  for (let at = text.indexOf('\n', to); at >= 0 && at < end; at = text.indexOf('\n', at + 1)) {
+    if (at - to > PIECE_REACH) return null;
+    if (opens(at + 1) && !crossed(at + 1) && ++found === PIECE_MARGIN) {
+      // The end of the text before the blank line.
+      pieceTo = at;
+      while (pieceTo > to && /\s/.test(text[pieceTo - 1]!)) pieceTo--;
+      break;
+    }
+  }
+  if (pieceFrom === body && pieceTo === end) return null;
+  if (crossed(pieceTo + 1) || openAt(text, body, pieceFrom)) return null;
+  const eol = eolOf(text);
+  const head = text.slice(pieceFrom, pieceTo);
+  const gap = eol + eol;
+  const piece = head + gap + text.slice(ledger.from);
+  const pieceView = newestView(piece);
+  const viewFrom = view.map.fromSource(pieceFrom);
+  const viewTo = view.map.fromSource(pieceTo);
+  const shown = view.text.slice(viewFrom, viewTo);
+  if (!pieceView.text.startsWith(shown) || /\S/.test(pieceView.text.slice(shown.length))) {
+    return null;
+  }
+  if (start < viewFrom || start + length > viewTo) return null;
+  return {
+    text: piece,
+    view: pieceView,
+    viewFrom,
+    toFile(changes, out) {
+      // The body's changes are the piece's, moved; the ledger is written for the whole body, which
+      // the piece's ledger can't be: it would drop the entries of marks outside the piece.
+      const inBody: TextChange[] = [];
+      for (const change of changes) {
+        if (change.to <= head.length) {
+          inBody.push({ ...change, from: change.from + pieceFrom, to: change.to + pieceFrom });
+        } else if (change.from < head.length + gap.length) return null;
+      }
+      const written = parse(out).ledger;
+      const had = parsed.ledger;
+      const marks = { ...had.marks };
+      for (const [id, entry] of Object.entries(written.marks))
+        if (!(id in marks)) marks[id] = entry;
+      const merged = { ...had, people: written.people, marks };
+      const body = applyChanges(text, inBody);
+      const shift = body.length - text.length;
+      const atLedger = ledger.from + shift;
+      const inLedger = setLedger(body, normalizeLedger(body, merged));
+      if (inLedger.some((change) => change.from < atLedger)) return null;
+      return [
+        ...inBody,
+        ...inLedger.map((change) => ({
+          ...change,
+          from: change.from - shift,
+          to: change.to - shift,
+        })),
+      ];
+    },
+  };
+}
+
+/** Whether a fence or a comment opened in `text` between `from` and `at` is still open at `at`. */
+function openAt(text: string, from: number, at: number): boolean {
+  const stretch = text.slice(from, at);
+  if (stretch.lastIndexOf('<!--') > stretch.lastIndexOf('-->')) return true;
+  let fence: string | null = null;
+  for (const found of stretch.matchAll(/^ {0,3}(`{3,}|~{3,})/gm)) {
+    const run = found[1]!;
+    if (fence === null) fence = run;
+    else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+  }
+  return fence !== null;
 }
 
 /**
