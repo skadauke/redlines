@@ -116,10 +116,8 @@ for (const textSize of [0.5, 1, 1.5, 2]) {
     });
     await write(j, '');
     await j.press('Escape');
-    await j.page
-      .locator('.cm-content')
-      .getByText('The lamp is lit at dusk')
-      .click({ clickCount: 3 });
+    // Selected through the editor: at 50% text the card shown from its dot can stand over it.
+    await j.selectText('The lamp is lit at dusk');
     await j.press('Alt+Meta+m');
     await eachZoom(j, 'New comment');
   });
