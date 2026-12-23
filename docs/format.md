@@ -6464,8 +6464,8 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
     can't be typed in: the table would be misread. Type in a cell." Any character there leaves a
     line that pandoc misreads, and no cell is on the line to take it.
   - a tracked change in or right beside a table that is not written as the replacement, or whose
-    replacement would leave a marker against the table: "A change in a grid table can't be tracked
-    here.", after which the editor asks whether to make the edit without tracking. The writer that
+    replacement would leave a marker against the table, or take another person's change in: "A change
+    in or beside a grid table can't be tracked here.", after which the editor asks whether to make the edit without tracking. The writer that
     is asked for the fine forms alone (`fineEdits`) says it for every edit in a table, and the
     editor, or the writer of an agent's edit (§3.11), then writes the replacement; a keystroke at
     several carets is not written as a replacement anywhere (§3.12), and is asked about.
