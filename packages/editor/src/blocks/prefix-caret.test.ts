@@ -118,4 +118,30 @@ describe('← from a text’s start into hidden container syntax (#2309)', () =>
     editor.view.dispatch({ selection: EditorSelection.cursor(line.from + 4) });
     expect(put(editor, line.from + 3)).toEqual({ line: 1, column: 10 });
   });
+
+  it('from the open line too, past the blank quote line: a letter keeps the paragraphs apart', () => {
+    // The issue's second shape: Return at the start of the item's second paragraph, then ←.
+    const editor = load(`> - Intro.\n>\n>   apples pears\n\nAfter.${LEDGER}`);
+    returnAt(editor, 'apples');
+    // The open line, its markers hidden behind `>   `, the caret at its text's start.
+    const head = editor.view.state.selection.main.head;
+    expect(editor.view.state.doc.lineAt(head)).toMatchObject({ number: 3 });
+    expect(put(editor, head - 1)).toEqual({ line: 1, column: 10 });
+    editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });
+    const newest = newestView(editor.getDoc()).text;
+    expect(newest).toMatch(/^> - Intro\.x\n>\n>   apples pears\n/);
+  });
+
+  it('from in front of a code fence in an item: to the end of the item’s text', () => {
+    const editor = load(`- item\n\n  \`\`\`js\n  x\n  \`\`\`\n\nAfter.${LEDGER}`);
+    const fence = editor.view.state.doc.line(3);
+    editor.view.dispatch({ selection: EditorSelection.cursor(fence.from + 2) });
+    expect(put(editor, fence.from + 1)).toEqual({ line: 1, column: 6 });
+  });
+
+  it('on the document’s first line: stays at the text’s start, with no text above', () => {
+    const editor = load(`> Intro.\n\nAfter.${LEDGER}`);
+    editor.view.dispatch({ selection: EditorSelection.cursor(2) });
+    expect(put(editor, 1)).toEqual({ line: 1, column: 2 });
+  });
 });

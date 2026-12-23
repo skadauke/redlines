@@ -731,20 +731,41 @@ describe('⇧⌥↑ and ⇧⌥↓ by paragraph', () => {
   );
 });
 
+// The word move: ⌥ on the Mac, Ctrl elsewhere (`Mod`, as these tests run off the Mac). Ctrl+←
+// off the Mac went to column 0 before #2309's review, where the caret can't rest any more.
 describe('⌥← and ⌥→ across a break', () => {
   scriptRows(
     both([
       {
         name: '⌥← at the start of a paragraph: over the break, by a word from the end above',
         doc: 'One two.⏎⏎‸Three.',
-        keys: ['Alt-ArrowLeft'],
+        keys: ['Mod-ArrowLeft'],
         expect: { caret: 'One two‸.⏎⏎Three.', file: 'One two.⏎⏎Three.' },
       },
       {
         name: '⌥→ at the end of a paragraph: over the break, by a word from the start below',
         doc: 'One two.‸⏎⏎Three four.',
-        keys: ['Alt-ArrowRight'],
+        keys: ['Mod-ArrowRight'],
         expect: { caret: 'One two.⏎⏎Three‸ four.', file: 'One two.⏎⏎Three four.' },
+      },
+    ]),
+  );
+});
+
+describe('the word move to the start, off the Mac too (#2309)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'Ctrl+← (⌥← on the Mac) through a list: every word, to the first',
+        doc: '- one⏎- two⏎- three‸',
+        keys: Array<'Mod-ArrowLeft'>(6).fill('Mod-ArrowLeft'),
+        expect: { caret: '- ‸one⏎- two⏎- three', file: '- one⏎- two⏎- three' },
+      },
+      {
+        name: 'Ctrl+← (⌥← on the Mac) through a quote: every word, to the first',
+        doc: '> Intro.⏎⏎> apples pears‸',
+        keys: Array<'Mod-ArrowLeft'>(6).fill('Mod-ArrowLeft'),
+        expect: { caret: '> ‸Intro.⏎⏎> apples pears', file: '> Intro.⏎⏎> apples pears' },
       },
     ]),
   );
@@ -756,7 +777,7 @@ describe('⇧⌥← and ⇧⌥→ across a break', () => {
       {
         name: '⇧⌥← at the start of a paragraph: the selection runs over the break',
         doc: 'One two.⏎⏎‸Three.',
-        keys: ['Shift-Alt-ArrowLeft'],
+        keys: ['Mod-Shift-ArrowLeft'],
         expect: { caret: 'One two[.⏎⏎]Three.', file: 'One two.⏎⏎Three.' },
       },
     ]),
