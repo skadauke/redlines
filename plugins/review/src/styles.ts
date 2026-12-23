@@ -144,6 +144,15 @@ export const reviewThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   '.rl-note-old': { color: 'var(--rl-ink-2)', textDecoration: 'line-through' },
   '.rl-note-change + .rl-note-text': { marginTop: notePx(2), color: 'var(--rl-ink-2)' },
+  // Other people's pending changes that the change holds, which accepting it settles (#2325).
+  '.rl-note-held': {
+    marginTop: notePx(4),
+    padding: `${notePx(2)} ${notePx(6)}`,
+    borderRadius: notePx(4),
+    background: 'color-mix(in srgb, var(--rl-pressed) 55%, transparent)',
+    color: 'var(--rl-ink-2)',
+    fontSize: 'var(--rl-size-ui-small-scaled)',
+  },
 
   // A compact card (#1377): the comment's first two lines, and in place of its replies a line with
   // the newest one's first line and how many there are.

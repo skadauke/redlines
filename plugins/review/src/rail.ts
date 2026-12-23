@@ -67,6 +67,7 @@ import {
   changeTexts,
   decideSuggestion,
   describeChanges,
+  heldLineOf,
   element,
   errorLine,
   blockMoved,
@@ -2583,6 +2584,7 @@ class NoteView {
     const simple = this.rail.view.state.field(viewModeField) === 'simple';
     const sentence = marks && simple ? describeChanges(parsed, marks) : null;
     const change = marks && !simple ? changesShown(parsed, marks) : null;
+    const held = marks ? heldLineOf(this.rail.ctx, parsed, marks) : '';
     const first = items[0];
     const label = settled ? 'Resolved note' : 'Note';
     this.dot.setAttribute('aria-label', first ? `${label} by ${first.who.name}` : label);
@@ -2592,7 +2594,16 @@ class NoteView {
     }
     const place = note.place ?? null;
     const quote = note.thread?.quote ?? '';
-    const drawn = JSON.stringify([items, change, sentence, resolver, resolvedBy, place, quote]);
+    const drawn = JSON.stringify([
+      items,
+      change,
+      sentence,
+      held,
+      resolver,
+      resolvedBy,
+      place,
+      quote,
+    ]);
     if (drawn === this.drawn) return;
     this.drawn = drawn;
     for (const menu of this.menus.values()) menu.close(false);
@@ -2627,6 +2638,7 @@ class NoteView {
           if (edited !== undefined) body.append(editedMark(edited));
           item.append(body);
         }
+        if (held && id === note.id) item.append(element('div', 'rl-note-held', held));
         return item;
       }),
     );

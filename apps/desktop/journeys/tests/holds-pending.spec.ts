@@ -1,0 +1,84 @@
+// #2325: Claude made a paragraph a heading after Bo's pending break, and the writer widened its
+// edit to a replacement that holds Bo's two changes in its old text (format §3.12). Accepting it
+// keeps Bo's words whatever is decided on Bo's changes, so its card says so, and Accept asks first:
+// Cancel (the default) leaves everything as it was, and Accept accepts it.
+
+import { expect, test } from '../src/journey.ts';
+
+const OLD =
+  'The lantern keeper trims the wicks each night<!-\\-ins t2nq-\\-> before the ships come in.<!-\\-split pgxz-\\->\\n\\nCotton wicks<!-\\-/t2nq-\\-> burn cleaner than rope, and the glass stays clear.';
+const NEW =
+  'The lantern keeper trims the wicks each night before the ships come in.\n\n## Cotton wicks burn cleaner than rope, and the glass stays clear.';
+const DOC = [
+  '# Harbor office',
+  '',
+  `<!--sub k3x9 ${OLD}-->`,
+  '',
+  `${NEW}<!--/k3x9-->`,
+  '',
+  'The log is kept in the drawer by the door.',
+  '',
+  '<!-- redlines',
+  'version: 1',
+  'people:',
+  '  ada: {name: Ada}',
+  '  bo: {name: Bo Chen}',
+  '  claude-ada: {name: Claude, agent: true, for: ada}',
+  'marks:',
+  '  k3x9: {by: claude-ada, at: 2026-12-21T09:30Z}',
+  '  t2nq: {by: bo, at: 2026-12-21T09:20Z}',
+  '  pgxz: {by: bo, at: 2026-12-21T09:20Z}',
+  '-->',
+  '',
+].join('\n');
+
+const QUESTION =
+  "Claude's change also holds 2 pending changes by Bo Chen. Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?";
+
+test.describe('a change that holds another person’s pending changes @review', () => {
+  test('its card says so, and Accept asks first: Cancel keeps it, Accept accepts it', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: true, view: 'redlines' });
+    expect(await j.text()).toBe(DOC);
+    const note = j.page.locator('.rl-note-held');
+    await expect(note.first(), 'the note says what the change holds').toHaveText(
+      'Also holds 2 pending changes by Bo Chen',
+    );
+    await j.caretAfter('Cotton wicks burn');
+    await j.press('Meta+Shift+P');
+    const card = j.page.locator('.rl-bubble').filter({ has: j.page.locator('.rl-bubble-held') });
+    await expect(card).toBeVisible();
+    await expect(card.locator('.rl-bubble-held')).toHaveText(
+      'Also holds 2 pending changes by Bo Chen',
+    );
+    await j.shot('holds-pending-card');
+
+    await card.getByRole('button', { name: 'Accept' }).click();
+    const sheet = j.page.locator('.rl-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.rl-sheet-title')).toHaveText(QUESTION);
+    await expect(sheet.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await expect(sheet.getByRole('button', { name: 'Accept' })).toBeVisible();
+    await expect(sheet.getByText("Don't ask again")).toHaveCount(0);
+    await j.shot('holds-pending-question');
+    await expect(sheet).toHaveAttribute('data-ready', '');
+    await j.press('Enter');
+    await expect(sheet).toBeHidden();
+    expect(await j.text(), 'Cancel accepts nothing').toBe(DOC);
+
+    await j.caretAfter('Cotton wicks burn');
+    await j.press('Meta+Shift+P');
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: 'Accept' }).click();
+    await expect(sheet).toBeVisible();
+    await j.page.waitForTimeout(200);
+    await sheet.getByRole('button', { name: 'Accept' }).click();
+    await expect(sheet).toBeHidden();
+    await j.settle();
+    const after = await j.text();
+    expect(after).toContain(NEW);
+    expect(after, 'no mark is left').not.toMatch(/<!--(sub|ins|del|split) /);
+    await j.shot('holds-pending-accepted');
+  });
+});

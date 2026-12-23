@@ -45,7 +45,8 @@ import { followText } from './anchor.ts';
 import { agentIntent, agentIntentAnnotation } from './tracked/agent-intent.ts';
 import { rebaseAgentEdit } from './tracked/agent-rebase.ts';
 import { htmlWithoutComments } from './html-comments.ts';
-import { untrackedAskFacet } from './tracked/ask.ts';
+import { askAccept, untrackedAskFacet } from './tracked/ask.ts';
+import { heldByOthers, heldQuestion } from './tracked/held-others.ts';
 import { frontMatter, inFrontMatter } from './blocks/front-matter.ts';
 export { dialectFacet } from './dialect.ts';
 export { inFrontMatter };
@@ -381,6 +382,7 @@ export {
 } from './tracked/rederive-tables.ts';
 export type { AnchoredPaste, AnchoredReview, AnchoredTable } from './tracked/rederive-tables.ts';
 export type { Intent, IntentEdit, StepsIntent, TypingIntent, Unnamed } from './tracked/intent.ts';
+export { heldByOthers, heldLine, type HeldBy } from './tracked/held-others.ts';
 export {
   askAccept,
   askUntrackedEdit,
@@ -806,13 +808,15 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   /**
    * Applies a decision as one step to undo, apart from the typing around it. `seen` is each
    * mark's signature as the person saw it; without it, the marks as they are now. A mark that
-   * changed since, or is gone, is left alone and says why (the review guard, §4.4).
+   * changed since, or is gone, is left alone and says why (the review guard, §4.4). Accepting a
+   * replacement that holds other people's pending changes asks first (#2325), unless `asked`.
    */
   const decide = (
     decision: 'accept' | 'reject',
     id: string | readonly string[],
     seen?: readonly string[],
     bulk = false,
+    asked = false,
   ): DecisionOutcome => {
     const who = author;
     const { random, now } = view.state.facet(editSourceFacet);
@@ -834,6 +838,22 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       message: skippedMessage(text, one, decided),
     }));
     if (guarded.apply.length === 0) return { applied: [], skipped };
+    if (decision === 'accept' && !asked && view.state.facet(untrackedAskFacet)) {
+      // Accepting a replacement keeps its new text, which reads the words of the pending changes
+      // its old text holds, whatever is decided on them: the person is asked first (#2325).
+      const parsed = view.state.field(parsedField);
+      const applying = new Set(guarded.apply);
+      const marks = parsed.marks.filter((mark) => applying.has(mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, applying);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void decide(decision, id, seen, bulk, true),
+        });
+        return { applied: [], skipped };
+      }
+    }
     const keep = guarded.apply.length === ids.length;
     // A file with line breaks of more than one kind is decided on its own text, so that what a
     // payload names comes back as it was (#924).

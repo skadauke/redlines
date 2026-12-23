@@ -25,6 +25,7 @@ import {
   describeChanges,
   element,
   errorLine,
+  heldLineOf,
   type ReviewContext,
   segmentSpan,
   setReason,
@@ -97,7 +98,8 @@ export function changeBubble(view: EditorView, ctx: ReviewContext, change: MarkR
   const marks = suggestionIn(ctx, change.id);
   const card = frame(view, change.entry.by);
   const what = describeChanges(parsed, marks.length > 1 ? marks : [change]);
-  card.setAttribute('aria-label', what);
+  const held = heldLineOf(ctx, parsed, marks.length ? marks : [change]);
+  card.setAttribute('aria-label', held ? `${what}. ${held}` : what);
   const error = errorLine('rl-bubble-error');
   const accept = action(card, 'Accept', 'accept', error, () =>
     decideSuggestion(ctx, 'accept', change.id),
@@ -115,6 +117,7 @@ export function changeBubble(view: EditorView, ctx: ReviewContext, change: MarkR
   card.append(
     authorLine('rl-bubble', byline(parsed, change.entry.by, ctx.author), change.entry.at),
     element('div', 'rl-bubble-what', what),
+    ...(held ? [element('div', 'rl-bubble-held', held)] : []),
     actions,
     error,
   );
@@ -391,6 +394,15 @@ const STYLE = `
 .rl-bubble-time { flex: none; margin-left: auto; color: var(--rl-ink-2); font-size: var(--rl-size-ui-small); }
 .rl-bubble-what, .rl-bubble-text { overflow-wrap: anywhere; }
 .rl-bubble-text { white-space: pre-wrap; }
+/* Other people's pending changes that the change holds, which accepting it settles (#2325). */
+.rl-bubble-held {
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--rl-pressed) 55%, transparent);
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
 .rl-bubble-reply { margin: 8px 0 0 12px; }
 .rl-bubble-actions { display: flex; gap: 2px; margin: 8px -4px 0; }
 .rl-bubble-action {

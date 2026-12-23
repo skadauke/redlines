@@ -1161,6 +1161,14 @@ mode has no counterpart in the desktop app.
   change lets it be tracked, whether its own plan or Track Changes would refuse it (Backspace at a
   file's first item with Bo's split at its end, in any list: #1862). A host with no sheet refuses as before, and an agent's edit is
   never made untracked.
+  A widened replacement can hold other people's pending changes in its old text (format §3.12):
+  accepting it keeps its new text, which reads their words, whatever is decided on them. Its card
+  and note say so in a gray line, "Also holds 2 pending changes by Bo Chen", and Accept asks first,
+  every time and with Cancel the default: "Claude's change also holds 2 pending changes by Bo Chen.
+  Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
+  (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
+  person's own changes held, the change's author's, or changes accepted in the same step. Accept
+  All Changes and Stop Tracking accepts every change, theirs too, and doesn't ask.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
   ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
