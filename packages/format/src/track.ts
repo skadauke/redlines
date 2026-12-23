@@ -6940,6 +6940,17 @@ function editsWideningIn(
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // A list marker typed in an item's text, which makes a list in the item (`  - 1. ‸sw`, #2410):
+    // the replacement around it never takes another person's change in; it is in the edit's way,
+    // and the editor asks.
+    if (
+      listInItem(text, edits) &&
+      error instanceof EditError &&
+      holdsTheirs(text, whole.changes, ctx.author.handle)
+    ) {
+      theirsInTheWay.add(error);
+      throw error;
+    }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
@@ -8257,4 +8268,25 @@ function withPipes(
  */
 export function trackedEdit(text: string, edit: TextChange, ctx: EditContext): TextChange[] {
   return trackedEdits(text, [edit], ctx).changes;
+}
+
+/** Whether `edits` are one insertion on an item's line after which the line's text starts with a
+ * list marker of its own: a list in the item (#2410). */
+function listInItem(text: string, edits: readonly TextChange[]): boolean {
+  if (edits.length !== 1) return false;
+  const edit = edits[0]!;
+  if (edit.from !== edit.to || edit.insert.includes('\n')) return false;
+  const from = text.lastIndexOf('\n', edit.from - 1) + 1;
+  const end = text.indexOf('\n', edit.to);
+  const line = (
+    text.slice(from, edit.from) +
+    edit.insert +
+    text.slice(edit.to, end < 0 ? text.length : end)
+  ).replace(/<!--[^]*?-->/g, '');
+  // The item's marker alone on the line above, a marker's opener after it (`- <!--ins …-->⏎    1. `).
+  const above = from > 0 ? text.slice(text.lastIndexOf('\n', from - 2) + 1, from - 1) : '';
+  const head = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(above.replace(/<!--[^]*?-->/g, ''))
+    ? `${above.replace(/<!--[^]*?-->/g, '').trimEnd()} ${line.trimStart()}`
+    : line;
+  return /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(head);
 }
