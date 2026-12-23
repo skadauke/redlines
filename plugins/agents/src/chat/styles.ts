@@ -101,7 +101,16 @@ const CHAT_STYLE = `
 .rl-chat-suggestions { display: flex; flex-direction: column; gap: 6px; }
 .rl-chat-suggestion { padding: 6px 10px; border: 1px solid var(--rl-rule); border-radius: var(--rl-radius-card); background: transparent; color: var(--rl-ink); font: inherit; text-align: left; cursor: default; }
 .rl-chat-suggestion:hover { background: var(--rl-pressed); }
-.rl-chat-live { flex: none; padding: 0 14px; }
+/* The agent's line in the pane, made for a note in the text (\`LIVE_LINE_STYLE\`), is at the pane's
+   sizes: it follows the window zoom, as the rest of the pane does, never the text size (#2340). Its
+   Dismiss is the pane's own small icon, beside the line's first words. */
+.rl-chat-live { flex: none; padding: 0 14px; --rl-note-scale: 1; --rl-size-ui-scaled: var(--rl-size-ui); --rl-size-ui-small-scaled: var(--rl-size-ui-small); }
+.rl-chat-live .rl-live-line-dismiss { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 22px; margin: -2px -6px 0 auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--rl-ink-2); cursor: default; }
+.rl-chat-live .rl-live-line-dismiss svg { width: 14px; height: 14px; }
+.rl-chat-live .rl-live-line-dismiss:hover { background: var(--rl-pressed); color: var(--rl-ink); }
+.rl-chat-live .rl-live-line-dismiss:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--rl-ink-3); }
+.rl-chat-live .rl-hint { position: absolute; right: 0; bottom: calc(100% + 6px); padding: 5px 8px; border: 1px solid var(--rl-rule); border-radius: 6px; background: var(--rl-card); box-shadow: var(--rl-shadow); color: var(--rl-ink); font-size: var(--rl-size-ui-small); line-height: 1; white-space: nowrap; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity 90ms ease-out, visibility 0s linear 90ms; }
+.rl-chat-live .rl-live-line-dismiss:hover .rl-hint { visibility: visible; opacity: 1; transition: opacity 90ms ease-out 400ms, visibility 0s linear 400ms; }
 .rl-chat-live:not(:empty) { padding-bottom: 8px; }
 .rl-chat-jump { position: absolute; right: 16px; bottom: 96px; padding: 3px 10px; border: 1px solid var(--rl-rule); border-radius: 999px; background: var(--rl-page); color: var(--rl-ink); font: inherit; font-size: var(--rl-size-ui-small); box-shadow: var(--rl-shadow); cursor: default; }
 .rl-chat-jump[hidden] { display: none; }

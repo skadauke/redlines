@@ -83,9 +83,8 @@ const ICONS = {
   'align-center': '<path d="M3 4h10M5 7.3h6M3 10.6h10M5 13.9h6" transform="translate(0 -1)"/>',
   'align-right': '<path d="M3 4h10M7 7.3h6M3 10.6h10M7 13.9h6" transform="translate(0 -1)"/>',
   /** Image sizes: the frame grows from small to large; original size is the frame's own corners. */
-  'size-small': '<rect x="5" y="5.5" width="6" height="5" rx="1"/>',
-  'size-medium': '<rect x="3.5" y="4.5" width="9" height="7" rx="1.2"/>',
-  'size-large': '<rect x="2" y="3" width="12" height="10" rx="1.4"/>',
+  'size-smaller': '<rect x="5" y="5.5" width="6" height="5" rx="1"/>',
+  'size-bigger': '<rect x="2" y="3" width="12" height="10" rx="1.4"/>',
   'original-size': '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
   /** Edit in Preview: a frame with an arrow leaving it. */
   preview:
