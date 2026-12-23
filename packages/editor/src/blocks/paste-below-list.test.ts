@@ -158,3 +158,35 @@ describe('items pasted below a list in a quote, Bo’s change in the quote’s n
     });
   }
 });
+
+// Bo's insertion in the list, and items or blocks pasted on the blank line below it that the
+// items-below rule doesn't take (another marker, a paragraph in the item, a line break at the end):
+// the replacement of the list and the paragraph after it would hold his insertion in its old text
+// (#2320). His change is in the edit's way, the editor asks, and his mark stays his.
+describe('blocks pasted below a list that holds Bo’s insertion (#2320)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '- one <ins>other</ins>⏎- two⏎⏎‸⏎⏎para⏎',
+    '- one <ins>other</ins>⏎- two⏎⏎‸⏎⏎- three⏎',
+  ]) {
+    for (const paste of ['* pqa\n* pqb', '- pqa\n\n  pqd', '- pqa\n- pqb\n']) {
+      it(`${doc} ← ${JSON.stringify(paste)}`, () => {
+        const on = runScript({
+          name: doc,
+          doc,
+          keys: [{ paste }],
+          tc: true,
+          expect: {},
+          others: 'bo',
+        });
+        expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+      });
+    }
+  }
+});
