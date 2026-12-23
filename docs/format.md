@@ -1051,11 +1051,9 @@ away.
   (`- a⏎- b⏎--`), which a blank line would cut off; and for an item alone in its list.
   Tracked, the list is replaced where a unit holds the change (§3.12). Its new text may be a
   paragraph between the two halves of the list, or after it, as well as above it, where no other
-  person's change is in the list's lines. A block command's replacement (a heading, Body, or a
-  list's kind) never folds a pending change or a comment of the person's own into its new text's
-  old text, which rejecting the command alone would lose. Quote is not yet held to this: on a list
-  item it can still write a replacement of the list that takes the person's own pending words in
-  (#2186). A block the person typed whole, its text all their own pending
+  person's change is in the list's lines. A block command's replacement (a heading, Body, a
+  list's kind, or Quote) never folds a pending change or a comment of the person's own into its new
+  text's old text, which rejecting the command alone would lose. A block the person typed whole, its text all their own pending
   insertions, is typed again in its new kind instead: their insertions and line breaks there are
   taken back and the block written as typing it in one go writes it, accepted the Track Changes
   off bytes, rejected the text before they typed it, and every other person's mark beside it left
@@ -1067,7 +1065,8 @@ away.
   Where Track Changes off is blocked too (a pending line break of the person's own before the
   item) and every change the replacement would take in is their own, the editor asks to accept
   them first, as the block keys do (§3.13), and Make Edit makes the command tracked on what that
-  leaves, or as Track Changes off makes it where no tracked write holds there. Where another
+  leaves, or as Track Changes off makes it where no tracked write holds there, which the question
+  then says ("The edit won't be tracked."). Where another
   person's change would be taken in, the command is refused: "Accept or reject the changes in
   this list first, or turn Track Changes off." (asking about another person's changes waits for
   #2043).
