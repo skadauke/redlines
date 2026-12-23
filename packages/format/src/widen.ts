@@ -2093,7 +2093,8 @@ export function breakAfterLineIndent(text: string, edits: readonly TextChange[])
   return edits.some((edit) => {
     if (!edit.insert.includes('\n')) return false;
     const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
-    return /^[ \t>]*[ \t]$/.test(before);
+    // (a quote's `>` and the one space that goes with it are its marker, not indentation)
+    return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
 }
 
