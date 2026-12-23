@@ -6735,8 +6735,12 @@ function theirsAtEdge(text: string, changes: readonly TextChange[], author: stri
 function readsAlikeAround(text: string, changes: readonly TextChange[]): boolean {
   if (changes.length === 0) return true;
   const after = applyChanges(text, changes);
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  let first = Infinity;
+  let last = 0;
+  for (const change of changes) {
+    first = Math.min(first, change.from);
+    last = Math.max(last, change.from + change.insert.length);
+  }
   const before = after.lastIndexOf('\n\n', Math.max(0, first - 2));
   return ordersReadNear(after, Math.max(0, before), last) === 'alike';
 }
