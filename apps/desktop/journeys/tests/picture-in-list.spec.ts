@@ -82,8 +82,8 @@ async function open(start: Start, doc: string, scheme: Scheme = 'light', trackin
 
 /** An item that holds Bo's pending insertion, with its ledger. */
 const BO_DOC =
-  `Intro line.\n\n- First item.\n- Text <!--ins b0b0-->new <!--/b0b0-->${PICTURE} in an item.\n- Last item.\n\nThe end.\n\n` +
-  '<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b0b0: {by: bo, at: 2026-10-13T22:30Z}\n-->\n';
+  `Intro line.\n\n- First item.\n- Text <!--ins b4kq-->new <!--/b4kq-->${PICTURE} in an item.\n- Last item.\n\nThe end.\n\n` +
+  '<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b4kq: {by: bo, at: 2026-10-13T22:30Z}\n-->\n';
 
 const imageMenu = (j: Journey) => j.page.locator('.rl-toolbar-menu[aria-label="Image"]');
 
@@ -225,11 +225,11 @@ test('with Track Changes on, a drag moves an item that holds Bo’s insertion as
   const moved = await j.text();
   if (process.env.SHOW_MOVED) console.log('MOVED-BO', JSON.stringify(moved));
   const [body = '', ledger = ''] = moved.split('<!-- redlines');
-  // Bo's insertion is live once, at the item's new place, the list's end; the old place holds
-  // it only in the old text of Ada's deletion.
-  expect(body.match(/<!--ins b0b0-->/g)).toHaveLength(1);
-  expect(body.indexOf('<!--ins b0b0-->')).toBeGreaterThan(body.indexOf('Last item.'));
-  // His ledger entry: see the next test.
+  // Bo's insertion is live once, carried by the copy at the item's new place, the list's end, and
+  // his ledger entry stays his.
+  expect(body.match(/<!--ins b4kq-->/g)).toHaveLength(1);
+  expect(body.indexOf('<!--ins b4kq-->')).toBeGreaterThan(body.indexOf('Last item.'));
+  expect(ledger).toContain('b4kq: {by: bo, at: 2026-10-13T22:30Z}');
   // Ada's marks are one move: one group.
   const ada = [...ledger.matchAll(/^ {2}(\w{4}): \{by: ada[^}]*\}/gm)].map((m) => m[0]);
   expect(ada.length).toBeGreaterThan(0);
@@ -238,16 +238,3 @@ test('with Track Changes on, a drag moves an item that holds Bo’s insertion as
   await j.press('Meta+z');
   expect(await j.text(), 'Undo gives the file back byte for byte').toBe(doc);
 });
-
-// A tracked move of a block that holds another person's insertion (⌥↓ as much as a drag) leaves
-// their marker live in the moved copy but drops their entry from the ledger: the same at the base
-// with ⌥↓ (#2390). Marked as failing, so that the fix turns this red.
-test.fail(
-  'with Track Changes on, Bo’s ledger entry stays after the move @blocks',
-  async ({ start }) => {
-    const { j } = await open(start, BO_DOC, 'light', true);
-    await dragDown(j, j.page.locator('.rl-image-frame'));
-    const [, ledger = ''] = (await j.text()).split('<!-- redlines');
-    expect(ledger).toContain('b0b0: {by: bo, at: 2026-10-13T22:30Z}');
-  },
-);
