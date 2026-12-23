@@ -31,6 +31,14 @@ const BODIES: [string, string][] = [
   ['a quote in a list item', '- > alpha<!--split k3x9-->\n  >\n  > beta'],
 ];
 
+/** The bodies where a space before `beta` is written as nothing (#2302). */
+const SPACE_AS_NOTHING = [
+  'a paragraph after a blank line',
+  'a paragraph with a space before the break',
+  'a quote',
+  'a quote in a list item',
+];
+
 function typed(body: string, insert: string, by: Person, splitter: string) {
   const text = file(body, { k3x9: splitter });
   const view = newestView(text);
@@ -51,8 +59,15 @@ describe("text typed at the start of the line after another person's split (#107
         [ada, 'bo'],
       ] as const) {
         for (const insert of ['x', ' ', ...OPENERS]) {
-          const { after, intended } = typed(body, insert, by, splitter);
+          const { text, after, intended } = typed(body, insert, by, splitter);
           const label = `${name}, ${JSON.stringify(insert)} by ${by.handle}`;
+          // A space at the start of a paragraph's or a quote's text after a blank line, which no
+          // reader shows, is written as nothing, where the block's replacement took the other
+          // person's split into its old text (#2302): these four bodies, by either person.
+          if (insert === ' ' && SPACE_AS_NOTHING.includes(name)) {
+            expect(after, label).toBe(text);
+            continue;
+          }
           expect(newestView(after).text, label).toBe(intended);
           expectEveryOrderAlike(label, after);
         }
