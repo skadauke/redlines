@@ -814,7 +814,8 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
  */
 export function picturesLoadedAhead(): Extension {
   return picturesAhead((state, node) => {
-    const widget = imageDecoration(state, node)?.spec.widget as unknown;
+    const spec = imageDecoration(state, node)?.spec as { widget?: unknown } | undefined;
+    const widget = spec?.widget;
     return widget instanceof ImageWidget ? widget.url : null;
   });
 }
