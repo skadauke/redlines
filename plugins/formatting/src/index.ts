@@ -462,6 +462,42 @@ function emptyItemsType(state: EditorState): BlockType | undefined {
   return type;
 }
 
+/**
+ * The items of the list level that holds the selection, one caret range at each item's text start,
+ * where the selection is in one item's first paragraph and its list has more than one item: a list
+ * type change applies to all of them, and not to the lists above or the sublists below (#2339).
+ * Null otherwise.
+ */
+export function levelRanges(state: EditorState, from: number, to: number): Range[] | null {
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, to + 1), 100);
+  if (!tree) return null;
+  // The innermost item whose first paragraph holds the selection's start, read on both sides of it
+  // (at a line's end the node to the right is the next line's).
+  const innermost = (side: -1 | 1) => {
+    let node: SyntaxNode | null = tree.resolveInner(from, side);
+    while (node && node.name !== 'ListItem') node = node.parent;
+    return node;
+  };
+  const left = innermost(-1);
+  const right = innermost(1);
+  const item = left && right && right.from > left.from ? right : (left ?? right);
+  if (!item || to > item.to) return null;
+  // The selection in the item's first paragraph, not in a block nested under it.
+  const first = item.getChild('Paragraph');
+  if (!first || from < item.from || to > first.to) return null;
+  const list = item.parent;
+  if (!list || (list.name !== 'BulletList' && list.name !== 'OrderedList')) return null;
+  const ranges: Range[] = [];
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.name !== 'ListItem') continue;
+    const text = child.getChild('Paragraph');
+    // An item with no text has no type to change, and a range at it would be refused.
+    if (!text) return null;
+    ranges.push({ from: text.from, to: text.from });
+  }
+  return ranges.length > 1 ? ranges : null;
+}
+
 /** Why the Paragraph menu's block types can't apply where the caret is, or undefined. `formatSays` asks
  * the format what it says of the block type at the selection. */
 function blockReason(
@@ -1148,14 +1184,14 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * offers it, so that an item is disabled with the reason, and no click is refused. It changes
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
-  const whyNot = (range: Range, op: FormatOp): string | undefined => {
+  const whyNot = (range: Range | readonly Range[], op: FormatOp): string | undefined => {
     if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
       return RAW_READ_ONLY;
     }
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
-        ranges: [range],
+        ranges: Array.isArray(range) ? range : [range as Range],
         op,
         author: personOf(options.author),
         time: ledgerTime(new Date()),
@@ -1383,6 +1419,18 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         atSelection(view.state).some(({ name }) => name === 'ListItem');
       // An item with no text can't change type, and the library's words are about another thing.
       const emptyItem = EMPTY_ITEM.test(view.state.doc.lineAt(from).text);
+      // A list type is the type of the list's level: every item of it changes, the lists above it
+      // and the sublists below it stay as they are (#2339).
+      const level =
+        !toggledOff && !emptyItem && (to === 'ul' || to === 'ol' || to === 'task')
+          ? levelRanges(view.state, from, end)
+          : null;
+      // Where the format can't write the whole level (an item whose lines under it a wider marker
+      // would leave behind, a numbered sublist it reads as a block in the item), the item the caret
+      // is in changes alone, as before (#2370).
+      if (level && whyNot(level, { kind: 'block', to }) === undefined) {
+        return formatRanges(level, { kind: 'block', to }, 'format.block');
+      }
       return format(
         { from, to: end },
         { kind: 'block', to: toggledOff ? 'p' : to },

@@ -127,3 +127,41 @@ describe('a marker typed in a new sub-item turns its marker (#2339)', () => {
     ]),
   );
 });
+
+describe('a list type changes its own level only (#2339)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'a nested bulleted level made numbered: both its items, not the list above',
+        doc: '- a⏎  - b‸⏎  - c⏎- d',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '- a⏎  1. b‸⏎  1. c⏎- d' },
+        on: { caret: '- a⏎  1. <fmt was=ul>⏎     b‸</fmt>⏎  1. <fmt was=ul>⏎     c</fmt>⏎- d' },
+      },
+      {
+        name: 'and not the sublist below it',
+        doc: '- a⏎  - b‸⏎  - c⏎    - e⏎- d',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '- a⏎  1. b‸⏎  1. c⏎     - e⏎- d' },
+        on: {
+          caret:
+            '- a⏎  1. <fmt was=ul>⏎     b‸</fmt>⏎  1. <fmt was=ul was=column=2>⏎     c⏎     - e</fmt>⏎- d',
+        },
+      },
+      {
+        name: 'a nested level made tasks',
+        doc: '- a⏎  - b‸⏎  - c⏎- d',
+        keys: [{ command: 'block.task' }],
+        off: { caret: '- a⏎  - [ ] b‸⏎  - [ ] c⏎- d' },
+        on: { caret: '- a⏎  - [ ] <fmt was=ul>⏎    b‸</fmt>⏎  - [ ] <fmt was=ul>⏎    c</fmt>⏎- d' },
+      },
+      {
+        name: "where the format can't write the level, the item alone, as before (#2370)",
+        doc: '- a‸⏎  - b⏎- d',
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. a‸⏎   - b⏎- d' },
+        on: { caret: '1. <fmt was=ul was=column=2>⏎   a‸⏎   - b</fmt>⏎- d' },
+      },
+    ]),
+  );
+});
