@@ -35,7 +35,6 @@ function draw(random: () => number): {
   text: string;
   at: number;
   insert: string;
-  older?: string;
 } {
   const quote = random() < 0.25 ? '> ' : '';
   const marker = pick(random, ['-', '*', '+', '1.', '1)']);
@@ -71,9 +70,7 @@ function draw(random: () => number): {
   const body = `${lines.join('\n')}\n`;
   const at = lines.slice(0, caretLine).join('\n').length + 1 + quote.length;
   const text = body + (body.includes('k3x9') ? LEDGER : '');
-  // Bo's change in the block after, in the same quote: the quote is replaced whole, his change in
-  // it, as at the Epic (an older defect, #2329).
-  return { text, at, insert, ...(quote && where === 'after' && after ? { older: '#2329' } : {}) };
+  return { text, at, insert };
 }
 
 const bos = (file: string) =>
@@ -92,8 +89,7 @@ describe('items below a list, on random documents (#2215)', () => {
     const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
     for (let seed = 1; seed <= runs; seed++) {
       const random = seeded(seed * 13 + 5);
-      const { text, at, insert, older } = draw(random);
-      if (older) continue;
+      const { text, at, insert } = draw(random);
       if (parse(text).warnings.length > 0) continue;
       // The rule's own shape only: elsewhere the write is the Epic's.
       if (!itemsFromListAbove(text, [{ from: at, to: at, insert }])) continue;

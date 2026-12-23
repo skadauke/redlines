@@ -6979,6 +6979,17 @@ function editsWideningIn(
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // Items below a list never fold another person's change into a replacement (#2319): where the
+    // container's own replacement would (a quote whose next block holds their change, #2329), their
+    // change is in the edit's way, and the editor asks.
+    if (
+      below &&
+      error instanceof EditError &&
+      takesOthers(text, whole.changes, ctx.author.handle)
+    ) {
+      theirsInTheWay.add(error);
+      throw error;
+    }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
