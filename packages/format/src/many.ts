@@ -10,11 +10,12 @@ export function pushAll<T>(target: T[], items: Iterable<T>): void {
 
 /** `target.splice(start, count, ...items)`, for `items` of any length: takes out `count` items at
  * `start` (counted from the end when below 0, as with splice), puts `items` there, and gives what it
- * took out. */
+ * took out. A fractional `start` or `count` is cut toward zero first, as splice cuts it. */
 export function spliceAll<T>(target: T[], start: number, count: number, items: Iterable<T>): T[] {
   const list = Array.from(items);
-  const at = start < 0 ? Math.max(target.length + start, 0) : Math.min(start, target.length);
-  const removed = target.splice(at, Math.max(count, 0));
+  const from = Math.trunc(start) || 0;
+  const at = from < 0 ? Math.max(target.length + from, 0) : Math.min(from, target.length);
+  const removed = target.splice(at, Math.max(Math.trunc(count) || 0, 0));
   const tail = target.splice(at);
   pushAll(target, list);
   pushAll(target, tail);

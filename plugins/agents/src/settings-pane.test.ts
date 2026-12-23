@@ -2220,7 +2220,7 @@ describe('the default agent, in each sheet, and the OpenClaw agents (#1382, #159
     const listed = container.querySelector<HTMLElement>('[data-agent="connection:moby-ada"]')!;
     expect(listed.textContent).toContain('@moby');
     expect(listed.textContent).toContain('OpenClaw on another computer');
-    expect(listed.textContent).toContain('Set by OpenClaw');
+    expect(listed.textContent).toContain('Model: Default');
     expect(askBox(container, 'Moby').disabled).toBe(false);
   });
 
@@ -2424,9 +2424,10 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
         (cell) => (cell instanceof HTMLElement && !cell.hidden ? cell.textContent : null),
       );
     expect(right(rows[0])).toEqual(['Sonnet', 'Default agent']);
-    expect(right(rows[1])).toEqual(['Set by Codex', null]);
+    expect(right(rows[1])).toEqual(['Default', null]);
+    expect(rows[1]?.querySelector('.rl-agent-model-line')?.textContent).toBe('Model: Default');
     expect(rows[0]?.getAttribute('aria-label')).toBe(
-      'Claude, @claude · Version 2.1.400, Ready, Sonnet, Default agent',
+      'Claude, @claude · Version 2.1.400, Ready, Model: Sonnet, Default agent',
     );
     expect(container.querySelector('.rl-pref-section')?.textContent).toBe('Your agents');
   });
@@ -2601,7 +2602,7 @@ describe('Your agents, their sheets, and Advanced (#1382)', () => {
       const listed = container.querySelector('[data-agent="command:aria"]')!;
       expect(listed.textContent).toContain('Aria');
       expect(listed.textContent).toContain('@aria · OpenClaw on another computer');
-      expect(listed.textContent).toContain('Set by OpenClaw');
+      expect(listed.textContent).toContain('Model: Default');
       const sheet = open(container, 'Aria');
       const text = sheet.textContent ?? '';
       expect(text).toContain('OpenClaw on another computer · gateway.example.org');

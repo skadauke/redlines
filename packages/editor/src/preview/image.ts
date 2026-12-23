@@ -27,6 +27,7 @@ import { textPx } from './theme.ts';
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
+import { leaveAhead, picturesAhead, takeAhead } from './image-ahead.ts';
 
 export { imageResolver, imageSizer, sourceOf };
 
@@ -266,12 +267,14 @@ class ImageWidget extends WidgetType {
       showAlt();
       return wrap;
     }
-    const img = document.createElement('img');
+    // A picture loaded before its line was drawn takes its image, which has its pixels (#2330).
+    const ahead = takeAhead(view, this.url);
+    const img = ahead ?? document.createElement('img');
     img.alt = this.alt;
     img.draggable = false;
     // The file is read when it is near, and its size is known before: the room is held, and the
     // page doesn't move when it arrives.
-    img.loading = 'lazy';
+    if (!ahead) img.loading = 'lazy';
     img.decoding = 'async';
     this.reserve(view, img);
     // A remote image learns nothing of the document it is in.
@@ -287,7 +290,9 @@ class ImageWidget extends WidgetType {
     };
     img.addEventListener('load', onLoad);
     img.addEventListener('error', showMissing);
-    img.src = this.url;
+    if (!ahead) img.src = this.url;
+    // An image loaded already tells no load: what its load would do is done now.
+    else if (img.complete) queueMicrotask(onLoad);
     // The image sits in a frame as big as it is, so that its handles are at its edges and as tall as
     // it: an image on a line of its own would else have them at the text column's, and one in a line of
     // text at the height of the line.
@@ -393,6 +398,16 @@ class ImageWidget extends WidgetType {
   override destroy(dom: HTMLElement): void {
     drags.get(dom)?.();
     handOver(dom);
+    // Its image, if it is still its own, is held for a scroll back (#2330).
+    const img = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
+    const owner = owners.get(dom)?.view;
+    if (img && owner && this.url !== null) {
+      // The listeners are this picture's, over its wrap and frame, which are let go: the image
+      // held keeps none of them (a late error would mark a wrap no longer drawn).
+      unbind.get(img)?.();
+      unbind.delete(img);
+      leaveAhead(owner, this.url, img);
+    }
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -693,9 +708,50 @@ const MARKER = new RegExp(
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
-  const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
+  // A list item's marker, its task box, and a quote's `>` in front of it are the line's container,
+  // not words: a picture that is all of an item's line is on a line of its own (#2332). They are
+  // only where the block that holds it (a paragraph, or the tag it is written as) starts on this
+  // line after nothing but them: a line that reads `2. ` inside a paragraph (which a `2.` can't
+  // interrupt) is the paragraph's words.
+  let from = line.from;
+  const block = blockAt(state, node.from);
+  if (
+    block !== null &&
+    block.from > line.from &&
+    block.from <= node.from &&
+    CONTAINER_PREFIX.test(state.sliceDoc(line.from, block.from))
+  ) {
+    from = block.from;
+    // (a task's box, at the start of its item's block)
+    if (block.inItem) {
+      const box = /^\[[ xX]\](?=[ \t])/.exec(state.sliceDoc(from, node.from));
+      if (box) from += box[0].length;
+    }
+  }
+  const around = state.sliceDoc(from, node.from) + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
 }
+
+/** The block that holds `at` in a list item, a quote or the document: where it starts, and whether
+ * it is an item's. Null where none holds it. */
+function blockAt(state: EditorState, at: number): { from: number; inItem: boolean } | null {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(at, 1);
+    node;
+    node = node.parent
+  ) {
+    const parent = node.parent?.name;
+    if (parent === 'ListItem' || parent === 'Blockquote' || parent === 'Document') {
+      return { from: node.from, inItem: parent === 'ListItem' };
+    }
+  }
+  return null;
+}
+
+/** The containers a line starts with, and nothing else: quotes' `>`, list items' bullets or
+ * numbers, a task's box. */
+const CONTAINER_PREFIX =
+  /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?))*[ \t]*$/;
 
 /**
  * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
@@ -796,6 +852,22 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       image.definition !== undefined,
     ),
     imageAtom: true,
+  });
+}
+
+/**
+ * The pictures near what is drawn are loaded before their lines are (#2330): local files and `data:`
+ * pictures only, each from what its drawn picture would load. A remote picture is fetched only as
+ * its line comes near the window, as before: opening a document fetches none it doesn't show (a
+ * tracking pixel in a document someone sent), and none a pending change holds.
+ */
+export function picturesLoadedAhead(): Extension {
+  return picturesAhead((state, node) => {
+    const image = imageOfNode(state, node);
+    if (!image || sourceOf(image.src).kind === 'remote') return null;
+    const spec = imageDecoration(state, node)?.spec as { widget?: unknown } | undefined;
+    const widget = spec?.widget;
+    return widget instanceof ImageWidget ? widget.url : null;
   });
 }
 

@@ -10,7 +10,7 @@ const claude = (over: Partial<ListRow> = {}): ListRow => ({
   name: 'Claude',
   subtitle: '@claude · Answers Ask when no agent is named',
   chip: { text: 'Ready', kind: 'ready' },
-  model: 'Default model',
+  model: 'Default',
   open: () => {},
   ...over,
 });
@@ -20,7 +20,7 @@ const codex = (over: Partial<ListRow> = {}): ListRow => ({
   name: 'Codex',
   subtitle: '@codex · Version 0.40',
   chip: { text: 'Not signed in', kind: 'attention' },
-  model: 'Default model',
+  model: 'Default',
   open: () => {},
   ...over,
 });
@@ -41,11 +41,11 @@ describe('the list of agents', () => {
     );
     expect(rows[1]?.querySelector('.rl-agent-chip')?.textContent).toBe('Not signed in');
     expect(rows[1]?.querySelector('.rl-agent-chip')?.getAttribute('data-state')).toBe('attention');
-    expect(rows[0]?.querySelector('.rl-agent-model')?.textContent).toBe('Default model');
+    expect(rows[0]?.querySelector('.rl-agent-model')?.textContent).toBe('Model: Default');
     expect(rows[0]?.getAttribute('aria-haspopup')).toBe('dialog');
     // A screen reader hears the whole row.
     expect(rows[1]?.getAttribute('aria-label')).toBe(
-      'Codex, @codex · Version 0.40, Not signed in, Default model',
+      'Codex, @codex · Version 0.40, Not signed in, Model: Default',
     );
     // Each has its icon, drawn from the kind.
     expect(rows[0]?.querySelector('.rl-agent-icon svg')).not.toBeNull();
@@ -61,7 +61,7 @@ describe('the list of agents', () => {
     expect(tag(first)?.textContent).toBe('Default agent');
     expect(tag(first)?.hidden).toBe(false);
     expect(tag(second)?.hidden).toBe(true);
-    expect(first?.getAttribute('aria-label')).toContain('Sonnet, Default agent');
+    expect(first?.getAttribute('aria-label')).toContain('Model: Sonnet, Default agent');
     // Moved to another agent, it leaves the first.
     list.show([claude({ model: 'Sonnet' }), codex({ tag: 'Default agent' })]);
     expect(tag(first)?.hidden).toBe(true);
@@ -88,7 +88,7 @@ describe('the list of agents', () => {
     expect(document.activeElement).toBe(row);
     expect(row.querySelector('.rl-agent-chip')?.textContent).toBe('Ready');
     expect(row.querySelector('.rl-agent-chip')?.getAttribute('data-state')).toBe('ready');
-    expect(row.querySelector('.rl-agent-model')?.textContent).toBe('GPT');
+    expect(row.querySelector('.rl-agent-model')?.textContent).toBe('Model: GPT');
   });
 
   it('adds, orders and removes rows by their keys', () => {

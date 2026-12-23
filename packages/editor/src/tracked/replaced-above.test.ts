@@ -123,14 +123,23 @@ describe('a block made another kind of block, its old block struck above (#2187)
         random: (n) => Uint8Array.from({ length: n }, () => (byte = (byte * 31 + 17) % 256)),
       }).changes,
     );
+  it('an agent rewriting one old paragraph: no struck block', () => {
+    const doc = rewrite('Intro.\n\nOld one here.\n\nAfter.\n', 'Old one here.', 'Fresh text.');
+    const editor = load(doc, doc.indexOf('After'));
+    expect(editor.view.contentDOM.querySelector('.rl-struck'), doc).toBeNull();
+    expect(editor.view.contentDOM.querySelector('.cm-line .rl-del'), doc).not.toBeNull();
+  });
+
+  // The owner's answer on #2187: an agent's join of blocks is one replacement of the whole blocks,
+  // which is drawn as its old paragraphs struck above the new one.
   it.each([
-    ['one', 'Intro.\n\nOld one here.\n\nAfter.\n', 'Old one here.', 'Fresh text.'],
-    ['two', 'Intro.\n\nOld one.\n\nOld two.\n\nAfter.\n', 'Old one.\n\nOld two.', 'New words.'],
+    ['two', 'Intro.\n\nOld one.\n\nOld two.\n\nAfter.\n', 'Old one.\n\nOld two.', 'New words.', 2],
     [
       'three',
       'Intro.\n\nOld one here.\n\nOld two here.\n\nOld three text.\n\nAfter.\n',
       'Old one here.\n\nOld two here.\n\nOld three text.',
       'Fresh three text.',
+      3,
     ],
     // Starting mid-block too: the agent keeps the first words.
     [
@@ -138,13 +147,17 @@ describe('a block made another kind of block, its old block struck above (#2187)
       'Intro.\n\nKeep one.\n\nOld two.\n\nAfter.\n',
       'Keep one.\n\nOld two.',
       'Keep new.',
+      2,
     ],
-  ])('an agent merging %s old paragraphs into one: no struck block', (_, text, old, added) => {
-    const doc = rewrite(text, old, added);
-    const editor = load(doc, doc.indexOf('After'));
-    expect(editor.view.contentDOM.querySelector('.rl-struck'), doc).toBeNull();
-    expect(editor.view.contentDOM.querySelector('.cm-line .rl-del'), doc).not.toBeNull();
-  });
+  ] as const)(
+    'an agent merging %s old paragraphs into one: the old paragraphs struck above',
+    (_, text, old, added, count) => {
+      const doc = rewrite(text, old, added);
+      const editor = load(doc, doc.indexOf('After'));
+      expect(editor.view.contentDOM.querySelectorAll('.rl-struck'), doc).toHaveLength(count);
+      expect(editor.view.contentDOM.querySelector('.cm-line .rl-del'), doc).toBeNull();
+    },
+  );
 
   it('old text that ends mid-paragraph, under a lone opener, stays inline', () => {
     // Hand-written in the agent's shape: one and a half paragraphs, then the rest of the second.

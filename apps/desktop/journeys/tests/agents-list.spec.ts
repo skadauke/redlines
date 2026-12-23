@@ -150,6 +150,18 @@ test.describe('the list of agents @views', () => {
     await expect(rows.nth(0).locator('.rl-agent-tag')).toHaveText('Default agent');
     await expect(rows.nth(1).locator('.rl-agent-tag')).toBeHidden();
     await expect(rows.nth(1).locator('.rl-agent-model-name')).toHaveText('GPT-6.2 Astra');
+    // Each model reads after a small "Model:", which never breaks: the long name wraps after it,
+    // and a model left to the agent is Default (#2347).
+    await expect(rows.nth(1).locator('.rl-agent-model-line')).toHaveText('Model: GPT-6.2 Astra');
+    await expect(rows.nth(2).locator('.rl-agent-model-line')).toHaveText('Model: Default');
+    for (const at of [0, 1, 2, 3]) {
+      const lines = await rows
+        .nth(at)
+        .locator('.rl-agent-model-label')
+        .evaluate((label) => label.getClientRects().length);
+      expect(lines).toBe(1);
+    }
+    await shot('agents-list-narrow-models');
 
     // The first row's focus ring follows the list's rounded corners.
     // Reached by the keys from the tab strip, so that its ring is drawn (WebKit's Tab skips buttons

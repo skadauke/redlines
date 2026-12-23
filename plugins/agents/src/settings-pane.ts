@@ -200,8 +200,9 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
     const agent = deps.agents.find((other) => other.id === id);
     const chosen = deps.settings().agentModels?.[id];
     const model = agent?.models?.find((one) => one.id === chosen);
-    // With no model chosen, the agent's own program chooses, as OpenClaw's Gateway does (#1887).
-    return model ? model.name : `Set by ${agent?.name ?? 'the agent'}`;
+    // With no model chosen, the agent's own settings choose, as OpenClaw's Gateway does (#1887):
+    // that is the Default of the Model field (#2347).
+    return model ? model.name : 'Default';
   }
 
   function providerEntry(id: string, name: string, card: AgentCard): Entry {
@@ -259,7 +260,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         name: agent.name,
         subtitle: [`@${agent.name.toLowerCase()}`, where].join(' · '),
         chip: null,
-        model: 'Set by OpenClaw',
+        model: 'Default',
         ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(commandEntry(agent)),
       }),
@@ -361,7 +362,7 @@ export function renderAgentsPane(container: HTMLElement, deps: AgentsPaneDeps): 
         name: connection.name,
         subtitle: [`@${connection.name.toLowerCase()}`, where].join(' · '),
         chip: chip(),
-        model: 'Set by OpenClaw',
+        model: 'Default',
         ...(isDefault ? { tag: DEFAULT_AGENT } : {}),
         open: () => showSheet(connectionEntry(connection)),
       }),
