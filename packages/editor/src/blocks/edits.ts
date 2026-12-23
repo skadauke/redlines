@@ -927,21 +927,20 @@ function doneTaskAbove(
   // line, a loose list's with the others (the format puts no closer on the blank line under it).
   const first = BLANK.test(over.text) && n > 2 && quotes(over.text) === quotes(item.line.text);
   if (!item.node.prevSibling && !first) return null;
-  // A list in a quote that starts right under a line of text there (a paragraph, a callout's
-  // title), with a blank line over this, its second item: the format puts a closer on the quote's
-  // blank line, which then reads as two tight lists (the review of #2317). The key writes as before.
+  // A list in a quote, with the quote's blank line (`>`) over this, its second item or a later
+  // one: an insertion at the end of that line puts its opener on it, which the format writes as a
+  // replacement of the whole list, taking in another person's marks there, or, under a line of
+  // text there (a paragraph, a callout's title), as two tight lists (the review of #2317). The
+  // empty item goes in at the end of the item above, with a blank line of the quote's own: the list
+  // is as loose as it was, and reads as Track Changes off writes it (which puts no blank line
+  // between the new item and this one).
   const itemBefore = (node: typeof item.node | null) => {
     let at = node?.prevSibling ?? null;
     while (at && at.name !== 'ListItem') at = at.prevSibling;
     return at;
   };
-  const prev = itemBefore(item.node);
-  if (BLANK.test(over.text) && quotes(item.line.text) > 0 && prev && !itemBefore(prev)) {
-    const listLine = doc.lineAt(prev.from).number;
-    const text = listLine > 1 ? doc.line(listLine - 1).text : '';
-    if (!/^[ \t>]*$/.test(text) && quotes(text) === quotes(item.line.text)) return null;
-  }
-  if (first && !item.loose) {
+  const inQuote = BLANK.test(over.text) && quotes(item.line.text) > 0 && !!itemBefore(item.node);
+  if (first && !item.loose && !inQuote) {
     const insert = line;
     return {
       changes: [{ from: over.to, insert }],
@@ -962,7 +961,7 @@ function doneTaskAbove(
   if (split.test(doc.line(k).text) || (k > 1 && split.test(doc.line(k - 1).text))) return null;
   if (first && quotes(doc.line(k).text) !== quotes(item.line.text)) return null;
   const at = doc.line(k).to;
-  const insert = `${between}${line}`;
+  const insert = `${inQuote && !between ? `\n${blankOf(item.indent)}` : between}${line}`;
   return {
     changes: [{ from: at, insert }],
     selection: EditorSelection.single(start + insert.length),

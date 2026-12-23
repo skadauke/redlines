@@ -6,7 +6,7 @@
 // order of decisions reads as Markdown, and the newest text is Track Changes off's.
 import { applyChanges, newestView, parse, reject } from '@redlines/format';
 import { expect, it } from 'vitest';
-import { expectSound } from '../../../format/src/oracle.ts';
+import { expectSound, readAs } from '../../../format/src/oracle.ts';
 import { checkInvariants, runScript } from './script.ts';
 
 const body = (file: string) =>
@@ -40,13 +40,27 @@ const shapes = [
   '* [ ] a⏎* [ ] ‸c<del  old>',
   // A nested list's second item.
   '* pp⏎  * [ ] aa<ins>Z</ins>⏎  * [ ] ‸bb',
-  // A loose list in a quote right under a line of text there, or a callout's title: the key's old
-  // write (the review of #2317), for a task not done and a done one.
+  // A loose list in a quote: the empty item goes in at the end of the item above, with a blank
+  // line of the quote's own (the format wrote one at the end of the quote's blank line as a
+  // replacement of the whole list, which took in Bo's marks), right under a line of text there or
+  // a callout's title too (the review of #2317), for a task not done and a done one.
+  '> * [ ] aa<ins>Z</ins>⏎>⏎> * [ ] ‸bb cc⏎>⏎> * [ ] dd',
+  '> * [ ] aa⏎>⏎> * [ ] ‸bb cc<ins>Z</ins>⏎>⏎> * [ ] dd',
+  '> * [ ] aa⏎>⏎> * [ ] ‸<ins>Z</ins>bb cc⏎>⏎> * [ ] dd',
+  '> * [ ] aa⏎>⏎> * [ ] ‸bb cc⏎>⏎> * [ ] dd<del xx>',
+  '> * [ ] aa⏎>⏎> * [ ] bb<ins>Z</ins>⏎>⏎> * [ ] ‸cc',
+  '> * [x] aa<ins>Z</ins>⏎>⏎> * [x] ‸bb',
   '> tt⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
+  '> tt⏎> * [ ] aa<ins>Z</ins>⏎>⏎> * [ ] ‸bb',
+  '> tt⏎>⏎> * [ ] aa<ins>Z</ins>⏎>⏎> * [ ] ‸bb',
   '> [!NOTE]⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
+  '> [!NOTE]⏎> * [ ] aa<ins>Z</ins>⏎>⏎> * [ ] ‸bb',
+  '> [!NOTE]⏎> * [ ] aa⏎>⏎> * [ ] ‸bb cc<ins>Z</ins>',
   '> [!TIP] Title⏎> * [ ] aa⏎>⏎> * [ ] ‸bb',
   '> [!NOTE]⏎> * [x] aa⏎>⏎> * [x] ‸bb',
   '> tt⏎> * [x] aa⏎>⏎> * [x] ‸bb',
+  '> > * [ ] aa<ins>Z</ins>⏎> >⏎> > * [ ] ‸bb',
+  '* pp⏎⏎  > * [ ] aa<ins>Z</ins>⏎  >⏎  > * [ ] ‸bb',
 ];
 
 for (const shape of shapes) {
@@ -72,13 +86,13 @@ for (const shape of shapes) {
       checkInvariants(on);
       expectSound(shape, on.file);
       expect(on.refusals).toEqual([]);
-      // A done task there takes the key's write from before #2285: the empty item above keeps the
-      // box done, `[x]`, where Track Changes off writes `[ ]` (sound; noted on #2190).
-      if (shape.includes('[x]')) {
-        expect(body(newestView(on.file).text)).toBe(
-          body(newestView(off.file).text).replace('* [ ] \n', '* [x] \n'),
-        );
-      } else expect(body(newestView(on.file).text)).toBe(body(newestView(off.file).text));
+      // In a quote the new item has a blank line of the quote's own above it, where Track Changes
+      // off writes none: the list is as loose, and reads the same.
+      const newest = body(newestView(on.file).text);
+      const plain = body(newestView(off.file).text);
+      if (shape.trimStart().startsWith('>') || shape.includes('⏎  >')) {
+        expect(readAs(newest)).toBe(readAs(plain));
+      } else expect(newest).toBe(plain);
       // Bo's marks stay his, none taken into a replacement of Ada's.
       expect(bos(on.file)).toBe(bos(on.start));
       expect(parse(on.file).marks.some((mark) => mark.kind === 'sub')).toBe(false);
