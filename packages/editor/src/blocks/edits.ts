@@ -1129,6 +1129,10 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       quoteDepth(item.line.text) > 0 &&
       quoteDepth(above.text) === quoteDepth(item.line.text) &&
       !HARD_BREAK_END.test(above.text) &&
+      // An item's text that starts with a mark's opener, with no box before it: the write moved
+      // the text under the opener to a line of its own, inside that mark (the key's write with
+      // Track Changes off does the same); the key writes as before there.
+      (!!box || start === block.text.from) &&
       !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,}|`{3,}|~{3,})[ \t]*$/.test(above.text);
     const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove) || inQuoteText;
     if (under && tracking && joinedBreak && HARD_BREAK_END.test(above.text)) {

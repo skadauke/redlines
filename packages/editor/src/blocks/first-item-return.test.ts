@@ -46,6 +46,7 @@ const written = [
   '> [!NOTE]⏎> * ‸aa⏎> * bb cc<ins>Z</ins>',
   '> [!NOTE]⏎> * ‸aa⏎> * bb cc<del xx>',
   '> [!NOTE]⏎> * ‸aa<ins>Z</ins>⏎> * bb cc',
+  '> [!NOTE]⏎> * [ ] ‸<ins>Z</ins>aa⏎> * [ ] bb cc',
   '> [!NOTE]⏎> * ‸aa⏎>⏎> * bb cc<ins>Z</ins>',
   '> [!TIP] Title⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb',
   // A paragraph of the quote above.
@@ -94,4 +95,15 @@ describe("Return at the start of a first task item that holds Bo's mark, nothing
         expect(on.refusals).toEqual([TAKES_IN]);
         expect(on.file).toBe(on.start);
       });
+});
+
+describe("Return at the start of a first plain item whose text starts with Bo's insertion (#2368)", () => {
+  for (const eol of ['lf', 'crlf'] as const)
+    it(`under a callout's title, never written into Bo's insertion (${eol})`, () => {
+      const shape = '> [!NOTE]⏎> * ‸<ins>Z</ins>aa⏎> * bb cc';
+      const on = run(shape, eol, true);
+      // Asked about, or written, Bo's insertion holds only his text: no line break of Ada's in it.
+      expect(on.file).not.toMatch(/<!--ins [a-z0-9]{4}-->\r?\n/);
+      expect(bos(on.file)).toBe(bos(on.start));
+    });
 });
