@@ -2166,7 +2166,50 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
 }
 
 const HEADING_ONE_LINE = 'A heading is one line. Press Return to start a new paragraph.';
-const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new paragraph.';
+
+const BREAK_BESIDE_THEIRS =
+  'Another line break here would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
+
+/** Whether a mark of someone other than the author has a marker in `from`–`to`. */
+function othersIn(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/**
+ * Shift-Return right next to a hard break (`one\\‸⏎two`, `one\\⏎‸two`): one more, a line that holds
+ * only a backslash, with the containers' prefix the next line has (format §3.4, #2338). A line of
+ * only a backslash in a paragraph's middle is a hard break (micromark: `one<br><br>two`); the caret
+ * goes to the start of the text after the breaks, as after the first.
+ */
+function breakAgain(
+  state: EditorState,
+  block: Block,
+  there: { from: number; to: number },
+): KeyEdit {
+  // With Track Changes on the paragraph is replaced (format §3.12: a split's marker can't start the
+  // line of only a backslash). Another person's change or comment in it would go into the
+  // replacement's old text: asked first, to accept it or to make the break without tracking.
+  if (state.field(trackingField, false) && othersIn(state, block.lines.from, block.lines.to)) {
+    return { ...nothing(state), refusal: BREAK_BESIDE_THEIRS };
+  }
+  const line = state.doc.lineAt(there.to);
+  const lead = state.sliceDoc(line.from, there.to);
+  const insert = `\\\n${lead}`;
+  return {
+    changes: [{ from: there.to, insert }],
+    selection: EditorSelection.single(there.to + insert.length),
+    userEvent: 'input.break.line',
+  };
+}
 
 /**
  * Shift-Return at the caret (design: block editing, "Shift-Return"): in the middle of a block's
@@ -2282,7 +2325,8 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     }
     // At a soft line break: the backslash makes it a hard one.
     const brk = line.to;
-    if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
+    const there = hardBreakAt(state, block, brk);
+    if (there) return breakAgain(state, block, there);
     const next = doc.line(line.number + 1);
     const lead = /^[ \t>]*/.exec(next.text)?.[0] ?? '';
     // After the hard break and the next line's `>` and indent, at its text, however the format
@@ -2295,8 +2339,9 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
       caretAfterText: { from: brk, text: `\\\n${lead}` },
     };
   }
-  // Right next to a hard break already: a second one would be a paragraph, which Return makes.
-  if (hardBreakAt(state, block, head)) return refuse(ALREADY_A_BREAK);
+  // Right next to a hard break already: another one, on a line of its own (#2338).
+  const there = hardBreakAt(state, block, head);
+  if (there) return breakAgain(state, block, there);
   // At the start of a line after a soft line break: that break becomes a hard one.
   if (
     line.from > block.text.from &&

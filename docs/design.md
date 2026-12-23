@@ -2466,7 +2466,10 @@ syntax Markdown needs, and never shows them.
   before #2070, which with Track Changes on asks to be made without tracking (#2222).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  block, which is taken back when the caret leaves it, as the empty paragraph is. Right next to a
+  hard break, and on that empty line, it writes another: a line of only a backslash, so that an item
+  or a paragraph takes as many line breaks as are typed (#2338; format §3.4); breaks with nothing
+  typed after them go when the caret leaves, since breaks at a paragraph's end read as none. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
   does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title

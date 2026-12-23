@@ -966,6 +966,34 @@ const nothingAt = (state: EditorState): KeyEdit => ({
   userEvent: 'input.break.line',
 });
 
+/**
+ * Shift-Return on the empty line Shift-Return opened at a paragraph's end (#2338): one more hard
+ * break, a line of only a backslash where the empty line was, and the empty line under it. Kept in
+ * the record of Returns with the first: leaving the line with nothing typed takes them all back,
+ * since breaks at a paragraph's end read as none.
+ */
+function breakAgainOnLine(view: EditorView): boolean {
+  const { state } = view;
+  const open = openBlock(state);
+  const { head } = state.selection.main;
+  if (!open?.line || head < open.empty.from || head > open.empty.to) return false;
+  const line = state.doc.lineAt(head);
+  const lead = state.sliceDoc(line.from, head);
+  if (!/^[ \t>]*$/.test(lead)) return false;
+  const insert = `\\\n${lead}`;
+  return applyKeyEdit(view, {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+    record: true,
+    // With Track Changes on, the line and its break are the author's own insertion already, which
+    // this line break goes into as it is (#2338).
+    plain: true,
+  });
+}
+
 const shiftReturnKey = blockKey((view) => {
   const { main } = view.state.selection;
   if (!main.empty) {
@@ -1004,6 +1032,7 @@ const shiftReturnKey = blockKey((view) => {
     return true;
   }
   if (leaveNestedItem(view)) return true;
+  if (breakAgainOnLine(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });

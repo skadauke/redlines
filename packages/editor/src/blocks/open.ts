@@ -902,7 +902,10 @@ function splitRejection(state: EditorState, line: Line, id: string): ChangeSet {
 function lineRemoval(state: EditorState, line: Line): ChangeSet | null {
   const { doc } = state;
   if (line.number < 2 || !removableLine(doc, line)) return null;
-  const above = doc.line(line.number - 1);
+  // The breaks Shift-Return wrote again on the line (#2338): lines of only a backslash, which go
+  // with it, up to the line whose break the first one was.
+  let above = doc.line(line.number - 1);
+  while (above.number > 1 && /^[ \t>]*\\$/.test(above.text)) above = doc.line(above.number - 1);
   const parsed = state.field(parsedField, false);
   // The insertion of the author's own that holds the break and the line, whole: its rejection
   // takes the split and the ledger's entries with it. Only markers stand between its opener and
