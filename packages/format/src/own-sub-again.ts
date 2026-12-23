@@ -84,7 +84,17 @@ export function againInOwnSub(
     : ctx;
   // The edit as the writers make it, at the cost they make it. A write they refuse stays refused:
   // the refusal is theirs, and nothing here nests.
-  const first = writeWith(recording);
+  let first: Written;
+  try {
+    first = writeWith(recording);
+  } catch (error) {
+    // The writers refuse the edit in the substitution's new text, where it reads as code that would
+    // hold the substitution's closer (a quote's fourth space, #2323): written afresh on the file
+    // with the substitution rejected, as the first edit was, where that writes it; else refused.
+    const afresh = writtenAfresh(text, edits, sub, ctx, fresh);
+    if (afresh) return afresh;
+    throw error;
+  }
   // Where they took the substitution away, as text deleted back to its old text does, that stands.
   const { open } = segment;
   if (
@@ -164,6 +174,31 @@ export function againInOwnSub(
   return { changes: changesBetween(text, result), markIds: again.markIds, extendedIds: [] };
 }
 
+/** The edit written afresh on `text` with `sub` rejected, as one substitution of its old text by
+ * the new, where that gives the newest view the edit makes; else null. */
+function writtenAfresh(
+  text: string,
+  edits: readonly TextChange[],
+  sub: MarkRange,
+  ctx: EditContext,
+  fresh: (text: string, edits: readonly TextChange[], ctx: EditContext) => Written,
+): Written | null {
+  try {
+    const target = newestView(applyChanges(text, edits)).text;
+    const rejected = reject(text, sub.id, ctx.dialect);
+    const dropped = applyChanges(text, rejected);
+    const before = newestView(dropped);
+    const change =
+      oldTextReplaced(text, edits, sub, rejected, dropped) ?? viewChange(before, target);
+    const again = fresh(dropped, [change], ctx);
+    const result = applyChanges(dropped, again.changes);
+    if (!sameText(newestView(result).text, target)) return null;
+    return { changes: changesBetween(text, result), markIds: again.markIds, extendedIds: [] };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The edit as it is made on the file with the substitution rejected: its old text, where it stands
  * there, replaced by its new text with the edits in it, each without the line breaks around it,
@@ -199,13 +234,17 @@ function oldTextReplaced(
   const now = applyChanges(text.slice(content.from, content.to), shifted);
   const lead = (s: string) => /^(?:[ \t]*\r?\n)*/.exec(s)![0].length;
   const trail = (s: string) => /(?:\r?\n[ \t]*)*$/.exec(s)![0].length;
+  // The first line's prefix stands before the old text already: the prefix of the line the
+  // substitution's opener is on (a quote's markers, an item's indentation), no more. Spaces typed
+  // past it are the new text's own, which may make it indented code (#2323).
+  const before = text.slice(text.lastIndexOf('\n', opener - 1) + 1, opener);
+  const width = before.replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length)).length;
+  const first = now.slice(lead(now), Math.max(lead(now), now.length - trail(now)));
+  const prefix = Math.min(/^[ \t>]*/.exec(first)![0].length, width);
   return {
     from: at + lead(written),
     to: Math.max(at + lead(written), at + written.length - trail(written)),
-    // The first line's prefix stands before the old text already.
-    insert: now
-      .slice(lead(now), Math.max(lead(now), now.length - trail(now)))
-      .replace(/^[ \t>]*/, ''),
+    insert: first.slice(prefix),
   };
 }
 
