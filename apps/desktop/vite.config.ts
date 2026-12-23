@@ -27,6 +27,7 @@ export default defineConfig({
         install: resolve(import.meta.dirname, 'install.html'),
         preferences: resolve(import.meta.dirname, 'preferences.html'),
         about: resolve(import.meta.dirname, 'about.html'),
+        welcome: resolve(import.meta.dirname, 'welcome.html'),
       },
     },
   },
