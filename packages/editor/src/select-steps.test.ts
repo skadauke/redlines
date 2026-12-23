@@ -3,7 +3,9 @@
 // table's own steps first, as before; ⇧⌘A the document at once; and a step never cuts a change.
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
+import { newestView, originalView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expectSound } from '../../format/src/oracle.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const DOC = [
@@ -191,14 +193,25 @@ describe('a step and the changes', () => {
   });
 
   it('typing over a step’s selection writes what typing over the same selection by hand writes', () => {
-    const doc = `# Log\n\nThe <!--ins k3x9-->new lamp<!--/k3x9--> burns.\n\n- one\n- two\n\nAfter.\n${LEDGER}`;
-    for (const at of ['new lamp', 'burns', 'two', 'Log']) {
+    const doc = [
+      '# Log',
+      'The <!--ins k3x9-->new lamp<!--/k3x9--> burns.',
+      '- one\n  - nested <!--del m4p2 old-->kept\n- two',
+      '> A quote line.',
+      '```js\nlamp();\n```',
+      '| a | b |\n| - | - |\n| cell | 34 |',
+      'After.\n',
+    ].join('\n\n');
+    const file = doc + LEDGER.replace('-->', '  m4p2: {by: bo, at: 2026-10-31T09:31Z}\n-->');
+    expectSound('before', file);
+    const unsound: string[] = [];
+    for (const at of ['new lamp', 'burns', 'nested', 'two', 'quote', 'lamp()', 'cell', 'Log']) {
       for (let presses = 1; presses <= 3; presses++) {
-        const stepped = load(doc, doc.indexOf(at) + 1);
+        const stepped = load(file, file.indexOf(at) + 1);
         stepped.setTracking(true, { inFile: false });
         for (let i = 0; i < presses; i++) press(stepped);
         const { from, to } = stepped.view.state.selection.main;
-        const byHand = load(doc, 0);
+        const byHand = load(file, 0);
         byHand.setTracking(true, { inFile: false });
         byHand.view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
         for (const editor of [stepped, byHand]) {
@@ -209,11 +222,25 @@ describe('a step and the changes', () => {
         // The new marks' ids are drawn at random: the same write has other ids.
         const write = (editor: Editor) => {
           const text = editor.view.state.doc.toString();
-          const ids = [...new Set(text.match(/\b(?!k3x9)[a-z0-9]{4}(?=(:| |-->))/g) ?? [])];
+          const ids = [...new Set(text.match(/\b(?!k3x9|m4p2)[a-z0-9]{4}(?=(:| |-->))/g) ?? [])];
           return ids.reduce((all, id, n) => all.replaceAll(id, `id${n}`), text);
         };
-        expect(write(stepped), `${at}, ${presses} presses`).toBe(write(byHand));
+        const label = `${at}, ${presses} presses`;
+        expect(write(stepped), label).toBe(write(byHand));
+        // Taken, not refused, tracked whole: rejecting every change gives the file as it was, and
+        // the file reads alike in every order of decisions.
+        expect(newestView(stepped.getDoc()).text, label).toContain('X');
+        expect(originalView(stepped.getDoc()).text, label).toBe(originalView(file).text);
+        try {
+          expectSound(label, stepped.view.state.doc.toString());
+        } catch {
+          unsound.push(label);
+        }
       }
     }
-  });
+    // Typing over a whole paragraph that holds someone's insertion isn't sound, by hand too (the
+    // writes are equal, above): #2401. Nothing else is.
+    expect(unsound).toEqual(['new lamp, 1 presses', 'burns, 1 presses']);
+    // Every order of decisions, for 24 files: some seconds.
+  }, 60_000);
 });

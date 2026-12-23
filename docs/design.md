@@ -361,6 +361,18 @@ The window, on the desktop:
   does). A document with no file is no step: Back from it goes to the file it took the place of.
   The keys are not ⌥⌘← and ⌥⌘→, which are a table's Insert Column Left and Right, nor a browser's
   ⌘[ and ⌘], which are Outdent and Indent.
+- **Select by steps.** ⌘A widens the selection a step at a time, from the caret or the selection
+  there is (#2354, `packages/editor/src/select-steps.ts`). Each press takes the smallest thing in
+  the document's structure that holds more than the selection: a heading's or a code block's text,
+  the paragraph, the list item, the item it is nested in, the list, the quote, the code block, the
+  section under a heading, the larger section, and last the whole document. In a table the table's
+  steps come first, as before (the cell's text, then the table), and the steps go on outward. A
+  step's edges never cut a change: they move outward past its markers, so a step selects whole
+  changes, as a drag over them does, and typing over it with Track Changes on writes what typing
+  over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
+  Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
+  palette; in a text field (a comment box, the find bar) either selects the field's text. In a
+  Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
   its pictures along, §5.10), Reveal in Finder, Close,
@@ -1691,7 +1703,8 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   selects there as it does with no cells selected (#1885). A click on a row's, a column's or the
   table's handle leaves the handle under the pointer.
   Esc puts the caret in the cell where the selection ended; Tab goes on from there; ↩ does
-  nothing. ⌘A is the cell's text, then the whole table, then the document. Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
+  nothing. ⌘A is the cell's text, then the whole table, then the steps outward from the table (the
+  section it is in, the larger sections), then the document (#2354). Select Cell, Row (⌃L), Column and Table are in the Table menu. A selected
   rectangle is not dragged anywhere (cells move by copy and paste). ⌫ and ⌦ on whole rows, whole
   columns or the whole table delete them, as a selected picture goes (#1877): by the operation that
   Delete Row, Delete Column and Delete Table run, a tracked deletion with Track Changes on (format
@@ -1922,6 +1935,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 
 | Action                         | macOS                                                                                         | Windows and Linux         |
 | ------------------------------ | --------------------------------------------------------------------------------------------- | ------------------------- |
+| Select by steps; select all    | ⌘A (each press a step out, the last the whole document); ⇧⌘A (the whole document at once)     | Ctrl+A; Shift+Ctrl+A      |
 | New paragraph, line break      | Return and ⇧Return                                                                            | Enter and Shift+Enter     |
 | Track Changes on or off        | ⌘⇧E                                                                                           | Ctrl+Shift+E              |
 | New comment                    | ⌘⌥M                                                                                           | Ctrl+Alt+M                |
@@ -1952,7 +1966,7 @@ key the person chose beats a binding of the editor's or a plugin's own.
 | In a table: delete row, move row up, down | ⌥⌘⌫ (also ⇧⌘K), ⌥↑ and ⌥↓                                                            | Ctrl+Alt+Backspace, Alt+Up and Down |
 | Move a paragraph, list item or block up, down | ⌥↑ and ⌥↓ (the blocks a selection covers move together; tracked, it is one change that is accepted or rejected whole, format §3.14) | Alt+Up and Down |
 | In a table: insert column left, right; delete column | ⌥⌘← and ⌥⌘→; ⌃⌘⌫                                                                 | Ctrl+Alt+Left and Right; Ctrl+Win+Backspace |
-| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, document), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
+| In a table: select cells       | ⇧ with an arrow, ⌘A (cell, table, outward), ⌃L (the row), Esc (a caret)                      | Shift with an arrow, Ctrl+A, Alt+L, Esc |
 | In a table: clear cells; delete rows, columns, the table | ⌫ or ⌦ on selected cells; on whole rows, whole columns or the whole table, which go                  | Backspace or Delete       |
 | Indent, outdent                | ⌘] and ⌘[                                                                                     | Ctrl+] and Ctrl+[         |
 | Paste as plain text            | ⇧⌘V                                                                                           | Ctrl+Shift+V              |
