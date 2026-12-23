@@ -3083,9 +3083,27 @@ Next paragraph.
   new text (a block whose new text already ends in a closing line, as ↓ at its end writes it, has
   that one); the payload is the old block as it was, unclosed. Accepting gives the block closed, which every reader reads as the same
   code. Typing, Backspace and Return in it, at its last line (the end of the file or of the
-  container) or anywhere else in it, are written so, in a quote and in a list item (not in a fence
-  that starts an item), in LF and CRLF files alike; a following key edits the closed block in the
-  pending substitution, as in any. A block whose last line is its opening fence (nothing after it
+  container) or anywhere else in it, are written so, in a quote and in a list item, in LF and CRLF
+  files alike; a following key edits the closed block in the pending substitution, as in any. A
+  key whose fine write is refused in the code of such a block in a container (a fence that starts
+  an item, `` - ``` ``, where the opener would follow the bullet, at any depth, in a quote or not)
+  is written as the replacement of a unit around it (§3.12) whose new text closes the block the same
+  way: the closing fence stands after the prefix of the container's content (two spaces in under
+  `` - ``` ``, `` >   ``` `` under `` > - ``` ``), as the last line of the code. Only the fence that
+  was open before the key, after it: a key that opens another fence, or ends the code, is not
+  closed for it, and is refused or asked as before. Never a fence at the top level, which runs to
+  the end of the file, nor a unit that reaches the ledger. Never over another person's pending
+  change or comment in the unit's old text, which the replacement would fold: the rung is given up,
+  and the editor asks to make the edit without tracking (as #2202). Where their pending change holds
+  the unit in its new text, the block is left open and the rung is written or given up as it would
+  be without the close (a fence closed there read otherwise in some order of decisions): a nested
+  item's replacement is written in their change, as before #2284, and a key no rung holds is
+  refused as before. A key in the fence's info
+  string closes the same block. The replacement is kept only where the block that
+  holds it reads as its newest view, line breaks and all (a closer on a line of its own in a tight
+  item is a block of its own there); otherwise the unit around it is tried, the item's list or the
+  quote that holds it (#2284). There a following key is written as one more replacement of that
+  unit, around the pending one, not in it. A block whose last line is its opening fence (nothing after it
   to change) takes no such write, and a block that holds a ledger's head, a ledger that the open
   fence swallowed, neither: both are refused as code is, in the words above. A decision that gives
   an unclosed block back is never refused for it: with no ledger left after it (nothing else in
