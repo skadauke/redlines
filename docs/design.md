@@ -521,20 +521,20 @@ The window, on the desktop:
   always shown. Docked, it is centered under the text column, not the window, with the sidebar
   open or closed (#1896). Nothing else is drawn at the bottom
   of the window to summon it (the handle that was there is gone, decided on 2026-11-15). It is a
-  small card in one row: **Ask · Comment | Insert · Review · [List] · [Table] · [Image] · Format · Edit**, a vertical line after
-  Comment. Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
+  small card in one row: **Ask · Comment | Insert · Format · [Paragraph] · [Table] · [Image] · Review · Edit**, a vertical line after
+  Comment, its menus in the menu bar's order (#2358). Ask and Comment are buttons of their own (#1374), whose hints give their shortcuts (⌥⌘K, ⌥⌘M). Each name opens a menu on a click (hovering from one open menu to another switches menus),
   with a header, then one line for each item: icon, name and shortcut, with no descriptions.
-  Related actions share a line (Accept | Reject). Insert holds Link, Image, Table, Code Block,
-  Quote and Callout (and a place for Collapsible Section, which appears when its command is
-  registered); Review holds Highlight, Accept | Reject (the change at the selection),
-  and Review Changes; Format holds Bold, Italic, Strikethrough, Code, Subscript, Superscript and
-  Clear Formatting; Edit holds Cut, Copy and Paste. **List** (#506) is in the bar, between Review
-  and Format, only where the selection holds a paragraph or a list item (anywhere in it, not only
-  at its start; a heading, a code block or a table has none): Bullets, Numbers, Checkboxes and No
-  List, which make the selected paragraphs one list of that kind, turn the selected items into
-  another kind, or take them out of the list, with Track Changes on and off, as the Paragraph
-  menu's commands do. No List is grayed, with its reason, where the selection holds no list item,
-  and a conversion the block commands can't make (in a table cell, in Plain while tracking) is
+  Related actions share a line (Accept | Reject). Insert holds Link…, Image…, Table, Code Block,
+  Callout, Collapsible Section, Horizontal Rule and Citation…; Format holds Bold, Italic,
+  Strikethrough, Code, Subscript, Superscript and Clear Formatting; Review holds Accept | Reject (the
+  change at the selection), Review Changes and Highlight; Edit holds Cut, Copy and Paste.
+  **Paragraph** (#506, #2358) is in the bar only where the selection holds a paragraph, a heading or
+  a list item (anywhere in it, not only at its start; a code block or a table has none): Body, a
+  line of six short buttons H1 to H6 (each one's hint gives its name and key), Quote, Bulleted List,
+  Numbered List and Checklist, which make the selected blocks body text, a heading, a quote or one
+  list of that kind, or turn the selected items into another kind, with Track Changes on and off,
+  as the menu bar's Paragraph menu does; Check Item, Indent and Outdent show only where they can
+  run. A conversion the block commands can't make (in a table cell, in Plain while tracking) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never

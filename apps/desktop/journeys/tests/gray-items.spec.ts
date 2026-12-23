@@ -4,7 +4,7 @@
 import { expect, test } from '../src/journey.ts';
 
 test.describe('list commands grayed only where refused @views', () => {
-  test('Checkboxes over an item with a code block in it is on, and makes the list', async ({
+  test('Checklist over an item with a code block in it is on, and makes the list', async ({
     start,
   }) => {
     const doc = 'Intro.\n\n- First item\n\n  ```\n  code\n  ```\n\nOutro.\n';
@@ -21,7 +21,7 @@ test.describe('list commands grayed only where refused @views', () => {
     expect(await j.text()).toContain('- [ ] First item');
   });
 
-  test('Numbers in a nested item is grayed, with the reason as its hint', async ({ start }) => {
+  test('Numbered List in a nested item is grayed, with the reason as its hint', async ({ start }) => {
     const doc = 'Intro.\n\n1. one\n   1. inner\n2. two\n';
     const j = await start({ doc, tracking: false, view: 'clean' });
     await j.caretAfter('inn');

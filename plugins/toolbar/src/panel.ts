@@ -79,7 +79,8 @@ function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): vo
   if (item.toggle) button.setAttribute('aria-checked', String(item.active));
   else button.removeAttribute('aria-checked');
   // What is said is what is drawn (WCAG 2.5.3): the menu's word, not the command's title.
-  const said = (item.compact ? item.name : item.label).replace(/…$/, '');
+  // A short button says its label first, then its name: "H2, Heading 2".
+  const said = (item.compact ? `${item.label}, ${item.name}` : item.label).replace(/…$/, '');
   const named = item.side ? `${said}, ${item.side}` : said;
   button.setAttribute('aria-label', item.note ? `${named}, ${item.note}` : named);
   // A word before the keys, for what the image has already ("Added").
