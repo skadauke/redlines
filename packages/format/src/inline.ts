@@ -4,6 +4,7 @@
 // the other constructs the rules name, in the visible text of one paragraph, and no more.
 
 import { isPandoc } from './dialect.ts';
+import { underDivFence } from './div-ends.ts';
 import { HTML_STARTS } from './block-read.ts';
 import { isOlderPunctuation, isPunctuation, runRole } from './flanking.ts';
 import {
@@ -959,7 +960,10 @@ export function inspectPlace(
   if (kind === 'block') return { kind: 'block' };
   if (kind === 'continuation') {
     // Under the definitions a paragraph starts with, the marker can't go back onto their line.
-    return afterDefinitions(text, position, hidden) ? { kind: 'block' } : { kind: 'continuation' };
+    // Under a div's opening fence (pandoc), as under them: the fence is a line of its own (#2268).
+    return afterDefinitions(text, position, hidden) || underDivFence(text, position)
+      ? { kind: 'block' }
+      : { kind: 'continuation' };
   }
   if (kind === 'syntax') {
     return { kind: 'refuse', reason: SYNTAX_ONLY };
