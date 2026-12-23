@@ -20,6 +20,7 @@ import {
   type Line,
 } from '@codemirror/state';
 import {
+  applyChanges,
   decodePayload,
   EditError,
   newestView,
@@ -1018,6 +1019,61 @@ const STARTS_BLOCK =
 function lazyText(text: string, rest: string): boolean {
   const after = text.startsWith(rest) ? text.slice(rest.length) : text;
   return !/^[ \t]*$/.test(after) && !STARTS_BLOCK.test(after);
+}
+
+/** Where `block`'s first line of text starts in the text after `changes`, outside every marker. */
+function textStartAfter(
+  state: EditorState,
+  changes: readonly TextChange[],
+  block: Block,
+): number | null {
+  const first = state.doc.lineAt(block.text.from);
+  const words = state.sliceDoc(block.text.from, first.to);
+  if (!words) return null;
+  const after = applyChanges(state.doc.toString(), changes);
+  const from = Math.min(...changes.map((change) => change.from));
+  for (let at = after.indexOf(words, from); at >= 0; at = after.indexOf(words, at + 1)) {
+    const open = after.lastIndexOf('<!--', at);
+    if (open < 0 || after.indexOf('-->', open) < at) return at;
+  }
+  return null;
+}
+
+/**
+ * The first block of a quote in a quote, with Track Changes on: one level off, as Paragraph › Quote
+ * writes it (format §2.6, "Quote levels"), a change of format drawn with nothing struck. The join
+ * `unquote` writes began at the line above, and the old `> >` was drawn struck at its end (#2359).
+ * Null where the format won't write it, or over another person's mark: the key writes the join,
+ * as before.
+ */
+function innerQuoteLevel(state: EditorState, block: Block, nodes: SyntaxNode[]): KeyEdit | null {
+  if (!state.field(trackingField, false)) return null;
+  if (nodes.filter((node) => node.name === 'Blockquote').length < 2) return null;
+  // Over another person's mark in the block, the format's change would hold it in its old text, a
+  // fold (the same in Paragraph › Quote): the key writes the join, which keeps it.
+  if (othersMarkIn(state, block.lines.from, block.lines.to)) return null;
+  // The writer Paragraph › Quote uses (`writeFormat`'s own, 'tracked').
+  try {
+    const at = { from: block.text.from, to: block.text.from };
+    const { changes, intent } = blockFormat(state, at, { kind: 'quote', on: false }, true);
+    if (!changes.length) return null;
+    // The caret stays at the start of the block's text, in the new text: the first place past the
+    // change's start where its first line stands outside a marker (the replacement's old text holds
+    // it too).
+    const caret =
+      textStartAfter(state, changes, block) ?? caretKeptInLine(state, changes, block.text.from);
+    return {
+      changes,
+      selection: EditorSelection.single(caret),
+      userEvent: 'delete.backward.block',
+      caretExact: caret,
+      final: true,
+      intent,
+    };
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
 }
 
 /**
@@ -2395,7 +2451,7 @@ export function planBackspace(state: EditorState): KeyEdit | null {
   if (item) edit = backspaceAtItem(state, block, item, nodes, prev);
   else if (isEmpty(state, block)) edit = removeEmpty(state, block, 'delete.backward.block');
   else if (inner?.name === 'Blockquote' && (!prev || !within(prev, inner))) {
-    edit = unquote(state, block, inner);
+    edit = innerQuoteLevel(state, block, nodes) ?? unquote(state, block, inner);
   } else edit = joinOrMove(state, block, prev, 'delete.backward.block');
   // A container inside another (a quote in a quote, a list in a quote) on the first line of the file:
   // the format has no place for the mark in front of its marker; the words say what to do (#248).

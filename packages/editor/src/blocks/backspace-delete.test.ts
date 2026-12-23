@@ -222,7 +222,8 @@ describe('Backspace at the start of a block', () => {
         doc: '> > x⏎>⏎> > ‸One.',
         keys: BS,
         off: { caret: '> > x⏎>⏎> ‸One.' },
-        on: { caret: '> > x<del ⏎>⏎> > ><split>⏎>⏎> ‸One.' },
+        // One level off as Paragraph › Quote writes it, nothing struck on the line above (#2359).
+        on: { caret: '> > x⏎>⏎> <sub > One.>⏎>⏎> ‸One.</sub>' },
       },
       {
         name: 'a later paragraph of a quote: joins the paragraph above, in the quote',
@@ -761,7 +762,9 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '> > ‸One.⏎> >⏎> > Two.',
         keys: BS,
         off: { caret: '> ‸One.⏎> ⏎> > Two.' },
-        on: { caret: '‸> <sub > One.⏎> >⏎> > Two.>⏎>⏎> One.⏎> >⏎> > Two.</sub>' },
+        // (As Paragraph › Quote writes it, #2359: the blank line between is the outer quote’s, and
+        // the caret at the start of the text.)
+        on: { caret: '> <sub > One.⏎> >⏎> > Two.>⏎>⏎> ‸One.⏎>⏎> > Two.</sub>' },
       },
       {
         name: 'the first item of a list in a quote',
