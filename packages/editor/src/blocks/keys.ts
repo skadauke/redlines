@@ -1680,11 +1680,13 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309).
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309): a caret that
+        // CodeMirror's word-left put at column 0 would be put back by the resting filter. A word
+        // selection is no caret, which the filter leaves be: its ⇧ forms stay as they were.
         { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
         { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
-        { key: 'Shift-Mod-ArrowLeft', mac: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
-        { key: 'Shift-Mod-ArrowRight', mac: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
+        { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
+        { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },
         { key: 'Shift-Tab', run: tabKey(true) },
         { key: 'Mod-Enter', run: returnAtEndKey },

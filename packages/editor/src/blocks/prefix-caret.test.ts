@@ -129,7 +129,7 @@ describe('← from a text’s start into hidden container syntax (#2309)', () =>
     expect(put(editor, head - 1)).toEqual({ line: 1, column: 10 });
     editor.view.dispatch(editor.view.state.replaceSelection('x'), { userEvent: 'input.type' });
     const newest = newestView(editor.getDoc()).text;
-    expect(newest).toMatch(/^> - Intro\.x\n>\n>   apples pears\n/);
+    expect(newest).toMatch(/^> - Intro\.x\n>\n> {3}apples pears\n/);
   });
 
   it('from in front of a code fence in an item: to the end of the item’s text', () => {
