@@ -11,6 +11,22 @@ body {
   background: var(--rl-card, Canvas);
 }
 
+body {
+  color: var(--rl-ink, CanvasText);
+  font-family: var(--rl-font-ui);
+  font-size: var(--rl-size-ui);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* What the person types is theirs to select. */
+.rl-welcome-window input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .rl-welcome-window .rl-sheet-backdrop {
   position: static;
   display: block;

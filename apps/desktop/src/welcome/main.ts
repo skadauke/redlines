@@ -96,7 +96,10 @@ async function fit(): Promise<void> {
   const scale = await win.scaleFactor();
   const inner = (await win.innerSize()).toLogical(scale);
   const points = inner.height / window.innerHeight;
-  const wanted = Math.ceil(document.body.scrollHeight * points);
+  // The card's own bottom: the body is never shorter than the window, so its height can't shrink it.
+  const card = document.querySelector('.rl-onb');
+  if (!card) return;
+  const wanted = Math.ceil(card.getBoundingClientRect().bottom * points);
   if (Math.abs(wanted - inner.height) < 1) return;
   await win.setSize(new LogicalSize(inner.width, wanted));
 }
@@ -120,7 +123,14 @@ const resized = new ResizeObserver(() => {
       await getCurrentWindow().setFocus();
     });
 });
-resized.observe(document.body);
+// The card is drawn by runWelcome below; each screen it draws changes its size.
+const watchCard = new MutationObserver(() => {
+  const card = document.querySelector('.rl-onb');
+  if (!card) return;
+  watchCard.disconnect();
+  resized.observe(card);
+});
+watchCard.observe(document.body, { childList: true, subtree: true });
 
 let reported = false;
 /** Says how the screens ended, once. `finished` notes the onboarding done, so that the next launch
