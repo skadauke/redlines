@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-// The one script that runs as an administrator, and how `osascript` is asked to run it. Only macOS
-// asks; elsewhere it is built for its tests alone.
+// The two scripts that run as an administrator, and how `osascript` is asked to run them. Only
+// macOS asks; elsewhere it is built for its tests alone.
 #[cfg(any(target_os = "macos", test))]
 mod administrator;
 #[cfg(target_os = "macos")]
-use administrator::as_administrator;
+pub(crate) use administrator::{as_administrator, unlink_as_administrator};
 
 // The documents open in the app, as a command reaches them (#1351).
 #[cfg(unix)]
@@ -61,6 +61,10 @@ pub enum Privileged {
     Linked,
     /// The script says somebody else's file, folder or link is there, and it left it.
     Left,
+    /// The script took the app's link away (`unlink_as_administrator`).
+    Removed,
+    /// The script found nothing there to take away.
+    Gone,
     /// macOS didn't get an administrator's password: the person cancelled, or couldn't give one.
     Cancelled,
     /// Something else failed: what macOS or the script said.
@@ -110,6 +114,10 @@ pub fn install_shared(
             Privileged::Cancelled => Ok(Installed::Cancelled),
             Privileged::Failed(why) => Ok(Installed::Failed {
                 why: format!("Couldn’t link {}: {why}", link.display()),
+            }),
+            // Only the script that takes a link away says these.
+            Privileged::Removed | Privileged::Gone => Ok(Installed::Failed {
+                why: format!("Couldn’t link {}", link.display()),
             }),
         },
     }
@@ -416,7 +424,7 @@ fn on_path(folder: &Path, path: &str) -> bool {
 }
 
 /// The program that ships in this copy of the app, next to the app's own executable.
-fn shipped_program() -> Result<PathBuf, String> {
+pub(crate) fn shipped_program() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     Ok(exe.with_file_name(PROGRAM))
 }
@@ -441,7 +449,13 @@ fn shell_path() -> String {
 
 /// Off macOS, Redlines asks for no administrator, and leaves a folder that needs one as it is.
 #[cfg(not(target_os = "macos"))]
-fn as_administrator(_program: &Path, _link: &Path) -> Privileged {
+pub(crate) fn as_administrator(_program: &Path, _link: &Path) -> Privileged {
+    Privileged::Failed("only an administrator can".to_owned())
+}
+
+/// The same for taking the link away (only Start as a New Install does, which is Unix's).
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) fn unlink_as_administrator(_program: &Path, _link: &Path) -> Privileged {
     Privileged::Failed("only an administrator can".to_owned())
 }
 
@@ -899,7 +913,11 @@ mod tests {
     /// as an administrator, with nothing in its environment and `cwd` as its folder, as the app
     /// runs it. What it printed, and whether it succeeded.
     fn run_script(program: &Path, link: &Path, cwd: &Path) -> (String, bool) {
-        run(administrator::SCRIPT, &[program, link], cwd)
+        run(
+            &administrator::anywhere(administrator::SCRIPT),
+            &[program, link],
+            cwd,
+        )
     }
 
     /// Runs `script` as `run_script` runs the administrator's, with `args` as its `$1`, `$2`, ….
@@ -923,8 +941,9 @@ mod tests {
     /// before each of its `ln`s: what somebody who may write the link's folder could do in that
     /// instant.
     fn with_a_folder_linked_meanwhile() -> String {
-        assert_eq!(administrator::SCRIPT.matches("/bin/ln ").count(), 2);
-        administrator::SCRIPT.replace("/bin/ln ", "/bin/ln -s \"$3\" \"$link\"; /bin/ln ")
+        let script = administrator::anywhere(administrator::SCRIPT);
+        assert_eq!(script.matches("/bin/ln ").count(), 2);
+        script.replace("/bin/ln ", "/bin/ln -s \"$3\" \"$link\"; /bin/ln ")
     }
 
     #[test]
@@ -1039,6 +1058,8 @@ mod tests {
             ),
             (&program, PathBuf::from("bin/redlines")),
             (&program, bin.join("sudo")),
+            // Only a copy of the app's program.
+            (Path::new("/usr/bin/true"), bin.join(PROGRAM)),
         ] {
             let (said, succeeded) = run_script(program, &link, &cwd);
             assert!(!succeeded && said.is_empty(), "{}", link.display());

@@ -556,8 +556,9 @@ fn answer_for_check(_window: &WebviewWindow, _variable: &str, _after: Duration) 
 /// buttons, Return and Escape, so the window has no use for them; and hiding them, rather than
 /// taking the title bar away, keeps what a window without one lacks: the rounded corners, the
 /// shadow and the title that VoiceOver reads and the Window menu lists. The window is still
-/// hidden when this runs, so no one sees the buttons go.
-fn hide_window_buttons(window: &WebviewWindow) {
+/// hidden when this runs, so no one sees the buttons go. Preferences and the first run's window hide
+/// theirs too (#2350): Escape and ⌘W close Preferences, and the first run ends with its own buttons.
+pub(crate) fn hide_window_buttons(window: &WebviewWindow) {
     let window_to_change = window.clone();
     // AppKit's windows are for the main thread alone.
     let _ = window.run_on_main_thread(move || {
