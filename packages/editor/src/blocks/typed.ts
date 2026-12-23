@@ -270,7 +270,7 @@ const turnSublist = EditorState.transactionFilter.of((tr) => {
   if (start.field(viewModeField, false) === 'raw') return tr;
   const { main } = start.selection;
   if (start.selection.ranges.length > 1 || !main.empty) return tr;
-  let typed: string | null = null;
+  let typed = null as string | null;
   let single = true;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
     if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
@@ -323,7 +323,7 @@ const apartFromList = EditorState.transactionFilter.of((tr) => {
   if (start.field(viewModeField, false) === 'raw') return tr;
   const { main } = start.selection;
   if (start.selection.ranges.length > 1 || !main.empty) return tr;
-  let typed: string | null = null;
+  let typed = null as string | null;
   let single = true;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
     if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
@@ -401,7 +401,7 @@ const headingLevel = EditorState.transactionFilter.of((tr) => {
   if (tr.annotation(trackedEditAnnotation) !== undefined) return tr;
   const { main } = start.selection;
   if (start.selection.ranges.length > 1 || !main.empty) return tr;
-  let typed: string | null = null;
+  let typed = null as string | null;
   let single = true;
   tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
     if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
