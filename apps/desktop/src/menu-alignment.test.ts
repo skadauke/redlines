@@ -78,7 +78,7 @@ function mount(): App {
     author,
     tracking: false,
     openImage: () => {},
-    cropImage: async (src) => src,
+    cropImage: (src) => Promise.resolve(src),
   });
   const removeFormatting = createFormatting(editor, { author, notice: () => {} });
   const removeTables = createTables(editor);
