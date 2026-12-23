@@ -108,7 +108,7 @@ const SYNONYMS: Readonly<Record<string, string>> = {
   'image.insert': 'picture photo',
   'block.table': 'grid',
   'block.code': 'snippet fenced',
-  'block.quote': 'blockquote citation',
+  'block.quote': 'blockquote citation make',
   'block.alert': 'alert admonition note warning callout',
   'format.bold': 'strong',
   'format.italic': 'emphasis',

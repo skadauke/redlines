@@ -71,6 +71,8 @@ describe('the palette’s index', () => {
     expect(of('appearance')?.where).toBeNull();
     // The menu's word finds it too: "insert link" finds Link….
     expect(names('insert link')).toEqual(['Link']);
+    // The palette's old names still find what they named.
+    expect(names('make bulleted list')).toEqual(['Bulleted List']);
   });
 
   it('leaves out a command that does not work at the caret, and one the host says is not available', () => {
