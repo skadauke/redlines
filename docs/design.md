@@ -2130,7 +2130,12 @@ Export as PDF are built.
   the item is asked again then: where it no longer takes the picture, the picture goes under the
   list, as a drag there puts it, and keeps its link. The list's end is read from a parse that
   reaches it; where that can't be had at once, or the gap under the list would move another
-  person's pending change, the links aren't written and a notice says so. A gray drop line shows the gap while files are dragged over the
+  person's pending change, the links aren't written and a notice says so. Beside another person's pending
+  change, a pasted or dropped picture goes only where every order of deciding the two people's
+  changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
+  was put, else after the blocks their change reaches into, else in front of them; where only a
+  write without tracking leaves theirs whole, the person is asked first, as for any edit that
+  can't be tracked. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image

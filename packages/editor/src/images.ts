@@ -11,7 +11,14 @@ import type { ImageSpot } from './api.ts';
 import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
 import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
-import { acceptAll, applyChanges, parse, rejectAll, type MarkRange } from '@redlines/format';
+import {
+  acceptAll,
+  applyChanges,
+  newestView,
+  parse,
+  rejectAll,
+  type MarkRange,
+} from '@redlines/format';
 import {
   dropLine,
   dropLinesFollow,
@@ -23,7 +30,7 @@ import {
 import { authorFacet, parsedField } from './tracked/field.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
-import { untrackedAskFacet } from './tracked/ask.ts';
+import { askUntrackedEdit, untrackedAskFacet, untrackedWords } from './tracked/ask.ts';
 import { RAW_READ_ONLY, rawIsReadOnly, refusedEditEffect } from './tracked/typing.ts';
 import { treeThrough } from './blocks/structure.ts';
 
@@ -398,6 +405,11 @@ interface Wrap {
   before: string;
   after: string;
   item?: true | undefined;
+  /** Written without tracking, once the person says so: no tracked write leaves another person's
+   * change whole there (#2412). */
+  ask?: true | undefined;
+  /** Already the place that leaves every other person's change whole (`whole`). */
+  placed?: true | undefined;
 }
 
 /** Other people's pending changes, each with its segments' text: what a drop must leave as it is. */
@@ -514,6 +526,150 @@ function keepsOthers(state: EditorState, gap: BlockGap): boolean {
     othersMarks(state, applyChanges(after, acceptAll(after, mine))) === theirs &&
     othersMarks(state, applyChanges(after, rejectAll(after, mine))) === theirs
   );
+}
+
+/**
+ * Whether another person's pending change is in the block at `pos` or in the blocks on either side
+ * of it (`othersNear` of each): a picture written between two blocks is beside both.
+ */
+function othersAround(state: EditorState, pos: number): boolean {
+  if (othersNear(state, pos)) return true;
+  const { doc } = state;
+  const line = doc.lineAt(pos);
+  for (let n = line.number + 1; n <= doc.lines; n++) {
+    const next = doc.line(n);
+    if (next.text.trim()) return othersNear(state, next.from);
+  }
+  for (let n = line.number - 1; n >= 1; n--) {
+    const previous = doc.line(n);
+    if (previous.text.trim()) return othersNear(state, previous.to);
+  }
+  return false;
+}
+
+/**
+ * The top-level blocks round `pos`, with every other person's change that reaches into them whole:
+ * a replacement of a whole list starts with its opener on a line of its own, which the parse reads
+ * as a block of its own. Null outside a block, or where the parse can't reach its end in time.
+ */
+function blocksWithTheirs(state: EditorState, pos: number): { from: number; to: number } | null {
+  // At the start of the file, the block that starts there; on a line that is a change's opener
+  // alone, which is no block, the change.
+  const top =
+    topBlock(state, pos, 100) ?? (pos === 0 && state.doc.length ? topBlock(state, 1, 100) : null);
+  const parsed = state.field(parsedField, false);
+  const author = state.facet(authorFacet)?.handle;
+  let { from, to } = top ?? { from: pos, to: pos };
+  for (let round = 0; round < 8; round++) {
+    let wider = false;
+    for (const mark of parsed?.marks ?? []) {
+      if (mark.entry.by === author) continue;
+      const first = mark.segments[0];
+      const last = mark.segments.at(-1);
+      if (!first || !last) continue;
+      const start = first.open.from;
+      const end = (last.close ?? last.content).to;
+      if (start > to || end < from || (start >= from && end <= to)) continue;
+      from = Math.min(from, start);
+      to = Math.max(to, end);
+      wider = true;
+    }
+    for (const at of [from, to]) {
+      const block = topBlock(state, at, 100);
+      if (block && (block.from < from || block.to > to)) {
+        from = Math.min(from, block.from);
+        to = Math.max(to, block.to);
+        wider = true;
+      }
+    }
+    if (!wider) break;
+  }
+  return top || from < to ? { from, to } : null;
+}
+
+/**
+ * The place beside the blocks that hold `pos` (`blocksWithTheirs`) where a picture, a block of its
+ * own, leaves every other person's change whole (`wholeForOthers`): after them, else in front of
+ * them; tracked where the editing rules write it so, else without tracking, which is asked about.
+ * Null where none does.
+ */
+function whole(state: EditorState, pos: number): (Wrap & { pos: number; ask?: true }) | null {
+  const run = blocksWithTheirs(state, pos);
+  const places: (Wrap & { pos: number })[] = [];
+  if (run) {
+    places.push({ pos: state.doc.lineAt(run.to).to, before: '\n\n', after: '' });
+    places.push({ pos: run.from, before: '', after: '\n\n' });
+  }
+  const tracked = places.find(
+    (place) =>
+      refusal(state, place.pos, place.pos, place) === null &&
+      wholeForOthers(state, { from: place.pos, to: place.pos }, place),
+  );
+  if (tracked) return tracked;
+  const untracked = places.find((place) =>
+    wholeForOthers(state, { from: place.pos, to: place.pos }, place, true),
+  );
+  return untracked ? { ...untracked, ask: true } : null;
+}
+
+/**
+ * Whether a picture written at `range` (as a block of its own with `wrap`) leaves every other
+ * person's pending change whole in every order of deciding: the author's change and theirs, each
+ * accepted or rejected, one first and then the other, never throws, gives the file theirs alone
+ * would where the author's is rejected, and the same blocks with the picture added where it is
+ * accepted (#2412). True with no trial where no other person's change is near.
+ */
+function wholeForOthers(
+  state: EditorState,
+  range: { from: number; to: number },
+  wrap?: { before: string; after: string },
+  untracked = false,
+): boolean {
+  if (!untracked && !othersAround(state, range.from)) return true;
+  const insert = wrap ? wrap.before + PROBE + wrap.after : PROBE;
+  const text = state.doc.toString();
+  let written: string;
+  if (untracked) written = applyChanges(text, [{ ...range, insert }]);
+  else {
+    const after = state.update({ changes: { ...range, insert }, userEvent: 'input.image' }).state
+      .doc;
+    // Refused: the editing rules say why when it is written.
+    if (after === state.doc) return true;
+    written = after.toString();
+  }
+  if (othersMarks(state, written) !== othersMarks(state, text)) return false;
+  const author = state.facet(authorFacet)?.handle;
+  const mine = (mark: MarkRange) => mark.entry.by === author;
+  const theirs = (mark: MarkRange) => mark.entry.by !== author;
+  const blocks = (view: string) =>
+    view
+      .replace(PROBE, '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line)
+      .join('\n');
+  try {
+    for (const decide of [acceptAll, rejectAll]) {
+      const want = newestView(applyChanges(text, decide(text, theirs))).text;
+      for (const own of [acceptAll, rejectAll]) {
+        const first = applyChanges(written, own(written, mine));
+        const mineFirst = applyChanges(first, decide(first, theirs));
+        const second = applyChanges(written, decide(written, theirs));
+        const theirsFirst = applyChanges(second, own(second, mine));
+        for (const file of [mineFirst, theirsFirst]) {
+          const got = newestView(file).text;
+          if (own === rejectAll && !untracked ? got !== want : blocks(got) !== blocks(want)) {
+            return false;
+          }
+          // The picture on a line of its own or in a line's text, never in front of a block's marker.
+          if (got.includes(`${PROBE}- `) || /!\[\]\([^)]*\)(?:[-*+]|\d+[.)]) /.test(got)) return false;
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 /** Whether a gap may take the picture, kept per state: a drag over the same item asks once. */
@@ -682,6 +838,19 @@ function holdSpot(
     notice?.(reason);
     return null;
   }
+  // Beside another person's pending change, the picture goes where every order of deciding the two
+  // people's changes gives a sound file; where it is, else in the list's own gap (#2412).
+  if (!wrap?.item && !wrap?.placed && !wholeForOthers(state, range, wrap)) {
+    const place = whole(state, range.from);
+    if (place) {
+      return holdSpot(view, { from: place.pos, to: place.pos }, notice, {
+        before: place.before,
+        after: place.after,
+        placed: true,
+        ...(place.ask ? { ask: true as const } : {}),
+      });
+    }
+  }
   const spot: Spot = { ...range, text: state.sliceDoc(range.from, range.to), after: false };
   plugin.held.add(spot);
   /** Used, let go, or lost with its document: nothing more is written. */
@@ -738,6 +907,22 @@ function holdSpot(
       held.add(end);
       // A block of its own, dropped between blocks, leaves what is above it where it is.
       const kept = wrap ? keepAbove(view, from) : null;
+      if (wrap?.ask) {
+        try {
+          return askUntrackedEdit(view, {
+            title: untrackedWords('untrackable').title,
+            changes: [
+              { from, to: spot.to, insert: wrap.before + paths.map(imageLink).join('\n\n') + wrap.after },
+            ],
+            userEvent: 'input.image',
+            annotations: [],
+          });
+        } finally {
+          letGo();
+          held.delete(end);
+          kept?.();
+        }
+      }
       try {
         view.dispatch({
           changes: {
