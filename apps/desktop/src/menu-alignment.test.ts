@@ -42,6 +42,15 @@ const EXCEPTIONS: Readonly<Record<string, string>> = {
   'table.alignDefault': 'the palette’s Align line is Left, Center and Right; the search finds it',
 };
 
+/** Whole families in the menu bar only, by the start of their ids, each with its reason. */
+const FAMILIES: Readonly<Record<string, string>> = {
+  // Edit › Find: the palette has no Edit › Find of its own; its search finds each of them.
+  'find.':
+    'Edit › Find’s rows; the palette’s search finds them, and its Edit menu is the clipboard',
+};
+const excepted = (id: string) =>
+  id in EXCEPTIONS || Object.keys(FAMILIES).some((start) => id.startsWith(start));
+
 /** The menu bar's menu of each of the palette's menus: Image is a submenu of Format. */
 const BAR_MENU: Readonly<Record<string, string>> = {
   insert: 'Insert',
@@ -123,7 +132,7 @@ it('lists in the menu bar every command of the palette, in the same menu', () =>
   const missing: string[] = [];
   for (const [title, ids] of paletteByBarMenu()) {
     const bar = new Set(commandIds(model.menus.find((menu) => menu.title === title)?.rows ?? []));
-    for (const id of ids) if (!bar.has(id) && !(id in EXCEPTIONS)) missing.push(`${title}: ${id}`);
+    for (const id of ids) if (!bar.has(id) && !excepted(id)) missing.push(`${title}: ${id}`);
   }
   expect(missing).toEqual([]);
 });
@@ -135,7 +144,7 @@ it('lists in the palette every command of the menu bar, in the same menu', () =>
   for (const title of new Set(Object.values(BAR_MENU))) {
     const ids = commandIds(model.menus.find((menu) => menu.title === title)?.rows ?? []);
     for (const id of ids) {
-      if (!palette.get(title)?.has(id) && !(id in EXCEPTIONS)) missing.push(`${title}: ${id}`);
+      if (!palette.get(title)?.has(id) && !excepted(id)) missing.push(`${title}: ${id}`);
     }
   }
   expect(missing).toEqual([]);
