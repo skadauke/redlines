@@ -117,7 +117,7 @@ import {
   unreadDelimiters,
 } from './emphasis-orders.ts';
 import { emptiesItemInDecisions, takingEmptiedItem } from './emptied-item.ts';
-import { headingStartSpacesAll, itemStartSpacesAll } from './item-spaces.ts';
+import { headingStartSpacesAll, itemStartSpacesAll, paragraphStartLead } from './item-spaces.ts';
 import {
   codeSpanAt,
   inspectPlace,
@@ -6221,7 +6221,66 @@ export function trackedEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, true));
+  return withDialect(ctx.dialect, () => {
+    let written: TrackedEdits;
+    try {
+      written = editsWidening(text, edits, ctx, true);
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
+      if (bare) return bare;
+      throw error;
+    }
+    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+  });
+}
+
+/**
+ * Spaces typed at the start of a block's text where Markdown reads none (`paragraphStartLead`) are
+ * written as nothing where the edit as typed takes another person's pending mark into a
+ * replacement, of any kind, or is refused where their mark stands in the block (format §3.2,
+ * #2302). Elsewhere the edit's own write stands, so that spaces typed one at a time in a paragraph
+ * with no such mark still reach indented code. Undefined where the edit's own write stands.
+ */
+function leadWrittenAsNothing(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  written: TrackedEdits | undefined,
+): TrackedEdits | undefined {
+  if (edits.length !== 1) return undefined;
+  const [edit] = edits;
+  // Spaces alone: a word after them is written as the edit's own write writes it.
+  if (!edit || edit.from !== edit.to || !/^ +$/.test(edit.insert)) return undefined;
+  const others = parse(text).marks.filter((mark) => mark.entry.by !== ctx.author.handle);
+  if (others.length === 0) return undefined;
+  // Cheap first: another person's mark in what the write replaces, or where it was refused, in
+  // the block, from its line to the blank line under it. The whole file's checks come after.
+  const meets = (from: number, to: number) =>
+    others.some((mark) =>
+      mark.segments.some(
+        (segment) => segment.open.from < to && (segment.close ?? segment.open).to > from,
+      ),
+    );
+  if (written) {
+    if (!written.changes.some((change) => meets(change.from, Math.max(change.to, change.from + 1))))
+      return undefined;
+  } else {
+    const blank = /\r?\n[ \t>]*\r?\n/.exec(text.slice(edit.from));
+    const end = blank ? edit.from + blank.index : text.length;
+    const start = text.lastIndexOf('\n', edit.from - 1) + 1;
+    if (!others.some((mark) => mark.segments.some((s) => s.open.from < end && s.open.to > start)))
+      return undefined;
+  }
+  const bare = paragraphStartLead(text, edit);
+  if (!bare) return undefined;
+  if (written) {
+    const after = parse(applyChanges(text, written.changes));
+    const live = (mark: (typeof others)[number]) =>
+      after.marks.some((m) => m.id === mark.id && m.kind === mark.kind);
+    if (others.every(live)) return undefined;
+  }
+  return { ...NO_EDITS };
 }
 
 /**
