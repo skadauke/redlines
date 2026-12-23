@@ -1439,7 +1439,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // a tracked write would take in), the whole level is asked about, and made without tracking
       // on Make Edit.
       const levelSays = level ? whyNot(level, { kind: 'block', to }, true) : undefined;
-      if (level && (levelSays === undefined || untrackedWhat(levelSays) !== undefined)) {
+      if (level && levelSays === undefined) {
+        return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
+      }
+      // Another person's change in an item of the level, whose marker the format can't change
+      // without taking their change into a replacement (format §3.12): the caret's item alone, as
+      // before #2339, where it holds none of theirs; where it does, the level is asked about, and
+      // made without tracking on Make Edit (#1601).
+      if (
+        level &&
+        levelSays !== undefined &&
+        untrackedWhat(levelSays) !== undefined &&
+        whyNot({ from, to: end }, { kind: 'block', to }, true) !== undefined
+      ) {
         return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
       }
       return format(

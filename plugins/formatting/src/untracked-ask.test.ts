@@ -168,35 +168,38 @@ describe('a list with an item with no text, selected whole (#1601)', () => {
 });
 
 /** The list type with Bo's pending insertion in an item of the level (#2339's differential): the
- * tracked write would take it into a replacement's old text, so it is asked about, and Make Edit
- * makes it without tracking, which leaves Bo's insertion his. */
-const LEVEL_ROWS: [name: string, body: string, word: string, command: string, made: string][] = [
+ * format can't change that item's marker without taking his insertion into a replacement's old text.
+ * With the caret in another item, that item alone changes, as before #2339, and no question; with the
+ * caret in his item, the level is asked about, and Make Edit makes it without tracking. */
+const CLEAN_ROWS: [body: string, word: string, command: string][] = [
+  ['- wick oil\n- glass <!--ins k3x9-->brass<!--/k3x9-->\n- flame soot', 'oil', 'block.ol'],
+  ['1. wick oil\n2. glass <!--ins k3x9-->brass<!--/k3x9-->\n3. flame soot', 'soot', 'block.task'],
+];
+const BO_ROWS: [body: string, word: string, command: string, made: string][] = [
   [
-    'in another item of the level',
-    '- wick oil\n- glass <!--ins k3x9-->brass<!--/k3x9-->\n- flame soot',
-    'oil',
-    'block.ol',
-    '1. wick oil\n1. glass <!--ins k3x9-->brass<!--/k3x9-->\n1. flame soot',
-  ],
-  [
-    'in the item the caret is in',
     '- wick <!--ins k3x9-->oil<!--/k3x9-->\n- glass brass\n- flame soot',
-    'brass',
+    'wick',
     'block.ol',
     '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n1. glass brass\n1. flame soot',
-  ],
-  [
-    'a numbered level made tasks',
-    '1. wick oil\n2. glass <!--ins k3x9-->brass<!--/k3x9-->\n3. flame soot',
-    'soot',
-    'block.task',
-    '- [ ] wick oil\n- [ ] glass <!--ins k3x9-->brass<!--/k3x9-->\n- [ ] flame soot',
   ],
 ];
 
 describe('a list type where Bo’s insertion is in the level (#2339)', () => {
-  for (const [name, body, word, command, made] of LEVEL_ROWS) {
-    it(`${name}: asked, and made without tracking on Make Edit`, async () => {
+  for (const [body, word, command] of CLEAN_ROWS) {
+    it(`${JSON.stringify(body)}, caret in a clean item: that item alone, not asked`, async () => {
+      const { editor, asked } = mount(`${body}${LEDGER}`, true, [], true, word);
+      expect(editor.commands.run(command)).toBe(true);
+      await settle();
+      expect(asked).toEqual([]);
+      const doc = editor.getDoc();
+      expect(doc).toContain('<!--ins k3x9-->brass<!--/k3x9-->');
+      expect(doc).not.toContain('<!-\\-ins');
+      expect(doc.match(/<!--fmt /g)).toHaveLength(1);
+    });
+  }
+
+  for (const [body, word, command, made] of BO_ROWS) {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: asked, made untracked on Make Edit`, async () => {
       const { editor, asked } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
@@ -204,7 +207,7 @@ describe('a list type where Bo’s insertion is in the level (#2339)', () => {
       expect(editor.getDoc()).toBe(`${made}${LEDGER}`);
     });
 
-    it(`${name}: left as it was on Cancel`, async () => {
+    it(`${JSON.stringify(body)}, caret in Bo’s item: left as it was on Cancel`, async () => {
       const { editor, asked } = mount(`${body}${LEDGER}`, true, ['cancel'], true, word);
       expect(editor.commands.run(command)).toBe(true);
       await settle();
