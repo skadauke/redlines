@@ -15,8 +15,8 @@ fn action_name(redo: bool) -> &'static str {
 }
 
 /// Whether the window `caller`, whose page owns the menu bar's items, may send Undo to the window
-/// that has the keys, `key`: its own, or Preferences' or the OpenClaw setup's, which have no menu bar
-/// of their own. Never
+/// that has the keys, `key`: its own, or Preferences', the OpenClaw setup's or the first run's, which
+/// have no menu bar of their own. Never
 /// another document's: a window that is new and has no menu yet leaves the last window's menu bar
 /// in place, and its Undo must not reach the key window's typing.
 fn may_undo(caller: &str, key: Option<&str>) -> bool {
@@ -24,6 +24,7 @@ fn may_undo(caller: &str, key: Option<&str>) -> bool {
         key == caller
             || key == crate::windows::PREFERENCES_WINDOW
             || key == crate::windows::OPENCLAW_SETUP_WINDOW
+            || key == crate::windows::WELCOME_WINDOW
     })
 }
 

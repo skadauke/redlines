@@ -128,6 +128,7 @@ import { noticeFacet } from './image-size.ts';
 import { likelyParsing } from './likely/parse.ts';
 import {
   imageOpening,
+  picturesLoadedAhead,
   pictureFinding,
   imageReader,
   imageResolver,
@@ -593,6 +594,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.math ? mathFacet.of(options.math) : [],
     quartoDocuments(),
     imageSelection(),
+    // Pictures loaded before they are drawn, so none comes in blank (#2330).
+    picturesLoadedAhead(),
     // Pictures counted at their height before they are drawn (#1431).
     pictureEstimates(),
     // The space between blocks counted before a block is drawn (#1502).
