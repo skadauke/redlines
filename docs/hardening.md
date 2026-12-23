@@ -316,6 +316,17 @@ re-run. For the change that made a bold change, a row move and a typed edit read
 single decisions: the branch refused 42 decisions that main wrote, and in every one of them main's
 result read otherwise in some order, or reached a dead end.
 
+An agent's change of blocks written as one replacement (format §3.11, #2187, #2305) is held by
+`agent-blocks.test.ts`:
+- a random suite over edited and random documents: every change of blocks written whole reads as
+  asked, rejected gives the file's bytes back, and reads alike in every order;
+- rows for a pending split, the agent's own, beside the blocks, in a quote and with CRLF;
+- rows that hold a write in a piece of a long file to the file's own write, byte for byte;
+- a random suite that holds the quick answer for words changed inside a line to the answer read
+  from every block.
+The review's differential compared the writer with the Epic's over 5,348 agent edits: nothing that
+was sound became wrong or refused.
+
 ### A change on disk under unsaved edits: `packages/editor/src/tracked`
 
 `outside-change.test.ts` holds what a window brings in when its file changes on disk under unsaved
