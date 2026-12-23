@@ -92,6 +92,7 @@ import { documentKind, markdownDialect } from './file-names.ts';
 import { findWorks, prepareWork } from './citation-insert.ts';
 import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
+  basename,
   createHost,
   dirname,
   NOT_A_DOCUMENT,
@@ -114,6 +115,7 @@ import { exposeForJourneys } from './journey-hook.ts';
 import {
   appMenuModel,
   drawnCommandsCheck,
+  shortcutFor,
   type MenuCommands,
   type MenuState,
 } from './menu-model.ts';
@@ -2464,7 +2466,12 @@ function toolbarCommands(): AppCommand[] {
       menuModel,
       () => menuState,
       ({ row }) => {
-        const key = row.id ? shortcutBook.keyOf(row.id) : null;
+        // A row the person can't give a key of their own (Back, Forward) shows the menu bar's.
+        const key = row.id
+          ? shortcutBook.keyOf(row.id)
+          : row.accelerator
+            ? shortcutFor(row.accelerator)
+            : null;
         return key ? displayKey(key) : undefined;
       },
     ),
@@ -3227,6 +3234,8 @@ function render(): void {
     recent: recentShown,
     canGoBack: fileHistory.canGoBack,
     canGoForward: fileHistory.canGoForward,
+    backTo: fileHistory.backPath && basename(fileHistory.backPath),
+    forwardTo: fileHistory.forwardPath && basename(fileHistory.forwardPath),
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,

@@ -338,7 +338,14 @@ The window, on the desktop:
   on its own, so a failure missed would leave the edits at risk.
 - **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
   button on screen) step through the files this window has shown, as a browser steps through its
-  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  pages (#1865, `apps/desktop/src/file-history.ts`). Each item names the file it goes to as the
+  title bar names it, Back to “Plan.md”, in the menu and in the palette, and reads plain Back or
+  Forward, gray and out of the palette, where there is nowhere to go (#2341); a name longer than
+  40 characters loses its middle. The palette finds them by back, forward, previous, next and
+  history. The page takes ⌃⌘← and ⌃⌘→ itself and runs the item (`installTextSystemKeys` in
+  `apps/desktop/src/native-menu.ts`): the Mac's text system binds both keys to the text's writing
+  direction, and a key left to it and to the menu bar played the alert sound though Back ran; with
+  nowhere to go the key does nothing, without a sound. Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,

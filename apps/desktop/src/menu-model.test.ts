@@ -4,6 +4,8 @@ import {
   acceleratorFor,
   appMenuModel,
   drawnCommandsCheck,
+  GOES_TO_MOST,
+  shortcutFor,
   type ActionRow,
   type MenuCommands,
   type MenuModel,
@@ -490,6 +492,24 @@ describe('the menu model', () => {
     expect(back.enabled?.(state({ canGoBack: true }))).toBe(true);
     expect(forward.enabled?.(state({ canGoBack: true }))).toBe(false);
     expect(forward.enabled?.(state({ canGoForward: true }))).toBe(true);
+    // Each names the file it goes to, as the title bar does, and is plain with nowhere to go (#2341).
+    expect(back.textFor?.(state())).toBe('Back');
+    expect(forward.textFor?.(state())).toBe('Forward');
+    expect(back.textFor?.(state({ canGoBack: true, backTo: 'Build 25.md' }))).toBe(
+      'Back to “Build 25.md”',
+    );
+    expect(forward.textFor?.(state({ canGoForward: true, forwardTo: 'Long document.md' }))).toBe(
+      'Forward to “Long document.md”',
+    );
+    // A name left over from a step that is gone isn't shown.
+    expect(back.textFor?.(state({ canGoBack: false, backTo: 'Build 25.md' }))).toBe('Back');
+    // A long name loses its middle, and keeps its start and its extension.
+    const long = `${'Quarterly planning notes for the harbor office '.repeat(3)}final.md`;
+    const named = back.textFor?.(state({ canGoBack: true, backTo: long })) ?? '';
+    expect(named).toMatch(/^Back to “Quarterly planning .*….*final\.md”$/);
+    expect(named.length).toBe('Back to “”'.length + GOES_TO_MOST);
+    expect(shortcutFor('Ctrl+Cmd+ArrowLeft')).toBe('Ctrl-Mod-ArrowLeft');
+    expect(shortcutFor('Shift+CmdOrCtrl+S')).toBe('Shift-Mod-s');
 
     // One name for the sidebar, which holds the files and the chat (#1892).
     const sidebar = actionRow(model, 'View', 'Show Sidebar');
