@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
-import { readsAsNewest } from './oracle.ts';
+import { expectSound, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { TAKES_IN } from './takes-in.ts';
@@ -93,6 +93,43 @@ describe("Return right after a container line's indentation (#2291)", () => {
       expect(thrown).toBeInstanceOf(EditError);
       expect((thrown as EditError).message).toBe(TAKES_IN);
     });
+  }
+
+  // A replacement whose new text holds a break, at the same place, is no typed Return: a picture
+  // sized as one edit (`![a](b.png)` to its tag and parting, as an agent sends it) beside a mark of
+  // Bo's is written as it was, and is sound (#2328's review).
+  // (Bo's split beside the picture is folded into the sizing at the base too: #2374.)
+  const marks: [string, string, string][] = [
+    ['deletion', '<!--del bchn text -->here', ''],
+    [
+      'comment',
+      '<!--cmt bchn-->here<!--/bchn-->',
+      'comments:\n  bchn:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which one?\n',
+    ],
+    ['insertion', '<!--ins bchn-->here<!--/bchn-->', ''],
+  ];
+  for (const [kind, mark, comments] of marks) {
+    for (const crlf of [false, true]) {
+      it(`a picture sized as one edit beside Bo's ${kind}${crlf ? ', CRLF' : ''}: written, sound`, () => {
+        const ledger =
+          comments === ''
+            ? LEDGER
+            : LEDGER.replace(/  bchn: .*\n/, '').replace('-->', `${comments}-->`);
+        const lf = `1. alpha\n\n   ![a](b.png) ${mark}\n\n2. beta\n${ledger}`;
+        const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+        const nl = crlf ? '\r\n' : '\n';
+        const at = text.indexOf('![a]');
+        const { changes } = trackedEdits(
+          text,
+          [{ from: at, to: at + 11, insert: `<img src="b.png" alt="a" width="360">${nl}${nl}   ` }],
+          context(ada, ['zcxq', 'zcxr']),
+        );
+        const out = applyChanges(text, changes);
+        expect(parse(out).marks.some((found) => found.id === 'bchn')).toBe(true);
+        expect(payloadMarksOf(parse(out))).toEqual([]);
+        expectSound(`${kind}${crlf ? ' crlf' : ''}`, out);
+      });
+    }
   }
 });
 
