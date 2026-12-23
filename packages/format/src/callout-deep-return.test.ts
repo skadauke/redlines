@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { withDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
-import { expectSound } from './oracle.ts';
+import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
@@ -44,6 +44,16 @@ const places = (doc: string): [string, number][] => [
   ['before the period', doc.indexOf(' there.') + ' there'.length],
 ];
 
+/** Whether every order of decisions of `doc` reads as its newest view. */
+const readsAsNewest = (doc: string): boolean => {
+  try {
+    expectEveryOrderRead('before', doc);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** The file Ada's tracked bare line break writes, or the words it is refused with. */
 const write = (doc: string, at: number): string =>
   withDialect('pandoc', () => {
@@ -72,10 +82,25 @@ describe('a bare line break beside another person’s insertion in a callout (#2
         expect(written).not.toContain('<!--sub');
         expect(written).not.toContain('<!-\\-ins b2cd');
         expect(written).toContain('<!--split k3x9-->');
-        withDialect('pandoc', () => expectSound(doc, written));
+        // In a tight item the blank line under Bo's lone opener makes the list loose to a reader of
+        // the file, where the newest view, without the opener, reads it tight: that file reads
+        // otherwise before any edit, and the write is held to every order alike only where it
+        // read as its newest view.
+        withDialect('pandoc', () => {
+          if (readsAsNewest(doc)) expectSound(`${shape}, ${place}`, written);
+        });
       });
     }
   }
+
+  it('the loose shapes read as their newest view before the edit, so their write is held to it', () => {
+    withDialect('pandoc', () => {
+      for (const [shape, body] of [...DEEP, ...SHALLOW]) {
+        const loose = !shape.includes('tight');
+        expect(readsAsNewest(file(body, { b2cd: 'bo' })), shape).toBe(loose);
+      }
+    });
+  });
 
   it('one level deep, the break is written as it was typed: no prefix added', () => {
     for (const [, body] of SHALLOW) {
