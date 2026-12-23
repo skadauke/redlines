@@ -748,8 +748,8 @@ button.rl-pref-key:focus-visible {
   text-align: right;
 }
 
-/* A long model name wraps in its column, never past it. */
-.rl-agent-model-name {
+/* "Model: " and the name: a long one wraps in its column, never past it. */
+.rl-agent-model-line {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
