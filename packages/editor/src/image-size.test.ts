@@ -247,6 +247,9 @@ describe('the commands of an image', () => {
       ['a nested item', '- Glass chimneys\n  - ![](cat.png)\n'],
       ['an item in a quote', '> - ![](cat.png)\n'],
       ['a quote', '> ![](cat.png)\n'],
+      // (the review of #2366: under a callout's opener, and after a line break in a quote)
+      ['under a callout’s opener', '> [!NOTE]\n> ![](cat.png)\n'],
+      ['after a line break in a quote', '> Cotton wicks\\\n> ![](cat.png)\n'],
     ];
     for (const [shape, doc] of shapes) {
       for (const tracking of [false, true]) {
@@ -278,6 +281,10 @@ describe('the commands of an image', () => {
         '> Wicks ![](cat.png)\n',
         // (a line that only looks like an item's, in a paragraph: a `2.` can't interrupt one)
         'Text here\n2. ![](cat.png)\n',
+        // (a soft break in a quote: the picture runs on in the words' line)
+        '> Cotton wicks\n> ![](cat.png)\n',
+        // (a hard break, then a line that only looks like an item's)
+        'Text here\\\n2. ![](cat.png)\n',
         '> text\n> 3. ![](cat.png)\n',
       ]) {
         const editor = load(doc, doc.indexOf('![') + 1);
