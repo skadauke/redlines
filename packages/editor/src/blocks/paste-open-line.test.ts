@@ -103,6 +103,13 @@ describe('a picture on the empty line Shift-Return opened', () => {
       on: '> quote<ins><split>\\⏎> ![](picture.png)‸</ins>⏎⏎next',
     },
     {
+      name: 'between the items of a tight list (⌘↩ twice)',
+      doc: '- one‸⏎- two⏎',
+      keys: ['Mod-Enter', 'Mod-Enter'],
+      off: '- one⏎⏎![](picture.png)‸⏎⏎- two⏎',
+      on: '- one<ins><split>⏎⏎![](picture.png)‸⏎</ins>⏎- two',
+    },
+    {
       name: "at the file's end",
       doc: 'last‸',
       keys: ['Shift-Enter'],
@@ -182,10 +189,10 @@ describe('a picture in the empty paragraph Return opened', () => {
       doc: '> - one‸⏎> - two⏎⏎after⏎',
       keys: ['Mod-Enter', 'Mod-Enter'],
       // The first ⌘↩ opens a paragraph in the item; the second leaves the list, in the quote, as
-      // ⌘↩ twice did before; with Track Changes on, one insertion (#2230). The caret before the
-      // insertion is #2327.
+      // ⌘↩ twice did before; with Track Changes on, one insertion, the caret after the picture
+      // (#2230, #2327).
       off: '> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two⏎⏎after⏎',
-      on: '> - one‸<ins><split>⏎>⏎> ![](picture.png)⏎></ins>⏎> - two⏎⏎after',
+      on: '> - one<ins><split>⏎>⏎> ![](picture.png)‸⏎></ins>⏎> - two⏎⏎after',
     },
     {
       name: "at the file's end",
