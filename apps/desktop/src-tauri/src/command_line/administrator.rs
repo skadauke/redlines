@@ -419,39 +419,67 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// Both scripts act on no link but `/usr/local/bin/redlines`, and for no program but a copy
-    /// of the app's: anything else stops them before they look (64), with nothing changed.
+    /// `script` with its one link, `/usr/local/bin/redlines`, put in `folder` instead, so that a
+    /// test runs it on a temporary folder alone, never near the real one.
+    fn in_folder(script: &str, folder: &std::path::Path) -> String {
+        let fixed = "[ \"$link\" = /usr/local/bin/redlines ]";
+        assert_eq!(script.matches(fixed).count(), 1);
+        let folder = folder.to_str().unwrap();
+        assert!(!folder.contains([' ', '"', '\'', '$', '`', '\\', '*', '?', '[']));
+        script.replace(fixed, &format!("[ \"$link\" = {folder}/redlines ]"))
+    }
+
+    /// Both scripts act on no link but the one they name, written exactly so, and for no program
+    /// but a copy of the app's: anything else stops them before they look (64), with nothing
+    /// changed. Run on a temporary folder only: the scripts' one link is put there.
     #[test]
-    fn both_scripts_take_only_the_shared_link_and_an_apps_program() {
+    fn both_scripts_take_only_their_link_and_an_apps_program() {
         let folder = std::env::temp_dir().join(format!("redlines-fixed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(folder.join("other")).unwrap();
         let app = "/Applications/Redlines.app/Contents/MacOS/redlines";
-        let elsewhere = folder.join("redlines");
-        std::os::unix::fs::symlink(app, &elsewhere).unwrap();
-        let run = |script: &str, program: &str, link: &std::path::Path| {
+        let run = |script: &str, program: &str, link: &str| {
             std::process::Command::new("/bin/sh")
-                .args(["-c", script, "sh", program])
-                .arg(link)
+                .args(["-c", script, "sh", program, link])
                 .env_clear()
                 .output()
                 .unwrap()
         };
+        let own = format!("{}/redlines", folder.display());
         for script in [SCRIPT, UNLINK_SCRIPT] {
-            let out = run(script, app, &elsewhere);
-            assert_eq!(out.status.code(), Some(64));
-            assert!(out.stdout.is_empty());
-            assert_eq!(std::fs::read_link(&elsewhere).unwrap().to_str(), Some(app));
+            // The check comes first: before any folder is made or any link looked at.
+            let check = script
+                .find("[ \"$link\" = /usr/local/bin/redlines ]")
+                .unwrap();
+            for action in ["/bin/mkdir", "if [ -L"] {
+                assert!(script.find(action).is_none_or(|at| at > check), "{action}");
+            }
+            let script = in_folder(script, &folder);
+            // A link at the same place written otherwise, or another place.
+            for link in [
+                format!("{own}/"),
+                format!("{}//redlines", folder.display()),
+                format!("{}/./redlines", folder.display()),
+                format!("{}/other/redlines", folder.display()),
+            ] {
+                let out = run(&script, app, &link);
+                assert_eq!(out.status.code(), Some(64), "{link}");
+                assert!(out.stdout.is_empty(), "{link}");
+            }
+            // Only a copy of the app's program.
             for program in ["/usr/bin/true", "/tmp/x/redlines", "redlines"] {
-                let out = run(
-                    script,
-                    program,
-                    std::path::Path::new("/usr/local/bin/redlines"),
-                );
+                let out = run(&script, program, &own);
                 assert_eq!(out.status.code(), Some(64), "{program}");
             }
+            // Nothing was made or changed in the folder.
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+            assert_eq!(std::fs::read_dir(folder.join("other")).unwrap().count(), 0);
         }
-        assert!(!folder.join("bin").exists());
+        // Its own link, and the app's program: each acts.
+        let out = run(&in_folder(SCRIPT, &folder), app, &own);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "linked");
+        let out = run(&in_folder(UNLINK_SCRIPT, &folder), app, &own);
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "removed");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

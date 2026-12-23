@@ -266,6 +266,21 @@ impl Account for System {
     }
 }
 
+/// Whether `target` is the app's own program: the one this copy ships, or a file in the place of
+/// the program in a bundle whose `Info.plist` names the app's identifier.
+fn the_apps_program(target: &Path) -> bool {
+    if crate::command_line::shipped_program().is_ok_and(|own| own == target) {
+        return target.is_file();
+    }
+    crate::command_line::is_app_program(target)
+        && fs::symlink_metadata(target).is_ok_and(|meta| meta.is_file())
+        && target
+            .ancestors()
+            .nth(3)
+            .and_then(crate::install::bundle_identifier)
+            .is_some_and(|identifier| identifier == IDENTIFIER)
+}
+
 /// What a link's removal or making says when the person cancelled macOS's administrator dialog.
 const CANCELLED: &str = "macOS’s administrator prompt was cancelled";
 
@@ -509,11 +524,10 @@ impl<'a> Setup<'a> {
     }
 
     /// Whether macOS may be asked for an administrator for the link at `path` to `target`: only
-    /// for the shared link in the account's own home, and only to a copy of the app's program.
+    /// for the shared link in the account's own home, and only to the app's own program
+    /// (`the_apps_program`).
     fn administrator_for(&self, path: &Path, target: &Path) -> bool {
-        self.own_home
-            && path == self.shared.join("redlines")
-            && crate::command_line::is_app_program(target)
+        self.own_home && path == self.shared.join("redlines") && the_apps_program(target)
     }
 
     /// Whether `path` is one of the app's own link places, and `target` a copy of its program:
@@ -1051,7 +1065,8 @@ impl<'a> Setup<'a> {
                     let target = entry.target.clone().unwrap_or_default();
                     if !self.own_link(&entry.path, &target) {
                         run.report.problems.push(format!(
-                            "{} ({}) wasn’t put back: Restore puts back only Redlines’ own link,                              in its own places",
+                            "{} ({}) wasn’t put back: Restore puts back only Redlines’ own link, \
+                             in its own places",
                             entry.name,
                             entry.path.display()
                         ));
@@ -1991,9 +2006,29 @@ mod tests {
         fs::remove_dir_all(&home).unwrap();
     }
 
-    /// The shared link, in a folder only an administrator may change (#2349).
+    /// A copy of the app in the temporary home, `name.app`, whose `Info.plist` says `identifier`:
+    /// its program.
+    fn bundle(home: &Path, name: &str, identifier: Option<&str>) -> PathBuf {
+        let app = home.join(format!("Apps/{name}.app/Contents"));
+        write(&app.join("MacOS/redlines"), "#!/bin/sh\n");
+        if let Some(identifier) = identifier {
+            write(
+                &app.join("Info.plist"),
+                &format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+                     <key>CFBundleIdentifier</key><string>{identifier}</string></dict></plist>"
+                ),
+            );
+        }
+        app.join("MacOS/redlines")
+    }
+
+    /// The shared link, to a copy of the app in the temporary home, in a folder only an
+    /// administrator may change (#2349).
     fn shared_link(home: &Path) -> PathBuf {
         let link = home.join("usr/local/bin/redlines");
+        let program = bundle(home, "Redlines", Some(IDENTIFIER));
+        self::link(program.to_str().unwrap(), &link);
         read_only(link.parent().unwrap(), true);
         link
     }
@@ -2026,7 +2061,10 @@ mod tests {
         a_new_install_runs(&home, &preferences, "new");
         let report = setup.restore("2026-12-20 11.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
-        assert_eq!(fs::read_link(&link).unwrap(), Path::new(APP));
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            home.join("Apps/Redlines.app/Contents/MacOS/redlines")
+        );
         assert_eq!(tree(&home), before);
         assert_eq!(
             *preferences.machine.asked.borrow(),
@@ -2057,7 +2095,10 @@ mod tests {
                 link.display()
             )]
         );
-        assert_eq!(fs::read_link(&link).unwrap(), Path::new(APP));
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            home.join("Apps/Redlines.app/Contents/MacOS/redlines")
+        );
         // The rest is set aside, as without the link.
         assert!(fs::symlink_metadata(home.join(".local/bin/redlines")).is_err());
         assert!(
@@ -2170,7 +2211,8 @@ mod tests {
                     .problems
                     .iter()
                     .any(|problem| problem.contains(&format!(
-                        "({}) wasn’t put back: Restore puts back only Redlines’ own link",
+                        "({}) wasn’t put back: Restore puts back only Redlines’ own link, in its own \
+                     places",
                         path.display()
                     ))),
                 "{:?}",
@@ -2184,6 +2226,65 @@ mod tests {
         assert!(choices.iter().all(|(id, _)| id != "com.example.other"));
         assert!(choices.contains(&("md.redlines.editor.preview".to_owned(), Election::On)));
         read_only(&other, false);
+        done_with(&home);
+    }
+
+    #[test]
+    fn macos_is_asked_only_for_the_apps_own_program() {
+        let home = temp_home("bundles");
+        let preferences = Kept::default();
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        let folder = set_aside(&home).unwrap();
+        let shared = home.join("usr/local/bin");
+        fs::create_dir_all(&shared).unwrap();
+        read_only(&shared, true);
+        // Each in the shape of a copy of the app's program, and none the app's own.
+        for (case, target) in [
+            (
+                "no such file",
+                home.join("Gone.app/Contents/MacOS/redlines"),
+            ),
+            ("no Info.plist", bundle(&home, "Bare", None)),
+            (
+                "another app",
+                bundle(&home, "Other", Some("com.example.other")),
+            ),
+        ] {
+            let mut manifest = read_manifest(&folder).unwrap();
+            manifest.entries = vec![Entry {
+                name: "the command line’s link".to_owned(),
+                path: shared.join("redlines"),
+                how: How::Link,
+                kept_as: None,
+                target: Some(target),
+            }];
+            save_manifest(&folder, &manifest).unwrap();
+            let report = setup.restore("2026-12-20 11.00.00");
+            assert_eq!(
+                *preferences.machine.asked.borrow(),
+                Vec::<String>::new(),
+                "{case}"
+            );
+            assert!(
+                fs::symlink_metadata(shared.join("redlines")).is_err(),
+                "{case}"
+            );
+            assert!(
+                report.problems[0].starts_with("the command line’s link couldn’t go back"),
+                "{case}: {:?}",
+                report.problems
+            );
+        }
+        // The app's own, as a real copy of it: asked.
+        let own = bundle(&home, "Redlines", Some(IDENTIFIER));
+        let mut manifest = read_manifest(&folder).unwrap();
+        manifest.entries[0].target = Some(own.clone());
+        save_manifest(&folder, &manifest).unwrap();
+        let report = setup.restore("2026-12-20 12.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(fs::read_link(shared.join("redlines")).unwrap(), own);
+        assert_eq!(preferences.machine.asked.borrow().len(), 1);
         done_with(&home);
     }
 

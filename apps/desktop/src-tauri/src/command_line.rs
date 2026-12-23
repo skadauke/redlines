@@ -424,7 +424,7 @@ fn on_path(folder: &Path, path: &str) -> bool {
 }
 
 /// The program that ships in this copy of the app, next to the app's own executable.
-fn shipped_program() -> Result<PathBuf, String> {
+pub(crate) fn shipped_program() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     Ok(exe.with_file_name(PROGRAM))
 }
