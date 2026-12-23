@@ -3538,9 +3538,12 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
 
 A program that can't reach the network retries on its own, for minutes (Claude Code's retries, Codex's
-reconnects). Redlines gives it five seconds after the first such retry (`NETWORK_GRACE_MS`): if no
-other line has come by then, the run stops and the line says the network is down, with Try Again.
-Any other line before then means the run goes on (#2345).
+reconnects), each retry a line. The network is down while those retries keep coming and nothing else
+does: a retry for want of the network five seconds or more after the first of an unbroken run of them
+(`NETWORK_GRACE_MS`) stops the run, and the line says the network is down, with Try Again. Any other
+line from the program, or a retry for another reason, starts the count again, so a run that recovered
+is never cut, however late its answer (#2345). A program that hangs without a line is not bounded by
+this.
 
 A program's own words are never the line's: they can hold a path, an address or a token. Only the
 failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
