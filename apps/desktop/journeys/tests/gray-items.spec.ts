@@ -11,7 +11,7 @@ test.describe('list commands grayed only where refused @views', () => {
     const j = await start({ doc, tracking: false, view: 'clean' });
     await j.selectText('First item\n\n  ```\n  code');
     await j.dockToolbar();
-    await j.page.locator('.rl-toolbar .rl-toolbar-top', { hasText: 'List' }).click();
+    await j.page.locator('.rl-toolbar .rl-toolbar-top', { hasText: 'Paragraph' }).click();
     const task = j.page.locator('.rl-toolbar [data-command="block.task"]');
     await task.hover();
     await j.settle();
@@ -26,7 +26,7 @@ test.describe('list commands grayed only where refused @views', () => {
     const j = await start({ doc, tracking: false, view: 'clean' });
     await j.caretAfter('inn');
     await j.dockToolbar();
-    await j.page.locator('.rl-toolbar .rl-toolbar-top', { hasText: 'List' }).click();
+    await j.page.locator('.rl-toolbar .rl-toolbar-top', { hasText: 'Paragraph' }).click();
     const numbers = j.page.locator('.rl-toolbar [data-command="block.ol"]');
     await numbers.hover();
     await j.settle();

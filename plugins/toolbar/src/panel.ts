@@ -79,7 +79,7 @@ function update(button: HTMLButtonElement, item: ShownItem, paired: boolean): vo
   if (item.toggle) button.setAttribute('aria-checked', String(item.active));
   else button.removeAttribute('aria-checked');
   // What is said is what is drawn (WCAG 2.5.3): the menu's word, not the command's title.
-  const said = item.label.replace(/…$/, '');
+  const said = (item.compact ? item.name : item.label).replace(/…$/, '');
   const named = item.side ? `${said}, ${item.side}` : said;
   button.setAttribute('aria-label', item.note ? `${named}, ${item.note}` : named);
   // A word before the keys, for what the image has already ("Added").
@@ -142,12 +142,16 @@ function hints(button: HTMLButtonElement, handlers: PanelHandlers): void {
 }
 
 function itemButton(item: ShownItem, paired: boolean, handlers: PanelHandlers): HTMLButtonElement {
-  const button = keepsFocus(element('button', 'rl-toolbar-item'));
+  const button = keepsFocus(
+    element('button', item.compact ? 'rl-toolbar-item rl-toolbar-compact' : 'rl-toolbar-item'),
+  );
   button.dataset['command'] = item.id;
   button.setAttribute('role', item.toggle ? 'menuitemcheckbox' : 'menuitem');
   const label = element('span', 'rl-toolbar-label');
   label.textContent = item.label;
-  button.append(toolbarIcon(item.icon), label);
+  // A short button (H1 to H6) is its label alone; its hint says its name and keys.
+  if (item.compact) button.append(label);
+  else button.append(toolbarIcon(item.icon), label);
   if (!paired) {
     const keys = element('span', 'rl-toolbar-keys');
     keys.textContent = keysText(item);

@@ -576,7 +576,8 @@ The window, on the desktop:
   the button; with none, the button is grayed with the reason. Others (Codex, ACP agents) are not
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
-  exist where the host can open image files, and the menu is only there.
+  exist where the host can open image files, and the menu is only there; the menu bar has them as
+  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -584,7 +585,16 @@ The window, on the desktop:
   text, so that the last lines can be scrolled clear of it. Its items are commands of the one
   registry (§5.9), so that it, the Format and Paragraph menus and the shortcuts never disagree
   about names, keys or whether an item is available; an item whose command isn't registered is
-  left out, and so is a menu with no items. The arrow keys move along the bar; ↓ or Return opens a
+  left out, and so is a menu with no items. **The palette and the menu bar list the same commands,
+  in the same menus and order** (#2358): Insert (Link…, Image…, Table, Code Block, Callout,
+  Collapsible Section, Horizontal Rule, Citation…), Format (and its Image), Paragraph (Body, the
+  headings, a line of H1 to H6 in the palette, Quote, the lists, Check Item, Indent and Outdent),
+  Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
+  the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
+  each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
+  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
+  Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
   Where an inserted block goes (#555), the same
   for Insert's Table, Code Block and Callout and for Horizontal Rule: in an empty paragraph
@@ -598,7 +608,7 @@ The window, on the desktop:
   goes at the end of the block before it (the format can't write an insertion that ends in line
   breaks in front of a heading, a list or a quote), and below the first block of the document
   where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
-  menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
+  menu's Quote, the toolbar's and the search's. It puts the blocks of the selection (the
   block the caret is in) in a quote, and is checked where one quote holds all of the selection,
   which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
@@ -614,12 +624,12 @@ The window, on the desktop:
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
   offers (Track Changes, Show Resolved Comments, Appearance, the views, Preferences…); a command that
-  doesn't work here is left out. A line has an icon, what the command does (a verb phrase that may
-  differ from the menu's word: Link… is Insert Link, Bullets is Make Bulleted List; the menu's word
-  and synonyms are searched too), its control or state, and its shortcut in a column of its own, with
-  no menu name. Matching is by whole word ("ordered list" finds Numbered List, never "unordered
+  doesn't work here is left out. A line has an icon, the command's one name, the menu bar's (Link…,
+  Bulleted List, Plain), its control or state, the menu it is in, in gray (Insert, Paragraph,
+  View), and its shortcut in a column of its own; the menu's word and synonyms are searched too, so
+  "insert link" finds Link… and "make quote" Quote. Matching is by whole word ("ordered list" finds Numbered List, never "unordered
   list"), every word of the query must match, and a word of the name ranks above a synonym ("todo"
-  finds Make Checklist, "dark mode" Appearance, "h2o" Subscript, "picture" Insert Image). A setting is
+  finds Checklist, "dark mode" Appearance, "h2o" Subscript, "picture" Image…). A setting is
   a live control in its line and the palette stays open: a switch, a choice (← and → change it) or a
   slider; Return flips a switch. ↑ and ↓ move among the lines, Return runs one (a command puts the
   toolbar away and gives the text the keyboard; a docked toolbar stays, with the bar back), and Esc
@@ -628,8 +638,9 @@ The window, on the desktop:
   what a web page or Word put on the clipboard is converted to Markdown as ⌘V converts it (§5.10),
   and with Track Changes on it is the paster's insertion; where the app can't (a browser tab, or
   nothing on the clipboard to paste) it pastes the clipboard's plain text, as ⇧⌘V does, and says
-  when there is none. In the menu bar, Add Comment and Ask… are in Review, Image…, Table, Code Block, Alert
-  and Horizontal Rule in Insert (Table is also the first row of the Table menu, as Insert Table), and View
+  when there is none. In the menu bar, Add Comment, Ask…, Highlight, Accept Change and Reject Change are in Review,
+  Link…, Image…, Table, Code Block, Callout, Collapsible Section, Horizontal Rule and Citation… in
+  Insert (Table is also the first row of the Table menu, as Insert Table), and View
   has Show/Hide Word Count (#536). The toolbar replaces the selection toolbar of §5.12.
 - **A right-click shows Redlines' own menu, or none: never WebKit's** (#1575). WebKit's menu
   (Reload, Look Up, Translate, Speech, Writing Tools) shows in no window of the app, but over the
