@@ -6602,7 +6602,7 @@ function editsWideningAll(
   // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
   // and one beside it keeps the blank line between them, and its markers off the table's lines.
   const grid = gridEdits(text, edits);
-  if (!grid) return editsWideningIn(text, edits, ctx, widening);
+  if (!grid) return breakWithPrefix(text, edits, ctx, widening);
   if (changesNothing(text, grid.edits)) {
     return { changes: grid.edits, markIds: [], extendedIds: [] };
   }
@@ -6625,6 +6625,70 @@ function editsWideningAll(
   }
   const fine = editsWideningIn(text, grid.edits, ctx, widening);
   return stands(fine) ? fine : whole();
+}
+
+/**
+ * A bare line break typed in a block that has a container prefix (an item's indent, a quote's
+ * markers) leaves its new line at the left edge, a lazy line of the paragraph. Where that write
+ * would replace a unit whose old text takes in another person's pending change (a callout two items
+ * deep, #2371), the break is written with the line's continuation prefix instead: the same
+ * paragraph to every reader, and the split stands beside their mark, as it does one level up.
+ * Elsewhere the break is written as it was typed.
+ */
+function breakWithPrefix(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  const edit = edits.length === 1 ? edits[0]! : undefined;
+  const bare = edit && edit.from === edit.to && /^\r?\n$/.test(edit.insert);
+  const prefix = bare ? continuationPrefix(linePrefixAt(text, edit.from)) : '';
+  if (!edit || !widening || prefix === '' || /\S/.test(prefix.replace(/>/g, ''))) {
+    return editsWideningIn(text, edits, ctx, widening);
+  }
+  // The ids the first write drew are drawn again by the second, so that it writes the same marks.
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const first: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  const written = editsWideningIn(text, edits, first, widening);
+  if (!foldsOthers(text, written.changes, ctx.author.handle)) return written;
+  let next = 0;
+  const again: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  let prefixed: TrackedEdits;
+  try {
+    prefixed = editsWideningIn(text, [{ ...edit, insert: edit.insert + prefix }], again, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    return written;
+  }
+  return foldsOthers(text, prefixed.changes, ctx.author.handle) ? written : prefixed;
+}
+
+/** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
+ * a replacement, where it is decided with it. */
+function foldsOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  if (theirs.length === 0) return false;
+  const after = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  return theirs.some((mark) => !after.has(mark.id));
 }
 
 /** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
