@@ -30,7 +30,9 @@ isn't held*, and a gap is a bug.
    with other people's pending changes in its old text (except on a link reference definition's
    lines, where theirs stays theirs and a narrower unit is tried, then the person asked: #1997),
    or, where no unit can be written, made
-   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). A refusal is
+   without tracking after the person is asked ([format.md](format.md) §3.12, §3.13). One
+   exception: a list command that touches an item with no text never takes a pending change or a
+   comment into its list's replacement, anyone's; it is asked about instead (§2.6, #2179). A refusal is
    kept only where every write would leave the file wrong (an unreadable ledger, forged markup, an
    agent's quote that is not there), in words that name the cause. Where another person's mark ends
    at the unit's edge (the guard of #808 and #107, below), no replacement is written: the editor asks
@@ -145,6 +147,12 @@ REDLINES_SEED=<n> pnpm exec vitest run packages/format/src/table-cols-random.tes
 in angle brackets or on a line of its own, in a quote and a list item, LF and CRLF, another person's
 insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
 that micromark reads the file as its newest view and every order of decisions alike (#1997).
+
+`code-substitution-random.test.ts` draws keys in code in every container after other people's
+changes. Its second case draws fenced code that no fence closes as the last block of a list item,
+a nested item, an ordered one, a quote's item and an item's later block, which a key widens to a
+replacement that closes it (format §3.5, #2284): every order of decisions reads alike, and
+rejecting everything gives the file before the key.
 
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
@@ -280,7 +288,7 @@ untracked, by two people in turn, never through the middle of a marker. After ev
 one in the file, in the newest view and in the original view, the original view must be as it was
 for a tracked edit, and every order of decisions must read alike where there are four marks or
 fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
-`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+`grid-read.ts`, which follows the rules and bars around every cell. pandoc itself reads such
 files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
 where Quarto is installed.
 
@@ -627,6 +635,10 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
   table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
   the quote has an empty line above the table or is in a quote.
+- A tracked edit in a table inside another person's insertion, comment or highlight (one that runs
+  on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
+  first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
+  editor asks): no replacement there leaves their mark out of its old text.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is

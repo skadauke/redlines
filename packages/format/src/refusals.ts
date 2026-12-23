@@ -707,6 +707,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/format-blocks.ts',
+    'QUOTE_PENDING',
+    'keep',
+    "#2186: Quote whose unit's replacement would take in the person's own and another person's pending changes, where Track Changes off can't write it either (a replacement of the person's own that the quote would split): no ask can work, and the words name the next step",
+  ],
+  [
+    'packages/format/src/table-widen.ts',
+    'QUOTE_PENDING',
+    'keep',
+    'the words of the refusal in format-blocks.ts above, where it is thrown',
+  ],
+  [
+    'packages/format/src/format-blocks.ts',
     'LIST_PENDING',
     'keep',
     "the review of #2170: a block command whose list's replacement would take in another person's pending change, where no write without tracking can be made either; its words name the next step (accept or reject them, or turn Track Changes off), and asking about another person's changes waits for #2043",
@@ -1452,10 +1464,22 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'the general reason a structure command is disabled on HTML that has no exact Markdown twin (disabledReason)',
   ],
   [
-    'packages/format/src/grid-table.ts',
+    'packages/format/src/grid-read.ts',
     'GRID_RULE',
     'disable',
     'text typed in a rule of a grid table (a `+---+` or `+===+` line): no cell is on that line to take it, and any character there leaves lines that pandoc misreads, the cells of a row run together with their bars as text (format §9.7, #1901). Everything else in a table is written: text at a line’s edge goes into the cell there, Backspace on a bar or a line end moves the caret, a selection across cells or out of the table empties the cells it covers',
+  ],
+  [
+    'packages/format/src/grid-fit.ts',
+    'GRID_RULE',
+    'disable',
+    'the place that says it, in the fitting of an edit to the grid (GRID_RULE in grid-read.ts)',
+  ],
+  [
+    'packages/format/src/grid-read.ts',
+    'GRID_MARK',
+    'widen',
+    'the words of GRID_MARK, said in grid-table.ts',
   ],
   [
     'packages/format/src/grid-table.ts',
@@ -1485,7 +1509,19 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/grid-table.ts',
     'GRID_BREAK',
     'keep',
-    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7). No edit is known to reach it but edits made at once that take each other’s text',
+    'the last check of an edit in or beside a grid table: what would be written is read back, and is not written where it is no grid table (format §9.7); every table at the edits’ ends is read back whatever the fitting of edits to grid tables returns (#2237). No edit is known to reach it with the built-in fitting but edits made at once that take each other’s text',
+  ],
+  [
+    'packages/format/src/grid-fit.ts',
+    'GRID_BREAK',
+    'keep',
+    'the same check in the fitting of an edit to the grid: a fitted table that reads as no grid table, and edits of one table that take each other’s text',
+  ],
+  [
+    'packages/format/src/grid-table.ts',
+    'GRID_NO_PLUGIN',
+    'disable',
+    'no fitting of edits to grid tables is registered (the Quarto plugin’s, #2237): an edit in a table is written as it is, with Track Changes on as a replacement of the whole table (format §9.7), where it changes one line and the table keeps its cells, or takes or puts whole lines and leaves a grid table; refused where it would not. With Track Changes off the same edit is refused, so the editor never asks. The words are a draft until they are seen in place',
   ],
   [
     'packages/format/src/untracked.ts',
@@ -1494,7 +1530,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'the same check with Track Changes off: an edit beside a grid table that would move another change’s marker onto a line of the table',
   ],
   [
-    'packages/format/src/grid-table.ts',
+    'packages/format/src/grid-read.ts',
     'GRID_TRACK',
     'widen',
     'a grid table holds no markers, so a tracked edit in one is a replacement of the table (§3.12, §9.7); these are the words where that replacement is not written (the fine forms alone were asked for, or another person’s mark ends at the table’s edge), and the editor asks whether to make the edit without tracking',

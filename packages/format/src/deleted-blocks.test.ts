@@ -60,6 +60,28 @@ describe('deletedBlocks', () => {
     expect(summary(last)).toEqual([[{ kind: 'item', marker: '-', indent: 0, width: 2 }, 'three']]);
   });
 
+  // A list item whose text is a heading with its own underline, under the item's text (#2187):
+  // the underline is the heading's, inside the item, and no rule of its own. A rule at the item's
+  // marker's column, or one indented less than the item's text, is a rule after the item.
+  it('reads an item whose text is a heading as the item: an underline in it, no marks in its text', () => {
+    expect(summary(blocksOf('<!--del k3x9 - Harbor log\\n  ---\\n-->\nAfter.'))).toEqual([
+      [{ kind: 'item', marker: '-', indent: 0, width: 2 }, 'Harbor log'],
+    ]);
+    expect(summary(blocksOf('<!--del k3x9 1. Harbor log\\n   ===\\n-->\nAfter.'))).toEqual([
+      [{ kind: 'item', marker: '1.', indent: 0, width: 3 }, 'Harbor log'],
+    ]);
+    expect(summary(blocksOf('<!--del k3x9 - ## Harbor log\\n-->\nAfter.'))).toEqual([
+      [{ kind: 'item', marker: '-', indent: 0, width: 2 }, 'Harbor log'],
+    ]);
+    expect(blocksOf('<!--del k3x9 - ## Harbor log\\n-->\nAfter.')?.[0]?.pieces).toEqual([
+      { text: 'Harbor log', at: 5 },
+    ]);
+    expect(summary(blocksOf('<!--del k3x9 - Harbor log\\n ---\\n-->\nAfter.'))).toEqual([
+      [{ kind: 'item', marker: '-', indent: 0, width: 2 }, 'Harbor log'],
+      [{ kind: 'other' }, '---'],
+    ]);
+  });
+
   it('reads a quote, code, a table and a rule as what they are', () => {
     expect(summary(blocksOf('<!--del k3x9 > quoted\\n> on\\n\\n-->\n\nAfter.'))).toEqual([
       [{ kind: 'quote' }, 'quoted on'],
