@@ -214,13 +214,24 @@ const keyCaret = Prec.highest(
  */
 function afterTextInReplacement(tr: Transaction, pos: number, from: number, text: string): number {
   let held = false;
+  let closed = false;
   const edits: TextChange[] = [];
   tr.changes.iterChanges((fromA, toA, fromB, toB, insert) => {
-    edits.push({ from: fromA, to: toA, insert: insert.toString() });
-    if (fromB <= pos && pos < toB && insert.toString().includes('<!--sub ')) held = true;
+    const written = insert.toString();
+    edits.push({ from: fromA, to: toA, insert: written });
+    if (!written.includes('<!--sub ')) return;
+    if (fromB <= pos && pos < toB) held = true;
+    // A replacement that closed a fenced block (format §3.5, #2284) ends past the typed text, which
+    // the caret, found in the file, can then pass: it counts wherever the caret was found.
+    if (fenceLines(written) > fenceLines(tr.startState.sliceDoc(fromA, toA))) closed = true;
   });
-  if (!held) return pos;
-  return caretAfterNewestText(tr.startState, edits, from, text) ?? pos;
+  if (!held && !closed) return pos;
+  return caretAfterNewestText(tr.startState, edits, from, text, closed) ?? pos;
+}
+
+/** How many lines of a text are fences, outside its comments (a replacement's old text). */
+function fenceLines(text: string): number {
+  return text.replace(/<!--[^]*?-->/g, '').match(/^[ \t>]*(?:`{3,}|~{3,})/gm)?.length ?? 0;
 }
 
 /**

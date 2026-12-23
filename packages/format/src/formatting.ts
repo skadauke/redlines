@@ -71,13 +71,15 @@ import type { GridEdits } from './grid-table.ts';
 import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
 import { unitsOf } from './widen-units.ts';
 import type { Unit } from './widen-units.ts';
-import { widenedCellFormat } from './table-widen.ts';
+import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
+  forgetWidenings,
   Untrackable,
   widen,
+  widenedSoFar,
 } from './widen.ts';
 import {
   DELIMITER,
@@ -2630,6 +2632,7 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
   const level = quoteLevel(view.text, read, at, on);
   if (!level) return none;
   const edits = level.changes;
+  const parsed = parse(text);
   const recorded = recordIds(ctx);
   const apart = kindsApart(view.text, read, at, on);
   if (apart !== null) {
@@ -2651,10 +2654,17 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     }
   }
   try {
+    const heardBefore = widenedSoFar();
     const done = widen(text, edits, recorded.replay(), true, level.lines);
     // Another person's mark that ends at the unit's edge is decided with the block next to it, and
     // the replacement would not read alike in every order with it (#107).
     if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
+    // Nor one that folds the person's own pending change or comment into its old text: rejecting
+    // Quote alone would lose it (#2186). Refused as a block command's is, and asked about.
+    if (foldsOwn(parsed, done.changes, ctx)) {
+      forgetWidenings(heardBefore);
+      throw refusedFor(text, parsed, [range], { kind: 'quote', on }, ctx, done.changes);
+    }
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
@@ -3566,7 +3576,8 @@ function gridFormat(
     untrackedFormat(text, part, op, { dialect: ctx.dialect }),
   );
   if (!grid) return undefined;
-  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx));
+  // Another person's pending change stays out of the replacement, as for a typed edit (#2278).
+  const made = heardAsTables(() => widenedAtOnce(text, grid.edits, ctx, false, false, true));
   const done = made && closedUnder(made, text);
   if (done && gridsStand(text, applyChanges(text, done.changes), grid.tables)) return done;
   throw new EditError(GRID_TRACK, 'no-legal-placement');

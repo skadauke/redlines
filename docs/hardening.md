@@ -148,6 +148,12 @@ in angle brackets or on a line of its own, in a quote and a list item, LF and CR
 insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
 that micromark reads the file as its newest view and every order of decisions alike (#1997).
 
+`code-substitution-random.test.ts` draws keys in code in every container after other people's
+changes. Its second case draws fenced code that no fence closes as the last block of a list item,
+a nested item, an ordered one, a quote's item and an item's later block, which a key widens to a
+replacement that closes it (format §3.5, #2284): every order of decisions reads alike, and
+rejecting everything gives the file before the key.
+
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
 that count, one job per suite, on GitHub's runners (#586); nothing else runs it. In the `collab-sim`
@@ -629,6 +635,10 @@ item or in a quote, with blank lines around it, and for typing, deleting, pastin
   in a quote in a quote with a line of the outer quote under it (§9.7). A tracked edit in a quote's
   table is a replacement of the whole quote, and is refused (`GRID_TRACK`, the editor asks) where
   the quote has an empty line above the table or is in a quote.
+- A tracked edit in a table inside another person's insertion, comment or highlight (one that runs
+  on to the end of the paragraph under the table too) is written inside it, and one beside their change in the next block replaces the table alone (#2278), at the
+  first column. In a quote or an item inside their mark, the edit is refused (`GRID_TRACK`, the
+  editor asks): no replacement there leaves their mark out of its old text.
 - The reader was written after the way pandoc finds cells, and was checked against pandoc only by
   the Quarto check's probe, which has emoji in its cells. Width is counted a character at a time,
   as pandoc counts it; an emoji made of several characters (a skin tone, a joiner, a flag) is
