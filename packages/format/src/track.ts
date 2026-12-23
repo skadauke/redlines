@@ -159,6 +159,7 @@ import {
   readsOtherExactly,
   readsOtherMicromark,
   itemsFromListAbove,
+  itemsJoinListAbove,
   markerAfterItems,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
@@ -6702,7 +6703,8 @@ function editsWideningIn(
   // Items written a blank line below a list (#2215): the list's last item, with the blank lines,
   // holds them. Tried first, as one unit, before the fine forms, which read the whole file again.
   const below = widening ? itemsFromListAbove(text, edits) : undefined;
-  if (below) {
+  // Only items that join the list: other lines are an insertion as typed, which reads alike.
+  if (below && itemsJoinListAbove(text, edits)) {
     try {
       const done = widenedAtOnce(text, below, ctx, false, true);
       if (done && !takesOthers(text, done.changes, ctx.author.handle)) return done;
@@ -6979,6 +6981,15 @@ function editsWideningIn(
   if (!widening) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // Items below a list never fold another person's change into a replacement (#2319): where the
+    // replacement around them would, the edit is refused, as at the Epic.
+    if (
+      below &&
+      error instanceof EditError &&
+      takesOthers(text, whole.changes, ctx.author.handle)
+    ) {
+      throw error;
+    }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {

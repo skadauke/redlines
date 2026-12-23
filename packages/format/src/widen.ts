@@ -2133,6 +2133,40 @@ export function markerAfterItems(text: string, edits: readonly TextChange[]): bo
   });
 }
 
+/** A list line's quote depth, its marker's column after the quotes, and the marker's kind (the
+ * bullet, or the number's delimiter); undefined for a line that is no item's. */
+function itemShape(line: string): string | undefined {
+  const found = /^((?:[ \t]*>)*)([ \t]*)([-*+]|\d{1,9}([.)]))(?:[ \t]|$)/.exec(line);
+  if (!found) return undefined;
+  const depth = (found[1]!.match(/>/g) ?? []).length;
+  return `${depth}|${found[2]!.replace(/^ /, '').length}|${found[4] ?? found[3]}`;
+}
+
+/**
+ * Whether the items each edit of `itemsFromListAbove`'s writes below a list join that list: their
+ * first line is an item at the column of an item of the list, in the same quote, with the same kind
+ * of marker (`-`, `*`, `+`, or a number's `.` or `)`). Lines that start another list, or none, read
+ * apart from it, and their insertion is written as typed (#2319's review).
+ */
+export function itemsJoinListAbove(text: string, edits: readonly TextChange[]): boolean {
+  return edits.every((edit) => {
+    const start = lineStart(text, edit.from);
+    if (!itemsBelowList(text, edit, start)) return true;
+    const first = text.slice(start, edit.from) + edit.insert.split('\n')[0]!;
+    const shape = itemShape(first);
+    if (shape === undefined) return false;
+    let end = lineStart(text, start - 1) - 1;
+    while (end > 0) {
+      const from = lineStart(text, end);
+      const here = text.slice(from, end).replace(/\r$/, '');
+      if (itemShape(here) === shape) return true;
+      if (here.trim() !== '' && !/^[ \t>]+/.test(here) && itemShape(here) === undefined) break;
+      end = from - 1;
+    }
+    return false;
+  });
+}
+
 /** An edit `itemsFromListAbove` made, which the list's unit takes in with its blank lines. */
 type ListAboveEdit = TextChange & { listAbove?: true };
 
