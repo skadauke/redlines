@@ -303,9 +303,10 @@ test.describe('a selection scrolled past pictures @selection', () => {
     start,
   }) => {
     // A picture first drawn as the page scrolls was made just outside the window, and showed as an
-    // empty box until its file arrived. The pictures near what is drawn are loaded before.
+    // empty box until its file arrived (here 120 ms after it is asked for, a slow read). The
+    // pictures near what is drawn are loaded before.
     const j = await start({ tracking: false, view: 'redlines' });
-    await open(j, 40);
+    await open(j, 120);
     await j.page.evaluate(() =>
       document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
     );
