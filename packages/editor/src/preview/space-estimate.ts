@@ -200,8 +200,8 @@ const QUOTED = /^(?:[ \t]{0,3}>[ \t]?)+/;
  * list ends at a line that isn't indented after a blank line; nothing in code fences or front
  * matter is a list's, and a callout, drawn as a box of its own, is no quote's.
  */
-export function listLines(doc: Text, end = doc.length): [number, number, number, number, number][] {
-  const found: [number, number, number, number, number][] = [];
+export function listLines(doc: Text, end = doc.length): [number, number, number, number][] {
+  const found: [number, number, number, number][] = [];
   let fenced = false;
   let inList = false;
   let blank = false;
@@ -234,13 +234,7 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
       if (callout || OTHER.test(rest)) continue;
       const lead = MARKER.exec(rest)?.[0] ?? '';
       const quotes = quoted.split('>').length - 1;
-      found.push([
-        at,
-        cols(lead),
-        rest.slice(lead.length).replace(UNDRAWN, '').length,
-        quotes,
-        text.length,
-      ]);
+      found.push([at, cols(lead), rest.slice(lead.length).replace(UNDRAWN, '').length, quotes]);
       continue;
     }
     const marker = MARKER.exec(text);
@@ -252,7 +246,7 @@ export function listLines(doc: Text, end = doc.length): [number, number, number,
     const lead = marker ? marker[0] : indent;
     const columns = cols(lead);
     if (columns === 0) continue;
-    found.push([at, columns, text.slice(lead.length).replace(UNDRAWN, '').length, 0, text.length]);
+    found.push([at, columns, text.slice(lead.length).replace(UNDRAWN, '').length, 0]);
   }
   return found;
 }
@@ -269,25 +263,13 @@ export interface Wrap {
   line: number;
 }
 
-/**
- * The rows a line of a list or a quote wraps to, in its own room, past those CodeMirror counts it at:
- * its `letters` drawn in its room, less the whole line's `length` (its marker, indentation and
- * hidden markers too, which CodeMirror counts) in the column. Counting the line's letters alone in
- * the column too counted the indentation twice: a line wrapped by hand near a row's length was a
- * part of a row too tall (#1972).
- */
-export function listRows(
-  columns: number,
-  letters: number,
-  wrap: Wrap,
-  quotes = 0,
-  length = letters,
-): number {
+/** The rows a line of a list or a quote wraps to, in its own room, past those the column gives it. */
+export function listRows(columns: number, letters: number, wrap: Wrap, quotes = 0): number {
   const room = wrap.column - columns * wrap.mono - quotes * wrap.quote;
   if (room <= 0 || wrap.column <= 0) return 0;
   const own = (wrap.perRow * room) / wrap.column;
   // As CodeMirror counts the line in the column (`text-size.ts`), and in its own room.
-  return Math.max(0, expectedRows(letters, own) - expectedRows(length, wrap.perRow));
+  return Math.max(0, expectedRows(letters, own) - expectedRows(letters, wrap.perRow));
 }
 
 /** The space above a block, before its line is drawn: nothing drawn, only counted. */
@@ -354,7 +336,7 @@ export function spaceRooms(state: EditorState, spaces: Spaces, wrap?: Wrap): Roo
     const list = lists[j];
     const at = Math.min(start?.[0] ?? Infinity, list?.[0] ?? Infinity);
     const kind = start?.[0] === at ? start[1] : null;
-    const rows = list?.[0] === at && wrap ? listRows(list[1], list[2], wrap, list[3], list[4]) : 0;
+    const rows = list?.[0] === at && wrap ? listRows(list[1], list[2], wrap, list[3]) : 0;
     if (start?.[0] === at) i++;
     if (list?.[0] === at) j++;
     const room = (kind ? spaces[kind] : 0) + rows * (wrap?.line ?? 0);

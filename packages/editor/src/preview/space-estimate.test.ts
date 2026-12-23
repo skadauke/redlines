@@ -171,22 +171,12 @@ describe('the rooms of a document', () => {
     const state = EditorState.create({ doc: `Text.\n\n${item}\n2. short\n` });
     // The first block keeps no space: the paragraph has no room.
     const [long, short] = spaceRooms(state, spaces, wrap);
-    // CodeMirror counts the whole line, its number too, in the column.
-    const rows = expectedRows(96, (100 * 670) / 700) - expectedRows(item.length, 100);
+    const rows = expectedRows(96, (100 * 670) / 700) - expectedRows(96, 100);
     expect(rows).toBeGreaterThan(0);
     expect(long).toEqual([7, 16 + rows * 27, 'block', rows]);
     expect(short).toEqual([7 + item.length + 1, 6, 'item', 0]);
     // Without what the page says, none: the rooms are the space alone.
     expect(spaceRooms(state, spaces).map(([, room]) => room)).toEqual([16, 6]);
-  });
-
-  it('count a list line’s marker and indentation once: CodeMirror counts them in the column', () => {
-    // 92 letters behind two columns of indentation: 94 in the column, as CodeMirror counts it,
-    // and 92 in the room: no more rows than CodeMirror's.
-    expect(listRows(2, 92, wrap, 0, 94)).toBe(
-      Math.max(0, expectedRows(92, (100 * 680) / 700) - expectedRows(94, 100)),
-    );
-    expect(listRows(2, 92, wrap, 0, 94)).toBeLessThan(listRows(2, 92, wrap));
   });
 
   it('count a line indented under an item, which has a room of its rows alone', () => {
@@ -195,7 +185,7 @@ describe('the rooms of a document', () => {
     const state = EditorState.create({ doc });
     const rooms = spaceRooms(state, spaces, wrap);
     const under = doc.indexOf('    b');
-    const rows = expectedRows(96, (100 * 660) / 700) - expectedRows(100, 100);
+    const rows = expectedRows(96, (100 * 660) / 700) - expectedRows(96, 100);
     expect(rows).toBeGreaterThan(0);
     // Not a block's start (the blank line above is inside the item): its room is its rows.
     const room = rooms.find(([at]) => at === under);
