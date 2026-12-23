@@ -60,7 +60,7 @@ for (const [shape, doc] of Object.entries(SHAPES)) {
         ({ only }) => {
           const img = document.querySelector('.rl-image img')!.getBoundingClientRect();
           const text = [...document.querySelectorAll('.cm-line')].find((line) =>
-            line.textContent!.includes('Cotton wicks'),
+            line.textContent.includes('Cotton wicks'),
           );
           const glyphs = (line: Element) => {
             const range = document.createRange();
