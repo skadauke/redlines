@@ -22,7 +22,21 @@ const SHAPES = {
   'alone in an item': `Intro line.\n\n- First item.\n- ${PICTURE}\n- Last item.\n\nThe end.\n`,
   'on a line of its own in an item': `Intro line.\n\n- First item.\n- Second item.\n\n  ${PICTURE}\n- Last item.\n\nThe end.\n`,
   'in a nested item': `Intro line.\n\n- First item.\n  - Text ${PICTURE} nested.\n- Last item.\n\nThe end.\n`,
+  'in an item with items under it': `Intro line.\n\n- First item.\n- Text ${PICTURE} in an item.\n  - Sub one.\n  - Sub two.\n- Last item.\n\nThe end.\n`,
 } as const;
+
+/** Each document after its picture's block is dropped below the last line. */
+const MOVED: Record<keyof typeof SHAPES, string> = {
+  // The item goes to the list's last gap: an item moves among its list's items.
+  'among the words of an item': `Intro line.\n\n- First item.\n- Last item.\n- Text ${PICTURE} in an item.\n\nThe end.\n`,
+  'alone in an item': `Intro line.\n\n- First item.\n- Last item.\n- ${PICTURE}\n\nThe end.\n`,
+  'on a line of its own in an item': `Intro line.\n\n- First item.\n- Last item.\n- Second item.\n\n  ${PICTURE}\n\nThe end.\n`,
+  // An item alone in its list moves as that list does with ⌥↑ and ⌥↓: its one place is above the
+  // item it is in (\`blockRunAt\`).
+  'in a nested item': `Intro line.\n\n  - Text ${PICTURE} nested.\n- First item.\n- Last item.\n\nThe end.\n`,
+  // The items under it go with it.
+  'in an item with items under it': `Intro line.\n\n- First item.\n- Last item.\n- Text ${PICTURE} in an item.\n  - Sub one.\n  - Sub two.\n\nThe end.\n`,
+};
 
 async function save(page: Page, width: number, height: number) {
   await page.evaluate(
@@ -41,8 +55,8 @@ async function save(page: Page, width: number, height: number) {
 }
 
 /** The document with the picture drawn 160 px wide, the caret away from it. */
-async function open(start: Start, doc: string, scheme: Scheme = 'light') {
-  const j = await start({ tracking: false, view: 'redlines', scheme });
+async function open(start: Start, doc: string, scheme: Scheme = 'light', tracking = false) {
+  const j = await start({ tracking, view: 'redlines', scheme });
   const scale = j.options.textSize;
   await save(j.page, 160 / scale, 80 / scale);
   await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
@@ -68,7 +82,7 @@ const selection = (j: Journey): Promise<number[]> =>
     return [Math.min(main.anchor, main.head), Math.max(main.anchor, main.head)];
   });
 
-/** Presses at the middle of `target`, drags down to the end of the document, and lets go there. */
+/** Presses at the middle of `target`, drags below the last line, and lets go there. */
 async function dragDown(j: Journey, target: Locator) {
   const box = (await target.boundingBox())!;
   const end = (await j.page.locator('.cm-content .cm-line', { hasText: 'The end' }).boundingBox())!;
@@ -85,7 +99,7 @@ async function dragDown(j: Journey, target: Locator) {
   return during;
 }
 
-for (const [shape, doc] of Object.entries(SHAPES)) {
+for (const [shape, doc] of Object.entries(SHAPES) as [keyof typeof SHAPES, string][]) {
   const from = doc.indexOf(PICTURE);
 
   test.describe(`a picture ${shape} @blocks`, () => {
@@ -113,7 +127,10 @@ for (const [shape, doc] of Object.entries(SHAPES)) {
         expect(during.drop, `round ${round}: a line shows where it goes`).toBe(1);
         expect(during.grabbing, `round ${round}: the closed hand`).toBe('grabbing');
         expect(during.pageDrags, `round ${round}: never the page's own drag`).toBe(0);
-        expect(await j.text(), `round ${round}: the block moved`).not.toBe(doc);
+        const moved = await j.text();
+        if (process.env.SHOW_MOVED)
+          console.log('MOVED', JSON.stringify(shape), JSON.stringify(moved));
+        expect(moved, `round ${round}: the item moved below the last line`).toBe(MOVED[shape]);
         await j.press('Meta+z');
         expect(await j.text(), `round ${round}: Undo puts it back`).toBe(doc);
         await j.caretAtEnd();
@@ -130,7 +147,9 @@ for (const [shape, doc] of Object.entries(SHAPES)) {
         const during = await dragDown(j, handle);
         expect(during.drop, `round ${round}`).toBe(1);
         expect(during.pageDrags, `round ${round}`).toBe(0);
-        expect(await j.text(), `round ${round}: the block moved`).not.toBe(doc);
+        expect(await j.text(), `round ${round}: the item moved below the last line`).toBe(
+          MOVED[shape],
+        );
         await j.press('Meta+z');
         expect(await j.text()).toBe(doc);
         await j.caretAtEnd();
@@ -174,7 +193,38 @@ test('among a paragraph’s words, a picture has no handle, and a drag selects t
   const during = await dragDown(j, j.page.locator('.rl-image-frame'));
   expect(during.drop, 'no block moves').toBe(0);
   expect(await j.text()).toBe(doc);
+  // The text from the picture down to where the drag ended is selected.
+  const [from, to] = await selection(j);
+  expect(from, 'the selection starts at the picture').toBeGreaterThanOrEqual(doc.indexOf('Text'));
+  expect(from).toBeLessThanOrEqual(doc.indexOf(PICTURE) + PICTURE.length);
+  expect(to, 'and runs down to the last line').toBeGreaterThan(doc.indexOf('The end.'));
   // The Image menu opens on a right-click, its alignments off with their reason.
   await image.click({ button: 'right', force: true });
   await expect(imageMenu(j)).toBeVisible();
+});
+
+test('with Track Changes on, a drag moves an item that holds Bo’s insertion as one change of Ada’s, and his stays his @blocks', async ({
+  start,
+}) => {
+  const doc =
+    `Intro line.\n\n- First item.\n- Text <!--ins b0b0-->new <!--/b0b0-->${PICTURE} in an item.\n- Last item.\n\nThe end.\n\n` +
+    '<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b0b0: {by: bo, at: 2026-10-13T22:30Z}\n-->\n';
+  const { j } = await open(start, doc, 'light', true);
+  const during = await dragDown(j, j.page.locator('.rl-image-frame'));
+  expect(during.drop).toBe(1);
+  const moved = await j.text();
+  if (process.env.SHOW_MOVED) console.log('MOVED-BO', JSON.stringify(moved));
+  const [body = '', ledger = ''] = moved.split('<!-- redlines');
+  // Bo's insertion is live once, at the item's new place, below the last line; the old place holds
+  // it only in the old text of Ada's deletion.
+  expect(body.match(/<!--ins b0b0-->/g)).toHaveLength(1);
+  expect(body.indexOf('<!--ins b0b0-->')).toBeGreaterThan(body.indexOf('The end.'));
+  expect(ledger).toContain('b0b0: {by: bo, at: 2026-10-13T22:30Z}');
+  // Ada's marks are one move: one group.
+  const ada = [...ledger.matchAll(/^ {2}(\w{4}): \{by: ada[^}]*\}/gm)].map((m) => m[0]);
+  expect(ada.length).toBeGreaterThan(0);
+  const groups = new Set(ada.map((line) => /group: (\w+)/.exec(line)?.[1] ?? line));
+  expect(groups.size, ada.join('\n')).toBe(1);
+  await j.press('Meta+z');
+  expect(await j.text(), 'Undo gives the file back byte for byte').toBe(doc);
 });
