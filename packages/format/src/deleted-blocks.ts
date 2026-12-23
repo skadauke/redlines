@@ -70,6 +70,11 @@ export interface DeletedBlock {
   text: string;
   /** The text as the stretches of the payloads it is made of, so that a view can color each. */
   pieces: DeletedPiece[];
+  /**
+   * A paragraph's columns in front of its first line, when it has any: a paragraph of a list item
+   * is indented under the item's text (#2193). A tab is four columns.
+   */
+  indent?: number;
 }
 
 /** What the file around a deletion says. */
@@ -99,6 +104,8 @@ const FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
 const HEADING = /^[ \t]{0,3}(#{1,6})(?:[ \t]+(.*)|)$/;
+/** An ATX heading's closing sequence, at the end of its trimmed text (CommonMark 4.2). */
+const CLOSING_HASHES = /(?:^|[ \t]+)#+$/;
 const QUOTE = /^[ \t]*>[ \t]?(.*)$/;
 const TABLE_ROW = /^[ \t]*\|/;
 const HTML = /^[ \t]{0,3}(?:<[A-Za-z!/?]|\$\$)/;
@@ -116,6 +123,7 @@ interface Open {
   /** Lines of code, a table or HTML, which continue by their own rules. */
   other?: 'fence' | 'table' | 'html';
   fence?: string;
+  indent?: number;
 }
 
 /** The lines of a text with where each starts. */
@@ -204,7 +212,12 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const code = open.kind.kind === 'code';
       const pieces = code ? open.pieces : open.pieces.filter((piece) => piece.text !== '');
       const text = pieces.map((piece) => piece.text).join(code ? '\n' : ' ');
-      blocks.push({ kind: open.kind, text, pieces });
+      blocks.push({
+        kind: open.kind,
+        text,
+        pieces,
+        ...(open.indent ? { indent: open.indent } : {}),
+      });
     }
     open = null;
   };
@@ -295,7 +308,10 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       const level = heading[1]!.length as 1 | 2 | 3 | 4 | 5 | 6;
       const body = heading[2] ?? '';
       const at = line.at + text.length - body.length;
-      open = { kind: { kind: 'heading', level }, pieces: [{ text: body.trim(), at }] };
+      // Without its closing sequence (`## Title ##`), which is no part of the heading's text: a run
+      // of `#`s after a space at the end, or alone.
+      const shown = body.trim().replace(CLOSING_HASHES, '');
+      open = { kind: { kind: 'heading', level }, pieces: [{ text: shown, at }] };
       close();
       continue;
     }
@@ -349,7 +365,8 @@ function blocksOf(lines: readonly Line[], tables: Tables): DeletedBlock[] {
       continue;
     }
     close();
-    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)] };
+    const indent = /^[ \t]*/.exec(text)![0].replace(/\t/g, '    ').length;
+    open = { kind: { kind: 'paragraph' }, pieces: [piece(line)], ...(indent ? { indent } : {}) };
   }
   close();
   return blocks;

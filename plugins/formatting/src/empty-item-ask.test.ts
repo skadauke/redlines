@@ -131,10 +131,11 @@ describe('a list command on an empty item in a replacement already pending (#217
       it(`${command} in ${label} ${JSON.stringify(eol)}`, async () => {
         const made = await run(notated, eol, command, 'make');
         expect(made.reason).toBeUndefined();
-        // Your new item's line break, pending: the click asks to accept it, then makes it.
+        // Your new item's line break, pending: it changes type with it, unasked (#2209).
         if (label.includes('new item')) {
-          expect(made.asked).toHaveLength(1);
+          expect(made.asked).toEqual([]);
           expect(made.after).toMatch(/^1\. \r?$/m);
+          expect(parse(made.after).marks.map((mark) => mark.kind)).toEqual(['split']);
           return;
         }
         expect(made.asked).toEqual([]);

@@ -594,6 +594,12 @@ body {
   .rl-app[data-sidebar='open'] .rl-sidebar-head {
     height: 0;
   }
+
+  /* The toolbar docked at the bottom of the page is covered with the page (#2193): drawn, it would
+     stand over the sidebar, centered on a page that isn't there. */
+  .rl-app[data-sidebar='open'] .rl-toolbar-docked {
+    visibility: hidden;
+  }
 }
 
 /*
