@@ -611,9 +611,12 @@ The window, on the desktop:
   no tracked change can hold it (more than eight blocks at once), it asks to make it without
   tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
   the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
-  block: one level off, a format change with nothing struck (#2359); over another person's change
-  in the block, which that change would hold in its old text, it writes the join it always did, so
-  that the change stays theirs and live.
+  block: one level off, a format change with nothing struck (#2359), and pressed again, the next
+  level, folded into the same change of the author's. Over another person's change or comment in
+  what that change replaces (the whole inner quote, and the block above where their change ends at
+  its edge), which it would hold in its old text, it writes the join it always did, so that their
+  change stays theirs and live; on the file's first line, where it has no join, it asks to make the
+  edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host

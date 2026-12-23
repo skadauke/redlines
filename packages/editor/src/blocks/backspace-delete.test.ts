@@ -762,9 +762,7 @@ describe('At the start of the document, Track Changes on', () => {
         doc: '> > ‸One.⏎> >⏎> > Two.',
         keys: BS,
         off: { caret: '> ‸One.⏎> ⏎> > Two.' },
-        // (As Paragraph › Quote writes it, #2359: the blank line between is the outer quote’s, and
-        // the caret at the start of the text.)
-        on: { caret: '> <sub > One.⏎> >⏎> > Two.>⏎>⏎> ‸One.⏎>⏎> > Two.</sub>' },
+        on: { caret: '‸> <sub > One.⏎> >⏎> > Two.>⏎>⏎> One.⏎> >⏎> > Two.</sub>' },
       },
       {
         name: 'the first item of a list in a quote',

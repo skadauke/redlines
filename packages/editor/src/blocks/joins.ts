@@ -18,13 +18,19 @@ import {
   type EditorState,
   findClusterBreak,
   type Line,
+  Prec,
+  StateEffect,
 } from '@codemirror/state';
 import {
   applyChanges,
   decodePayload,
   EditError,
   newestView,
+  parse,
   plainPayload,
+  TAKES_IN,
+  Untrackable,
+  widen,
   type FormatOp,
   OUTDENT_NUMBERED_CHILD,
   type TextChange,
@@ -35,8 +41,11 @@ import { wasHeld } from '../tracked/ask.ts';
 import {
   blockFormat,
   caretKeptInLine,
+  contextFor,
   editGroupAnnotation,
+  editSourceFacet,
   refusedEditEffect,
+  setTrackingEffect,
   trackingField,
   widenFirstAnnotation,
 } from '../tracked/typing.ts';
@@ -796,6 +805,43 @@ function markNames(state: EditorState, from: number, to: number): string[] {
   return [...names];
 }
 
+/**
+ * Whether the tracked layer, writing `edit`, would take a pending mark or comment of another
+ * person's into the old text of the author's replacement, where it is no longer theirs to decide
+ * (#2405). Tried only where one of theirs is in `around`, the outermost container of the block.
+ */
+function foldsTheirs(state: EditorState, edit: KeyEdit, around: SyntaxNode): boolean {
+  if (!state.field(trackingField, false) || edit.plain || edit.changes.length === 0) return false;
+  if (!othersMarkIn(state, around.from, around.to)) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id);
+  let written: string;
+  if (edit.final)
+    written = state.update({ changes: edit.changes, filter: false }).newDoc.toString();
+  else {
+    // A dry run, with ids of its own: the editor's (a test's fixed ids) are left to the write.
+    const { now } = state.facet(editSourceFacet);
+    const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+    const aside = state.update({
+      effects: StateEffect.appendConfig.of(Prec.highest(editSourceFacet.of({ now, random }))),
+    }).state;
+    const tr = aside.update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      ...(edit.widenFirst ? { annotations: widenFirstAnnotation.of(true) } : {}),
+    });
+    if (wasHeld(tr) || tr.effects.some((effect) => effect.is(refusedEditEffect))) return false;
+    written = tr.newDoc.toString();
+  }
+  const live = new Set(parse(written).marks.map((mark) => mark.id));
+  // A mark of theirs gone from the live marks while its id is still written in the file stands in
+  // an old text.
+  return theirs.some((id) => !live.has(id) && written.includes(id));
+}
+
 /** Words for a join with a block that holds only another person's deleted text. */
 function onlyDeletedText(state: EditorState, block: Block): string | null {
   if (block.kind !== 'html' || !holdsMarkersOnly(state, block)) return null;
@@ -1039,6 +1085,100 @@ function textStartAfter(
   return null;
 }
 
+/** Whether `at` stands in the new text of one of the author's own pending replacements. */
+function inOwnChange(state: EditorState, at: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (!parsed || !me) return false;
+  return parsed.marks.some(
+    (mark) =>
+      mark.kind === 'sub' &&
+      mark.entry.by === me &&
+      mark.segments.some(({ open, close }) => !!close && open.to <= at && close.from >= at),
+  );
+}
+
+/**
+ * Backspace at the start of a quote's text that stands in the author's own pending replacement (the
+ * level a press before took off, #2359): the key as Track Changes off makes it on the newest view,
+ * written as one replacement of the unit with the author's own folded into it, so that the presses
+ * are one change, decided together. Null where the block is in no replacement of the author's, the
+ * key does nothing untracked, or the replacement would take in or touch another person's mark or
+ * comment.
+ */
+function levelInOwnChange(state: EditorState, block: Block): KeyEdit | null {
+  if (!state.field(trackingField, false)) return null;
+  const at = block.text.from;
+  if (!inOwnChange(state, at)) return null;
+  const text = state.doc.toString();
+  const view = newestView(text);
+  // The newest view, untracked, with the caret where the block's text starts in it.
+  const plain = state.update({
+    changes: { from: 0, to: state.doc.length, insert: view.text },
+    selection: { anchor: view.map.fromSource(at) },
+    effects: setTrackingEffect.of(false),
+  }).state;
+  const made = planBackspace(plain);
+  if (!made || made.refusal !== undefined || made.changes.length === 0) return null;
+  const edits: TextChange[] = [];
+  plain.changes(made.changes).iterChanges((from, to, _a, _b, inserted) => {
+    edits.push({ from, to, insert: inserted.toString() });
+  });
+  try {
+    // A look-ahead's ids are thrown away: it draws them from a source of its own, which leaves the
+    // editor's (a test's fixed ids) to the presses that write.
+    const ctx = contextFor(state);
+    if (lookingAhead > 0) ctx.random = (n) => crypto.getRandomValues(new Uint8Array(n));
+    const done = widen(text, edits, ctx, true);
+    if (done.held.length > 0 || done.touchingOthers.length > 0) return null;
+    const from = minOf(done.changes.map((change) => change.from));
+    const to = maxOf(done.changes.map((change) => change.to));
+    if (othersMarkIn(state, from, Math.max(to, from + 1))) return null;
+    const caret =
+      textStartAfter(state, done.changes, block) ?? caretKeptInLine(state, done.changes, at);
+    return {
+      changes: done.changes,
+      selection: EditorSelection.single(caret),
+      userEvent: 'delete.backward.block',
+      caretExact: caret,
+      final: true,
+    };
+  } catch (error) {
+    if (error instanceof Untrackable || error instanceof EditError) return null;
+    throw error;
+  }
+}
+
+/** How many presses ahead `nextPressWorks` is working out, to keep its look-ahead bounded. */
+let lookingAhead = 0;
+
+/**
+ * Whether Backspace pressed again after `edit`, a level taken off in a replacement, takes the next
+ * level off too. Where it then could not (another person's change at the replacement's edge), the
+ * key writes the join it did before #2359, which a further press joins on: no press meets a refusal
+ * the join would not.
+ */
+function nextPressWorks(state: EditorState, edit: KeyEdit): boolean {
+  if (lookingAhead > 8) return true;
+  const next = state.update({
+    changes: edit.changes,
+    selection: EditorSelection.single(edit.caretExact ?? edit.selection.main.head),
+  }).state;
+  const head = next.selection.main.head;
+  const block = blockAt(next, head);
+  if (!block || head !== textStart(next, block)) return true;
+  if (!containerNodes(next, block).some((node) => node.name === 'Blockquote')) return true;
+  // Outside the author's own replacement the key writes the join, as it always did.
+  if (!inOwnChange(next, block.text.from)) return true;
+  lookingAhead++;
+  try {
+    const level = levelInOwnChange(next, block);
+    return !!level && nextPressWorks(next, level);
+  } finally {
+    lookingAhead--;
+  }
+}
+
 /**
  * The first block of a quote in a quote, with Track Changes on: one level off, as Paragraph › Quote
  * writes it (format §2.6, "Quote levels"), a change of format drawn with nothing struck. The join
@@ -1049,6 +1189,9 @@ function textStartAfter(
 function innerQuoteLevel(state: EditorState, block: Block, nodes: SyntaxNode[]): KeyEdit | null {
   if (!state.field(trackingField, false)) return null;
   if (nodes.filter((node) => node.name === 'Blockquote').length < 2) return null;
+  // On the file's first line the key asks, as it did (#248): the format's change has no place in
+  // front of the quote there that a second press could take off again.
+  if (state.doc.lineAt(block.lines.from).number === 1) return null;
   // Over another person's mark in the block, the format's change would hold it in its old text, a
   // fold (the same in Paragraph › Quote): the key writes the join, which keeps it.
   if (othersMarkIn(state, block.lines.from, block.lines.to)) return null;
@@ -1057,6 +1200,12 @@ function innerQuoteLevel(state: EditorState, block: Block, nodes: SyntaxNode[]):
     const at = { from: block.text.from, to: block.text.from };
     const { changes, intent } = blockFormat(state, at, { kind: 'quote', on: false }, true);
     if (!changes.length) return null;
+    // What the change replaces is the quote the block leaves, and may be the block above it too
+    // (format §2.6): another person's mark or comment anywhere in it would go into its old text, a
+    // fold. The key writes the join there, which keeps it live and theirs.
+    const from = minOf(changes.map((change) => change.from));
+    const to = maxOf(changes.map((change) => change.to));
+    if (othersMarkIn(state, from, Math.max(to, from + 1))) return null;
     // The caret stays at the start of the block's text, in the new text: the first place past the
     // change's start where its first line stands outside a marker (the replacement's old text holds
     // it too).
@@ -2451,8 +2600,14 @@ export function planBackspace(state: EditorState): KeyEdit | null {
   if (item) edit = backspaceAtItem(state, block, item, nodes, prev);
   else if (isEmpty(state, block)) edit = removeEmpty(state, block, 'delete.backward.block');
   else if (inner?.name === 'Blockquote' && (!prev || !within(prev, inner))) {
-    edit = innerQuoteLevel(state, block, nodes) ?? unquote(state, block, inner);
+    const level = levelInOwnChange(state, block) ?? innerQuoteLevel(state, block, nodes);
+    edit = level && nextPressWorks(state, level) ? level : unquote(state, block, inner);
   } else edit = joinOrMove(state, block, prev, 'delete.backward.block');
+  // In a quote, a write that would take another person's mark into the author's old text asks to
+  // be made without tracking instead, which keeps the mark theirs (#2405).
+  if (nodes.some((node) => node.name === 'Blockquote') && foldsTheirs(state, edit, nodes[0]!)) {
+    return { ...nothing(state), refusal: TAKES_IN };
+  }
   // A container inside another (a quote in a quote, a list in a quote) on the first line of the file:
   // the format has no place for the mark in front of its marker; the words say what to do (#248).
   if (
