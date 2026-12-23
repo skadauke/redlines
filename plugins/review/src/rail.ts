@@ -1402,7 +1402,12 @@ class Rail {
 
   private write(layout: Layout | null): void {
     if (this.destroyed) return;
-    if (!layout) this.view.scrollDOM.style.minHeight = '';
+    if (!layout) {
+      this.view.scrollDOM.style.minHeight = '';
+      // No notes to lay out (Plain and Clean show none): what the last layout drew goes with them,
+      // the badges, the lines to the text and an open badge's panel (#2336).
+      if (!this.notes.length) this.clearDrawn();
+    }
     // The notes changed since the read: another measure is coming.
     if (!layout || layout.notes !== this.notes) return;
     if (layout.compact !== this.compact) {
@@ -1577,6 +1582,18 @@ class Rail {
     });
     this.drawPanel(layout);
     this.drawLinks(layout, near);
+  }
+
+  /** Takes away the badges, the lines and the panel that the last layout drew. */
+  private clearDrawn(): void {
+    for (const badge of this.badges.values()) badge.remove();
+    this.badges.clear();
+    for (const path of this.links.values()) path.remove();
+    this.links.clear();
+    this.foldedIn = new Map();
+    this.panel.hidden = true;
+    this.panelKey = null;
+    this.layout = null;
   }
 
   /** Puts the panel under the open badge's cards, or away when none is open. */
