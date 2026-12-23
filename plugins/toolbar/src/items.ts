@@ -281,15 +281,15 @@ export const MENUS: readonly MenuSpec[] = [
         { command: 'image.align.right', icon: 'align-right', label: 'Right', side: 'align image' },
       ],
       [
+        // A step of about 12% narrower or wider, as ⇧⌘, and ⇧⌘. make it (#2344).
         {
-          command: 'image.size.small',
-          icon: 'size-small',
-          label: 'Small',
+          command: 'image.size.smaller',
+          icon: 'size-smaller',
+          label: 'Smaller',
           caption: 'Size',
           side: 'image size',
         },
-        { command: 'image.size.medium', icon: 'size-medium', label: 'Medium', side: 'image size' },
-        { command: 'image.size.large', icon: 'size-large', label: 'Large', side: 'image size' },
+        { command: 'image.size.bigger', icon: 'size-bigger', label: 'Bigger', side: 'image size' },
       ],
       one({ command: 'image.size.original', icon: 'original-size', label: 'Original Size' }),
       // Edit in Preview is the editor's own (#525), where the host can open files. Alt Text… is the

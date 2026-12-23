@@ -828,12 +828,20 @@ pub fn quit_all(app: AppHandle) {
         }
         return;
     }
+    remember_for_next_version(&app);
     if app.state::<Windows>().lock().finish_asking() {
         #[cfg(target_os = "macos")]
         macos::answer(true);
     } else {
         app.exit(0);
     }
+}
+
+/// The app is quitting, every window having answered: the files its windows hold are written down
+/// for a new version's first launch to open again (`reopen.rs`).
+fn remember_for_next_version(app: &AppHandle) {
+    let documents = app.state::<Windows>().documents();
+    crate::reopen::remember(app, documents);
 }
 
 /// A window said Cancel, or couldn't ask: the app keeps running, and macOS, if it asked, hears so.
@@ -953,6 +961,8 @@ pub mod macos {
         }
         let asking = app.state::<Windows>().lock().begin_terminating();
         let Some(asking) = asking else {
+            // Nothing unsaved, or every window has answered: the app goes.
+            super::remember_for_next_version(app);
             return NSApplicationTerminateReply::TerminateNow;
         };
         if let Err(error) = app.emit_to(asking.as_str(), "quit-requested", ()) {
