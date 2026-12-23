@@ -528,7 +528,7 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
           if (all.length === 0) {
             note.textContent =
               deps.agentsUnavailable ??
-              'No agent was found on this Mac. Redlines runs Claude Code, Codex and OpenClaw agents: add one any time in Preferences › Agents.';
+              'No agent was found on this Mac. Redlines runs Claude, Codex and OpenClaw agents: add one any time in Preferences › Agents.';
             return;
           }
           list.replaceChildren(

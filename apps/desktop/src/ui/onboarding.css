@@ -168,7 +168,7 @@
 }
 
 .rl-onb-centered .rl-onb-title {
-  font-size: calc(var(--rl-size-ui) * 1.3);
+  font-size: 18px;
 }
 
 .rl-onb-tagline,
