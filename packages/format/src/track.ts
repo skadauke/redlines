@@ -7299,9 +7299,18 @@ function delimiterOrdersDiffer(
   const body = changes.filter(
     (change) => change.from < bodyEnd || !change.insert.includes('<!-- redlines'),
   );
-  const near = body.length > 0 ? body : changes;
-  const first = Math.min(...near.map((change) => change.from));
-  const last = Math.max(...near.map((change) => change.from + change.insert.length));
+  const near = new Set(body.length > 0 ? body : changes);
+  // Where they are in the file they make (`after`): each is moved by the changes before it.
+  let first = Infinity;
+  let last = -Infinity;
+  let delta = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    if (near.has(change)) {
+      first = Math.min(first, change.from + delta);
+      last = Math.max(last, change.from + delta + change.insert.length);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
   if (
     italic &&
     (readsOtherMicromark(text, changes) || ordersReadOtherwiseNear(after, first, last))
