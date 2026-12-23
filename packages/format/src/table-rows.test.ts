@@ -337,7 +337,9 @@ describe('operations that would leave a table unread are refused when they are m
     expect(kept).toBeGreaterThan(50);
     expect(refusedMoves).toBeGreaterThan(0);
     expect(refusedComments).toBeGreaterThan(0);
-  });
+    // Alone this takes under a second; the limit is for a loaded machine, where it has taken 5.2 s
+    // (#2195).
+  }, 20_000);
 
   it('puts the point of a comment of a deleted row at the end of the row above for a bare row that is indented', () => {
     const text = file(' a | b\n -- | --\n m | n\n x | y\n z | w');
