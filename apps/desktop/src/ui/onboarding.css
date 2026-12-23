@@ -55,7 +55,8 @@
 .rl-onb-fields {
   --rl-onb-fields-gap: 8px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* Name and handle side by side (#2351); where they came from, and the color, under both. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: var(--rl-onb-fields-gap);
   margin-top: 10px;
 }
@@ -89,6 +90,10 @@
   overflow-wrap: anywhere;
   color: var(--rl-ink-2);
   font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-fields > :nth-child(n + 3) {
+  grid-column: 1 / -1;
 }
 
 .rl-onb-fields .rl-onb-from {
@@ -148,6 +153,131 @@
 
 .rl-onb-skip-all {
   margin-right: auto;
+}
+
+/* The welcome and the offer to try it (#2351): no count, their words in the middle. */
+.rl-onb-centered .rl-onb-content {
+  text-align: center;
+}
+
+.rl-onb-icon {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 8px;
+}
+
+.rl-onb-centered .rl-onb-title {
+  font-size: calc(var(--rl-size-ui) * 1.3);
+}
+
+.rl-onb-tagline,
+.rl-onb-lede {
+  margin: 8px 0 0;
+}
+
+/* The website's red line, in the theme's red: the one accent. */
+.rl-onb-accent {
+  color: var(--rl-red);
+}
+
+.rl-onb-lede {
+  color: var(--rl-ink-2);
+  text-wrap: pretty;
+}
+
+.rl-onb-ahead {
+  margin: 12px 0 0;
+}
+
+/* The agents found, one row each. */
+.rl-onb-agents {
+  display: grid;
+  margin-top: 12px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+}
+
+.rl-onb-agent {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+}
+
+.rl-onb-agent + .rl-onb-agent {
+  border-top: 1px solid var(--rl-rule);
+}
+
+.rl-onb-agent-name {
+  font-weight: 700;
+}
+
+.rl-onb-agent-where {
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--rl-ink-2);
+  font-size: var(--rl-size-ui-small);
+}
+
+.rl-onb-pick .rl-sheet-field {
+  width: auto;
+  margin-top: 0;
+}
+
+.rl-onb-agents ~ .rl-onb-install {
+  margin-top: 12px;
+}
+
+/* A small page of the document to try, drawn as the editor draws it, in the margin's colors. */
+.rl-onb-paper {
+  margin: 14px auto 0;
+  max-width: 340px;
+  padding: 12px 16px;
+  border: 1px solid var(--rl-rule);
+  border-radius: 7px;
+  background: var(--rl-page, Canvas);
+  text-align: left;
+  font-size: var(--rl-size-ui-small);
+  line-height: 1.45;
+}
+
+.rl-onb-paper-title {
+  font-weight: 700;
+  font-size: var(--rl-size-ui);
+}
+
+.rl-onb-paper p {
+  margin: 6px 0 0;
+}
+
+.rl-onb-paper-bar {
+  padding-left: 8px;
+  border-left: 2px solid var(--rl-onb-author);
+}
+
+.rl-onb-paper ins,
+.rl-onb-paper del {
+  color: var(--rl-onb-author);
+}
+
+.rl-onb-paper ins {
+  text-decoration: underline;
+}
+
+.rl-onb-paper del {
+  text-decoration: line-through;
+}
+
+.rl-onb-paper-turn {
+  color: var(--rl-ink-2);
 }
 
 .rl-tour-target {

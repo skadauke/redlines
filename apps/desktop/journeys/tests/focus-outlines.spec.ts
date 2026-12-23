@@ -131,11 +131,16 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
       const shot = (name: string) =>
         writeShot(page, test.info(), shotName(`${name}-${size.name}`, options));
       await page.setViewportSize({ width: size.width, height: size.height });
-      await open(page, '/preferences.html?welcome');
+      await open(page, '/welcome.html');
       const sheet = page.locator('.rl-onb');
 
+      // The welcome: the keys are on Get Started.
+      await expect(sheet.getByRole('button', { name: 'Get Started' })).toBeFocused();
+      expect((await walk(page, '.rl-onb')).cut, 'the welcome').toEqual([]);
+      await page.keyboard.press('Enter');
+
       // 1. You: the Name field has the focus, and the keys put it there, so its ring is drawn.
-      await expect(sheet).toContainText('Who are you?');
+      await expect(sheet.locator('.rl-onb-title')).toHaveText('Sign your changes');
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       await expect(sheet.getByLabel('Name')).toBeFocused();
@@ -148,7 +153,7 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
       await shot('focus-onboarding-color');
       await sheet.getByLabel('Name').focus();
       const you = await walk(page, '.rl-onb');
-      expect(you.cut, 'Who are you?').toEqual([]);
+      expect(you.cut, 'Sign your changes').toEqual([]);
       expect(you.stops, you.names.join(', ')).toBeGreaterThanOrEqual(6);
       await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
 
@@ -159,11 +164,12 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
       await expect(sheet.locator('select')).toBeFocused();
       expect((await page.evaluate(focusedRing))?.cut, 'the agent menu').toEqual([]);
       await shot('focus-onboarding-agent');
-      expect((await walk(page, '.rl-onb')).cut, 'Your agent').toEqual([]);
+      expect((await walk(page, '.rl-onb')).cut, 'Your agents').toEqual([]);
       await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
 
       // 3. The installs: a box at the left edge of each row.
-      await expect(sheet.locator('.rl-onb-install')).toHaveCount(3);
+      await expect(sheet.locator('.rl-onb-title')).toHaveText('Finder and Terminal');
+      await expect(sheet.locator('.rl-onb-install')).toHaveCount(2);
       await sheet.locator('.rl-onb-install input').first().focus();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Shift+Tab');
@@ -172,7 +178,7 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
       await shot('focus-onboarding-installs');
       const installs = await walk(page, '.rl-onb');
       expect(installs.cut, 'the installs').toEqual([]);
-      expect(installs.stops, installs.names.join(', ')).toBeGreaterThanOrEqual(6);
+      expect(installs.stops, installs.names.join(', ')).toBeGreaterThanOrEqual(5);
     });
   }
 

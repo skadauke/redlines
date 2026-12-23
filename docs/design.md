@@ -2292,25 +2292,38 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 #### 5.11a The first-launch onboarding (#1206)
 
-The first time the app starts it shows an onboarding of about five minutes, in two windows: a
-setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
-The setup is a **window of its own** (#2350), not a sheet over Preferences: the first window opens
-it, and it shows the three screens in the alert's look (§3.1), with the step's place above the title
-("1 of 3"), **Continue** as the default button and **Skip** beside it. It has no window buttons and
-no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and fits its
-height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a screen
-is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the screen's
-visible height, and then the screen's words scroll with its buttons in view under them. Esc and
+The first time the app starts it shows an onboarding of a few minutes, in two windows: the first
+run's window, with a welcome, three questions and an offer to try the app (#2351), and then a tour,
+which is a thing of its own (#1871).
+The first run is a **window of its own** (#2350), never a sheet over Preferences or anything inside
+it: the first window opens it, and it shows its screens in the alert's look (§3.1). It has no window
+buttons and no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and
+fits its height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a
+screen is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the
+screen's visible height, and then the screen's words scroll with its buttons in view under them,
+and the scroll bar is drawn all the time, so that the person sees there is more (#2351). Esc and
 Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
-Preferences, which has no window buttons either. Its text keeps the
-interface's sizes, and Esc on a screen is its Skip: only Skip Setup ends the setup. It is a
-window of its own because it holds the app's install commands, which the window that draws documents
-is never granted. Then comes the **tour**, which the document window runs when the setup's window
-says it is done (through the page's storage) and closes.
+Preferences, which has no window buttons either. Its text keeps the interface's sizes. It is a
+window of its own because it holds the app's install commands, which the window that draws
+documents is never granted. Then comes the **tour**, which the document window runs when the first
+run's window says it is done (through the page's storage) and closes.
 
-1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
-   General), and else from the Mac's account: its full name, and a handle from its short name
-   (#1323). One caption under the two fields says where they came from, in plain words (#1869):
+The screens go from one to the next by the keyboard alone: each opens with the keys on its first
+field, or else on its default button. Every screen's buttons start with **Skip Setup** at the left,
+which ends the first run with no tour, and each question has **Back** and its default button at the
+right. Return in a field goes on as the default button does; on a button it presses that button, on
+a swatch it chooses it. What was typed and chosen is kept going Back and forth, and saved by each
+question's default button.
+
+0. **Welcome to Redlines.** No count. The app's icon, the title, and the website's words: "The most
+   beautiful Markdown editor. **See every change.**" (that line in the theme's red, the one accent),
+   then what the app does in a sentence, and "Three short questions, then a document to try it in."
+   Buttons: Skip Setup, and **Get Started**. Esc is Skip Setup here.
+1. **Sign your changes** ("1 of 3"), with the line "Your name goes on every change and comment you
+   make, so the people you work with can tell who did what." Your name and handle side by side,
+   filled in from git where it can (the same fields as Preferences › General), and else from the
+   Mac's account: its full name, and a handle from its short name (#1323). One caption under the two
+   fields says where they came from, in plain words (#1869):
    "Filled in from your git settings." when git's `user.name` gave the name, "Filled in from this
    Mac’s account." when the account did, and "The name is from this Mac’s account, the handle from
    your git settings." when the handle is git's email and the name the account's. The app's
@@ -2323,21 +2336,32 @@ says it is done (through the page's storage) and closes.
    (#1316): the theme's eight author colors as a row of swatches, red chosen, with a line under them
    that shows a change in it ("Your changes will look like this and this."). The swatches are one
    group for the keyboard: the arrows, Home and End choose, and Return on one doesn't go on.
-   Continue saves the three as Preferences would; Skip saves none.
-2. **Your agent.** The agents found on this Mac, and which one answers an Ask that names none
-   (Preferences › Agents: the agent's sheet, Use when no agent is named); with more than one, the
-   line under the menu says only where to change it. With none found it says so and points to
-   Preferences › Agents.
-3. **Extras.** No line under the title: the list says what each is. Three rows, each with a checkbox
-   and a line on what it does: the Redlines skill for the agents found (what Preferences › Agents
-   installs, for Claude and Codex), the Quick Look preview (the app's two extensions, the preview
-   and Finder's thumbnails: the app turns both on itself, as Preferences' Turn On does, and only
-   where that doesn't take opens System Settings and names the two switches; where both are on
-   already the row says "Already on.", its box checked and greyed, and installs nothing, #1872), and
-   the command line (`redlines` in `/usr/local/bin`, as Preferences › General installs it). Nothing
-   is installed before **Install and Continue**; a row left unchecked is skipped, and a row that
-   fails says why and where Preferences can try it another way. Each install is the app's own
-   command: the onboarding writes nothing itself.
+   **Continue** saves the three as Preferences would; Esc goes on and saves none.
+2. **Your agents** ("2 of 3"), with the line "Mention an agent in a comment, or ask it about what you
+   selected. It answers in the document, and its edits are changes in its own name." The agents
+   found on this Mac, a row each, and, only with more than one, which one answers when no agent is
+   named (Preferences › Agents: the agent's sheet, Use when no agent is named). Under them **Teach
+   them Redlines**, checked: the Redlines skill for the agents found (what Preferences › Agents
+   installs, for Claude and Codex), so that they keep changes and comments when they edit a Markdown
+   file outside Redlines. It is installed as Continue is pressed, and the next screen says so only
+   when it failed. A line at the foot says where other kinds of agent are added: "OpenClaw, or
+   another kind of agent: Preferences › Agents › Add Agent…". With none found it says so, names the
+   kinds Redlines runs and points to Preferences › Agents, and offers no skill; on Windows it says
+   that agents aren't available there yet. Esc goes on and saves and installs nothing.
+3. **Finder and Terminal** ("3 of 3"), with the line "Two things Redlines can add to this Mac. You
+   can add either later in Preferences › General." Two rows, each with a checkbox, checked, and a
+   line on what it does: the Quick Look preview (the app's two extensions, the preview and Finder's
+   thumbnails: the app turns both on itself, as Preferences' Turn On does, and only where that
+   doesn't take opens System Settings and names the two switches; where both are on already the row
+   says "Already on.", its box checked and greyed, and installs nothing, #1872), and the command
+   line (`redlines` in `/usr/local/bin`, as Preferences › General installs it). Nothing is installed
+   before **Install and Continue**, which reads **Continue** when nothing is checked; a row left
+   unchecked is skipped, and a row that fails says why and where Preferences can try it another
+   way. What each install said stays in view until Continue. Each install is the app's own command:
+   the onboarding writes nothing itself. Esc goes on and installs nothing.
+4. **Try it in a real document.** No count. A short document is ready, and a small picture of it
+   shows its first lines with their changes. **Try It** ends the first run and the tour follows;
+   **New Empty Document**, at the left in Skip Setup's place, ends it with no tour, and so does Esc.
 **The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
 document in the first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to

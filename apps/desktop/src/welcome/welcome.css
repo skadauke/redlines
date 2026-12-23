@@ -62,3 +62,19 @@ body {
 .rl-welcome-window.rl-welcome-cut .rl-onb-content {
   overflow-y: auto;
 }
+
+/* Where the words scroll, the bar shows that they do, always, not only while they move (#2351): a
+   Mac's overlay bar is hidden until the words scroll, and the person would not know there is more. */
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--rl-ink-2);
+}
+
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar-track {
+  border-radius: 4px;
+  background: var(--rl-rule);
+}
