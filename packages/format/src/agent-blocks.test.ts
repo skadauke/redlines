@@ -208,6 +208,20 @@ describe('a change of a line break beside the blocks keeps the edit as before (#
       '- Next para.',
     ],
     ['in a quote', '> One alpha<!--split p3dm-->\n>\n> Next para.', 'Next para.', '## Next para.'],
+    // The split in the item above the blocks, not at their breaks (round 2 of #2305's review):
+    // rejecting it joins its lines, and micromark then reads the item below otherwise.
+    [
+      'a split in the item above, in a quote',
+      'Top words here.\n\n> quoted para one two\n>\n> - quoted<!--split p3dm-->\n\n item a b\n> - quoted item c d\n\nTail words here.',
+      '> - quoted item c d',
+      '> - quoted item\n\nc d',
+    ],
+    [
+      'a split in the item above, in an item',
+      'Top words here.\n\n- para one two\n\n  - quoted<!--split p3dm-->\n\n item a b\n  - quoted item c d\n\nTail words here.',
+      '  - quoted item c d',
+      '  - quoted item\n\nc d',
+    ],
   ];
   it('leaves a CR alone in the new text to the comparison, which refuses it', () => {
     const text = file('Intro.<!--split p3dm-->\n\n***\n\nAfter one.\nAfter two.', {
@@ -316,6 +330,51 @@ describe('in a long file, the blocks are written in a piece of it (#2305)', () =
       expect(newestView(inPiece).text, label).toBe(newestView(text).text.replace(old, added));
     }
   });
+});
+
+describe('a piece never starts inside an HTML block a blank line doesn’t end (#2305)', () => {
+  // A `<pre>` (and its kin) holds blank lines: a piece that started in one would read its
+  // paragraphs as Markdown, and write otherwise than the file's write.
+  const filler = Array.from({ length: 2600 }, (_, i) => `Filler ${i} words here.`).join('\n\n');
+  const kinds: [string, string, string][] = [
+    ['pre', '<pre>', '</pre>'],
+    ['script', '<script>', '</script>'],
+    ['style', '<style>', '</style>'],
+    ['textarea', '<textarea>', '</textarea>'],
+    ['a processing instruction', '<?php', '?>'],
+    ['a declaration', '<!DOCTYPE x', '>'],
+    ['CDATA', '<![CDATA[', ']]>'],
+  ];
+  const write = (text: string, old: string, added: string) => {
+    try {
+      const done = suggestReplaceAsOne(text, old, added, context(claudeAda, IDS));
+      return applyChanges(text, done.changes).replace(/group: [a-z0-9]{4}/g, 'group: G');
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      return `refused: ${error.message}`;
+    }
+  };
+  for (const [label, open, close] of kinds) {
+    for (const [where, old, added] of [
+      ['after it', 'After para.', '## After para.'],
+      ['inside it', 'Inner 6 b.', '- Inner 6 b.'],
+    ]) {
+      it(`${label}, the edit ${where}`, () => {
+        const inner = Array.from({ length: 7 }, (_, i) => `Inner ${i} a.\nInner ${i} b.`);
+        const body = [filler, open, ...inner, close, 'After para.', 'Last words.'].join('\n\n');
+        const text = file(body.replace(`${open}\n\n`, `${open}\n`), {});
+        expect(text.length).toBeGreaterThan(blockPieces.from);
+        const inPiece = write(text, old!, added!);
+        const was = blockPieces.from;
+        blockPieces.from = Infinity;
+        try {
+          expect(inPiece).toBe(write(text, old!, added!));
+        } finally {
+          blockPieces.from = was;
+        }
+      });
+    }
+  }
 });
 
 describe('random documents with other people’s marks', () => {

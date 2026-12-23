@@ -23,7 +23,13 @@ import type { DocView, EditContext, MarkRange, Parsed, Range, TextChange } from 
 import { bodyStart, closerRange } from './blocks.ts';
 import { emptiedFormats } from './emptied-formats.ts';
 import { newestView, originalView } from './views.ts';
-import { Untrackable, ordersDifferNear, readsOtherMicromark, widen } from './widen.ts';
+import {
+  Untrackable,
+  ordersDifferNear,
+  ordersReadOtherwiseNear,
+  readsOtherMicromark,
+  widen,
+} from './widen.ts';
 import { readBlocks } from './block-read.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
@@ -462,36 +468,58 @@ function replayable(random: EditContext['random']): {
 /** A tag alone on its line in a new text, with a line break after it. */
 const PARTED_TAG = /(?:^|\n)[ \t>]*<[A-Za-z][^<>\n]*>[ \t]*\r?\n/;
 
-/** The most text read in every order around a replacement: past it, only the rule above holds. */
+/** The most text read in every order around a replacement: past it, the replacement isn't
+ * written as one, and the edit is written as the Epic's words are. */
 const MOST_AROUND = 20_000;
 
 /**
- * Whether the marks from the block above `from` to the block below `to` (four at most) give one
- * text in one order of deciding them and another in another. Only that stretch is read, with the
- * ledger after it, so that the cost doesn't grow with the file; a mark that runs out of it, or a
- * stretch past `MOST_AROUND`, isn't read.
+ * Whether, in some order of deciding the marks from the block above `from` to the block below `to`,
+ * the file gives another text than in another, or reads otherwise than its newest view (micromark),
+ * or can't be read: then the replacement is not written as one, and the edit goes the words' way.
+ * A mark that runs out of the stretch takes in the blocks it spans (a split's own blank line is in
+ * a block's, #2305 round 2), a few times over; a stretch past `MOST_AROUND`, or with more marks or
+ * states than are read, is not read and counts as otherwise. Only that stretch is read, with the
+ * ledger after it, so that the cost doesn't grow with the file.
  */
 function ordersDifferAround(out: string, parsed: Parsed, from: number, to: number): boolean {
   const { above, below } = breaksAround(out, from, to);
   const ledger = parsed.ledgerRange?.from ?? out.length;
-  const blank = /\r?\n[ \t]*\r?\n/g;
-  let start = 0;
-  for (const found of out.slice(0, above).matchAll(blank)) start = found.index + found[0].length;
-  blank.lastIndex = below;
-  const next = blank.exec(out);
-  const end = next && next.index < ledger ? next.index : ledger;
-  if (end - start > MOST_AROUND) return false;
-  for (const mark of parsed.marks) {
-    for (const part of mark.segments) {
-      const stop = (part.close ?? part.open).to;
-      if (stop > start && part.open.from < end && (part.open.from < start || stop > end)) {
-        return false;
+  const startOf = (at: number) => {
+    let start = 0;
+    for (const found of out.slice(0, at).matchAll(/\r?\n[ \t]*\r?\n/g)) {
+      start = found.index + found[0].length;
+    }
+    return start;
+  };
+  const endOf = (at: number) => {
+    const blank = /\r?\n[ \t]*\r?\n/g;
+    blank.lastIndex = at;
+    const next = blank.exec(out);
+    return next && next.index < ledger ? next.index : ledger;
+  };
+  let start = startOf(above);
+  let end = endOf(below);
+  for (let round = 0; ; round++) {
+    let grown = false;
+    for (const mark of parsed.marks) {
+      for (const part of mark.segments) {
+        let stop = (part.close ?? part.open).to;
+        // A split is decided with the break after its marker, which may be a blank line.
+        if (mark.kind === 'split') stop += /^(?:\r?\n[ \t>]*)*/.exec(out.slice(stop))![0].length;
+        if (stop > start && part.open.from < end && (part.open.from < start || stop > end)) {
+          start = Math.min(start, startOf(part.open.from));
+          end = Math.max(end, endOf(stop));
+          grown = true;
+        }
       }
     }
+    if (!grown) break;
+    if (round >= 3) return true;
   }
+  if (end - start > MOST_AROUND) return true;
   const eol = out.includes('\r\n') ? '\r\n' : '\n';
   const cut = out.slice(start, end) + eol + eol + out.slice(ledger);
-  return ordersDifferNear(cut, 0, end - start);
+  return ordersDifferNear(cut, 0, end - start) || ordersReadOtherwiseNear(cut, 0, end - start);
 }
 
 /** From the end of the text above `from` to the start of the text below `to`: the breaks, blank
@@ -927,17 +955,50 @@ function pieceAround(text: string, view: DocView, start: number, length: number)
   };
 }
 
-/** Whether a fence or a comment opened in `text` between `from` and `at` is still open at `at`. */
+/**
+ * The HTML blocks that a blank line doesn't end (CommonMark's kinds 1, 3, 4 and 5): how one starts
+ * at a line's start, and what ends it. Kind 2, a comment, is read apart.
+ */
+const LONG_HTML: readonly { start: RegExp; end: RegExp }[] = [
+  {
+    start: /^ {0,3}<(?:pre|script|style|textarea)(?:[\s>]|$)/i,
+    end: /<\/(?:pre|script|style|textarea)>/i,
+  },
+  { start: /^ {0,3}<\?/, end: /\?>/ },
+  { start: /^ {0,3}<![A-Za-z]/, end: />/ },
+  { start: /^ {0,3}<!\[CDATA\[/, end: /\]\]>/ },
+];
+
+/**
+ * Whether a fence, a comment or an HTML block that a blank line doesn't end (`<pre>`, `<script>`,
+ * `<style>`, `<textarea>`, `<?…?>`, a declaration, CDATA), opened in `text` between `from` and
+ * `at`, is still open at `at`: a piece can't start there, since the file's writer reads its start
+ * otherwise (#2305 round 2).
+ */
 function openAt(text: string, from: number, at: number): boolean {
   const stretch = text.slice(from, at);
   if (stretch.lastIndexOf('<!--') > stretch.lastIndexOf('-->')) return true;
   let fence: string | null = null;
-  for (const found of stretch.matchAll(/^ {0,3}(`{3,}|~{3,})/gm)) {
-    const run = found[1]!;
-    if (fence === null) fence = run;
-    else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+  let html: RegExp | null = null;
+  for (const line of stretch.split(/\r?\n/)) {
+    if (fence !== null) {
+      const run = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (run && run[0] === fence[0] && run.length >= fence.length) fence = null;
+      continue;
+    }
+    if (html !== null) {
+      if (html.test(line)) html = null;
+      continue;
+    }
+    const opened = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (opened) {
+      fence = opened;
+      continue;
+    }
+    const kind = LONG_HTML.find((one) => one.start.test(line));
+    if (kind && !kind.end.test(line.replace(kind.start, ''))) html = kind.end;
   }
-  return fence !== null;
+  return fence !== null || html !== null;
 }
 
 /**
