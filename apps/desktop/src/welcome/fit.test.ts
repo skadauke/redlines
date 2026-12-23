@@ -10,11 +10,18 @@ describe('the first run’s window', () => {
     const backdrop = document.querySelector('.rl-sheet-backdrop')!;
     const heard: string[] = [];
     backdrop.addEventListener('keydown', (event) => {
-      heard.push((event as KeyboardEvent).key + ((event as KeyboardEvent).shiftKey ? '+shift' : ''));
+      heard.push(
+        (event as KeyboardEvent).key + ((event as KeyboardEvent).shiftKey ? '+shift' : ''),
+      );
       event.preventDefault();
     });
     const press = (target: Element | Document, key: string, shiftKey = false) => {
-      const event = new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true });
+      const event = new KeyboardEvent('keydown', {
+        key,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
       target.dispatchEvent(event);
       return event.defaultPrevented;
     };

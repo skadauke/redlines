@@ -325,7 +325,9 @@ test('at a window zoom of 200% on a small screen, every screen’s buttons stay 
     await inView('3-setup');
     if (width === 240) {
       await page.screenshot({
-        path: test.info().outputPath(`shots/onboarding-cut-3-setup-${test.info().project.name}.png`),
+        path: test
+          .info()
+          .outputPath(`shots/onboarding-cut-3-setup-${test.info().project.name}.png`),
       });
     }
   }

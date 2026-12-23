@@ -233,7 +233,10 @@ pub fn welcome_inner_size(app: &AppHandle, height: f64) -> (f64, f64) {
 #[tauri::command]
 pub fn fit_welcome(app: AppHandle, window: WebviewWindow, height: f64) -> Result<bool, String> {
     if window.label() != crate::windows::WELCOME_WINDOW {
-        return Err(format!("the window {} is not the first run's", window.label()));
+        return Err(format!(
+            "the window {} is not the first run's",
+            window.label()
+        ));
     }
     if !height.is_finite() || height <= 0.0 {
         return Err(format!("{height} is not a height"));

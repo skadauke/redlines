@@ -165,29 +165,29 @@ try {
   const git = guessed && { name: guessed.author.name, handle: guessed.author.handle };
   const hasQuickLook = onTauri ? await onTauri.quickLookAvailable() : true;
   const ended = await runWelcome({
-  container: document.body,
-  identity: settings.identity ?? git ?? { name: '', handle: '' },
-  // Where the guess came from, only while it is what the fields show (#1869).
-  ...(!settings.identity && guessed?.from ? { identityFrom: guessed.from } : {}),
-  saveIdentity: (name, handle) => {
-    settings = updateSettings({ identity: { name, handle } });
-  },
-  color: settings.authorColor,
-  saveColor: (color) => {
-    settings = updateSettings({ authorColor: color });
-  },
-  agents: noAgentsHere ? () => Promise.resolve([]) : found,
-  ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
-  defaultAgent: settings.defaultAgent,
-  saveDefaultAgent: (id) => {
-    settings = updateSettings({ defaultAgent: id });
-  },
-  quickLook: hasQuickLook,
-  quickLookOn: onTauri
-    ? onTauri.quickLookAlreadyOn
-    : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
-  install: installs,
-  restoreFocus: () => {},
+    container: document.body,
+    identity: settings.identity ?? git ?? { name: '', handle: '' },
+    // Where the guess came from, only while it is what the fields show (#1869).
+    ...(!settings.identity && guessed?.from ? { identityFrom: guessed.from } : {}),
+    saveIdentity: (name, handle) => {
+      settings = updateSettings({ identity: { name, handle } });
+    },
+    color: settings.authorColor,
+    saveColor: (color) => {
+      settings = updateSettings({ authorColor: color });
+    },
+    agents: noAgentsHere ? () => Promise.resolve([]) : found,
+    ...(noAgentsHere ? { agentsUnavailable: noAgentsHere } : {}),
+    defaultAgent: settings.defaultAgent,
+    saveDefaultAgent: (id) => {
+      settings = updateSettings({ defaultAgent: id });
+    },
+    quickLook: hasQuickLook,
+    quickLookOn: onTauri
+      ? onTauri.quickLookAlreadyOn
+      : () => (devQuickLookState?.state() ?? Promise.reject(new Error('none'))).then(quickLookOn),
+    install: installs,
+    restoreFocus: () => {},
   });
   // The onboarding is done with its questions, and the document window runs the tour.
   report(ended, true);
