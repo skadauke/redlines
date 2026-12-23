@@ -79,6 +79,28 @@ test.describe('⌘↩ in a list item, then a picture', () => {
     expect((await j.text()).split('\n<!-- redlines')[0]).toBe(DOC);
   });
 
+  test('a tight list, Track Changes on: one insertion in the item, the list tight once rejected', async ({
+    start,
+  }) => {
+    const TIGHT = '- one\n- two\n- three\n- four\n';
+    const j = await start({ doc: TIGHT, tracking: true });
+    await j.caretAfter('- two');
+    await j.press('Meta+Enter');
+    await j.settle();
+    await j.page.keyboard.type('note');
+    await j.settle();
+    const file = await j.text();
+    expect(file).toMatch(
+      /^- one\n- two<!--ins ([a-z0-9]{4})--><!--split [a-z0-9]{4}-->\n\n {2}note<!--\/\1-->\n- three\n- four\n/,
+    );
+    expect(file, 'no replacement of the list').not.toContain('<!--sub ');
+    await j.baseline('cmd-return-item-tight-tracked');
+    const id = /<!--ins ([a-z0-9]{4})-->/.exec(file)![1]!;
+    await j.page.evaluate((mark) => window.__redlines!.editor.reject(mark), id);
+    await j.settle();
+    expect((await j.text()).split('\n<!-- redlines')[0]).toBe(TIGHT);
+  });
+
   for (const [w, h] of [
     [160, 90],
     [2400, 1350],
