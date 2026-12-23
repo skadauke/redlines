@@ -241,9 +241,13 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   return beside && ordersReadNear(after, from, to) !== 'alike';
 }
 
-/** Whether the line break before the range's line (and the blank lines above it) is one of `own`'s
- * splits: the marker stands at the end of the line above (#2209). */
-function ownBreakBefore(text: string, own: readonly MarkRange[], range: Range): boolean {
+/** The split of `own`'s that is the line break before the range's line (and the blank lines above
+ * it): its marker stands at the end of the line above (#2209). Undefined where there is none. */
+function ownSplitBefore(
+  text: string,
+  own: readonly MarkRange[],
+  range: Range,
+): MarkRange | undefined {
   let lineFrom = text.lastIndexOf('\n', Math.max(0, range.from - 1));
   // Past the blank lines of a loose list, which the split stands for too.
   while (lineFrom > 0) {
@@ -251,9 +255,9 @@ function ownBreakBefore(text: string, own: readonly MarkRange[], range: Range): 
     if (text.slice(above + 1, lineFrom).trim() !== '') break;
     lineFrom = above;
   }
-  if (lineFrom < 0) return false;
+  if (lineFrom < 0) return undefined;
   const breakAt = text[lineFrom - 1] === '\r' ? lineFrom - 1 : lineFrom;
-  return own.some(
+  return own.find(
     (mark) => mark.kind === 'split' && mark.segments.some((segment) => segment.open.to === breakAt),
   );
 }
@@ -445,11 +449,17 @@ function retypedOwn(
   // Or an item with no text that the person's own Return just made: their split before it, and
   // nothing typed in it yet (#2209).
   // A split alone, of no group or move, whose decision is its own.
+  // The item's own line holds its marker and nothing else, no marker of any change (another
+  // person's deletion or comment there would make it another item in some view, #2312 review), and
+  // the change is that split alone.
+  const itemFrom = text.lastIndexOf('\n', Math.max(0, range.from - 1)) + 1;
+  const bareItem = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*\r?\n?$/.test(
+    text.slice(itemFrom, lineEnd),
+  );
+  const split = bareItem ? ownSplitBefore(text, own, range) : undefined;
   const returned =
-    own.length > 0 &&
-    own.every((mark) => mark.kind === 'split' && !mark.entry.group && !mark.entry.move) &&
-    emptyItems(text, [range]) &&
-    ownBreakBefore(text, own, range);
+    split !== undefined && !split.entry.group && !split.entry.move && emptyItems(text, [range]);
+  if (returned) own.splice(0, own.length, split);
   if (
     !returned &&
     (!own.some((mark) => mark.kind === 'ins') || !own.some((mark) => mark.kind === 'split'))
