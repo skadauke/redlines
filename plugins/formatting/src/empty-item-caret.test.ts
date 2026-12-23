@@ -3,6 +3,7 @@
 // with Track Changes on (the list replaced whole) and off, and a letter typed then goes in the item,
 // as part of the author's own replacement.
 import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
 import { createEditor, type Editor, editSourceFacet } from '@redlines/editor';
 import { newestView, parse } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -89,11 +90,40 @@ describe('Numbered List on an item with no text (#2106)', () => {
   }
 });
 
+// C3 of #1899's sweep: on an item with no text, Bulleted List, Numbered List and Checkboxes write
+// the item's new marker, between every two of the three kinds, with the caret after it.
+describe('a list command on an item with no text, to another kind', () => {
+  for (const eol of ['\n', '\r\n']) {
+    for (const tracking of [false, true]) {
+      const label = `Track Changes ${tracking ? 'on' : 'off'}, ${eol === '\n' ? 'LF' : 'CRLF'}`;
+      it.each([
+        ['block.task', 'a bullet', '- a⏎- ‸⏎- b⏎', '- [ ] ', '- a\n- [ ] x\n- b\n'],
+        ['block.task', 'the first bullet', '- ‸⏎- b⏎', '- [ ] ', '- [ ] x\n- b\n'],
+        ['block.task', 'a number', '1. a⏎2. ‸⏎3. b⏎', '- [ ] ', '1. a\n- [ ] x\n3. b\n'],
+        ['block.ul', 'a number', '1. a⏎2. ‸⏎3. b⏎', '- ', '1. a\n- x\n3. b\n'],
+        ['block.ul', 'the last number', '1. a⏎2. ‸⏎', '- ', '1. a\n- x\n'],
+        ['block.ul', 'a box', '- [ ] a⏎- [ ] ‸⏎- [ ] b⏎', '- ', '- [ ] a\n- x\n- [ ] b\n'],
+        ['block.ol', 'a box', '- [ ] a⏎- [ ] ‸⏎- [ ] b⏎', '1. ', '- [ ] a\n1. x\n- [ ] b\n'],
+      ])(`%s on %s (${label})`, (command, _, doc, line, after) => {
+        const editor = mount(doc, tracking, eol);
+        expect(editor.getUiState().disabledReasons[command]).toBeUndefined();
+        expect(editor.commands.run(command)).toBe(true);
+        expect(caret(editor)).toEqual({ line, column: line.length });
+        typed(editor, 'x');
+        expect(newest(editor)).toBe(after);
+        if (tracking) {
+          const { marks } = parse(editor.getDoc());
+          expect(marks.map((mark) => mark.kind)).toEqual(['sub']);
+        } else expect(editor.getDoc().replace(/\r\n/g, '\n')).toBe(after);
+      });
+    }
+  }
+});
+
 describe('the list commands an item with no text refuses leave the caret in it', () => {
   for (const tracking of [false, true]) {
     it.each([
       ['block.ul', '- a⏎- ‸⏎- b⏎', '- '],
-      ['block.task', '- a⏎- ‸⏎- b⏎', '- '],
       ['block.p', '- a⏎- ‸⏎- b⏎', '- '],
       ['block.ol', '> - a⏎> - ‸⏎> - b⏎', '> - '],
       ['block.p', '> - a⏎> - ‸⏎> - b⏎', '> - '],
@@ -115,4 +145,91 @@ describe('the caret in a replaced item whose text is also in the replacement’s
     expect(editor.getDoc()).toMatch(/^<!--sub bbbb /);
     expect(caret(editor)).toEqual({ line: 'b<!--/bbbb-->', column: 0 });
   });
+});
+
+// After every list command on an item with no text the caret sits where the item's text goes, so
+// that the next words fill the item (the review of #2179): tight and loose lists, nested, a bare
+// marker, the first, middle and last item, Track Changes on and off. The file then reads as the
+// Track Changes off file with the words in the item.
+describe('words typed after a list command on an item with no text (#2179 review)', () => {
+  // The shapes and commands that put the caret out of the item before the fix (the second look:
+  // the others were right already, and guarded nothing).
+  const shapes: [string, string][] = [
+    ['loose first', '- ‸⏎⏎- beta⏎⏎- gamma⏎'],
+    ['loose middle', '- alpha⏎⏎- ‸⏎⏎- gamma⏎'],
+    ['loose last', '- alpha⏎⏎- beta⏎⏎- ‸⏎'],
+    ['nested last', '- alpha⏎  - one⏎  - ‸⏎- gamma⏎'],
+    ['bare marker', '- alpha⏎-‸⏎- gamma⏎'],
+  ];
+  const ITEM_WITH_WORDS = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?Feed$/;
+  for (const eol of ['\n', '\r\n'])
+    for (const command of ['block.ol', 'block.task'])
+      for (const [shape, doc] of shapes)
+        it(`${command}, ${shape} ${JSON.stringify(eol)}`, () => {
+          const off = mount(doc, false, eol);
+          const before = off.getDoc();
+          off.commands.run(command);
+          // Nothing to compare where Track Changes off writes nothing.
+          if (off.getDoc() === before) return;
+          const wanted = newest(off);
+          for (const tracking of [false, true]) {
+            const editor = mount(doc, tracking, eol);
+            editor.commands.run(command);
+            if (editor.getDoc() === before) continue;
+            typed(editor, 'Feed');
+            const read = newest(editor);
+            const label = `Track Changes ${tracking ? 'on' : 'off'}: ${JSON.stringify(read)}`;
+            const line = read.split('\n').find((text) => text.includes('Feed'));
+            expect(line, label).toMatch(ITEM_WITH_WORDS);
+            expect(read.replace('Feed', ''), label).toBe(wanted);
+          }
+        });
+});
+
+describe('the caret after Enter, a list command and Make Edit on accepting (#2179, second look)', () => {
+  // Enter in a tracked list leaves your pending new item; a list command on it asks to accept that
+  // first, and Make Edit rewrites the list. The caret stays in the new item: it went to the top of
+  // the file, and the words typed next landed before the list.
+  for (const eol of ['\n', '\r\n'])
+    for (const [doc, command, item] of [
+      ['- alpha⏎- gamma⏎', 'block.task', '- [ ] '],
+      ['- alpha⏎- gamma⏎', 'block.ol', '1. '],
+      ['- alpha⏎⏎- gamma⏎', 'block.task', '- [ ] '],
+      ['1. alpha⏎2. gamma⏎', 'block.ul', '- '],
+      ['- [ ] alpha⏎- [ ] gamma⏎', 'block.ul', '- '],
+      ['Intro.⏎⏎- alpha⏎⏎After.⏎', 'block.ol', '1. '],
+    ] as const)
+      it(`${command} on ${JSON.stringify(doc)} ${eol === '\n' ? 'LF' : 'CRLF'}`, async () => {
+        const text = doc.replaceAll('⏎', eol);
+        const parent = document.createElement('div');
+        document.body.append(parent);
+        const asked: string[] = [];
+        const editor = createEditor(parent, {
+          doc: text,
+          author,
+          tracking: true,
+          onNotice: () => {},
+          askUntracked: {
+            ask: (_reason, words) => {
+              asked.push(words.title);
+              return Promise.resolve('make');
+            },
+            skip: () => false,
+          },
+        });
+        open.push({ editor, remove: createFormatting(editor, { author, notice: () => {} }) });
+        forceParsing(editor.view, editor.view.state.doc.length, 5000);
+        const end = editor.view.state.doc.toString().indexOf('alpha') + 'alpha'.length;
+        editor.view.dispatch({ selection: { anchor: end } });
+        runScopeHandlers(editor.view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+        forceParsing(editor.view, editor.view.state.doc.length, 5000);
+        const reason = editor.getUiState().disabledReasons[command];
+        expect(editor.commands.run(command), reason).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(asked).toHaveLength(1);
+        typed(editor, 'Feed');
+        const lines = newest(editor).split('\n');
+        expect(lines, newest(editor)).toContain(`${item}Feed`);
+        expect(lines[0], newest(editor)).not.toContain('Feed');
+      });
 });

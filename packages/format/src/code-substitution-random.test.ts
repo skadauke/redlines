@@ -17,12 +17,36 @@ import type { Person } from './types.ts';
 const FIRST = 'bcdfghjkmnpqrstvwxz';
 const REST = 'bcdfghjkmnpqrstvwxz23456789';
 
+/** Fenced code that no fence closes, the last block of a list item or of a quote's item: a key in
+ * it is written as a replacement of a unit around it whose new text closes it (#2284). */
+const UNCLOSED_IN_ITEMS = [
+  '- ```\n  let a = 1;\n  let b = 2;',
+  '- ~~~js\n  let a = 1;',
+  '1. ```\n   let a = 1;',
+  '- a\n  - ```\n    let a = 1;',
+  '> - ```\n>   let a = 1;',
+  '- item one\n- ```\n  let a = 1;',
+  '- item one\n\n  ```\n  let a = 1;',
+];
+
 describe('random keys in code after other people’s changes', () => {
   it('read alike in every order of decisions, and reject to the file before', () => {
+    expect(keysInCode(false)).toEqual([]);
+  }, 600_000);
+
+  it('with fenced code that no fence closes in items (#2284)', () => {
+    expect(keysInCode(true)).toEqual([]);
+  }, 600_000);
+});
+
+/** The first three seeds that broke, with what each did; `unclosed` draws fenced code that no fence
+ * closes in items too. */
+function keysInCode(unclosed: boolean): string[] {
+  {
     const total = fuzzCount(300);
     const bad: string[] = [];
     for (let seed = 1; seed <= total; seed++) {
-      const r = seeded(seed);
+      const r = seeded(unclosed ? 50_000 + seed : seed);
       const pick = <T>(xs: T[]) => xs[Math.floor(r() * xs.length)]!;
       const ids = [
         ...new Set(
@@ -54,7 +78,8 @@ describe('random keys in code after other people’s changes', () => {
           // Raw text in a quote or a list item is not found by the scan (it starts a line at the left
           // edge): the ordinary engine writes its line breaks, as on main.
           const raw = /<(?:pre|title)/.test(code(''));
-          if (where < 0.6 || raw) blocks.push(code(''));
+          if (unclosed && r() < 0.5) blocks.push(pick(UNCLOSED_IN_ITEMS));
+          else if (where < 0.6 || raw) blocks.push(code(''));
           else if (where < 0.8) blocks.push('> intro text here.\n>\n' + code('> '));
           else blocks.push('- item one text\n\n' + code('  ') + '\n\n- item two');
         } else if (k < 0.55) blocks.push('    indented one\n    indented two');
@@ -156,6 +181,6 @@ describe('random keys in code after other people’s changes', () => {
         );
       }
     }
-    expect(bad.slice(0, 3)).toEqual([]);
-  }, 600_000);
-});
+    return bad.slice(0, 3);
+  }
+}
