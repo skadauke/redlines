@@ -356,8 +356,10 @@ describe('a quote level, with Track Changes off, over a block that starts with a
     // heading out of it, where rejected first and quoted it is a heading in it.
     const doc = file('<!--fmt f4kd was=h2-->\n\nOne two.<!--/f4kd-->\n', { f4kd: 'bo' });
     const at = doc.indexOf('two');
+    // Both ways out it names hold: tracked, the quote is written; and once Bo's change is accepted
+    // or rejected, it is made with Track Changes off (#2286's words for this check).
     expect(refusal(() => untrackedFormat(doc, { from: at, to: at }, ON, { author: ada }))).toMatch(
-      /Accept or reject those changes first/,
+      /Turn on Track Changes, or accept or reject any changes next to it first/,
     );
   });
 });

@@ -620,6 +620,82 @@ function checkCallouts(dir: string, format: Format): Result[] {
   }
 }
 
+/** Callouts for the first word typed at a body's start (#2268, #2286): empty, in front of the
+ * body's text, in a quote and in an item, and a heading typed as the first words, which Quarto takes
+ * for the title. */
+export function firstWordProbe(): string {
+  return [
+    '---',
+    'title: "First words"',
+    '---',
+    '',
+    '::: {.callout-note}',
+    '',
+    ':::',
+    '',
+    '::: {.callout-tip}',
+    'The body.',
+    ':::',
+    '',
+    '> ::: {.callout-important}',
+    '> The body in a quote.',
+    '> :::',
+    '',
+    '- An item',
+    '',
+    '  ::: {.callout-caution}',
+    '  The body in an item.',
+    '  :::',
+    '',
+    '::: {.callout-warning}',
+    'The body under a title.',
+    ':::',
+    '',
+  ].join('\n');
+}
+
+/** The first-word probe with the words typed, tracked, at each body's start: `Hi` in the empty
+ * callout, `New ` in front of each body's text, and a heading pasted in front of the warning's
+ * body, which is written as before #2268 (#2286). */
+export function firstWordsTyped(): string {
+  let text = firstWordProbe();
+  const at = (needle: string, after = 0) => text.indexOf(needle, after);
+  const type = (from: number, insert: string) => {
+    text = applyChanges(text, trackedEdits(text, [{ from, to: from, insert }], CTX).changes);
+  };
+  type(at('\n\n:::', at('{.callout-note}')) + 1, 'Hi');
+  for (const words of ['The body.', 'The body in a quote.', 'The body in an item.']) {
+    type(at(words), 'New ');
+  }
+  type(at('The body under a title.'), '## Title\n\n');
+  return text;
+}
+
+/** Text typed at a callout body's start, tracked: the output is the newest view's (#2268). */
+function checkFirstWords(dir: string, format: Format): Result[] {
+  const typed = firstWordsTyped();
+  writeFileSync(join(dir, 'first-plain.qmd'), newestView(typed).text);
+  writeFileSync(join(dir, 'first-marked.qmd'), typed);
+  const result = (status: Result['status'], detail: string): Result[] => [
+    { probe: 'first words typed into callouts', format, engine: 'markdown', status, detail },
+  ];
+  try {
+    const plain = render(dir, 'first-plain.qmd', format, 'fw-p');
+    const marked = render(dir, 'first-marked.qmd', format, 'fw-m');
+    const [a, b] =
+      format === 'html'
+        ? [htmlOf(marked), htmlOf(plain)]
+        : [textOf(format, marked), textOf(format, plain)];
+    if (a !== b) return result('fail', `differs: ${firstDifference(a, b)}`);
+    if (format === 'html' && !/callout-title[^]*Title[^]*The body under a title/.test(a)) {
+      return result('fail', 'the heading typed first is not its callout’s title');
+    }
+    return result('pass', 'same output as the newest view, the heading as the title');
+  } catch (error) {
+    return result('fail', error instanceof Error ? error.message.split('\n')[0]! : String(error));
+  }
+}
+
 function probePart(): string {
   return '# Part\n\nThis is the part that is included.\n';
 }
@@ -658,6 +734,7 @@ function run(argv: string[]): number {
   for (const format of formats) results.push(...checkInclude(dir, format));
   for (const format of formats) results.push(...checkGrid(dir, format));
   for (const format of formats) results.push(...checkCallouts(dir, format));
+  for (const format of formats) results.push(...checkFirstWords(dir, format));
   if (argv.includes('--markdown')) {
     process.stdout.write(
       `Quarto ${version.stdout.trim()}\n\n| Probe | Format | Engine | Result |\n| --- | --- | --- | --- |\n`,
