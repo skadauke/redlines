@@ -22,13 +22,20 @@ const MOST_MARKS = 3;
  */
 function hasCodeEndCloser(text: string): boolean {
   if (!text.includes('<!--sub ')) return false;
-  return parse(text).marks.some(
-    (mark) =>
-      mark.kind === 'sub' &&
-      mark.segments.some(
-        (segment) =>
-          segment.close !== undefined && closerRange(text, segment.close).from < segment.close.from,
-      ),
+  return parse(text).marks.some((mark) => mark.kind === 'sub' && endsWithBreak(text, mark));
+}
+
+/** Only closers alone on their lines, then the ledger or the file's end, after `at`. */
+const AT_BODY_END = /^(?:[ \t]*\r?\n<!--\/[a-z0-9]+-->)*[ \t]*(?:\r?\n)*(?:<!-- redlines[\s\S]*)?$/;
+
+/** Whether `mark`'s closer ends the body and takes the line break in front of it (format §3.5,
+ * #2019): a closer that takes it anywhere else (after an HTML block, say) reads as on the Epic. */
+function endsWithBreak(text: string, mark: MarkRange): boolean {
+  return mark.segments.some(
+    (segment) =>
+      segment.close !== undefined &&
+      AT_BODY_END.test(text.slice(segment.close.to)) &&
+      closerRange(text, segment.close).from < segment.close.from,
   );
 }
 
@@ -93,7 +100,7 @@ export function codeEndOrdersDiffer(
   const added = marks.filter((mark) => !before.has(mark.id) && mark.kind === 'sub');
   if (added.length === 0) return undefined;
   for (const outer of marks) {
-    if (outer.kind !== 'sub' || !before.has(outer.id)) continue;
+    if (outer.kind !== 'sub' || !before.has(outer.id) || !endsWithBreak(after, outer)) continue;
     const held = added.filter((mark) => inside(mark, outer));
     if (held.length === 0) continue;
     const within = marks.filter((mark) => mark !== outer && inside(mark, outer));
