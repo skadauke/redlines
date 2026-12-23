@@ -2295,7 +2295,8 @@ mod tests {
             "/opt/elsewhere/redlines",
             &home.join("usr/local/bin/redlines"),
         );
-        let link = shared_link(&home);
+        let link = home.join("usr/local/bin/redlines");
+        read_only(link.parent().unwrap(), true);
         let preferences = Kept::default();
         let report = setup(&home, &preferences).new_install("2026-12-20 10.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
