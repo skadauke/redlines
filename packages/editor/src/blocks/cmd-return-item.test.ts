@@ -264,3 +264,54 @@ describe('⌘↩ with the tree stopped short of Bo’s change in the list: his k
     }
   }
 });
+
+/** Keys, then the body with the caret with Track Changes off and on (#2315's review, round 2). */
+const round2: [name: string, doc: string, keys: Step[], off: string, on: string][] = [
+  [
+    '⌘↩ twice in a nested item: a new item one level out, as before',
+    '- a one⏎  - b two‸⏎- d four⏎',
+    ['Mod-Enter', 'Mod-Enter', { type: 'x' }],
+    '- a one⏎  - b two⏎- x‸⏎- d four⏎',
+    '- a one⏎  - b two<ins><split>⏎- x‸</ins>⏎- d four',
+  ],
+  [
+    '⌘↩ twice in a nested item in a quote',
+    '> - a⏎>   - b two‸⏎> - c⏎',
+    ['Mod-Enter', 'Mod-Enter', { type: 'x' }],
+    '> - a⏎>   - b two⏎> - x‸⏎> - c⏎',
+    '> - a⏎>   - b two<ins><split>⏎> - x‸</ins>⏎> - c',
+  ],
+  [
+    'Return in the paragraph ⌘↩ opened at a loose list’s last item: the new item',
+    '- a one⏎⏎- b two‸⏎',
+    ['Mod-Enter', 'Enter', { type: 'x' }],
+    '- a one⏎⏎- b two⏎⏎- x‸⏎',
+    '- a one⏎⏎- b two<ins><split>⏎⏎- x‸</ins>',
+  ],
+  [
+    'and at a tight list’s last item',
+    '- a one⏎- b two‸⏎',
+    ['Mod-Enter', 'Enter', { type: 'x' }],
+    '- a one⏎- b two⏎- x‸⏎',
+    '- a one⏎- b two<ins><split>⏎- x‸</ins>',
+  ],
+];
+
+describe('⌘↩ then ⌘↩ or Return: what Return made there before (#2315’s review)', () => {
+  for (const [name, doc, keys, off, onCaret] of round2) {
+    it(name, () => {
+      const plain = runScript({ name, doc, keys, tc: false, expect: {} });
+      expect(plain.refusals).toEqual([]);
+      expect(plain.caret).toBe(off);
+      checkInvariants(plain);
+      const on = runScript({ name, doc, keys, tc: true, expect: {} });
+      expect(on.refusals, 'no refusal').toEqual([]);
+      expect(on.caret).toBe(onCaret);
+      expect(text(on.file), 'reads as off').toBe(text(plain.file));
+      expect(text(applyChanges(on.file, rejectAll(on.file))), 'rejected, the start').toBe(
+        text(on.start),
+      );
+      checkInvariants(on);
+    });
+  }
+});

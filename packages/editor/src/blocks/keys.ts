@@ -924,6 +924,27 @@ const returnKey = blockKey((view) => {
       : true;
   }
   if (leaveNestedItem(view)) return true;
+  // In the paragraph ⌘↩ opened in a list item (its indent alone on its line, under the item's
+  // paragraph): that is taken back, and Return makes the new item it makes at the end of the item's
+  // text, as Return did there before ⌘↩ opened paragraphs (#2315's review: the new item written into
+  // the paragraph's lines was refused with Track Changes on, at a loose list's last item).
+  if (open && !open.item && !open.line && open.pressedIn && main.empty) {
+    const line = view.state.sliceDoc(open.empty.from, open.empty.to);
+    const pressed = blockAt(view.state, open.pressedIn.from);
+    if (
+      main.head >= open.empty.from &&
+      main.head <= open.empty.to &&
+      /^[ \t]+$/.test(line.replace(/^(?:[ \t]*> ?)+/, '')) &&
+      pressed?.kind === 'paragraph' &&
+      pressed.containers.at(-1)?.kind === 'item' &&
+      takeBack(view, 'delete.selection', undefined, 'before')
+    ) {
+      const again = planReturn(view.state);
+      return again
+        ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
+        : true;
+    }
+  }
   // Return again in the empty paragraph: `&nbsp;` is typed into it, a line of room (format §3.4;
   // with Track Changes on, the paragraph is the author's insertion), and Return opens the next
   // empty paragraph below it: one step to undo.
@@ -1344,6 +1365,26 @@ const richReturnAtEnd = blockKey((view) => {
   // back and one is opened after the item, out of the list, in one step to undo (#2230).
   if (inOpen && itemLine && takeBack(view, 'delete.selection', undefined, 'before')) {
     const item = blockAt(view.state, view.state.selection.main.head);
+    // In an item nested in another, what ⌘↩ twice did before: a new item one level out, which
+    // Return makes in the empty item it opens (#2315's review: the paragraph out of the inner
+    // item would leave the insertion's closer alone at the outer item's indent, ending the list).
+    if (item?.containers.at(-2)?.kind === 'item') {
+      const again = planReturn(view.state);
+      if (again) {
+        applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true });
+        const out = planReturn(view.state);
+        if (out) {
+          applyKeyEdit(view, {
+            ...out,
+            userEvent: 'delete.selection',
+            join: true,
+            joinsNewest: true,
+            record: true,
+          });
+        }
+      }
+      return true;
+    }
     const out =
       item && item.containers.at(-1)?.kind === 'item' ? outOfItem(view.state, item) : null;
     // It goes in as it is, which the file never gets, and is written with what is typed in it.
