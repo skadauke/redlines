@@ -551,12 +551,12 @@ The window, on the desktop:
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
-  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
-  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
-  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
-  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (its
+  width as it is drawn, times or divided by 1.12, up to the column's width and down to 48 px, which
+  still shows it; there they say so, and a drag of its handle goes narrower), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
   selected picture these keys are what they were, the next binding's, and say nothing (#1884:
   `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -814,7 +814,7 @@ Redlines covers everything in the Markdown Guide's
   (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
   centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
   with its caption. A new size is tracked as a substitution of the whole image
-  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
+  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Smaller, Bigger,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
@@ -2484,6 +2484,19 @@ syntax Markdown needs, and never shows them.
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
+- **⌘↩ opens a paragraph after the block** (Return at its end, wherever the caret is in it). At
+  the end of a list item's paragraph, its last too, the new paragraph is the item's, never a new
+  item, so a picture pasted next is the item's (#2230). A tight list turns loose, which spaces out
+  every item, not only this one. With Track Changes on, the new paragraph is one insertion in the
+  item: while it is pending the list reads loose, and once it is rejected it is tight again. Where
+  another person has a pending change or a comment in the list, or in the block right after it,
+  ⌘↩ makes a new item, as Return does, and so it does over a nested list right under the
+  paragraph, in an item with no text (which Return leaves the list from) and after a tab following
+  the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
+  staying in a quote round the list. With Track Changes on, an empty paragraph that ⌘↩ opens is
+  written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
+  hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
+  CodeMirror's new line below, as before (#2326).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
