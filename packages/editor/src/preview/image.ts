@@ -24,6 +24,7 @@ import { referenceDefinition, referenceLabel } from '../reference-definitions.ts
 import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
+import { blockRunAt } from '@redlines/format';
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
@@ -158,6 +159,9 @@ export function columnWidth(view: EditorView): number {
 /** The handles of a drawn picture, which a press on takes for itself: the resize strips and the move
  * handle (#1883). */
 const PICTURE_HANDLES = '.rl-image-handle, .rl-image-move';
+
+/** A list item's line, which hangs its text (`rl-hang`). */
+const IN_ITEM = '.cm-line.rl-hang';
 
 /** The picture, or its alt text. */
 class ImageWidget extends WidgetType {
@@ -343,8 +347,9 @@ class ImageWidget extends WidgetType {
       });
       frame.append(handle);
     }
-    // A picture on a line of its own is a block, and has a table's handle at its top left (#1883).
-    if (this.own) frame.append(moveHandle(view, wrap));
+    // A picture on a line of its own has a table's handle at its top left (#1883), and so has one in
+    // a list item's line, which the item moves by (#2333): the theme hides it in a paragraph's.
+    if (!this.fixed) frame.append(moveHandle(view, wrap));
     shown.set(wrap, this);
     keepFor(view, this, wrap, frame, img);
     return wrap;
@@ -402,10 +407,33 @@ class ImageWidget extends WidgetType {
 }
 
 /**
- * The handle at the top left of a picture on a line of its own, as a table has (#1883): a press
- * selects the picture, and a drag from it moves the picture's line as blocks are moved (one step to
- * undo, tracked with Track Changes on). A right-click on it is the picture's, as one on the picture
- * is: the toolbar opens there with the Image menu down.
+ * A press on a picture, or on its handle: the picture is selected, and a drag moves the line it is
+ * in as blocks are moved (one step to undo, tracked with Track Changes on), never a selection of the
+ * text and never the page's own drag of it (#2334). False where it is no picture's.
+ */
+function pressPicture(view: EditorView, wrap: Element, event: MouseEvent): boolean {
+  const image = pictureAt(view, wrap);
+  if (!image) return false;
+  view.dispatch({
+    selection: { anchor: image.from, head: image.to },
+    userEvent: 'select.pointer',
+  });
+  view.focus();
+  const line = view.state.doc.lineAt(image.from);
+  // The block the line is in: itself, or the list item it is a paragraph of.
+  const run = blockRunAt(view.state.doc.toString(), { from: line.from, to: line.to });
+  const range = run
+    ? { from: Math.min(line.from, run.textFrom), to: Math.max(line.to, run.to) }
+    : { from: line.from, to: line.to };
+  // The press already selected the picture, which is all a click does: nothing to run.
+  dragBlockAt(view, range, event, () => {});
+  return true;
+}
+
+/**
+ * The handle at the top left of a picture, as a table has (#1883): a press selects the picture, and
+ * a drag from it moves the picture's line as blocks are moved. A right-click on it is the picture's,
+ * as one on the picture is: the toolbar opens there with the Image menu down.
  */
 function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
   const handle = document.createElement('span');
@@ -422,16 +450,7 @@ function moveHandle(view: EditorView, wrap: HTMLElement): HTMLElement {
     event.stopPropagation();
     // A Control-click is a right-click on a Mac: no drag.
     if (event.button !== 0 || event.ctrlKey) return;
-    const image = pictureAt(view, wrap);
-    if (!image) return;
-    view.dispatch({
-      selection: { anchor: image.from, head: image.to },
-      userEvent: 'select.pointer',
-    });
-    view.focus();
-    const line = view.state.doc.lineAt(image.from);
-    // The press already selected the picture, which is all a click does: nothing to run.
-    dragBlockAt(view, { from: line.from, to: line.to }, event, () => {});
+    pressPicture(view, wrap, event);
   });
   return handle;
 }
@@ -947,8 +966,22 @@ export function pictureAt(view: EditorView, element: Element): { from: number; t
   return image ? { from: image.from, to: image.to } : null;
 }
 
-// A click, not the press: a press that starts a drag across text is the editor's own.
+// A click selects the picture; a press on it is the picture's too, whose drag moves its line, as
+// one from its handle does (#2334). A second press is `imageOpening`'s, which comes first.
 const clickSelects = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    if (event.button !== 0 || event.detail > 1) return false;
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return false;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest(PICTURE_HANDLES)) return false;
+    // The picture as it is drawn (a box for a missing file, with its Find… button, is not), as a
+    // block or in a list item's line: among a paragraph's words a drag selects text, as it does.
+    const wrap = target.closest('.rl-image');
+    if (!wrap || !wrap.querySelector('.rl-image-frame') || target.closest('button')) return false;
+    if (!wrap.classList.contains('rl-image-own') && !wrap.closest(IN_ITEM)) return false;
+    if (!view.contentDOM.contains(wrap) || !view.contentDOM.isContentEditable) return false;
+    return pressPicture(view, wrap, event);
+  },
   click(event, view) {
     if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey) return false;
     const target = event.target;

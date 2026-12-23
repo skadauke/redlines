@@ -721,6 +721,9 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image-frame:hover .rl-image-move, .rl-image-selected .rl-image-move, .rl-image-move:focus-visible':
     { opacity: '1', pointerEvents: 'auto' },
   '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
+  // Among a paragraph's words a picture is no block: nothing moves it. In a list item's line it moves
+  // the item (#2333).
+  '.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move': { display: 'none' },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
@@ -746,6 +749,9 @@ export const baseThemeSpec: ThemeSpec = {
     fontSize: 'var(--rl-size-ui-small)',
     lineHeight: '1.4',
     whiteSpace: 'nowrap',
+    // A list item's line hangs its text with a negative indent, which the pill would take on: its
+    // text far to the left of it, the pill as narrow as its padding (#2335).
+    textIndent: '0',
     pointerEvents: 'none',
   },
 

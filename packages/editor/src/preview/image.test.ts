@@ -72,17 +72,25 @@ describe('a picture’s move handle (#1883)', () => {
   const from = DOC.indexOf('![');
   const to = DOC.indexOf(')') + 1;
 
-  it('is at the top left of a picture on a line of its own, as a table’s is, and only there', () => {
+  it('is at the top left of a picture on a line of its own, as a table’s is, and in a list item', () => {
     const [own] = drawn(editorWith(DOC, local, 0));
     expect(own?.querySelectorAll('.rl-image-move')).toHaveLength(1);
     expect(own?.querySelector('.rl-image-frame > .rl-image-move')).not.toBeNull();
     expect(own?.querySelector('.rl-image-move svg')).not.toBeNull();
-    // In a line of text, a picture is no block: nothing to move it by.
-    const [inline] = drawn(editorWith('Before ![A cat](cat.png) after', local, 0));
-    expect(inline?.querySelector('.rl-image-move')).toBeNull();
+    // In a list item's line it moves the item (#2333).
+    const [item] = drawn(editorWith('- Before ![A cat](cat.png) after', local, 0));
+    expect(item?.querySelectorAll('.rl-image-move')).toHaveLength(1);
+    // In a paragraph's line of text, a picture is no block: the theme hides what would move it.
+    const rule =
+      baseThemeSpec['.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move'];
+    expect(rule).toMatchObject({ display: 'none' });
     // Its alt text alone has no handles.
     const [missing] = drawn(editorWith(DOC, () => null, 0));
     expect(missing?.querySelector('.rl-image-move')).toBeNull();
+  });
+
+  it('keeps the size pill’s text in it in a list item, whose line hangs its text (#2335)', () => {
+    expect(baseThemeSpec['.rl-image-badge']).toMatchObject({ textIndent: '0' });
   });
 
   it('is a button VoiceOver names and explains, with six dots (#1893)', () => {
