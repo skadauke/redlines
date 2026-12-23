@@ -391,10 +391,12 @@ fn turn_on_with(bundle: &Path, run: &mut impl FnMut(&[&str]) -> Option<String>) 
 }
 
 /// The two extensions' identifiers, for Start as a New Install, which sets their choices aside
-/// (`new_install`, #2349).
+/// (`new_install`, #2349), which is Unix's only.
+#[cfg(unix)]
 pub(crate) const IDENTIFIERS: [&str; 2] = [EXTENSIONS[0].0, EXTENSIONS[1].0];
 
 /// This user's choice for the extension `identifier`, as pluginkit says it.
+#[cfg(unix)]
 pub(crate) fn election(identifier: &str) -> Election {
     pluginkit(&["-m", "-i", identifier]).map_or(Election::Unknown, |listing| {
         election_of(&listing, identifier)
@@ -403,6 +405,7 @@ pub(crate) fn election(identifier: &str) -> Election {
 
 /// Chooses `election` for the extension `identifier`, as its switch in System Settings does:
 /// on (`use`), off (`ignore`), or never chosen (`default`), which is what a first run finds.
+#[cfg(unix)]
 pub(crate) fn choose(identifier: &str, election: Election) -> Result<(), String> {
     let word = match election {
         Election::On => "use",

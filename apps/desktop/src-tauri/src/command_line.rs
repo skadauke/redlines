@@ -453,8 +453,8 @@ pub(crate) fn as_administrator(_program: &Path, _link: &Path) -> Privileged {
     Privileged::Failed("only an administrator can".to_owned())
 }
 
-/// The same for taking the link away.
-#[cfg(not(target_os = "macos"))]
+/// The same for taking the link away (only Start as a New Install does, which is Unix's).
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) fn unlink_as_administrator(_program: &Path, _link: &Path) -> Privileged {
     Privileged::Failed("only an administrator can".to_owned())
 }
