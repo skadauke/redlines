@@ -30,6 +30,8 @@ fn parse_recent(payload: &str) -> Option<Vec<String>> {
 }
 
 /// The order the Mac is told of them: each told file goes to the top, so the oldest goes first.
+/// Only the Mac has such a list; elsewhere the tests still hold the order.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn told_order(list: &[String]) -> impl Iterator<Item = &String> {
     list.iter().rev()
 }
