@@ -665,14 +665,16 @@ anyone's, it isn't written: a mark of the person's own is asked about as any blo
 which the editor asks about to make it without tracking. Where that mark starts the empty item (a
 deletion of its text, a comment at it) the refusal says what to decide first instead ("Accept or
 reject the changes in this paragraph first."). A replacement the list is already in, the person's
-own or another's, isn't taken in: the change is written inside it, and it stays pending. Nor is it
-written where a pending change beside it would read otherwise once decided: a deletion that runs
-into the list, or takes its first item's text, leaves that item in the list or out of it, and the
-replacement's opener would part it from the rest; it is asked about to make it without tracking,
-or refused, as before. An item
-already of the
-type asked for changes in nothing, also where the marks that start its text keep its block from
-being read.
+own or another's, isn't taken in: the change is written inside it, and it stays pending. An empty
+item that the person's own Return just made, their split before it and nothing on its line but its
+marker (no mark of any change), changes type as one change with that Return, without a question: the
+split stands for the new marker as it did for the old (`- alpha<!--split k3x9-->⏎- [ ] `), and
+rejected it takes the item away (#2209). Nor is it written where a pending change beside it would
+read otherwise once decided: a deletion that runs into the list, or takes its first item's text,
+leaves that item in the list or out of it, and the replacement's opener would part it from the rest;
+it is asked about to make it without tracking, or refused, as before. An item already of the type
+asked for changes in nothing, also where the marks that start its text keep its block from being
+read.
 
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the
@@ -2071,7 +2073,10 @@ file back byte for byte; rejecting only the split joins the text to the line abo
 split does. Under a callout's marker (`> [!NOTE]`) or a Quarto div's opening fence, with the
 callout's text right under it, the editor opens the empty paragraph between them (#2018); Markdown
 reads the marker and that text as one paragraph, which a split would leave in the old text of the
-change, so what is typed there is the author's replacement of that paragraph, a blank line either
+change (pandoc reads a div's fence as a line of its own, §9.4, but the paragraph typed there is
+written as in any other file: so it reads alike in a plain preview of a `.qmd` too, and only the
+first word typed into a callout's body is the plain insertion of §9.4), so what is typed there is
+the author's replacement of that paragraph, a blank line either
 side of the new one: accepted, it is the file Track Changes off writes, rejected, the file as it
 was. Where that paragraph holds another person's pending change or comment, which the replacement
 would take into its old text, the editor asks to make the edit without tracking instead. A tag alone is a block tag when its name starts an HTML block whatever follows it
@@ -3073,7 +3078,21 @@ Next paragraph.
   file had; the example above is that form. Otherwise (the next line is text, or the block is in a
   quote or a list item) the closer stands alone on the line after the closing fence, with the
   container's prefix, and accepting leaves one blank line more, as any closer after a closing fence
-  does (§3.3). Rejecting gives the old block back, byte for byte. In a quote or a list item the
+  does (§3.3). Rejecting gives the old block back, byte for byte.
+- At the end of the document the closer stands alone on the body's last line, right under the
+  closing fence (or the last line of indented code), where it could not have shared that line, with
+  the ledger or the file's end after it (closers of other replacements alone on their lines may stand
+  between). Where the old text ends with no line break, the line break in front of the closer is its
+  syntax, as after a tag alone on its line (§3.3): every view and decision takes it with the closer,
+  so that the block's own last line break is the one the file keeps after the ledger, or none where
+  the file had none (#2019). Where the old text ends in a line break (the file had blank lines after
+  the block), the line break in front of the closer is the new text's own, as before. Any other
+  closer at the end of the document (after a paragraph, a heading, an item or a table, where it could
+  have shared the line, or a Return typed there) reads as it always has. A replacement written inside
+  the new text of such a replacement is written as before: every order of deciding the two reads
+  alike, and the newest view is the edit made with Track Changes off, but the run of line breaks at
+  the file's end can differ by one with the order (known, #2318 places the inner closer). In a quote
+  or a list item the
   opener stands on a line of its own with the container's prefix, and every line of the block keeps
   it.
 - A fenced block with no closing fence runs to the end of its container, or of the file
@@ -4591,6 +4610,19 @@ The break follows the closer as a plain line break, or is the blank line that fo
 already, so that no blank line is added to the file. A text that ends in two or more line breaks, a
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
+
+A replacement's closer alone on the body's last line takes the line break in front of it only as
+§3.5 says for a code block at the end of the document (#2019, `closerRange` in `blocks.ts`): right
+under a closing fence or a line of indented code at the top level (past closers alone on their
+lines), with the ledger or the file's end after it, and with an old text that ends with no line
+break. Then the unit's new text ends with its own last line break, which the file keeps after the
+ledger, and the one in front of the closer is the closer's. Every other closer reads as before, byte
+for byte: one after a line it could have shared (a paragraph, a heading, an item, a table, a
+definition), where the line break in front of it may be typed text; one whose old text ends in a line
+break; and an insertion's, whose line break in front is inserted text. The writer writes what it
+wrote before. An edit that writes a replacement inside the new text of one whose closer takes its
+line break is written too; every order reads alike, and only the line breaks at the file's end can
+differ by order (#2318 is the writer's change that will place the inner closer).
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
@@ -6193,7 +6225,29 @@ A file changes only when its content does.
   a fence line is a replacement of the unit that holds it (§3.12), the div's paragraph or the
   whole div, and an edit that touches a reference is one of the whole reference (a deletion of all
   of it is a deletion, and text typed next to it stands outside it). Text typed at the start of a
-  div's body is such an edit too, since its opener would stand on the line under the opening fence.
+  div's body, on the line right under its opening fence (a callout's empty line, or in front of its
+  text), is a plain insertion, its opener alone on the line under the fence as at a block's start
+  (§3.3: `::: {.callout-note}`⏎`<!--ins k3x9-->`⏎⏎`Hi <!--/k3x9-->Body.`). Pandoc reads the fence as a
+  line of its own, and so does the judge of a pandoc file (§12), so that line parts nothing that
+  pandoc reads as one; a CommonMark reader, for which the fence is text, reads the fence and the
+  body as two paragraphs there (#2268). Only at the line's text, though: an edit inside the line's
+  white space or quote markers, or in front of a bullet or a quote marker that starts the body, is
+  written as before #2268, and so is one where the body's first line is, or becomes by the edit, a
+  heading, which Quarto takes for the callout's title and which a line of its own in front of it
+  would cost (#2286). A first word typed key by key that starts with `#` reads as a heading at its
+  first key and is written so (at the top level, asked about before it is made without tracking,
+  as before #2268), where pasted whole (`#1 priority`) it is the plain insertion. Nor is it an
+  insertion of its own in the run of an opener that already stands alone under the fence (another
+  person's insertion at the body's start): on that opener's line, on the blank line under it, in
+  the white space and quote markers in front of its text or at its start, the edit is written as
+  before, since rejected, an opener in front of theirs would leave theirs starting the line. And
+  an edit that takes in a line of the fences of such a div, or the line break after one, is written
+  as before, asked about where it was: under pandoc's reading of the fences it would be widened over
+  them, the other person's opener held in the author's replacement (#2286). Before #2268 the edit
+  was written as a replacement of the fence and the body's first paragraph, and it still is under a fence indented into a list item right under the
+  item's text (no blank line between), where the blank line under the opener would loosen a tight
+  list; there, text typed into an empty callout is asked about before it is made without tracking,
+  as it was.
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
@@ -6294,7 +6348,7 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
 - **A grid table holds no marker,** and every edit in or beside one leaves it a grid table, in the
   file and in both views. This is tested, not proved (`grid-table.test.ts`, which also draws edits at
   random): what is written is read back by the library's own reader of grid tables, `trace` in
-  `grid-table.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
+  `grid-read.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
   bars, and left and up again, and which takes no grid that leaves a part of itself in no cell
   (pandoc does, and misreads it). The Quarto check ([research](research/quarto-check.md)) has pandoc
   itself read what was written.
@@ -6529,6 +6583,12 @@ R users can still get full fidelity: the R package can run the TypeScript export
   without the comments and without white space that no reader shows: before a line break or a
   closing tag, the line break after an item's opener (`- <!--ins k3x9-->`⏎`  a`), and the line
   break after a task item's box there (`- [ ] <!--ins k3x9-->`⏎`  a`, read as `- [ ] a`, #1519).
+  In a file of the pandoc dialect (§9.1) the judge reads each fence line of a closed div (§9.4) as a
+  line of its own, as pandoc does: as a thematic break, behind the line's quote markers and white
+  space, so that it ends the paragraph above it and takes no line below it. micromark alone would
+  read a fence as a line of the paragraph around it. Every check of a pandoc file is made in this
+  reading, the writer's at run time (`asJudged` in `micromark-read.ts`) and the suites' (`readAs`);
+  a GitHub file's `:::` lines are text, read as micromark reads them (#2268).
 - Markup that breaks these rules, for example after a bad merge, is reported, shown with a warning
   and otherwise treated as text, so the document still opens.
 

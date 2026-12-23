@@ -703,11 +703,11 @@ describe('⌥↓ moves a code block below a paragraph', () => {
       expect: { newest: 'One.⏎⏎Next.⏎⏎```⏎code⏎```' },
     },
     {
-      name: 'Track Changes on: the closer after the fence leaves a line break',
+      name: 'Track Changes on: the closer after the fence takes its line break, as with it off (#2019)',
       doc: 'One.⏎⏎```⏎co‸de⏎```⏎⏎Next.',
       keys: ['Alt-ArrowDown'],
       tc: true,
-      expect: { newest: 'One.⏎⏎Next.⏎⏎```⏎code⏎```⏎', original: 'One.⏎⏎```⏎code⏎```⏎⏎Next.' },
+      expect: { newest: 'One.⏎⏎Next.⏎⏎```⏎code⏎```', original: 'One.⏎⏎```⏎code⏎```⏎⏎Next.' },
     },
   ]);
 });

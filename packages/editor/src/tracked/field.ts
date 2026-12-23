@@ -180,18 +180,37 @@ export const isTableDeletion = (mark: MarkRange): boolean =>
 export const isColInsertion = (mark: MarkRange): boolean =>
   mark.kind === 'ins' && mark.payload === 'col';
 
+/** The ids of a file's marks, by its list of marks, read once. */
+const idsOf = new WeakMap<readonly MarkRange[], Set<string>>();
+
+/**
+ * The id of the other half of `mark`'s move (format §3.14, its entry's `move`), where a mark of
+ * `marks` has that id; undefined for no link, and for a link whose partner is gone, which is ignored
+ * (the block moved again, or a file from another tool or a hand edit). Without `marks` the link is
+ * taken as it stands.
+ */
+export function moveLink(mark: MarkRange, marks?: readonly MarkRange[]): string | undefined {
+  const link = mark.entry.move;
+  if (link === undefined || !marks) return link;
+  let ids = idsOf.get(marks);
+  if (!ids) idsOf.set(marks, (ids = new Set(marks.map((other) => other.id))));
+  return ids.has(link) ? link : undefined;
+}
+
 /**
  * Whether the editor lists and decides a mark as a change, in the review bar, its counts and the
  * cards: a change it draws, except the halves of a move (format §5.2), which v0.1 doesn't accept or
- * reject.
+ * reject. Given as a filter of a file's marks (`marks.filter(isChange)`), it reads the list for the
+ * other half of a move: a link whose partner is gone is no move.
  */
-export function isChange(mark: MarkRange): boolean {
+export function isChange(mark: MarkRange, _index?: number, marks?: readonly MarkRange[]): boolean {
+  const move = moveLink(mark, marks);
   // A move of a row or column is one change, the row or column at its new place: its old place is its
   // ghost.
-  if (isTableDeletion(mark)) return mark.entry.move === undefined;
+  if (isTableDeletion(mark)) return move === undefined;
   if (mark.kind === 'ins' && (mark.payload === 'row' || mark.payload === 'col')) return true;
   // The halves of a move of blocks share a group (format §3.14) and are changes as any group is.
-  return isDrawnChange(mark) && (mark.entry.move === undefined || mark.entry.group !== undefined);
+  return isDrawnChange(mark) && (move === undefined || mark.entry.group !== undefined);
 }
 
 export const setViewModeEffect = StateEffect.define<ViewMode>();

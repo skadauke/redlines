@@ -7,8 +7,9 @@
 
 import { isPandoc } from './dialect.ts';
 import { frontMatterEnd, lineEnd, lineStart } from './blocks.ts';
+import { scan } from './scan.ts';
 import type { AroundInclude } from './include.ts';
-import type { Range } from './types.ts';
+import type { Range, TextChange } from './types.ts';
 
 /** A fenced div: the lines of its fences, as ranges without their line breaks. */
 interface Div {
@@ -21,6 +22,8 @@ interface Div {
 // (`packages/editor/src/preview/divs.ts`, #1530, #1550).
 const OPENING = /^ *:{3,}[ \t]*\S/;
 const CLOSING = /^ *:{3,}[ \t]*$/;
+/** Pandoc's opening fence: attributes in braces or one word, then colons if any (#2286). */
+const PANDOC_OPENING = /^ *:{3,}[ \t]*(?:\{[^}\n]*\}|[^\s{}:<>]+)[ \t]*(?::+[ \t]*)?$/;
 const CODE_FENCE = /^[ \t]*(`{3,}|~{3,})/;
 const MAY_MATTER = /^[ \t]*[`~:]/;
 const FENCE_INDENT = 3;
@@ -53,10 +56,27 @@ function quoteOf(line: string, most = Infinity): { depth: number; at: number } {
   return { depth, at };
 }
 
+/** The comments of a text that run over more than one line, in order: markers with their payloads,
+ * ledgers and HTML comments that are not markers. */
+function commentLines(text: string): Range[] {
+  if (!text.includes('<!--')) return [];
+  const scanned = scan(text);
+  const ranges: Range[] = [
+    ...scanned.markers.map(({ from, to }) => ({ from, to })),
+    ...scanned.ledgers.map(({ start, end }) => ({ from: start, to: end })),
+    ...scanned.verbatim.filter((v) => v.kind === 'comment'),
+  ].filter(({ from, to }) => text.indexOf('\n', from) !== -1 && text.indexOf('\n', from) < to);
+  return ranges.sort((a, b) => a.from - b.from);
+}
+
 /** The closed divs of a text, in the order of their closing fences; code and front matter hold none.
  * A div is in the quotes and the list items its fences are in, at any depth. */
-function divsOf(text: string): Div[] {
+function divsOf(text: string, opening = OPENING): Div[] {
   const divs: Div[] = [];
+  // The comments that hold lines: a marker's payload, the ledger, an HTML comment. A line that starts
+  // in one is no fence, for pandoc as for the editor (#2286).
+  const held = commentLines(text);
+  let heldAt = 0;
   const open: { line: Range; quote: number }[] = [];
   /** The fence that opened the code block the line is in, and how many quotes it is in. */
   let code: { fence: string; quote: number } | null = null;
@@ -68,6 +88,8 @@ function divsOf(text: string): Div[] {
     const at = next;
     const end = lineEnd(text, at);
     next = end >= text.length ? text.length + 1 : text.indexOf('\n', end) + 1;
+    while (heldAt < held.length && held[heldAt]!.to <= at) heldAt++;
+    if (heldAt < held.length && held[heldAt]!.from < at) continue;
     const line = text.slice(at, end).replace(/\r$/, '');
     const lead = line.length - line.trimStart().length;
     if (code === null && lead < line.length) {
@@ -115,9 +137,149 @@ function divsOf(text: string): Div[] {
         open.pop();
         divs.push({ open: top.line, close: { from: at, to: end } });
       }
-    } else if (OPENING.test(rest)) open.push({ line: { from: at, to: end }, quote: quote.depth });
+    } else if (opening.test(rest)) open.push({ line: { from: at, to: end }, quote: quote.depth });
   }
   return divs;
+}
+
+/**
+ * The fence lines of a text's closed divs, without their line breaks, in no order: what pandoc reads
+ * as lines of their own, and the format's judge reads so in a pandoc file (format §12, #2268). An
+ * opening fence is of pandoc's shape here: `::: {.x} words` or `:::<!--/id-->beta` is none.
+ */
+export function divFenceLines(text: string): Range[] {
+  if (!/^[ \t>]*:{3,}/m.test(text)) return [];
+  return divsOf(text, PANDOC_OPENING).flatMap((div) => [div.open, div.close]);
+}
+
+/** Whether the line under an opening fence is a block's start for the write in progress
+ * (`withoutFenceStarts`). */
+let fenceStarts = true;
+
+/** Whether the write in progress reads fences as pandoc does (`asJudged`): not in a write that
+ * `withoutFenceStarts` makes as before #2268, which is judged as it was then too. */
+export const fencesJudged = () => fenceStarts;
+
+/** `run`, with the line under an opening fence no block's start: the edit is written as it was
+ * before #2268, widened where an opener can't go. */
+export function withoutFenceStarts<T>(run: () => T): T {
+  const was = fenceStarts;
+  fenceStarts = false;
+  try {
+    return run();
+  } finally {
+    fenceStarts = was;
+  }
+}
+
+/**
+ * Whether an edit of a pandoc file is on the line right under a div's opening fence but is no plain
+ * insertion at that line's start (#2286): it stands inside the line's white space and quote markers,
+ * or in front of a bullet or a quote marker of the body's own, or the line is a heading before the
+ * edit or after it. Quarto takes a callout's first heading for its title, which a line of its own in
+ * front of it would cost (format §9.4).
+ */
+export function offFenceColumn(text: string, edit: TextChange): boolean {
+  if (!isPandoc() || !text.includes(':::')) return false;
+  if (besideOpenerRun(text, edit)) return true;
+  const start = lineStart(text, edit.from);
+  if (start === 0) return false;
+  const above = lineStart(text, start - 1);
+  if (!/^[ \t>]*:{3,}/.test(text.slice(above, start))) return false;
+  if (!divsOf(text).some((div) => div.open.from === above && div.close.from >= start)) return false;
+  const line = text.slice(start, lineEnd(text, edit.from));
+  const lead = /^[ \t>]*/.exec(line)![0].length;
+  if (edit.from < start + lead) return true;
+  const typed = `${text.slice(start + lead, edit.from)}${edit.insert}${text.slice(edit.to, lineEnd(text, edit.to))}`;
+  const leading = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?$)|^>|^#{1,6}(?:[ \t]|\r?$)/;
+  return leading.test(line.slice(lead)) || leading.test(typed);
+}
+
+/**
+ * Whether an edit of a pandoc file is in the run of an opener alone on the first line of a div's
+ * body (`inOpenerRunUnderFence`): written as before #2286 with Track Changes on and off. With Track
+ * Changes on, so is one that takes in a line of that div's fences (`onFenceOfOpenerRun`); with it
+ * off, that one is judged in pandoc's reading, where it is asked about (`ACCEPT_FIRST`).
+ */
+export function besideOpenerRun(text: string, edit: TextChange, tracked = true): boolean {
+  if (!isPandoc() || !text.includes(':::')) return false;
+  return inOpenerRunUnderFence(text, edit.from) || (tracked && onFenceOfOpenerRun(text, edit));
+}
+
+/** A line with a marker's opener alone on it, behind its container's white space and quote markers. */
+const LONE_OPENER_LINE = /^[ \t>]*<!--[a-z]+ [^>]*-->\r?$/;
+
+/**
+ * Whether `position` is in the run of an opener that stands alone on the first line of a div's body
+ * (format §9.4): on that line, on the blank lines under it, or in the white space and quote markers
+ * in front of the text it opens, up to that text's start. The view hides the run. A plain insertion
+ * placed in it would be moved to the text's start, so that the newest text is not the edit, and at
+ * the text's start its rejection would leave the other opener starting the line, which can't be
+ * written: the edit is written as before #2286, as for any line of a fence (#2286, review round 2).
+ */
+function inOpenerRunUnderFence(text: string, position: number): boolean {
+  const line = lineStart(text, position);
+  const own = text.slice(line, lineEnd(text, position));
+  const lead = /^[ \t>]*/.exec(own)![0].length;
+  if (position > line + lead && !/^[ \t>]*\r?$/.test(own) && !LONE_OPENER_LINE.test(own))
+    return false;
+  for (let at = line; at > 0;) {
+    const above = lineStart(text, at - 1);
+    const over = text.slice(above, at - 1).replace(/\r$/, '');
+    if (/^[ \t>]*:{3,}/.test(over))
+      return (
+        LONE_OPENER_LINE.test(text.slice(at, lineEnd(text, at))) &&
+        divsOf(text).some((div) => div.open.from === above && div.close.from >= at)
+      );
+    if (!/^[ \t>]*$/.test(over) && !LONE_OPENER_LINE.test(over)) return false;
+    at = above;
+  }
+  return false;
+}
+
+/**
+ * Whether an edit takes in a line of the fences of a div whose body starts with an opener alone on
+ * its line, or the line break that ends one: such a write is widened over the fences, and the
+ * other person's opener would be held in the author's replacement. It is written as before #2286,
+ * which asks for it to go untracked (#2286, review round 2).
+ */
+function onFenceOfOpenerRun(text: string, edit: TextChange): boolean {
+  return divsOf(text).some((div) => {
+    const first = lineEnd(text, div.open.from) + 1;
+    if (first >= div.close.from || !LONE_OPENER_LINE.test(text.slice(first, lineEnd(text, first))))
+      return false;
+    const touches = (fence: { from: number; to: number }) =>
+      edit.from <= lineEnd(text, fence.from) + 1 && edit.to >= fence.from;
+    return touches(div.open) || touches(div.close);
+  });
+}
+
+/**
+ * Whether `position` is at the start of the first line of a closed div's body, in a pandoc file:
+ * the line right under the opening fence, with nothing but its container's white space and quote
+ * markers in front of `position`. Pandoc reads the fence as a line of its own, so an opener there
+ * takes a line of its own in front of the body's text, as at a block's start (format §3.3, §9.4,
+ * #2268): on the fence's line no marker may stand (§3.1, rule 9). Not under a fence indented into
+ * a list item right under the item's text, where that line's blank line would loosen the list, and
+ * not in a write that `offFenceColumn` turns it off for (#2286).
+ */
+export function underDivFence(text: string, position: number): boolean {
+  if (!isPandoc()) return false;
+  if (!fenceStarts) return false;
+  const start = lineStart(text, position);
+  if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, position))) return false;
+  const above = lineStart(text, start - 1);
+  // Cheap first: the line above must look like a fence.
+  if (!/^[ \t>]*:{3,}/.test(text.slice(above, start))) return false;
+  const div = divsOf(text).find((div) => div.open.from === above && div.close.from >= start);
+  if (!div) return false;
+  // A fence indented into a list item, right under the item's text: the blank line under the
+  // opener would make a tight list loose. The edit is widened there, as before (§3.12).
+  if (/^(?:[ \t]*>[ ]?)*[ \t]/.test(text.slice(above, start)) && above > 0) {
+    const over = lineStart(text, above - 1);
+    if (!/^[ \t>]*\r?\n?$/.test(text.slice(over, above))) return false;
+  }
+  return true;
 }
 
 const OPENER_LINE = /^[ \t>]*<!--(?:cmt|hl|fmt) [^>]*-->\r?$/;

@@ -443,7 +443,8 @@ The window, on the desktop:
   of Preferences › Appearance, which no window's own text size changes and which changes no window
   that is open; neither reaches the file, a print, the clipboard or an export.
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
-  and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
+  and Shortcuts (§5.9). It has no window buttons: Escape closes it, as ⌘W does, unless a sheet, a
+  menu or the Filter takes the key first (#2350). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
   documents, whether the sidebar shows when a file opens, off at first, and whether it lists code
   and text files) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
@@ -551,12 +552,12 @@ The window, on the desktop:
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
-  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
-  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
-  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
-  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (its
+  width as it is drawn, times or divided by 1.12, up to the column's width and down to 48 px, which
+  still shows it; there they say so, and a drag of its handle goes narrower), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
   selected picture these keys are what they were, the next binding's, and say nothing (#1884:
   `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -814,7 +815,7 @@ Redlines covers everything in the Markdown Guide's
   (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
   centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
   with its caption. A new size is tracked as a substitution of the whole image
-  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
+  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Smaller, Bigger,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
@@ -2293,15 +2294,19 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 The first time the app starts it shows an onboarding of about five minutes, in two windows: a
 setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
-The setup is the **Welcome mode of the Preferences window**: the first window asks
-for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
-shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
-("1 of 3"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
-where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
-text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
-its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
-because it holds the app's install commands, which the window that draws documents is never granted.
-Then comes the **tour**, which the document window runs when Preferences says the setup is done.
+The setup is a **window of its own** (#2350), not a sheet over Preferences: the first window opens
+it, and it shows the three screens in the alert's look (§3.1), with the step's place above the title
+("1 of 3"), **Continue** as the default button and **Skip** beside it. It has no window buttons and
+no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and fits its
+height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a screen
+is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the screen's
+visible height, and then the screen's words scroll with its buttons in view under them. Esc and
+Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
+Preferences, which has no window buttons either. Its text keeps the
+interface's sizes, and Esc on a screen is its Skip: only Skip Setup ends the setup. It is a
+window of its own because it holds the app's install commands, which the window that draws documents
+is never granted. Then comes the **tour**, which the document window runs when the setup's window
+says it is done (through the page's storage) and closes.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
@@ -2347,11 +2352,11 @@ report button's card the sidebar is put back as it was, closed if it was closed.
 says **Done**.
 
 **Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
-the row, apart from Skip and Continue, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
-document window "skipped", and no tour starts). A step's answer is kept when it is
-made. The app notes that the onboarding began, and that it finished when Preferences' three screens do
-(`redlines.onboarding` in the page's storage); quitting or closing Preferences in the middle starts
-it again at the first screen at the next launch,
+the row, apart from Skip and Continue, ends the setup from any screen, and the tour with it (the
+setup's window tells the document window "skipped", and no tour starts). A step's answer is kept when
+it is made. The app notes that the onboarding began, and that it finished when the three screens do
+(`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
+starts it again at the first screen at the next launch,
 with the answers so far filled in. An app that already has settings from an earlier build is not
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
 opened for a document or for text.
@@ -2359,7 +2364,7 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+same setup window and then runs the tour, at any time. To try the real first run, Help › Start as
 a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
 settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
 and the command line's link it installed, its caches, the web view's storage and its preferences),
@@ -2474,7 +2479,8 @@ syntax Markdown needs, and never shows them.
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a
   Quarto div's closing fence (`:::`), Markdown reads the fence as a line of the text, but the div
-  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189).
+  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189), in a
+  quote and in a list item as at the top level (#2286).
   Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
   space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
@@ -2483,6 +2489,19 @@ syntax Markdown needs, and never shows them.
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
+- **⌘↩ opens a paragraph after the block** (Return at its end, wherever the caret is in it). At
+  the end of a list item's paragraph, its last too, the new paragraph is the item's, never a new
+  item, so a picture pasted next is the item's (#2230). A tight list turns loose, which spaces out
+  every item, not only this one. With Track Changes on, the new paragraph is one insertion in the
+  item: while it is pending the list reads loose, and once it is rejected it is tight again. Where
+  another person has a pending change or a comment in the list, or in the block right after it,
+  ⌘↩ makes a new item, as Return does, and so it does over a nested list right under the
+  paragraph, in an item with no text (which Return leaves the list from) and after a tab following
+  the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
+  staying in a quote round the list. With Track Changes on, an empty paragraph that ⌘↩ opens is
+  written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
+  hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
+  CodeMirror's new line below, as before (#2326).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
@@ -3545,6 +3564,14 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | The document changed, or wasn't saved | "The document changed, so Claude stopped." | Try Again |
 | Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
 | Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
+
+A program that can't reach the network retries on its own, for minutes (Claude Code's retries, Codex's
+reconnects), each retry a line. The network is down while those retries keep coming and nothing else
+does: a retry for want of the network five seconds or more after the first of an unbroken run of them
+(`NETWORK_GRACE_MS`) stops the run, and the line says the network is down, with Try Again. Any other
+line from the program, or a retry for another reason, starts the count again, so a run that recovered
+is never cut, however late its answer (#2345). A program that hangs without a line is not bounded by
+this.
 
 A program's own words are never the line's: they can hold a path, an address or a token. Only the
 failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,

@@ -39,7 +39,7 @@ const both = (rows: Row[]): Script[] =>
   );
 
 const SELF_CHECK =
-  "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+  "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
 const TWO_BREAKS =
   'The format writes the break as two line breaks that read as one, where a plain blank line would change what renders (#136, chunk C)';
 const SELECTION =
