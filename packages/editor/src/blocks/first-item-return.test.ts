@@ -107,3 +107,27 @@ describe("Return at the start of a first plain item whose text starts with Bo's 
       expect(bos(on.file)).toBe(bos(on.start));
     });
 });
+
+// The same write in a CRLF file: before, the first task under a callout's title took a replacement
+// of the item that read otherwise in some order, and the caret landed a character late (#2362).
+const crlfShapes = [
+  '> [!NOTE]⏎> * [ ] ‸aa⏎> * [ ] bb cc⏎> * [ ] dd<ins>Z</ins>',
+  '> [!NOTE]⏎> * [ ] ‸aa⏎> * [ ] bb cc⏎> * [ ] dd<del xx>',
+  '> [!NOTE]⏎> * [ ] ‸aa<ins>Z</ins>⏎> * [ ] bb cc⏎> * [ ] dd',
+  '> [!NOTE]⏎> * [ ] ‸aa⏎>⏎> * [ ] bb cc⏎>⏎> * [ ] dd<ins>Z</ins>',
+  '> [!NOTE]⏎> * [x] ‸aa⏎> * [x] bb cc⏎> * [x] dd<ins>Z</ins>',
+];
+
+describe("Return at the start of a callout's first task, CRLF (#2362)", () => {
+  for (const shape of crlfShapes)
+    it(shape, () => {
+      const on = run(shape, 'crlf', true);
+      const off = run(shape, 'crlf', false);
+      checkInvariants(on);
+      expectSound(shape, on.file);
+      expect(readAs(body(newestView(on.file).text))).toBe(readAs(body(newestView(off.file).text)));
+      expect(bos(on.file)).toBe(bos(on.start));
+      // The caret stays at the start of the item's text, as in the LF file.
+      expect(on.caret).toBe(run(shape, 'lf', true).caret);
+    });
+});
