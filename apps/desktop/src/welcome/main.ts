@@ -3,7 +3,7 @@
 // with. The document window opens it (`open_welcome`), asks for it through the page's storage and
 // runs the tour when it says it is done (welcome-request.ts). The window fits its height to the
 // screen it shows, so that no screen scrolls at any text size or zoom, and closes when the screens
-// end; closing it any other way is Skip Setup.
+// end; closed in the middle, it starts again at the next launch.
 
 import { createClaudeProvider } from '@redlines/agent-claude';
 import { createCodexProvider } from '@redlines/agent-codex';
@@ -123,17 +123,18 @@ const resized = new ResizeObserver(() => {
 resized.observe(document.body);
 
 let reported = false;
-function report(result: WelcomeResult): void {
+/** Says how the screens ended, once. `finished` notes the onboarding done, so that the next launch
+ * doesn't show it; a window closed in the middle leaves it to start again at the next launch. */
+function report(result: WelcomeResult, finished: boolean): void {
   if (reported) return;
   reported = true;
-  // The onboarding is done with its questions, and the document window runs the tour.
-  noteFinished(localStorage);
+  if (finished) noteFinished(localStorage);
   reportWelcome(result);
 }
 
-// Closing the window (⌘W) is Skip Setup.
+// Closing the window (⌘W) in the middle ends the setup with no tour, as quitting would.
 if (isTauri) {
-  void getCurrentWindow().onCloseRequested(() => report('skipped'));
+  void getCurrentWindow().onCloseRequested(() => report('skipped', false));
 }
 
 const ended = await runWelcome({
@@ -161,5 +162,6 @@ const ended = await runWelcome({
   install: installs,
   restoreFocus: () => {},
 });
-report(ended);
+// The onboarding is done with its questions, and the document window runs the tour.
+report(ended, true);
 if (isTauri) await getCurrentWindow().close();

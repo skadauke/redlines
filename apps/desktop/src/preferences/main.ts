@@ -48,7 +48,7 @@ import {
   type RequestedAction,
 } from './pane-request.ts';
 import { markSetting } from './mark-setting.ts';
-import { QUICK_LOOK_IN_SETTINGS, quickLookOn, type QuickLookState } from '../quick-look-state.ts';
+import type { QuickLookState } from '../quick-look-state.ts';
 import { devGuided } from './dev-openclaw.ts';
 import { createSetupRegistry } from './setup-registry.ts';
 import { forgetShortcutsFilter } from './shortcuts-pane.ts';
@@ -106,7 +106,6 @@ const plugins = {
     }
   },
 };
-
 
 /** Who the app guesses the person is, before Preferences hold a name, and where that came from. */
 const guessed = devIdentity() ?? (await guessedIdentity().catch(() => undefined));
