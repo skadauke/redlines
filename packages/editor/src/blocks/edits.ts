@@ -1806,6 +1806,10 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
  * key runs, until Task 1.18 binds them.
  */
 export function planReturn(state: EditorState): KeyEdit | null {
+  return besideTheirs(state, returnPlan(state));
+}
+
+function returnPlan(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;
@@ -2251,6 +2255,26 @@ function breakAgain(
   return edit;
 }
 
+const BREAK_TAKES_THEIRS =
+  'This line break would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
+
+/**
+ * A line break in a paragraph that has a hard break, with Track Changes on (#2408): the tracked
+ * layer writes it as a replacement of the paragraph, whose old text would take another person's
+ * pending change in it. Where it would, asked first, as Shift-Return again is (`breakAgain`);
+ * elsewhere the edit as planned.
+ */
+function besideTheirs(state: EditorState, edit: KeyEdit | null): KeyEdit | null {
+  if (!edit || edit.refusal !== undefined || edit.changes.length === 0) return edit;
+  if (!state.field(trackingField, false)) return edit;
+  const block = blockAt(state, state.selection.main.head);
+  if (!block || block.kind !== 'paragraph') return edit;
+  const lines = state.sliceDoc(block.lines.from, block.lines.to);
+  if (!/(?<!\\)(?:\\\\)*(?:\\| {2,})\r?\n/.test(lines)) return edit;
+  if (!othersIn(state, block.lines.from, block.lines.to) || !foldsTheirs(state, edit)) return edit;
+  return { ...nothing(state), refusal: BREAK_TAKES_THEIRS };
+}
+
 /**
  * Whether the tracked layer's write of `edit` takes another person's pending mark into the old text
  * of a replacement (the unit it widens to can reach past the paragraph): a mark of theirs that
@@ -2283,6 +2307,10 @@ const ITEM_LEAD =
   /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
 
 export function planShiftReturn(state: EditorState): KeyEdit | null {
+  return besideTheirs(state, shiftReturnPlan(state));
+}
+
+function shiftReturnPlan(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;
