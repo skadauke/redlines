@@ -231,26 +231,6 @@ const startSublist = EditorState.transactionFilter.of((tr) => {
   };
 });
 
-/** Whether another person's mark has a marker on the line or in the block above it. */
-function othersAbove(state: EditorState, lineNumber: number): boolean {
-  const parsed = state.field(parsedField, false);
-  const me = state.facet(authorFacet)?.handle;
-  if (!parsed) return false;
-  const { doc } = state;
-  let first = lineNumber;
-  while (first > 1 && doc.line(first - 1).text.trim() !== '') first--;
-  const from = doc.line(first).from;
-  const to = doc.line(lineNumber).to;
-  return parsed.marks.some(
-    (mark) =>
-      mark.entry.by !== me &&
-      mark.segments.some(
-        ({ open, close }) =>
-          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
-      ),
-  );
-}
-
 /**
  * The first letter typed in an item of a nested list whose text is only a list marker of the other
  * kind (`  - 1. ‸`, `   1. - ‸`, what `1. ` or `- ` typed at the start of a new sub-item's text
@@ -283,8 +263,9 @@ const turnSublist = EditorState.transactionFilter.of((tr) => {
   if (bare(start.sliceDoc(main.head, line.to)) !== '') return tr;
   const before = start.sliceDoc(line.from, main.head);
   if (before.includes('<!--')) return tr;
-  const found =
-    /^((?:[ \t]*>[ \t]?)*[ \t]+)([-*+]|\d{1,9}[.)])([ \t]+)([-*+]|\d{1,9}[.)])[ \t]+$/.exec(before);
+  const found = /^((?:[ \t]*>[ \t]?)*[ \t]+)([-*+]|\d{1,9}[.)])([ \t]+)([-*+]|1[.)])[ \t]+$/.exec(
+    before,
+  );
   if (!found) return tr;
   const [, lead, outer, , inner] = found as unknown as [string, string, string, string, string];
   if (/^[-*+]$/.test(outer) === /^[-*+]$/.test(inner)) return tr;
@@ -292,14 +273,11 @@ const turnSublist = EditorState.transactionFilter.of((tr) => {
   const block = blockAt(start, main.head);
   const items = block?.containers.filter((c) => c.kind === 'item') ?? [];
   if (items.length < 3 || items.some((c) => c.task)) return tr;
-  // With Track Changes on the turn is written as a replacement of the text above it, which would
-  // take another person's pending change or comment there into its old text: kept as typed, a list
-  // in the item, as before (#2339).
-  if (start.field(trackingField, false) && othersAbove(start, line.number)) return tr;
-  // Written from the line's start, its lead with it: a change that starts at the item's marker,
-  // inside the author's own insertion, the format writes wrong (#2367).
+  // Only the marker changes, from the item's marker to the caret: with Track Changes on, inside the
+  // author's own insertion of the new item, the insertion as typed (#2367), no replacement of the
+  // text above it, which would strike the parent's text and take another person's marks near it in.
   return {
-    changes: { from: line.from, to: main.head, insert: `${lead}${inner} ${typed}` },
+    changes: { from: line.from + lead.length, to: main.head, insert: `${inner} ${typed}` },
     selection: EditorSelection.cursor(
       line.from + lead.length + inner.length + 1 + String(typed).length,
     ),
