@@ -25,6 +25,7 @@ import {
   siblingAfter,
 } from './blocks.ts';
 import { applyChanges } from './changes.ts';
+import { besideOpenerRun, withoutFenceStarts } from './div-ends.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { itemStartSpaces, startsItemAtCarrier } from './item-spaces.ts';
@@ -89,7 +90,7 @@ export interface UntrackedContext {
 /** The message of an edit that would come out other than the plain edit of the text, which the
  * last check refuses. */
 export const UNTRACKED_SELF_CHECK =
-  "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+  "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
 
 const HIDES =
   'This edit would turn the changes after it into code or an HTML comment, where they would no longer be read. Accept or reject them first, or edit the source in Plain.';
@@ -397,6 +398,10 @@ function awayFromMarks(
   const ledger = parsed.ledgerRange;
   if (ledger && edit.from < ledger.to && ledger.from < edit.to) return undefined;
   if (markers.some((marker) => marker.role !== 'ledger' && touches(marker))) return undefined;
+  // A div's fence line in a pandoc file, as it was or as typed: an edit can make it text or a fence,
+  // and an opener alone on the line under it then goes on a paragraph or leaves one (format §9.4,
+  // #2268). The whole check reads it.
+  if (onFenceLine(text, edit)) return undefined;
   // An opener that starts an item's text with text after it on its line (an old form) opens an HTML
   // block: the placement puts it right (#1974), so an edit in its list goes the whole way.
   if (editsItemOpenerList(text, parsed, edit)) return undefined;
@@ -448,6 +453,13 @@ function awayFromMarks(
   return [edit];
 }
 
+/** Whether an edit in a pandoc file is on a line that is or becomes a div's `:::` fence line. */
+function onFenceLine(text: string, edit: TextChange): boolean {
+  if (!isPandoc()) return false;
+  const lines = text.slice(lineStart(text, edit.from), lineEnd(text, edit.to));
+  return /^[ \t>]*:{3}/m.test(`${lines}\n${edit.insert}`);
+}
+
 /** An error of `commitEdit`, in the words of an edit with Track Changes off; `near` is the mark
  * next to the edit, `name` how to call it. */
 function untrackedError(error: EditError, near: MarkRange | undefined, name: string): EditError {
@@ -478,7 +490,13 @@ export function untrackedEdit(
   edit: TextChange,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return edited(text, edit, ctx, false);
+  // In the run of an opener alone under a div's fence: judged as before #2286, which leaves the
+  // other person's opener where it stands (format §9.4).
+  return withDialect(ctx.dialect, () =>
+    besideOpenerRun(text, edit, false)
+      ? withoutFenceStarts(() => edited(text, edit, ctx, false))
+      : edited(text, edit, ctx, false),
+  );
 }
 
 /** `untrackedEdit` for the half of a pending move that the edit is in, which the original does not
@@ -725,12 +743,15 @@ function edited(
     // and the unit's rewrite takes the other person's changes in (design §3.4), which the person is
     // asked about: the error is the editor's cue. Read only where an edit touches a delimiter. So is
     // an edit on a link reference definition's lines in another person's change, which their marks
-    // around the untracked text would leave no definition (#1997).
+    // around the untracked text would leave no definition (#1997). And so is an edit of a div's
+    // fence line in a pandoc file that makes it text, with another person's opener alone under it
+    // (format §9.4, #2268).
     if (
       !half &&
       changes.length > 0 &&
       ((atDelimiter(text, changes) && readsOtherMicromark(text, changes)) ||
         readsOtherInDecisions(text, changes) ||
+        (onFenceLine(text, edit) && readsOtherMicromark(text, changes)) ||
         (onDefinitionLines(text, [edit]) &&
           markedDefinitionLines(applyChanges(text, changes)) > markedDefinitionLines(text))) &&
       // Only where the editor has something to accept (`acceptPlan`): a paragraph with only comments

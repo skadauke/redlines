@@ -551,12 +551,12 @@ The window, on the desktop:
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
-  with no alignment (#1866); disabled on an image among words, with the reason), Size (Small | Medium | Large, a fraction of the text column) and
+  with no alignment (#1866); disabled on an image among words, with the reason), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
-  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (Small,
-  Medium, Large and the column's width, from the width it is drawn at; past the last step they say
-  so), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
+  picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (its
+  width as it is drawn, times or divided by 1.12, up to the column's width and down to 48 px, which
+  still shows it; there they say so, and a drag of its handle goes narrower), and ⌘K crops it; each is the menu's command, tracked with Track Changes on. Without a
   selected picture these keys are what they were, the next binding's, and say nothing (#1884:
   `keyWhere`). Alt Text… has ⌃⌘A. Alt Text… (`image.altText`, Edit Image Alt Text… in the
   palette; the agents' plugin) opens a small bubble by the image: a field with the alt text it has, Cancel and
@@ -814,7 +814,7 @@ Redlines covers everything in the Markdown Guide's
   (`align="center"`, `align="right"`), which each of those draws too, as it draws an image in a
   centered paragraph (`<p align="center">`). A figure of a Quarto file keeps Quarto's centering,
   with its caption. A new size is tracked as a substitution of the whole image
-  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Small, Medium, Large,
+  ([format §3.5.1](format.md#351-image-size-and-alignment)). The menu's Smaller, Bigger,
   Original size and the alignments are commands of the editor (`image.size.*`, `image.align.*`),
   which the toolbar's Image menu draws.
 - **Image captions:** Quarto and bookdown figures with numbering and cross-references, and an HTML
@@ -2125,7 +2125,10 @@ Export as PDF are built.
   or where the write would fold another person's pending change, split it or change it once
   accepted or rejected (#2260). That is tried only where another person's change is in the list,
   so a drag over other lists costs what it did; a file's links are written once it is saved, and
-  the item is asked again then. A gray drop line shows the gap while files are dragged over the
+  the item is asked again then: where it no longer takes the picture, the picture goes under the
+  list, as a drag there puts it, and keeps its link. The list's end is read from a parse that
+  reaches it; where that can't be had at once, or the gap under the list would move another
+  person's pending change, the links aren't written and a notice says so. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
@@ -2471,7 +2474,8 @@ syntax Markdown needs, and never shows them.
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a
   Quarto div's closing fence (`:::`), Markdown reads the fence as a line of the text, but the div
-  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189).
+  ends there: Shift-Return and Return write as at the end of the text, above the fence (#2189), in a
+  quote and in a list item as at the top level (#2286).
   Markdown reads the marker and the text as one paragraph, so with Track Changes on what
   is typed in it is the author's replacement of that paragraph (format §3.4). In an empty item, of any kind, it is a line break in the item too, the marker given its
   space (`- \⏎  x`, `2. \⏎   x`, `- [ ] \⏎  x`, the task's box kept), or, where a tab alone
