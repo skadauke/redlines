@@ -270,6 +270,19 @@ export function spacings(
   let above: SyntaxNode | null = null;
   for (const leaf of leaves) {
     if (isGap(state, leaf)) continue;
+    // The first block of a Quarto callout's body, under its fence line alone (drawn as its title):
+    // no space, as where the fence and the body are one paragraph to the parse, whatever blank lines
+    // or lines of markers stand between them (#2268: the opener of text typed there).
+    const box = above ? quartoBox(leaf) : undefined;
+    if (
+      above &&
+      box &&
+      doc.lineAt(above.from).number === box.open &&
+      doc.lineAt(above.to).number === box.open
+    ) {
+      above = leaf;
+      continue;
+    }
     if (above) {
       const spacing = spacingOf(state, above, leaf, looseness);
       const boxed = (node: SyntaxNode) => BOXED.has(node.name) || startsCallout(state, node);
