@@ -1255,8 +1255,9 @@ mode has no counterpart in the desktop app.
   ends inside a paragraph of the original, as an agent's rewrite of several paragraphs does, or a
   selection that ends at a line's end in a hard-wrapped paragraph, is no whole block, and old text
   that leaves the opener's quote or an item's own paragraph would be drawn as blocks it never was;
-  each stays struck in the line. An agent's block change, whose old text starts at the end of the
-  line above, is still struck in the line (its drawing comes next, #2187); and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
+  each stays struck in the line. An agent's change of a block's kind, or its join or split of
+  blocks, is written as one replacement of the whole blocks (format §3.11, #2187), so it is drawn
+  the same way: the old blocks struck above the new; and a rewritten table cell shows its old text struck above the new inside the cell. Words deleted inside a block, a substitution of part of one, and a deletion that
   runs from one block into another stay inline. The caret steps over a struck block, as over deleted
   text, and its card opens on hover and pins on a click; a click on its bar switches to the simple
   look, which doesn't draw it, and the block below keeps the place. The simple look and Clean show
@@ -3346,6 +3347,10 @@ chat panel; and Ask, a question about a selection (§8.5).
 - A rewrite reads as one change: a paragraph that keeps fewer than half of its words is the old
   paragraph replaced by the new, decided with one Accept, and a light edit keeps a mark for each
   word or phrase it changed.
+- A change of blocks reads as one change: an item made a heading, a list made a paragraph, or two
+  paragraphs joined is one replacement of the whole blocks, drawn as the old blocks struck above the
+  new, unless another person's pending change is in them, or a change of a line break stands beside
+  them, when it is written as before (format §3.11, #2187).
 - If someone edits the text under a pending suggestion, its marks stay valid, and the thread says
   "Text changed since this suggestion".
 - Each edit can carry its reason in the mark's `note`.
@@ -3580,6 +3585,14 @@ person allowed that couldn't be made is no run to try again, and has no button.
 | Redlines' tools didn't start | "Claude couldn't start Redlines' tools. If it happens again, restart Redlines." | Try Again |
 | Anything else (the program crashed, ended with nothing to say) | "Claude stopped. Show log has what it said." | Try Again |
 
+A program that can't reach the network retries on its own, for minutes (Claude Code's retries, Codex's
+reconnects), each retry a line. The network is down while those retries keep coming and nothing else
+does: a retry for want of the network five seconds or more after the first of an unbroken run of them
+(`NETWORK_GRACE_MS`) stops the run, and the line says the network is down, with Try Again. Any other
+line from the program, or a retry for another reason, starts the count again, so a run that recovered
+is never cut, however late its answer (#2345). A program that hangs without a line is not bounded by
+this.
+
 A program's own words are never the line's: they can hold a path, an address or a token. Only the
 failures Redlines knows by their words are said, in its own words (`KNOWN_FAILURES`,
 `packages/agent-process/src/failures.ts`); the run's log, which Show log opens, has the rest. A
@@ -3623,7 +3636,8 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   (its program's version, or that it is an OpenClaw agent on this Mac or another computer), its
   state in a chip (Ready, Not signed in, Needs an update, Not installed, or Checking… while it looks;
   a dot for ready, a ring for one that needs a step, nothing colored), its model (the one chosen, by
-  name, or who chooses it: Set by Codex where none is chosen, Set by OpenClaw for an agent whose
+  name after "Model:", or "Model: Default" where none is chosen and the agent's own settings choose,
+  as for an OpenClaw agent whose
   Gateway chooses), and under it, for the agent an Ask goes to when it names none, **Default agent**
   (#1887); and an arrow, since the row opens the agent's sheet. In Preferences' own window, which is
   narrow, the models keep one width and the chips stand against them, so that they line up. The agents Redlines runs (Claude,
