@@ -29,6 +29,8 @@ mod document_types;
 
 // The running app's icon: a different mark of the icon family at every launch.
 mod dock_icon;
+// The Dock icon's menu lists the recent files, as File › Open Recent does (#2353).
+mod recent_documents;
 
 // The default app for Markdown files, which Preferences makes Redlines. Only macOS is asked;
 // elsewhere the module refuses, and its decisions are built for their tests.
@@ -65,8 +67,8 @@ mod file_scope;
 
 // The app's updates, which no window owns: the checks, the download and the install, whether this
 // copy can update itself, and starting the new version after an update.
-mod crash;
 mod chats;
+mod crash;
 mod dev_log;
 // Start as a New Install and Restore My Setup (dev builds): the account's folders, links and
 // preferences are a Mac's (see docs/platforms.md).
@@ -75,6 +77,8 @@ mod new_install;
 mod recovery;
 mod session;
 mod updates;
+// A new version opens the files that were open when the app quit (#2352).
+mod reopen;
 
 // Renaming a file, showing it in Finder, and printing the window.
 mod files;
@@ -439,6 +443,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(dock_icon::init())
+        .plugin(recent_documents::init())
         // The preview's images, at the URLs the page makes for them, which the app serves itself
         // from the project folders the sidebars show (images.rs).
         .plugin(images::init())
@@ -486,13 +491,25 @@ pub fn run() {
                 install::macos::eject_after_handoff(app.handle(), std::env::args_os().skip(1));
             #[cfg(not(target_os = "macos"))]
             let args = std::env::args_os().skip(1);
-            offer(app.handle(), files_in(args));
+            let given = files_in(args);
+            offer(app.handle(), given.clone());
             // Started from a disk image, the app asks to install itself first, and opens the
             // window after the answer if it keeps running.
             #[cfg(target_os = "macos")]
             if install::macos::offer_install(app.handle()) {
                 return Ok(());
             }
+            // The first launch of a new build opens the files that were open when the last one
+            // quit, once; a copy on a disk image that installs itself leaves them to the copy it
+            // installs, which comes here.
+            let again = files_in(reopen::take(app.handle(), &given));
+            offer(
+                app.handle(),
+                again
+                    .into_iter()
+                    .filter(|file| !given.contains(file))
+                    .collect(),
+            );
             windows::open_main_window(app.handle())?;
             Ok(())
         })
