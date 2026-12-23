@@ -438,7 +438,7 @@ describe('#440: Return twice at the end of a nested item whose marker is another
   const THEIRS =
     "Another person's pending change made this item. Accept or reject it before moving it out of its list.";
   const OFF =
-    "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+    "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
   const rows = (tc: boolean): Script[] => {
     const mode = `Track Changes ${tc ? 'on' : 'off'}`;
     const brk = tc ? '<split>⏎' : '⏎';
