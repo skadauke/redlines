@@ -1184,7 +1184,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * offers it, so that an item is disabled with the reason, and no click is refused. It changes
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
-  const whyNot = (range: Range | readonly Range[], op: FormatOp): string | undefined => {
+  const whyNot = (
+    range: Range | readonly Range[],
+    op: FormatOp,
+    keepTheirs = false,
+  ): string | undefined => {
     if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
       return RAW_READ_ONLY;
     }
@@ -1193,6 +1197,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         tracking: view.state.field(trackingField),
         ranges: Array.isArray(range) ? range : [range as Range],
         op,
+        ...(keepTheirs ? { keepTheirs } : {}),
         author: personOf(options.author),
         time: ledgerTime(new Date()),
         dialect: view.state.facet(dialectFacet),
@@ -1312,6 +1317,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     op: FormatOp,
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
+    keepTheirs = false,
   ): boolean => {
     if (!editable()) return false;
     if (ranges.length === 0) return false;
@@ -1328,6 +1334,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         ranges,
         op,
         compose: true,
+        ...(keepTheirs ? { keepTheirs } : {}),
         writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
         ...(group === undefined ? {} : { group }),
         author: person,
@@ -1428,8 +1435,12 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // Where the format can't write the whole level (an item whose lines under it a wider marker
       // would leave behind, a numbered sublist it reads as a block in the item), the item the caret
       // is in changes alone, as before (#2370).
-      if (level && whyNot(level, { kind: 'block', to }) === undefined) {
-        return formatRanges(level, { kind: 'block', to }, 'format.block');
+      // Where the refusal is one the editor asks about (another person's change in the level that
+      // a tracked write would take in), the whole level is asked about, and made without tracking
+      // on Make Edit.
+      const levelSays = level ? whyNot(level, { kind: 'block', to }, true) : undefined;
+      if (level && (levelSays === undefined || untrackedWhat(levelSays) !== undefined)) {
+        return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
       }
       return format(
         { from, to: end },

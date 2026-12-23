@@ -130,6 +130,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'Shift-Tab puts the blank line under the code with the move (#1601); kept as the fallback where the move without its guard has nothing to make (lane R5)',
   ],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_AFTER_HARD_BREAK', 'widen', 'inventory #3'],
+  [
+    'packages/editor/src/tracked/format-intent.ts',
+    'TAKES_IN',
+    'alert',
+    "a list type written for a whole level, where the write would take another person's pending change in the level's other items into a replacement's old text: the question that offers to make it without tracking (#1601), never a refusal said alone (#2339)",
+  ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],
   ['packages/editor/src/blocks/joins.ts', 'ABSORBED', 'widen', 'inventory #8'],
