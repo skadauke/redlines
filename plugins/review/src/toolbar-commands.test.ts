@@ -47,6 +47,19 @@ describe('Accept, Reject and Review Changes', () => {
     expect(decided).toEqual([{ id: 'k3x9', how: 'accept' }]);
   });
 
+  it('are grayed in Plain, which draws no change to decide, and decide nothing there (#2356)', () => {
+    const { editor, decided } = mount(changed);
+    caretIn(editor, 'ship');
+    editor.setViewMode('raw');
+    caretIn(editor, 'ship');
+    const IN_PLAIN = 'Plain draws no changes to decide. Switch to Redlines.';
+    expect(reason(editor, 'change.accept')).toBe(IN_PLAIN);
+    expect(reason(editor, 'change.reject')).toBe(IN_PLAIN);
+    expect(editor.commands.run('change.accept')).toBe(false);
+    expect(decided).toEqual([]);
+    expect(editor.getDoc()).toBe(changed);
+  });
+
   it('reject the change too', () => {
     const { editor, decided } = mount(changed);
     caretIn(editor, 'ship');

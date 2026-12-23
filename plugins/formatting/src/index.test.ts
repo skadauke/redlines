@@ -56,6 +56,47 @@ function select(editor: Editor, anchor: number, head = anchor): void {
 
 const visible = (editor: Editor) => newestView(editor.getDoc()).text;
 
+describe('in Plain (#2356)', () => {
+  const IN_PLAIN = "Plain is the file's own text. Format it in Clean or Redlines.";
+  const IDS = plugin.manifest.contributes!.commands!.map(({ id }) => id);
+
+  for (const tracking of [false, true]) {
+    it(`grays every format and block command, Track Changes ${tracking ? 'on' : 'off'}`, () => {
+      const { editor } = mount('One two three.\n\n- an item\n', { tracking });
+      editor.setViewMode('raw');
+      select(editor, 4, 7);
+      const ours = editor.commands.list().filter(({ id }) => IDS.includes(id));
+      expect(ours.map(({ id }) => id).sort()).toEqual([...IDS].sort());
+      for (const command of ours) {
+        expect([command.id, command.disabledReason?.(editor.view.state)]).toEqual([
+          command.id,
+          IN_PLAIN,
+        ]);
+      }
+    });
+  }
+
+  it('writes nothing for a key, and says why', () => {
+    const doc = 'One two three.\n';
+    const { editor, refused } = mount(doc);
+    editor.setViewMode('raw');
+    select(editor, 4, 7);
+    expect(editor.commands.run('format.bold')).toBe(false);
+    expect(editor.commands.run('block.h2')).toBe(false);
+    expect(editor.getDoc()).toBe(doc);
+    expect(refused).toEqual([IN_PLAIN, IN_PLAIN]);
+  });
+
+  it('runs again in Clean', () => {
+    const { editor } = mount('One two three.\n');
+    editor.setViewMode('raw');
+    editor.setViewMode('clean');
+    select(editor, 4, 7);
+    expect(editor.commands.run('format.bold')).toBe(true);
+    expect(editor.getDoc()).toBe('One **two** three.\n');
+  });
+});
+
 describe('inline formats', () => {
   it('bolds the word under the caret with no selection', () => {
     const { editor } = mount('One two three.\n');

@@ -87,12 +87,9 @@ export interface FormattingOptions {
   refuse?(message: string): void;
 }
 
-const RAW_READ_ONLY =
-  'Plain is read-only while Track Changes is on. Turn Track Changes off to edit the source.';
-/** Why a format or block command is disabled in Plain while edits are tracked (Plain shows the file's
- * own text, where nothing can be marked; typing there is asked about, a command is not). */
-const RAW_FORMAT =
-  "Plain shows the file's own text, where Redlines can't mark changes. Switch to Clean or Redlines, or turn off Track Changes.";
+/** Why a format or block command is disabled in Plain (#2356): Plain is the file's own text, edited
+ * as text; typing there is asked about while edits are tracked, a command is never run. */
+const IN_PLAIN = "Plain is the file's own text. Format it in Clean or Redlines.";
 /** What is said where a command is disabled (design §4.1: the hint says what the thing is, then what to do). */
 const FRONT_MATTER_HINT = 'Front matter is YAML, not text to format. Select text in the body.';
 const IN_CODE_HINT = "Formatting doesn't apply inside code. Select text outside it.";
@@ -316,10 +313,8 @@ function computeActiveBlocks(state: EditorState): Set<string> {
   return on;
 }
 
-/** Whether edits are tracked in Plain, which shows the file's own text and marks nothing. */
-function rawTracked(state: EditorState): boolean {
-  return state.field(trackingField, false) === true && state.field(viewModeField, false) === 'raw';
-}
+/** Whether Plain is shown, where no format or block command runs (#2356). */
+const inPlain = (state: EditorState): boolean => state.field(viewModeField, false) === 'raw';
 
 /** The selection, or with none the word under the caret: what a format command acts on. */
 function formatTarget(state: EditorState): Range | null {
@@ -866,15 +861,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
   const removeTheme = editor.addExtension(linkTheme);
 
-  /** Whether the selection can be edited at all: Plain is read-only while edits are tracked. */
-  const editable = (): boolean => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      notice(RAW_READ_ONLY);
-      return false;
-    }
-    return true;
-  };
-
   /** The selection, or with none the word under the caret. Null when there is neither. */
   const target = (): Range | null => {
     const { from, to, empty, head } = view.state.selection.main;
@@ -1119,7 +1105,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     const text = view.state.doc.toString();
     const person = personOf(options.author);
     try {
@@ -1149,9 +1134,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * nothing and tells no one: no notice, and ids from a source of its own, so that the ids the editor
    * draws are not spent. */
   const whyNot = (range: Range, op: FormatOp): string | undefined => {
-    if (view.state.field(trackingField) && view.state.field(viewModeField) === 'raw') {
-      return RAW_READ_ONLY;
-    }
     try {
       writeFormat(view.state.doc.toString(), {
         tracking: view.state.field(trackingField),
@@ -1265,7 +1247,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
   const insert = (changes: readonly TextChange[]): boolean =>
-    editable() && put(changes, 'input.format', false);
+    put(changes, 'input.format', false);
 
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
@@ -1277,7 +1259,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     userEvent: string,
     explain: (error: EditError) => string = (error) => error.message,
   ): boolean => {
-    if (!editable()) return false;
     if (ranges.length === 0) return false;
     const person = personOf(options.author);
     const tracked = view.state.field(trackingField);
@@ -1548,7 +1529,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   };
 
   const calloutBlock = (): boolean => {
-    if (!editable()) return false;
     if (view.state.selection.main.empty || wrapRange() === null) {
       return insertBlock(
         ALERT,
@@ -1635,7 +1615,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     const inserting = plan.kind === 'insert';
     const itemRange = plan.kind === 'items' ? plan.range : null;
     if (inserting) {
-      if (!editable()) return false;
       return insertBlock('```\n\n```', '```\n', 4, 0, true, insertAt(!empty));
     }
     let first = doc.lineAt(from);
@@ -1744,8 +1723,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return fields.run(...args);
     },
     disabledReason: (state: EditorState) => {
-      // Plain shows the file's own text: nothing in it can be marked (typing there is asked about).
-      if (rawTracked(state)) return RAW_FORMAT;
+      // Plain is the file's own text: no format or block command runs there (#2356).
+      if (inPlain(state)) return IN_PLAIN;
       // A table's cell holds inline text: the Paragraph menu's block commands are not for it.
       if (
         menu !== 'format' &&
@@ -1855,7 +1834,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * undo. An item with no text has no box to change.
    */
   const checkItems = (): boolean => {
-    if (!editable()) return false;
     const { state } = view;
     const { from, to } = state.selection.main;
     const items = taskItemsIn(state, from, to);
@@ -2133,7 +2111,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, false),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2146,7 +2123,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       structure: ['list'],
       disabledReason: (state) => indentReason(state, true),
       run: () => {
-        if (!editable()) return false;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');

@@ -194,6 +194,9 @@ export interface ReviewOptions extends RailOptions {
 }
 
 const NO_CHANGE = 'Put the caret in a change first.';
+/** Why Accept and Reject are disabled in Plain (#2356): it draws no change to decide. */
+const IN_PLAIN = 'Plain draws no changes to decide. Switch to Redlines.';
+const inPlain = (state: EditorState): boolean => state.field(viewModeField, false) === 'raw';
 const NO_CHANGES = 'There are no changes to review.';
 
 /** Why Add Comment can't run where the selection is, or undefined: Plain shows markers as text, and
@@ -305,13 +308,15 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
     {
       id: 'change.accept',
       title: 'Accept',
-      disabledReason: (state) => (changeAtSelection(state) ? undefined : NO_CHANGE),
+      disabledReason: (state) =>
+        inPlain(state) ? IN_PLAIN : changeAtSelection(state) ? undefined : NO_CHANGE,
       run: () => decideAtSelection('accept'),
     },
     {
       id: 'change.reject',
       title: 'Reject',
       disabledReason: (state) => {
+        if (inPlain(state)) return IN_PLAIN;
         const found = changeAtSelection(state);
         if (!found) return NO_CHANGE;
         const parsed = state.field(parsedField, false);
