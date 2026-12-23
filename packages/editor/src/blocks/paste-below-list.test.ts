@@ -4,7 +4,14 @@
 // where a reader that doesn't know the markers reads an HTML block that ends the list (#2215):
 // the paste is written so that the file reads as its newest view, or refused, never split.
 import { describe, expect, it } from 'vitest';
-import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
+import {
+  acceptAll,
+  applyChanges,
+  newestView,
+  parse,
+  rejectAll,
+  trackedEdits,
+} from '@redlines/format';
 import { checkInvariants, runScript } from './script.ts';
 
 const docs = [
@@ -126,6 +133,44 @@ describe("items pasted a blank line below a list, another person's change in the
         /<!--sub [a-z0-9]{4} two\\n\\n-->/,
       );
       checkInvariants(on);
+    });
+  }
+});
+
+// Lines that don't join the list above (another kind of marker, a quote, numbers below bullets) read
+// apart from it, and the insertion is written as typed, as at the Epic; the editor's paste and the
+// format library (agents, the command line) write the same file for the same edit (#2319's review,
+// round 2).
+describe('lines below a list that don’t join it: the insertion as typed, the editor and the library alike', () => {
+  /** The file's body, with its ids numbered in order of first appearance. */
+  const normal = (file: string) => {
+    const ids = new Map<string, string>();
+    return file
+      .split('\n<!-- redlines')[0]!
+      .replace(/\b[b-z][b-z2-9]{3}\b(?=(?:-->| |:))/g, (id) => {
+        if (!ids.has(id)) ids.set(id, `id${ids.size}`);
+        return ids.get(id)!;
+      });
+  };
+  for (const [doc, paste] of [
+    ['- one⏎- two⏎⏎‸⏎⏎para after⏎', '1. pqa\n2. pqb'],
+    ['- one⏎- two⏎⏎‸⏎⏎para after⏎', '3. pqa\n4. pqb'],
+    ['* one⏎* two⏎⏎‸⏎⏎para after⏎', '- pqa\n- pqb'],
+    ['- one⏎- two⏎⏎‸⏎', '> - pqa\n> - pqb'],
+  ] as const) {
+    it(`${doc} ← ${JSON.stringify(paste)}`, () => {
+      const on = runScript({ name: doc, doc, keys: [{ paste }], tc: true, expect: {} });
+      expect(on.refusals).toEqual([]);
+      const at = on.start.indexOf('\n\n\n') + 2;
+      const library = applyChanges(
+        on.start,
+        trackedEdits(on.start, [{ from: at, to: at, insert: paste }], {
+          author: { handle: 'ada', name: 'Ada' },
+          time: '2026-11-01T10:00Z',
+        }).changes,
+      );
+      expect(library, 'no replacement').not.toContain('<!--sub ');
+      expect(normal(library), 'the editor’s bytes').toBe(normal(on.file));
     });
   }
 });
