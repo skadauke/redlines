@@ -871,3 +871,47 @@ describe('The Option variants', () => {
     ]),
   );
 });
+
+// Return right after the breaks Shift-Return wrote again takes the whole run of them, as it takes
+// one break: no backslash is left at a paragraph's end, read as a literal one (#2364's review).
+describe('Return after Shift-Return twice: the paragraph break, every break taken (#2338)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'in a paragraph',
+        doc: 'Prev.⏎⏎One‸ two.⏎⏎Next.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'Prev.⏎⏎One⏎⏎x‸two.⏎⏎Next.' },
+        on: { caret: 'Prev.⏎⏎<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>⏎⏎Next.' },
+      },
+      {
+        name: "in an item's middle",
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One<split>⏎- x‸two.</sub>⏎- Next' },
+      },
+      {
+        name: "at an item's end",
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸⏎- Next' },
+        on: { caret: '- One<ins><split>⏎- x‸</ins>⏎- Next' },
+      },
+      {
+        name: 'in a quote',
+        doc: '> One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '> One⏎>⏎> x‸two.' },
+        on: { caret: '> <sub One two.>⏎>⏎> One<split>⏎>⏎> x‸two.</sub>' },
+      },
+      {
+        name: 'three times in a paragraph',
+        doc: 'One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'One⏎⏎x‸two.' },
+        on: { caret: '<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>' },
+      },
+    ]),
+  );
+});

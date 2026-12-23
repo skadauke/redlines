@@ -1186,7 +1186,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       caretAfterText: { from: head, text: insert },
     };
   }
-  const hard = hardBreakAt(state, block, head);
+  const hard = hardBreakRunAt(state, block, head);
   if (hard) {
     const insert = `${between}\n${sibling}`;
     return {
@@ -1555,6 +1555,42 @@ export function hardBreakAt(
   return null;
 }
 
+/**
+ * The run of hard line breaks the caret is beside (`hardBreakAt`), with the lines of only a
+ * backslash before and after it that Shift-Return wrote again (#2338): Return takes them all, as it
+ * takes one, so that no backslash is left at a paragraph's end, where it is a literal one.
+ */
+export function hardBreakRunAt(
+  state: EditorState,
+  block: Block,
+  head: number,
+): { from: number; to: number } | null {
+  const hard = hardBreakAt(state, block, head);
+  if (!hard) return null;
+  const { doc } = state;
+  const only = (l: Line) => /^[ \t>]*\\$/.test(l.text);
+  const prefixEnd = (l: Line) => l.from + (/^[ \t>]*/.exec(l.text)?.[0].length ?? 0);
+  let { from, to } = hard;
+  // Back: while the break's line holds only it, the break on the line above goes too.
+  for (
+    let line = doc.lineAt(from);
+    only(line) && line.number > 1 && line.from >= block.text.from;
+  ) {
+    const above = doc.line(line.number - 1);
+    const match = /(?<!\\)(?:\\\\)*(\\| {2,})$/.exec(above.text);
+    if (!match || above.to <= block.text.from) break;
+    from = above.to - match[1]!.length;
+    line = above;
+  }
+  // On: the lines of only a backslash at the caret's side of the run.
+  for (let line = doc.lineAt(to); only(line) && line.to < block.text.to;) {
+    const next = doc.line(line.number + 1);
+    to = prefixEnd(next);
+    line = next;
+  }
+  return { from, to };
+}
+
 /** The inline syntax whose delimiters the caret is right inside of, at an edge of its text. */
 const EDGED = new Set([
   'Emphasis',
@@ -1693,7 +1729,7 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
   const { doc } = state;
   const line = doc.lineAt(head);
   // Either side of a hard line break: the hard break becomes the paragraph break.
-  const hard = block.kind === 'paragraph' ? hardBreakAt(state, block, head) : null;
+  const hard = block.kind === 'paragraph' ? hardBreakRunAt(state, block, head) : null;
   if (hard) {
     const insert = `\n${blankOf(cont)}\n${cont}`;
     return {

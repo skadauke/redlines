@@ -893,6 +893,13 @@ function leaveNestedItem(view: EditorView): boolean {
   return true;
 }
 
+/** Whether the caret is on the open empty line Shift-Return left. */
+function onOpenLine(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -906,6 +913,11 @@ const returnKey = blockKey((view) => {
     // paragraph below the block (two steps: replacing the line break in one edit would leave the
     // split pending).
     if (!takeBackEmptyLine(view)) return true;
+    // After Shift-Return again on it (#2338), the line it was held on before is open again: every
+    // one is taken back, so that Return starts the item as after one Shift-Return.
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
     const again = planReturn(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })

@@ -1159,7 +1159,7 @@ export function takeBack(
   view: EditorView,
   userEvent = 'delete.backward.block',
   place?: (state: EditorState) => number | null,
-  isolate: 'full' | 'before' = 'full',
+  isolate: 'full' | 'before' | 'none' = 'full',
 ): boolean {
   const { state } = view;
   const record = state.field(recordField, false) ?? [];
@@ -1183,7 +1183,8 @@ export function takeBack(
     annotations: [
       trackedEditAnnotation.of(true),
       takeBackAnnotation.of(true),
-      isolateHistory.of(isolate),
+      // ('none': joins the step before it, a take-back that goes on one already made.)
+      ...(isolate === 'none' ? [] : [isolateHistory.of(isolate)]),
     ],
     userEvent,
     scrollIntoView: true,

@@ -2395,9 +2395,11 @@ backslash, #2338). An inserted one can't be a `split`: its marker would start th
 starts an HTML block (§3.3). With Track Changes on it is written as a replacement of the paragraph
 (§3.12), or, at the end of a paragraph's text, inside the author's own insertion of the first
 break and the line after it (`One<!--ins k3x9--><!--split m2bd-->\⏎  \⏎  x<!--/k3x9-->`). Where the
-paragraph holds another person's pending change or comment, which the replacement would take into
-its old text, the editor asks first: to accept or reject that change, or to make the break with
-Track Changes off.
+paragraph, or the item next to it, holds another person's pending change, which the replacement
+would take into its old text, the editor asks first whether to accept that change and make the
+break; beside another person's comment, whether to make the break with Track Changes off. Return
+right after such a run of breaks takes them all, as it takes one: no backslash is left at the
+paragraph's end.
 
 ```markdown
 The first half.<!--split s3vb-->
