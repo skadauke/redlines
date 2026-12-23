@@ -6688,7 +6688,13 @@ function breakWithPrefix(
     if (written) return written;
     throw refusal ?? error;
   }
-  if (!foldsOthers(text, prefixed.changes, ctx.author.handle)) return prefixed;
+  // The prefixed write is kept only where it folds nothing and reads as its newest view in every
+  // order: elsewhere the first write, or its refusal, stands.
+  if (
+    !foldsOthers(text, prefixed.changes, ctx.author.handle) &&
+    !readsOtherMicromark(text, prefixed.changes)
+  )
+    return prefixed;
   if (written) return written;
   throw refusal!;
 }
