@@ -3607,7 +3607,8 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   (its program's version, or that it is an OpenClaw agent on this Mac or another computer), its
   state in a chip (Ready, Not signed in, Needs an update, Not installed, or Checking… while it looks;
   a dot for ready, a ring for one that needs a step, nothing colored), its model (the one chosen, by
-  name, or who chooses it: Set by Codex where none is chosen, Set by OpenClaw for an agent whose
+  name after "Model:", or "Model: Default" where none is chosen and the agent's own settings choose,
+  as for an OpenClaw agent whose
   Gateway chooses), and under it, for the agent an Ask goes to when it names none, **Default agent**
   (#1887); and an arrow, since the row opens the agent's sheet. In Preferences' own window, which is
   narrow, the models keep one width and the chips stand against them, so that they line up. The agents Redlines runs (Claude,
