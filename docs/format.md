@@ -4645,9 +4645,8 @@ marker: `-`, `*` or `+`, or a number's `.` or `)`) are written as a replacement 
 item, the blank lines with it (#2215): an insertion's opener alone on its line between them would
 be an HTML block that ends the list for a reader that doesn't know the markers, and changes how
 loose it reads. Lines that don't join it (numbers below bullets, another bullet, a quote) start a
-block of their own, and are written as an insertion, as typed. Where the fine write of joining items
-reads alike, it is the replacement still: the editor and the format library write the same file for
-the same edit. The replacement's old text is the last item and the blank lines; its new text adds the
+block of their own, and are written as an insertion, as typed, by the editor and the format library
+alike. The replacement's old text is the last item and the blank lines; its new text adds the
 items; the block after the list is not in it. Where that unit can't be written, the list's own
 unit is tried, unless a change's marker is in the block after the items, which it would take in.
 Not this case: items that end in a line break, items past two blank lines, one item alone, lines
