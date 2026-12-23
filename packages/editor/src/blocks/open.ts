@@ -614,8 +614,13 @@ const openBlockField = StateField.define<OpenBlock | null>({
   update(open, tr) {
     const set = tr.effects.findLast((effect) => effect.is(setOpenEffect));
     if (set) return set.value;
-    if (tr.state.field(viewModeField, false) === 'raw') return null;
     const request = tr.annotation(openAnnotation);
+    // In Plain only the paragraph ⌘Return opens in a list item is held (#2326), while the caret
+    // stays and nothing is typed in it: the next change makes it the document's, or takes it back.
+    if (tr.state.field(viewModeField, false) === 'raw') {
+      if (request && tr.docChanged) return requested(tr, request);
+      return tr.docChanged || tr.startState.field(viewModeField, false) !== 'raw' ? null : open;
+    }
     if (request && tr.docChanged) return requested(tr, request);
     if (!tr.docChanged) {
       // A selection that moves onto an empty paragraph of the record's (⌘Z after a take-back puts

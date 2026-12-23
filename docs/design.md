@@ -2509,8 +2509,11 @@ syntax Markdown needs, and never shows them.
   the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
   staying in a quote round the list. With Track Changes on, an empty paragraph that ⌘↩ opens is
   written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
-  hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
-  CodeMirror's new line below, as before (#2326).
+  hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ at the
+  end of a list item's paragraph does the same (#2326): the item's new paragraph, written with its
+  indent and held until something is typed or pasted in it, so a picture pasted next is the
+  item's, and taken back if the caret leaves it empty. Elsewhere in Plain, ⌘↩ is CodeMirror's new
+  line below. (Plain is read-only while Track Changes is on.)
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).

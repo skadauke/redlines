@@ -315,3 +315,49 @@ describe('⌘↩ then ⌘↩ or Return: what Return made there before (#2315’s
     });
   }
 });
+
+// Plain (#2326): ⌘↩ at the end of an item's paragraph opens the same paragraph of the item that
+// Redlines' does, written with its indent and held until text comes, and a picture pasted next
+// goes in it. Where ⌘↩ makes a new item in Redlines, Plain keeps its own ⌘↩ (a line below). Plain
+// is read-only while Track Changes is on, so these are typed with it off.
+describe('⌘↩ in Plain at the end of a list item’s paragraph (#2326)', () => {
+  const play = (doc: string, keys: Step[], raw: boolean) =>
+    runScript({ name: doc, doc, keys, tc: false, ...(raw ? { raw } : {}), expect: {} });
+
+  for (const [name, doc, off] of rows) {
+    if (name.includes('new item') || name.includes('not in a list')) continue;
+    it(name, () => {
+      const plain = play(doc, ['Mod-Enter', { type: 'x' }], true);
+      expect(plain.refusals).toEqual([]);
+      expect(plain.caret, 'as in Redlines').toBe(
+        play(doc, ['Mod-Enter', { type: 'x' }], false).caret,
+      );
+      expect(plain.caret).toBe(off);
+      checkInvariants(plain);
+    });
+  }
+
+  it('the line goes when the caret leaves it with nothing typed', () => {
+    const doc = '- a‸⏎- b⏎';
+    const left = play(doc, ['Mod-Enter', 'ArrowUp'], true);
+    expect(left.file, 'the file as it was').toBe(left.start);
+    checkInvariants(left);
+  });
+
+  it('a picture pasted next goes in the item (the Test Drive step)', () => {
+    const doc = '2. Second, log the hour⏎⏎   Write it in the blue book.‸⏎⏎3. Third, lock the door⏎';
+    const plain = play(doc, ['Mod-Enter', { image: 'p.png' }], true);
+    expect(plain.caret, 'as in Redlines').toBe(
+      play(doc, ['Mod-Enter', { image: 'p.png' }], false).caret,
+    );
+    expect(plain.caret).toBe(
+      '2. Second, log the hour⏎⏎   Write it in the blue book.⏎⏎   ![](p.png)‸⏎⏎3. Third, lock the door⏎',
+    );
+    checkInvariants(plain);
+  });
+
+  it('elsewhere, Plain’s own ⌘↩: a line below', () => {
+    const plain = play('One.‸⏎⏎Two.⏎', ['Mod-Enter', { type: 'x' }], true);
+    expect(plain.caret).toBe('One.⏎x‸⏎⏎Two.⏎');
+  });
+});
