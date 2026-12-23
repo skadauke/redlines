@@ -724,6 +724,14 @@ export const baseThemeSpec: ThemeSpec = {
   // Among a paragraph's words a picture is no block: nothing moves it. In a list item's line it moves
   // the item (#2333).
   '.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move': { display: 'none' },
+  // In a line of an item's text, the line above is the item's: the handle goes in the picture's
+  // top left corner, over nothing but the picture.
+  '.cm-line.rl-hang .rl-image:not(.rl-image-own) .rl-image-move': {
+    right: 'auto',
+    bottom: 'auto',
+    top: '2px',
+    left: '2px',
+  },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
