@@ -241,7 +241,7 @@ test('with Track Changes on, a drag moves an item that holds Bo’s insertion as
 
 // A tracked move of a block that holds another person's insertion (⌥↓ as much as a drag) leaves
 // their marker live in the moved copy but drops their entry from the ledger: the same at the base
-// with ⌥↓, reported with this PR. Marked as failing, so that the fix turns this red.
+// with ⌥↓ (#2390). Marked as failing, so that the fix turns this red.
 test.fail(
   'with Track Changes on, Bo’s ledger entry stays after the move @blocks',
   async ({ start }) => {
