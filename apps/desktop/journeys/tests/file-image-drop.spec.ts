@@ -47,4 +47,94 @@ test.describe('an image file dropped from Finder', () => {
     expect(text).toContain('Second paragraph, after a gap.');
     expect(text).toMatch(/(^|\n\n)!\[\]\([^)]*red[^)]*\.png\)(\n\n|\n?$)/);
   });
+
+  // #2193: a change to the document during the drag (a collaborator's edit, a save writing another
+  // drop's link) moves the blocks under a pointer that stays still; the line goes with the gap the
+  // pointer is nearest now, as a new move of the pointer would put it, and not where it was.
+  test('moves the line with the gaps when the document changes under a still pointer', async ({
+    start,
+  }) => {
+    const doc = ['One.', '', 'Two.', '', 'Three.', '', 'Four.', '', 'Five.', ''].join('\n');
+    const j = await start({ doc, tracking: false, view: 'clean' });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const data = await j.page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'red.png', { type: 'image/png' }));
+      return transfer;
+    });
+    const content = j.page.locator('.cm-content');
+    await j.settle();
+    const three = await j.pointOf('Three.');
+    const at = { clientX: three.x, clientY: three.y };
+    await content.dispatchEvent('dragover', { dataTransfer: data, ...at });
+    const line = j.page.locator('.rl-drop-line');
+    await expect(line).toHaveCount(1);
+    const before = await line.evaluate((el) => el.getBoundingClientRect().top);
+    // A heading and a paragraph come in above, by an edit that is no one's pointer.
+    await j.page.evaluate(() =>
+      window.__redlines!.editor.view.dispatch({
+        changes: {
+          from: 0,
+          insert: '# A heading that came in\n\nA paragraph that came in too.\n\n',
+        },
+      }),
+    );
+    await j.settle();
+    const followed = await line.evaluate((el) => el.getBoundingClientRect().top);
+    // Where a new move of the pointer, at the same place, puts it.
+    await content.dispatchEvent('dragover', { dataTransfer: data, ...at });
+    await j.settle();
+    const fresh = await line.evaluate((el) => el.getBoundingClientRect().top);
+    expect(Math.abs(followed - fresh), `was at ${before}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(before - fresh)).toBeGreaterThan(2);
+    await content.dispatchEvent('dragleave', { dataTransfer: data, ...at });
+  });
+
+  test('moves the line with the gaps when the page scrolls under a still pointer', async ({
+    start,
+  }) => {
+    const doc = Array.from({ length: 80 }, (_, i) => `Paragraph number ${i}.\n`).join('\n');
+    const j = await start({ doc, tracking: false, view: 'clean' });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const data = await j.page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'red.png', { type: 'image/png' }));
+      return transfer;
+    });
+    const content = j.page.locator('.cm-content');
+    await j.settle();
+    const five = await j.pointOf('Paragraph number 5.');
+    const at = { clientX: five.x, clientY: five.y };
+    await content.dispatchEvent('dragover', { dataTransfer: data, ...at });
+    const line = j.page.locator('.rl-drop-line');
+    await expect(line).toHaveCount(1);
+    const before = await line.evaluate((el) => el.getBoundingClientRect().top);
+    // A wheel's scroll, with no move of the pointer: the scroller that holds the editor.
+    const scrolled = await j.page.evaluate(() => {
+      let scroller: Element | null = window.__redlines!.editor.view.contentDOM;
+      while (
+        scroller &&
+        !(
+          scroller.scrollHeight > scroller.clientHeight + 50 &&
+          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+        )
+      ) {
+        scroller = scroller.parentElement;
+      }
+      if (!scroller) return 0;
+      const was = scroller.scrollTop;
+      scroller.scrollTop += 200;
+      return scroller.scrollTop - was;
+    });
+    expect(scrolled).toBeGreaterThan(100);
+    await j.settle();
+    const followed = await line.evaluate((el) => el.getBoundingClientRect().top);
+    await content.dispatchEvent('dragover', { dataTransfer: data, ...at });
+    await j.settle();
+    const fresh = await line.evaluate((el) => el.getBoundingClientRect().top);
+    expect(Math.abs(followed - fresh), `was at ${before}`).toBeLessThanOrEqual(1);
+    await content.dispatchEvent('dragleave', { dataTransfer: data, ...at });
+  });
 });
