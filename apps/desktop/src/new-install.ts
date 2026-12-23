@@ -48,8 +48,9 @@ export function questionText(setAside: boolean): string {
         'Aside › Test installs, and your setup stays set aside for Help › Restore My Setup.'
     : 'Start as a new install? Redlines sets aside its settings and saved windows, your name, ' +
         'handle and color, the agents’ settings and answers, the skills and the command line it ' +
-        'installed, its caches and the web view’s storage, then starts again with its first run. ' +
-        'Help › Restore My Setup puts it all back.';
+        'installed, the Quick Look choices, its caches and the web view’s storage, then starts ' +
+        'again with its first run (macOS may ask for an administrator to take away the command ' +
+        'line). Help › Restore My Setup puts it all back.';
 }
 
 /** The question before Restore My Setup. */
