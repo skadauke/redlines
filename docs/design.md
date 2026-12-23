@@ -534,7 +534,7 @@ The window, on the desktop:
   List, which make the selected paragraphs one list of that kind, turn the selected items into
   another kind, or take them out of the list, with Track Changes on and off, as the Paragraph
   menu's commands do. No List is grayed, with its reason, where the selection holds no list item,
-  and a conversion the block commands can't make (in a table cell, in Plain while tracking) is
+  and a conversion the block commands can't make (in a table cell, in Plain) is
   grayed with their own hint. These grays are worked out ahead of time (#1842): 300 ms after
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
@@ -1100,7 +1100,11 @@ the view any of them shows (a look saved there as Simple opens in Redlines' simp
 menu also previews the original (every change rejected) and one person's changes alone (everyone
 else's rejected). The previews are read-only. Plain can be edited while Track Changes is off; while it
 is on, or locked on, typing in Plain asks first, because Redlines can't mark a change there: a sheet
-offers to make the edit without tracking, as Word does (§5.4).
+offers to make the edit without tracking, as Word does (§5.4). Plain is text only (#2356): every
+format and block command (the Format and Paragraph menus, Insert's blocks, their keys and the
+palette) is grayed there, tracked or not, with the reason "Plain is the file's own text. Format it
+in Clean or Redlines.", and so are Accept and Reject, since Plain draws no change to decide;
+comments, highlights and Ask are grayed there too.
 
 ### 5.4 Track Changes
 

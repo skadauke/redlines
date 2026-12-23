@@ -1246,8 +1246,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const givenLast = new Map<string, string | undefined>();
 
   /** Inserts text as typing: an insertion with Track Changes on, plain text with it off. */
-  const insert = (changes: readonly TextChange[]): boolean =>
-    put(changes, 'input.format', false);
+  const insert = (changes: readonly TextChange[]): boolean => put(changes, 'input.format', false);
 
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
