@@ -288,7 +288,7 @@ untracked, by two people in turn, never through the middle of a marker. After ev
 one in the file, in the newest view and in the original view, the original view must be as it was
 for a tracked edit, and every order of decisions must read alike where there are four marks or
 fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
-`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+`grid-read.ts`, which follows the rules and bars around every cell. pandoc itself reads such
 files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
 where Quarto is installed.
 
