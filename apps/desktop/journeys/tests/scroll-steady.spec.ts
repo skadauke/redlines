@@ -484,10 +484,11 @@ test.describe('the view holds still while it is scrolled @views', () => {
   });
 
   // A fling faster than CodeMirror draws ahead of (560 px an event) moved the text further than
-  // the wheel turned in two places of the long document, by 65–95 px: the line held still was the
-  // one at the window's top, never drawn, and every correction of its counted height moved the
-  // lines drawn under it. The line held still is one drawn in the frame before (`scroll-anchor.ts`,
-  // #1972).
+  // the wheel turned in two places of the long document, by 65–95 px: the lines it drew under the
+  // window's top edge had been counted short, and the line held still was the one at the window's
+  // top, never drawn, so every correction of its counted height moved the lines drawn under it.
+  // The counts are closer (`text-size.ts`, `space-estimate.ts`) and the line held still is one
+  // drawn in the frame before (`scroll-anchor.ts`, #1972).
   test('a fling up from where a press in the scrollbar took the long document, through lines never drawn (#1875, #1972)', async ({
     start,
     page,

@@ -11,7 +11,7 @@
 // micromark reads as code, or read one that CommonMark reads otherwise.
 
 import { HTML_STARTS as HTML } from './block-read.ts';
-import { bodyStart } from './blocks.ts';
+import { bodyStart, closerRange } from './blocks.ts';
 import { LONE_TAG } from './format-reader.ts';
 import { scan } from './scan.ts';
 import type { DocView, Range } from './types.ts';
@@ -518,10 +518,19 @@ export function markersInIndentedCode(
   const read = [codeOf(views.newest(text)), codeOf(views.original(text))];
   for (const marker of markers) {
     const inFile = file.some((code) => marker.from < code.to && code.from < marker.to);
-    const inView = read.some(({ view, blocks }) => {
-      const at = view.map.fromSource(marker.from);
-      return blocks.some((code) => code.from < at && at <= code.to);
-    });
+    // A closer alone on the line under the code, which takes the line break in front of it as its
+    // syntax (`closerRange`, #2019), stands after the code in the views, though the map gives it the
+    // end of the code's last line.
+    const after =
+      text[marker.from - 1] === '\n' &&
+      text.startsWith('<!--/', marker.from) &&
+      closerRange(text, marker).from < marker.from;
+    const inView =
+      !after &&
+      read.some(({ view, blocks }) => {
+        const at = view.map.fromSource(marker.from);
+        return blocks.some((code) => code.from < at && at <= code.to);
+      });
     if (inFile || inView) counts.set(marker.id, (counts.get(marker.id) ?? 0) + 1);
   }
   return counts;

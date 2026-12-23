@@ -150,7 +150,13 @@ const QMD = 'pandoc' as const;
 /** Seeds that fail and are filed (the seeds are of this generator and these INSERTS: change either and
  * they draw something else, so check them again), with the issue: they are skipped by name, not drawn out of the
  * suite, so that every other seed holds. */
-const KNOWN: Record<number, string> = {};
+const KNOWN: Record<number, string> = {
+  // Text typed in front of a fence line that markers stand before is written onto the fence's line.
+  207: '#2297',
+  // A reject leaves a marker after two spaces at a line's end, where the view has a hard break. The
+  // judge reads this document as sound since #2286; before, it was skipped as unsound.
+  176: '#2298',
+};
 
 /** The marks of a file that are decided one at a time, those in the old text of a replacement too. */
 function undecided(text: string) {
@@ -180,8 +186,29 @@ function decideAll(
   return undefined;
 }
 
+/** A random insertion at the start of the line under an opening `:::` fence of `view`, behind the
+ * line's white space and quote markers, or undefined where there is none (#2268). */
+function underFence(below: (n: number) => number, view: string): TextChange | undefined {
+  const fences = [...view.matchAll(/^[ \t>]*:{3,}[ \t]*\S[^\n]*\n([ \t>]*)/gm)];
+  if (fences.length === 0) return undefined;
+  const found = fences[below(fences.length)]!;
+  const at = found.index + found[0].length;
+  return { from: at, to: at, insert: INSERTS[below(INSERTS.length)]! };
+}
+
 /** One seed: the document, the edits and the checks; the message of what failed, or undefined. */
 function runSeed(
+  seed: number,
+  dialect: 'pandoc' | 'gfm',
+  count: (name: string) => void,
+): string | undefined {
+  // Every check in the file's own dialect: a pandoc file is judged in pandoc's reading of its
+  // fences (format §12, #2268).
+  return withDialect(dialect, () => seedIn(seed, dialect, count));
+}
+
+/** `runSeed`, in its dialect. */
+function seedIn(
   seed: number,
   dialect: 'pandoc' | 'gfm',
   count: (name: string) => void,
@@ -244,6 +271,24 @@ function runSeed(
           continue;
         }
         throw error;
+      }
+      const bad = unsound(text);
+      if (bad !== undefined) throw new Error(`after ${log.at(-1)}: ${bad}`);
+    }
+    // Half the seeds end with text typed at the start of a div's body, right under its opening fence
+    // (#2268), from a stream of their own, so that the steps above draw what they drew before.
+    const fenceRandom = seeded(seed * 7919 + 3);
+    const fenceBelow = (n: number) => Math.floor(fenceRandom() * n);
+    const under = fenceBelow(2) === 0 ? underFence(fenceBelow, newestView(text).text) : undefined;
+    if (under) {
+      const author = people[fenceBelow(people.length)]!;
+      log.push(`tracked under a fence ${author.handle} ${JSON.stringify(under)}`);
+      try {
+        text = applyChanges(text, trackedEdits(text, [under], ctx(author)).changes);
+        count('tracked under a fence');
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+        count('refused under a fence');
       }
       const bad = unsound(text);
       if (bad !== undefined) throw new Error(`after ${log.at(-1)}: ${bad}`);

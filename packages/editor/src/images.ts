@@ -4,7 +4,7 @@
 // insertion (a tracked one while Track Changes is on), which Undo takes back in one step. The
 // editor knows nothing of where files are kept: that is the host's (`EditorOptions.onImageFiles`).
 
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
@@ -12,7 +12,14 @@ import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
 import { openBlock } from './blocks/open.ts';
 import { pageScroller } from './edge-scroll.ts';
 import { acceptAll, applyChanges, parse, rejectAll, type MarkRange } from '@redlines/format';
-import { dropLine, gapAfter, nearestGap, PROJECT_IMAGE_TYPE, type BlockGap } from './image-drop.ts';
+import {
+  dropLine,
+  dropLinesFollow,
+  gapAfter,
+  nearestGap,
+  PROJECT_IMAGE_TYPE,
+  type BlockGap,
+} from './image-drop.ts';
 import { authorFacet, parsedField } from './tracked/field.ts';
 import { freshImageEffect, freshImageField } from './preview/fresh.ts';
 import { rectOf } from './table/cells.ts';
@@ -408,17 +415,62 @@ function othersMarks(state: EditorState, text: string): string {
 }
 
 /**
+ * The top-level block that holds `pos`, from a tree that reaches past its end: null outside a
+ * block, undefined where such a tree can't be had within `ms` (0: the tree the editor has). The
+ * state's own tree covers only what the parser has reached, and its list then ends where the parse
+ * stopped, inside a long list (#2321).
+ */
+function topBlock(
+  state: EditorState,
+  pos: number,
+  ms: number,
+): { from: number; to: number } | null | undefined {
+  const { length } = state.doc;
+  const deadline = Date.now() + ms;
+  let upto = state.doc.lineAt(pos).to;
+  for (;;) {
+    const tree = ms
+      ? ensureSyntaxTree(state, upto, Math.max(1, deadline - Date.now()))
+      : syntaxTree(state);
+    if (!tree || tree.length < state.doc.lineAt(pos).to) return undefined;
+    let top = tree.resolveInner(pos, -1);
+    while (top.parent && top.parent.parent) top = top.parent;
+    if (!top.parent) return null;
+    // Done once the parse has read the next line with text after the block, which is then no
+    // part of it, or reached the end of the document: a parse that stopped ends its list there.
+    if (tree.length >= length || tree.length >= nextText(state, top.to)) {
+      return { from: top.from, to: top.to };
+    }
+    if (!ms || Date.now() >= deadline) return undefined;
+    upto = Math.min(length, tree.length + Math.max(4096, tree.length - pos));
+  }
+}
+
+/** The end of the first line with text after `pos`'s line; the document's length if none. */
+function nextText(state: EditorState, pos: number): number {
+  const { doc } = state;
+  for (let n = doc.lineAt(pos).number + 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    if (line.text.trim()) return line.to;
+  }
+  return doc.length;
+}
+
+/**
  * Whether another person's pending change, or a comment of theirs, lies in the top-level block that
- * holds `pos`, or around it: read from the parse the editor keeps, so nothing is parsed again.
+ * holds `pos`, or on the line after it: read from the parse the editor keeps, so nothing is parsed
+ * again. Where that parse stops short of the block's end, as though one were there, so that the
+ * trial decides.
  */
 function othersNear(state: EditorState, pos: number): boolean {
   const parsed = state.field(parsedField, false);
   // No parse kept: as though one were there, so that the trial decides.
   if (!parsed) return true;
-  let top = syntaxTree(state).resolveInner(pos, -1);
-  while (top.parent && top.parent.parent) top = top.parent;
-  const from = top.parent ? top.from : pos;
-  const to = top.parent ? top.to : pos;
+  const top = topBlock(state, pos, 0);
+  if (top === undefined) return true;
+  const from = top ? top.from : pos;
+  const end = top ? top.to : pos;
+  const to = state.doc.lineAt(Math.min(state.doc.length, end + 1)).to;
   const author = state.facet(authorFacet)?.handle;
   return parsed.marks.some(
     (mark) =>
@@ -430,9 +482,20 @@ function othersNear(state: EditorState, pos: number): boolean {
 }
 
 /**
+ * The list's own gap under the top-level block that holds `pos`: the picture as a block of its own
+ * right after the block's last line, a blank line before it. Null outside a block, or where the
+ * parse can't reach the block's end within a tenth of a second.
+ */
+function listGap(state: EditorState, pos: number): (Wrap & { pos: number }) | null {
+  const top = topBlock(state, pos, 100);
+  if (!top) return null;
+  return { pos: state.doc.lineAt(top.to).to, before: '\n\n', after: '' };
+}
+
+/**
  * Whether a picture written at `gap` leaves every other person's pending change as it was: not
  * refused, and not folded into the author's change, split around it or rewritten, once the picture
- * is written, accepted or rejected (#2260). Two trial edits and the file parsed three times.
+ * is written, accepted or rejected (#2260). Two trial edits, and the file parsed twelve times in all.
  */
 function keepsOthers(state: EditorState, gap: BlockGap): boolean {
   if (refusal(state, gap.pos, gap.pos, gap) !== null) return false;
@@ -641,14 +704,24 @@ function holdSpot(
       const { selection } = view.state;
       // A list item's gap was found writable in the state it was dropped in. The links of a file
       // come once it is saved, and the list may have changed meanwhile: it is asked again (#2260).
+      // Where it no longer is, the picture goes to the list's own gap, as a drag there would have
+      // put it, so that the saved picture keeps its link.
       if (
         wrap?.item &&
         view.state !== state &&
         !writable(view.state)({ pos: spot.to, ...wrap, above: null, below: null, item: true })
       ) {
-        letGo();
-        notice?.(DOCUMENT_CHANGED);
-        return false;
+        // The list's own gap is asked as a drop there is: where it would move another person's
+        // change, the picture is let go, with the notice.
+        const own = listGap(view.state, spot.to);
+        if (!own || !writable(view.state)({ ...own, above: null, below: null, item: true })) {
+          letGo();
+          notice?.(DOCUMENT_CHANGED);
+          return false;
+        }
+        spot.from = spot.to = own.pos;
+        spot.text = '';
+        wrap = { before: own.before, after: own.after };
       }
       // The text the spot covers is replaced only while it is all there: what was typed or written
       // in it since stays, and the links go after it.
@@ -687,7 +760,16 @@ function holdSpot(
       if (atSpot && !wrap) {
         // The caret is at the end of the links, as a paste leaves it, where the preview draws the
         // image all the same (`freshImageField`).
-        view.dispatch({ selection: { anchor: end.to }, scrollIntoView: true });
+        // Where Track Changes wrote the links as part of a larger insertion in front of the spot
+        // (an empty paragraph held open with its blank line below, written with them), the end
+        // maps to the insertion's front: the caret goes after the links in it (#2327).
+        const links = paths.map(imageLink).join(' ');
+        let caret = end.to;
+        if (view.state.sliceDoc(caret - links.length, caret) !== links) {
+          const ahead = view.state.sliceDoc(caret, caret + links.length + 512).indexOf(links);
+          if (ahead >= 0) caret += ahead + links.length;
+        }
+        view.dispatch({ selection: { anchor: caret }, scrollIntoView: true });
         // Where the caret rests: the end of the links, or in front of the hidden closer that ends
         // the body's text when that is where the end is (#393), and in front of a closer that
         // hidden lines follow, never between the two.
@@ -803,28 +885,35 @@ function fileDragLine(): Extension {
     if (!line) lines.set(view, (line = dropLine(view)));
     return line;
   };
-  return EditorView.domEventHandlers({
-    dragover(event, view) {
-      if (!carriesFiles(event) || carriesProjectImage(event)) return false;
-      const near = textAt(view, { x: event.clientX, y: event.clientY })
-        ? nearestGap(view, event.clientY, writable(view.state))
-        : null;
-      if (near) lineOf(view).show(near.y, near.left);
-      else lineOf(view).hide();
-      return false;
-    },
-    dragleave(event, view) {
-      if (!carriesFiles(event)) return false;
-      if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) {
-        lineOf(view).hide();
-      }
-      return false;
-    },
-    drop(event, view) {
-      if (carriesFiles(event)) lineOf(view).hide();
-      return false;
-    },
-  });
+  return [
+    dropLinesFollow,
+    EditorView.domEventHandlers({
+      dragover(event, view) {
+        if (!carriesFiles(event) || carriesProjectImage(event)) return false;
+        const near = textAt(view, { x: event.clientX, y: event.clientY })
+          ? nearestGap(view, event.clientY, writable(view.state))
+          : null;
+        const { clientX: x, clientY: y } = event;
+        if (near) {
+          lineOf(view).show(near.y, near.left, () =>
+            textAt(view, { x, y }) ? nearestGap(view, y, writable(view.state)) : null,
+          );
+        } else lineOf(view).hide();
+        return false;
+      },
+      dragleave(event, view) {
+        if (!carriesFiles(event)) return false;
+        if (!(event.relatedTarget instanceof Node) || !view.dom.contains(event.relatedTarget)) {
+          lineOf(view).hide();
+        }
+        return false;
+      },
+      drop(event, view) {
+        if (carriesFiles(event)) lineOf(view).hide();
+        return false;
+      },
+    }),
+  ];
 }
 
 /** Whether a drag carries an image file of the project, as the sidebar sets it. */
@@ -861,8 +950,9 @@ export function overProjectImage(view: EditorView, y: number): boolean {
   // A document with no folder takes no such drag either: no line, and the drop is not allowed.
   if (!drops || rawIsReadOnly(view.state) || drops.hasFolder?.() === false) return false;
   const near = nearestGap(view, y, writable(view.state));
-  if (near) dropLineOf(view).show(near.y, near.left);
-  else dropLineOf(view).hide();
+  if (near) {
+    dropLineOf(view).show(near.y, near.left, () => nearestGap(view, y, writable(view.state)));
+  } else dropLineOf(view).hide();
   return true;
 }
 
@@ -909,6 +999,7 @@ function projectDrops(
 ): Extension {
   return [
     projectDropsFacet.of({ linkFor, notice, hasFolder }),
+    dropLinesFollow,
     EditorView.domEventHandlers({
       dragover(event, view) {
         if (!carriesProjectImage(event)) return false;

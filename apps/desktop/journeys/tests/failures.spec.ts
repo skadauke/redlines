@@ -262,4 +262,61 @@ test.describe('a failure says what to do, with one button', () => {
     );
     await j.shot('failure-chat-tried-again');
   });
+  // The chat's line is at the pane's sizes, which follow the window zoom, never the text size; in
+  // Ask's bubble it follows the text size, as the notes do (#2340).
+  for (const textSize of [0.6, 1, 2]) {
+    test(`in the chat at the pane's size, at text size ${textSize * 100}% (#2340)`, async ({
+      start,
+    }) => {
+      const j = await start({
+        doc: DOC,
+        tracking: false,
+        view: 'clean',
+        textSize,
+        settings: { agentAccess: 'document' },
+      });
+      await j.press('Control+Meta+s');
+      await j.page.getByRole('tab', { name: 'Chat' }).click();
+      const chat = j.page.locator('.rl-chat');
+      const field = chat.locator('.rl-chat-field');
+      await field.fill('fail network');
+      await field.press('Enter');
+      const failed = chat.locator('.rl-chat-live .rl-live-line-failed');
+      await expect(failed.getByRole('button', { name: 'Try Again' })).toBeVisible({
+        timeout: 6000,
+      });
+      const size = (selector: string) =>
+        chat
+          .locator(selector)
+          .first()
+          .evaluate((node) => getComputedStyle(node).fontSize);
+      const pane = await size('.rl-chat-field');
+      expect(await size('.rl-chat-live .rl-live-line')).toBe(pane);
+      expect(await size('.rl-chat-live .rl-live-line-do')).toBe(pane);
+      // Dismiss is the pane's small icon, at the line's right, level with its first words.
+      const dismiss = await chat.getByRole('button', { name: 'Dismiss' }).boundingBox();
+      const line = await failed.boundingBox();
+      const text = await failed.locator('.rl-live-line-text').boundingBox();
+      expect(dismiss && line && text).toBeTruthy();
+      expect(dismiss!.height).toBeLessThanOrEqual(22);
+      expect(Math.abs(dismiss!.x + dismiss!.width - (line!.x + line!.width))).toBeLessThanOrEqual(
+        8,
+      );
+      expect(Math.abs(dismiss!.y - text!.y)).toBeLessThanOrEqual(6);
+      // It is the pane's icon, not a browser's button, and its name shows only as a hint on hover.
+      const look = await chat.getByRole('button', { name: 'Dismiss' }).evaluate((node) => {
+        const style = getComputedStyle(node);
+        const hint = node.querySelector('.rl-hint');
+        return {
+          border: style.borderTopWidth,
+          hint: hint
+            ? getComputedStyle(hint).position + ' ' + getComputedStyle(hint).visibility
+            : '',
+        };
+      });
+      expect(look).toEqual({ border: '0px', hint: 'absolute hidden' });
+      await j.page.mouse.move(0, 0);
+      await j.shot(`failure-chat-text-${textSize * 100}`);
+    });
+  }
 });
