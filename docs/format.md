@@ -4648,7 +4648,9 @@ items; the block after the list is not in it. Where that unit can't be written, 
 unit is tried, unless a change's marker is in the block after the items, which it would take in.
 Not this case: items that end in a line break, items past two blank lines, one item alone, lines
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
-hold that change in its old text. Only these edits reach over blank lines into a unit.
+hold that change in its old text. No write on this path takes in another person's change or
+comment; where each would, the write is the one it was before. Only these edits reach over blank
+lines into a unit.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the
