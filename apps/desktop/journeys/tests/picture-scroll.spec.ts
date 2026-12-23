@@ -311,6 +311,16 @@ test.describe('a selection scrolled past pictures @selection', () => {
       document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
     );
     await j.settle();
+    // The pictures drawn at the start have arrived: what is read is the ones the scroll brings.
+    await expect
+      .poll(() =>
+        j.page.evaluate(() =>
+          Array.from(document.querySelectorAll<HTMLImageElement>('.rl-image-frame img')).every(
+            (img) => img.complete && img.naturalWidth > 0,
+          ),
+        ),
+      )
+      .toBe(true);
     await j.page.mouse.move(640, 400);
     const recording = recordFrames(j.page, 240);
     for (let step = 0; step < 40; step++) {
