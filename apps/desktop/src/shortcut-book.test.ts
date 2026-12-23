@@ -43,7 +43,7 @@ describe('shortcutEntries', () => {
       command('image.align.center', 'Align Image Center', 'Mod-e'),
       command('image.size.bigger', 'Bigger Image', 'Mod-Shift-.'),
       command('image.altText', 'Edit Image Alt Text…', 'Ctrl-Meta-a'),
-      command('image.size.small', 'Small'),
+      command('image.size.original', 'Original Image Size'),
       // A key the person changed: the pane's default is the one it came with.
       { ...command('image.crop', 'Crop Image…', 'Mod-Alt-k'), defaultShortcut: 'Mod-k' },
     ];
