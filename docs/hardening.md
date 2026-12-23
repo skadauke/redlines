@@ -148,6 +148,12 @@ in angle brackets or on a line of its own, in a quote and a list item, LF and CR
 insertion above) and holds that no marker stands on a definition's line (`markedDefinitionLines`),
 that micromark reads the file as its newest view and every order of decisions alike (#1997).
 
+`code-substitution-random.test.ts` draws keys in code in every container after other people's
+changes. Its second case draws fenced code that no fence closes as the last block of a list item,
+a nested item, an ordered one, a quote's item and an item's later block, which a key widens to a
+replacement that closes it (format §3.5, #2284): every order of decisions reads alike, and
+rejecting everything gives the file before the key.
+
 A shared Mac can't hold a deep draw. `gh workflow run deep.yml --ref <branch>` (`-f fuzz=300`, and
 `-f suites='<files>'` for some) runs every suite that reads `REDLINES_FUZZ` (or calls `fuzzCount`) at
 that count, one job per suite, on GitHub's runners (#586); nothing else runs it. In the `collab-sim`
@@ -282,7 +288,7 @@ untracked, by two people in turn, never through the middle of a marker. After ev
 one in the file, in the newest view and in the original view, the original view must be as it was
 for a tracked edit, and every order of decisions must read alike where there are four marks or
 fewer. The judge is not micromark, to which a grid table is a paragraph: it is the reader of
-`grid-table.ts`, which follows the rules and bars around every cell. pandoc itself reads such
+`grid-read.ts`, which follows the rules and bars around every cell. pandoc itself reads such
 files in the Quarto check (`apps/desktop/scripts/quarto-check.ts`, the probe "a grid table"), in CI,
 where Quarto is installed.
 
