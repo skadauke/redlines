@@ -212,19 +212,45 @@ describe('Add Agent…', () => {
   });
 });
 
-describe('Add Agent… with one kind of agent to add (#1887)', () => {
-  it('adds it from the button, with no menu of one, and so does the palette', () => {
+describe('Add Agent… with one kind of agent to add (#2348)', () => {
+  it('still opens a menu, of one entry, from the button and from the palette', () => {
     const run = vi.fn();
     const added = addAgent(() => [{ label: 'OpenClaw…', run }], 'An OpenClaw agent.');
     document.body.append(added.element);
     const open = added.element.querySelector<HTMLButtonElement>('button')!;
     const menu = added.element.querySelector<HTMLElement>('[role="menu"]')!;
-    expect(open.hasAttribute('aria-haspopup')).toBe(false);
+    // VoiceOver hears that the button opens a menu.
+    expect(open.getAttribute('aria-haspopup')).toBe('menu');
+    expect(open.getAttribute('aria-expanded')).toBe('false');
     open.click();
+    expect(run).not.toHaveBeenCalled();
+    expect(menu.hidden).toBe(false);
+    expect(open.getAttribute('aria-expanded')).toBe('true');
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.map((item) => item.textContent)).toEqual(['OpenClaw…']);
+    expect(document.activeElement).toBe(items[0]);
+    // The arrows stay on the one entry; Esc closes the menu to the button.
+    items[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(items[0]);
+    items[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(menu.hidden).toBe(true);
+    expect(document.activeElement).toBe(open);
+    expect(run).not.toHaveBeenCalled();
+    // The up arrow on the button opens it too, and choosing the entry runs it.
+    open.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    );
+    expect(menu.hidden).toBe(false);
+    menu.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();
     expect(run).toHaveBeenCalledTimes(1);
     expect(menu.hidden).toBe(true);
+    // The palette's Add Agent… opens the menu, and runs nothing.
     added.open();
-    expect(run).toHaveBeenCalledTimes(2);
-    expect(menu.hidden).toBe(true);
+    expect(menu.hidden).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

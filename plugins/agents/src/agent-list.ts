@@ -1,7 +1,7 @@
 // The list of agents in Preferences › Agents (#1382): one row for each agent, with its icon, its
 // name and what it is, its state in a chip, its model (and under it, for the agent Ask goes to,
 // Default agent), and an arrow, since a row opens the agent's sheet; and Add Agent…, a menu of the
-// kinds of agent that can be added, or the one kind itself where there is one. A row is drawn once and
+// kinds of agent that can be added, even where there is one (#2348). A row is drawn once and
 // kept up to date in place, so that a look that finds a new state doesn't take the focus from the
 // row the person is on.
 
@@ -155,20 +155,15 @@ export interface AddAgent {
 }
 
 /**
- * Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. Where
- * there is one kind (#1887), the button adds it, with no menu of one.
+ * Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. The
+ * menu is there even with one kind in it (#2348): the person starts from the kind of agent, and
+ * another kind is one more entry.
  */
 export function addAgent(items: () => readonly AddItem[], note: string): AddAgent {
   const root = el('div', 'rl-agent-add');
   const open = button('Add Agent…');
-  const single = () => {
-    const all = items();
-    return all.length === 1 ? all[0] : undefined;
-  };
-  if (!single()) {
-    open.setAttribute('aria-haspopup', 'menu');
-    open.setAttribute('aria-expanded', 'false');
-  }
+  open.setAttribute('aria-haspopup', 'menu');
+  open.setAttribute('aria-expanded', 'false');
   const menu = el('div', 'rl-agent-menu');
   menu.setAttribute('role', 'menu');
   menu.hidden = true;
@@ -207,13 +202,11 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
     entries()[0]?.focus();
   };
   open.addEventListener('click', () => {
-    const one = single();
-    if (one) one.run();
-    else if (menu.hidden) show();
+    if (menu.hidden) show();
     else close(true);
   });
   open.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowDown' && menu.hidden && !single()) {
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && menu.hidden) {
       event.preventDefault();
       show();
     }
@@ -239,9 +232,7 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
   return {
     element: root,
     open: () => {
-      const one = single();
-      if (one) one.run();
-      else if (menu.hidden) show();
+      if (menu.hidden) show();
     },
   };
 }

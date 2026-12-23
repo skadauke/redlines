@@ -3602,9 +3602,12 @@ every look at the agents, so a change reaches the open documents' pickers at onc
   setup. A row is kept up to date in place as the look answers, so the one a person is on keeps
   the focus; the first and last rows round as the list does, so that a row's focus ring is whole.
   **Add Agent…** adds what isn't listed (#1887): the agents Redlines runs always have their rows,
-  whose sheets say how to install a program that isn't there, so it opens the guided setup of an
-  OpenClaw agent (below), on this Mac or another computer, with no menu of one. Where the app has
-  no guided setup there is nothing to add, and no button.
+  whose sheets say how to install a program that isn't there. It opens a menu of the kinds of
+  agent that can be added, so that the person starts from the kind (#2348). Today the menu holds
+  one entry, **OpenClaw…**, which opens the guided setup of an OpenClaw agent (below), on this Mac
+  or another computer; another kind of agent is one more entry. The button says it opens a menu
+  (VoiceOver hears it); ↓ or ↑ opens it, the arrows move in it, Return chooses and Esc closes it to
+  the button. Where the app has no guided setup there is nothing to add, and no button.
 - **A row's sheet** is the agent's details over the pane, a card of one size inside the window
   whose rows scroll in it under its header and over its foot (#1887), modal as a sheet is: the pane under it
   can't be reached, Tab stays in it, Esc and Done close it and the focus goes back to its row, and

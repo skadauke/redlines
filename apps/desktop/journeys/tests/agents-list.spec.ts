@@ -88,13 +88,23 @@ test.describe('the list of agents @views', () => {
     await shot('agents-sheet-moby');
     await prefs.getByRole('button', { name: 'Done' }).click();
 
-    // Add Agent… adds an OpenClaw agent (#1887): the agents Redlines runs are listed already.
+    // Add Agent… opens a menu of the kinds of agent (#2348), today OpenClaw alone: the agents
+    // Redlines runs are listed already.
     await expect(prefs.locator('.rl-agent-add')).toContainText(
       'An OpenClaw agent, on this Mac or another computer.',
     );
-    await expect(prefs.getByRole('button', { name: 'Add Agent…' })).not.toHaveAttribute(
-      'aria-haspopup',
-    );
+    const add = prefs.getByRole('button', { name: 'Add Agent…' });
+    await expect(add).toHaveAttribute('aria-haspopup', 'menu');
+    await add.click();
+    const kinds = prefs.getByRole('menu');
+    await expect(kinds.getByRole('menuitem')).toHaveText(['OpenClaw…']);
+    await expect(kinds.getByRole('menuitem', { name: 'OpenClaw…' })).toBeFocused();
+    await add.scrollIntoViewIfNeeded();
+    await kinds.scrollIntoViewIfNeeded();
+    await shot('agents-add-menu');
+    await prefs.keyboard.press('Escape');
+    await expect(kinds).toBeHidden();
+    await expect(add).toBeFocused();
 
     // Advanced is folded, and says what is in it; open, it holds what is for setting up and fixing.
     await prefs.setViewportSize({ width: 900, height: 1300 });
@@ -209,10 +219,11 @@ test.describe('the list of agents @views', () => {
     expect(await fits()).toEqual(first);
     await sheet.getByRole('button', { name: 'Done' }).click();
 
-    // Add Agent… opens the OpenClaw setup, in a window of its own (a tab of the page here), at
-    // that window's own size.
+    // Add Agent… › OpenClaw… opens the OpenClaw setup, in a window of its own (a tab of the page
+    // here), at that window's own size.
     const opened = prefs.context().waitForEvent('page');
     await prefs.getByRole('button', { name: 'Add Agent…' }).click();
+    await prefs.getByRole('menuitem', { name: 'OpenClaw…' }).click();
     const setup = await opened;
     await setup.setViewportSize({ width: 780, height: 720 });
     await setup.emulateMedia({ colorScheme: j.options.scheme });
