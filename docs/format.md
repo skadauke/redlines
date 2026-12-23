@@ -4736,11 +4736,24 @@ Not this case: items that end in a line break, items past two blank lines, one i
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
 hold that change in its old text. No write on this path takes in another person's change or
 comment; where each would, the write is the one it was before, except that a container's
-replacement that would take it in (a quote whose next block holds their change) is not written:
-their change is in the edit's way, and the editor asks, as on a definition's lines (#2329). So are
-blocks typed or pasted on a blank line between two blocks, which neither holds, where the
-replacement of the blocks around them would take in another person's change (#2320). Only these
-edits reach over blank lines into a unit.
+replacement that would take it in (a quote whose next block holds their change) is not written
+(#2329). So for blocks typed or pasted on a blank line between two blocks, which neither holds,
+where the replacement of the blocks around them would take in another person's change (#2320).
+There the blocks are written, before anything is asked, as the first of these that holds:
+
+- below a list that holds a change's marker, the replacement of the list's last item with the
+  blank lines and the items, where the other person's change stands apart from it: outside its old
+  text, and every order of deciding theirs and it reads alike;
+- an insertion of the author's that starts at the end of the last line of the block above, the
+  blank lines and the blocks inside it (`- two<!--ins k3x9--><!--split m2b4-->\n\n- pqa<!--/k3x9-->`),
+  as a paragraph typed below a block is (§3.4). It is kept only where it takes in or moves none of
+  their changes, the file reads as its newest view, that view reads as the edit made where it was
+  typed, and every order of deciding the marks around it reads alike (with more than four marks
+  there, that isn't read, and it is not kept). The empty line the blocks were typed on stays
+  under them: no insertion can take it.
+
+Where none holds, their change is in the edit's way, and the editor asks, as on a definition's
+lines. Only these edits reach over blank lines into a unit.
 
 The same holds where the new text ends the quote or the item its first line stands in (#1518): a
 line break before a quote line's `>` or right after it, or a `>` deleted, ends the quote, and the

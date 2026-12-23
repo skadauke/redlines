@@ -3,6 +3,7 @@
 // know the markers.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { EditError } from './errors.ts';
 import { acceptAll, rejectAll } from './decide.ts';
 import { trackedEdits } from './track.ts';
 import { newestView } from './views.ts';
@@ -83,4 +84,71 @@ describe('lines indented under code are no list: the items are not this case', (
     }
     expect(file, 'no replacement of the code').not.toMatch(/<!--sub [a-z0-9]{4}  {3}code/);
   });
+});
+
+// Bo's change in the list (#2320) or in the quote's next block (#2329): the list's or the quote's
+// replacement would fold it into Ada's old text. Before the ask, a write that leaves his change
+// outside hers: the list's last item replaced, where his stands apart from it, or the pasted
+// blocks as an insertion after the list's last item. Each is held to the gate: his marks as they
+// were in every state, the file reads as its newest view, that view reads as the paste, and
+// rejecting gives the start back.
+describe('blocks pasted below a list that holds another person’s change (#2320, #2329)', () => {
+  const ladder = '- one <!--ins k3x9-->other<!--/k3x9-->\n- two\n\n\n\npara\n' + LEDGER;
+  const rows: [string, string, string, 'item' | 'after' | 'asked'][] = [
+    ['the last item replaced', ladder, '- pqa\n- pqb', 'item'],
+    ['a task list, the last item replaced', ladder, '- [ ] pqa\n- [x] pqb', 'item'],
+    ['another marker: an insertion after the list', ladder, '* pqa\n* pqb', 'after'],
+    ['a paragraph in the item: after the list', ladder, '- pqa\n\n  pqd', 'after'],
+    ['a line break at the end: after the list', ladder, '- pqa\n- pqb\n', 'after'],
+    ['CRLF: after the list', ladder.replace(/\n/g, '\r\n'), '* pqa\r\n* pqb', 'after'],
+    // The empty quote line the items were pasted on stays under them, and micromark reads the
+    // items above it as a loose list, which the paste isn't: the gate keeps the ask.
+    [
+      'his change in the quote’s next block, two items: asked',
+      '> - one\n> - two\n>\n> \n>\n> para <!--del k3x9 bo--> after\n' + LEDGER,
+      '* pqa\n> * pqb',
+      'asked',
+    ],
+    // Three items and his deletion are more marks than the orders are read for: asked.
+    [
+      'his change in the quote’s next block, three items: asked',
+      '> * item 0 words\n> * item 1 words\n> * item 2 words\n> * item 3 words\n>\n> \n>\n> para <!--del k3x9 bo--> after\n' +
+        LEDGER,
+      '* pq0\n> * pq1\n> * pq2',
+      'asked',
+    ],
+  ];
+  for (const [name, text, insert, wanted] of rows) {
+    it(name, () => {
+      const eol = text.includes('\r\n') ? '\r\n' : '\n';
+      const at = /> \n/.test(text)
+        ? text.indexOf(`>${eol}> ${eol}`) + 3 + eol.length
+        : text.indexOf(`${eol}${eol}`) + 2 * eol.length;
+      const edit = { from: at, to: at, insert };
+      if (wanted === 'asked') {
+        expect(() => trackedEdits(text, [edit], ctx)).toThrow(EditError);
+        return;
+      }
+      const file = applyChanges(text, trackedEdits(text, [edit], ctx).changes);
+      const body = file.split(`${eol}<!-- redlines`)[0]!;
+      if (wanted === 'item') {
+        expect(body).toMatch(/^- one <!--ins k3x9-->other<!--\/k3x9-->\r?\n- <!--sub /);
+      } else {
+        expect(body).not.toContain('<!--sub ');
+        expect(body).toMatch(/(two|item 3 words)<!--ins [a-z0-9]{4}-->/);
+      }
+      expect(bos(file), 'his marks as they were').toEqual(bos(text));
+      expect(readsOtherAsIs(file), 'the file reads as its newest view').toBe(false);
+      const ada = (mark: { entry: { by: string } }) => mark.entry.by === 'ada';
+      const accepted = applyChanges(file, acceptAll(file, ada));
+      const rejected = applyChanges(file, rejectAll(file, ada));
+      expect(bos(accepted), 'accepted, his as they were').toEqual(bos(text));
+      const bodyOf = (s: string) => s.split(/\r?\n<!-- redlines/)[0];
+      expect(bodyOf(rejected), 'rejected, the start').toBe(bodyOf(text));
+      const read = (s: string) => newestView(s).text.replace(/\s+/g, ' ').trim();
+      expect(read(accepted).replace(/ /g, ''), 'accepted, the paste').toBe(
+        read(applyChanges(text, [edit])).replace(/ /g, ''),
+      );
+    });
+  }
 });
