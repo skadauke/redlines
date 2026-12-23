@@ -16,6 +16,8 @@
 //   blank line between, or the list would be more of the item's text (#1814).
 // - A `#` in a heading's `#`s with Track Changes on: the heading's level, not a letter of its text
 //   (#1861).
+// - Text typed in front of a quote's `>` marks, where the view hides them: after them, in the quote
+//   (#2419).
 
 import type { SyntaxNode } from '@lezer/common';
 import {
@@ -358,8 +360,86 @@ const headingLevel = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+/** A line's quote marks, the spaces after them and its list markers: what the view draws apart from
+ * its text. */
+const LEAD = /^(?: {0,3}>[ \t]?)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\][ \t]+)?)*/;
+
+/**
+ * Text typed in a quote's `>` marks at the start of a line, which the view hides: the caret can rest
+ * in front of them on a blank line between the quote's paragraphs, where no block's text starts to
+ * move it past them (#2419). The text goes into the quote: after the marks, or on a blank line, as a
+ * paragraph of its own there. Typed in front of them it would start a paragraph outside the quote,
+ * and with Track Changes on take the quote, with another person's pending changes in it, into the
+ * old text of a replacement.
+ */
+const intoQuote = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw') return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  const inserted: string[] = [];
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || inserted.length > 0) single = false;
+    inserted.push(text.toString());
+  });
+  const [typed] = inserted;
+  if (!single || !typed || /\n/.test(typed)) return tr;
+  const line = start.doc.lineAt(main.head);
+  const marks = /^(?: {0,3}>[ \t]?)+/.exec(line.text)?.[0];
+  // Where the line's text starts, past the spaces and the list markers the view draws apart from it.
+  const lead = LEAD.exec(line.text)?.[0] ?? '';
+  if (!marks || main.head - line.from >= marks.length) return tr;
+  const text = line.from + lead.length;
+  // A quote's line, and no code's: its `>` marks are syntax, not text.
+  const tree = treeThrough(start, line.to);
+  let quoted = false;
+  for (const at of [line.from + marks.length - 1, Math.min(text, line.to)]) {
+    for (let node = tree.resolveInner(at, 1) as SyntaxNode | null; node; node = node.parent) {
+      if (CODE_NODES.has(node.name)) return tr;
+      if (node.name === 'Blockquote') quoted = true;
+    }
+  }
+  if (!quoted) return tr;
+  if (/\S/.test(line.text.slice(marks.length))) {
+    return {
+      changes: { from: text, insert: typed },
+      selection: EditorSelection.cursor(text + typed.length),
+      annotations: annotationsOf(tr),
+      effects: tr.effects,
+      scrollIntoView: tr.scrollIntoView,
+    };
+  }
+  // A blank line of the quote, between its blocks: the text is a paragraph of its own there, with
+  // blank lines of the quote around it. On the blank line itself it would join the blocks around
+  // it into one paragraph. It is written from the end of the line above, so that with Track
+  // Changes on it is one insertion after the block above, and the blocks around it are no part of
+  // the change. A blank first line has no line above to write from, and is left as it is (#2419).
+  if (line.number === 1) return tr;
+  // The line above holds text: a block's last line, after which the paragraph is written. After
+  // an empty item, or another blank line, the line is left as it is.
+  const above = start.doc.line(line.number - 1).text;
+  const aboveLead = LEAD.exec(above)?.[0] ?? '';
+  if (!/\S/.test(above.slice(aboveLead.length))) return tr;
+  const bare = marks.replace(/[ \t]+$/, '');
+  const from = line.from - 1;
+  const insert = `\n${bare}\n${bare} ${typed}`;
+  const end = from + insert.length;
+  return {
+    changes: { from, insert },
+    selection: EditorSelection.cursor(end),
+    annotations: annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
 /** Typed syntax that needs more than typing. Below the tracked layer's filter, which runs after. */
 export const typedSyntax = Prec.low([
+  intoQuote,
   closeFence,
   escapeMarker,
   startSublist,
