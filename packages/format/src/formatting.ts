@@ -65,7 +65,7 @@ import {
 } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
 import { cellAt, cellName, cellOfEdits, scopeOf } from './table-cells.ts';
-import { recordIds, widenedAtOnce } from './edits-widen.ts';
+import { recordIds, theirsKeptOut, widenedAtOnce } from './edits-widen.ts';
 import { GRID_TRACK, closedUnder, gridEdits, gridParts, gridsStand } from './grid-table.ts';
 import type { GridEdits } from './grid-table.ts';
 import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
@@ -77,6 +77,7 @@ import {
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   forgetWidenings,
+  forgetWideningsBetween,
   Untrackable,
   widen,
   widenedSoFar,
@@ -2665,6 +2666,18 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
       forgetWidenings(heardBefore);
       throw refusedFor(text, parsed, [range], { kind: 'quote', on }, ctx, done.changes);
     }
+    // Where its old text holds another person's pending change, a write of the unit alone that
+    // leaves theirs out of it is written, with the same ids, if one reads right (#2411); else this
+    // one stands, and the card of the change says what it holds (#2325).
+    // The unit told of is the one written: the first write's is forgotten where this one stands,
+    // and this one's where it doesn't.
+    const heardFirst = widenedSoFar();
+    const kept = theirsKeptOut(text, edits, recorded.replay(), done, level.lines);
+    if (kept) {
+      forgetWideningsBetween(heardBefore, heardFirst);
+      return kept;
+    }
+    forgetWidenings(heardFirst);
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);

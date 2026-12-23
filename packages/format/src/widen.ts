@@ -308,6 +308,12 @@ export function forgetWidenings(count: number): void {
   heard.splice(count);
 }
 
+/** Forgets the units heard from `from` up to `to` (`widenedSoFar` counts): a write tried and
+ * written, then given up for one tried after it. */
+export function forgetWideningsBetween(from: number, to: number): void {
+  heard.splice(from, Math.max(0, to - from));
+}
+
 /**
  * Names the units heard while `write` ran as tables: a grid table of pandoc is a paragraph to the
  * parser, and a table to the person who is told what was replaced (format §9.7).
