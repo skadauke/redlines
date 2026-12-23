@@ -2544,23 +2544,28 @@ syntax Markdown needs, and never shows them.
   made it, or Return after a sub-item), `1. ` or `1) ` typed as the start of its text in a bulleted
   sublist, or `-`, `*` or `+` and a space in a numbered one, means that the sublist is to be of
   that kind: at the first letter typed after it the item's own marker turns into the typed one
-  (`- a⏎  - 1. x` becomes `- a⏎  1. x`), and the letter is its text (#2339). Until the letter, the
-  line shows the marker as typed: an empty item under a line of text is no item for Markdown, and
-  with Track Changes on the change needs the item's text to hold it. Tracked, it is your
-  replacement of the text above the sub-item where that is not all your own new text; where
-  another person's change or comment stands there, the marker is kept as typed (a list in the
-  item, as before), since the replacement would take their change into its old text. Numbered and
-  bulleted items can't stand side by side at one level: Markdown reads a new list wherever the
-  kind of marker changes. So the turned item starts a list of its own kind there, and the items
-  above it keep theirs. At the left edge, `1. ` typed in an item is still a numbered list in the
-  item (#512), and a task's box is no marker.
+  (`- a⏎  - 1. x` becomes `- a⏎  1. x`), and the letter is its text (#2339). Only number 1 turns:
+  a list that starts at another number can't break into a paragraph's text, so `3. ` or `10. `
+  stays a list in the item, as before. Until the letter, the line shows the marker as typed: an
+  empty item under a line of text is no item for Markdown, and with Track Changes on the change
+  needs the item's text to hold it. Tracked, only the marker changes, inside your own insertion of
+  the new item: the text above it is not replaced, and another person's change or comment above,
+  below or over a blank line stays as it was. Numbered and bulleted items can't stand side by side
+  at one level: Markdown reads a new list wherever the kind of marker changes. So the turned item
+  starts a list of its own kind there, and the items above and below it keep theirs (`- pw‸⏎  -
+  sw`, Return, Tab and `1. x`, gives `- pw⏎  1. x⏎  - sw`: two lists at the level). At the left
+  edge, `1. ` typed in an item is still a numbered list in the item (#512), and a task's box is no
+  marker. Undo takes back the turn and the marker typed with it.
 - **A list's type changes for its level.** Bulleted List, Numbered List and Task List from the
   Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
-  item's level of its list: not the items of the list it is nested in, and not the sublists under
-  its items (#2339). Where the format can't write the whole level (#2370), the item the caret is in
-  changes alone, as before. So it does with Track Changes on where another person's pending change
-  is in another item of the level, whose marker can't change without taking their change into a
-  replacement; with the caret in their item, the editor asks to make it without tracking.
+  item's level of its list, task items too: not the items of the list it is nested in, and not the
+  sublists under its items (#2339). Where the format can't write the whole level (#2370), the item
+  the caret is in changes alone, as before. Where another person's mark is in the level, the parent
+  or a sublist, every item whose marker can change with their marks kept as they are changes, as
+  one group, and the items that can't (an item that holds their pending change, or whose sublist
+  does, which its new marker would move) keep their type, and the notice says so. With the caret in
+  such an item, the others change, and the editor asks about the caret's item alone, to make it
+  without tracking; where that can't be made either, it says why.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

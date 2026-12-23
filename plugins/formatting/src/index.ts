@@ -113,6 +113,8 @@ const MARKER_ONLY =
 const NOT_IN_ITEM = (what: string) =>
   `A list item can't be made into ${what}. Take it out of the list first (Shift-Tab, or Backspace at the start of the item).`;
 const WRITE_ITEM = 'Write the item first.';
+// The fine writer's words where a paragraph's change can't be written beside pending changes in it.
+const IN_PARAGRAPH = 'Accept or reject the changes in this paragraph first.';
 // What the list commands say of the items of a level they left as they were (#2378's review).
 const ITEMS_LEFT =
   "Some items of this list keep their type beside another person's change: accept or reject it, then change them.";
@@ -1313,6 +1315,29 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   const insert = (changes: readonly TextChange[]): boolean =>
     editable() && put(changes, 'input.format', false);
 
+  /** The write of a format change over several ranges, as one change (the changes of several ranges
+   * are decided together, format §3.7); throws the format's refusal. */
+  const writeRanges = (ranges: readonly Range[], op: FormatOp, keepTheirs = false) => {
+    const tracked = view.state.field(trackingField);
+    const text = view.state.doc.toString();
+    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
+    // The formats of text are made at once: the format library reads the text once, and checks
+    // each cell of a table against its own marks.
+    return writeFormat(text, {
+      tracking: tracked,
+      ranges,
+      op,
+      compose: true,
+      ...(keepTheirs ? { keepTheirs } : {}),
+      writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
+      ...(group === undefined ? {} : { group }),
+      author: personOf(options.author),
+      time: ledgerTime(new Date()),
+      dialect: view.state.facet(dialectFacet),
+      ...sourceOf(),
+    });
+  };
+
   /**
    * Makes `op` on each of `ranges` (in the document's order) as one change and one step to undo:
    * from the last to the first, each on the text the ones after it left, composed into one set.
@@ -1326,27 +1351,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
   ): boolean => {
     if (!editable()) return false;
     if (ranges.length === 0) return false;
-    const person = personOf(options.author);
-    const tracked = view.state.field(trackingField);
-    const text = view.state.doc.toString();
-    // The changes of several ranges are decided together (format §3.7).
-    const group = tracked && ranges.length > 1 ? newId(idsIn(text)) : undefined;
     try {
-      // The formats of text are made at once: the format library reads the text once, and checks
-      // each cell of a table against its own marks.
-      const { changes, intent } = writeFormat(text, {
-        tracking: tracked,
-        ranges,
-        op,
-        compose: true,
-        ...(keepTheirs ? { keepTheirs } : {}),
-        writer: tracked && (op.kind === 'inline' || op.kind === 'clear') ? 'ranges' : 'tracked',
-        ...(group === undefined ? {} : { group }),
-        author: person,
-        time: ledgerTime(new Date()),
-        dialect: view.state.facet(dialectFacet),
-        ...sourceOf(),
-      });
+      const { changes, intent } = writeRanges(ranges, op, keepTheirs);
       return put(changes, userEvent, true, intent);
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
@@ -1443,9 +1449,22 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // Where the refusal is one the editor asks about (another person's change in the level that
       // a tracked write would take in), the whole level is asked about, and made without tracking
       // on Make Edit.
-      const levelSays = level ? whyNot(level, { kind: 'block', to }, true) : undefined;
-      if (level && levelSays === undefined) {
-        return formatRanges(level, { kind: 'block', to }, 'format.block', undefined, true);
+      // The level's write is made once: kept where it is made, its refusal read where it isn't.
+      let levelSays: string | undefined;
+      if (
+        level &&
+        editable() &&
+        !(view.state.field(trackingField) && view.state.field(viewModeField) === 'raw')
+      ) {
+        try {
+          const { changes, intent } = writeRanges(level, { kind: 'block', to }, true);
+          return put(changes, 'format.block', true, intent);
+        } catch (error) {
+          if (!(error instanceof EditError)) throw error;
+          levelSays = error.message;
+        }
+      } else if (level) {
+        levelSays = whyNot(level, { kind: 'block', to }, true);
       }
       // Another person's mark in the level: every item whose marker can change with their marks kept
       // live changes, as one group (#2378's review); the items that can't keep their type, and the
@@ -1462,24 +1481,36 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           if (done && fits.length < level.length) notice(ITEMS_LEFT);
           return done;
         }
-        if (says[mine] !== undefined && rest.length > 0 && whyNot(rest, op, true) === undefined) {
-          formatRanges(rest, op, 'format.block', undefined, true);
+        if (says[mine] !== undefined) {
+          const wrote =
+            rest.length > 0 &&
+            whyNot(rest, op, true) === undefined &&
+            formatRanges(rest, op, 'format.block', undefined, true);
           // The caret's item, which the tracked write can't hold beside their change: asked about
-          // alone, and made without tracking on Make Edit (#1601), or its words said; never written
-          // as a replacement that would take their change in.
+          // alone, and made without tracking on Make Edit (#1601), where it can be made so (the
+          // fine writer's "accept or reject" is that too, #2378's review), or its words said; never
+          // written as a replacement that would take their change in.
           const caret = view.state.selection.main;
-          const why = new EditError(says[mine], 'would-hide-marks');
+          const asked =
+            untrackedWhat(says[mine]) !== undefined
+              ? says[mine]
+              : says[mine] === IN_PARAGRAPH && view.state.field(trackingField)
+                ? TAKES_IN
+                : undefined;
           if (
+            asked !== undefined &&
             askedUntracked(
-              why,
+              new EditError(asked, 'would-hide-marks'),
               { ranges: [{ from: caret.from, to: caret.to }], op },
               'format.block',
             )
           ) {
             return true;
           }
-          notice(says[mine]);
-          return true;
+          if (wrote) {
+            notice(says[mine]);
+            return true;
+          }
         }
       }
       return format(

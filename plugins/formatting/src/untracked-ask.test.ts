@@ -3,6 +3,7 @@
 // and made without tracking on Make Edit (#1601, format §2.6 "Track Changes off").
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, type UntrackedAnswer } from '@redlines/editor';
+import { TAKES_IN } from '@redlines/format';
 import { createFormatting } from './index.ts';
 
 const author = { handle: 'ada', name: 'Ada Lovelace' };
@@ -233,4 +234,21 @@ describe('a list type where Bo’s insertion is in the level (#2339, #2378)', ()
       expect(doc.match(/<!--fmt /g)).toHaveLength(2);
     });
   }
+});
+
+// The caret in Bo's item, which holds a sublist (#2378's review, F10): the level's other item
+// changes, tracked; his item can't change without taking his insertion in, tracked or not (its
+// sublist moves with its marker), and the person is told why; his insertion kept.
+describe('a list type in Bo’s item that holds a sublist (#2378)', () => {
+  const body = '- cw <!--ins k3x9-->bo<!--/k3x9-->\n  - kw\n- sw';
+  it('the other item changes, his says why, his insertion kept', async () => {
+    const { editor, asked, refused } = mount(`${body}${LEDGER}`, true, ['make'], true, 'cw');
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([TAKES_IN]);
+    const doc = editor.getDoc();
+    expect(doc.startsWith('- cw <!--ins k3x9-->bo<!--/k3x9-->\n  - kw\n1. <!--fmt ')).toBe(true);
+    expect(doc).not.toContain('<!-\\-ins');
+  });
 });
