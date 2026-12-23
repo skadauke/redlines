@@ -145,7 +145,6 @@ const SYSTEM: Readonly<Record<string, string>> = {
   'Mod-x': 'Cut',
   'Mod-c': 'Copy',
   'Mod-v': 'Paste',
-  'Mod-a': 'Select All',
 };
 
 /** What an attempt to give a command a key comes to. */

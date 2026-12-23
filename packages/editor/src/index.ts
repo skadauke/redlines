@@ -195,6 +195,7 @@ import {
 
 export type * from './api.ts';
 export { followText } from './anchor.ts';
+export { selectByStep, selectEverything } from './select-steps.ts';
 export { blockStartAt } from './blocks/structure.ts';
 export { openingCaret } from './blocks/opening-caret.ts';
 export { type CropRect, type ImageCropper } from './image-crop.ts';

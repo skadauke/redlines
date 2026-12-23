@@ -13,6 +13,7 @@ import { EditorSelection, Prec, type EditorState, type Extension } from '@codemi
 import { type Command, keymap } from '@codemirror/view';
 import { selectAll } from '@codemirror/commands';
 import type { SyntaxNode } from '@lezer/common';
+import { selectAllInCell } from './table/keys.ts';
 import { parsedField, plainOnlyFacet } from './tracked/field.ts';
 
 interface Span {
@@ -99,7 +100,7 @@ export function wholeChanges(state: EditorState, span: Span): Span {
   const parsed = state.field(parsedField, false);
   if (!parsed) return span;
   let { from, to } = span;
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const mark of parsed.marks) {
       for (const segment of mark.segments) {
@@ -121,7 +122,11 @@ export function wholeChanges(state: EditorState, span: Span): Span {
 
 /** The table the selection is in, if any: a step from a table goes past the whole table. */
 function tableAround(state: EditorState, span: Span): Span | null {
-  for (let at: SyntaxNode | null = syntaxTree(state).resolveInner(span.from, 1); at; at = at.parent) {
+  for (
+    let at: SyntaxNode | null = syntaxTree(state).resolveInner(span.from, 1);
+    at;
+    at = at.parent
+  ) {
     if (at.name === 'Table') return at.to >= span.to ? { from: at.from, to: at.to } : null;
   }
   return null;
@@ -144,9 +149,7 @@ export function nextStep(state: EditorState, from: number, to: number): Span | n
     .map((span) => wholeChanges(state, span))
     .filter(
       (span) =>
-        span.from <= now.from &&
-        span.to >= now.to &&
-        (span.from < now.from || span.to > now.to),
+        span.from <= now.from && span.to >= now.to && (span.from < now.from || span.to > now.to),
     )
     .sort((a, b) => a.to - a.from - (b.to - b.from));
   const next = spans[0];
@@ -170,6 +173,12 @@ export const selectMore: Command = (view) => {
   });
   return true;
 };
+
+/** ⌘A from the menu: the table's steps first, as its key does, then the steps outward. */
+export const selectByStep: Command = (view) => selectAllInCell(view) || selectMore(view);
+
+/** ⇧⌘A from the menu: the whole document. */
+export const selectEverything: Command = selectAll;
 
 /** ⌘A by steps, ⇧⌘A the whole document. After the table's keys, which take ⌘A first in a cell. */
 export function selectSteps(): Extension {

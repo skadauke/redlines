@@ -40,6 +40,8 @@ import {
   overProjectImage,
   PLAIN_ONLY_TRACKING,
   READ_ONLY_DOCUMENT,
+  selectByStep,
+  selectEverything,
   setImageSrcs,
   type Author,
   type CropRect,
@@ -2978,6 +2980,8 @@ const commands: MenuCommands = {
   toggleResolved,
   undo: () => undoOrRedo(false),
   redo: () => undoOrRedo(true),
+  selectMore: () => selectFromMenu(false),
+  selectAll: () => selectFromMenu(true),
   pastePlain: () =>
     void host.readClipboardText().then(
       (text) => (text ? editor.pastePlain(text) : notice.flash(NO_CLIPBOARD_TEXT)),
@@ -3150,6 +3154,27 @@ async function refreshRecent(): Promise<void> {
   if (isTauri) reportRecent(found);
   recentReported = true;
   render();
+}
+
+/**
+ * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). The editor's keymap takes both keys in the
+ * document, so the menu's rows run for a choice with the mouse, and for the keys in a text field
+ * outside the editor (a comment box, the find bar), where they select the field's text, as the Mac's
+ * own Select All did.
+ */
+function selectFromMenu(all: boolean): void {
+  const active = document.activeElement;
+  const inEditor = active instanceof Node && editor.view.dom.contains(active);
+  if (!inEditor && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
+    active.select();
+    return;
+  }
+  if (!inEditor && active instanceof HTMLElement && active.isContentEditable) {
+    document.execCommand('selectAll');
+    return;
+  }
+  (all ? selectEverything : selectByStep)(editor.view);
+  focusEditor();
 }
 
 /**

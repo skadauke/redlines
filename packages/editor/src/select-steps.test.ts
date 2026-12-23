@@ -202,7 +202,9 @@ describe('a step and the changes', () => {
         byHand.setTracking(true, { inFile: false });
         byHand.view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
         for (const editor of [stepped, byHand]) {
-          editor.view.dispatch(editor.view.state.replaceSelection('X'), { userEvent: 'input.type' });
+          editor.view.dispatch(editor.view.state.replaceSelection('X'), {
+            userEvent: 'input.type',
+          });
         }
         // The new marks' ids are drawn at random: the same write has other ids.
         const write = (editor: Editor) => {
