@@ -443,7 +443,8 @@ The window, on the desktop:
   of Preferences › Appearance, which no window's own text size changes and which changes no window
   that is open; neither reaches the file, a print, the clipboard or an export.
 - **Preferences** (⌘,) is its own window with labeled tabs: General, Editor, Appearance, Agents
-  and Shortcuts (§5.9). The rows of each pane are in groups under small headings:
+  and Shortcuts (§5.9). It has no window buttons: Escape closes it, as ⌘W does, unless a sheet, a
+  menu or the Filter takes the key first (#2350). The rows of each pane are in groups under small headings:
   General has You (name and handle), Opening (what opens at launch, the default folder for new
   documents, whether the sidebar shows when a file opens, off at first, and whether it lists code
   and text files) and The app (automatic updates, the default app for Markdown and `.qmd` files, the Quick Look preview of
@@ -2293,15 +2294,19 @@ new email under the same name becomes an alias in the ledger ([format §5.3](for
 
 The first time the app starts it shows an onboarding of about five minutes, in two windows: a
 setup of three screens, and then a tour, which is a thing of its own and no fourth step (#1871).
-The setup is the **Welcome mode of the Preferences window**: the first window asks
-for it (through the page's storage, as it asks Preferences for a pane) and opens Preferences, which
-shows a sheet over its panes, in the alert's look (§3.1), with the step's place above the title
-("1 of 3"), **Continue** as the default button and **Skip** beside it. The sheet fits the window:
-where a screen's words are taller than it, they scroll, and the buttons stay in view (#1323). Its
-text keeps the interface's sizes at every text size, as Preferences does, and Esc on a screen is
-its Skip: only Skip Setup ends the Welcome mode. Preferences is where it runs
-because it holds the app's install commands, which the window that draws documents is never granted.
-Then comes the **tour**, which the document window runs when Preferences says the setup is done.
+The setup is a **window of its own** (#2350), not a sheet over Preferences: the first window opens
+it, and it shows the three screens in the alert's look (§3.1), with the step's place above the title
+("1 of 3"), **Continue** as the default button and **Skip** beside it. It has no window buttons and
+no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and fits its
+height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a screen
+is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the screen's
+visible height, and then the screen's words scroll with its buttons in view under them. Esc and
+Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
+Preferences, which has no window buttons either. Its text keeps the
+interface's sizes, and Esc on a screen is its Skip: only Skip Setup ends the setup. It is a
+window of its own because it holds the app's install commands, which the window that draws documents
+is never granted. Then comes the **tour**, which the document window runs when the setup's window
+says it is done (through the page's storage) and closes.
 
 1. **You.** Your name and handle, filled in from git where it can (the same fields as Preferences ›
    General), and else from the Mac's account: its full name, and a handle from its short name
@@ -2347,11 +2352,11 @@ report button's card the sidebar is put back as it was, closed if it was closed.
 says **Done**.
 
 **Skip and resume.** Skip on a screen goes on to the next; **Skip Setup**, a button at the left of
-the row, apart from Skip and Continue, ends the Welcome mode from any screen, and the tour with it (Preferences tells the
-document window "skipped", and no tour starts). A step's answer is kept when it is
-made. The app notes that the onboarding began, and that it finished when Preferences' three screens do
-(`redlines.onboarding` in the page's storage); quitting or closing Preferences in the middle starts
-it again at the first screen at the next launch,
+the row, apart from Skip and Continue, ends the setup from any screen, and the tour with it (the
+setup's window tells the document window "skipped", and no tour starts). A step's answer is kept when
+it is made. The app notes that the onboarding began, and that it finished when the three screens do
+(`redlines.onboarding` in the page's storage); closing its window (⌘W) or quitting in the middle
+starts it again at the first screen at the next launch,
 with the answers so far filled in. An app that already has settings from an earlier build is not
 on a first launch and never shows it. Only the first window of a launch shows it, never a window
 opened for a document or for text.
@@ -2359,7 +2364,7 @@ opened for a document or for text.
 **Afterwards, in Preferences.** Name, handle and color: General › You. Default agent and the skill: Agents.
 The command line and Quick Look: General. The tour has no place there; a dev build (no
 `redlines_release`, as for the dev log in §5.11) has Help › Replay Onboarding, which opens the
-same Welcome mode and then runs the tour, at any time. To try the real first run, Help › Start as
+same setup window and then runs the tour, at any time. To try the real first run, Help › Start as
 a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
 settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
 and the command line's link it installed, its caches, the web view's storage, its preferences, and

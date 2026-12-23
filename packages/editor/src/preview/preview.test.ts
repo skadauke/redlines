@@ -384,6 +384,33 @@ describe('markdownPreview', () => {
     expect(classed(editor, 'rl-syntax')).toEqual([[0, 1]]);
   });
 
+  it('never draws a marker or a box over a caret in the spaces after it (#2331)', () => {
+    // The text starts with a space (Return split the item before one): the drawing ends at the
+    // caret, and the space after it shows, so that what is typed goes in at the caret.
+    expect(replaced(editorAt('- one\n-  two', 8))).toEqual([
+      [0, 2],
+      [6, 8],
+    ]);
+    expect(replaced(editorAt('- one\n1.  two', 9))).toEqual([
+      [0, 2],
+      [6, 9],
+    ]);
+    expect(replaced(editorAt('- one\n- [ ]  two', 12))).toEqual([
+      [0, 2],
+      [6, 12],
+    ]);
+    expect(replaced(editorAt('- one\n>   -  two', 12))).toEqual([
+      [0, 2],
+      [6, 8],
+      [10, 12],
+    ]);
+    // At the text's start, after all the spaces, the drawing takes them all, as before.
+    expect(replaced(editorAt('- one\n-  two', 9))).toEqual([
+      [0, 2],
+      [6, 9],
+    ]);
+  });
+
   it('draws bullets, numbers and boxes the same with a selection over them (#668)', () => {
     const doc = '- one\n- two\n\n1. first\n2. second\n\n- [ ] a\n- [x] b\n\nEnd';
     const drawn = (editor: Editor) => ({

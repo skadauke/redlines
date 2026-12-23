@@ -27,6 +27,7 @@ import { textPx } from './theme.ts';
 import { dragBlockAt } from '../blocks/drag.ts';
 import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
+import { leaveAhead, picturesAhead, takeAhead } from './image-ahead.ts';
 
 export { imageResolver, imageSizer, sourceOf };
 
@@ -266,12 +267,14 @@ class ImageWidget extends WidgetType {
       showAlt();
       return wrap;
     }
-    const img = document.createElement('img');
+    // A picture loaded before its line was drawn takes its image, which has its pixels (#2330).
+    const ahead = takeAhead(view, this.url);
+    const img = ahead ?? document.createElement('img');
     img.alt = this.alt;
     img.draggable = false;
     // The file is read when it is near, and its size is known before: the room is held, and the
     // page doesn't move when it arrives.
-    img.loading = 'lazy';
+    if (!ahead) img.loading = 'lazy';
     img.decoding = 'async';
     this.reserve(view, img);
     // A remote image learns nothing of the document it is in.
@@ -287,7 +290,9 @@ class ImageWidget extends WidgetType {
     };
     img.addEventListener('load', onLoad);
     img.addEventListener('error', showMissing);
-    img.src = this.url;
+    if (!ahead) img.src = this.url;
+    // An image loaded already tells no load: what its load would do is done now.
+    else if (img.complete) queueMicrotask(onLoad);
     // The image sits in a frame as big as it is, so that its handles are at its edges and as tall as
     // it: an image on a line of its own would else have them at the text column's, and one in a line of
     // text at the height of the line.
@@ -393,6 +398,16 @@ class ImageWidget extends WidgetType {
   override destroy(dom: HTMLElement): void {
     drags.get(dom)?.();
     handOver(dom);
+    // Its image, if it is still its own, is held for a scroll back (#2330).
+    const img = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
+    const owner = owners.get(dom)?.view;
+    if (img && owner && this.url !== null) {
+      // The listeners are this picture's, over its wrap and frame, which are let go: the image
+      // held keeps none of them (a late error would mark a wrap no longer drawn).
+      unbind.get(img)?.();
+      unbind.delete(img);
+      leaveAhead(owner, this.url, img);
+    }
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -796,6 +811,22 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
       image.definition !== undefined,
     ),
     imageAtom: true,
+  });
+}
+
+/**
+ * The pictures near what is drawn are loaded before their lines are (#2330): local files and `data:`
+ * pictures only, each from what its drawn picture would load. A remote picture is fetched only as
+ * its line comes near the window, as before: opening a document fetches none it doesn't show (a
+ * tracking pixel in a document someone sent), and none a pending change holds.
+ */
+export function picturesLoadedAhead(): Extension {
+  return picturesAhead((state, node) => {
+    const image = imageOfNode(state, node);
+    if (!image || sourceOf(image.src).kind === 'remote') return null;
+    const spec = imageDecoration(state, node)?.spec as { widget?: unknown } | undefined;
+    const widget = spec?.widget;
+    return widget instanceof ImageWidget ? widget.url : null;
   });
 }
 
