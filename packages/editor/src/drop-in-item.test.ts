@@ -303,14 +303,113 @@ describe('a file’s links come once it is saved: the item is asked again then (
       const written = spot!.insert(['/p/shot.png']);
       const text = editor.getDoc();
       expect(bos(text), 'Bo’s change as it was').toBe(bos(withBo));
-      if (!written) {
-        expect(text).toBe(withBo);
-        expect(notices.length).toBeGreaterThan(0);
-        return;
-      }
+      // Where the item no longer takes it, the picture goes to the list's own gap: it keeps its link.
+      expect(written, 'the picture is written').toBe(true);
+      expect(newestView(text).text).toContain('![](/p/shot.png)');
+      expect(notices).toEqual([]);
       const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
       expect(bos(applyChanges(text, rejectAll(text, mine)))).toBe(bos(withBo));
       expect(bos(applyChanges(text, acceptAll(text, mine)))).toBe(bos(withBo));
+    });
+  }
+});
+
+/**
+ * The save-time flow: a picture dropped over line `line`'s text, Bo's change arriving while the file
+ * is saved, then the links. `jump` makes the clock jump, so that the parse stops short as it does in
+ * a long list.
+ */
+function saveTime(
+  start: string,
+  line: number,
+  withBo: string,
+  parse: 'parsed' | 'unparsed' | 'jumping' = 'parsed',
+) {
+  const jump = parse === 'jumping';
+  const notices: string[] = [];
+  const editor = load(start, { tracking: true, onNotice: (m) => notices.push(m) });
+  const { view } = editor;
+  vi.spyOn(view.root, 'elementFromPoint').mockReturnValue(view.contentDOM);
+  vi.spyOn(view, 'posAtCoords').mockImplementation(
+    (at: { y: number }) => view.state.doc.line(Math.floor(at.y / 20) + 1).from,
+  );
+  const spot = editor.imageSpot({ x: 10, y: (line - 1) * 20 + 10 });
+  expect(spot, 'the item’s gap').not.toBeNull();
+  let head = 0;
+  while (head < start.length && start[head] === withBo[head]) head++;
+  let tail = 0;
+  while (
+    tail < start.length - head &&
+    start[start.length - 1 - tail] === withBo[withBo.length - 1 - tail]
+  )
+    tail++;
+  if (jump) {
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 25));
+  }
+  view.dispatch({
+    changes: {
+      from: head,
+      to: start.length - tail,
+      insert: withBo.slice(head, withBo.length - tail),
+    },
+    annotations: Transaction.remote.of(true),
+  });
+  expect(editor.getDoc()).toBe(withBo);
+  if (parse === 'parsed') forceParsing(view, view.state.doc.length, 1000);
+  const written = spot!.insert(['/p/shot.png']);
+  vi.restoreAllMocks();
+  return { written, text: editor.getDoc(), notices };
+}
+
+/** Bo's marks as they were after the write, after Ada's change is accepted and rejected. */
+function expectBosKept(text: string, withBo: string) {
+  const mine = (m: { entry: { by: string } }) => m.entry.by !== 'bo';
+  expect(bos(text), 'Bo’s change as it was').toBe(bos(withBo));
+  expect(bos(applyChanges(text, rejectAll(text, mine)))).toBe(bos(withBo));
+  expect(bos(applyChanges(text, acceptAll(text, mine)))).toBe(bos(withBo));
+}
+
+describe('at save time, the list’s own gap: read to the list’s end and asked as a drop is (#2321)', () => {
+  for (const parse of ['unparsed', 'jumping'] as const) {
+    it(`a list longer than the parse reaches, Bo’s deletion of the item above meanwhile, ${parse}`, () => {
+      const items = Array.from({ length: 6000 }, (_, i) => `- item ${i} with some words in it`);
+      const start = `${items.join('\n')}\n\nAfter.\n`;
+      const withBo = byBo(start, 0, items[0]!.length + 1, '');
+      const { written, text, notices } = saveTime(start, 2, withBo, parse);
+      expectBosKept(text, withBo);
+      if (written) {
+        // Never into the middle of the list: right under it, or in the item it was dropped on.
+        const view = newestView(text).text;
+        const link = view.indexOf('![](/p/shot.png)');
+        expect(link).toBeGreaterThan(-1);
+        const inItem = view.indexOf('- item 1 with some words in it\n\n  ![](/p/shot.png)') >= 0;
+        expect(inItem || link > view.indexOf('- item 5999'), 'under the list or in its item').toBe(
+          true,
+        );
+        expect(notices).toEqual([]);
+      } else expect(notices).toHaveLength(1);
+    }, 120_000);
+  }
+
+  // Bo deletes the item above, so that the item no longer takes the picture, and has a change at
+  // the list's end, where its own gap is.
+  for (const [name, start, insert] of [
+    ['Bo inserted an item after the last', '- a\n- b\n- c\n', '\n- x'],
+    ['Bo split the last item’s end, a paragraph after', '- a\n- b\n- c\n', '\n\nafter'],
+    ['Bo split the last item’s end, before text', '- a\n- b\n- c\n\nText.\n', '\n\nmore'],
+  ] as const) {
+    it(`${name}: theirs as it was, or the notice`, () => {
+      const first = byBo(start, 0, 4, '');
+      const end = first.indexOf('- c') + 3;
+      const withBo = byBo(first, end, end, insert);
+      expect(parse(withBo).marks.filter((m) => m.entry.by === 'bo').length).toBeGreaterThan(1);
+      const { written, text, notices } = saveTime(start, 2, withBo);
+      expectBosKept(text, withBo);
+      if (written) {
+        expect(newestView(text).text).toContain('![](/p/shot.png)');
+        expect(notices).toEqual([]);
+      } else expect(notices).toHaveLength(1);
     });
   }
 });
