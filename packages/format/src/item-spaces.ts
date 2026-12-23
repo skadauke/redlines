@@ -330,3 +330,98 @@ export function itemStartSpacesAll(text: string, edits: readonly TextChange[]): 
     return spaced !== edit && spaced.from === spaced.to && spaced.insert === '' ? [] : [spaced];
   });
 }
+
+/** Text that would start a block of its own, or might: a list's marker, a quote's, a heading's,
+ * a thematic break's or a setext underline's character, a fence, a tag, a table's pipe. */
+const BLOCK_START = /^(?:[-+*_=>#<|`~]|\d{1,9}[.)])/;
+
+/** Where the line break before the line that starts at `start` (> 0) starts: a CRLF is one. */
+function lineBreakBefore(text: string, start: number): number {
+  return text[start - 1] === '\n' && text[start - 2] === '\r' ? start - 2 : start - 1;
+}
+
+/** A line's containers: quote markers and list markers, each with the white space after it. */
+const CONTAINER = /[ \t]*(>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]|$))[ \t]?/y;
+
+/**
+ * Whether a list may stand above the line that starts at `start`, inside its `depth` quotes, so
+ * that the line's text, moved to the right, could join one of its items: back over the lines above
+ * to a list marker in the same quotes (yes), or to a line with no indent in those quotes that
+ * starts a block, under a blank line or at the file's start, or to a line outside those quotes
+ * (no). Over-cautious in code, which only leaves the edit as written.
+ */
+function underList(
+  text: string,
+  start: number,
+  depth: number,
+  markers: readonly MarkerRange[],
+): boolean {
+  let at = start;
+  let flush = false;
+  while (at > 0) {
+    const end = lineBreakBefore(text, at);
+    const from = startOfLine(text, end);
+    const line = withoutMarkersIn(text, from, end, markers);
+    at = from;
+    // The text inside the line's `depth` quotes, and whether a list's marker stands there.
+    let quotes = 0;
+    let inner = depth === 0 ? 0 : -1;
+    CONTAINER.lastIndex = 0;
+    for (let m = CONTAINER.exec(line); m; m = CONTAINER.exec(line)) {
+      if (m[1] === '>') {
+        quotes++;
+        if (quotes === depth) inner = CONTAINER.lastIndex;
+      } else if (quotes === depth) return true;
+    }
+    if (inner < 0) return false;
+    const rest = line.slice(inner);
+    if (/^[ \t]*$/.test(rest)) {
+      if (flush) return false;
+      continue;
+    }
+    flush = /^[^ \t]/.test(rest);
+  }
+  return false;
+}
+
+/** The line's start up to a block's text: quote markers, a list marker and a task's box, each with
+ * the white space after it. */
+const TEXT_PREFIX = /^(?:[ \t]*>[ \t]?)*(?:[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?/;
+
+/**
+ * Where `edit` is spaces typed at the start of a block's text on its first line, where Markdown
+ * reads none: after a quote's markers, after a task's box, or at a paragraph's start outside any
+ * list, in front of text that starts no other block, and leaving fewer than four columns before
+ * the text (so not the way to indented code): the edit without those spaces; else undefined
+ * (format §3.2, #2302). The caller writes it so only where the edit as typed would take another
+ * person's pending mark into a replacement, or is refused where their mark stands in the block.
+ */
+export function paragraphStartLead(text: string, edit: TextChange): TextChange | undefined {
+  if (edit.from !== edit.to || /[\r\n]/.test(edit.insert)) return undefined;
+  const lead = /^[ \t]*/.exec(edit.insert)![0];
+  if (lead === '' || lead.includes('\t')) return undefined;
+  const { from } = edit;
+  const start = startOfLine(text, from);
+  const markers = markerRanges(parse(text));
+  const before = withoutMarkersIn(text, start, from, markers);
+  const prefix = TEXT_PREFIX.exec(before)![0];
+  const spaces = before.slice(prefix.length);
+  if (!/^ *$/.test(spaces) || spaces.length + lead.length >= 4) return undefined;
+  // Text after it on the line, past the markers there: the start of the block's text, and not
+  // a marker of another block (a list's, a quote's, a heading's, a fence, a tag, a table's row).
+  const after = withoutMarkersIn(text, from, endOfLine(text, from), markers);
+  if (!/^[^ \t|]/.test(after) || BLOCK_START.test(after)) return undefined;
+  // The block's first line: the file's, or under a line with nothing but quote markers, or one with
+  // a list marker of its own.
+  const item = /(?:[-+*]|\d{1,9}[.)])[ \t]/.test(prefix);
+  if (start > 0 && !item) {
+    const above = startOfLine(text, lineBreakBefore(text, start));
+    const line = withoutMarkersIn(text, above, lineBreakBefore(text, start), markers);
+    if (!/^[ \t>]*$/.test(line)) return undefined;
+  }
+  // Outside any list: the spaces could take a paragraph into a list item above.
+  const depth = prefix.split('>').length - 1;
+  if (!item && underList(text, start, depth, markers)) return undefined;
+  if (!inHeadingText(text, start, from, markers)) return undefined;
+  return { from, to: from, insert: edit.insert.slice(lead.length) };
+}
