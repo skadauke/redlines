@@ -136,7 +136,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/blocks/edits.ts',
     'TAKES_IN',
     'alert',
-    "Return at the start of a list's first task item whose text holds another person's mark, with no line of text above it to write the new item at: every write takes the mark into a replacement, so the key asks to make the edit without tracking (#2368)",
+    "Return at the start of a list's first task item whose text holds another person's mark, with no line of text above it, where the tracked layer writes the new line as a replacement that takes the mark in (a `*` list's typed bullet read as a delimiter, #2393): the key asks to make the edit without tracking, which keeps every mark (#2368)",
   ],
   ['packages/editor/src/blocks/joins.ts', 'ABSORBED', 'widen', 'inventory #8'],
   ['packages/editor/src/blocks/joins.ts', 'BELOW_CHANGES', 'widen', 'inventory #7'],

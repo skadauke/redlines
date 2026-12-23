@@ -25,7 +25,7 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { acceptChoices, calloutHead, trackingField } from '../tracked/typing.ts';
+import { acceptChoices, calloutHead, setTrackingEffect, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -1171,11 +1171,13 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       userEvent: 'input.break',
       caretAt: start,
     };
-    // A list's first task item whose own text holds another person's pending mark: where the
-    // tracked layer writes the item's new line as a replacement of the item that takes in their
-    // mark, with no line of text above it in its container to write the new item at the end of, no
-    // write keeps it, and the key asks to make the edit without tracking, which keeps every mark
-    // (#2368). Tried only there: no other key pays for it.
+    // A list's first task item whose own text holds another person's pending mark, with no line of
+    // text above it in its container to write the new item at the end of: where the tracked layer
+    // writes the item's new line as a replacement of the item that takes in their mark (in a list
+    // of `*`, whose typed bullet the format reads as an emphasis delimiter, #2393), the key asks to
+    // make the edit without tracking, which keeps every mark (#2368). Never to accept their change
+    // (#2202): the edit Track Changes off makes is the one asked about. Tried only there: no other
+    // key pays for it.
     if (
       !done &&
       tracking &&
@@ -1184,7 +1186,12 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       othersMarkAt(state, item.line.from, block.lines.to) &&
       takesOthersIn(state, edit)
     ) {
-      return { ...nothing(state), refusal: TAKES_IN };
+      const untracked = planReturn(state.update({ effects: setTrackingEffect.of(false) }).state);
+      return {
+        ...nothing(state),
+        refusal: TAKES_IN,
+        ...(untracked && !untracked.refusal ? { untracked } : {}),
+      };
     }
     return done ? { ...done, fallback: edit } : edit;
   }

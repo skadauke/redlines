@@ -3,9 +3,13 @@
 // in the list (#2368). In a quote or a callout under a line of its own text, the new item and the
 // blank line it needs go in at the end of that line, one insertion, as in the text of an item: Bo's
 // marks stay his, and it reads as Track Changes off. Where a task item's own text holds Bo's mark and
-// no such line is above it, no write keeps the mark: the key asks to make the edit without tracking.
+// no such line is above it, the format folds the mark (#2393): the key asks to make the edit without
+// tracking, and never to accept Bo's change.
 import { applyChanges, newestView, parse, reject, TAKES_IN } from '@redlines/format';
-import { describe, expect, it } from 'vitest';
+import { forceParsing } from '@codemirror/language';
+import { runScopeHandlers } from '@codemirror/view';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createEditor, type Editor, type UntrackedAnswer } from '../index.ts';
 import { expectSound, readAs } from '../../../format/src/oracle.ts';
 import { checkInvariants, runScript } from './script.ts';
 
@@ -86,15 +90,69 @@ const asked = [
   'tt⏎⏎* [ ] ‸aa<del xx>⏎* [ ] bb',
 ];
 
+/** Return pressed at the start of the first item's text in a real editor whose host asks, answered
+ * with `answer`: the file after, and the questions asked. */
+async function answered(file: string, answer: UntrackedAnswer) {
+  const asked: { reason: string; title: string }[] = [];
+  const parent = document.createElement('div');
+  document.body.append(parent);
+  const editor = createEditor(parent, {
+    doc: file,
+    author: { handle: 'ada', name: 'Ada' },
+    tracking: true,
+    view: 'redlines',
+    askUntracked: {
+      ask: (reason, words) => {
+        asked.push({ reason, title: words.title });
+        return Promise.resolve(answer);
+      },
+      skip: () => false,
+    },
+  });
+  open.push(editor);
+  const { view } = editor;
+  // (In the editor's own text, whose line breaks are one character each.)
+  const box = /\[[ x]\] /.exec(view.state.doc.toString())!;
+  view.dispatch({ selection: { anchor: box.index + box[0].length } });
+  forceParsing(view, view.state.doc.length, 5000);
+  runScopeHandlers(
+    view,
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    'editor',
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  return { file: editor.getDoc(), asked };
+}
+
+const open: Editor[] = [];
+afterEach(() => {
+  for (const editor of open.splice(0)) editor.destroy();
+  document.body.replaceChildren();
+});
+
 describe("Return at the start of a first task item that holds Bo's mark, nothing above: asked (#2368)", () => {
   for (const shape of asked)
-    for (const eol of ['lf', 'crlf'] as const)
-      it(`${shape} (${eol})`, () => {
+    for (const eol of ['lf', 'crlf'] as const) {
+      it(`${shape} (${eol}): asks to make it without tracking, never to accept Bo's change`, async () => {
         const on = run(shape, eol, true);
         // Nothing is written until the person answers; Bo's mark is never taken in.
         expect(on.refusals).toEqual([TAKES_IN]);
         expect(on.file).toBe(on.start);
+        const off = run(shape, eol, false);
+        const made = await answered(on.start, 'make');
+        expect(made.asked.map((question) => question.reason)).not.toContain('accept-pending');
+        expect(made.asked).toHaveLength(1);
+        // Make: Track Changes off's file, Bo's mark live.
+        expect(body(made.file)).toBe(body(off.file));
+        expect(bos(made.file)).toBe(bos(on.start));
       });
+      it(`${shape} (${eol}): Cancel leaves the file as it was`, async () => {
+        const on = run(shape, eol, true);
+        const cancelled = await answered(on.start, 'cancel');
+        expect(cancelled.asked).toHaveLength(1);
+        expect(cancelled.file).toBe(on.start);
+      });
+    }
 });
 
 describe("Return at the start of a first plain item whose text starts with Bo's insertion (#2368)", () => {
