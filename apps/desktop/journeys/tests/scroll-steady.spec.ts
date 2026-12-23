@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, known, test, type Journey } from '../src/journey.ts';
+import { expect, test, type Journey } from '../src/journey.ts';
 import {
   type Frame,
   jumps,
@@ -483,47 +483,44 @@ test.describe('the view holds still while it is scrolled @views', () => {
     );
   });
 
-  // A fling faster than CodeMirror draws ahead of (560 px an event) still moves the text further
-  // than the wheel turned in two places of the long document, by about 95 px: a list item's lines
-  // are counted a little short and the lines that continue it a little long, which cancel over
-  // the page but not where the fling draws them under the window's top edge.
-  known(
-    1875,
-    'a fling up from where a press in the scrollbar took the long document, through lines never drawn',
-    /further than the wheel|against the wheel/,
-    async ({ start, page }, info) => {
-      const hover = hoverErrors(page);
-      const j = await start();
-      await open(j, fixture('Long document.md'));
-      await page.mouse.move(640, 420);
-      await page.evaluate(() => {
-        const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
-        scroller.scrollTop = 0.55 * (scroller.scrollHeight - scroller.clientHeight);
-      });
-      await page.waitForTimeout(400);
-      await j.settle();
-      const counted = await blockHeights(page);
-      await startRecording(page);
-      await wheel(page, -1, 60, [[60, 560]]);
-      const up = await stopRecording(page);
-      // The lines the fling drew that hold more or less than they were counted at, for the issue.
-      const off = Object.entries(await blockHeights(page))
-        .map(([line, [height, text]]) => ({
-          line,
-          text,
-          by: height - (counted[Number(line)]?.[0] ?? height),
-        }))
-        .filter(({ by }) => Math.abs(by) >= 8)
-        .map(
-          ({ line, text, by }) =>
-            `line ${line} “${text}”: ${by > 0 ? '+' : ''}${Math.round(by)} px`,
-        );
-      info.annotations.push({ type: 'counted off', description: off.join('; ') });
-      hold(up, -1, 'a fling up', false);
-      expect(
-        hover,
-        'the check of what is under the pointer read no line not drawn (#1854)',
-      ).toEqual([]);
-    },
-  );
+  // A fling faster than CodeMirror draws ahead of (560 px an event) moved the text further than
+  // the wheel turned in two places of the long document, by 65–95 px: the lines it drew under the
+  // window's top edge had been counted short (a list item's hard-wrapped lines, a gap of lines not
+  // drawn counted as CodeMirror counts it, and letters wider than the sample's), and each
+  // correction moved the lines under them (`text-size.ts`, `space-estimate.ts`, #1972).
+  test('a fling up from where a press in the scrollbar took the long document, through lines never drawn (#1875, #1972)', async ({
+    start,
+    page,
+  }, info) => {
+    const hover = hoverErrors(page);
+    const j = await start();
+    await open(j, fixture('Long document.md'));
+    await page.mouse.move(640, 420);
+    await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>('.rl-scroller')!;
+      scroller.scrollTop = 0.55 * (scroller.scrollHeight - scroller.clientHeight);
+    });
+    await page.waitForTimeout(400);
+    await j.settle();
+    const counted = await blockHeights(page);
+    await startRecording(page);
+    await wheel(page, -1, 60, [[60, 560]]);
+    const up = await stopRecording(page);
+    // The lines the fling drew that hold more or less than they were counted at, for the issue.
+    const off = Object.entries(await blockHeights(page))
+      .map(([line, [height, text]]) => ({
+        line,
+        text,
+        by: height - (counted[Number(line)]?.[0] ?? height),
+      }))
+      .filter(({ by }) => Math.abs(by) >= 8)
+      .map(
+        ({ line, text, by }) => `line ${line} “${text}”: ${by > 0 ? '+' : ''}${Math.round(by)} px`,
+      );
+    info.annotations.push({ type: 'counted off', description: off.join('; ') });
+    hold(up, -1, 'a fling up', false);
+    expect(hover, 'the check of what is under the pointer read no line not drawn (#1854)').toEqual(
+      [],
+    );
+  });
 });
