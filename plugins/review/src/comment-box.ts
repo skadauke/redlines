@@ -153,8 +153,13 @@ export class CommentBox {
       if (width === this.width) return;
       this.width = width;
       if (width === 0) return;
-      this.fit();
-      this.actions.resize();
+      // In the next frame: a height set in the observer's own callback is a size change it would
+      // have to report again in the same frame.
+      const view = this.field.ownerDocument.defaultView;
+      view?.requestAnimationFrame(() => {
+        this.fit();
+        this.actions.resize();
+      });
     });
     this.watcher.observe(this.field);
   }

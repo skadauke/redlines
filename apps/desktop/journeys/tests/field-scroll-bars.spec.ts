@@ -244,3 +244,38 @@ test('a draft put in its box before the box shows (Edit) is fitted when it shows
   ).toBe(true);
   await j.shot('field-edit-long');
 });
+
+test('a draft put in while its card is hidden is fitted when the card shows @views', async ({
+  start,
+}) => {
+  const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+  await j.page.setViewportSize({ width: 2400, height: 1100 });
+  await j.settle();
+  await j.page.locator('.cm-content').getByText('in the log').click();
+  const note = j.page.locator('.rl-note').first();
+  await note.getByRole('button', { name: 'Reply' }).evaluate((button) => {
+    (button as HTMLElement).click();
+  });
+  await expect(note.locator('textarea')).toBeVisible();
+  // As a kept draft comes back (`restoreReply`) into a box that isn't laid out: the card is out of
+  // the layout while the draft is put in, and shows after.
+  await note.evaluate((card: HTMLElement, text) => {
+    card.style.display = 'none';
+    const box = card.querySelector('textarea')!;
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }, LONG);
+  await j.settle();
+  await note.evaluate((card: HTMLElement) => {
+    card.style.display = '';
+  });
+  await j.settle();
+  const shown = note.locator('textarea');
+  await expect(shown).toHaveValue(LONG);
+  expect(await cut(j), 'shown').toEqual([]);
+  expect(
+    await shown.evaluate((box) => box.scrollHeight <= box.clientHeight + 1),
+    'shown: as high as its text',
+  ).toBe(true);
+  await j.shot('field-hidden-draft');
+});
