@@ -1,10 +1,12 @@
-// Code on a picture or a link (#2083): Code would show its Markdown source in place of the picture
-// or the link, which no reader then shows; the refusal says so, in place of words about the text
-// next to it. Bold and Link on the same selection are written.
+// Code on a picture or an autolink (#2083): Code would show its Markdown source in place of the
+// picture or the link, which no reader then shows; the refusal says so, in place of words about the
+// text next to it. Bold on the same selection is written. Code over a link with text goes in the
+// link's text instead (the review of #2322): the link stays, its text reads as code.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
 import { CODE_LINK, CODE_PICTURE } from './formatting.ts';
+import { expectSound } from './oracle.ts';
 import { ada, context } from './test-helpers.ts';
 
 const NESTED =
@@ -16,9 +18,7 @@ const CASES: [string, string, string][] = [
   ['See ![alt](a.png) here.\n', 'See ![alt](a.png) here.', CODE_PICTURE],
   ['See ![alt](a.png){width=50%} here.\n', '![alt](a.png){width=50%}', CODE_PICTURE],
   ['[![](a.png)](https://example.org)\n', '[![](a.png)](https://example.org)', CODE_PICTURE],
-  ['See [a](https://example.org) here.\n', '[a](https://example.org)', CODE_LINK],
   ['See <https://example.org> here.\n', '<https://example.org>', CODE_LINK],
-  ['A [ref][r] here.\n\n[r]: https://example.org\n', '[ref][r]', CODE_LINK],
   ['An ![i][r] here.\n\n[r]: https://example.org\n', '![i][r]', CODE_PICTURE],
 ];
 
@@ -34,7 +34,7 @@ describe('Code on a picture or a link (#2083)', () => {
         expect(() => untrackedFormat(text, range, code)).toThrow(words);
         expect(() => trackedFormat(text, range, code, context(ada, ['k3x9']))).toThrow(words);
       });
-      it(`writes Bold and Link there, on ${JSON.stringify(selected)} ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+      it(`writes Bold there, on ${JSON.stringify(selected)} ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
         const bold = applyChanges(
           text,
           untrackedFormat(text, range, { kind: 'inline', format: 'bold', on: true }),
@@ -43,7 +43,7 @@ describe('Code on a picture or a link (#2083)', () => {
       });
     }
 
-  it('writes Code in a link’s text, and on a picture in it', () => {
+  it('writes Code in a link’s text, and refuses it on a picture in that text', () => {
     const text = 'See [some word](https://example.org) here.\n';
     const from = text.indexOf('word');
     expect(applyChanges(text, untrackedFormat(text, { from, to: from + 4 }, code))).toBe(
@@ -69,4 +69,40 @@ describe('Code on a picture or a link (#2083)', () => {
       'See `a picture` here.\n',
     );
   });
+
+  // Code over a link with text: in the link's text, and on the text around it.
+  const LINKS: [string, string, string][] = [
+    [
+      'See [a](https://example.org) here.\n',
+      '[a](https://example.org)',
+      'See [`a`](https://example.org) here.\n',
+    ],
+    [
+      'A [ref][r] here.\n\n[r]: https://example.org\n',
+      '[ref][r]',
+      'A [`ref`][r] here.\n\n[r]: https://example.org\n',
+    ],
+    [
+      'See [ab cd](https://e.org) here.\n',
+      'See [ab cd](https://e.org) here.',
+      '`See` [`ab cd`](https://e.org) `here.`\n',
+    ],
+    ['[link with `code`](u)\n', '[link with `code`](u)', '[`link with` `code`](u)\n'],
+  ];
+  for (const eol of ['\n', '\r\n'])
+    for (const [plain, selected, written] of LINKS) {
+      const text = plain.replaceAll('\n', eol);
+      const from = text.indexOf(selected);
+      const range = { from, to: from + selected.length };
+      it(`writes Code in the link’s text, on ${JSON.stringify(selected)} ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        expect(applyChanges(text, untrackedFormat(text, range, code))).toBe(
+          written.replaceAll('\n', eol),
+        );
+        const tracked = applyChanges(
+          text,
+          trackedFormat(text, range, code, context(ada, ['k3x9', 'm7w2', 'h3k9'])).changes,
+        );
+        expectSound(selected, tracked);
+      });
+    }
 });

@@ -771,6 +771,21 @@ function planOn(planning: Planning, layout: Layout, clamp: Piece, format: Inline
   for (const { format: other, open, close } of layout.spans) {
     if (other === format) skip.push({ from: open.from, to: close.to });
   }
+  // Code over a link's syntax goes in the link's text instead: the link stays, and its text reads
+  // as code (`[`a`](u)`), as code on the text alone writes it (#2083 review). A picture, whose
+  // alt text isn't shown, and an autolink, which has no text apart from its address, are left to
+  // the rules below.
+  const linkTexts: Range[] = [];
+  if (format === 'code') {
+    for (const hit of layout.hits) {
+      if ((hit.kind !== 'link' && hit.kind !== 'reference') || !hit.text) continue;
+      if (hit.to <= start.from || start.to <= hit.from) continue;
+      if (layout.v.slice(Math.max(0, hit.from - 1), hit.from + 1).includes('!')) continue;
+      if (hit.text.from <= start.from && start.to <= hit.text.to) continue;
+      skip.push({ from: hit.from, to: hit.text.from }, { from: hit.text.to, to: hit.to });
+      linkTexts.push(hit.text);
+    }
+  }
   for (const seg of formatSegmentsIn(planning, layout)) {
     if (!overlaps(seg, start)) continue;
     const index = seg.ops.findIndex((op) => op.name === format && op.sign === '-');
@@ -783,7 +798,10 @@ function planOn(planning: Planning, layout: Layout, clamp: Piece, format: Inline
   const holders = holdersIn(planning, layout);
   for (const free of without(overAtoms(layout, start), skip)) {
     for (const cut of nested(layout, free, nesters)) {
-      const piece = aroundSyntax(layout, cut, nesters);
+      let piece = aroundSyntax(layout, cut, nesters);
+      // Inside the link's text it stays: around the link it would show the link's Markdown.
+      const text = linkTexts.find((r) => r.from <= cut.from && cut.to <= r.to);
+      if (text) piece = { from: Math.max(piece.from, text.from), to: Math.min(piece.to, text.to) };
       assertPaired(layout, piece, format);
       const [left, right] = syntaxFor(format, layout.v.slice(piece.from, piece.to));
       steps.push(wrapStep(planning, layout, holders, piece, left, right, `+${format}`));
