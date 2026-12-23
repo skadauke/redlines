@@ -625,7 +625,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/formatting.ts',
     'CODE_LINK',
     'disable',
-    '#2083: Code on a link would show its Markdown in place of the link; the editor grays Code there with these words',
+    '#2083: Code on an autolink would show its Markdown in place of the link (it has no text apart from its address; a link with text takes Code in its text); the editor grays Code there with these words',
   ],
   [
     'packages/format/src/formatting.ts',

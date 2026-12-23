@@ -7,7 +7,7 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, type Text, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
@@ -70,6 +70,7 @@ import {
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
   TYPE_QUOTE_PARAGRAPHS,
+  untrackedFormat,
   untrackedWhat,
 } from '@redlines/format';
 import type { Plugin } from '@redlines/plugin-api';
@@ -715,34 +716,46 @@ function inlineReason(state: EditorState): string | undefined {
   return undefined;
 }
 
-/** Code's reason: an inline command's, or, where the selection holds a whole picture or link, that
- * Code would show its Markdown in place of it, in the words the format library refuses it in: the
- * picture named first where the selection holds some of one, and not only its alt text (#2083). */
+/** The last selection Code was asked about, and the format's answer (#2083 review). */
+let codeAsked: { doc: Text; from: number; to: number; reason: string | undefined } | undefined;
+
+/**
+ * Why Code is off: the format refuses it with its words for a picture or an autolink, whose
+ * Markdown it would show in place of the picture or the link (#2083). Only where the selection
+ * holds a whole one is the format asked, and its answer kept for that selection; anywhere else
+ * Code keeps its other reasons, and the command its own words.
+ */
 function codeReason(state: EditorState): string | undefined {
   const reason = inlineReason(state);
   if (reason !== undefined) return reason;
   const range = formatTarget(state);
   if (!range) return undefined;
   let whole = false;
-  let picture = false;
   ensureSyntaxTree(state, range.to, 50)?.iterate({
     from: range.from,
     to: range.to,
     enter: (node) => {
+      if (whole) return false;
       if (node.to <= range.from || range.to <= node.from) return undefined;
-      if (node.name !== 'Image' && node.name !== 'Link' && node.name !== 'Autolink') {
-        return undefined;
-      }
+      if (node.name !== 'Image' && node.name !== 'Autolink') return undefined;
       if (range.from <= node.from && node.to <= range.to) whole = true;
-      // In a link's text or a picture's alt text only: code there reads as code in the link.
-      const [open, close] = node.node.getChildren('LinkMark');
-      if (open && close && open.to <= range.from && range.to <= close.from) return undefined;
-      if (node.name === 'Image') picture = true;
       return undefined;
     },
   });
-  if (!whole) return undefined;
-  return picture ? CODE_PICTURE : CODE_LINK;
+  // Code on already: the command takes it off, which shows no Markdown.
+  if (!whole || atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
+  if (codeAsked?.doc === state.doc && codeAsked.from === range.from && codeAsked.to === range.to) {
+    return codeAsked.reason;
+  }
+  let answer: string | undefined;
+  try {
+    untrackedFormat(state.doc.toString(), range, { kind: 'inline', format: 'code', on: true });
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    if (error.message === CODE_PICTURE || error.message === CODE_LINK) answer = error.message;
+  }
+  codeAsked = { doc: state.doc, from: range.from, to: range.to, reason: answer };
+  return answer;
 }
 
 /**

@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-// Code is grayed on a picture or a link, with words that name it (#2083): Code would show the
-// Markdown in place of the picture or the link. Bold stays enabled there, and Code in a link's text.
+// Code is grayed on a picture or an autolink, with words that name it (#2083): Code would show the
+// Markdown in place of the picture or the link. It is grayed only where the format refuses it so
+// (the review of #2322): brackets that are no link, Code taken off beside a link, and a link with
+// text, whose text Code goes in, are not grayed, and are written. Bold stays enabled there.
 import { forceParsing } from '@codemirror/language';
-import { CODE_LINK, CODE_PICTURE } from '@redlines/format';
+import { CODE_LINK, CODE_PICTURE, newestView } from '@redlines/format';
 import { createEditor, type Editor } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFormatting } from './index.ts';
@@ -46,9 +48,7 @@ describe('Code on a picture or a link (#2083)', () => {
       [NESTED, '![](images/shot-1.jpg)', CODE_PICTURE],
       ['See ![alt](a.png) here.\n', 'See ![alt](a.png) here.', CODE_PICTURE],
       ['[![](a.png)](https://example.org)\n', '[![](a.png)](https://example.org)', CODE_PICTURE],
-      ['See [a](https://example.org) here.\n', '[a](https://example.org)', CODE_LINK],
       ['See <https://example.org> here.\n', '<https://example.org>', CODE_LINK],
-      ['A [ref][r] here.\n\n[r]: https://example.org\n', '[ref][r]', CODE_LINK],
       ['An ![i][r] here.\n\n[r]: https://example.org\n', '![i][r]', CODE_PICTURE],
     ] as const) {
       it(`grays Code on ${JSON.stringify(selected)}, ${label}`, () => {
@@ -69,5 +69,29 @@ describe('Code on a picture or a link (#2083)', () => {
         undefined,
       );
     });
+  }
+
+  for (const tracking of [false, true]) {
+    const label = tracking ? 'Track Changes on' : 'Track Changes off';
+    for (const [doc, selected, written] of [
+      ['Use arr[i] here.\n', 'arr[i]', 'Use `arr[i]` here.'],
+      ['See [note] here.\n', 'See [note] here.', '`See [note] here.`'],
+      ['He said [sic] so.\n', 'He said [sic] so.', '`He said [sic] so.`'],
+      [
+        'See [a](https://example.org) here.\n',
+        '[a](https://example.org)',
+        'See [`a`](https://example.org) here.',
+      ],
+      ['A [ref][r] here.\n\n[r]: https://example.org\n', '[ref][r]', 'A [`ref`][r] here.'],
+      ['[link with `code`](u)\n', '[link with `code`](u)', '[`link with` `code`](u)'],
+      ['Mix `code` and [a](u)\n', '`code` and [a](u)', 'Mix code and [a](u)'],
+    ] as const) {
+      it(`leaves Code on, and writes it, on ${JSON.stringify(selected)}, ${label}`, () => {
+        const { code, editor } = reasons(doc, selected, tracking);
+        expect(code).toBeUndefined();
+        expect(editor.commands.run('format.code')).toBe(true);
+        expect(newestView(editor.getDoc()).text).toContain(written);
+      });
+    }
   }
 });
