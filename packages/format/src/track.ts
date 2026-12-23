@@ -1779,7 +1779,8 @@ function coverBreaks(
       // her own new text, so the split is cancelled with its break, and the break is typed again
       // with what replaces the marker, its line breaks as new splits (#2367). Moved past the
       // prefix, the change would leave the marker it replaces in place.
-      if (insidePrefix && to <= found.end && from > found.start && from < to) {
+      // Not white space alone, which turns the item into code or a blank line, refused as before.
+      if (insidePrefix && to <= found.end && from > found.start && from < to && /\S/.test(typed)) {
         lead = visibleText(plan.text, plan.markers, found.start, from);
         tail = visibleText(plan.text, plan.markers, to, found.end);
         retype = true;
