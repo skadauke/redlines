@@ -2093,6 +2093,8 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
   if (!LIST_LINE.test(line) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(line)) return false;
   // A change's marker in the list keeps the write it had: the list's replacement would hold that
   // change in its old text. Only the list's lines are read, up to its first.
+  // A list's item must be above: lines indented under code are no list's.
+  let firstItem: string | undefined;
   for (let end = blank - 1; end > 0;) {
     const from = lineStart(text, end);
     const here = text.slice(from, end);
@@ -2100,10 +2102,11 @@ function itemsBelowList(text: string, edit: TextChange, start: number): boolean 
     if (/^[ \t>]*\r?$/.test(here)) {
       const above = from > 0 ? text.slice(lineStart(text, from - 1), from - 1) : '';
       if (!LIST_LINE.test(above) && !/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(above)) break;
-    }
+    } else if (LIST_LINE.test(here)) firstItem = here;
+    else if (!/^(?:[ \t]*>)*(?: {2,}|\t)[^ \t]/.test(here)) break;
     end = from - 1;
   }
-  return true;
+  return firstItem !== undefined;
 }
 
 /**

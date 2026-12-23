@@ -4592,12 +4592,16 @@ already, so that no blank line is added to the file. A text that ends in two or 
 delimiter, a risky line or an atomic block, or that is only line breaks, keeps the closer rule below
 (`widen.ts`, `tryRung`).
 
-Items written on an empty line one blank line below a list, which the newest view reads as items of
-that list, are a replacement of the list (#2215): an insertion's opener alone on its line between
-the two would be an HTML block that ends the list for a reader that doesn't know the markers. At the
-end of the body, where no block follows, the list's unit takes in the blank lines the items are
-written on. Items that end in a line break, or that stand past two blank lines, are not this case,
-nor is a list that holds a change's marker, whose replacement would hold that change in its old text.
+Items written on an empty line one blank line below a list (lines of more than one item, each
+starting with a list marker of any kind) are written as a replacement of the list's last item, the
+blank lines with it (#2215): an insertion's opener alone on its line between them would be an HTML
+block that ends the list for a reader that doesn't know the markers, and changes how loose it
+reads. The replacement's old text is the last item and the blank lines; its new text adds the
+items; the block after the list is not in it. Where that unit can't be written, the list's own
+unit is tried, unless a change's marker is in the block after the items, which it would take in.
+Not this case: items that end in a line break, items past two blank lines, one item alone, lines
+below indented code (no list's), and a list that holds a change's marker, whose replacement would
+hold that change in its old text. Only these edits reach over blank lines into a unit.
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

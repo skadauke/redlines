@@ -67,3 +67,20 @@ describe('the replacement is the list’s last item, never the block after it', 
     });
   }
 });
+
+describe('lines indented under code are no list: the items are not this case', () => {
+  it('items below indented code', () => {
+    const text = 'para\n\n    code\n\n\n\nafter\n';
+    const at = text.indexOf('code\n\n') + 6;
+    let file = text;
+    try {
+      file = applyChanges(
+        text,
+        trackedEdits(text, [{ from: at, to: at, insert: '3. pqa\n4. pqb' }], ctx).changes,
+      );
+    } catch {
+      // refused: as before
+    }
+    expect(file, 'no replacement of the code').not.toMatch(/<!--sub [a-z0-9]{4}  {3}code/);
+  });
+});
