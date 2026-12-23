@@ -25,7 +25,7 @@ import { shownRuns } from '../tracked/corrections.ts';
 import { parsedField, viewModeField } from '../tracked/field.ts';
 import { textPx } from './theme.ts';
 import { dragBlockAt } from '../blocks/drag.ts';
-import { handleDots, objectHandleDescription, objectHandleLabel } from './handles.ts';
+import { handleDots, markScale, objectHandleDescription, objectHandleLabel } from './handles.ts';
 import { imageResolver, imageSizer, reserveSize, sourceOf } from './image-source.ts';
 
 export { imageResolver, imageSizer, sourceOf };
@@ -132,7 +132,8 @@ const LEAST_WIDTH = 24;
 /** How near the image's own size a drag ends to give the image its own size again, in px. */
 const SNAP = 4;
 
-/** The width of a resize handle's strip (the theme's `.rl-image-handle`). */
+/** The width of a resize handle's strip at 100% (the theme's `.rl-image-handle`), which follows the
+ * text size within limits (`markScale`, #2357). */
 const HANDLE_WIDTH = 14;
 
 /** The text column's width at `line`, in px as it is on screen: what an image may fill. */
@@ -563,9 +564,10 @@ function readHandles(
   const line = wrap.closest('.cm-line')?.getBoundingClientRect();
   const box = frame.getBoundingClientRect();
   if (!line || box.width === 0) return null;
+  const width = HANDLE_WIDTH * markScale(frame);
   return {
-    left: box.left - HANDLE_WIDTH < line.left,
-    right: box.right + HANDLE_WIDTH > line.right,
+    left: box.left - width < line.left,
+    right: box.right + width > line.right,
   };
 }
 

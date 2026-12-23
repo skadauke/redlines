@@ -344,6 +344,53 @@ describe('row grips', () => {
   });
 });
 
+describe('the handles follow the text size, within limits (#2357)', () => {
+  const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
+  const corner = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-table-select');
+
+  // The text size, and the handles' scale: held between 75% and 150%.
+  for (const [text, scale] of [
+    [0.25, 0.75],
+    [0.5, 0.75],
+    [1, 1],
+    [1.25, 1.25],
+    [2, 1.5],
+    [4, 1.5],
+  ] as const) {
+    it(`at ${text * 100}%, the grips, the + and the table's handle are ${scale} times their size`, () => {
+      const editor = mount();
+      // Where the app sets it, the root, the editor inherits it; happy-dom reads an element's own.
+      editor.view.contentDOM.style.setProperty('--rl-text-scale', String(text));
+      move(editor, LEFT + 50, rowY(2));
+      const row = grip(editor);
+      // Its reach ends 2 px (scaled) before the table, and it is as tall as its span (26 px), scaled.
+      const left = parseFloat(row?.style.left ?? '');
+      expect(left).toBe(Math.round(LEFT - 16 * scale));
+      expect(parseFloat(row?.style.height ?? '')).toBe(Math.round(26 * scale));
+      // The table's handle, a 24 px square, at its top left corner.
+      const square = corner(editor);
+      expect(parseFloat(square?.style.left ?? '')).toBe(Math.round(LEFT - 24 * scale));
+      expect(parseFloat(square?.style.top ?? '')).toBe(Math.round(TOP - 24 * scale));
+      // The column's grip, above the table, as wide as its span.
+      move(editor, LEFT + 300, TOP - 10 * scale);
+      expect(parseFloat(colGrip(editor)?.style.top ?? '')).toBe(Math.round(TOP - 16 * scale));
+      expect(parseFloat(colGrip(editor)?.style.width ?? '')).toBe(Math.round(26 * scale));
+    });
+  }
+
+  it("sizes the drawing in the style by the theme's scale, and keeps its lines", async () => {
+    const { GRIPS_STYLE } = await import('./grips.ts');
+    expect(GRIPS_STYLE).toContain(
+      '.rl-grip { width: calc(14px * var(--rl-mark-scale, 1)); height: calc(26px * var(--rl-mark-scale, 1)); }',
+    );
+    expect(GRIPS_STYLE).toContain(
+      '.rl-table-select { width: calc(24px * var(--rl-mark-scale, 1)); height: calc(24px * var(--rl-mark-scale, 1));',
+    );
+    // A 1 px line stays 1 px.
+    expect(GRIPS_STYLE).not.toMatch(/calc\(1px/);
+  });
+});
+
 describe('column grips', () => {
   const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
   const colPlus = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-plus');

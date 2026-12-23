@@ -24,6 +24,8 @@ import {
   deleteTable,
   dragBlockAt,
   handleDots,
+  markPx,
+  markScale,
   insertCols,
   insertColsAt,
   insertRows,
@@ -80,12 +82,18 @@ const EDGE_REACH = EDGE_GAP + EDGE_SIZE + 4;
  * corner, as a picture's (#1883, #1893). */
 const CORNER_SIZE = 24;
 
+/** The handles' scale (#2357): the text size held between 75% and 150%, as the theme's
+ * `--rl-mark-scale`, read where the pointer shows them. Every length above is at 100%, and `m` gives
+ * it at that scale; the style's lengths are scaled in CSS. */
+let mark = 1;
+const m = (px: number): number => px * mark;
+
 export const GRIPS_STYLE = `
 .rl-grips { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: visible; }
 .rl-grips > * { pointer-events: auto; }
 .rl-plus, .rl-col-plus {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-  width: 18px; height: 22px; user-select: none; font-size: var(--rl-size-ui); line-height: 1;
+  width: ${markPx(18)}; height: ${markPx(22)}; user-select: none; font-size: var(--rl-size-ui); line-height: 1;
 }
 .rl-edge-add, .rl-table-select {
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
@@ -114,16 +122,16 @@ export const GRIPS_STYLE = `
   border-color: var(--rl-ink-3); color: var(--rl-ink);
 }
 .rl-edge-add:active { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
-.rl-plus svg, .rl-col-plus svg, .rl-edge-add svg { pointer-events: none; }
-.rl-edge-col { width: ${EDGE_SIZE}px; }
+.rl-plus svg, .rl-col-plus svg, .rl-edge-add svg { width: ${markPx(11)}; height: ${markPx(11)}; pointer-events: none; }
+.rl-edge-col { width: ${markPx(EDGE_SIZE)}; }
 /* The table's object handle (#1883): a ${CORNER_SIZE} px reach at its top left whose square, 2 px in,
    is drawn as every handle is, with six dots. A drag from it moves the whole table. */
-.rl-table-select { width: ${CORNER_SIZE}px; height: ${CORNER_SIZE}px; cursor: grab; color: var(--rl-ink-2); }
+.rl-table-select { width: ${markPx(CORNER_SIZE)}; height: ${markPx(CORNER_SIZE)}; cursor: grab; color: var(--rl-ink-2); }
 .rl-table-select::before {
   content: ''; position: absolute; inset: 2px; box-sizing: border-box;
   border: 1px solid var(--rl-ink-3); border-radius: 6px; background: var(--rl-card);
 }
-.rl-table-select svg { position: relative; pointer-events: none; }
+.rl-table-select svg { position: relative; width: ${markPx(8)}; height: ${markPx(12)}; pointer-events: none; }
 .rl-table-select:hover { color: var(--rl-ink); }
 .rl-table-select:hover::before { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
 .rl-table-select:active { cursor: grabbing; color: var(--rl-card); }
@@ -135,14 +143,14 @@ export const GRIPS_STYLE = `
   position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
   cursor: grab; user-select: none;
 }
-.rl-grip { width: ${GRIP_REACH}px; height: ${GRIP_SPAN}px; }
-.rl-col-grip { width: ${GRIP_SPAN}px; height: ${GRIP_REACH}px; }
+.rl-grip { width: ${markPx(GRIP_REACH)}; height: ${markPx(GRIP_SPAN)}; }
+.rl-col-grip { width: ${markPx(GRIP_SPAN)}; height: ${markPx(GRIP_REACH)}; }
 .rl-grip::before, .rl-col-grip::before {
   content: ''; box-sizing: border-box; border: 1px solid var(--rl-ink-3); border-radius: 3px;
   background: var(--rl-card);
 }
-.rl-grip::before { width: 6px; height: 22px; }
-.rl-col-grip::before { width: 22px; height: 6px; }
+.rl-grip::before { width: ${markPx(6)}; height: ${markPx(22)}; }
+.rl-col-grip::before { width: ${markPx(22)}; height: ${markPx(6)}; }
 /* Under the pointer it keeps its size (#1369). */
 .rl-grip:hover::before, .rl-col-grip:hover::before { background: var(--rl-pressed); border-color: var(--rl-ink-2); }
 .rl-grip:active::before, .rl-col-grip:active::before { background: var(--rl-ink-2); border-color: var(--rl-ink-2); }
@@ -236,24 +244,24 @@ function installStyle(): void {
  * changed row, and a handle is drawn over it). It never goes off the window (4 px in).
  */
 export function gripLeft(tableLeft: number, editorLeft: number): number {
-  return Math.max(4, tableLeft - GRIP_GAP - GRIP_REACH) - editorLeft;
+  return Math.max(4, tableLeft - m(GRIP_GAP) - m(GRIP_REACH)) - editorLeft;
 }
 
 /** Where the + between rows stands: where the row handle's reach ends, 18 px wide and, as the handle
  * does, 2 px from the table, so that the + comes up under the pointer where the handle was. */
 export function plusLeft(tableLeft: number, editorLeft: number): number {
-  return Math.max(4, tableLeft - GRIP_GAP - 18) - editorLeft;
+  return Math.max(4, tableLeft - m(GRIP_GAP) - m(18)) - editorLeft;
 }
 
 /** Whether the pointer is over the table's corner square, which a + at the first boundary would cover. */
 function inCorner(drawn: { left: number; top: number }, x: number, y: number): boolean {
-  const left = drawn.left - CORNER_SIZE;
-  const top = drawn.top - CORNER_SIZE;
-  return x >= left && x <= left + CORNER_SIZE && y >= top && y <= top + CORNER_SIZE;
+  const left = drawn.left - m(CORNER_SIZE);
+  const top = drawn.top - m(CORNER_SIZE);
+  return x >= left && x <= left + m(CORNER_SIZE) && y >= top && y <= top + m(CORNER_SIZE);
 }
 
 /** How far above the table a column handle's reach begins. */
-export const colGripTop = (tableTop: number): number => tableTop - GRIP_GAP - GRIP_REACH;
+export const colGripTop = (tableTop: number): number => tableTop - m(GRIP_GAP) - m(GRIP_REACH);
 
 /**
  * The lowest client y a widget may take: the top of the scroll box that holds the editor, below
@@ -279,7 +287,7 @@ function visibleRight(drawn: { right: number; lines: HTMLElement[] }): number {
 /** Where Add column's strip stands (client x): just right of the table's visible end, pulled back
  * from the editor's right edge. The pointer is looked for within `EDGE_GAP` + `EDGE_SIZE` of it. */
 function colStripLeft(drawn: { right: number; lines: HTMLElement[] }, editorRight: number): number {
-  return Math.min(visibleRight(drawn) + EDGE_GAP, editorRight - EDGE_SIZE - 4);
+  return Math.min(visibleRight(drawn) + m(EDGE_GAP), editorRight - m(EDGE_SIZE) - 4);
 }
 
 /** How tall Add row's strip is: `EDGE_SIZE`, or less where the next block is near, so that it never
@@ -288,9 +296,9 @@ function rowStripHeight(drawn: { bottom: number; lines: HTMLElement[] }): number
   // The block after the table's box: the next line of the document (widgets between are skipped).
   let next = drawn.lines[0]?.closest('.rl-tbl-scroll')?.nextElementSibling ?? null;
   while (next && !next.classList.contains('cm-line')) next = next.nextElementSibling;
-  if (!next) return EDGE_SIZE;
+  if (!next) return m(EDGE_SIZE);
   const gap = next.getBoundingClientRect().top - drawn.bottom;
-  return gap > 0 ? Math.max(8, Math.min(EDGE_SIZE, gap - EDGE_GAP - 2)) : EDGE_SIZE;
+  return gap > 0 ? Math.max(8, Math.min(m(EDGE_SIZE), gap - m(EDGE_GAP) - 2)) : m(EDGE_SIZE);
 }
 
 /** A table drawn: its id, its box and the line of each of its real rows. */
@@ -341,13 +349,13 @@ function drawnTables(view: EditorView, near?: { x: number; y: number }): Drawn[]
     const table = tables.find((t) => String(t.id) === wrapper.dataset['table']);
     if (!table) continue;
     const box = wrapper.getBoundingClientRect();
-    const reach = 24 + 44;
+    const reach = m(CORNER_SIZE) + 44;
     const here =
       !near ||
       (near.x >= box.left - reach &&
-        near.x <= box.right + EDGE_REACH &&
-        near.y >= box.top - Math.max(PLUS_REACH, COL_STRIP) &&
-        near.y <= box.bottom + Math.max(PLUS_REACH, EDGE_REACH));
+        near.x <= box.right + m(EDGE_REACH) &&
+        near.y >= box.top - Math.max(PLUS_REACH, m(COL_STRIP)) &&
+        near.y <= box.bottom + Math.max(PLUS_REACH, m(EDGE_REACH)));
     if (!here) continue;
     const known = measured.get(wrapper);
     if (
@@ -569,6 +577,7 @@ class Grips {
    */
   private showAt(x: number, y: number): void {
     if (this.drag || this.menu) return;
+    mark = markScale(this.view.contentDOM);
     const tables = drawnTables(this.view, { x, y });
     this.movedOverGrips(tables, x, y);
     this.movedOverEdges(tables, x, y);
@@ -607,8 +616,8 @@ class Grips {
    * shows while the pointer is over the table or the strip above it, and stays in that strip. */
   private movedOverColumns(tables: readonly Drawn[], x: number, y: number): void {
     for (const drawn of tables) {
-      const inStrip = y >= drawn.top - COL_STRIP && y <= drawn.top + PLUS_REACH;
-      const over = y >= drawn.top - COL_STRIP && y <= drawn.bottom;
+      const inStrip = y >= drawn.top - m(COL_STRIP) && y <= drawn.top + PLUS_REACH;
+      const over = y >= drawn.top - m(COL_STRIP) && y <= drawn.bottom;
       if (!over || x < drawn.left || x > drawn.right) continue;
       const edges = colBoundariesOf(drawn.cols);
       let boundary = inStrip ? plusBoundary(x, edges) : null;
@@ -649,12 +658,12 @@ class Grips {
         !!lastCol &&
         inRows &&
         x >= lastCol.left &&
-        x <= colStripLeft(drawn, this.view.dom.getBoundingClientRect().right) + EDGE_SIZE + 4;
+        x <= colStripLeft(drawn, this.view.dom.getBoundingClientRect().right) + m(EDGE_SIZE) + 4;
       // Not where the next table's own strip above it is: Add row would cover its handles.
       const crowded = [...this.view.contentDOM.querySelectorAll<HTMLElement>('.rl-tbl')].some(
         (el) => {
           const top = el.getBoundingClientRect().top;
-          return top > drawn.bottom && top - COL_STRIP < drawn.bottom + EDGE_REACH;
+          return top > drawn.bottom && top - m(COL_STRIP) < drawn.bottom + m(EDGE_REACH);
         },
       );
       const row =
@@ -662,9 +671,12 @@ class Grips {
         !!lastRow &&
         inColumns &&
         y >= lastRow.top &&
-        y <= drawn.bottom + EDGE_GAP + rowStripHeight(drawn) + 4;
+        y <= drawn.bottom + m(EDGE_GAP) + rowStripHeight(drawn) + 4;
       const corner =
-        x >= drawn.left - 24 && x <= drawn.right && y >= drawn.top - COL_STRIP && y <= drawn.bottom;
+        x >= drawn.left - m(CORNER_SIZE) &&
+        x <= drawn.right &&
+        y >= drawn.top - m(COL_STRIP) &&
+        y <= drawn.bottom;
       if (!col && !row && !corner) continue;
       this.edgeOf = drawn;
       this.showEdge('addCol', col);
@@ -743,15 +755,15 @@ class Grips {
     } else if (which === 'addRow') {
       el.style.left = `${Math.round(drawn.left - base.left)}px`;
       const height = rowStripHeight(drawn);
-      el.style.top = `${Math.round(drawn.bottom + EDGE_GAP - base.top)}px`;
+      el.style.top = `${Math.round(drawn.bottom + m(EDGE_GAP) - base.top)}px`;
       el.style.width = `${Math.round(Math.max(0, drawn.right - drawn.left))}px`;
       el.style.height = `${Math.round(height)}px`;
       // Too low for the glyph: the strip is a thin bar, and the hint says what it is.
       const glyph = height >= 16;
       if (!!el.querySelector('svg') !== glyph) el.replaceChildren(...(glyph ? [plusGlyph()] : []));
     } else {
-      el.style.left = `${Math.round(Math.max(4, drawn.left - CORNER_SIZE) - base.left)}px`;
-      el.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - CORNER_SIZE) - base.top)}px`;
+      el.style.left = `${Math.round(Math.max(4, drawn.left - m(CORNER_SIZE)) - base.left)}px`;
+      el.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - m(CORNER_SIZE)) - base.top)}px`;
     }
   }
 
@@ -855,7 +867,7 @@ class Grips {
     }
     const base = this.view.dom.getBoundingClientRect();
     // Above the column, just over the table's edge, and never above the window's top.
-    const span = Math.max(8, Math.min(GRIP_SPAN, rect.right - rect.left));
+    const span = Math.max(8, Math.min(m(GRIP_SPAN), rect.right - rect.left));
     const centered = rect.left + (rect.right - rect.left - span) / 2 - base.left;
     grip.style.width = `${Math.round(span)}px`;
     grip.style.left = `${Math.round(Math.max(4, Math.min(centered, base.width - span - 4)))}px`;
@@ -886,8 +898,8 @@ class Grips {
       this.colPlus = plus;
       this.colPlusLine = line;
     }
-    this.colPlus.style.left = `${Math.round(x - 9 - base.left)}px`;
-    this.colPlus.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - COL_STRIP + 2) - base.top)}px`;
+    this.colPlus.style.left = `${Math.round(x - m(9) - base.left)}px`;
+    this.colPlus.style.top = `${Math.round(Math.max(visibleTop(this.view), drawn.top - m(COL_STRIP) + 2) - base.top)}px`;
     if (this.colPlusLine) {
       this.colPlusLine.style.left = `${Math.round(x - base.left)}px`;
       this.colPlusLine.style.top = `${Math.round(drawn.top - base.top)}px`;
@@ -1056,7 +1068,7 @@ class Grips {
     const base = this.view.dom.getBoundingClientRect();
     const left = gripLeft(at.drawn.left, base.left);
     // As tall as its row when the row is shorter than the usual reach, so it never stands over the next.
-    const span = Math.max(8, Math.min(GRIP_SPAN, rect.bottom - rect.top));
+    const span = Math.max(8, Math.min(m(GRIP_SPAN), rect.bottom - rect.top));
     grip.style.left = `${Math.round(left)}px`;
     grip.style.height = `${Math.round(span)}px`;
     grip.style.top = `${Math.round(rect.top + (rect.bottom - rect.top - span) / 2 - base.top)}px`;
@@ -1087,7 +1099,7 @@ class Grips {
       this.plusLine = line;
     }
     this.plus.style.left = `${Math.round(plusLeft(drawn.left, base.left))}px`;
-    this.plus.style.top = `${Math.round(y - 11 - base.top)}px`;
+    this.plus.style.top = `${Math.round(y - m(11) - base.top)}px`;
     if (this.plusLine) {
       this.plusLine.style.left = `${Math.round(drawn.left - base.left)}px`;
       this.plusLine.style.width = `${Math.round(Math.max(0, drawn.right - drawn.left))}px`;
