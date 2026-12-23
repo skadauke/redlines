@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dirname, '..');
 
 /** The list when the lint came in (#2261): no file is added, and no count goes up. */
 const CEILING: Record<string, number> = {
-  'packages/format/src/track.ts': 36,
+  'packages/format/src/track.ts': 34,
   'packages/format/src/formatting.ts': 21,
   'packages/format/src/ledger-write.ts': 13,
   'packages/format/src/table-widen.ts': 5,
