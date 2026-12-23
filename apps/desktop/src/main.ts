@@ -121,6 +121,7 @@ import {
   createNativeMenu,
   installPlusKeys,
   installShortcuts,
+  installTextSystemKeys,
   type NativeMenu,
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
@@ -3317,8 +3318,11 @@ if (isTauri) {
   // The zoom rows were disabled until now.
   render();
   // ⌘+ typed as "+" reaches Zoom In through the page: the menu bar's keys have no plus key.
-  if (/Macintosh/.test(navigator.userAgent))
+  if (/Macintosh/.test(navigator.userAgent)) {
     installPlusKeys(menuModel, () => menuState, shortcutBook);
+    // ⌃⌘← and ⌃⌘→ (Back and Forward) are the text system's before the menu bar's (#2341).
+    installTextSystemKeys(menuModel, () => menuState, shortcutBook);
+  }
   // A file the app gives this window, from its command line, the system (`open -a Redlines
   // plan.md`) or a drop on a window, opens in place of the empty document. Should the window have
   // been used by the time it opens, it takes a window of its own. The app gives documents alone.

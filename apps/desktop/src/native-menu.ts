@@ -282,3 +282,62 @@ export function installPlusKeys(
   window.addEventListener('keydown', onKey);
   return () => window.removeEventListener('keydown', onKey);
 }
+
+/**
+ * The keys with ⌘ that the Mac's text system binds for itself (AppKit's StandardKeyBinding.dict),
+ * as modifiers in alphabetical order and the key: ⌃⌘← and ⌃⌘→ set the paragraph's writing
+ * direction, ⌘← goes to the line's start. In the app's window the page's editable text runs such a
+ * command for the key press, which counts as taking it, so a row of the menu bar with that key
+ * never runs (#2341: Back and Forward, ⌃⌘← and ⌃⌘→, did nothing).
+ */
+const TEXT_SYSTEM_KEYS: ReadonlySet<string> = new Set(
+  [
+    ...['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].flatMap((key) => [
+      `Cmd+${key}`,
+      `Cmd+Shift+${key}`,
+    ]),
+    ...['ArrowDown', 'ArrowLeft', 'ArrowRight'].flatMap((key) => [
+      `Cmd+Ctrl+${key}`,
+      `Alt+Cmd+Ctrl+${key}`,
+    ]),
+    'Cmd+Backspace',
+    'Cmd+.',
+  ].map((key) => key.toLowerCase()),
+);
+
+/** An accelerator on the Mac as `TEXT_SYSTEM_KEYS` writes it. */
+function macKey(accelerator: string): string {
+  const parts = accelerator.split('+');
+  const key = parts.pop() ?? '';
+  const modifiers = parts.map((part) => (part === 'CmdOrCtrl' ? 'Cmd' : part)).sort();
+  return [...modifiers, key].join('+').toLowerCase();
+}
+
+/**
+ * The menu bar's rows whose keys the Mac's text system takes first (`TEXT_SYSTEM_KEYS`), run from
+ * the page: a key press nothing nearer took (the editor's keymap takes ⌘← for itself) runs its row,
+ * while the row is enabled, and goes no further, so that neither the text's direction nor the menu
+ * bar hears of it. Only in the app on the Mac. Returns a function that stops it.
+ */
+export function installTextSystemKeys(
+  model: MenuModel,
+  state: () => MenuState | null,
+  book?: ShortcutBook,
+): () => void {
+  const onKey = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !event.metaKey) return;
+    const row = model.menus
+      .flatMap(({ rows }) => keyedRows(rows, book))
+      .find((candidate) => {
+        const key = keyOfRow(candidate, book) ?? '';
+        return TEXT_SYSTEM_KEYS.has(macKey(key)) && matcher(key, 'mac')(event);
+      });
+    if (!row) return;
+    event.preventDefault();
+    const current = state();
+    if (current && row.enabled && !row.enabled(current)) return;
+    row.action();
+  };
+  window.addEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
+}

@@ -2,7 +2,13 @@
 import type { CommandRegistry, EditorCommand } from '@redlines/editor';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appMenuModel, type MenuCommands, type MenuState } from './menu-model.ts';
-import { createNativeMenu, installPlusKeys, installShortcuts } from './native-menu.ts';
+import {
+  createNativeMenu,
+  installPlusKeys,
+  installShortcuts,
+  installTextSystemKeys,
+} from './native-menu.ts';
+import { createShortcutBook } from './shortcut-book.ts';
 
 // The menu bar is the Mac's, built through Tauri. These stand in for its items and keep what the
 // app sets on them, so that what the app does to the menu can be checked without a window.
@@ -744,6 +750,78 @@ describe('+ typed as a key', () => {
     expect(c.zoomIn).toHaveBeenCalledTimes(2);
     box.remove();
     find.remove();
+    stop();
+  });
+});
+
+// In the app's window the Mac's text system binds ⌃⌘← and ⌃⌘→ (the paragraph's writing
+// direction): the editable page takes the key press for that, and the menu bar's Back and Forward
+// never ran (#2341). The page runs those rows itself.
+describe('keys the text system takes first', () => {
+  const type = (init: KeyboardEventInit, target: EventTarget = window) => {
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const left = { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, ctrlKey: true };
+  const right = { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, ctrlKey: true };
+
+  it('runs Back for ⌃⌘← and Forward for ⌃⌘→, from the text or a comment box', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () =>
+      documentState({ canGoBack: true, canGoForward: true }),
+    );
+    expect(type(left)).toBe(true);
+    expect(c.goBack).toHaveBeenCalledOnce();
+    const box = document.body.appendChild(document.createElement('textarea'));
+    expect(type(right, box)).toBe(true);
+    expect(c.goForward).toHaveBeenCalledOnce();
+    box.remove();
+    stop();
+    expect(type(left)).toBe(false);
+    expect(c.goBack).toHaveBeenCalledOnce();
+  });
+
+  it('takes the key while the row is disabled, and runs nothing', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () => documentState());
+    // Taken, so that the paragraph's direction doesn't change either.
+    expect(type(left)).toBe(true);
+    expect(type(right)).toBe(true);
+    expect(c.goBack).not.toHaveBeenCalled();
+    expect(c.goForward).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('leaves the menu bar its other keys, and what is taken already', () => {
+    const c = commands();
+    const stop = installTextSystemKeys(modelOf(c), () =>
+      documentState({ canGoBack: true, canGoForward: true }),
+    );
+    // ⌘S is the menu bar's: the text system has no command for it.
+    expect(type({ key: 's', code: 'KeyS', metaKey: true })).toBe(false);
+    expect(c.save).not.toHaveBeenCalled();
+    // ⌘← alone, and ⌥⌃⌘←, are no row's.
+    expect(type({ ...left, ctrlKey: false })).toBe(false);
+    expect(type({ ...left, altKey: true })).toBe(false);
+    expect(c.goBack).not.toHaveBeenCalled();
+    stop();
+    // Something nearer the key takes it first, as the editor's keymap would.
+    const taken = (event: Event) => event.preventDefault();
+    window.addEventListener('keydown', taken);
+    const again = installTextSystemKeys(modelOf(c), () => documentState({ canGoBack: true }));
+    type(left);
+    expect(c.goBack).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', taken);
+    again();
+  });
+
+  it('follows a key the person gave Back', () => {
+    const c = commands();
+    const book = createShortcutBook({ 'File/Back': 'Ctrl-Mod-ArrowDown' }, () => {});
+    const stop = installTextSystemKeys(modelOf(c), () => documentState({ canGoBack: true }), book);
+    expect(type({ key: 'ArrowDown', code: 'ArrowDown', metaKey: true, ctrlKey: true })).toBe(true);
+    expect(c.goBack).toHaveBeenCalledOnce();
     stop();
   });
 });
