@@ -166,3 +166,50 @@ describe('a list with an item with no text, selected whole (#1601)', () => {
     );
   });
 });
+
+/** The list type with Bo's pending insertion in an item of the level (#2339's differential): the
+ * tracked write would take it into a replacement's old text, so it is asked about, and Make Edit
+ * makes it without tracking, which leaves Bo's insertion his. */
+const LEVEL_ROWS: [name: string, body: string, word: string, command: string, made: string][] = [
+  [
+    'in another item of the level',
+    '- wick oil\n- glass <!--ins k3x9-->brass<!--/k3x9-->\n- flame soot',
+    'oil',
+    'block.ol',
+    '1. wick oil\n1. glass <!--ins k3x9-->brass<!--/k3x9-->\n1. flame soot',
+  ],
+  [
+    'in the item the caret is in',
+    '- wick <!--ins k3x9-->oil<!--/k3x9-->\n- glass brass\n- flame soot',
+    'brass',
+    'block.ol',
+    '1. wick <!--ins k3x9-->oil<!--/k3x9-->\n1. glass brass\n1. flame soot',
+  ],
+  [
+    'a numbered level made tasks',
+    '1. wick oil\n2. glass <!--ins k3x9-->brass<!--/k3x9-->\n3. flame soot',
+    'soot',
+    'block.task',
+    '- [ ] wick oil\n- [ ] glass <!--ins k3x9-->brass<!--/k3x9-->\n- [ ] flame soot',
+  ],
+];
+
+describe('a list type where Bo’s insertion is in the level (#2339)', () => {
+  for (const [name, body, word, command, made] of LEVEL_ROWS) {
+    it(`${name}: asked, and made without tracking on Make Edit`, async () => {
+      const { editor, asked } = mount(`${body}${LEDGER}`, true, ['make'], true, word);
+      expect(editor.commands.run(command)).toBe(true);
+      await settle();
+      expect(asked).toHaveLength(1);
+      expect(editor.getDoc()).toBe(`${made}${LEDGER}`);
+    });
+
+    it(`${name}: left as it was on Cancel`, async () => {
+      const { editor, asked } = mount(`${body}${LEDGER}`, true, ['cancel'], true, word);
+      expect(editor.commands.run(command)).toBe(true);
+      await settle();
+      expect(asked).toHaveLength(1);
+      expect(editor.getDoc()).toBe(`${body}${LEDGER}`);
+    });
+  }
+});
