@@ -276,6 +276,9 @@ describe('the commands of an image', () => {
         '- Wicks ![](cat.png)\n',
         '- ![](cat.png) wicks\n',
         '> Wicks ![](cat.png)\n',
+        // (a line that only looks like an item's, in a paragraph: a `2.` can't interrupt one)
+        'Text here\n2. ![](cat.png)\n',
+        '> text\n> 3. ![](cat.png)\n',
       ]) {
         const editor = load(doc, doc.indexOf('![') + 1);
         expect(editor.getUiState().disabledReasons['image.align.center']).toMatch(

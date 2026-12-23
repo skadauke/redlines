@@ -301,6 +301,11 @@ describe('images', () => {
       expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);
     }
     expect(alone('- Words ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // A line that only looks like an item's, inside a paragraph (a `2.` can't interrupt one), is
+    // the paragraph's words (#2366's review).
+    for (const doc of ['Text here\n2. ![A cat](cat.png)\n', '> text\n> 3. ![A cat](cat.png)\n']) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(false);
+    }
     expect(alone('- ![A cat](cat.png) words\n')?.classList.contains('rl-image-own')).toBe(false);
     // Text beside it keeps it in the line.
     const inline = 'Before ![A cat](cat.png) after';

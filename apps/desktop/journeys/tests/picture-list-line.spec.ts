@@ -53,18 +53,39 @@ for (const [shape, doc] of Object.entries(SHAPES)) {
         .toBeGreaterThan(100);
       await j.settle();
       await j.shot(`before-${shape.replaceAll(' ', '-')}-${mode}`);
-      // Drawn on its own line: its top is right under the text line above it, with no empty line
-      // between (a line of text is about 24 px here; an empty one would be about twice that).
-      const above = await j.page
-        .locator('.cm-line', {
-          hasText: shape.startsWith('after') ? 'Cotton wicks' : 'Glass chimneys',
-        })
-        .first()
-        .boundingBox();
-      const box = await image.boundingBox();
-      expect(above).not.toBeNull();
-      expect(box).not.toBeNull();
-      expect(box!.y - (above!.y + above!.height)).toBeLessThan(16);
+      // Drawn on its own line, at any text size: beside its bullet (their tops within half a line of
+      // text), or right under the line it was broken from, where an empty line between would add a
+      // whole line.
+      const measure = await j.page.evaluate(
+        ({ only }) => {
+          const img = document.querySelector('.rl-image img')!.getBoundingClientRect();
+          const text = [...document.querySelectorAll('.cm-line')].find((line) =>
+            line.textContent!.includes('Cotton wicks'),
+          );
+          const glyphs = (line: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            const rects = [...range.getClientRects()].filter((rect) => rect.height > 0);
+            return {
+              top: Math.min(...rects.map((r) => r.top)),
+              bottom: Math.max(...rects.map((r) => r.bottom)),
+            };
+          };
+          if (only) {
+            const bullet = document
+              .querySelector('.rl-image')!
+              .closest('.cm-line')!
+              .querySelector('.rl-list-mark')!
+              .getBoundingClientRect();
+            return { apart: Math.abs(bullet.top - img.top), line: bullet.height };
+          }
+          const above = glyphs(text!);
+          return { apart: img.top - above.bottom, line: above.bottom - above.top };
+        },
+        { only: !shape.startsWith('after') },
+      );
+      expect(measure.line).toBeGreaterThan(0);
+      expect(measure.apart).toBeLessThan(measure.line / 2);
       await image.click({ force: true });
       await j.settle();
       // ⌘E, Align Image Center: not refused ("An image among words stays in its line…").
