@@ -2526,6 +2526,20 @@ syntax Markdown needs, and never shows them.
   is drawn as body text until the space completes it. The Paragraph menu writes the same syntax on
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
+- **A marker typed in a new sub-item sets the sublist's kind.** In an item of a nested list (Tab
+  made it, or Return after a sub-item), `1. ` or `1) ` typed as the start of its text in a bulleted
+  sublist, or `-`, `*` or `+` and a space in a numbered one, means that the sublist is to be of
+  that kind: at the first letter typed after it the item's own marker turns into the typed one
+  (`- a⏎  - 1. x` becomes `- a⏎  1. x`), and the letter is its text (#2339). Until the letter, the
+  line shows the marker as typed: an empty item under a line of text is no item for Markdown, and
+  with Track Changes on the change needs the item's text to hold it. Tracked, it is your
+  replacement of the text above the sub-item where that is not all your own new text; where
+  another person's change or comment stands there, the marker is kept as typed (a list in the
+  item, as before), since the replacement would take their change into its old text. Numbered and
+  bulleted items can't stand side by side at one level: Markdown reads a new list wherever the
+  kind of marker changes. So the turned item starts a list of its own kind there, and the items
+  above it keep theirs. At the left edge, `1. ` typed in an item is still a numbered list in the
+  item (#512), and a task's box is no marker.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or
