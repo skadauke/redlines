@@ -1078,7 +1078,7 @@ const paragraphKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
- * ⌥← and ⌥→ (with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
+ * ⌥← and ⌥→ (Ctrl off the Mac; with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
  * line break in other Mac apps: the word move goes on from the end of the text above, or the start
  * of the text below, never resting in the hidden lines between. Inside the text it is CodeMirror's.
  */
@@ -1472,10 +1472,11 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        { key: 'Alt-ArrowLeft', run: groupKey(false, false) },
-        { key: 'Alt-ArrowRight', run: groupKey(true, false) },
-        { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
-        { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309).
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
+        { key: 'Shift-Mod-ArrowLeft', mac: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
+        { key: 'Shift-Mod-ArrowRight', mac: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },
         { key: 'Shift-Tab', run: tabKey(true) },
         { key: 'Mod-Enter', run: returnAtEndKey },
