@@ -121,6 +121,7 @@ fn applescript_text(text: &str) -> String {
 /// The arguments for `osascript` that run `SCRIPT` as an administrator: three lines of AppleScript
 /// that are the same whatever the paths, then the program and the link, after `--`, as the run
 /// handler's `argv`.
+#[cfg(test)]
 fn osascript_args(program: &str, link: &str) -> Vec<String> {
     osascript_args_for(SCRIPT, PROMPT, program, link)
 }
@@ -383,7 +384,10 @@ mod tests {
         assert!(std::fs::symlink_metadata(&link).is_err());
         assert_eq!(run(program), (Some(0), "gone".to_owned()));
         // A link to another copy, or to anything else, a file: each stays.
-        for target in ["/Applications/Redlines Test.app/Contents/MacOS/redlines", "/opt/x"] {
+        for target in [
+            "/Applications/Redlines Test.app/Contents/MacOS/redlines",
+            "/opt/x",
+        ] {
             std::os::unix::fs::symlink(target, &link).unwrap();
             assert_eq!(run(program), (Some(0), "left".to_owned()));
             assert_eq!(std::fs::read_link(&link).unwrap().to_str(), Some(target));

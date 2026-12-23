@@ -861,7 +861,10 @@ impl<'a> Setup<'a> {
                 election: self.account.quick_look(identifier),
             })
             .collect();
-        if now.iter().any(|choice| choice.election == Election::Unknown) {
+        if now
+            .iter()
+            .any(|choice| choice.election == Election::Unknown)
+        {
             run.report.problems.push(
                 "the Quick Look choices stay: pluginkit couldn’t say what they are".to_owned(),
             );
@@ -1431,6 +1434,11 @@ mod tests {
                 .unwrap_or(Election::Missing)
         }
         fn choose_quick_look(&self, identifier: &str, election: Election) -> Result<(), String> {
+            // `default` leaves an extension never chosen, as pluginkit does.
+            let election = match election {
+                Election::Missing => Election::Unset,
+                election => election,
+            };
             self.choices
                 .borrow_mut()
                 .insert(identifier.to_owned(), election);
@@ -1444,10 +1452,7 @@ mod tests {
                 domain: RefCell::new(Some(text.to_owned())),
                 ..Kept::default()
             };
-            kept.machine
-                .choices
-                .borrow_mut()
-                .extend(persons_choices());
+            kept.machine.choices.borrow_mut().extend(persons_choices());
             kept
         }
         fn now(&self) -> Option<String> {
@@ -2058,7 +2063,7 @@ mod tests {
         assert_eq!(
             report.problems[0],
             format!(
-                "the command line’s link couldn’t go back to {}: macOS’s administrator prompt                  was cancelled",
+                "the command line’s link couldn’t go back to {}: {CANCELLED}",
                 link.display()
             )
         );
@@ -2076,7 +2081,10 @@ mod tests {
     #[test]
     fn a_shared_link_to_another_program_is_never_asked_about() {
         let home = temp_home("admin-other");
-        link("/opt/elsewhere/redlines", &home.join("usr/local/bin/redlines"));
+        link(
+            "/opt/elsewhere/redlines",
+            &home.join("usr/local/bin/redlines"),
+        );
         let link = shared_link(&home);
         let preferences = Kept::default();
         let report = setup(&home, &preferences).new_install("2026-12-20 10.00.00");

@@ -396,8 +396,9 @@ pub(crate) const IDENTIFIERS: [&str; 2] = [EXTENSIONS[0].0, EXTENSIONS[1].0];
 
 /// This user's choice for the extension `identifier`, as pluginkit says it.
 pub(crate) fn election(identifier: &str) -> Election {
-    pluginkit(&["-m", "-i", identifier])
-        .map_or(Election::Unknown, |listing| election_of(&listing, identifier))
+    pluginkit(&["-m", "-i", identifier]).map_or(Election::Unknown, |listing| {
+        election_of(&listing, identifier)
+    })
 }
 
 /// Chooses `election` for the extension `identifier`, as its switch in System Settings does:
