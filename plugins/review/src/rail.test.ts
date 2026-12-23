@@ -296,6 +296,28 @@ describe('margin notes', () => {
     expect(notes(editor)).toHaveLength(0);
   });
 
+  it('says under the note of a change which pending changes of others it holds (#2325)', () => {
+    const old = 'Rope<!--ins t2nq--> burns<!--/t2nq--> <!--del w2rf slowly -->here.';
+    const held = file(
+      `Intro.\n\n<!--sub k3x9 ${encodePayload(old)}-->\n\n## Rope here.<!--/k3x9-->`,
+      [
+        ...PEOPLE,
+        'marks:',
+        '  k3x9: {by: claude-ada, at: 2026-10-31T09:31Z, note: A heading}',
+        '  t2nq: {by: bo, at: 2026-10-31T09:20Z}',
+        '  w2rf: {by: bo, at: 2026-10-31T09:21Z}',
+      ],
+    );
+    const { editor } = mount(held);
+    const [note] = notes(editor);
+    expect(note?.querySelector('.rl-note-held')?.textContent).toBe(
+      'Also holds 2 pending changes by Bo Chen',
+    );
+    // A change that holds none says nothing more.
+    const { editor: plain } = mount(reasons);
+    expect(notes(plain)[0]?.querySelector('.rl-note-held')).toBeNull();
+  });
+
   it('says what a table deleted whole was in the note of its change, as its card does', () => {
     const table = encodePayload('| a | b |\n| - | - |\n| 1 | 2 |\n\n');
     const doc = file(`One.\n\n<!--del w2rf ${table}-->\n\nAfter.`, [

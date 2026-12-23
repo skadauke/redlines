@@ -2612,7 +2612,7 @@ class NoteView {
     // its caret if it had them, so that typing goes on (#1375).
     const kept = this.editing?.box.keyboard() ?? null;
     this.items.replaceChildren(
-      ...items.map(({ id, by, who, color, at, edited, text, yours }) => {
+      ...items.map(({ id, by, who, color, at, edited, text, yours }, index) => {
         const item = element('div', `rl-note-item ${color}`);
         if (id !== undefined) item.dataset['entry'] = id;
         const head = authorLine('rl-note', who, at, true);
@@ -2638,7 +2638,8 @@ class NoteView {
           if (edited !== undefined) body.append(editedMark(edited));
           item.append(body);
         }
-        if (held && id === note.id) item.append(element('div', 'rl-note-held', held));
+        // Under the change's own entry, the first: a change's note has no replies.
+        if (held && index === 0) item.append(element('div', 'rl-note-held', held));
         return item;
       }),
     );

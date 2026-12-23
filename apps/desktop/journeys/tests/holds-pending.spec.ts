@@ -1,7 +1,8 @@
 // #2325: Claude made a paragraph a heading after Bo's pending break, and the writer widened its
 // edit to a replacement that holds Bo's two changes in its old text (format §3.12). Accepting it
 // keeps Bo's words whatever is decided on Bo's changes, so its card says so, and Accept asks first:
-// Cancel (the default) leaves everything as it was, and Accept accepts it.
+// Cancel (the default) leaves everything as it was, and Accept accepts it. Claude's change has a
+// note, so the rail has a note for it too.
 
 import { expect, test } from '../src/journey.ts';
 
@@ -25,7 +26,7 @@ const DOC = [
   '  bo: {name: Bo Chen}',
   '  claude-ada: {name: Claude, agent: true, for: ada}',
   'marks:',
-  '  k3x9: {by: claude-ada, at: 2026-12-21T09:30Z}',
+  '  k3x9: {by: claude-ada, at: 2026-12-21T09:30Z, note: Cotton wicks as a heading of its own.}',
   '  t2nq: {by: bo, at: 2026-12-21T09:20Z}',
   '  pgxz: {by: bo, at: 2026-12-21T09:20Z}',
   '-->',
