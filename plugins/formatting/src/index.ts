@@ -1507,9 +1507,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
           ) {
             return true;
           }
-          if (wrote) {
+          // Tracked, the caret's item alone would be written as a replacement that takes their mark
+          // in (#2409): the words are said instead, beside what was written.
+          if (wrote || view.state.field(trackingField)) {
             notice(says[mine]);
-            return true;
+            return wrote;
           }
         }
       }

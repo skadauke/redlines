@@ -258,6 +258,38 @@ describe('a list type changes its own level only (#2339)', () => {
         },
       },
       {
+        name: "a top-level list, Bo's comment on another item (#2409)",
+        doc: '- c‸w⏎- <cmt>sw</cmt>⏎- e',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: {
+          caret: '1. c‸w⏎- <cmt>sw</cmt>⏎1. e',
+          refusal:
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+        },
+        on: {
+          caret: '1. <fmt was=ul>⏎   c‸w</fmt>⏎- <cmt>sw</cmt>⏎1. <fmt was=ul>⏎   e</fmt>',
+          refusal:
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+        },
+      },
+      {
+        name: "a top-level list, Bo's highlight on another item (#2409)",
+        doc: '- c‸w⏎- <hl>sw</hl>⏎- e',
+        others: 'bo',
+        keys: [{ command: 'block.ol' }],
+        off: {
+          caret: '1. c‸w⏎- <hl>sw</hl>⏎1. e',
+          refusal:
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+        },
+        on: {
+          caret: '1. <fmt was=ul>⏎   c‸w</fmt>⏎- <hl>sw</hl>⏎1. <fmt was=ul>⏎   e</fmt>',
+          refusal:
+            "Some items of this list keep their type beside another person's change: accept or reject it, then change them.",
+        },
+      },
+      {
         name: "Bo's insertion in a sibling",
         doc: '- pw⏎  - c‸w⏎  - sw <ins>bo</ins>⏎  - tw⏎- d',
         others: 'bo',
