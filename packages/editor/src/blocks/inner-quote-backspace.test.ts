@@ -98,6 +98,22 @@ describe('#2359: Backspace at the start of a quote in a quote, Track Changes on'
     });
   }
 
+  // Shapes the join asked about, which the quote-level change writes: on the file's first line, and
+  // above dashes that would read otherwise after the join.
+  for (const doc of [
+    '> > ‸a⏎> > b',
+    '> > ‸a⏎> -',
+    '| a |⏎| - |⏎| b |⏎⏎> > ‸two⏎> -',
+    'x⏎⏎> > ‸one⏎> -⏎> > two',
+  ]) {
+    it(`${doc}: written, soundly, no longer asked`, () => {
+      const result = runScript(script(doc, doc, true));
+      checkInvariants(result);
+      expect(result.refusals).toEqual([]);
+      expect(result.file).not.toBe(result.start);
+    });
+  }
+
   it('untracked, the key is as it was: the level off', () => {
     const off = runScript(script('two levels', 'Para.⏎⏎> > ‸One two.', false));
     expect(off.caret).toBe('Para.⏎⏎> ‸One two.');

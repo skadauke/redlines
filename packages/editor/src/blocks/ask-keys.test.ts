@@ -79,8 +79,9 @@ describe('a block key that Track Changes refuses', () => {
     [
       // (The first numbered item of a list above `2.` was the example here, which the list's
       // replacement now holds, #1754.)
-      'Backspace takes a quote mark out of a quote in a quote, on the first line',
-      '> > ‸a\n> > b\n',
+      // (A quote in a quote was the example here, which the quote-level change now holds, #2359.)
+      'Backspace takes a quote mark out of a quote in an item, on the first line',
+      '- > ‸a\n  > b\n',
       'Backspace',
       "Taking out a bullet or quote mark on the first line of the file can't be tracked.",
     ],
