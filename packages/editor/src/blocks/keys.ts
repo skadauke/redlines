@@ -1202,6 +1202,10 @@ function paragraphInItem(state: EditorState, block: Block): KeyEdit {
     ? { ...opened, changes: [first], open: opened.open && { ...opened.open, up: 0 } }
     : opened;
   if (!state.field(trackingField, false)) return edit;
+  // In a quote the empty paragraph's lines hold `>`, which an insertion of them alone ends its
+  // closer on: it goes in as it is, which the file never gets, and is written with the first
+  // letter typed in it, one insertion in the item (#2315's review).
+  if (first && /[^\s]/.test(first.insert)) return { ...edit, plain: true };
   // Where the format can't write it as it is, the list is replaced whole (format §3.12).
   return { ...edit, fallback: { ...edit, widenFirst: true } };
 }

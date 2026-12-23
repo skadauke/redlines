@@ -22,6 +22,7 @@ const rows: [name: string, doc: string, off: string][] = [
   // Over a nested list, a new item, as Return makes and as before.
   ['an item over its nested list: a new item', '- a‸⏎  - b⏎- c⏎', '- a⏎- x‸⏎  - b⏎- c⏎'],
   ['an item in a quote', '> - a‸⏎> - b⏎', '> - a⏎>⏎>   x‸⏎> - b⏎'],
+  ['an item in a callout', '> [!NOTE]⏎> - a‸⏎> - b⏎', '> [!NOTE]⏎> - a⏎>⏎>   x‸⏎> - b⏎'],
   ['the last item in a quote', '> - a⏎> - b‸⏎', '> - a⏎> - b⏎>⏎>   x‸⏎'],
   ['an item with text after it', '- a‸⏎- b⏎⏎After.⏎', '- a⏎⏎  x‸⏎- b⏎⏎After.⏎'],
   ['a paragraph, not in a list: unchanged', 'One.‸⏎⏎Two.⏎', 'One.⏎⏎x‸⏎⏎Two.⏎'],
@@ -56,6 +57,43 @@ describe('⌘↩ at the end of a list item’s paragraph: a new paragraph in the
       checkInvariants(on);
     });
   }
+});
+
+describe('⌘↩ in an item with Track Changes on: one insertion in the item, never the list replaced (#2230)', () => {
+  // In a quote the empty paragraph goes in as it is, and is written with its first letter.
+  const cases: [doc: string, file: string][] = [
+    ['- one⏎- two‸⏎- three⏎- four⏎', '- one⏎- two<ins><split>⏎⏎  x‸</ins>⏎- three⏎- four'],
+    ['> - a‸⏎> - b⏎', '> - a<ins><split>⏎>⏎>   x‸</ins>⏎> - b'],
+    ['> [!NOTE]⏎> - a‸⏎> - b⏎', '> [!NOTE]⏎> - a<ins><split>⏎>⏎>   x‸</ins>⏎> - b'],
+  ];
+  for (const [doc, file] of cases) {
+    it(doc, () => {
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: ['Mod-Enter', { type: 'x' }],
+        tc: true,
+        expect: {},
+      });
+      expect(on.refusals).toEqual([]);
+      expect(on.caret).toBe(file);
+      checkInvariants(on);
+    });
+  }
+  // A quote's paragraph in an item is no item's paragraph: ⌘↩ there is Return at the end of the
+  // quote, as before (in a tight list, a replacement of the list).
+  it('a quote in a tight item: as before', () => {
+    const doc = '- a⏎  > q‸⏎- b⏎';
+    const on = runScript({
+      name: doc,
+      doc,
+      keys: ['Mod-Enter', { type: 'x' }],
+      tc: true,
+      expect: {},
+    });
+    expect(on.caret).toBe('<sub - a⏎  > q⏎- b>⏎- a⏎  > q⏎  >⏎  > x‸⏎⏎- b</sub>');
+    checkInvariants(on);
+  });
 });
 
 describe('⌘↩ where a paragraph in the item can’t be written as it is: what Return does (#2230)', () => {
