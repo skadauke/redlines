@@ -122,3 +122,125 @@ for (const textSize of [0.5, 1, 1.5, 2]) {
     await eachZoom(j, 'New comment');
   });
 }
+
+const LONG = [
+  'It is in the tin box now,',
+  'under the stairs,',
+  'beside the spare wicks.',
+  'x'.repeat(120),
+  'The key is on its hook.',
+  'Ask the keeper if not.',
+].join('\n');
+
+/**
+ * What of the open fields can't be read: text cut off down (more than the field shows, and no
+ * scroll to it), and a field that doesn't wrap a long word. A field that scrolls down shows a bar,
+ * and every line is reached by it.
+ */
+async function cut(j: Journey): Promise<string[]> {
+  return j.page.evaluate(() =>
+    [...document.querySelectorAll<HTMLTextAreaElement>('.rl-note-box textarea')]
+      .filter((field) => field.offsetParent !== null)
+      .flatMap((field) => {
+        const style = getComputedStyle(field);
+        const found: string[] = [];
+        const over = field.scrollHeight - field.clientHeight;
+        if (over > 1 && style.overflowY !== 'auto' && style.overflowY !== 'scroll') {
+          found.push(`down: ${field.scrollHeight} in ${field.clientHeight}, ${style.overflowY}`);
+        }
+        if (style.whiteSpace !== 'pre-wrap' || style.overflowWrap === 'normal') {
+          found.push(`a long word: ${style.whiteSpace}, ${style.overflowWrap}`);
+        }
+        return found;
+      }),
+  );
+}
+
+test('a long reply stays readable after a zoom, a text size and a width change, with no typing since @views', async ({
+  start,
+}) => {
+  const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+  await j.page.setViewportSize({ width: 2400, height: 1100 });
+  await j.settle();
+  await j.page.locator('.cm-content').getByText('in the log').click();
+  await j.page
+    .locator('.rl-note')
+    .first()
+    .getByRole('button', { name: 'Reply' })
+    .evaluate((button) => {
+      (button as HTMLElement).click();
+    });
+  const field = j.page.locator('.rl-note-box textarea:visible').first();
+  await expect(field).toBeVisible();
+  // Written once, as typing does; nothing is written after.
+  await field.evaluate((box: HTMLTextAreaElement, text) => {
+    box.value = text;
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.blur();
+  }, LONG);
+  await j.settle();
+  expect(await cut(j), 'written').toEqual([]);
+  // As high as its text: nothing to scroll.
+  const fits = () => field.evaluate((box) => box.scrollHeight <= box.clientHeight + 1);
+  expect(await fits(), 'written: as high as its text').toBe(true);
+  for (const zoom of ['1.5', '2', '']) {
+    await j.page.evaluate((z) => {
+      document.documentElement.style.zoom = z;
+    }, zoom);
+    await j.settle();
+    expect(await cut(j), `zoom ${zoom || 1}`).toEqual([]);
+  }
+  // The text size, which widens the rail: the box is fitted to its new width.
+  await j.press('Control+Meta+=');
+  await j.press('Control+Meta+=');
+  await j.settle();
+  await expect(field).toHaveValue(LONG);
+  expect(await cut(j), 'a larger text size').toEqual([]);
+  expect(await fits(), 'a larger text size: fitted again').toBe(true);
+  await j.shot('field-long-reply-text-larger');
+  await j.page.setViewportSize({ width: 1500, height: 1100 });
+  await j.settle();
+  if (await field.isVisible()) {
+    expect(await cut(j), 'a narrower window').toEqual([]);
+    expect(await fits(), 'a narrower window: fitted again').toBe(true);
+  }
+});
+
+/** Ada's own comment, long, which Edit puts in its box before the box shows. */
+const OWN = [
+  'The keeper writes <!--cmt d4kq-->in the log<!--/d4kq--> every evening.',
+  '',
+  '<!-- redlines',
+  'version: 1',
+  'people:',
+  '  ada: {name: Ada Lovelace}',
+  'comments:',
+  '  d4kq:',
+  '    by: ada',
+  '    at: 2026-11-27T09:41Z',
+  '    text: |-',
+  ...LONG.split('\n').map((line) => `      ${line}`),
+  '-->',
+  '',
+].join('\n');
+
+test('a draft put in its box before the box shows (Edit) is fitted when it shows @views', async ({
+  start,
+}) => {
+  const j = await start({ doc: OWN, tracking: false, view: 'redlines' });
+  await j.page.setViewportSize({ width: 2400, height: 1100 });
+  await j.settle();
+  await j.page.locator('.cm-content').getByText('in the log').click();
+  const entry = j.page.locator('.rl-note-item[data-entry="d4kq"]');
+  await entry.locator('.rl-note-more-button').click();
+  await entry.getByRole('menuitem', { name: 'Edit' }).click();
+  await j.settle();
+  const shown = entry.locator('textarea');
+  await expect(shown).toHaveValue(LONG);
+  expect(await cut(j), 'shown').toEqual([]);
+  expect(
+    await shown.evaluate((box) => box.scrollHeight <= box.clientHeight + 1),
+    'shown: as high as its text',
+  ).toBe(true);
+  await j.shot('field-edit-long');
+});
