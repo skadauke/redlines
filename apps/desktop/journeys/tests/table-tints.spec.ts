@@ -130,7 +130,10 @@ test.describe('the tints of table changes @views', () => {
             const where = `${name} at ${width} px, edge ${edge.toFixed(2)}`;
             // The pixels across the meeting are the tint, as inside the cell.
             for (const pixel of both ? [before!, on!, after!] : [on!, after!]) {
-              expect(near(pixel, tint!, 3), `${where}: ${pixel} against ${tint}`).toBe(true);
+              expect(
+                near(pixel, tint!, 3),
+                `${where}: ${pixel.join(',')} against ${tint!.join(',')}`,
+              ).toBe(true);
             }
             // And the line that divides the columns is drawn, not tint.
             // (on the pixel it falls in, or the next: a line at a fraction is drawn on the nearer).
