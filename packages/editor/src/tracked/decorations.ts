@@ -137,6 +137,8 @@ interface Part {
    * old (#2153).
    */
   hang?: string;
+  /** The quote markers before the heading's marks (`> `), whose room the hang takes while they show. */
+  quote?: string;
   /** The id of the change this deleted text belongs to, on its element as `data-mark`. */
   mark?: string;
   /**
@@ -935,11 +937,11 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark.kind === 'sub' &&
             replacesBlock(state.doc, segment, parsed.ledgerRange?.from ?? state.doc.length);
           // A heading's marks, which stand before the old text while the caret shows them.
-          const hang = whole
-            ? headingMarks(
-                state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from),
-              )
-            : null;
+          const before = whole
+            ? state.sliceDoc(state.doc.lineAt(segment.open.from).from, segment.open.from)
+            : '';
+          const hang = whole ? headingMarks(before) : null;
+          const quote = hang ? quoteMarkers(before) : '';
           parts.push({
             text,
             className: text ? `rl-del${movedDel(mark, fileMarks)} ${author}` : '',
@@ -948,6 +950,7 @@ function analyze(state: EditorState, kept: number | null, zone?: Zone): Model {
             mark: mark.id,
             ...(whole ? { whole } : {}),
             ...(hang ? { hang } : {}),
+            ...(quote ? { quote } : {}),
           });
         }
       }
@@ -1501,6 +1504,16 @@ export function headingMarks(before: string): string | null {
   return /^ {0,3}#{1,6}[ \t]+$/.test(shown) ? shown : null;
 }
 
+/**
+ * The quote markers a heading's line starts with, each with its space (`> > `), when nothing but
+ * quotes stands before the heading's marks; otherwise none (an item's marker is drawn apart).
+ */
+export function quoteMarkers(before: string): string {
+  const shown = before.replace(/<!--[^]*?-->/g, '');
+  const quotes = /^(?:[ \t]*>[ \t]?)+/.exec(shown)?.[0] ?? '';
+  return quotes && /^ {0,3}#{1,6}[ \t]+$/.test(shown.slice(quotes.length)) ? quotes : '';
+}
+
 /** The markers of the quotes and items a heading's line starts with, each with its space. */
 const HEADING_CONTAINER = /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))*/;
 
@@ -1522,6 +1535,7 @@ class MarkupWidget extends WidgetType {
           part.className === this.parts[i]?.className &&
           part.whole === this.parts[i]?.whole &&
           part.hang === this.parts[i]?.hang &&
+          part.quote === this.parts[i]?.quote &&
           part.mark === this.parts[i]?.mark &&
           part.id === this.parts[i]?.id &&
           part.tint === this.parts[i]?.tint,
@@ -1563,6 +1577,9 @@ class MarkupWidget extends WidgetType {
         const hang = document.createElement('span');
         hang.className = 'rl-heading-hang';
         hang.dataset['rlMarks'] = part.hang;
+        // A quote's markers show alone with the caret at them, and with the heading's marks.
+        hang.dataset['rlQuote'] = part.quote ?? '';
+        hang.dataset['rlLead'] = `${part.quote ?? ''}${part.hang}`;
         // An indented heading's spaces before its marks show whether its marks do or not.
         hang.dataset['rlIndent'] = /^[ \t]*/.exec(part.hang)![0];
         hang.setAttribute('aria-hidden', 'true');
@@ -2735,10 +2752,17 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   // An indented heading's spaces show either way, so they are always the hang's (#2193).
   '.rl-heading-hang': { visibility: 'hidden', whiteSpace: 'pre' },
   '.rl-heading-hang::before': { content: 'attr(data-rl-indent)' },
-  // The marks show as a child of the line ahead of the old text, whatever stands before them: a
-  // quote's hidden markers, an item's marker, the editor's widget buffers (#2193). Hidden, they are
-  // not drawn at all.
-  '.cm-line > .rl-syntax ~ * .rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
+  // The heading's own marks show as a child of the line ahead of the old text, whatever stands
+  // before them: a quote's hidden markers, an item's marker, the editor's widget buffers (#2193).
+  // Hidden, they are not drawn at all. A quote's `>` shows alone with the caret at it, and its room
+  // is the quote's markers; shown with the heading's marks, the room is both.
+  '.cm-line > .rl-syntax:not(.rl-heading-marks) ~ * .rl-heading-hang::before': {
+    content: 'attr(data-rl-quote)',
+  },
+  '.cm-line > .rl-heading-marks ~ * .rl-heading-hang::before': { content: 'attr(data-rl-marks)' },
+  '.cm-line > .rl-syntax:not(.rl-heading-marks) ~ .rl-heading-marks ~ * .rl-heading-hang::before': {
+    content: 'attr(data-rl-lead)',
+  },
   // Inserted text in Simple: the author's color alone, with no underline.
   '.rl-ins-plain': { color: 'var(--rl-color)' },
   // An HTML element that draws a line (<ins>, <del>, <s>, <strike>) around someone's inserted
@@ -2895,7 +2919,7 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
   },
   // WebKit paints a tint cell by cell, a row's too, and where two cells meet on a fraction of a
   // pixel it leaves that pixel lighter: a faint line beside the column's line (#2193). A strip of
-  // the tint, opaque as the tint over the page is (the theme's tints are their color at 17%), is
+  // the tint over the page, opaque (the tint drawn on the page's color, whatever its alpha), is
   // drawn over each meeting, and the cell's text over the strip.
   [TINT_SEAMS.map((cell) => `${cell}:not(:nth-child(1 of .rl-tc)):not(:has(.rl-sel))::before`).join(
     ', ',
@@ -2906,7 +2930,7 @@ export const trackedThemeSpec: Parameters<typeof EditorView.baseTheme>[0] = {
     bottom: '0',
     left: '-1px',
     width: '2px',
-    backgroundColor: 'color-mix(in srgb, var(--rl-color) 17%, var(--rl-page))',
+    background: 'linear-gradient(var(--rl-color-tint), var(--rl-color-tint)) var(--rl-page)',
     pointerEvents: 'none',
   },
   [TINT_SEAMS.map((cell) => `${cell} > *`).join(', ')]: { position: 'relative' },

@@ -49,7 +49,7 @@ describe('where two tinted cells meet (#2193)', () => {
       position: 'absolute',
       left: '-1px',
       width: '2px',
-      backgroundColor: 'color-mix(in srgb, var(--rl-color) 17%, var(--rl-page))',
+      background: 'linear-gradient(var(--rl-color-tint), var(--rl-color-tint)) var(--rl-page)',
     });
   });
 });

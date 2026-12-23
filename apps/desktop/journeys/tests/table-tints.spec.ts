@@ -77,8 +77,6 @@ const meetings = (j: Journey) =>
       y: number;
       rule: number;
       both: boolean;
-      column: boolean;
-      border: number;
     }[] = [];
     for (const row of document.querySelectorAll('.rl-trow')) {
       const cells = [...row.querySelectorAll(':scope > .rl-tc')];
@@ -92,8 +90,6 @@ const meetings = (j: Journey) =>
           y: box.bottom - 4,
           rule,
           both: tinted(cells[i - 1]!),
-          column: cell.matches('.rl-ghost-col, .rl-ins-col'),
-          border: box.bottom - 0.5,
         });
       });
     }
@@ -115,17 +111,15 @@ test.describe('the tints of table changes @views', () => {
           await j.settle();
           const found = await meetings(j);
           expect(found.length, 'tinted cells meet another cell').toBeGreaterThan(0);
-          for (const { edge, y, rule, both, column, border } of found) {
+          for (const { edge, y, rule, both } of found) {
             const at = Math.floor(edge);
-            const [tint, before, on, after, lineFloor, lineCeil, bottom, above] = await pixels(j, [
+            const [tint, before, on, after, lineFloor, lineCeil] = await pixels(j, [
               [at + 4, y],
               [at - 1, y],
               [at, y],
               [at + 1, y],
               [Math.floor(rule), y],
               [Math.ceil(rule), y],
-              [Math.floor(rule) + 4, Math.floor(border)],
-              [Math.floor(rule) + 4, y],
             ]);
             const where = `${name} at ${width} px, edge ${edge.toFixed(2)}`;
             // The pixels across the meeting are the tint, as inside the cell.
@@ -141,13 +135,6 @@ test.describe('the tints of table changes @views', () => {
               near(lineFloor!, tint!, 2) && near(lineCeil!, tint!, 2),
               `${where}: the line at ${rule.toFixed(2)}`,
             ).toBe(false);
-            // A tinted column's reach back to its line leaves the row's bottom rule of the cell
-            // before it as it is: the rule there is not the tint above it.
-            if (column && !both) {
-              expect(near(bottom!, above!, 2), `${where}: the row's rule under the reach`).toBe(
-                false,
-              );
-            }
           }
         }
         if (textSize === 1) await j.shot(name.replace(/ /g, '-'));

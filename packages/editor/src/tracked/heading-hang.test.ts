@@ -3,7 +3,7 @@
 // (#2153): in a quote, in a list item and indented too (#2193, from #2249's review).
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
-import { headingMarks } from './decorations.ts';
+import { headingMarks, quoteMarkers } from './decorations.ts';
 
 const LEDGER =
   '\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada}\nmarks:\n  k3x9: {by: ada, at: 2026-11-01T10:00Z}\n-->\n';
@@ -30,6 +30,15 @@ const hang = (editor: Editor) =>
   editor.view.contentDOM.querySelector<HTMLElement>('.rl-del + .rl-heading-hang');
 
 describe('a heading replaced whole, in a container or indented', () => {
+  it('reads the quote markers before a heading’s marks, and none past an item’s marker', () => {
+    expect(quoteMarkers('> ## ')).toBe('> ');
+    expect(quoteMarkers('> > ### ')).toBe('> > ');
+    expect(quoteMarkers('>## ')).toBe('>');
+    expect(quoteMarkers('## ')).toBe('');
+    expect(quoteMarkers('- ## ')).toBe('');
+    expect(quoteMarkers('> - ## ')).toBe('');
+  });
+
   it('reads the heading’s marks after a quote’s or an item’s markers', () => {
     expect(headingMarks('## ')).toBe('## ');
     expect(headingMarks('> ## ')).toBe('## ');
