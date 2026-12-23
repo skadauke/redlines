@@ -601,7 +601,14 @@ The window, on the desktop:
   where there is none before. **Quote is one command** (#1882, `block.quote`, ⌥⌘Q): the Paragraph
   menu's Quote, the toolbar's and the search's "Make Quote". It puts the blocks of the selection (the
   block the caret is in) in a quote, and is checked where one quote holds all of the selection,
-  which it then takes off them: one level, in a quote in a quote. The blocks stay what they are
+  which it then takes off them: one level, in a quote in a quote. **Quote levels** (#2388): in a
+  quote's own block, Tab (and Paragraph › Indent, ⌘]) puts the blocks one level deeper, inside the
+  innermost quote, and Shift-Tab (Outdent, ⌘[) takes the innermost level off, at the first level
+  the quote, as Quote does; six levels at most, where Tab does nothing and Indent says why. In a
+  list item Tab is the list's, inside a quote too, but for a selection from the first item of a
+  list that a quote holds, which no Tab moves under another item: the list goes one level deeper as
+  a whole. In a quote inside a list item, Tab is the quote's, never the item's. From the second
+  level on, Quote names the level ("Quote (Level 2)"). The blocks stay what they are
   (a heading, a list, a table, code), a list is parted around the items quoted, and nothing is
   grayed for what holds a block, nor in a table's cell, where it takes the table. On an empty
   paragraph it writes the quote's `> ` (`> Text`, its text selected, with Track Changes on). With

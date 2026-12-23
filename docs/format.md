@@ -1284,6 +1284,16 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   above as a heading (`> a⏎===`): its first mark is escaped (`\===`), and it stays text. The type
   line of an alert (`> [!NOTE]`) is its quote's syntax and goes with it, where the alert is at the
   top level and its first block is among the blocks.
+- *Deeper* (Tab in a quote, and Indent there, #2388). The quote is the innermost one that holds
+  all of the range, and the blocks are its own that the range touches (of a list at either end, its
+  items). Each of their lines gets one more `>` and a space after what the quote and its containers
+  take of it (`> a` is `> > a`, `- > a` is `- > > a`), `>` alone on a blank line of theirs
+  (`>` is `> >`); a tab that indents a line is written as the spaces it stands for, but in fenced
+  code. A lazy line stays as it is: it goes on the paragraph it went on. A blank line of the quote is
+  written between the blocks and a line of the quote with text right before or after them, which
+  would otherwise go on the deeper quote's paragraph or start in it. Nothing is written where six
+  quotes hold the blocks already: the levels the theme draws. Shallower is *Off*, above. Tracked,
+  it is a replacement where no change of kind can say it, below.
 - *In a table's cell* Quote takes the table: a table is one of the blocks a quote holds, so the
   command is never grayed there.
 - *On an empty line* (as Return leaves one) it writes the quote's `> ` there, as typing it does

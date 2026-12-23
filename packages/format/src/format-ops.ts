@@ -29,8 +29,9 @@ export type FormatOp =
   | { kind: 'indent'; by: 1 | -1 }
   /** Puts the blocks of the range in a quote, `> ` on each of their lines, or takes one quote off
    * them (format §2.6, "Quote levels"). The blocks stay what they are: a heading in a quote is a
-   * heading. */
-  | { kind: 'quote'; on: boolean }
+   * heading. With `deeper` (Tab in a quote, #2388), the blocks get one more quote inside the
+   * innermost quote that holds them. */
+  | { kind: 'quote'; on: boolean; deeper?: boolean }
   /** Columns of a table aligned otherwise: each with its name (the newest view of its header cell), the
    * alignment it has now and the one it had (format §3.7). Never asked for; read from a change's
    * `align=` for views. */

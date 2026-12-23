@@ -7,9 +7,9 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Prec, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import {
   acceptChoices,
   askAccept,
@@ -35,6 +35,8 @@ import {
   type FormatRequest,
   indentItems,
   indentReason,
+  QUOTE_DEEPEST,
+  quoteTabAt,
   inFrontMatter,
   selectionInTable,
   dialectFacet,
@@ -1547,6 +1549,46 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     return format({ from, to }, { kind: 'quote', on }, 'format.block');
   };
 
+  /**
+   * Tab and Shift-Tab, Indent and Outdent in a quote (#2388): the quote one level deeper, or its
+   * innermost level taken off, as Quote takes it (format §2.6, "Quote levels"). False where they are
+   * a list's or nothing's (`quoteTabAt`), so that the key goes on. At six levels Tab does nothing,
+   * and keeps the key.
+   */
+  const quoteTab = (outdent: boolean): boolean => {
+    const level = quoteTabAt(view.state, outdent);
+    if (level === null) return false;
+    if (level === 'deepest') return true;
+    const { from, to } = view.state.selection.main;
+    const op = outdent
+      ? ({ kind: 'quote', on: false } as const)
+      : ({ kind: 'quote', on: true, deeper: true } as const);
+    format({ from, to }, op, 'format.indent');
+    return true;
+  };
+  // Before the core's Tab, which does nothing in a quote (`tabKey` in its block keys).
+  const removeQuoteTab = editor.addExtension(
+    Prec.highest(
+      keymap.of([
+        { key: 'Tab', run: () => quoteTab(false) },
+        { key: 'Shift-Tab', run: () => quoteTab(true) },
+      ]),
+    ),
+  );
+
+  /** How many quotes hold the block at the selection's start: the Quote item's level. */
+  const quoteDepth = (state: EditorState): number => {
+    let depth = 0;
+    for (
+      let node: SyntaxNode | null = syntaxTree(state).resolveInner(state.selection.main.from, 1);
+      node;
+      node = node.parent
+    ) {
+      if (node.name === 'Blockquote') depth++;
+    }
+    return depth;
+  };
+
   const calloutBlock = (): boolean => {
     if (!editable()) return false;
     if (view.state.selection.main.empty || wrapRange() === null) {
@@ -2070,7 +2112,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // where a quote holds the selection, which it then takes off its blocks.
     command('paragraph', 'list', {
       id: 'block.quote',
-      title: 'Quote',
+      // From the second level on, the level the selection is at (#2388).
+      title: (state) => {
+        const depth = quoteDepth(state);
+        return depth >= 2 ? `Quote (Level ${depth})` : 'Quote';
+      },
       shortcut: 'Mod-Alt-q',
       structure: ['heading', 'quote', 'list'],
       run: quoteLevel,
@@ -2131,9 +2177,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Indent',
       shortcut: 'Mod-]',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, false),
+      // In a quote, the quote one level deeper (#2388), as Tab.
+      disabledReason: (state) => {
+        const level = quoteTabAt(state, false);
+        if (level === 'deepest') return QUOTE_DEEPEST;
+        return level ? undefined : indentReason(state, false);
+      },
       run: () => {
         if (!editable()) return false;
+        if (quoteTab(false)) return true;
         if (indentItems(view, false)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: 1 }, 'format.indent');
@@ -2144,9 +2196,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       title: 'Outdent',
       shortcut: 'Mod-[',
       structure: ['list'],
-      disabledReason: (state) => indentReason(state, true),
+      // In a quote, its innermost level taken off (#2388), as Shift-Tab.
+      disabledReason: (state) => (quoteTabAt(state, true) ? undefined : indentReason(state, true)),
       run: () => {
         if (!editable()) return false;
+        if (quoteTab(true)) return true;
         if (indentItems(view, true)) return true;
         const { from, to } = view.state.selection.main;
         return format({ from, to }, { kind: 'indent', by: -1 }, 'format.indent');
@@ -2163,6 +2217,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     closeLinkPopover(view);
     closeCalloutMenu(view);
     removeCommands();
+    removeQuoteTab();
     removeBoxes();
     removeCalloutMenu();
     removeTheme();

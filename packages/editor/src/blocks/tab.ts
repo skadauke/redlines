@@ -555,6 +555,46 @@ function closeBlankAbove(
   return [gone, ...changes].sort((a, b) => a.from - b.from);
 }
 
+/** The most quotes a block is held by that Tab makes a deeper one for (the format's `QUOTE_LEVELS`). */
+const QUOTE_LEVELS = 6;
+export const QUOTE_DEEPEST = 'A quote holds six levels at most.';
+
+/**
+ * Where Tab and Shift-Tab (and Indent and Outdent) change a quote's level (#2388), the level they
+ * change: `deeper` (a quote one level deeper, inside the innermost quote), `shallower` (the innermost
+ * quote taken off, as Quote does: at the first level the quote goes), `deepest` (six quotes hold the
+ * blocks already: Tab does nothing), or null where they are a list's or nothing's. They are the
+ * quote's where the selection starts in a block that a quote holds directly (a paragraph, a heading;
+ * not code, which takes Tab as its own), and where a selection (not a caret) starts in the first
+ * item of a list that a quote holds directly, which no Tab moves under another item: so a whole
+ * list in a quote goes one level deeper with Tab, as a paragraph does. In a list item, everywhere
+ * else, Tab is the list's, as before.
+ */
+export function quoteTabAt(
+  state: EditorState,
+  outdent: boolean,
+): 'deeper' | 'shallower' | 'deepest' | null {
+  const { selection } = state;
+  if (selection.ranges.length > 1) return null;
+  const { from, empty } = selection.main;
+  const block = blockAt(state, from);
+  if (!block) return null;
+  const inner = block.containers.at(-1);
+  const quotes = block.containers.filter((container) => container.kind === 'quote').length;
+  let held = inner?.kind === 'quote' && block.kind !== 'code' && block.kind !== 'math';
+  if (!held && !empty && inner?.kind === 'item') {
+    // A selection from the first item of a list that a quote holds directly: the list's quote.
+    const outer = block.containers.at(-2);
+    const item = itemOf(state, block, from)?.item;
+    let before = item?.node.prevSibling;
+    while (before && before.name !== 'ListItem') before = before.prevSibling;
+    held = outer?.kind === 'quote' && inner.depth === 1 && item !== undefined && !before;
+  }
+  if (!held) return null;
+  if (outdent) return 'shallower';
+  return quotes >= QUOTE_LEVELS ? 'deepest' : 'deeper';
+}
+
 /**
  * Why Indent or Outdent (⌘] and ⌘[, Tab and Shift-Tab) can't act where the selection is, or
  * undefined: not in a list item, the first item of a list (nothing to go under), a top-level item

@@ -2439,7 +2439,7 @@ export function trackedFormat(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () =>
     op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
+      ? quoteTracked(text, range, op.on, ctx, op.deeper)
       : formatOrWidened(text, range, op, ctx),
   );
 }
@@ -2554,7 +2554,7 @@ export function fineFormat(
 ): TrackedEdits {
   return withDialect(ctx.dialect, () =>
     op.kind === 'quote'
-      ? quoteTracked(text, range, op.on, ctx)
+      ? quoteTracked(text, range, op.on, ctx, op.deeper)
       : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
   );
 }
@@ -2580,7 +2580,7 @@ export function trackedFormatRanges(
     if (op.kind === 'quote') {
       const [range, ...more] = ranges;
       if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
-      return quoteTracked(text, range, op.on, ctx);
+      return quoteTracked(text, range, op.on, ctx, op.deeper);
     }
     const recorded = recordIds(ctx);
     try {
@@ -2623,18 +2623,25 @@ const PLAIN_LINES = /^(?! {0,3}(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|=+[ \t]
  *
  * @throws EditError where no unit holds the blocks: the editor asks to make it without tracking.
  */
-function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext): TrackedEdits {
+function quoteTracked(
+  text: string,
+  range: Range,
+  on: boolean,
+  ctx: EditContext,
+  deeper = false,
+): TrackedEdits {
   assertInText(text, range);
   const none: TrackedEdits = { changes: [], markIds: [], extendedIds: [] };
   const view = newestView(text);
   const at = { from: view.map.fromSource(range.from), to: view.map.fromSource(range.to) };
   const read = parse(view.text);
-  const level = quoteLevel(view.text, read, at, on);
+  const level = quoteLevel(view.text, read, at, on, deeper);
   if (!level) return none;
   const edits = level.changes;
   const parsed = parse(text);
   const recorded = recordIds(ctx);
-  const apart = kindsApart(view.text, read, at, on);
+  // A deeper quote is in a quote, where no change of kind can say it.
+  const apart = deeper ? null : kindsApart(view.text, read, at, on);
   if (apart !== null) {
     try {
       const kinds = formatOrWidened(
@@ -2663,7 +2670,14 @@ function quoteTracked(text: string, range: Range, on: boolean, ctx: EditContext)
     // Quote alone would lose it (#2186). Refused as a block command's is, and asked about.
     if (foldsOwn(parsed, done.changes, ctx)) {
       forgetWidenings(heardBefore);
-      throw refusedFor(text, parsed, [range], { kind: 'quote', on }, ctx, done.changes);
+      throw refusedFor(
+        text,
+        parsed,
+        [range],
+        { kind: 'quote', on, ...(deeper ? { deeper } : {}) },
+        ctx,
+        done.changes,
+      );
     }
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
@@ -3593,10 +3607,11 @@ function quotePlan(
   range: Range,
   on: boolean,
   author: Person | undefined,
+  deeper = false,
 ): { blocks: Block[] } {
   assertInText(text, range);
   const parsed = parse(text);
-  const changes = quoteLevelEdits(text, parsed, range, on);
+  const changes = quoteLevelEdits(text, parsed, range, on, deeper);
   const first = changes[0];
   const last = changes.at(-1);
   if (!first || !last) return { blocks: [] };
@@ -3619,7 +3634,7 @@ function quotePlan(
   const block: Block = { steps: [step], region, typing: false };
   if (
     !text.slice(lines.from, lines.to).includes('<!--') ||
-    commutes(text, parsed, range, on, changes)
+    commutes(text, parsed, range, on, changes, deeper)
   ) {
     block.plain = changes;
   }
@@ -3639,6 +3654,7 @@ function commutes(
   range: Range,
   on: boolean,
   changes: readonly TextChange[],
+  deeper = false,
 ): boolean {
   const first = changes[0];
   const last = changes.at(-1);
@@ -3666,7 +3682,10 @@ function commutes(
         const decided = applyChanges(text, decide(text, mark.id));
         const moved = decide(text, mark.id);
         const at = { from: positionAfter(moved, range.from), to: positionAfter(moved, range.to) };
-        const then = applyChanges(decided, quoteLevelEdits(decided, parse(decided), at, on));
+        const then = applyChanges(
+          decided,
+          quoteLevelEdits(decided, parse(decided), at, on, deeper),
+        );
         const now = applyChanges(quoted, decide(quoted, mark.id));
         if (newestView(now).text !== newestView(then).text) return false;
         if (parse(now).warnings.length > warnings) return false;
@@ -3848,7 +3867,7 @@ function formatUntrackedIn(
   if (folded) return folded;
   const { blocks } =
     op.kind === 'quote'
-      ? quotePlan(text, range, op.on, ctx.author)
+      ? quotePlan(text, range, op.on, ctx.author, op.deeper)
       : planFormat(text, range, op, false, ctx.author);
   // Blocks that hold no marker have no decision to read: the lines are written as they are.
   const [quote] = op.kind === 'quote' ? blocks : [];
