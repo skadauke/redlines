@@ -29,6 +29,7 @@
 // its markers inside code or an HTML comment, where nothing would read them, with `inside-code`.
 
 import { isPandoc, withDialect } from './dialect.ts';
+import { offFenceColumn, withoutFenceStarts } from './div-ends.ts';
 import { isAlignPayload } from './format-ops.ts';
 import {
   CONTAINER_PREFIX,
@@ -1770,6 +1771,19 @@ function coverBreaks(
         // Inside the prefix: the line break stays, and so do the rest of the prefix on either side.
         lead = visibleText(plan.text, plan.markers, found.start, from);
         kept = visibleText(plan.text, plan.markers, to, found.end);
+        from = found.start;
+        to = found.end;
+        continue;
+      }
+      // Inside the prefix after the author's own split, an item's marker that Enter typed: it is
+      // her own new text, so the split is cancelled with its break, and the break is typed again
+      // with what replaces the marker, its line breaks as new splits (#2367). Moved past the
+      // prefix, the change would leave the marker it replaces in place.
+      // Not white space alone, which turns the item into code or a blank line, refused as before.
+      if (insidePrefix && to <= found.end && from > found.start && from < to && /\S/.test(typed)) {
+        lead = visibleText(plan.text, plan.markers, found.start, from);
+        tail = visibleText(plan.text, plan.markers, to, found.end);
+        retype = true;
         from = found.start;
         to = found.end;
         continue;
@@ -6220,10 +6234,16 @@ export function trackedEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
+  // Under a div's fence but not at its line's content column, at a heading, or beside another
+  // person's opener alone under the fence: as before #2268 (#2286).
+  const write = () =>
+    edits.some((edit) => offFenceColumn(text, edit))
+      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
+      : editsWidening(text, edits, ctx, true);
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      written = editsWidening(text, edits, ctx, true);
+      written = write();
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
