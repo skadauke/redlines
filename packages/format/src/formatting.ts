@@ -159,8 +159,10 @@ const JOINS_MARKED =
 
 /** Code on a picture or a link writes its Markdown source in code, which shows in place of the
  * picture or the link (#2083). */
-export const CODE_PICTURE = "Code would show the picture's Markdown instead of the picture.";
-export const CODE_LINK = "Code would show the link's Markdown instead of the link.";
+export const CODE_PICTURE =
+  "Code would show the picture's Markdown instead of the picture. Select only the text beside it.";
+export const CODE_LINK =
+  "Code would show the link's Markdown instead of the link. Select only the text beside it.";
 const IN_CODE_SPAN = "Text inside code can't be formatted. Select the whole code span instead.";
 
 const IN_VERBATIM = "Text inside code, an HTML block or an HTML comment can't be formatted.";
