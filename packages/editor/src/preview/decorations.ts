@@ -535,6 +535,16 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   // pending change of its own is drawn in its new state, in its author's color.
   const pending = marker ? pendingBox(state, marker.from, marker.to) : null;
   const box = marker && pending !== 'source' ? marker : null;
+  // The drawn marker or box takes in the white space after it, which is the item's syntax, but
+  // never a caret: one between those spaces (the text starts with a space where Return split it
+  // before one, or a file has it so) ends it there, and the spaces after the caret show. Inside
+  // the drawing the browser types after it, while the caret stays in front of the hidden space,
+  // and every letter went in at the same place, in front of the one before (#2331).
+  const drawnTo = (from: number, to: number) =>
+    state.selection.ranges.reduce(
+      (end, range) => (range.empty && range.head > from && range.head < end ? range.head : end),
+      to,
+    );
   if (shown) {
     b.syntax(mark.from, mark.to, true);
     // The box's source is monospace too, so showing it doesn't move the item's text: a marker's
@@ -556,10 +566,10 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
       columns(line, mark.from, boxEnd),
       pending === null || pending === 'source' ? null : pending,
     );
-    b.push(Decoration.replace({ widget }).range(mark.from, boxEnd));
+    b.push(Decoration.replace({ widget }).range(mark.from, drawnTo(box.to, boxEnd)));
   } else {
     const widget = new ListMarkWidget(drawn, cols);
-    b.push(Decoration.replace({ widget }).range(mark.from, content));
+    b.push(Decoration.replace({ widget }).range(mark.from, drawnTo(mark.to, content)));
   }
   // Continuation lines hang at their own indentation; nested items set their own below.
   b.eachLine(node.from, node.to, (next, first) => {
