@@ -298,4 +298,38 @@ test.describe('a selection scrolled past pictures @selection', () => {
     expect(now.same, 'the picture is the element it was').toBe(true);
     expect(now.loaded, 'with its pixels').toBe(true);
   });
+
+  test('has its pixels as it first comes into the window, scrolled faster than a drag scrolls (#2330)', async ({
+    start,
+  }) => {
+    // A picture first drawn as the page scrolls was made just outside the window, and showed as an
+    // empty box until its file arrived. The pictures near what is drawn are loaded before.
+    const j = await start({ tracking: false, view: 'redlines' });
+    await open(j, 40);
+    await j.page.evaluate(() =>
+      document.querySelector<HTMLElement>('.rl-scroller')!.scrollTo(0, 0),
+    );
+    await j.settle();
+    await j.page.mouse.move(640, 400);
+    const recording = recordFrames(j.page, 240);
+    for (let step = 0; step < 40; step++) {
+      await j.page.mouse.wheel(0, 90);
+      await j.page.waitForTimeout(16);
+    }
+    for (let step = 0; step < 40; step++) {
+      await j.page.mouse.wheel(0, -90);
+      await j.page.waitForTimeout(16);
+    }
+    const frames = await recording;
+    const blank: string[] = [];
+    const seen = new Set<string>();
+    frames.forEach((pictures, n) => {
+      for (const picture of pictures) {
+        seen.add(picture.alt);
+        if (!picture.loaded) blank.push(`frame ${n}: ${picture.alt} top=${picture.top}`);
+      }
+    });
+    expect(seen.size, 'the scroll passed the pictures').toBeGreaterThan(4);
+    expect(blank, 'a picture has its pixels in every frame it is in the window').toEqual([]);
+  });
 });
