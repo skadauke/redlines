@@ -31,11 +31,16 @@ const LEDGER_HEAD = /<!-- redlines[ \t]*(?=[\r\n]|$)/y;
 const NEXT = /`+|<!--|\n/g;
 
 /** A line that opens a fenced code block: three or more backticks or tildes, after the `>` of a
- * block quote or the marker of a list item, if there is one. The rest of the line is the info
- * string, which can't hold a backtick if the fence is made of them. Any indentation is read as a
- * fence, also four spaces, which CommonMark reads as indented code: the scan reads code either
- * way, and so finds no marker there. */
-const FENCE_OPEN = /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
+ * block quote or the marker of a list item, if there is one, or after a quote that starts a list
+ * item (`- > `). The rest of the line is the info string, which can't hold a backtick if the fence
+ * is made of them. Any indentation is read as a fence, also four spaces, which CommonMark reads as
+ * indented code: the scan reads code either way, and so finds no marker there. */
+const FENCE_OPEN =
+  /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)?)(`{3,}|~{3,})([^\n]*)/y;
+
+/** The list markers in front of a quote marker at the start of a fence's line (`- > `), and the
+ * column where their item's content starts: the quote, and every line of it, stand there. */
+const ITEM_BEFORE_QUOTE = /^[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?=>)/;
 const FENCE_CLOSE = /^([ \t>]*)(`{3,}|~{3,})[ \t]*\r?$/;
 
 /** What stands in front of a fence on its line: how many quote markers, how far the fence is
@@ -48,6 +53,9 @@ interface FenceLead {
   indent: number;
   marker: boolean;
   content: number;
+  /** Where the fence stands in a quote that starts a list item (`- > `): the column the item's
+   * content starts at. A line with text left of it is outside the item, and so the quote. */
+  item?: number;
 }
 
 /** A line's quote markers and the rest of it, measured in columns after them. */
@@ -95,6 +103,13 @@ function itemContent(rest: string): number | undefined {
 }
 
 function fenceLead(prefix: string): Omit<FenceLead, 'content'> {
+  // The list markers before a quote are the item's, which holds the quote: read as the spaces its
+  // other lines have there.
+  const items = ITEM_BEFORE_QUOTE.exec(prefix)?.[0];
+  if (items !== undefined) {
+    const item = columns(items.replace(/[^ \t]/g, ' '), 0);
+    return { ...fenceLead(`${' '.repeat(item)}${prefix.slice(items.length)}`), item };
+  }
   const { depth, rest, base } = afterQuotes(prefix);
   return {
     depth,
@@ -602,6 +617,9 @@ function fenceEnd(text: string, run: string, opened: FenceLead, from: number): n
     const line = text.slice(start, lineEnd).replace(/\r$/, '');
     const { depth, rest, base } = afterQuotes(line);
     if (depth < opened.depth) return end;
+    if (opened.item !== undefined && line.trim() !== '' && columns(line, 0) < opened.item) {
+      return end;
+    }
     if (opened.content > 0 && rest.trim() !== '' && columns(rest, base) < opened.content)
       return end;
     end = lineEnd;

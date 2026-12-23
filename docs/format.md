@@ -147,7 +147,9 @@ CommonMark ends it: at a closing fence in the same container, indented at most t
 where the container's content starts (the left edge at the top level, a list item's content
 column, the text after the quote markers in a quote); where its container ends (at a line with
 fewer quote markers, blank or not, or a line with text to the left of its list item's content); or
-at the end of the file. An ordered list item numbered other than 1 can't interrupt a paragraph, so
+at the end of the file. A fence in a quote that starts a list item (`- > ````) is one too: its
+block's lines stand behind the item's indentation and the quote's `>`, and a line with text to the
+left of the item's content ends it with the quote. An ordered list item numbered other than 1 can't interrupt a paragraph, so
 after a line of text a fence after its number opens nothing. Readers take a fence indented four
 columns or more for one too, as they can't always tell which list item it is in.
 
