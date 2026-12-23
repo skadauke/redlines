@@ -19,7 +19,8 @@ use super::Privileged;
 /// It does what `link_in` does, deciding by the same rule (`found`), so that the look and the
 /// change happen in the one privileged step and nothing can come in between:
 ///
-/// - it takes only a full path to the program, and a full path to a link called `redlines`;
+/// - it takes only a full path to the program of a copy of the app, and only the link
+///   `/usr/local/bin/redlines` (`ONLY_THE_SHARED_LINK`);
 /// - it makes the link's folder if it isn't there (`/usr/local/bin` is missing on some Macs), open
 ///   to all to read, as macOS's own are;
 /// - a link to the program already: nothing to do;
@@ -40,8 +41,9 @@ pub(super) const SCRIPT: &str = r#"PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 022
 program=$1
 link=$2
-case $program in /*) ;; *) exit 64 ;; esac
+case $program in /*/Contents/MacOS/redlines) ;; *) exit 64 ;; esac
 case $link in /*/redlines) ;; *) exit 64 ;; esac
+[ "$link" = /usr/local/bin/redlines ] || exit 64
 /bin/mkdir -p "${link%/*}" || exit
 if [ -L "$link" ]; then
   target=$(/usr/bin/readlink -n "$link" && echo x) || exit
@@ -67,8 +69,8 @@ echo linked"#;
 /// The shell script that takes the link away as an administrator, for Start as a New Install in a
 /// build that isn't a release (#2349, `new_install`), with the program as `$1` and the link as `$2`:
 ///
-/// - it takes only a full path to a copy of the app's program, and a full path to a link called
-///   `redlines`;
+/// - it takes only a full path to a copy of the app's program, and only the link
+///   `/usr/local/bin/redlines` (`ONLY_THE_SHARED_LINK`);
 /// - a link whose target is that program, exactly: the link itself is removed (`rm` doesn't follow
 ///   it), and the target is written down by the app beforehand, which makes it again on Restore;
 /// - nothing there: nothing to do;
@@ -81,6 +83,7 @@ program=$1
 link=$2
 case $program in /*/Contents/MacOS/redlines) ;; *) exit 64 ;; esac
 case $link in /*/redlines) ;; *) exit 64 ;; esac
+[ "$link" = /usr/local/bin/redlines ] || exit 64
 if [ -L "$link" ]; then
   target=$(/usr/bin/readlink -n "$link" && echo x) || exit
   target=${target%x}
@@ -95,6 +98,19 @@ elif [ -e "$link" ]; then
 else
   echo gone
 fi"#;
+
+/// The line of both scripts that takes no link but the shared one.
+#[cfg(test)]
+const ONLY_THE_SHARED_LINK: &str = "[ \"$link\" = /usr/local/bin/redlines ] || exit 64\n";
+
+/// `script` without the line that takes no link but `/usr/local/bin/redlines`, so that a test
+/// runs it on a link in a temporary folder, as the person running the tests. Everything else in
+/// it is as the app runs it.
+#[cfg(test)]
+pub(super) fn anywhere(script: &str) -> String {
+    assert_eq!(script.matches(ONLY_THE_SHARED_LINK).count(), 1);
+    script.replace(ONLY_THE_SHARED_LINK, "")
+}
 
 /// What macOS's password dialog says the password is for.
 const PROMPT: &str = "Redlines wants to install its command line in /usr/local/bin.";
@@ -369,7 +385,7 @@ mod tests {
         let link = folder.join("redlines");
         let run = |program: &str| {
             let output = std::process::Command::new("/bin/sh")
-                .args(["-c", UNLINK_SCRIPT, "sh", program])
+                .args(["-c", &anywhere(UNLINK_SCRIPT), "sh", program])
                 .arg(&link)
                 .env_clear()
                 .output()
@@ -400,6 +416,38 @@ mod tests {
         assert_eq!(run("redlines").0, Some(64));
         assert_eq!(run("/usr/bin/true").0, Some(64));
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Both scripts act on no link but `/usr/local/bin/redlines`, and for no program but a copy
+    /// of the app's: anything else stops them before they look (64), with nothing changed.
+    #[test]
+    fn both_scripts_take_only_the_shared_link_and_an_apps_program() {
+        let folder = std::env::temp_dir().join(format!("redlines-fixed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = "/Applications/Redlines.app/Contents/MacOS/redlines";
+        let elsewhere = folder.join("redlines");
+        std::os::unix::fs::symlink(app, &elsewhere).unwrap();
+        let run = |script: &str, program: &str, link: &Path| {
+            std::process::Command::new("/bin/sh")
+                .args(["-c", script, "sh", program])
+                .arg(link)
+                .env_clear()
+                .output()
+                .unwrap()
+        };
+        for script in [SCRIPT, UNLINK_SCRIPT] {
+            let out = run(script, app, &elsewhere);
+            assert_eq!(out.status.code(), Some(64));
+            assert!(out.stdout.is_empty());
+            assert_eq!(std::fs::read_link(&elsewhere).unwrap().to_str(), Some(app));
+            for program in ["/usr/bin/true", "/tmp/x/redlines", "redlines"] {
+                let out = run(script, program, Path::new("/usr/local/bin/redlines"));
+                assert_eq!(out.status.code(), Some(64), "{program}");
+            }
+        }
+        assert!(!folder.join("bin").exists());
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -436,7 +484,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn its_applescript_gives_the_shell_the_paths_as_they_are() {
-        let run = format!("return do shell script {}", command(SCRIPT));
+        let run = format!("return do shell script {}", command(&anywhere(SCRIPT)));
         assert!(!run.contains("administrator"), "{run}");
         let folder = temporary("quoted");
         let cwd = folder.join("cwd");

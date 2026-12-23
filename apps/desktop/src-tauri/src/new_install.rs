@@ -508,11 +508,32 @@ impl<'a> Setup<'a> {
         places(&self.home, self.own_home, &self.shared)
     }
 
+    /// Whether macOS may be asked for an administrator for the link at `path` to `target`: only
+    /// for the shared link in the account's own home, and only to a copy of the app's program.
+    fn administrator_for(&self, path: &Path, target: &Path) -> bool {
+        self.own_home
+            && path == self.shared.join("redlines")
+            && crate::command_line::is_app_program(target)
+    }
+
+    /// Whether `path` is one of the app's own link places, and `target` a copy of its program:
+    /// Restore puts back no other link.
+    fn own_link(&self, path: &Path, target: &Path) -> bool {
+        crate::command_line::is_app_program(target)
+            && self
+                .places()
+                .iter()
+                .any(|place| place.how == How::Link && place.path == path)
+    }
+
     /// Removes the link at `path`, whose target is `target`; where only an administrator may,
     /// asks macOS for one, which takes it away only while it still leads to `target`.
     fn remove_link(&self, path: &Path, target: &Path) -> io::Result<()> {
         match fs::remove_file(path) {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            Err(error)
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    && self.administrator_for(path, target) =>
+            {
                 match self.account.unlink_as_administrator(target, path) {
                     Privileged::Removed | Privileged::Gone => Ok(()),
                     Privileged::Cancelled => Err(io::Error::other(CANCELLED)),
@@ -533,7 +554,10 @@ impl<'a> Setup<'a> {
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| std::os::unix::fs::symlink(target, path));
         match made {
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            Err(error)
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    && self.administrator_for(path, target) =>
+            {
                 match self.account.link_as_administrator(target, path) {
                     Privileged::Linked if fs::read_link(path).is_ok_and(|now| now == target) => {
                         Ok(())
@@ -922,6 +946,10 @@ impl<'a> Setup<'a> {
         };
         let mut failed = Vec::new();
         for choice in &choices {
+            // Only the app's own two extensions.
+            if !crate::quick_look::IDENTIFIERS.contains(&choice.identifier.as_str()) {
+                continue;
+            }
             let now = self.account.quick_look(&choice.identifier);
             if same_choice(now, choice.election) {
                 continue;
@@ -1021,6 +1049,14 @@ impl<'a> Setup<'a> {
                 }
                 How::Link => {
                     let target = entry.target.clone().unwrap_or_default();
+                    if !self.own_link(&entry.path, &target) {
+                        run.report.problems.push(format!(
+                            "{} ({}) wasn’t put back: Restore puts back only Redlines’ own link,                              in its own places",
+                            entry.name,
+                            entry.path.display()
+                        ));
+                        continue;
+                    }
                     if fs::read_link(&entry.path).is_ok_and(|now| now == target) {
                         Ok(())
                     } else {
@@ -2075,6 +2111,79 @@ mod tests {
         assert_eq!(report.problems, Vec::<String>::new());
         assert_eq!(tree(&home), before);
         assert!(set_aside(&home).is_none());
+        done_with(&home);
+    }
+
+    #[test]
+    fn restore_puts_back_only_the_apps_own_links_and_choices() {
+        let home = temp_home("own-only");
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        let folder = set_aside(&home).unwrap();
+        // Folders only an administrator may write, and entries that aren't the app's own.
+        let shared = home.join("usr/local/bin");
+        let other = home.join("etc/paths.d");
+        for folder in [&shared, &other] {
+            fs::create_dir_all(folder).unwrap();
+            read_only(folder, true);
+        }
+        let mut manifest = read_manifest(&folder).unwrap();
+        let entry = |path: PathBuf, target: &str| Entry {
+            name: "the command line’s link".to_owned(),
+            path,
+            how: How::Link,
+            kept_as: None,
+            target: Some(PathBuf::from(target)),
+        };
+        manifest.entries = vec![
+            // One of the places, to something that isn't the app's program.
+            entry(shared.join("redlines"), "/opt/elsewhere/redlines"),
+            entry(home.join(".local/bin/redlines"), "/opt/elsewhere/redlines"),
+            // The app's program, at a place that isn't one of the app's.
+            entry(other.join("redlines"), APP),
+            entry(home.join("Library/redlines"), APP),
+        ];
+        manifest.quick_look = Some(vec![
+            Choice {
+                identifier: "com.example.other".to_owned(),
+                election: Election::On,
+            },
+            Choice {
+                identifier: "md.redlines.editor.preview".to_owned(),
+                election: Election::On,
+            },
+        ]);
+        save_manifest(&folder, &manifest).unwrap();
+
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(*preferences.machine.asked.borrow(), Vec::<String>::new());
+        for path in [
+            shared.join("redlines"),
+            home.join(".local/bin/redlines"),
+            other.join("redlines"),
+            home.join("Library/redlines"),
+        ] {
+            assert!(fs::symlink_metadata(&path).is_err(), "{}", path.display());
+            assert!(
+                report
+                    .problems
+                    .iter()
+                    .any(|problem| problem.contains(&format!(
+                        "({}) wasn’t put back: Restore puts back only Redlines’ own link",
+                        path.display()
+                    ))),
+                "{:?}",
+                report.problems
+            );
+        }
+        // The entries stay in the folder, as anything that didn't go back does.
+        assert_eq!(read_manifest(&folder).unwrap().entries.len(), 4);
+        // Only the app's own extension is chosen.
+        let choices = preferences.machine.choices();
+        assert!(choices.iter().all(|(id, _)| id != "com.example.other"));
+        assert!(choices.contains(&("md.redlines.editor.preview".to_owned(), Election::On)));
+        read_only(&other, false);
         done_with(&home);
     }
 

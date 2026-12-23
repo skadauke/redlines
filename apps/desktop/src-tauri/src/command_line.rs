@@ -913,7 +913,11 @@ mod tests {
     /// as an administrator, with nothing in its environment and `cwd` as its folder, as the app
     /// runs it. What it printed, and whether it succeeded.
     fn run_script(program: &Path, link: &Path, cwd: &Path) -> (String, bool) {
-        run(administrator::SCRIPT, &[program, link], cwd)
+        run(
+            &administrator::anywhere(administrator::SCRIPT),
+            &[program, link],
+            cwd,
+        )
     }
 
     /// Runs `script` as `run_script` runs the administrator's, with `args` as its `$1`, `$2`, ….
@@ -937,8 +941,9 @@ mod tests {
     /// before each of its `ln`s: what somebody who may write the link's folder could do in that
     /// instant.
     fn with_a_folder_linked_meanwhile() -> String {
-        assert_eq!(administrator::SCRIPT.matches("/bin/ln ").count(), 2);
-        administrator::SCRIPT.replace("/bin/ln ", "/bin/ln -s \"$3\" \"$link\"; /bin/ln ")
+        let script = administrator::anywhere(administrator::SCRIPT);
+        assert_eq!(script.matches("/bin/ln ").count(), 2);
+        script.replace("/bin/ln ", "/bin/ln -s \"$3\" \"$link\"; /bin/ln ")
     }
 
     #[test]
@@ -1053,6 +1058,8 @@ mod tests {
             ),
             (&program, PathBuf::from("bin/redlines")),
             (&program, bin.join("sudo")),
+            // Only a copy of the app's program.
+            (Path::new("/usr/bin/true"), bin.join(PROGRAM)),
         ] {
             let (said, succeeded) = run_script(program, &link, &cwd);
             assert!(!succeeded && said.is_empty(), "{}", link.display());
