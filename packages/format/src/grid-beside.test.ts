@@ -8,10 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll } from './decide.ts';
 import { EditError } from './errors.ts';
-import { GRID_TRACK } from './grid-table.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
+import { trackedFormat } from './formatting.ts';
 import { trackedEdits } from './track.ts';
 import type { TextChange } from './types.ts';
 
@@ -100,6 +100,34 @@ function editsOf(text: string): TextChange[] {
   return edits;
 }
 
+const BOLD = { kind: 'inline', format: 'bold', on: true } as const;
+
+/** Bo's marks stay marks of the body, in no old text, and accepting every change of Ada's leaves
+ * each of them. */
+function keepsBos(out: string, bo: readonly string[], what: string): void {
+  const kept = parse(out).marks.map((mark) => mark.id);
+  for (const id of bo) {
+    expect(kept, `${what}: ${id} stays a mark of the body`).toContain(id);
+    expect(held(out), `${what}: ${id} is in no old text`).not.toContain(id);
+  }
+  const ours = parse(out)
+    .marks.filter((mark) => mark.entry.by === 'ada')
+    .map((mark) => mark.id);
+  let accepted: string;
+  try {
+    accepted = applyChanges(
+      out,
+      acceptAll(out, (mark) => ours.includes(mark.id), 'pandoc'),
+    );
+  } catch (error) {
+    // A decision that would join Bo's change to the block beside it waits for his.
+    if (!(error instanceof EditError)) throw error;
+    return;
+  }
+  const left = parse(accepted).marks.map((mark) => mark.id);
+  for (const id of bo) expect(left, `${what}: accepting Ada’s keeps ${id}`).toContain(id);
+}
+
 describe('a tracked edit beside a grid table leaves other people’s changes theirs (#2289)', () => {
   for (const [name, text] of Object.entries(SHAPES)) {
     it(`${name}: no replacement takes them in, and accepting hers leaves them`, () => {
@@ -112,34 +140,35 @@ describe('a tracked edit beside a grid table leaves other people’s changes the
         try {
           out = applyChanges(text, trackedEdits(text, [edit], pandoc()).changes);
         } catch (error) {
-          // Where it can't be written around them, the editor asks; nothing else is said.
+          // Where it can't be written around them, the editor asks (GRID_TRACK), or the edit has
+          // no write at all.
           if (!(error instanceof EditError)) throw error;
-          if (error.message === GRID_TRACK) continue;
           continue;
         }
         written++;
-        const kept = parse(out).marks.map((mark) => mark.id);
-        for (const id of bo) {
-          expect(kept, `${what}: ${id} stays a mark of the body`).toContain(id);
-          expect(held(out), `${what}: ${id} is in no old text`).not.toContain(id);
+        keepsBos(out, bo, what);
+      }
+      expect(written).toBeGreaterThan(0);
+    });
+
+    it(`${name}: a format change beside the table leaves them too`, () => {
+      const bo = bosMarks(text);
+      const body = bodyOf(text);
+      const line = body.indexOf('\n');
+      let written = 0;
+      for (let from = 0; from < line; from++) {
+        for (const to of [from + 1, line]) {
+          const what = `bold ${from}..${to}`;
+          let out: string;
+          try {
+            out = applyChanges(text, trackedFormat(text, { from, to }, BOLD, pandoc()).changes);
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            continue;
+          }
+          written++;
+          keepsBos(out, bo, what);
         }
-        // Accepting every change of Ada's leaves each of Bo's.
-        const ours = parse(out)
-          .marks.filter((mark) => mark.entry.by === 'ada')
-          .map((mark) => mark.id);
-        let accepted: string;
-        try {
-          accepted = applyChanges(
-            out,
-            acceptAll(out, (mark) => ours.includes(mark.id), 'pandoc'),
-          );
-        } catch (error) {
-          // A decision that would join Bo's change to the block beside it waits for his.
-          if (!(error instanceof EditError)) throw error;
-          continue;
-        }
-        const left = parse(accepted).marks.map((mark) => mark.id);
-        for (const id of bo) expect(left, `${what}: accepting Ada’s keeps ${id}`).toContain(id);
       }
       expect(written).toBeGreaterThan(0);
     });
