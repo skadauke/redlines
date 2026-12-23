@@ -71,6 +71,7 @@ export {
   formatChange,
   INSIDE as TYPE_INSIDE,
   LIST_PENDING,
+  QUOTE_PENDING,
   NUMBERED_CHILD as OUTDENT_NUMBERED_CHILD,
   QUOTE_BLOCKS as TYPE_QUOTE_BLOCKS,
   QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
@@ -185,4 +186,4 @@ export {
 export type { HtmlHandling } from './github-html.ts';
 export { htmlTwin, NO_TWIN } from './html-twin.ts';
 export type { Twin, TwinKind, TwinPlace, TwinRead } from './html-twin.ts';
-export { maxOf, minOf, pushAll } from './many.ts';
+export { maxOf, minOf, pushAll, spliceAll } from './many.ts';

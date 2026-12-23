@@ -15,7 +15,7 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { widensEditHere, widensHere } from './widen-scope.ts';
-import { Untrackable, widen } from './widen.ts';
+import { Untrackable, ordersReadNear, widen, withTheirsAround } from './widen.ts';
 
 /**
  * `edits`, each in offsets of `text`, as one replacement of the smallest unit that holds them.
@@ -63,6 +63,10 @@ export function widenedAtOnce(
   ctx: EditContext,
   cells = false,
   optional = false,
+  /** For a grid table (format §9.7): the unit alone, never the block beside it, and never another
+   * person's pending change in its old text; another person's mark at its edge is let be where
+   * every order of deciding it and the replacement reads alike (#2278). */
+  theirsApart = false,
 ): TrackedEdits | undefined {
   if (edits.length === 0) return undefined;
   if (edits.some((edit) => !(cells ? widensHere : widensEditHere)(text, edit.from, edit.to)))
@@ -74,7 +78,10 @@ export function widenedAtOnce(
       from: view.map.fromSource(edit.from),
       to: view.map.fromSource(edit.to),
     }));
-    const done = widen(text, made, ctx, !cells);
+    const done = theirsApart
+      ? withTheirsAround(() => widen(text, made, ctx, false))
+      : widen(text, made, ctx, !cells);
+    if (theirsApart) return apart(done, ctx.author.handle);
     // Another person's pending marks in the old text stay in it, as in a table's cells: every order
     // of decisions reads alike (format §3.12, #808). A mark of theirs that ends at the unit's edge
     // does not read alike in every order (#107), and keeps the refusal.
@@ -101,6 +108,43 @@ export function widenedAtOnce(
     if (error instanceof Untrackable || error instanceof EditError) return undefined;
     throw error;
   }
+}
+
+/**
+ * A replacement that leaves other people's pending changes out of its old text, and decided apart
+ * from it: undefined where its old text holds one of them (accepting it would decide theirs), or
+ * where one ends at its edge and some order of deciding them and it reads otherwise (#107).
+ */
+function apart(done: ReturnType<typeof widen>, author: string): TrackedEdits | undefined {
+  const read = parse(done.text);
+  const held = payloadMarksOf(read).map((found) => found.mark);
+  // A comment or highlight in the old text is let be only where it stands in the new text too
+  // (#808): one that is only in the old text would go when the replacement is accepted.
+  const outside = new Set(read.marks.map((mark) => mark.id));
+  if (
+    held.some(
+      (mark) =>
+        done.held.includes(mark.id) &&
+        mark.entry.by !== author &&
+        ((mark.kind !== 'cmt' && mark.kind !== 'hl') || !outside.has(mark.id)),
+    )
+  ) {
+    return undefined;
+  }
+  if (done.touchingOthers.length > 0) {
+    const ids = new Set([done.id, ...done.touchingOthers]);
+    const ends = read.marks
+      .filter((mark) => ids.has(mark.id))
+      .flatMap((mark) =>
+        mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
+      );
+    const first = ends.reduce((at, end) => Math.min(at, end.from), Infinity);
+    const last = ends.reduce((at, end) => Math.max(at, end.to), -Infinity);
+    if (!Number.isFinite(first) || ordersReadNear(done.text, first, last) !== 'alike') {
+      return undefined;
+    }
+  }
+  return { changes: done.changes, markIds: [done.id], extendedIds: [] };
 }
 
 /**

@@ -150,6 +150,7 @@ function dataImageSize(url: string): { width: number; height: number } | null {
   const u16 = (i: number) => (bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8);
   const be16 = (i: number) => ((bytes[i] ?? 0) << 8) | (bytes[i + 1] ?? 0);
   const be32 = (i: number) => be16(i) * 65536 + be16(i + 2);
+  // eslint-disable-next-line no-restricted-syntax -- bounded: a signature of three or four bytes.
   const ascii = (i: number, n: number) => String.fromCharCode(...bytes.subarray(i, i + n));
   let size: { width: number; height: number } | null = null;
   if (ascii(1, 3) === 'PNG') size = { width: be32(16), height: be32(20) };
