@@ -1,6 +1,6 @@
 // The first-launch onboarding (#1206, design §5.11a), in its two windows on the dev page. The first
-// three screens are the Preferences window's Welcome mode (`/preferences.html?welcome`, where the
-// installs only say so); the tour is the document window's (`/?onboarding`). Each screen and card
+// three screens are the first run's own window (`/welcome.html`, #2350, where the installs only say
+// so); the tour is the document window's (`/?onboarding`). Each screen and card
 // has a picture in the look the run is in.
 
 import type { Page } from '@playwright/test';
@@ -10,11 +10,14 @@ import { expect, test } from '../src/journey.ts';
  * The page in the look of the run (what `start` does for the other journeys): its scheme and text
  * size, with a quiet window, no word count and no spelling underlines.
  */
-async function open(page: Page, url: string): Promise<void> {
+async function open(page: Page, url: string, width = 480, height = 600): Promise<void> {
   const look = test.info().project.name;
   const scheme = look.startsWith('dark') ? 'dark' : 'light';
   const textSize = look.endsWith('-200') ? 2 : 1;
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+  // The first run's window is 480 points wide (tauri.conf.json), and the tour's page is a document
+  // window's size.
+  if (url.startsWith('/welcome.html')) await page.setViewportSize({ width, height });
   await page.addInitScript(
     ([appearance, textSize]) => {
       localStorage.setItem(
@@ -27,16 +30,33 @@ async function open(page: Page, url: string): Promise<void> {
   await page.goto(url);
 }
 
-test('the Welcome mode of Preferences: you, your agent, and the extras', async ({ page }) => {
+/**
+ * The part of the page that the first run's window shows: as tall as what it shows, as
+ * src/welcome/main.ts fits the window. The pointer goes to an empty place at its top. The page is
+ * clipped rather than resized, since a resize leaves WebKit's page without the keys.
+ */
+async function asWindow(
+  page: Page,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const height = await page.evaluate(() =>
+    Math.ceil(document.querySelector('.rl-onb')!.getBoundingClientRect().bottom),
+  );
+  await page.mouse.move(470, 4);
+  return { x: 0, y: 0, width: 480, height };
+}
+
+test('the first run’s window: you, your agent, and the extras', async ({ page }) => {
   const look = test.info().project.name;
   // Each screen is reached with the keyboard: after a mouse click WebKit draws the focus ring of the
   // select (or leaves it out) as its timing falls, and the pointer is left over whichever button
   // the next card puts there (hovered, or not). The pointer is also moved to an empty place.
   const shot = async (name: string) => {
-    await page.mouse.move(2, 790);
-    await expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, { timeout: 10_000 });
+    const clip = await asWindow(page);
+    await expect
+      .soft(page)
+      .toHaveScreenshot(`onboarding-${name}-${look}.png`, { clip, timeout: 10_000 });
   };
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toBeVisible();
 
@@ -92,7 +112,7 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
 }) => {
   const look = test.info().project.name;
   // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
-  await open(page, '/preferences.html?welcome&quick-look=on');
+  await open(page, '/welcome.html?quick-look=on');
   const sheet = page.locator('.rl-onb');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet).toContainText('Your agent');
@@ -106,8 +126,9 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
     .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
   await expect(row).toContainText('Already on.');
   await expect(row).not.toContainText('System Settings');
-  await page.mouse.move(2, 790);
+  const clip = await asWindow(page);
   await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-on-${look}.png`, {
+    clip,
     timeout: 10_000,
   });
   // Install leaves it as it was.
@@ -131,7 +152,7 @@ for (const [query, said] of [
   }) => {
     const look = test.info().project.name;
     // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
-    await open(page, `/preferences.html?welcome&quick-look=${query}`);
+    await open(page, `/welcome.html?quick-look=${query}`);
     const sheet = page.locator('.rl-onb');
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet).toContainText('Your agent');
@@ -143,8 +164,9 @@ for (const [query, said] of [
       .filter({ has: page.getByRole('checkbox', { name: 'Quick Look preview' }) });
     await expect(row.locator('.rl-onb-install-result')).toHaveText(said);
     await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
-    await page.mouse.move(2, 790);
+    const clip = await asWindow(page);
     await expect.soft(page).toHaveScreenshot(`onboarding-3-setup-${query}-${look}.png`, {
+      clip,
       timeout: 10_000,
     });
   });
@@ -162,7 +184,7 @@ for (const [source, said] of [
     const look = test.info().project.name;
     // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
     // where they come from `source`.
-    await open(page, `/preferences.html?welcome&identity-from=${source}`);
+    await open(page, `/welcome.html?identity-from=${source}`);
     const sheet = page.locator('.rl-onb');
     await expect(sheet).toContainText('Who are you?');
     const from = sheet.locator('.rl-onb-from');
@@ -173,8 +195,9 @@ for (const [source, said] of [
       await expect(sheet.getByLabel('Name')).toHaveValue('Ada Lovelace');
       await expect(from).toHaveText(said);
     }
-    await page.mouse.move(2, 790);
+    const clip = await asWindow(page);
     await expect.soft(page).toHaveScreenshot(`onboarding-1-you-from-${source}-${look}.png`, {
+      clip,
       timeout: 10_000,
     });
     if (said === null) return;
@@ -192,10 +215,10 @@ for (const [source, said] of [
   });
 }
 
-test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
+test('Skip Setup ends the first run from the first screen, and says it was skipped', async ({
   page,
 }) => {
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   await page.locator('.rl-onb').getByRole('button', { name: 'Skip Setup' }).click();
   await expect(page.locator('.rl-sheet-backdrop')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('redlines.welcome-result'))).toContain(
@@ -203,39 +226,43 @@ test('Skip Setup ends the Welcome mode from the first screen, and says it was sk
   );
 });
 
-test('every screen fits the Preferences window, its buttons in view, Skip Setup beside them (#1323)', async ({
+test('every screen shows whole in the first run’s window, nothing scrolls, Skip Setup leads its buttons (#1323, #2350)', async ({
   page,
 }) => {
   const look = test.info().project.name;
-  // The window's own size (`PREFERENCES_SIZE` in src-tauri/src/zoom.rs).
-  await page.setViewportSize({ width: 560, height: 440 });
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   const sheet = page.locator('.rl-onb');
-  /** Each button of the screen is whole inside the window, on one row with the others. */
+  /** The window, fitted to the screen, shows all of it: nothing scrolls, the buttons on one row. */
   const fits = async (screen: string) => {
+    const clip = await asWindow(page);
+    // The window is as tall as the card, and nothing inside the card scrolls.
+    const scrolls = await page.evaluate(() => {
+      const content = document.querySelector('.rl-onb-content')!;
+      return content.scrollHeight - content.clientHeight;
+    });
+    expect(scrolls, `${screen}: nothing scrolls`).toBe(0);
+    // The card starts at the window's top, and the window is no taller than a screen of a small Mac.
+    expect(
+      await page.evaluate(() => document.querySelector('.rl-onb')!.getBoundingClientRect().top),
+      `${screen}: the card is the window`,
+    ).toBe(0);
+    expect(clip.height, `${screen}: the window fits a small screen`).toBeLessThanOrEqual(700);
     const boxes = await sheet.locator('.rl-sheet-buttons button').evaluateAll((buttons) =>
       buttons.map((b) => {
         const r = b.getBoundingClientRect();
-        return { name: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+        return { name: b.textContent, top: r.top, right: r.right };
       }),
     );
     expect(boxes.map((b) => b.name)[0], `${screen}: Skip Setup leads the row`).toBe('Skip Setup');
     for (const box of boxes) {
-      expect(box.bottom, `${screen}: ${box.name} is above the window's edge`).toBeLessThanOrEqual(
-        440,
-      );
-      expect(box.right, `${screen}: ${box.name} is inside the window`).toBeLessThanOrEqual(560);
+      expect(box.right, `${screen}: ${box.name} is inside the window`).toBeLessThanOrEqual(480);
       expect(box.top, `${screen}: ${box.name} is on the row`).toBe(boxes[0]!.top);
     }
-    const sheetBox = (await sheet.boundingBox())!;
-    expect(sheetBox.y + sheetBox.height, `${screen}: the card ends inside`).toBeLessThanOrEqual(
-      440,
-    );
     // Skip Setup is a button like the others, not link text.
     const skip = sheet.getByRole('button', { name: 'Skip Setup' });
     expect(await skip.evaluate((b) => getComputedStyle(b).textDecorationLine)).toBe('none');
-    await page.mouse.move(2, 430);
     await page.screenshot({
+      clip,
       path: test.info().outputPath(`shots/onboarding-fit-${screen}-${look}.png`),
     });
   };
@@ -250,6 +277,60 @@ test('every screen fits the Preferences window, its buttons in view, Skip Setup 
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
   await fits('3-setup-done');
+});
+
+test('at a window zoom of 200% on a small screen, every screen’s buttons stay in view and its words scroll (#2350)', async ({
+  page,
+}) => {
+  // The window is 480 points wide at every zoom times the zoom, so its page is 480 pixels wide
+  // at 200% too; a page 240 wide is a window the zoom didn't widen, the worst a screen narrower
+  // than 960 points leaves. 417 pixels is a 13-inch Mac's 835 points of visible height at 200%:
+  // the app cuts the window there (`fit_welcome`), as the page's own height cuts it here.
+  for (const width of [480, 240]) {
+    await open(page, '/welcome.html', width, 417);
+    const sheet = page.locator('.rl-onb');
+    const inView = async (screen: string) => {
+      // Let the card's size settle, and the page say whether it is cut.
+      await page.waitForTimeout(100);
+      const seen = await page.evaluate(() => {
+        const content = document.querySelector('.rl-onb-content')!;
+        const buttons = [...document.querySelectorAll('.rl-onb .rl-sheet-buttons button')].map(
+          (b) => b.getBoundingClientRect(),
+        );
+        return {
+          pageScrolls: document.scrollingElement!.scrollHeight - window.innerHeight,
+          wordsHidden: content.scrollHeight - content.clientHeight,
+          wordsScroll: getComputedStyle(content).overflowY,
+          cut: document.body.classList.contains('rl-welcome-cut'),
+          lowest: Math.max(...buttons.map((r) => r.bottom)),
+          rightmost: Math.max(...buttons.map((r) => r.right)),
+        };
+      });
+      const at = `${width}: ${screen}`;
+      expect(seen.pageScrolls, `${at}: the window itself never scrolls`).toBeLessThanOrEqual(0);
+      expect(seen.lowest, `${at}: the buttons are in view`).toBeLessThanOrEqual(417);
+      expect(seen.rightmost, `${at}: the buttons are in view`).toBeLessThanOrEqual(width);
+      if (seen.wordsHidden > 0) {
+        expect(seen.cut, `${at}: cut to the screen`).toBe(true);
+        expect(seen.wordsScroll, `${at}: the words scroll`).toBe('auto');
+      }
+    };
+    await expect(sheet).toContainText('Who are you?');
+    await inView('1-you');
+    await sheet.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet.locator('select')).toBeVisible();
+    await inView('2-agent');
+    await sheet.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await inView('3-setup');
+    if (width === 240) {
+      await page.screenshot({
+        path: test
+          .info()
+          .outputPath(`shots/onboarding-cut-3-setup-${test.info().project.name}.png`),
+      });
+    }
+  }
 });
 
 test('the tour: the pen, the views button, the palette, the sidebar and the report button', async ({

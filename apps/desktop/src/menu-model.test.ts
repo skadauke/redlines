@@ -188,6 +188,16 @@ describe('Open Recent', () => {
   });
 });
 
+describe('File › Close (#2350)', () => {
+  it('is the system’s Close Window, never turned off, for whichever window is in front', () => {
+    // Preferences and the first run's window have no window buttons: a person who only points closes
+    // them here. The system's item closes the key window, buttons hidden or not, as ⌘W does.
+    const rows = rowsOf(appMenuModel(commands(), registryOf()), 'File');
+    const close = rows.filter((row) => 'item' in row && row.item === 'CloseWindow');
+    expect(close).toEqual([{ item: 'CloseWindow', text: 'Close' }]);
+  });
+});
+
 describe('Simple Look (#330)', () => {
   const row = () => actionRow(appMenuModel(commands(), registryOf()), 'View', 'Simple Look');
 
