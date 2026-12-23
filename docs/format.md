@@ -666,17 +666,15 @@ which the editor asks about to make it without tracking. Where that mark starts 
 deletion of its text, a comment at it) the refusal says what to decide first instead ("Accept or
 reject the changes in this paragraph first."). A replacement the list is already in, the person's
 own or another's, isn't taken in: the change is written inside it, and it stays pending. An empty
-item that the person's own Return just made, their split before it and nothing typed in it, changes
-type as one change with that Return, without a question: the split stands for the new marker as it
-did for the old (`- alpha<!--split k3x9-->⏎- [ ] `), and rejected it takes the item away (#2209).
-Nor is it
-written where a pending change beside it would read otherwise once decided: a deletion that runs
-into the list, or takes its first item's text, leaves that item in the list or out of it, and the
-replacement's opener would part it from the rest; it is asked about to make it without tracking,
-or refused, as before. An item
-already of the
-type asked for changes in nothing, also where the marks that start its text keep its block from
-being read.
+item that the person's own Return just made, their split before it and nothing on its line but its
+marker (no mark of any change), changes type as one change with that Return, without a question: the
+split stands for the new marker as it did for the old (`- alpha<!--split k3x9-->⏎- [ ] `), and
+rejected it takes the item away (#2209). Nor is it written where a pending change beside it would
+read otherwise once decided: a deletion that runs into the list, or takes its first item's text,
+leaves that item in the list or out of it, and the replacement's opener would part it from the rest;
+it is asked about to make it without tracking, or refused, as before. An item already of the type
+asked for changes in nothing, also where the marks that start its text keep its block from being
+read.
 
 Your own pending change of a block's type is changed in place with Track Changes off too, exactly
 as with it on (below, "Blocks"): it stays one change with the first old type, and goes where the

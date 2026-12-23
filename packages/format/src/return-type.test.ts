@@ -7,7 +7,7 @@ import type { BlockType } from './format-ops.ts';
 import { trackedFormat } from './formatting.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, context, file } from './test-helpers.ts';
+import { ada, context, file, thread } from './test-helpers.ts';
 import { reject } from './decide.ts';
 import { newestView } from './views.ts';
 
@@ -57,4 +57,78 @@ describe('a list command on the empty item of your own Return (#2209)', () => {
           newestView(applyChanges(doc, reject(doc, 'q75f'))).text,
         );
       });
+});
+
+// Where the new item's line holds any other mark, or the change is more than the Return's split,
+// the command takes the Epic's path (the review of #2312): an item another person changed is never
+// written as the author's Return's.
+describe('a list command where the new item is not the Return’s alone (#2312 review)', () => {
+  const ROWS: [string, string, Record<string, string>, string[]][] = [
+    // Bo deleted the new item, which joins it to gamma in the newest view (E).
+    [
+      '- alpha<!--split q75f-->⏎- <!--del b7c8 ⏎- -->⏎  gamma',
+      'E',
+      { q75f: 'ada', b7c8: 'bo' },
+      [],
+    ],
+    // Return inside alpha, then Bo deleted pha with the new item's marker (A).
+    [
+      '- al<!--split q75f-->⏎- <!--del b7c8 pha⏎- -->⏎  gamma',
+      'A',
+      { q75f: 'ada', b7c8: 'bo' },
+      [],
+    ],
+    // The same, Ada's own deletion (B).
+    [
+      '- al<!--split q75f-->⏎- <!--del b7c8 pha⏎- -->⏎  gamma',
+      'B',
+      { q75f: 'ada', b7c8: 'ada' },
+      [],
+    ],
+    // Bo's comment on the new item (C).
+    ['- alpha<!--split q75f-->⏎- <!--cmt b7c8-->⏎- gamma', 'C', { q75f: 'ada' }, ['b7c8']],
+    // Two Returns: the first new item ends in another split of Ada's.
+    [
+      '- alpha<!--split q75f-->⏎- <!--split k2p8-->⏎- ⏎- gamma',
+      'twice',
+      { q75f: 'ada', k2p8: 'ada' },
+      [],
+    ],
+    // Return at the end of a list Ada is inserting whole: her earlier split ends the item's line.
+    [
+      'Intro.⏎⏎<!--ins x9z2-->- alpha⏎- gamma<!--/x9z2--><!--split q75f-->⏎- <!--split k2p8-->⏎⏎After.',
+      'whole',
+      { q75f: 'ada', k2p8: 'ada', x9z2: 'ada' },
+      [],
+    ],
+  ];
+  for (const eol of ['\n', '\r\n'])
+    for (const [notated, name, marks, comments] of ROWS)
+      for (const to of ['task', 'ol'] as const)
+        it(`${to}, ${name}, ${eol === '\n' ? 'LF' : 'CRLF'}: refused, or written without the exception`, () => {
+          const lf = file(
+            notated.replaceAll('⏎', '\n'),
+            marks,
+            comments.flatMap((id) => thread(id, 'bo')),
+          );
+          const doc = eol === '\n' ? lf : lf.replaceAll('\n', '\r\n');
+          // The caret at the end of the first line after Ada's Return.
+          const at = doc.indexOf(eol, doc.indexOf('<!--split q75f-->') + 17 + eol.length);
+          let after: string;
+          try {
+            after = applyChanges(
+              doc,
+              trackedFormat(doc, { from: at, to: at }, { kind: 'block', to }, context(ada, SPARE))
+                .changes,
+            );
+          } catch {
+            return;
+          }
+          // Never one new split of Ada's in place of her Return's, with the other marks moved.
+          const label = JSON.stringify(after);
+          expect(
+            parse(after).marks.some((m) => m.id === 'q75f'),
+            label,
+          ).toBe(true);
+        });
 });

@@ -6,7 +6,7 @@
 import { forceParsing } from '@codemirror/language';
 import { runScopeHandlers } from '@codemirror/view';
 import { createEditor, type Editor, redo, undo } from '@redlines/editor';
-import { applyChanges, newestView, parse, trackedEdit } from '@redlines/format';
+import { addComment, applyChanges, newestView, parse, reject, trackedEdit } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFormatting } from './index.ts';
 
@@ -99,10 +99,16 @@ describe('Return in a list, then a list command, Track Changes on (#2209)', () =
               label,
             ).toEqual(['ins']);
           }
-          // Rejected, the file is as it was before the Return.
-          const id = marks.find((mark) => mark.kind === 'split')!.id;
           const view = newestView(after).text.replace(/\r\n/g, '\n');
           expect(view.split('\n'), label).toContain(item);
+          // Rejected, the file is as it was before the Return: the Return's own split rejected.
+          const id = marks.find((mark) => mark.kind === 'split' && mark.entry.by === 'ada')!.id;
+          const own = parse(returned).marks.find(
+            (m) => m.kind === 'split' && m.entry.by === 'ada',
+          )!;
+          expect(newestView(applyChanges(after, reject(after, id))).text, label).toBe(
+            newestView(applyChanges(returned, reject(returned, own.id))).text,
+          );
           // Undo gives back the item as the Return made it; Redo, the command again.
           undo(editor.view);
           expect(editor.getDoc(), label).toBe(returned);
@@ -119,4 +125,59 @@ describe('Return in a list, then a list command, Track Changes on (#2209)', () =
           expect(id).toMatch(/^[a-z0-9]{4}$/);
         });
       }
+});
+
+const boCtx = () => ({
+  author: bo,
+  time: '2026-10-31T09:00Z',
+  random: () => Uint8Array.from([7, 8, 9, 10]),
+});
+
+describe('a list command where another person changed the new item (#2312 review)', () => {
+  // Ada's Return after alpha (written by the format), then Bo's change on the new item's line: his
+  // deletion of it, which joins it to gamma, or his comment on it. The command keeps the Epic's
+  // path: refused, the file as it was, Bo's mark where he put it.
+  const returned = applyChanges(
+    '- alpha\n- gamma\n',
+    trackedEdit(
+      '- alpha\n- gamma\n',
+      { from: 7, to: 7, insert: '\n- ' },
+      { author: ada, time: '2026-10-31T09:00Z', random: () => Uint8Array.from([1, 2, 3, 4]) },
+    ),
+  );
+  const item = returned.search(/^- $/m) + 2;
+  const SHAPES: [string, string][] = [
+    [
+      'Bo’s deletion of the new item',
+      applyChanges(
+        returned,
+        trackedEdit(returned, { from: item, to: item + 3, insert: '' }, boCtx()),
+      ),
+    ],
+    [
+      'Bo’s comment on the new item',
+      applyChanges(
+        returned,
+        addComment(returned, { from: item, to: item }, 'Note', boCtx()).changes,
+      ),
+    ],
+  ];
+  for (const [name, doc] of SHAPES)
+    for (const command of ['block.task', 'block.ol'])
+      it(`${command}, ${name}`, () => {
+        const parent = document.createElement('div');
+        document.body.append(parent);
+        const editor = createEditor(parent, {
+          doc,
+          author: ada,
+          tracking: true,
+          onNotice: () => {},
+        });
+        open.push({ editor, remove: createFormatting(editor, { author: ada, notice: () => {} }) });
+        forceParsing(editor.view, editor.view.state.doc.length, 5000);
+        const line = doc.indexOf('\n', doc.indexOf('-->', doc.indexOf('<!--split')) + 3) + 1;
+        editor.view.dispatch({ selection: { anchor: doc.indexOf('\n', line) } });
+        editor.commands.run(command);
+        expect(editor.getDoc(), JSON.stringify(doc)).toBe(doc);
+      });
 });
