@@ -81,9 +81,10 @@ describe('the line held still while the view scrolls', () => {
     const { view: first } = view();
     const { view: second, state } = view();
     expect(drawnScrollAnchor(first)).toBe(true);
-    const patched = state.scrollAnchorAt;
+    // (Read as a value: the method is compared, never called.)
+    const patched: unknown = Reflect.get(state, 'scrollAnchorAt');
     expect(drawnScrollAnchor(second)).toBe(true);
-    expect(state.scrollAnchorAt).toBe(patched);
+    expect(Reflect.get(state, 'scrollAnchorAt')).toBe(patched);
   });
 
   it('leaves a view state it doesn’t know as it is', () => {
