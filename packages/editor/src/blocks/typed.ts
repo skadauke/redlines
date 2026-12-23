@@ -231,6 +231,84 @@ const startSublist = EditorState.transactionFilter.of((tr) => {
   };
 });
 
+/** Whether another person's mark has a marker on the line or in the block above it. */
+function othersAbove(state: EditorState, lineNumber: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (!parsed) return false;
+  const { doc } = state;
+  let first = lineNumber;
+  while (first > 1 && doc.line(first - 1).text.trim() !== '') first--;
+  const from = doc.line(first).from;
+  const to = doc.line(lineNumber).to;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/**
+ * The first letter typed in an item of a nested list whose text is only a list marker of the other
+ * kind (`  - 1. ‸`, `   1. - ‸`, what `1. ` or `- ` typed at the start of a new sub-item's text
+ * leaves): the item's own marker turns into the typed one, and the letter is its text (#2339).
+ * Typing a marker at the start of a sub-item means that the sublist is to be of that kind, not that
+ * the item holds a list of its own. The item stands at its level as an item of the new kind, and
+ * the items above it stay as they were: Markdown reads a new list from there, as any change of
+ * marker starts one. Made at the first letter, so that with Track Changes on the item has text to
+ * hold the change (an empty item under a line of text is no item). An item at the left edge keeps
+ * the list in the item (#512); a task's box is no marker.
+ */
+const turnSublist = EditorState.transactionFilter.of((tr) => {
+  if (!tr.docChanged || !tr.isUserEvent('input.type') || tr.isUserEvent('input.type.compose')) {
+    return tr;
+  }
+  const { startState: start } = tr;
+  if (start.field(viewModeField, false) === 'raw') return tr;
+  const { main } = start.selection;
+  if (start.selection.ranges.length > 1 || !main.empty) return tr;
+  let typed: string | null = null;
+  let single = true;
+  tr.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
+    if (fromA !== main.head || toA !== main.head || typed !== null) single = false;
+    typed = text.toString();
+  });
+  if (!single || !typed || /\s/.test(typed)) return tr;
+  const line = start.doc.lineAt(main.head);
+  const bare = (text: string) => text.replace(/<!--[^]*?-->/g, '');
+  // Nothing after the caret but markers.
+  if (bare(start.sliceDoc(main.head, line.to)) !== '') return tr;
+  const before = start.sliceDoc(line.from, main.head);
+  if (before.includes('<!--')) return tr;
+  const found =
+    /^((?:[ \t]*>[ \t]?)*[ \t]+)([-*+]|\d{1,9}[.)])([ \t]+)([-*+]|\d{1,9}[.)])[ \t]+$/.exec(before);
+  if (!found) return tr;
+  const [, lead, outer, , inner] = found as unknown as [string, string, string, string, string];
+  if (/^[-*+]$/.test(outer) === /^[-*+]$/.test(inner)) return tr;
+  // The outer marker is an item nested in another: the line above it in the list is an item's.
+  const block = blockAt(start, main.head);
+  const items = block?.containers.filter((c) => c.kind === 'item') ?? [];
+  if (items.length < 3 || items.some((c) => c.task)) return tr;
+  // With Track Changes on the turn is written as a replacement of the text above it, which would
+  // take another person's pending change or comment there into its old text: kept as typed, a list
+  // in the item, as before (#2339).
+  if (start.field(trackingField, false) && othersAbove(start, line.number)) return tr;
+  // Written from the line's start, its lead with it: a change that starts at the item's marker,
+  // inside the author's own insertion, the format writes wrong (#2367).
+  return {
+    changes: { from: line.from, to: main.head, insert: `${lead}${inner} ${typed}` },
+    selection: EditorSelection.cursor(
+      line.from + lead.length + inner.length + 1 + String(typed).length,
+    ),
+    annotations: annotationsOf(tr),
+    effects: tr.effects,
+    scrollIntoView: tr.scrollIntoView,
+  };
+});
+
 /**
  * The first character typed in an empty item whose nested list starts right under it with an item
  * that can't interrupt a paragraph (a number other than 1, or an empty item): a blank line goes
@@ -363,6 +441,7 @@ export const typedSyntax = Prec.low([
   closeFence,
   escapeMarker,
   startSublist,
+  turnSublist,
   apartFromList,
   headingLevel,
 ]);

@@ -1,0 +1,129 @@
+// @vitest-environment happy-dom
+// A list marker typed at the start of a new sub-item's text, of the other kind than the item's
+// own: the sublist is to be of that kind, and the item's marker turns into it (#2339), Track
+// Changes off and on. At the left edge `1. ` in an item is still the numbered list in the item
+// (#512).
+import { describe } from 'vitest';
+import { type Script, scriptRows, type Step } from './script.ts';
+
+const t = (s: string): Step[] => [...s].map((c) => ({ type: c }));
+
+interface Row {
+  name: string;
+  doc: string;
+  keys: Step[];
+  others?: string;
+  off: Script['expect'];
+  on: Script['expect'];
+}
+
+const both = (rows: Row[]): Script[] =>
+  rows.flatMap((row) =>
+    (['off', 'on'] as const).map((mode) => ({
+      name: `${row.name}, Track Changes ${mode}`,
+      doc: row.doc,
+      keys: row.keys,
+      tc: mode === 'on',
+      expect: row[mode],
+      ...(row.others ? { others: row.others } : {}),
+    })),
+  );
+
+describe('a marker typed in a new sub-item turns its marker (#2339)', () => {
+  scriptRows(
+    both([
+      {
+        name: '1. in a bullet sub-item',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('1. x')],
+        off: { caret: '- a⏎  1. x‸' },
+        on: { caret: '- <sub a>⏎  a⏎  1. x‸</sub>' },
+      },
+      {
+        name: '1) in a bullet sub-item',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('1) x')],
+        off: { caret: '- a⏎  1) x‸' },
+        on: { caret: '- <sub a>⏎  a⏎  1) x‸</sub>' },
+      },
+      {
+        name: '- in a numbered sub-item',
+        doc: '1. a‸',
+        keys: ['Enter', 'Tab', ...t('- x')],
+        off: { caret: '1. a⏎   - x‸' },
+        on: { caret: '1. <sub a>⏎   a⏎   - x‸</sub>' },
+      },
+      {
+        name: '* in a numbered sub-item',
+        doc: '1. a‸',
+        keys: ['Enter', 'Tab', ...t('* x')],
+        off: { caret: '1. a⏎   * x‸' },
+        on: { caret: '1. <sub a>⏎   a⏎   * x‸</sub>' },
+      },
+      {
+        name: 'after a bullet sibling: a numbered list from there',
+        doc: '- a⏎  - b‸',
+        keys: ['Enter', ...t('1. x')],
+        off: { caret: '- a⏎  - b⏎  1. x‸' },
+        on: { caret: '- a⏎  - <sub b>⏎    b⏎  1. x‸</sub>' },
+      },
+      {
+        name: 'three levels down',
+        doc: '- a⏎  - b‸',
+        keys: ['Enter', 'Tab', ...t('1. x')],
+        off: { caret: '- a⏎  - b⏎    1. x‸' },
+        on: { caret: '- a⏎  - <sub b>⏎    b⏎    1. x‸</sub>' },
+      },
+      {
+        name: 'in a quote',
+        doc: '> - a‸',
+        keys: ['Enter', 'Tab', ...t('1. x')],
+        off: { caret: '> - a⏎>   1. x‸' },
+        on: { caret: '> - <sub a>⏎>   a⏎>   1. x‸</sub>' },
+      },
+      {
+        name: 'and then more typed',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('1. xy'), 'Enter', ...t('z')],
+        off: { caret: '- a⏎  1. xy⏎  2. z‸' },
+        on: { caret: '- <sub a>⏎  a⏎  1. xy</sub><ins><split>⏎  2. z‸</ins>' },
+      },
+      {
+        name: 'then Undo',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('1. x'), 'Mod-z'],
+        off: { caret: '- a⏎  - ‸' },
+        on: { caret: '- a<split>⏎  - ‸' },
+      },
+      {
+        name: 'the same kind: no turn',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('- x')],
+        off: { caret: '- a⏎  - - x‸' },
+        on: { caret: '- a<ins><split>⏎  - - x‸</ins>' },
+      },
+      {
+        name: 'a task box: no turn',
+        doc: '- a‸',
+        keys: ['Enter', 'Tab', ...t('[ ] x')],
+        off: { caret: '- a⏎  - [ ] x‸' },
+        on: { caret: '- a<ins><split>⏎  - [ ] x‸</ins>' },
+      },
+      {
+        name: 'at the left edge: the list in the item, as before (#512)',
+        doc: '- a‸',
+        keys: ['Enter', ...t('1. x')],
+        off: { caret: '- a⏎- 1. x‸' },
+        on: { caret: '- a<ins><split>⏎- 1. x‸</ins>' },
+      },
+      {
+        name: "beside another person's change in the item above",
+        doc: '- a <ins>bo</ins>‸',
+        others: 'bo',
+        keys: ['Enter', 'Tab', ...t('1. x')],
+        off: { caret: '- a <ins>bo</ins>⏎  1. x‸' },
+        on: { caret: '- a <ins>bo</ins><ins><split>⏎  - 1. x‸</ins>' },
+      },
+    ]),
+  );
+});
