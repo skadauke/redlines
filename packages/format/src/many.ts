@@ -8,6 +8,19 @@ export function pushAll<T>(target: T[], items: Iterable<T>): void {
   for (const item of items === target ? target.slice() : items) target.push(item);
 }
 
+/** `target.splice(start, count, ...items)`, for `items` of any length: takes out `count` items at
+ * `start` (counted from the end when below 0, as with splice), puts `items` there, and gives what it
+ * took out. */
+export function spliceAll<T>(target: T[], start: number, count: number, items: Iterable<T>): T[] {
+  const list = Array.from(items);
+  const at = start < 0 ? Math.max(target.length + start, 0) : Math.min(start, target.length);
+  const removed = target.splice(at, Math.max(count, 0));
+  const tail = target.splice(at);
+  pushAll(target, list);
+  pushAll(target, tail);
+  return removed;
+}
+
 /** The least of `values`: Infinity for none, as `Math.min()` gives. */
 export function minOf(values: Iterable<number>): number {
   let least = Infinity;

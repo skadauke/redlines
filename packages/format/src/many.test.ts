@@ -2,7 +2,7 @@
 // and takes any length, where the spread overflows the stack.
 
 import { describe, expect, it } from 'vitest';
-import { maxOf, minOf, pushAll } from './many.ts';
+import { maxOf, minOf, pushAll, spliceAll } from './many.ts';
 
 const MILLION = Array.from({ length: 1_000_000 }, (_, i) => (i * 7919) % 1_000_003);
 
@@ -73,5 +73,44 @@ describe('pushAll', () => {
     pushAll(target, MILLION);
     expect(target.length).toBe(1_000_000);
     expect(target.at(-1)).toBe(MILLION.at(-1));
+  });
+});
+
+describe('spliceAll', () => {
+  it('does what splice with a spread does: at the start, the middle, the end, from the end, past it', () => {
+    const cases: [number, number, string[]][] = [
+      [0, 0, ['a']],
+      [1, 2, ['a', 'b', 'c']],
+      [2, 1, []],
+      [5, 0, ['z']],
+      [9, 3, ['z']],
+      [-2, 1, ['y']],
+      [-9, 1, ['y']],
+      [1, -1, ['n']],
+    ];
+    for (const [start, count, items] of cases) {
+      const spread = ['p', 'q', 'r', 's', 't'];
+      const took = spread.splice(start, count, ...items);
+      const all = ['p', 'q', 'r', 's', 't'];
+      expect(spliceAll(all, start, count, items), `${start} ${count}`).toEqual(took);
+      expect(all, `${start} ${count}`).toEqual(spread);
+    }
+  });
+
+  it('puts an array into itself as the spread does', () => {
+    const spread = [1, 2, 3];
+    spread.splice(1, 1, ...spread);
+    const all = [1, 2, 3];
+    spliceAll(all, 1, 1, all);
+    expect(all).toEqual(spread);
+  });
+
+  it('puts in a million items, where the spread overflows the stack', () => {
+    expect(() => [0, 1].splice(1, 0, ...MILLION)).toThrow(RangeError);
+    const target = [-1, -2];
+    spliceAll(target, 1, 0, MILLION);
+    expect(target.length).toBe(1_000_002);
+    expect(target[1]).toBe(MILLION[0]);
+    expect(target.at(-1)).toBe(-2);
   });
 });

@@ -34,6 +34,7 @@ import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
+import { scan } from './scan.ts';
 import {
   intact,
   ledgerFor,
@@ -469,7 +470,20 @@ function widenIn(
   const besides: Rung[] = [];
   let besideTried = false;
   for (let index = 0; rung; index++) {
-    const closed = closure(parsed, units, rung, sourceFrom, sourceTo, region, halves);
+    // Narrowed before the closure too: a mark of theirs around the unit whose closer stands further
+    // down (after the paragraph under a table) does not make the unit grow to it.
+    const start = theirsAround ? inside(text, parsed, rung, ctx.author.handle) : rung;
+    const grown = closure(
+      parsed,
+      units,
+      start,
+      sourceFrom,
+      sourceTo,
+      region,
+      halves,
+      ctx.author.handle,
+    );
+    const closed = theirsAround ? inside(text, parsed, grown, ctx.author.handle) : grown;
     // A quote in an item and the blocks in it span the same text: each is tried, as the blocks
     // can't be written where the quote starts on the item's marker line (#107).
     const inItem = closed.kind === 'quote' && closed.parent?.kind === 'item';
@@ -862,6 +876,90 @@ function edgeOf(text: string, from: number, to: number): Range {
   return { from: Math.min(a, from - 2), to: Math.max(b, to + 2) };
 }
 
+/**
+ * While set, for a grid table (format §9.7), another person's insertion, comment or highlight
+ * around a unit at the top of the document is no part of it: the unit is written inside it (#2278).
+ */
+let theirsAround = false;
+
+/** `write`, with another person's mark around the unit left around it (`theirsAround`). */
+export function withTheirsAround<T>(write: () => T): T {
+  const before = theirsAround;
+  theirsAround = true;
+  try {
+    return write();
+  } finally {
+    theirsAround = before;
+  }
+}
+
+/**
+ * Whether another person's insertion, comment or highlight holds all of a rung's lines in one
+ * segment's text, its markers outside them: the rung is written inside it (#2278).
+ */
+function around(mark: MarkRange, rung: Rung, author: string): boolean {
+  return (
+    mark.entry.by !== author &&
+    // A mark with no entry in the ledger is no one's to keep around the unit.
+    mark.entry.at !== '' &&
+    (mark.kind === 'ins' || mark.kind === 'cmt' || mark.kind === 'hl') &&
+    encloses(mark, { from: rung.lineFrom, to: rung.to })
+  );
+}
+
+/**
+ * A rung at the top level whose lines of markers alone, above and below its text, hold only the
+ * markers of other people's insertions, comments and highlights around all of that text: the
+ * rung without those lines, so that the replacement is written inside the marks and leaves them
+ * whole and theirs (#2278). Any other rung as it is.
+ */
+function inside(text: string, parsed: Parsed, rung: Rung, author: string): Rung {
+  if (rung.parent || rung.prefix !== '') return rung;
+  const lines: Range[] = [];
+  for (let at = rung.lineFrom; at <= rung.to;) {
+    const end = text.indexOf('\n', at);
+    const to = end === -1 || end > rung.to ? rung.to : end;
+    lines.push({ from: at, to: text[to - 1] === '\r' && to > at ? to - 1 : to });
+    at = to + 1;
+  }
+  const marked = parsed.marks.filter((mark) =>
+    mark.segments.some((s) => {
+      const end = (s.close ?? s.carrier ?? s.open).to;
+      return s.open.from < rung.to && end > rung.lineFrom;
+    }),
+  );
+  const markers = marked
+    .flatMap((mark) => mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]))
+    .sort((a, b) => a.from - b.from);
+  // A line's text without the markers of marks: an HTML comment of the text's own stays.
+  const bare = (line: Range) => {
+    let left = '';
+    let at = line.from;
+    for (const marker of markers) {
+      if (marker.to <= at || marker.from >= line.to) continue;
+      left += text.slice(at, Math.max(at, marker.from));
+      at = Math.max(at, marker.to);
+    }
+    return (left + text.slice(at, line.to)).trim();
+  };
+  const first = lines.findIndex((line) => bare(line) !== '');
+  const last = lines.findLastIndex((line) => bare(line) !== '');
+  const head = lines[first];
+  const tail = lines[last];
+  if (!head || !tail || (first === 0 && last === lines.length - 1)) return rung;
+  const own = { from: head.from, to: tail.to };
+  // Every marker on the lines left out is one of such a mark's, and none in the text is.
+  const outside = (at: number) => at < own.from || at >= own.to;
+  for (const mark of marked) {
+    const ends = mark.segments.flatMap((s) => [s.open, ...(s.close ? [s.close] : [])]);
+    const left = ends.filter((marker) => outside(marker.from));
+    if (left.length === 0) continue;
+    if (left.length !== ends.length) return rung;
+    if (!around(mark, { ...rung, lineFrom: own.from, to: own.to }, author)) return rung;
+  }
+  return { ...rung, from: own.from, lineFrom: own.from, to: own.to };
+}
+
 /** Whether a mark has any marker in `range`. */
 function touches(mark: MarkRange, range: Range): boolean {
   return mark.segments.some((segment) => {
@@ -893,6 +991,7 @@ function closure(
   spanTo: number,
   region: Range | undefined,
   halves: ReadonlyMap<string, Range>,
+  author: string,
 ): Rung {
   let rung = start;
   for (let round = 0; round <= parsed.marks.length; round++) {
@@ -902,6 +1001,10 @@ function closure(
     for (const mark of parsed.marks) {
       if (!touches(mark, { from: rung.lineFrom, to: rung.to })) continue;
       if (encloses(mark, region)) continue;
+      // Another person's insertion, comment or highlight around all of the unit stays around it:
+      // the unit is written inside it, as in a replacement's new text (format §3.6), and never
+      // takes it in (#2278).
+      if (theirsAround && around(mark, rung, author)) continue;
       const extent = halves.get(mark.entry.group ?? '') ?? extentOf(mark);
       if (extent.from < from) {
         from = extent.from;
@@ -941,6 +1044,7 @@ function tryRung(
    * kind the old one was. */
   wholeBlocks = false,
 ): Widened | undefined {
+  let meant = intended;
   // The new text: the unit as the newest view has it, with the edits made.
   const viewFrom = view.map.fromSource(rung.from);
   let viewTo = view.map.fromSource(rung.to);
@@ -1020,6 +1124,37 @@ function tryRung(
   if (ctx.note !== undefined) entry.note = ctx.note;
   ledger.marks[id] = entry;
   const next = before.slice(to);
+  // A fenced block that no fence closes runs to the end of its container, and would hold the
+  // closer: the new text closes it, its closing fence after the prefix of the container's content,
+  // as the code lane writes a fenced block with no closing fence (format §3.5, #2284). The old text
+  // keeps it open. Only where the fence reads as the end of that block and nothing else: a line that
+  // only looks like a fence's (a task's text, a quote in an item) is left as it was.
+  const unclosed = openFenceAtEnd(now, rung.prefix);
+  let closesFence = false;
+  if (
+    unclosed !== null &&
+    closesOwnFence(rung, view.text.slice(viewFrom, viewTo), edits, viewFrom, unclosed, old, parsed)
+  ) {
+    const ending = /(?:\r?\n)*$/.exec(now)![0];
+    const closed = `${now.slice(0, now.length - ending.length)}${eol}${unclosed.inner}${unclosed.fence}${ending}`;
+    // Another person's pending change in the unit's old text would be folded into it, its text the
+    // author's in the new text: the editor asks to make the edit without tracking instead, which
+    // keeps every mark (#2202). Around the unit (their change holds it in its new text), the block
+    // is left open and the rung goes on as without this close: a fence closed there read
+    // otherwise in some order of decisions (the second review of #2292).
+    const theirs = theirsAt(parsed, ctx, rung);
+    const reads =
+      theirs !== 'around' && sameReading(`${rung.prefix}${now}`, `${rung.prefix}${closed}`);
+    if (reads && theirs === 'in') return giveUp('their mark');
+    if (reads) {
+      // The newest view the write is held to has the closing fence too.
+      const at = meant.indexOf(now, viewFrom);
+      if (at !== viewFrom) return giveUp('unclosed fence');
+      meant = `${meant.slice(0, at)}${closed}${meant.slice(at + now.length)}`;
+      now = closed;
+      closesFence = true;
+    }
+  }
   // A block that is atomic, or a table, stands in the form of rule 9: where a blank line follows at
   // the top level, the closer stands in it and the payload ends with the block's line break.
   // A closer on a line of its own inside an item reads as a block of the item, which no marker may be:
@@ -1163,22 +1298,25 @@ function tryRung(
   const definitionEnd = closersAfter || (blankAfter && endsInDefinition(`${rung.prefix}${now}`));
   if (
     blankAfter &&
-    !passes(text, parsed, done, intended, id) &&
-    !(definitionEnd && passes(text, parsed, done, intended, id, true))
+    !passes(text, parsed, done, meant, id) &&
+    !(definitionEnd && passes(text, parsed, done, meant, id, true))
   ) {
     const kept = writeAs(tight, true);
-    if (kept && passes(text, parsed, kept, intended, id)) done = kept;
+    if (kept && passes(text, parsed, kept, meant, id)) done = kept;
   }
-  if (!passes(text, parsed, done, intended, id, definitionEnd)) {
+  if (!passes(text, parsed, done, meant, id, definitionEnd)) {
     // An outdent that ends in code under its own item splits the list it leaves, and the part
     // that stays is as tight as the new text makes it, not as the old one was (#1482): the
     // opener's scaffold is tried that way too, and the gate decides.
     const other = codeColumn !== null ? writeAs(!tight) : undefined;
-    if (!other || !passes(text, parsed, other, intended, id)) return undefined;
+    if (!other || !passes(text, parsed, other, meant, id)) return undefined;
     done = other;
   }
   // (Read exactly, line breaks and all: in a tight item the closer's line adds one before `</li>`.)
   if (divEnd && readsOtherExactly(done)) return giveUp('div end');
+  // The closer after a fence that the new text closes stands on a line of its own in the container,
+  // which a tight item reads as a block of its own: read exactly, as a div's end is.
+  if (closesFence && readsOtherAround(done, rung, text, parsed)) return giveUp('closed fence');
   const read = parse(done);
   const holder = read.marks.find((mark) => mark.id === id);
   const held = holder ? payloadIdsOf(read, holder) : [];
@@ -1286,6 +1424,155 @@ function lineBefore(text: string, at: number): string {
   const from = lineStart(text, at - 1);
   const end = text[at - 2] === '\r' ? at - 2 : at - 1;
   return text.slice(from, end).replace(/<!--[^]*?-->/g, '');
+}
+
+/** What stands before a fence on its line, in a container: a quote's marker or a list's (a bullet
+ * and a tab, which the units read from the file don't take for an item). */
+const CONTAINER_LEAD = /(?:^|[ \t])(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])/;
+
+/**
+ * Whether the replacement of `rung` closes the fenced block it ends in (format §3.5, #2284): a
+ * fence in a container (a list's item, a quote) that was open before the edit, `was` the unit's
+ * newest text then, and is the same fence after it, `unclosed` in the new text, the edits all after
+ * its fence run (in its info string, or after it). Never a fence at the top level, which runs to
+ * the end of the file and holds the ledger, nor one in a unit that reaches the ledger: those keep
+ * the refusal of §3.5. Nor a fence that the edit opened, or whose code the edit ends: the rest of
+ * the container is then read otherwise.
+ */
+function closesOwnFence(
+  rung: Rung,
+  was: string,
+  edits: readonly TextChange[],
+  viewFrom: number,
+  unclosed: { at: number; fence: string },
+  old: string,
+  parsed: Parsed,
+): boolean {
+  const ledger = parsed.ledgerRange;
+  if (ledger && rung.to > ledger.from) return false;
+  if (/^[ \t>]*<!-- redlines(?:[ \t]|$)/m.test(old)) return false;
+  const before = openFenceAtEnd(old, rung.prefix);
+  if (before === null) return false;
+  let code: Unit | undefined = rung.units.at(-1);
+  while (code && code.kind !== 'code') code = code.children.at(-1);
+  if (code ? code.parent === undefined : !CONTAINER_LEAD.test(before.lead)) return false;
+  const opened = openFenceAtEnd(was, rung.prefix);
+  return (
+    opened !== null &&
+    opened.at === unclosed.at &&
+    opened.fence === unclosed.fence &&
+    edits.every((edit) => edit.from - viewFrom >= opened.fenceTo)
+  );
+}
+
+/** Where another person's mark stands: `in` the unit's old text, which its replacement would
+ * fold, or only `around` it, their pending change holding the unit in its new text. Null where
+ * none touches the unit. */
+function theirsAt(parsed: Parsed, ctx: EditContext, rung: Rung): 'in' | 'around' | null {
+  const unit = { from: rung.from, to: rung.to };
+  let found: 'in' | 'around' | null = null;
+  for (const mark of parsed.marks) {
+    if (mark.entry.by === ctx.author.handle) continue;
+    const touching = mark.segments.some(
+      (segment) =>
+        segment.open.from < rung.to && (segment.close?.to ?? segment.open.to) > rung.lineFrom,
+    );
+    if (!touching) continue;
+    if (!encloses(mark, unit)) return 'in';
+    found = 'around';
+  }
+  return found;
+}
+
+/**
+ * `readsOtherExactly` of the written file, read at the top-level block that holds the unit: what
+ * the closing fence and the closer change is in it. A whole read of a large file cost a second for
+ * each rung (the review of #2292). The whole file is read where a mark crosses the block's edge.
+ */
+function readsOtherAround(done: string, rung: Rung, text: string, parsed: Parsed): boolean {
+  let top: Unit | undefined = rung.units[0];
+  while (top?.parent) top = top.parent;
+  const last = rung.units.at(-1);
+  let end: Unit | undefined = last;
+  while (end?.parent) end = end.parent;
+  if (!top || !end) return readsOtherExactly(done);
+  const from = top.lineFrom;
+  const to = end.to;
+  const crosses = parsed.marks.some((mark) =>
+    mark.segments.some((segment) => {
+      const a = segment.open.from;
+      const b = segment.close?.to ?? segment.open.to;
+      return (a < from && b > from) || (a < to && b > to);
+    }),
+  );
+  if (crosses || from > rung.lineFrom || to < rung.to) return readsOtherExactly(done);
+  // The text after the block is as it was, up to the white space before the ledger, which the
+  // write may change (a closer that took a line break, the ledger the first mark writes).
+  const bodyEnd = parsed.ledgerRange?.from ?? text.length;
+  const written = parse(done).ledgerRange;
+  const doneBodyEnd = written?.from ?? done.length;
+  const textEnd = endOfText(text, bodyEnd);
+  let rest = to;
+  while (rest < textEnd && /\s/.test(text[rest] ?? '')) rest++;
+  let blockEnd = endOfText(done, doneBodyEnd);
+  if (rest < textEnd) {
+    blockEnd = rest + blockEnd - textEnd;
+    const next = text.slice(rest, Math.min(textEnd, rest + 200));
+    if (blockEnd < from || !done.startsWith(next, blockEnd)) return readsOtherExactly(done);
+  }
+  const eol = eolOf(text, parsed.ledgerRange);
+  const ledgerText = written ? done.slice(written.from) : '';
+  return readsOtherExactly(`${done.slice(from, blockEnd)}${eol}${eol}${ledgerText}`);
+}
+
+/** Where a text's last character that is not white space ends, before `end`. */
+function endOfText(text: string, end: number): number {
+  while (end > 0 && /\s/.test(text[end - 1] ?? '')) end--;
+  return end;
+}
+
+/**
+ * The fenced block that `text`, a unit's text with `prefix` in front of its first line, leaves open
+ * at its end (it runs to the end with no closing fence), or null: its fence, and the prefix that a
+ * line of its container's content has (the quote markers and the item's indentation).
+ */
+function openFenceAtEnd(
+  text: string,
+  prefix: string,
+): {
+  fence: string;
+  inner: string;
+  lead: string;
+  at: number;
+  fenceTo: number;
+  lineTo: number;
+} | null {
+  const whole = `${prefix}${text}`;
+  const end = whole.replace(/\s+$/, '').length;
+  const range = scan(whole).verbatim.find((found) => found.kind === 'fence' && found.to >= end);
+  if (!range) return null;
+  const open = whole.slice(range.from, lineEnd(whole, range.from));
+  const at = open.search(/`{3,}|~{3,}/);
+  const fence = /^(?:`{3,}|~{3,})/.exec(open.slice(at))?.[0];
+  if (at < 0 || !fence) return null;
+  const last = whole.slice(lineStart(whole, end), end).replace(/^[ \t>]*/, '');
+  const close = /^(`{3,}|~{3,})[ \t]*$/.exec(last)?.[1];
+  if (
+    lineStart(whole, end) > range.from &&
+    close !== undefined &&
+    close[0] === fence[0] &&
+    close.length >= fence.length
+  ) {
+    return null;
+  }
+  return {
+    fence,
+    inner: continuationPrefix(open.slice(0, at)),
+    lead: open.slice(0, at),
+    at: range.from - prefix.length,
+    fenceTo: range.from - prefix.length + at + fence.length,
+    lineTo: range.from - prefix.length + open.length,
+  };
 }
 
 /** Whether the last line of a text closes a fenced block: a closer written after it would be read
@@ -2353,6 +2640,12 @@ export function readsOtherExactly(text: string): boolean {
   const body = text.slice(bodyStart(text), ledger ? ledger.from : text.length);
   const view = newestView(text).text;
   return exactText(body) !== exactText(view.slice(bodyStart(view)));
+}
+
+/** Whether two texts read as the same blocks, whatever white space stands between the tags. */
+function sameReading(a: string, b: string): boolean {
+  const read = (source: string) => exactText(source).replace(/>\s+</g, '><').trim();
+  return read(a) === read(b);
 }
 
 function exactText(source: string): string {

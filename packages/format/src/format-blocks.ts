@@ -96,6 +96,11 @@ export { TAKES_IN } from './takes-in.ts';
 /** Why a block command is refused where the replacement of its list would take in another
  * person's pending change and no write without tracking can be made either (the review of #2170):
  * the words name what to do. */
+/** `LIST_PENDING` for Quote, whose unit may be a quote or a callout and not a list (#2186): where
+ * nothing can be written without tracking either, only deciding the changes makes it possible. */
+export const QUOTE_PENDING =
+  "Accept or reject the changes in these blocks first: their quote can't be changed tracked or untracked.";
+
 export const LIST_PENDING =
   'Accept or reject the changes in this list first, or turn Track Changes off.';
 
@@ -626,10 +631,10 @@ function readBlock(
  */
 function emptyItemTypable(reader: BlockReader, block: Block, to: BlockType | undefined): boolean {
   const { text } = reader;
-  if (to !== 'ul' && to !== 'ol') return false;
-  if (!isList(block.type) || block.type === 'task') return false;
+  if (to !== 'ul' && to !== 'ol' && to !== 'task') return false;
+  if (!isList(block.type)) return false;
   const line = lineAt(text, block.line);
-  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*$/.exec(line);
+  const own = /^([ \t>]*)(?:[-*+]|\d{1,9}[.)])[ \t]*(?:\[[ xX]\][ \t]*)?$/.exec(line);
   if (line.includes('<!--') || !own) return false;
   const prefix = own[1] ?? '';
   if (block.line === 0 || isBodyStart(text, block.line)) return true;
@@ -1368,8 +1373,10 @@ function planType(
       }
     }
     // The next item of its list, past the lines under it: numbered, and not from 1, it can't
-    // start a list of its own right after text, so it would be read into the text above it.
-    const following = nextLine(reader, subtreeEnd(reader, block));
+    // start a list of its own right after text, so it would be read into the text above it. After
+    // an item with no text it starts a list of its own (C3 of #1899's sweep).
+    const textless = block.lines.length === 0 && lineAt(text, block.first).trim() === '';
+    const following = textless ? undefined : nextLine(reader, subtreeEnd(reader, block));
     if (following !== undefined && to !== 'ol') {
       const next = lineAt(text, following);
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
@@ -1380,7 +1387,7 @@ function planType(
       if (numbered && nextLead === lead && !together) throw refused(NEXT_ITEM);
     }
     // And with every pending change rejected, which can bring the next item back.
-    const next = before?.next;
+    const next = textless ? undefined : before?.next;
     if (next !== undefined && to !== 'ol') {
       const nextLead = /^[ \t]*/.exec(next)?.[0].length ?? 0;
       const sibling = ITEM.exec(next.slice(nextLead));
@@ -1598,8 +1605,9 @@ function hasSibling(text: string, block: Block): boolean {
     }
     at = start;
   }
-  const end = lineEnd(text, block.end);
-  return end < text.length && kind(lineAt(text, end + 1)) === own;
+  // Below: the line after the item's last, past the whole of its line break (`\r\n` too).
+  const next = text.indexOf('\n', lineEnd(text, block.end));
+  return next !== -1 && kind(lineAt(text, next + 1)) === own;
 }
 
 /** The box of a task item on the line at `line`: where its mark goes is the character in it. */
