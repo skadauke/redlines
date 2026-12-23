@@ -482,6 +482,13 @@ its case; each is a bug. The list is what has been found, not a count of what is
   another person's mark costs more than before #2165 (a deletion of `*` there about 0.7 s more, on
   a key that took 2.3 s); at 100 definitions the difference is within noise.
 
+- A Return (or any edit that writes a replacement) inside the new text of a replacement of code
+  that ends the document, whose closer takes the line break in front of it (format §3.5, #2019), is
+  written as before: the writer puts the inner closer on a line of its own above the outer one, and
+  every order reads alike as CommonMark reads it, but the trailing line breaks of the file differ
+  by one with the order of deciding the two (63 of the 10,640 rows of #2310's review, all indented
+  code; pinned as known in `code-end.test.ts`). The writer's change is #2318.
+
 - In a `.qmd` or `.Rmd` file, text typed on the line right under a div's opening fence is a plain
   insertion with its opener alone on that line (format §9.4, #2268), which the judge of a pandoc
   file reads as pandoc does. A CommonMark reader, which takes the fence for text, reads the fence
