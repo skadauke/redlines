@@ -68,9 +68,14 @@ interface Oracle {
 
 /**
  * How much wider or narrower than the sample's the letters of a line are: a line of plain words is
- * narrower (more spaces), one in bold or capitals wider. The counts are the mean over them.
+ * narrower (more spaces), one in bold or capitals wider. The counts are the mean over them. Centred
+ * a little past the sample's (1.04): a written line's capitals, bold and code make its letters wider
+ * on the whole than `abc def…`. Measured on 114 documents at three widths and two text sizes, a
+ * line of 77 to 80 letters at a row of 79 wrapped every time, and with every line of a gap counted
+ * one by one (`expectedGaps`), a spread centred on 1 put a long document's height 3.9% short;
+ * centred on 1.04 it is within 0.4%, and the mean error over the 114 goes from 3.6% to 3.5% (#2324).
  */
-const SPREAD = [0.88, 0.92, 0.96, 1, 1.04, 1.08, 1.12];
+const SPREAD = [0.92, 0.96, 1, 1.04, 1.08, 1.12, 1.16];
 
 /**
  * The rows a line of `letters` is expected to fill in a row of `perRow` of the sample's letters:
