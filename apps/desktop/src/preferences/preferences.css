@@ -754,6 +754,12 @@ button.rl-pref-key:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* "Model:" is a caption before the name, smaller, and never breaks (#2347). */
+.rl-agent-model-label {
+  font-size: var(--rl-size-ui-small);
+  white-space: nowrap;
+}
+
 .rl-agent-tag {
   font-size: var(--rl-size-ui-small);
 }
