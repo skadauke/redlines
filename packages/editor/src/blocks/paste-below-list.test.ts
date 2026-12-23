@@ -129,3 +129,32 @@ describe("items pasted a blank line below a list, another person's change in the
     });
   }
 });
+
+// Bo's change in the block after the items, in a quote: the quote's own replacement would fold it
+// into its old text (#2329). His change is in the edit's way: the editor asks, and his mark stays.
+describe('items pasted below a list in a quote, Bo’s change in the quote’s next block (#2329)', () => {
+  const bos = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by === 'bo')
+      .map(
+        (mark) =>
+          `${mark.kind} ${mark.segments.map((g) => file.slice(g.content.from, g.content.to)).join('|')}`,
+      );
+  for (const doc of [
+    '> * item 0 words⏎> * item 1 words⏎> * item 2 words⏎> * item 3 words⏎>⏎> ‸⏎>⏎> para <del bo> after⏎',
+    '> - one⏎> - two⏎>⏎> ‸⏎>⏎> para <ins>bo</ins> after⏎',
+  ]) {
+    it(`${doc} ← items`, () => {
+      const paste = doc.includes('* item') ? '* pq0\n> * pq1\n> * pq2' : '- pqa\n- pqb';
+      const on = runScript({
+        name: doc,
+        doc,
+        keys: [{ paste }],
+        tc: true,
+        expect: {},
+        others: 'bo',
+      });
+      expect(bos(on.file), 'Bo’s marks as they were').toEqual(bos(on.start));
+    });
+  }
+});
