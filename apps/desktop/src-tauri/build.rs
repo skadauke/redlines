@@ -61,6 +61,7 @@ const COMMANDS: &[&str] = &[
     "document_windows",
     "export_pdf",
     "find_pictures",
+    "fit_welcome",
     "folder_exists",
     "forget_documents",
     "identity",

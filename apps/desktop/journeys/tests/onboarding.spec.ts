@@ -10,14 +10,14 @@ import { expect, test } from '../src/journey.ts';
  * The page in the look of the run (what `start` does for the other journeys): its scheme and text
  * size, with a quiet window, no word count and no spelling underlines.
  */
-async function open(page: Page, url: string): Promise<void> {
+async function open(page: Page, url: string, width = 480, height = 600): Promise<void> {
   const look = test.info().project.name;
   const scheme = look.startsWith('dark') ? 'dark' : 'light';
   const textSize = look.endsWith('-200') ? 2 : 1;
   await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
   // The first run's window is 480 points wide (tauri.conf.json), and the tour's page is a document
   // window's size.
-  if (url.startsWith('/welcome.html')) await page.setViewportSize({ width: 480, height: 600 });
+  if (url.startsWith('/welcome.html')) await page.setViewportSize({ width, height });
   await page.addInitScript(
     ([appearance, textSize]) => {
       localStorage.setItem(
@@ -277,6 +277,58 @@ test('every screen shows whole in the first run’s window, nothing scrolls, Ski
   await sheet.getByRole('button', { name: 'Install and Continue' }).press('Enter');
   await expect(sheet.locator('.rl-onb-install-result').nth(2)).toContainText('Installed');
   await fits('3-setup-done');
+});
+
+test('at a window zoom of 200% on a small screen, every screen’s buttons stay in view and its words scroll (#2350)', async ({
+  page,
+}) => {
+  // The window is 480 points wide at every zoom times the zoom, so its page is 480 pixels wide
+  // at 200% too; a page 240 wide is a window the zoom didn't widen, the worst a screen narrower
+  // than 960 points leaves. 417 pixels is a 13-inch Mac's 835 points of visible height at 200%:
+  // the app cuts the window there (`fit_welcome`), as the page's own height cuts it here.
+  for (const width of [480, 240]) {
+    await open(page, '/welcome.html', width, 417);
+    const sheet = page.locator('.rl-onb');
+    const inView = async (screen: string) => {
+      // Let the card's size settle, and the page say whether it is cut.
+      await page.waitForTimeout(100);
+      const seen = await page.evaluate(() => {
+        const content = document.querySelector('.rl-onb-content')!;
+        const buttons = [...document.querySelectorAll('.rl-onb .rl-sheet-buttons button')].map(
+          (b) => b.getBoundingClientRect(),
+        );
+        return {
+          pageScrolls: document.scrollingElement!.scrollHeight - window.innerHeight,
+          wordsHidden: content.scrollHeight - content.clientHeight,
+          wordsScroll: getComputedStyle(content).overflowY,
+          cut: document.body.classList.contains('rl-welcome-cut'),
+          lowest: Math.max(...buttons.map((r) => r.bottom)),
+          rightmost: Math.max(...buttons.map((r) => r.right)),
+        };
+      });
+      const at = `${width}: ${screen}`;
+      expect(seen.pageScrolls, `${at}: the window itself never scrolls`).toBeLessThanOrEqual(0);
+      expect(seen.lowest, `${at}: the buttons are in view`).toBeLessThanOrEqual(417);
+      expect(seen.rightmost, `${at}: the buttons are in view`).toBeLessThanOrEqual(width);
+      if (seen.wordsHidden > 0) {
+        expect(seen.cut, `${at}: cut to the screen`).toBe(true);
+        expect(seen.wordsScroll, `${at}: the words scroll`).toBe('auto');
+      }
+    };
+    await expect(sheet).toContainText('Who are you?');
+    await inView('1-you');
+    await sheet.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet.locator('select')).toBeVisible();
+    await inView('2-agent');
+    await sheet.getByRole('button', { name: 'Continue' }).click();
+    await expect(sheet.locator('.rl-onb-title')).toHaveText('Extras');
+    await inView('3-setup');
+    if (width === 240) {
+      await page.screenshot({
+        path: test.info().outputPath(`shots/onboarding-cut-3-setup-${test.info().project.name}.png`),
+      });
+    }
+  }
 });
 
 test('the tour: the pen, the views button, the palette, the sidebar and the report button', async ({

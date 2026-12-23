@@ -2297,8 +2297,12 @@ setup of three screens, and then a tour, which is a thing of its own and no four
 The setup is a **window of its own** (#2350), not a sheet over Preferences: the first window opens
 it, and it shows the three screens in the alert's look (§3.1), with the step's place above the title
 ("1 of 3"), **Continue** as the default button and **Skip** beside it. It has no window buttons and
-no title drawn; it is as wide as a sheet, and fits its height to each screen as the screen is
-drawn, at every text size and window zoom, so that nothing in it scrolls. Its text keeps the
+no title drawn; it is as wide as a sheet times the window zoom, as Preferences is, and fits its
+height to each screen as the screen is drawn, so that nothing in it scrolls. Only where a screen
+is taller than the Mac's screen (a large zoom on a small Mac) does the window stop at the screen's
+visible height, and then the screen's words scroll with its buttons in view under them. Esc and
+Tab work wherever the focus is in it; the File menu's Close closes it as ⌘W does, and so for
+Preferences, which has no window buttons either. Its text keeps the
 interface's sizes, and Esc on a screen is its Skip: only Skip Setup ends the setup. It is a
 window of its own because it holds the app's install commands, which the window that draws documents
 is never granted. Then comes the **tour**, which the document window runs when the setup's window

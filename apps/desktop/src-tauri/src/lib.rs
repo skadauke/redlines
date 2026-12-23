@@ -382,8 +382,11 @@ fn open_welcome(app: AppHandle) -> tauri::Result<()> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(window) = app.get_webview_window(windows::WELCOME_WINDOW) {
-        window.show()?;
-        return window.set_focus();
+        // A window still being fitted shows itself once its page is drawn (`welcome/main.ts`).
+        if window.is_visible()? {
+            window.set_focus()?;
+        }
+        return Ok(());
     }
     let config = app
         .config()
@@ -392,7 +395,10 @@ fn open_welcome(app: AppHandle) -> tauri::Result<()> {
         .iter()
         .find(|window| window.label == windows::WELCOME_WINDOW)
         .ok_or(tauri::Error::WindowNotFound)?;
+    // As wide as the app's zoom: the page has the same room at every zoom (`fit_welcome`).
+    let (width, height) = zoom::welcome_inner_size(&app, config.height);
     let window = tauri::WebviewWindowBuilder::from_config(&app, config)?
+        .inner_size(width, height)
         .initialization_script(zoom::init_script(&app, &config.label))
         .build()?;
     zoom::apply(&window);
@@ -595,6 +601,7 @@ pub fn run() {
             dock_icon::app_icon_mark,
             dock_icon::show_app_icon_mark,
             zoom::set_zoom,
+            zoom::fit_welcome,
             zoom::zoom_level,
             command_line::install_command_line,
             command_line::install_command_line_at_home,
