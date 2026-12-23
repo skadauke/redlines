@@ -2545,7 +2545,10 @@ syntax Markdown needs, and never shows them.
   item's level of its list: not the items of the list it is nested in, and not the sublists under
   its items (#2339). An item's sublist goes to the column of its new marker, and a nested numbered
   level made bulleted is written whole (#2370). Where the format can't write the level at all, the
-  item the caret is in changes alone, as before.
+  item the caret is in changes alone, as before. So it does with Track Changes on where another
+  person's pending change is in another item of the level, whose marker can't change without taking
+  their change into a replacement; with the caret in their item, the editor asks to make it without
+  tracking.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

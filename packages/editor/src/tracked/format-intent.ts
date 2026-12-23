@@ -12,6 +12,7 @@ import {
   EditError,
   fineFormat,
   parse,
+  TAKES_IN,
   trackedFormat,
   trackedFormatRanges,
   untrackedFormat,
@@ -76,6 +77,8 @@ export interface FormatRequest {
   dialect?: MarkdownDialect;
   /** Where ids come from; none for the system's. */
   random?: (n: number) => Uint8Array;
+  /** Refuse a tracked write that takes another person's pending change out of the file (#2339). */
+  keepTheirs?: boolean;
 }
 
 /**
@@ -147,6 +150,13 @@ export function writeFormat(
     );
     return changes;
   })();
+  // A list type written for a whole level (#2339) never takes another person's pending change in
+  // the level's other items into a replacement's old text, which the caret's item alone would not
+  // reach: it is refused in the words the editor asks in, and made without tracking on Make Edit
+  // (#1601).
+  if (tracking && request.keepTheirs && takesTheirs(text, made, author)) {
+    throw new EditError(TAKES_IN, 'would-hide-marks');
+  }
   return {
     changes: made,
     intent: {
@@ -289,4 +299,18 @@ export function deriveFormat(
     ...(intent.dialect === undefined ? {} : { dialect: intent.dialect }),
     random: replaying(intent),
   }).changes;
+}
+
+/** Whether `changes` take a pending change of someone other than `author` out of `text`: one of
+ * theirs that is there before and not after. */
+function takesTheirs(text: string, changes: readonly TextChange[], author: Person | null): boolean {
+  if (changes.length === 0) return false;
+  const theirs = (file: string) =>
+    parse(file)
+      .marks.filter((mark) => mark.entry.by !== author?.handle)
+      .map((mark) => mark.id);
+  const before = theirs(text);
+  if (before.length === 0) return false;
+  const after = new Set(theirs(applyChanges(text, changes)));
+  return before.some((id) => !after.has(id));
 }
