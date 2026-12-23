@@ -2543,8 +2543,9 @@ syntax Markdown needs, and never shows them.
 - **A list's type changes for its level.** Bulleted List, Numbered List and Task List from the
   Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
   item's level of its list: not the items of the list it is nested in, and not the sublists under
-  its items (#2339). Where the format can't write the whole level (#2370), the item the caret is in
-  changes alone, as before.
+  its items (#2339). An item's sublist goes to the column of its new marker, and a nested numbered
+  level made bulleted is written whole (#2370). Where the format can't write the level at all, the
+  item the caret is in changes alone, as before.
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or

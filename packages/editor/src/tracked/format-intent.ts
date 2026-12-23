@@ -44,6 +44,9 @@ export interface FormatIntent {
   op: FormatOp;
   writer: FormatWriter;
   compose?: boolean;
+  /** Several ranges written from the first to the last, where the last to the first was refused
+   * (#2370): written again so, the ids it drew are drawn again in the same order. */
+  forward?: boolean;
   /** The group of the marks of several ranges, decided together. */
   group?: string;
   author: Person | null;
@@ -64,6 +67,8 @@ export interface FormatRequest {
   /** Write even one range as several are (each on the text before it, composed), as the Format
    * menu's commands over a selection of cells always did. */
   compose?: boolean;
+  /** The ranges from the first to the last only (`FormatIntent.forward`). */
+  forward?: boolean;
   group?: string;
   author: Person | null;
   time: string;
@@ -87,6 +92,7 @@ export function writeFormat(
   const { tracking, ranges, op, group, author, time } = request;
   const writer = request.writer ?? 'tracked';
   const drawing = recording(request.random);
+  let forward = request.forward === true;
   const ctx = (): EditContext => ({
     author: needAuthor(author, tracking),
     time,
@@ -99,17 +105,41 @@ export function writeFormat(
       return trackedFormatRanges(text, ranges, op, ctx()).changes;
     if (ranges.length === 1)
       return one(text, ranges[0]!, op, tracking, writer, ctx, author, drawing, request.dialect);
-    let doc = text;
-    let total = ChangeSet.empty(text.length);
-    for (const found of ranges.toReversed()) {
-      const range = { from: total.mapPos(found.from, -1), to: total.mapPos(found.to, 1) };
-      const step = one(doc, range, op, tracking, writer, ctx, author, drawing, request.dialect);
-      const set = ChangeSet.of(
-        step.map(({ from, to, insert }) => ({ from, to, insert })),
-        doc.length,
-      );
-      doc = applyChanges(doc, step);
-      total = total.compose(set);
+    const composed = (order: readonly Range[]) => {
+      let doc = text;
+      let total = ChangeSet.empty(text.length);
+      for (const found of order) {
+        const range = { from: total.mapPos(found.from, -1), to: total.mapPos(found.to, 1) };
+        const step = one(doc, range, op, tracking, writer, ctx, author, drawing, request.dialect);
+        const set = ChangeSet.of(
+          step.map(({ from, to, insert }) => ({ from, to, insert })),
+          doc.length,
+        );
+        doc = applyChanges(doc, step);
+        total = total.compose(set);
+      }
+      return total;
+    };
+    // From the last range to the first, so that each is written on text the ones before it left as
+    // it was. Where the format refuses that order, the first to the last: an item whose lines under
+    // it a wider marker re-indents is written before the items after it turn, while its list is
+    // still the one it was in (#2370).
+    let total: ChangeSet;
+    if (forward) total = composed(ranges);
+    else {
+      try {
+        total = composed(ranges.toReversed());
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+        // The draws of the refused order are none of the intent's.
+        drawing.drawn.length = 0;
+        try {
+          total = composed(ranges);
+        } catch {
+          throw error;
+        }
+        forward = true;
+      }
     }
     const changes: TextChange[] = [];
     total.iterChanges((from, to, _a, _b, inserted) =>
@@ -126,6 +156,7 @@ export function writeFormat(
       op,
       writer,
       ...(request.compose ? { compose: true } : {}),
+      ...(forward ? { forward: true } : {}),
       ...(group === undefined ? {} : { group }),
       author,
       ...(request.dialect === undefined ? {} : { dialect: request.dialect }),
@@ -251,6 +282,7 @@ export function deriveFormat(
     op: intent.op,
     writer: intent.writer,
     ...(intent.compose ? { compose: true } : {}),
+    ...(intent.forward ? { forward: true } : {}),
     ...(intent.group === undefined ? {} : { group: intent.group }),
     author: intent.author,
     time: intent.time,

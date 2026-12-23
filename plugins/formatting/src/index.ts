@@ -57,6 +57,7 @@ import {
   type FormatOp,
   idsIn,
   type InlineFormat,
+  type MarkdownDialect,
   type MarkRange,
   newId,
   drainWidenings,
@@ -1264,6 +1265,13 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } catch (error) {
       // A gray never throws: what the format can't be asked about is read as before.
       said = error instanceof EditError ? error.message : UNKNOWN;
+      // A list type is written for the caret's whole level (#2339): where the format writes the
+      // level, though not the caret's item alone (a nested numbered item made bulleted), the
+      // command is not grayed (#2370).
+      if (said !== UNKNOWN && (to === 'ul' || to === 'ol' || to === 'task')) {
+        const level = levelIn(state, text, range, to, tracking, author, dialect);
+        if (level !== null) said = level;
+      }
     } finally {
       // The question writes nothing: the widenings it queued would be told with the next edit.
       drainWidenings();
@@ -1272,6 +1280,47 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
     known.set(key, said);
     return said;
+  };
+
+  /**
+   * What the format says of a list type written for the whole level of the caret's item, in the
+   * context `text` that `range` is in: undefined where it writes it, its refusal where the editor
+   * asks about that one, null where there is no level in the context or the format refuses it.
+   */
+  const levelIn = (
+    state: EditorState,
+    text: string,
+    range: Range,
+    to: BlockType,
+    tracking: boolean,
+    author: Person | null,
+    dialect: MarkdownDialect,
+  ): string | undefined | null => {
+    const { from, to: end } = state.selection.main;
+    const level = levelRanges(state, from, end);
+    if (!level) return null;
+    const shift = from - range.from;
+    const ranges = level.map((r) => ({ from: r.from - shift, to: r.to - shift }));
+    const inside = (at: number) =>
+      at >= 0 && at < text.length && text[at] === state.sliceDoc(at + shift, at + shift + 1);
+    if (!ranges.every((r) => inside(r.from))) return null;
+    try {
+      writeFormat(text, {
+        tracking,
+        ranges,
+        op: { kind: 'block', to },
+        author,
+        time: ledgerTime(new Date()),
+        dialect,
+        random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+      });
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      return tracking && untrackedWhat(error.message) !== undefined ? error.message : null;
+    } finally {
+      drainWidenings();
+    }
   };
 
   /**
@@ -1425,9 +1474,10 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         !toggledOff && !emptyItem && (to === 'ul' || to === 'ol' || to === 'task')
           ? levelRanges(view.state, from, end)
           : null;
-      // Where the format can't write the whole level (an item whose lines under it a wider marker
-      // would leave behind, a numbered sublist it reads as a block in the item), the item the caret
-      // is in changes alone, as before (#2370).
+      // The format writes the level from its last item to its first, or from the first where that
+      // is refused (an item whose sublist a wider marker re-indents, #2370). Where it refuses both,
+      // nothing of the level is written but the caret's own item, as before #2339: never part of
+      // the level.
       if (level && whyNot(level, { kind: 'block', to }) === undefined) {
         return formatRanges(level, { kind: 'block', to }, 'format.block');
       }
