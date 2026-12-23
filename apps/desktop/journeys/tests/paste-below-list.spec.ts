@@ -15,6 +15,8 @@ test.describe('items pasted below a list, Track Changes on', () => {
     expect(file).toContain('<!--sub ');
     expect(file).not.toMatch(/\n<!--ins [a-z0-9]{4}-->\n/);
     await expect(j.page.locator('.cm-content')).toContainText('pqb');
+    // The notice names the unit the items joined: the list's last item, not a paragraph.
+    await expect(j.page.locator('.rl-notice')).toContainText('the whole list item');
     await j.baseline('paste-below-list');
   });
 });
