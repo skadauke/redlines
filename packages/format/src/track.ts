@@ -129,6 +129,8 @@ import {
   DIV_IN_ITEM,
 } from './inline.ts';
 import { applyChanges } from './changes.ts';
+import { TAKES_IN } from './takes-in.ts';
+import { maxOf, minOf } from './many.ts';
 import { opensUnderBlock, parse } from './parse.ts';
 import { encodePayload, encodePayloadText, payloadText } from './payload.ts';
 import { scan } from './scan.ts';
@@ -144,7 +146,7 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -158,8 +160,11 @@ import {
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
+  itemsBelowMarkedList,
   itemsFromListAbove,
   markerAfterItems,
+  readAlike,
+  readsOtherAsIs,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -6599,7 +6604,12 @@ function editsWideningAll(
   // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
   // and one beside it keeps the blank line between them, and its markers off the table's lines.
   const grid = gridEdits(text, edits);
-  if (!grid) return editsWideningIn(text, edits, ctx, widening);
+  if (!grid) {
+    if (widening && edits.length === 1 && itemsBelowMarkedList(text, edits[0]!)) {
+      return itemsBelowMarked(text, edits[0]!, ctx);
+    }
+    return editsWideningIn(text, edits, ctx, widening);
+  }
   if (changesNothing(text, grid.edits)) {
     return { changes: grid.edits, markIds: [], extendedIds: [] };
   }
@@ -6640,6 +6650,128 @@ function takesOthers(text: string, changes: readonly TextChange[], author: strin
         ),
       ),
   );
+}
+
+/**
+ * Blocks typed or pasted on a blank line below a block (`edit`, an insertion with a line break),
+ * written as an insertion that starts at the end of the block's last line: the blank lines between
+ * and the blocks, which the newest view reads as the edit made there (one more blank line, which
+ * no reader shows). Undefined unless that write takes in or moves no other person's change, the file
+ * reads as its newest view, that view reads as the edit asked for, and every order of deciding the
+ * marks around it reads alike (#2320, #2329). Where the blocks end in a line break, the same without
+ * it is tried too.
+ */
+function insertedAfterBlockAbove(
+  text: string,
+  edit: TextChange,
+  ctx: EditContext,
+  again: () => EditContext,
+): TrackedEdits | undefined {
+  const start = lineStart(text, edit.from);
+  // The line above, past blank lines (quote markers aside), with text: the block's last line.
+  let line = start;
+  for (;;) {
+    if (line === 0) return undefined;
+    line = lineStart(text, line - 1);
+    const here = text.slice(line, lineEnd(text, line));
+    if (!/^[ \t>]*\r?$/.test(here)) break;
+  }
+  const end = lineEnd(text, line) - (text[lineEnd(text, line) - 1] === '\r' ? 1 : 0);
+  if (end === start) return undefined;
+  const gap = text.slice(end, edit.from);
+  const asked = readAlikeTarget(text, edit);
+  const theirs = othersOf(text, ctx.author.handle);
+  const inserts = [edit.insert];
+  if (/\r?\n$/.test(edit.insert)) inserts.push(edit.insert.replace(/\r?\n$/, ''));
+  for (const insert of inserts) {
+    if (insert.trim() === '') continue;
+    let done: TrackedEdits;
+    try {
+      done = editsWideningIn(text, [{ from: end, to: end, insert: gap + insert }], again(), false);
+    } catch (error) {
+      if (error instanceof EditError) continue;
+      throw error;
+    }
+    // An insertion: nothing of the body is taken out or replaced (the ledger aside).
+    const body = parse(text).ledgerRange?.from ?? text.length;
+    if (done.changes.some((change) => change.from < body && change.from !== change.to)) continue;
+    const file = applyChanges(text, done.changes);
+    if (othersOf(file, ctx.author.handle) !== theirs) continue;
+    if (readsOtherAsIs(file) || !readAlike(newestView(file).text, asked)) continue;
+    const own = parse(file).marks.filter((mark) => done.markIds.includes(mark.id));
+    const ends = own.flatMap((mark) =>
+      mark.segments.map((s) => ({ from: s.open.from, to: (s.close ?? s.open).to })),
+    );
+    if (ends.length === 0) continue;
+    const first = minOf(ends.map((e) => e.from));
+    const last = maxOf(ends.map((e) => e.to));
+    if (ordersReadNear(file, first, last) !== 'alike') continue;
+    return done;
+  }
+  return undefined;
+}
+
+/**
+ * Items written below a list that holds a change's marker (#2320), the first that stands of: the
+ * write they had, where the file reads as its newest view and it takes in no other person's change;
+ * the replacement of the list's last item with the blank lines, as below a list with no marker,
+ * where that item holds none of theirs; the items as an insertion after the list's last item
+ * (`insertedAfterBlockAbove`). Else the write they had, unless it takes theirs in: then their change
+ * is in the edit's way, and the editor asks.
+ */
+function itemsBelowMarked(text: string, edit: TextChange, ctx: EditContext): TrackedEdits {
+  const { ctx: first, replay } = recordIds(ctx);
+  let done: TrackedEdits | undefined;
+  let error: unknown;
+  try {
+    done = editsWideningIn(text, [edit], first, true);
+  } catch (thrown) {
+    if (!(thrown instanceof EditError)) throw thrown;
+    error = thrown;
+  }
+  const folds = done !== undefined && takesOthers(text, done.changes, ctx.author.handle);
+  if (done && !folds && !readsOtherAsIs(applyChanges(text, done.changes))) return done;
+  // The list's last item replaced with the blank lines and the items, as below a list with no
+  // marker (#2215), where that item holds no other person's change: their mark at its edge is let
+  // be where every order of deciding it and the replacement reads alike (`theirsApart`, #2278).
+  const below = itemsFromListAbove(text, [edit], true);
+  if (below) {
+    try {
+      const item = widenedAtOnce(text, below, replay(), false, true, true);
+      if (item && !takesOthers(text, item.changes, ctx.author.handle)) return item;
+    } catch (thrown) {
+      if (!(thrown instanceof EditError)) throw thrown;
+    }
+  }
+  const after = insertedAfterBlockAbove(text, edit, ctx, replay);
+  if (after) return after;
+  // A replacement that would take their change in is never written: it is in the edit's way.
+  if (folds) {
+    const refused = new EditError(TAKES_IN, 'no-legal-placement');
+    theirsInTheWay.add(refused);
+    throw refused;
+  }
+  if (done) return done;
+  throw error;
+}
+
+/** The newest view of `text` with `edit` made in it, as Track Changes off makes it. */
+function readAlikeTarget(text: string, edit: TextChange): string {
+  return newestView(applyChanges(text, [edit])).text;
+}
+
+/** Other people's marks in `file`, each with its kind and its text, in order: a signature that a
+ * write that leaves them as they were keeps. */
+function othersOf(file: string, author: string): string {
+  return parse(file)
+    .marks.filter((mark) => mark.entry.by !== author)
+    .map(
+      (mark) =>
+        `${mark.id} ${mark.kind} ${mark.segments
+          .map((s) => `${file.slice(s.content.from, s.content.to)}${s.payload ?? ''}`)
+          .join('|')}`,
+    )
+    .join(',');
 }
 
 /** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
@@ -6994,6 +7126,10 @@ function editsWideningIn(
       error instanceof EditError &&
       takesOthers(text, whole.changes, ctx.author.handle)
     ) {
+      // Before asking: the blocks as an insertion of their own after the block above, past its
+      // last line, with their change outside it (#2320, #2329).
+      const after = between ? insertedAfterBlockAbove(text, edits[0]!, ctx, again) : undefined;
+      if (after) return after;
       theirsInTheWay.add(error);
       throw error;
     }
