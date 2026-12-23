@@ -345,9 +345,10 @@ describe('#1952: a task item with a lazy line, out of the list (and a sublist af
   }
 });
 
-// The same shapes with a block after them (#1952): written, every invariant holding, but for three
+// The same shapes with a block after them (#1952): written, every invariant holding, but for two
 // whose replacement has no form yet that keeps the blank line before the block, which keep the
-// item, as before (#2051).
+// item, as before (#2051). In a quote the lazy line's replacement has that form since #2202: the
+// line after the quote is read as a block of its own, so its closer takes the blank line.
 describe('#1952: the shapes #1951 left, with a block after them', () => {
   const SHAPES = [
     '- ‸one⏎  ---',
@@ -357,7 +358,7 @@ describe('#1952: the shapes #1951 left, with a block after them', () => {
     '- ‸one⏎  - a⏎--',
     '> - ‸one⏎--',
   ];
-  const KEPT = ['- ‸one⏎  - a⏎--⏎⏎After.', '> - ‸one⏎--⏎⏎After.', '- ‸one⏎  ---⏎After.'];
+  const KEPT = ['- ‸one⏎  - a⏎--⏎⏎After.', '- ‸one⏎  ---⏎After.'];
   for (const tail of ['⏎⏎After.', '⏎After.', '⏎⏎- b']) {
     for (const shape of SHAPES) {
       const doc = shape + tail;

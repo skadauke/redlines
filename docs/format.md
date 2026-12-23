@@ -2292,9 +2292,11 @@ that line so that it reads as it did (#1838):
   (`- one⏎    - a` gives `one⏎  - a`); so does a heading item's own underline four columns in or
   more, which out of the list would be text (`- one⏎    --` gives `one⏎  --`, and `- one⏎\t===`
   gives `one⏎  ===`). Beside another person's mark in the list, such an underline keeps the item.
-  With a paragraph after the sublist's or the quote's lazy line,
-  or right under the heading item's underline, the replacement has no form yet that keeps the blank
-  line before it as it was, and the item is kept (#2051). The replacement's new text ends with a
+  With a paragraph after the sublist's lazy line, or right under the heading item's underline,
+  the replacement has no form yet that keeps the blank line before it as it was, and the item is
+  kept (#2051). After a quote's lazy line it has (#2202): the line after the quote is a block of
+  its own, so the closer takes the blank line. In a quote, another person's change or comment in
+  the lines keeps the item too, as the quote's replacement would take it into its old text. The replacement's new text ends with a
   line break, since its closer stands alone on the line after it (`  ---<!--/k3x9-->` would be no
   underline): in a file that has none at its end, accepting it leaves one there, which the same edit
   with Track Changes off doesn't. It reads the same; only the file's last byte differs.

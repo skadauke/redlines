@@ -41,6 +41,18 @@ export function widenedEdits(
     // Only the item whose text then reads as a heading, #2202's shape: any other keeps the ask, and
     // where another person's change is in the item, the question whether to accept it (#1601).
     if (edits.some((edit) => !becomesHeading(text, edit.to))) throw first;
+    // In a quote, an item whose text is an ATX heading keeps the ask: a letter typed at the start
+    // of the new heading goes after its `#` marks with Track Changes on, and in front of them with
+    // it off, so the two would read otherwise (#2202's differential).
+    if (
+      lines.some(
+        (line, n) =>
+          line !== null &&
+          /^[ \t]*>/.test(text.slice(line, line + 8)) &&
+          /^#{1,6}(?:[ \t]|$)/.test(text.slice(edits[n]!.to, edits[n]!.to + 8)),
+      )
+    )
+      throw first;
     if (lines.some((line) => line !== null && marksAround(text, line))) {
       throw new EditError(TAKES_IN, 'no-legal-placement');
     }

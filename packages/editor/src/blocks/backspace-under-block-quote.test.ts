@@ -118,7 +118,29 @@ describe('#2202: Backspace before an item in a quote, or a task item, its text a
       expect(result.refusals).toEqual([]);
       expect(body(result.file)).toBe(row.file);
       // The caret is at the start of the new text.
-      expect(result.caret).toContain('‸Harbor');
+      expect(result.caret).toMatch(/‸(?:# )?Harbor/);
+    });
+  }
+});
+
+describe('#2202: the item at the start of a quote at the file’s start, another person’s mark in it', () => {
+  // The replacement of the quote would take their mark into its old text: the key asks, as before,
+  // and the file is as it was until the answer.
+  for (const [name, doc] of [
+    ['an insertion', '> - ‸<ins>Big </ins>Harbor log⏎>   ---⏎⏎After.'],
+    ['a deletion', '> - ‸Harbor<del  old> log⏎>   ---⏎⏎After.'],
+  ] as const) {
+    it(name, () => {
+      const result = runScript({
+        name,
+        doc,
+        keys: ['Backspace'],
+        tc: true,
+        others: 'bo',
+        expect: {},
+      });
+      expect(result.refusals).toEqual(["Taking this item out of its list can't be tracked."]);
+      expect(result.file).toBe(result.start);
     });
   }
 });

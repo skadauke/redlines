@@ -1859,8 +1859,13 @@ function outOfListPlan(
     const widened = [{ from, to, insert: text }];
     // Where the format would still write it otherwise than the newest view of the plan reads (it
     // keeps the marker as the prefix of the text typed over it, format §3.4, under another
-    // person's mark in the list, #1952), the key keeps the item, in its words, as before.
-    if (!trackedAsPlanned(state, widened, userEvent))
+    // person's mark in the list, #1952), the key keeps the item, in its words, as before. So too
+    // in a quote with another person's change or comment in the lines: the quote's replacement
+    // would take it into its old text (#2202).
+    if (
+      !trackedAsPlanned(state, widened, userEvent) ||
+      (outer.includes('>') && holdsOthersChange(state, from, to) !== null)
+    )
       return { ...nothing(state), refusal: FIRST_NUMBERED };
     changes.length = 0;
     pushAll(changes, widened);
