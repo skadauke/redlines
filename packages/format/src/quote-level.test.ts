@@ -926,22 +926,39 @@ describe('a quote one level deeper (#2388)', () => {
     expectWidened('their change beside', doc, changes, 'ada');
   });
 
-  it("another person's change in another block of the quote: the quote's write, as Quote off's", () => {
-    // The paragraph's own lines are no unit a replacement can stand in (its opener would start an
-    // HTML block in the quote): the unit is the quote, as for Quote off on the same paragraph, and
-    // Bo's insertion is in its old text, kept, and his again on reject.
+  it("another person's change in another block of the quote: left out, the block's own write", () => {
+    // Only the block's lines are replaced, the opener on a line of the quote of its own above it
+    // (format §3.3): Bo's paragraph is no part of the change, and his insertion stays his alone.
     const doc = file('> One <!--ins m2bd-->new <!--/m2bd-->word.\n>\n> Two.\n', { m2bd: 'bo' });
     const changes = trackedFormat(doc, at(doc, 'Two'), DEEPER, context(ada, IDS)).changes;
     const written = applyChanges(doc, changes);
-    expect(newestView(written).text.trimEnd()).toBe('> One new word.\n>\n> > Two.');
-    const off = applyChanges(
-      doc,
-      trackedFormat(doc, at(doc, 'Two'), OFF, context(ada, IDS)).changes,
+    expect(bodyOf(written).trimEnd()).toBe(
+      '> One <!--ins m2bd-->new <!--/m2bd-->word.\n>\n> <!--sub k3x9 Two.-->\n>\n> > Two.<!--/k3x9-->',
     );
-    const opener = (text: string) => bodyOf(text).split('-->')[0];
-    expect(opener(written)).toBe(opener(off));
+    expect(newestView(written).text.trimEnd()).toBe('> One new word.\n>\n> > Two.');
+    const read = parse(written);
+    expect(
+      quoteLevelChange(
+        read,
+        read.marks.find((m) => m.id === 'k3x9')!,
+      ),
+    ).toBe('on');
     expectWidened('their change in the quote', doc, changes, 'ada');
     expectHolds('their change in the quote', doc, changes);
+    expectSound('their change in the quote', written);
+    // Each of the four outcomes with Bo's change, in either order, is the text it says.
+    const decide = (text: string, id: string, take: boolean) =>
+      applyChanges(text, (take ? accept : reject)(text, id));
+    for (const ada of [true, false]) {
+      for (const bo of [true, false]) {
+        const one = decide(decide(written, 'k3x9', ada), 'm2bd', bo);
+        const two = decide(decide(written, 'm2bd', bo), 'k3x9', ada);
+        expect(bodyOf(one), `ada ${ada} bo ${bo}`).toBe(bodyOf(two));
+        expect(bodyOf(one).trimEnd()).toBe(
+          `> One ${bo ? 'new ' : ''}word.\n>\n> ${ada ? '> ' : ''}Two.`,
+        );
+      }
+    }
   });
 
   it("another person's change in the block: in the old text, theirs again on reject", () => {

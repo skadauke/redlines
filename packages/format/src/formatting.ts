@@ -2662,6 +2662,10 @@ function quoteTracked(
   }
   try {
     const heardBefore = widenedSoFar();
+    const inner = deeper
+      ? innerWrite(text, edits, level.inner, recorded.replay(), parsed, ctx)
+      : null;
+    if (inner) return inner;
     const done = widen(text, edits, recorded.replay(), true, level.lines);
     // Another person's mark that ends at the unit's edge is decided with the block next to it, and
     // the replacement would not read alike in every order with it (#107).
@@ -2682,6 +2686,33 @@ function quoteTracked(
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
     if (error instanceof Untrackable) throw refused(on ? QUOTE_NOT_TRACKED : UNQUOTE_NOT_TRACKED);
+    throw error;
+  }
+}
+
+/**
+ * A deeper quote written as the replacement of its own blocks, the quote around them left outside
+ * (#2388): the opener stands on a line of the quote of its own above them (format §3.3), so that
+ * another person's change in another block of the quote stays out of the old text. Kept only where
+ * it holds nobody else's change, none touches it at its edge, and it folds none of the author's own;
+ * else null, and the quote's write is made (§3.12).
+ */
+function innerWrite(
+  text: string,
+  edits: readonly TextChange[],
+  inner: Range | undefined,
+  by: EditContext,
+  parsed: Parsed,
+  ctx: EditContext,
+): TrackedEdits | null {
+  if (!inner) return null;
+  try {
+    const done = widen(text, edits, by, false, inner);
+    if (done.held.length > 0 || done.touchingOthers.length > 0) return null;
+    if (done.folded.length > 0 || foldsOwn(parsed, done.changes, ctx)) return null;
+    return { changes: done.changes, markIds: [done.id], extendedIds: [] };
+  } catch (error) {
+    if (error instanceof Untrackable) return null;
     throw error;
   }
 }

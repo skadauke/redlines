@@ -26,6 +26,10 @@ export interface QuoteLevel {
    * the blocks leave (after what its own containers take of its first line), to their end, and the
    * line right before or after them where a blank line is written between. */
   lines: Range;
+  /** One level deeper: from the start of the first block's text, after what the quote and its
+   * containers take of its line, to the end of the blocks. The quote around them is no part of
+   * the change, and a replacement of these alone leaves its other blocks out. */
+  inner?: Range;
 }
 
 /** One line of the text: where it starts and ends (before its line break), and what it holds. */
@@ -263,6 +267,7 @@ function nested(
   /** Whether a line of the quote next to the blocks has text: a lazy line has. */
   const hasText = (line: Line) => line.text.slice(prefix(line)?.length ?? 0).trim() !== '';
   const lifted = { from: first.from, to: last.to };
+  const inner = { from: first.from + (prefix(first)?.length ?? 0), to: last.to };
   const above = beside(first, -1);
   if (first.from > quote.lineFrom && inQuote(above) && hasText(above)) {
     changes.unshift({
@@ -281,7 +286,7 @@ function nested(
     });
     lifted.to = below.to;
   }
-  return { changes: merged(changes), lines: lifted };
+  return { changes: merged(changes), lines: lifted, inner };
 }
 
 function quoted(

@@ -1293,7 +1293,11 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   written between the blocks and a line of the quote with text right before or after them, which
   would otherwise go on the deeper quote's paragraph or start in it. Nothing is written where six
   quotes hold the blocks already: the levels the theme draws. Shallower is *Off*, above. Tracked,
-  it is a replacement where no change of kind can say it, below.
+  it is a replacement where no change of kind can say it, below: of the blocks alone, its opener on
+  a line of the quote of its own above them (§3.3, `> <!--sub k3x9 Two.-->⏎>⏎> > Two.<!--/k3x9-->`),
+  so that another person's change in another block of the quote stays out of its old text. Where
+  that write would hold or touch another person's change, or fold the author's own, the quote is
+  replaced (§3.12).
 - *In a table's cell* Quote takes the table: a table is one of the blocks a quote holds, so the
   command is never grayed there.
 - *On an empty line* (as Return leaves one) it writes the quote's `> ` there, as typing it does
