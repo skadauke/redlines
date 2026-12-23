@@ -5,6 +5,7 @@
 // kept up to date in place, so that a look that finds a new state doesn't take the focus from the
 // row the person is on.
 
+import { movedEntry, openingEntry } from '@redlines/plugin-api/menu-keys';
 import { agentIcon, type AgentIconName } from './agent-icons.ts';
 import type { ChipKind } from './agent-card.ts';
 import { button, el } from './pane-dom.ts';
@@ -154,6 +155,8 @@ export interface AddAgent {
   open: () => void;
 }
 
+let addAgents = 0;
+
 /**
  * Add Agent…: a button that opens a short menu of the kinds of agent, and the line beside it. The
  * menu is there even with one kind in it (#2348): the person starts from the kind of agent, and
@@ -166,6 +169,9 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
   open.setAttribute('aria-expanded', 'false');
   const menu = el('div', 'rl-agent-menu');
   menu.setAttribute('role', 'menu');
+  // VoiceOver names the menu by its button.
+  open.id = `rl-agent-add-${++addAgents}`;
+  menu.setAttribute('aria-labelledby', open.id);
   menu.hidden = true;
   const anchor = el('div', 'rl-agent-add-anchor');
   anchor.append(open, menu);
@@ -177,13 +183,16 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
     menu.hidden = true;
     open.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
+    window.removeEventListener('blur', blurred);
     if (focusButton) open.focus();
   };
+  // The window going to the back closes it, as the app's other menus do.
+  const blurred = () => close(false);
   const outside = (event: Event) => {
     if (event.target instanceof Node && root.contains(event.target)) return;
     close(false);
   };
-  const show = () => {
+  const show = (at = 0) => {
     menu.replaceChildren(
       ...items().map((item) => {
         const entry = button(item.label);
@@ -199,17 +208,20 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
     menu.hidden = false;
     open.setAttribute('aria-expanded', 'true');
     document.addEventListener('pointerdown', outside, true);
-    entries()[0]?.focus();
+    window.addEventListener('blur', blurred);
+    entries()[at]?.focus();
   };
   open.addEventListener('click', () => {
     if (menu.hidden) show();
     else close(true);
   });
   open.addEventListener('keydown', (event) => {
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && menu.hidden) {
-      event.preventDefault();
-      show();
-    }
+    if (!menu.hidden) return;
+    // ↓ opens it at the first entry, ↑ at the last, as the app's other menus do (menu-keys.ts).
+    const at = openingEntry(event.key, items().length);
+    if (at === null) return;
+    event.preventDefault();
+    show(Math.max(at, 0));
   });
   menu.addEventListener('keydown', (event) => {
     const all = entries();
@@ -219,14 +231,13 @@ export function addAgent(items: () => readonly AddItem[], note: string): AddAgen
       event.preventDefault();
       event.stopPropagation();
       close(true);
-    } else if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      all[(at + 1) % all.length]?.focus();
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      all[(at - 1 + all.length) % all.length]?.focus();
     } else if (event.key === 'Tab') {
       close(false);
+    } else {
+      const to = movedEntry(event.key, at, all.length);
+      if (to === null) return;
+      event.preventDefault();
+      all[to]?.focus();
     }
   });
   return {
