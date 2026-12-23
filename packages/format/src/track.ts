@@ -6662,12 +6662,12 @@ function breakWithPrefix(
       }
     : ctx;
   let written: TrackedEdits | undefined;
-  let refusal: EditError | undefined;
+  let firstError: EditError | undefined;
   try {
     written = editsWideningIn(text, edits, first, widening);
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
-    refusal = error;
+    firstError = error;
   }
   if (written && !foldsOthers(text, written.changes, ctx.author.handle)) return written;
   let next = 0;
@@ -6686,7 +6686,7 @@ function breakWithPrefix(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     if (written) return written;
-    throw refusal ?? error;
+    throw firstError ?? error;
   }
   // The prefixed write is kept only where it folds nothing and reads as its newest view in every
   // order: elsewhere the first write, or its refusal, stands.
@@ -6696,7 +6696,7 @@ function breakWithPrefix(
   )
     return prefixed;
   if (written) return written;
-  throw refusal!;
+  throw firstError!;
 }
 
 /** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
