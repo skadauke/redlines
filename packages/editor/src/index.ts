@@ -107,6 +107,7 @@ import { readOnlyDocument } from './read-only.ts';
 import { htmlBlockKeys } from './preview/html-block.ts';
 import { linkOpening } from './preview/links.ts';
 import { tableKeymap } from './table/keys.ts';
+import { selectSteps } from './select-steps.ts';
 import { tableMouse } from './table/mouse.ts';
 import { longSelection } from './long-selection.ts';
 import { blockSelection } from './block-selection.ts';
@@ -541,6 +542,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     emptyLineTyping,
     typedSyntax,
     tableKeymap(),
+    // ⌘A by steps after the table's own ⌘A, ⇧⌘A the whole document (#2354).
+    selectSteps(),
     blockKeys(),
     // After the keys, which it watches the break of, as an update listener.
     breakCorrection(options.correctWord, () => typing?.spellCheck === true),
