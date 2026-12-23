@@ -60,6 +60,13 @@ async function open(start: Start, doc: string, scheme: Scheme = 'light', trackin
   const scale = j.options.textSize;
   await save(j.page, 160 / scale, 80 / scale);
   await j.page.evaluate((text) => window.__redlines!.editor.setDoc(text), doc);
+  if (tracking) {
+    // Another document is opened with Track Changes as the person left it: on, for this one.
+    await j.page.evaluate(() => window.__redlines!.editor.setTracking(true, { inFile: false }));
+    expect(await j.page.evaluate(() => window.__redlines!.editor.getUiState()['tracking'])).toBe(
+      true,
+    );
+  }
   await j.caretAtEnd();
   const image = j.page.locator('.rl-image img');
   await expect(image).toHaveCount(1);
@@ -215,10 +222,10 @@ test('with Track Changes on, a drag moves an item that holds Bo’s insertion as
   const moved = await j.text();
   if (process.env.SHOW_MOVED) console.log('MOVED-BO', JSON.stringify(moved));
   const [body = '', ledger = ''] = moved.split('<!-- redlines');
-  // Bo's insertion is live once, at the item's new place, below the last line; the old place holds
+  // Bo's insertion is live once, at the item's new place, the list's end; the old place holds
   // it only in the old text of Ada's deletion.
   expect(body.match(/<!--ins b0b0-->/g)).toHaveLength(1);
-  expect(body.indexOf('<!--ins b0b0-->')).toBeGreaterThan(body.indexOf('The end.'));
+  expect(body.indexOf('<!--ins b0b0-->')).toBeGreaterThan(body.indexOf('Last item.'));
   expect(ledger).toContain('b0b0: {by: bo, at: 2026-10-13T22:30Z}');
   // Ada's marks are one move: one group.
   const ada = [...ledger.matchAll(/^ {2}(\w{4}): \{by: ada[^}]*\}/gm)].map((m) => m[0]);
