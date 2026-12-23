@@ -44,6 +44,8 @@ describe('#2293: a key in fenced code in a quote that starts a list item', () =>
     expect(codeOf(closed).endsWith('  > ```')).toBe(true);
     const outside = file('- > ```\n  > let a = 1;\n> let b = 2;\n');
     expect(codeOf(outside)).toBe('- > ```\n  > let a = 1;');
+    const ordered = file('1. > ~~~\n   > let a = 1;\n   > ~~~\n\nAfter.\n');
+    expect(codeOf(ordered)).toBe('1. > ~~~\n   > let a = 1;\n   > ~~~');
   });
 
   for (const [shape, body] of [

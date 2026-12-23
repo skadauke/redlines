@@ -36,7 +36,7 @@ const NEXT = /`+|<!--|\n/g;
  * is made of them. Any indentation is read as a fence, also four spaces, which CommonMark reads as
  * indented code: the scan reads code either way, and so finds no marker there. */
 const FENCE_OPEN =
-  /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)?)(`{3,}|~{3,})([^\n]*)/y;
+  /([ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*|[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+>[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*)(`{3,}|~{3,})([^\n]*)/y;
 
 /** The list markers in front of a quote marker at the start of a fence's line (`- > `), and the
  * column where their item's content starts: the quote, and every line of it, stand there. */
