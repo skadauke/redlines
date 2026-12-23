@@ -492,6 +492,12 @@ test.describe('the view holds still while it is scrolled @views', () => {
     start,
     page,
   }, info) => {
+    // At 200% text it still moves 8–50 px further than the wheel in five places: a known failure
+    // there until the anchor of option B holds a line drawn in the frame before (#1875).
+    test.fail(
+      process.env['JOURNEYS_EVIDENCE'] !== '1' && info.project.name.endsWith('-200'),
+      'known bug #1875 at 200% text',
+    );
     const hover = hoverErrors(page);
     const j = await start();
     await open(j, fixture('Long document.md'));
