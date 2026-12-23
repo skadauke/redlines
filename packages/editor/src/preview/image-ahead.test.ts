@@ -106,4 +106,60 @@ describe('the pictures near what is drawn', () => {
     await frame();
     expect(heldAhead(editor.view)).toEqual([]);
   });
+
+  it('are local and data pictures only: a remote one below the view is not fetched (#2330 review)', async () => {
+    // A tracking pixel in a document someone sent is fetched only as its line comes near the
+    // window, never on opening the document; one in another person's pending change, never.
+    const lines = Array.from({ length: 400 }, (_, n) => `Paragraph ${n} says a few words.\n`);
+    lines.push(
+      '![Pixel](https://example.org/px.gif)\n',
+      'Between.\n',
+      '<!--ins k3x9-->![Theirs](https://example.org/theirs.gif)<!--/k3x9-->\n',
+      'Between.\n',
+      '![Local](here.png)\n',
+      'Between.\n',
+      '![Inline](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\n',
+    );
+    const ledger =
+      '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo}\nmarks:\n  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+    const editor = editorOf(`${lines.join('\n')}${ledger}`);
+    await frame();
+    expect(editor.view.viewport.to).toBeLessThan(
+      editor.view.state.doc.toString().indexOf('![Pixel]'),
+    );
+    const held = heldAhead(editor.view);
+    expect(held).toContain('app://here.png');
+    expect(held.some((url) => url.startsWith('data:image/gif'))).toBe(true);
+    expect(held.filter((url) => /^https?:/.test(url))).toEqual([]);
+  });
+
+  it('take no image a picture drawn again was handed over (#1573)', async () => {
+    const text = 'An intro.\n\n![A cat](cat.png)\n\nAn outro.\n';
+    const editor = editorOf(text);
+    await frame();
+    const img = editor.view.contentDOM.querySelector<HTMLImageElement>('.rl-image-frame img')!;
+    Object.defineProperty(img, 'complete', { value: true });
+    Object.defineProperty(img, 'naturalWidth', { value: 120 });
+    // Drawn again (a selection across the blocks): the new picture is made before the old one goes,
+    // and takes its image; nothing is held.
+    editor.view.dispatch({ selection: { anchor: 0, head: text.length } });
+    expect(editor.view.contentDOM.querySelector('.rl-image-frame img')).toBe(img);
+    expect(heldAhead(editor.view)).toEqual([]);
+  });
+
+  it('keep none of a picture’s listeners on an image held as its line goes', async () => {
+    const text = 'An intro.\n\n![A cat](cat.png)\n\nAn outro.\n';
+    const editor = editorOf(text);
+    await frame();
+    const img = editor.view.contentDOM.querySelector<HTMLImageElement>('.rl-image-frame img')!;
+    Object.defineProperty(img, 'complete', { value: true });
+    Object.defineProperty(img, 'naturalWidth', { value: 120 });
+    const wrap = img.closest<HTMLElement>('.rl-image')!;
+    const at = text.indexOf('![A cat]');
+    editor.view.dispatch({ changes: { from: at, to: at + '![A cat](cat.png)'.length } });
+    expect(heldAhead(editor.view)).toEqual(['app://cat.png']);
+    // A late error on the held image tells the picture let go nothing.
+    img.dispatchEvent(new Event('error'));
+    expect(wrap.classList.contains('rl-image-missing')).toBe(false);
+  });
 });

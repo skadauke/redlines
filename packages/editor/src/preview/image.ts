@@ -401,7 +401,13 @@ class ImageWidget extends WidgetType {
     // Its image, if it is still its own, is held for a scroll back (#2330).
     const img = dom.querySelector<HTMLImageElement>(':scope > .rl-image-frame > img');
     const owner = owners.get(dom)?.view;
-    if (img && owner && this.url !== null) leaveAhead(owner, this.url, img);
+    if (img && owner && this.url !== null) {
+      // The listeners are this picture's, over its wrap and frame, which are let go: the image
+      // held keeps none of them (a late error would mark a wrap no longer drawn).
+      unbind.get(img)?.();
+      unbind.delete(img);
+      leaveAhead(owner, this.url, img);
+    }
   }
 
   /** A click on the image selects it (`imageSelection`); a handle is pressed instead. */
@@ -809,11 +815,15 @@ export function imageDecoration(state: EditorState, node: SyntaxNode): Decoratio
 }
 
 /**
- * The pictures near what is drawn are loaded before their lines are (#2330): what each loads from
- * is what its drawn picture would, so a remote one a pending change holds is not fetched.
+ * The pictures near what is drawn are loaded before their lines are (#2330): local files and `data:`
+ * pictures only, each from what its drawn picture would load. A remote picture is fetched only as
+ * its line comes near the window, as before: opening a document fetches none it doesn't show (a
+ * tracking pixel in a document someone sent), and none a pending change holds.
  */
 export function picturesLoadedAhead(): Extension {
   return picturesAhead((state, node) => {
+    const image = imageOfNode(state, node);
+    if (!image || sourceOf(image.src).kind === 'remote') return null;
     const spec = imageDecoration(state, node)?.spec as { widget?: unknown } | undefined;
     const widget = spec?.widget;
     return widget instanceof ImageWidget ? widget.url : null;
