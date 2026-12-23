@@ -150,7 +150,7 @@ import {
   saveEmbeddedAsFiles,
 } from './pictures-inside.ts';
 import { openWord } from './word-import.ts';
-import { addRecent, dropRecent, shownRecent } from './recent.ts';
+import { addRecent, dropRecent, reportRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
 import { displayKey } from './shortcuts.ts';
@@ -3119,6 +3119,8 @@ let nativeMenu: NativeMenu | null = null;
 
 /** The documents of Open Recent that are still there: the list the menu shows. */
 let recentShown: readonly string[] = [];
+/** Whether the app has been told the list once, for the Dock icon's menu. */
+let recentReported = false;
 
 /** Asks whether Quarto is installed, again each time the window comes to the front. */
 function checkQuarto(): void {
@@ -3141,8 +3143,12 @@ async function refreshRecent(): Promise<void> {
   const found = await shownRecent(asked, (path) => host.exists(path));
   // The list changed while it was being looked at: the change asked again.
   if (asked.join('\n') !== settings.recent.join('\n')) return;
-  if (found.join('\n') === recentShown.join('\n')) return;
+  if (found.join('\n') === recentShown.join('\n') && recentReported) return;
   recentShown = found;
+  // The Dock icon's menu lists them too (#2353); the first list is told even when it is empty, so
+  // that a list cleared while the app was away is cleared there as well.
+  if (isTauri) reportRecent(found);
+  recentReported = true;
   render();
 }
 

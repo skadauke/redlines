@@ -147,8 +147,8 @@ function columnPx(view: EditorView, line: Element | null): number {
 
 /**
  * The width of the text column in the unit a width is written in: px at the theme's own text size,
- * which the text size multiplies when the image is drawn. What the Small, Medium and Large of an
- * Image menu are fractions of.
+ * which the text size multiplies when the image is drawn. What a step of Bigger or Smaller stops at
+ * (#2344).
  */
 export function columnWidth(view: EditorView): number {
   const scale = parseFloat(getComputedStyle(view.contentDOM).getPropertyValue('--rl-text-scale'));
