@@ -11,7 +11,7 @@ import {
   rejectAll,
 } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type Script, runScript, scriptRows } from './blocks/script.ts';
+import { registerImageWidths, type Script, runScript, scriptRows } from './blocks/script.ts';
 import { undo } from './history/index.ts';
 import { startCrop } from './image-crop.ts';
 import {
@@ -48,6 +48,11 @@ function load(doc: string, at = 0, notices: string[] = []) {
     openImage: () => {},
   });
   open.push(editor);
+  // Commands that write a width, as a drag of a handle does: the menu's steps go from the width a
+  // picture is drawn at, which nothing lays out here.
+  registerImageWidths(editor, (message) => {
+    if (!isWidenedNotice(message)) notices.push(message);
+  });
   editor.view.dispatch({ selection: { anchor: at } });
   forceParsing(editor.view, editor.view.state.doc.length, 5000);
   return editor;
@@ -184,7 +189,7 @@ describe('the commands of an image', () => {
   it('sizes the image under the caret, and gives its own size back, with one Undo for each', () => {
     const editor = load('Words ![A cat](cat.png) more', 6);
     const { view } = editor;
-    expect(editor.commands.run('image.size.medium')).toBe(true);
+    expect(editor.commands.run('script.image.width.360')).toBe(true);
     const sized = view.state.doc.toString();
     expect(sized).toMatch(/^Words <img src="cat.png" alt="A cat" width="\d+"> more$/);
     expect(editor.commands.run('image.size.original')).toBe(true);
@@ -196,22 +201,13 @@ describe('the commands of an image', () => {
     expect(view.state.doc.toString()).toBe('Words ![A cat](cat.png) more');
   });
 
-  it('offers small, medium and large as a part of the column', () => {
+  it('offers no sizes of its own but its steps and its original size (#2344)', () => {
     const editor = load('![](cat.png)');
-    const width = (id: string) => {
-      editor.commands.run(id);
-      const found = /width="(\d+)"/.exec(editor.view.state.doc.toString());
-      editor.commands.run('image.size.original');
-      return Number(found?.[1]);
-    };
-    const [small, medium, large] = [
-      width('image.size.small'),
-      width('image.size.medium'),
-      width('image.size.large'),
-    ];
-    expect(small).toBeLessThan(medium);
-    expect(medium).toBeLessThan(large);
-    expect(editor.view.state.doc.toString()).toBe('![](cat.png)');
+    const ids = editor.commands
+      .list()
+      .map(({ id }) => id)
+      .filter((id) => id.startsWith('image.size.'));
+    expect(ids).toEqual(['image.size.bigger', 'image.size.smaller', 'image.size.original']);
   });
 
   it('aligns, and marks the alignment it has', () => {
@@ -241,10 +237,10 @@ describe('the commands of an image', () => {
 
   it('is disabled where there is no image, and the original size where there is no size', () => {
     const none = load('Just words.');
-    expect(none.getUiState().enabledCommands).not.toContain('image.size.medium');
-    expect(none.commands.run('image.size.medium')).toBe(false);
+    expect(none.getUiState().enabledCommands).not.toContain('image.size.bigger');
+    expect(none.commands.run('image.size.bigger')).toBe(false);
     const plain = load('![](cat.png)');
-    expect(plain.getUiState().enabledCommands).toContain('image.size.medium');
+    expect(plain.getUiState().enabledCommands).toContain('image.size.bigger');
     expect(plain.getUiState().enabledCommands).not.toContain('image.size.original');
   });
 
@@ -256,7 +252,8 @@ describe('the commands of an image', () => {
       expect(state.disabledReasons[`image.align.${align}`]).toMatch(/line of its own/);
       expect(editor.commands.run(`image.align.${align}`)).toBe(false);
     }
-    expect(state.enabledCommands).toContain('image.size.medium');
+    expect(state.enabledCommands).toContain('image.size.bigger');
+    expect(state.enabledCommands).toContain('image.size.smaller');
     // Alone on its line, with other lines around, it can be placed.
     const alone = load('Words.\n\n![](cat.png)\n\nMore.', 9);
     expect(alone.getUiState().enabledCommands).toContain('image.align.center');
@@ -264,7 +261,7 @@ describe('the commands of an image', () => {
 
   it('sizes a remote image too', () => {
     const editor = load('![](https://example.com/cat.png)');
-    editor.commands.run('image.size.small');
+    editor.commands.run('script.image.width.180');
     expect(editor.view.state.doc.toString()).toMatch(
       /^<img src="https:\/\/example.com\/cat.png" width="\d+">$/,
     );
@@ -272,7 +269,7 @@ describe('the commands of an image', () => {
 
   it('parts the paragraph under an image that would become an HTML block', () => {
     const editor = load('![](cat.png)\nmore **text**');
-    editor.commands.run('image.size.medium');
+    editor.commands.run('script.image.width.360');
     expect(editor.view.state.doc.toString()).toMatch(
       /^<img src="cat.png" width="\d+">\n\nmore \*\*text\*\*$/,
     );
@@ -284,7 +281,7 @@ describe('where the tag would be an HTML block', () => {
   function after(doc: string, at = 0) {
     const notices: string[] = [];
     const editor = load(doc, at, notices);
-    editor.commands.run('image.size.medium');
+    editor.commands.run('script.image.width.360');
     return { text: editor.view.state.doc.toString(), notices };
   }
 
@@ -293,7 +290,7 @@ describe('where the tag would be an HTML block', () => {
     {
       name: 'a split after the image stays after it',
       doc: '‸![a](b.png)<split>⏎more',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       others: 'bo',
       // The paragraph is parted, as without the split: the tag alone would take `more` in as raw
@@ -308,7 +305,7 @@ describe('where the tag would be an HTML block', () => {
     {
       name: 'in a quote, the split goes under the quote’s blank line',
       doc: '> ‸![a](b.png)<split>⏎> more',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       others: 'bo',
       expect: { file: '> <img src="b.png" alt="a" width="360">⏎>⏎> <split>⏎> more' },
@@ -317,7 +314,7 @@ describe('where the tag would be an HTML block', () => {
       // The review of #2008: at column 0 the split would leave the list, and was refused.
       name: 'in a list item, the split goes under the blank line in the item’s indent',
       doc: '- one⏎- ‸![a](b.png)<split>⏎  more text⏎- three',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       others: 'bo',
       expect: {
@@ -329,7 +326,7 @@ describe('where the tag would be an HTML block', () => {
       // the person is told to decide it, in words true with Track Changes off.
       name: 'another person’s deletion after the image is asked to be decided first',
       doc: '‸![a](b.png)<del  gone>⏎more text',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       others: 'bo',
       expect: {
@@ -340,7 +337,7 @@ describe('where the tag would be an HTML block', () => {
     {
       name: 'and so is their insertion at the next line’s start, written as a replacement',
       doc: '‸![a](b.png)<sub ⏎>⏎New </sub>more text',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       others: 'bo',
       expect: { file: '![a](b.png)<sub ⏎>⏎New </sub>more text', refusal: IMAGE_PARTS_PARAGRAPH },
@@ -348,7 +345,7 @@ describe('where the tag would be an HTML block', () => {
     {
       name: 'the author’s own split too',
       doc: '‸![a](b.png)<split>⏎more',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: false,
       expect: { file: '<img src="b.png" alt="a" width="360">⏎⏎<split>⏎more' },
     },
@@ -357,7 +354,7 @@ describe('where the tag would be an HTML block', () => {
       // split stays the other person's, under it.
       name: 'with Track Changes on, a replacement that reads alike in every order',
       doc: '‸![a](b.png)<split>⏎more',
-      keys: [{ command: 'image.size.medium' }],
+      keys: [{ command: 'script.image.width.360' }],
       tc: true,
       others: 'bo',
       // The parting is in the replacement's new text, and its closer starts the line of the split:
@@ -374,7 +371,7 @@ describe('where the tag would be an HTML block', () => {
       'more\n\n<!-- redlines\nversion: 1\nmarks:\n  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
     const editor = load(`![a](b.png)<!--split k3x9-->\n${bo}`);
     editor.setTracking(true, { inFile: false });
-    expect(editor.commands.run('image.size.medium')).toBe(true);
+    expect(editor.commands.run('script.image.width.360')).toBe(true);
     const sized = editor.getDoc();
     expect(sized).toContain('\n<!--/');
     editor.reject('k3x9');
@@ -420,7 +417,7 @@ describe('where the tag would be an HTML block', () => {
   });
 });
 
-const sized = 'image.size.medium';
+const sized = 'script.image.width.360';
 
 /** Rows whose file the markers write with Track Changes on. */
 const rows: Script[] = [
@@ -462,7 +459,7 @@ const rows: Script[] = [
   {
     name: 'two changes of the same image: the second is part of the first',
     doc: 'Words ‸![](a.png) more',
-    keys: [{ command: 'image.size.small' }, { command: 'image.size.large' }],
+    keys: [{ command: 'script.image.width.180' }, { command: 'script.image.width.540' }],
     tc: true,
     expect: { original: 'Words ![](a.png) more' },
   },
@@ -514,7 +511,7 @@ describe('with Track Changes on', () => {
     const original = '![](a.png)\nmore **text**';
     const editor = load(original, 0, notices);
     editor.setTracking(true, { inFile: false });
-    expect(editor.commands.run('image.size.medium')).toBe(true);
+    expect(editor.commands.run('script.image.width.360')).toBe(true);
     expect(notices).toEqual([]);
     const written = editor.view.state.doc.toString();
     expect(written).toContain('<!--sub ');
@@ -581,9 +578,8 @@ describe('the commands on a reference-style picture (#1849)', () => {
   const REFERENCE = '![a picture][pic]\n\n[pic]: picture.png\n';
   const INLINE = '![a picture](picture.png)\n';
   const COMMANDS = [
-    'image.size.small',
-    'image.size.medium',
-    'image.size.large',
+    'image.size.bigger',
+    'image.size.smaller',
     'image.size.original',
     'image.align.left',
     'image.align.center',
