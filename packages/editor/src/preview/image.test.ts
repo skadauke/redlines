@@ -287,9 +287,21 @@ describe('images', () => {
     // A marker whose payload holds a `>` is still a marker.
     const payload = `Before\n\n![A cat](cat.png)<!--del k3x9 a > b-->\n\nAfter${ledger(['k3x9'])}`;
     expect(alone(payload)?.classList.contains('rl-image-own')).toBe(true);
-    // An item's or a quote's text flows with its marker: not alone.
-    expect(alone('- ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
-    expect(alone('> ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // All of an item's or a quote's line, after its bullet, box or `>`, it is a line of its own
+    // (#2332); beside the item's words it is in their line.
+    for (const doc of [
+      '- ![A cat](cat.png)\n',
+      '> ![A cat](cat.png)\n',
+      '1. ![A cat](cat.png)\n',
+      '- [ ] ![A cat](cat.png)\n',
+      '> - ![A cat](cat.png)\n',
+      '- Words\\\n  ![A cat](cat.png)\n',
+      `Before\n\n- ![A cat](cat.png)<!--del k3x9 wicks-->\n${ledger(['k3x9'])}`,
+    ]) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);
+    }
+    expect(alone('- Words ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    expect(alone('- ![A cat](cat.png) words\n')?.classList.contains('rl-image-own')).toBe(false);
     // Text beside it keeps it in the line.
     const inline = 'Before ![A cat](cat.png) after';
     expect(alone(inline)?.classList.contains('rl-image-own')).toBe(false);

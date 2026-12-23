@@ -693,9 +693,18 @@ const MARKER = new RegExp(
 export function aloneInItsLine(state: EditorState, node: { from: number; to: number }): boolean {
   const line = state.doc.lineAt(node.from);
   if (node.to > line.to) return false;
-  const around = state.sliceDoc(line.from, node.from) + state.sliceDoc(node.to, line.to);
+  // A list item's marker, its task box, and a quote's `>` in front of it are the line's container,
+  // not words: a picture that is all of an item's line is on a line of its own (#2332).
+  const before = state
+    .sliceDoc(line.from, node.from)
+    .replace(MARKER, '')
+    .replace(CONTAINER_PREFIX, '');
+  const around = before + state.sliceDoc(node.to, line.to);
   return around.replace(MARKER, '').trim() === '';
 }
+
+/** The containers a line starts with: quotes' `>`, list items' bullets or numbers, a task's box. */
+const CONTAINER_PREFIX = /^(?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?))*/;
 
 /**
  * Where an image is drawn in its line (#1866): where its `align` says, and at the left with none,
