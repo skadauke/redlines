@@ -5,8 +5,10 @@
 // `> >` was drawn struck at that line's end. Untracked, the key is as it was.
 
 import { applyChanges, newestView, trackedFormat } from '@redlines/format';
+import { fuzzCount, fuzzTimeout, seeded } from '../../../format/src/random-docs.ts';
+import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, runScript, type Script } from './script.ts';
+import { checkInvariants, invariantProblems, runScript, type Script } from './script.ts';
 
 /** A row: the document in the scripts' notation, the caret at the start of a quote's text. */
 const ROWS: [string, string, string?][] = [
@@ -17,6 +19,7 @@ const ROWS: [string, string, string?][] = [
     'Para.⏎⏎> Mira said.⏎>⏎> > ‸The sea.⏎> > but.⏎>⏎> And then.',
   ],
   ['three levels', 'Para.⏎⏎> > > ‸Deep words.'],
+  ['a callout in a quote', 'Para.⏎⏎> Said.⏎>⏎> > ‸[!NOTE]⏎> > Words here.'],
   ['a quote in a quote in an item', '- Item.⏎⏎  > > ‸One two.'],
   ['a quote in a quote, Bo’s insertion on the line', 'Para.⏎⏎> > ‸One <ins>two</ins> three.', 'bo'],
   ['a quote in a quote, Bo’s deletion on the line', 'Para.⏎⏎> > ‸One <del two >three.', 'bo'],
@@ -33,7 +36,7 @@ function script(name: string, doc: string, tc: boolean, others?: string): Script
     doc,
     keys: ['Backspace'],
     tc,
-    ids: ['k3x9', 'm2bd', 'n8fx', 'p4hw'],
+    ids: ['k3x9', 'm2bd', 'n8fx', 'p4hw', 'q7tz', 'r5vc', 's3wg', 't9xk'],
     ...(others ? { others } : {}),
     expect: {},
   };
@@ -68,7 +71,7 @@ describe('#2359: Backspace at the start of a quote in a quote, Track Changes on'
         // Nothing struck: no deletion of the line break or of the `>` above.
         expect(body, 'nothing of the line above is deleted').not.toMatch(/<!--del /);
         // The key's change is the format's change of the block, the writer Paragraph › Quote uses.
-        const words = doc.slice(doc.indexOf('‸') + 1).split(/[⏎<]/)[0]!;
+        const words = doc.slice(doc.indexOf('‸') + 1).split(/[⏎<\r]/)[0]!;
         const from = on.start.indexOf(words);
         const made = trackedFormat(
           on.start,
@@ -81,13 +84,15 @@ describe('#2359: Backspace at the start of a quote in a quote, Track Changes on'
         );
         expect(unnamed(body)).toBe(unnamed(bodyOf(applyChanges(on.start, made.changes))));
         // The caret is at the start of the text.
-        expect(on.caret).toMatch(/‸(?:One|The sea|Deep)/);
+        expect(on.caret).toMatch(/‸(?:One|The sea|Deep|\[!NOTE\])/);
       });
     }
   }
 
+  // At the start of a callout's text, under its `[!NOTE]` line, the key joins the two lines, in a
+  // quote as at the top level: no change of #2359's, but sound.
   for (const eol of ['LF', 'CRLF'] as const) {
-    it(`a callout in a quote, ${eol}: written soundly`, () => {
+    it(`the text of a callout in a quote, ${eol}: joined to its head, soundly`, () => {
       const doc = 'Para.⏎⏎> Said.⏎>⏎> > [!NOTE]⏎> > ‸Words here.';
       checkInvariants(runScript(script('callout', eol === 'CRLF' ? crlf(doc) : doc, true)));
     });
@@ -98,3 +103,67 @@ describe('#2359: Backspace at the start of a quote in a quote, Track Changes on'
     expect(off.caret).toBe('Para.⏎⏎> ‸One two.');
   });
 });
+
+const WORDS = ['harbor', 'lamp', 'fog', 'keeper', 'wick', 'tide', 'ledger', 'rope'];
+
+/**
+ * A document with a quote two or three deep, the caret at the start of its text: a block of the
+ * outer quote before it or none, a second line, lazy or marked, a list or a callout in it, a block
+ * after it in the outer quote, in an item or not, Bo's insertion or deletion on the line, LF or CRLF.
+ */
+function nestedQuote(random: () => number): { doc: string; others: boolean } {
+  const below = (n: number) => Math.floor(random() * n);
+  const words = (n: number) =>
+    Array.from({ length: n }, () => WORDS[below(WORDS.length)]).join(' ');
+  const depth = 2 + below(2);
+  const inner = '> '.repeat(depth);
+  const outer = '> '.repeat(depth - 1);
+  const lines: string[] = [];
+  if (below(2)) lines.push(`${outer}${words(3)}`, outer.trimEnd());
+  const others = below(3) === 0;
+  const mark = others ? (below(2) ? ` <ins>${words(1)}</ins>` : ` <del ${words(1)} >`) : '';
+  const callout = below(4);
+  if (callout === 0) lines.push(`${inner}[!NOTE]`);
+  if (callout === 1) lines.push(`${inner}‸[!NOTE]`);
+  lines.push(`${inner}${callout === 1 ? '' : '‸'}${words(2)}${mark} ${words(2)}`);
+  const more = below(4);
+  if (more === 1) lines.push(`${inner}${words(3)}`);
+  if (more === 2) lines.push(words(2));
+  if (more === 3) lines.push(`${inner}- ${words(2)}`);
+  if (below(2)) lines.push(outer.trimEnd(), `${outer}${words(3)}`);
+  const item = below(4) === 0;
+  const body = item ? lines.map((line) => `  ${line}`) : lines;
+  const text = `Para.⏎⏎${item ? `- ${words(2)}⏎⏎` : ''}${body.join('⏎')}`;
+  return { doc: below(2) ? text : crlf(text), others };
+}
+
+const RANDOM = fuzzCount(40);
+
+it(
+  `#2359: Backspace at the start of a quote in a quote, ${RANDOM} random documents, Track Changes on: sound`,
+  () => {
+    const random = seeded(2359);
+    const failures: string[] = [];
+    for (let n = 0; n < RANDOM; n++) {
+      const { doc, others } = nestedQuote(random);
+      const result = runScript(script(`random ${n}`, doc, true, others ? 'bo' : undefined), {
+        light: true,
+      });
+      const problems = Object.entries(invariantProblems(result)).filter(([, list]) => list.length);
+      const off = runScript(script(`random ${n}`, doc, false), { light: true });
+      // The newest view reads as what the key writes untracked (Paragraph › Quote's form keeps a
+      // blank `>` between the paragraph and the rest of the quote, which the plain edit leaves out).
+      const read = (file: string) => micromark(newestView(file).text);
+      if (read(result.file) !== read(off.file)) {
+        problems.push(['newest', ['reads otherwise than what the key writes untracked']]);
+      }
+      // A callout's text joins its `[!NOTE]` line, a deletion of the break, rightly.
+      if (!others && !/\[!NOTE\]\r?⏎[ >]*‸/.test(doc) && /<!--del /.test(bodyOf(result.file))) {
+        problems.push(['struck', ['a deletion']]);
+      }
+      if (problems.length) failures.push(`${JSON.stringify(doc)}: ${JSON.stringify(problems)}`);
+    }
+    expect(failures).toEqual([]);
+  },
+  fuzzTimeout(120_000, 40),
+);

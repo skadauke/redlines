@@ -1031,7 +1031,7 @@ function textStartAfter(
   const words = state.sliceDoc(block.text.from, first.to);
   if (!words) return null;
   const after = applyChanges(state.doc.toString(), changes);
-  const from = Math.min(...changes.map((change) => change.from));
+  const from = minOf(changes.map((change) => change.from));
   for (let at = after.indexOf(words, from); at >= 0; at = after.indexOf(words, at + 1)) {
     const open = after.lastIndexOf('<!--', at);
     if (open < 0 || after.indexOf('-->', open) < at) return at;
