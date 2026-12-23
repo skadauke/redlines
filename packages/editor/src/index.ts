@@ -57,6 +57,7 @@ export {
   setFold,
 } from './blocks/containers.ts';
 import { tabItems } from './blocks/tab-items.ts';
+import { boundedNesting } from './nesting.ts';
 import { quotedHtmlBlocks } from './blocks/quoted-html.ts';
 import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
@@ -492,6 +493,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     extensions: [
       GFM,
       tabItems,
+      boundedNesting,
       quotedHtmlBlocks,
       tableMarkers,
       frontMatter,
