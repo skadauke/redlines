@@ -25,6 +25,7 @@ import {
 import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-strikethrough';
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
+import { asJudged, readHtml } from './micromark-read.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
@@ -2393,7 +2394,7 @@ function stretchOf(
  * lines of text between them: white space kept, as in code. */
 function readTokens(source: string): string[] {
   return (
-    micromark(source, {
+    micromark(asJudged(source), {
       allowDangerousHtml: true,
       extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
       htmlExtensions: [
@@ -2414,24 +2415,6 @@ function readTokens(source: string): string[] {
 function bodyOf(file: string): string {
   const range = parse(file).ledgerRange;
   return range ? file.slice(0, range.from) : file;
-}
-
-/** The HTML that micromark, with GFM, reads `source` as, with comments and white space folded. */
-function readHtml(source: string): string {
-  return micromark(source, {
-    allowDangerousHtml: true,
-    extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
-    htmlExtensions: [
-      gfmAutolinkLiteralHtml(),
-      gfmStrikethroughHtml(),
-      gfmTableHtml(),
-      gfmTaskListItemHtml(),
-    ],
-  })
-    .replace(/<!--[^]*?-->/g, '')
-    .replace(/\s+/g, ' ')
-    .replace(/ ?(<[^>]*>) ?/g, '$1')
-    .trim();
 }
 
 /** The most marks in a paragraph that are decided in every order, and the most states read; over
@@ -2682,7 +2665,7 @@ function sameReading(a: string, b: string): boolean {
 }
 
 function exactText(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmStrikethrough(), gfmTable()],
     htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],
@@ -2700,7 +2683,7 @@ export function readAlike(a: string, b: string): boolean {
 }
 
 function micromarkText(source: string): string {
-  return micromark(source, {
+  return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],
     htmlExtensions: [

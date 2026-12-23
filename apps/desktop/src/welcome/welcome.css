@@ -1,0 +1,64 @@
+/*
+ * The first run's window (welcome.html, #2350): the onboarding's card is the window itself, not a
+ * card over Preferences. No backdrop, border or shadow of its own (the window has the system's), the
+ * room at its top for the title bar, which drags it, and nothing that scrolls: the window grows to
+ * what each screen holds (main.ts), and only where that is taller than the screen does it stop at
+ * the screen's height, and the words scroll above the buttons (`rl-welcome-cut`). The sizes and
+ * grays are the theme's, as in the card.
+ */
+
+html,
+body {
+  margin: 0;
+  background: var(--rl-card, Canvas);
+}
+
+body {
+  color: var(--rl-ink, CanvasText);
+  font-family: var(--rl-font-ui);
+  font-size: var(--rl-size-ui);
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* What the person types is theirs to select. */
+.rl-welcome-window input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.rl-welcome-window .rl-sheet-backdrop {
+  position: static;
+  display: block;
+  background: none;
+}
+
+.rl-welcome-window .rl-sheet.rl-onb {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  /* The window has no title drawn: this room is its title bar, where it is dragged. */
+  padding: 32px 22px 18px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.rl-welcome-window .rl-onb-content {
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+
+/* Cut to the screen's height: the card is the window's height, its words scroll and its buttons
+   stay in view under them, as the card does over Preferences. */
+.rl-welcome-window.rl-welcome-cut .rl-sheet.rl-onb {
+  box-sizing: border-box;
+  max-height: 100vh;
+}
+
+.rl-welcome-window.rl-welcome-cut .rl-onb-content {
+  overflow-y: auto;
+}

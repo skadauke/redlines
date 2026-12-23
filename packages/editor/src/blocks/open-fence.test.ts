@@ -54,7 +54,7 @@ describe('typing in a fenced block that is never closed', () => {
         on: {
           file: 'Some text.⏎⏎<sub ```js⏎let x = 1>⏎⏎```js⏎let x = 1a⏎```⏎</sub>',
           original: 'Some text.⏎⏎```js⏎let x = 1',
-          newest: 'Some text.⏎⏎```js⏎let x = 1a⏎```⏎',
+          newest: 'Some text.⏎⏎```js⏎let x = 1a⏎```',
           caret: 'Some text.⏎⏎<sub ```js⏎let x = 1>⏎⏎```js⏎let x = 1a‸⏎```⏎</sub>',
         },
       },
@@ -350,7 +350,7 @@ describe('↓ at the last line of a fenced block that is never closed', () => {
         },
         on: {
           original: 'Some text.⏎⏎```js⏎let x = 1',
-          newest: 'Some text.⏎⏎```js⏎let x = 1⏎```⏎',
+          newest: 'Some text.⏎⏎```js⏎let x = 1⏎```',
         },
       },
       {

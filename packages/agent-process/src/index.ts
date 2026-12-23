@@ -212,6 +212,13 @@ interface ByHost {
 const DRAIN_MS = 100;
 
 /**
+ * How long a run whose program retries because it can't reach the network is left to come back
+ * before the failure is said (#2345): the program's own retries can take minutes, and the line
+ * that says so, with Try Again, is what the person needs.
+ */
+export const NETWORK_GRACE_MS = 5_000;
+
+/**
  * Runs an agent's program and follows it to the end: `started` with where its log is, once it has
  * started, then statuses, then one `done` or `error`. It never throws and never hangs after the
  * program has ended.
@@ -358,6 +365,8 @@ async function* follow<S>(
     stop();
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // When the program's unbroken run of retries for want of the network began (#2345).
+  let downSince: number | undefined;
   if (signal.aborted) abort();
   else signal.addEventListener('abort', abort, { once: true });
 
@@ -382,8 +391,27 @@ async function* follow<S>(
       }
       if (got.done) break;
       const parsed = spec.parse(got.value, state);
+      const retrying = spec.held?.(state) === true;
+      // A program that can't reach the network retries on its own for minutes, each retry a line.
+      // The network is down while those retries keep coming, and nothing else does: from the
+      // first, it is given NETWORK_GRACE_MS, and a retry for want of the network after that ends
+      // the run. Any other line is a sign of life (a retry that worked, then the answer, however
+      // late; a retry for another reason), and starts the count again: a run that recovered is
+      // never cut, since no retry comes after it (#2345).
+      const failure = retrying ? spec.failure?.(state) : undefined;
+      if (failure !== undefined && spec.cause?.(failure) === 'network') {
+        const now = Date.now();
+        downSince ??= now;
+        if (now - downSince >= NETWORK_GRACE_MS) {
+          stop();
+          yield flagged({ type: 'error', message: failure });
+          return;
+        }
+      } else {
+        downSince = undefined;
+      }
       // A retry may still work: it is held back, and reported only if the run then fails.
-      if (parsed === null || spec.held?.(state) === true) continue;
+      if (parsed === null || retrying) continue;
       let final = false;
       for (const event of Array.isArray(parsed) ? parsed : [parsed]) {
         yield flagged(event);

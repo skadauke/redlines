@@ -94,6 +94,15 @@ describe('a picture’s move handle (#1883)', () => {
     expect(handle.querySelectorAll('svg circle')).toHaveLength(6);
   });
 
+  it('takes no focus, as the table’s doesn’t, and the theme draws no focus for it (#2193)', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    const handle = own!.querySelector<HTMLElement>('.rl-image-move')!;
+    expect(handle.hasAttribute('tabindex')).toBe(false);
+    // A rule for a state the handle can't be in is a rule no one sees.
+    const focus = Object.keys(baseThemeSpec).filter((key) => /rl-image-move[^,]*:focus/.test(key));
+    expect(focus).toEqual([]);
+  });
+
   it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
@@ -287,9 +296,26 @@ describe('images', () => {
     // A marker whose payload holds a `>` is still a marker.
     const payload = `Before\n\n![A cat](cat.png)<!--del k3x9 a > b-->\n\nAfter${ledger(['k3x9'])}`;
     expect(alone(payload)?.classList.contains('rl-image-own')).toBe(true);
-    // An item's or a quote's text flows with its marker: not alone.
-    expect(alone('- ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
-    expect(alone('> ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // All of an item's or a quote's line, after its bullet, box or `>`, it is a line of its own
+    // (#2332); beside the item's words it is in their line.
+    for (const doc of [
+      '- ![A cat](cat.png)\n',
+      '> ![A cat](cat.png)\n',
+      '1. ![A cat](cat.png)\n',
+      '- [ ] ![A cat](cat.png)\n',
+      '> - ![A cat](cat.png)\n',
+      '- Words\\\n  ![A cat](cat.png)\n',
+      `Before\n\n- ![A cat](cat.png)<!--del k3x9 wicks-->\n${ledger(['k3x9'])}`,
+    ]) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);
+    }
+    expect(alone('- Words ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // A line that only looks like an item's, inside a paragraph (a `2.` can't interrupt one), is
+    // the paragraph's words (#2366's review).
+    for (const doc of ['Text here\n2. ![A cat](cat.png)\n', '> text\n> 3. ![A cat](cat.png)\n']) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(false);
+    }
+    expect(alone('- ![A cat](cat.png) words\n')?.classList.contains('rl-image-own')).toBe(false);
     // Text beside it keeps it in the line.
     const inline = 'Before ![A cat](cat.png) after';
     expect(alone(inline)?.classList.contains('rl-image-own')).toBe(false);

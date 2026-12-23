@@ -69,7 +69,7 @@ describe('the Image menu', () => {
     const rows = image(editor)?.rows.map((row) => row.map((item) => item.label));
     expect(rows).toEqual([
       ['Left', 'Center', 'Right'],
-      ['Small', 'Medium', 'Large'],
+      ['Smaller', 'Bigger'],
       ['Original Size'],
       ['Edit in Preview'],
     ]);
@@ -96,9 +96,11 @@ describe('the Image menu', () => {
     const original = image(editor)?.rows[2]?.[0];
     expect(original?.enabled).toBe(false);
     expect(original?.reason).toMatch(/original size already/);
-    editor.commands.run('image.size.small');
-    at(editor, 'red.png');
-    expect(image(editor)?.rows[2]?.[0]?.enabled).toBe(true);
+    const sized = mount(
+      'Before.\n\n<img src="red.png" alt="A red square" width="200">\n\nAfter.\n',
+    );
+    at(sized, 'red.png');
+    expect(image(sized)?.rows[2]?.[0]?.enabled).toBe(true);
   });
 
   it('has Edit in Preview, and a place for Alt Text… until an agent’s command is registered', () => {

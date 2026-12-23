@@ -33,11 +33,12 @@ describe('the changes an edit added (#1593)', () => {
   });
 
   it('is one change for the marks of one suggestion, which are decided as one', () => {
-    // A replacement across a paragraph break is a mark for each part, and the break: one edit.
+    // Two words changed apart in a paragraph are a mark each: one edit. (A split or a join of
+    // paragraphs is one replacement of the whole blocks, #2187.)
     const after = edit(
       PLAN,
-      'security review has been completed.\n\nThe tests',
-      'checks.\n\nA new paragraph.\n\nThe tests',
+      'security review has been completed.',
+      'privacy review has been done.',
     );
     const marks = parse(after).marks;
     expect(marks.length).toBeGreaterThan(1);

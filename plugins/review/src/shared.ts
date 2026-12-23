@@ -308,7 +308,14 @@ export function blockMoved(changes: readonly MarkRange[]): string | null {
   const plain = (change: MarkRange) =>
     change.entry.move !== undefined && !isRowInsertion(change) && !isColInsertion(change);
   const insertion = changes.find((change) => change.kind === 'ins' && plain(change));
-  const deletion = changes.find((change) => change.kind === 'del' && plain(change));
+  // The deletion its link names, and that names it back: a link whose partner is gone is no move.
+  const deletion = changes.find(
+    (change) =>
+      change.kind === 'del' &&
+      plain(change) &&
+      change.id === insertion?.entry.move &&
+      change.entry.move === insertion.id,
+  );
   return insertion && deletion && !rowsDone(changes) ? 'Moved block' : null;
 }
 
