@@ -374,3 +374,30 @@ describe('the line of a card that had to move', () => {
     expect(colors(line!)).toEqual(colors(noteFor(editor, 'c3fm')));
   });
 });
+
+describe('Plain and Clean (#2336)', () => {
+  it('leave no badge, line or panel drawn, with a badge open, and Redlines brings them back', async () => {
+    const { editor } = mount(doc(IDS));
+    layOut(editor);
+    // The first paragraph folds into a badge, which is opened.
+    caretIn(editor, 'word0');
+    await frame();
+    const [badge] = badges(editor);
+    expect(badge).toBeDefined();
+    click(badge!);
+    await frame();
+    const panel = editor.view.dom.querySelector<HTMLElement>('.rl-badge-panel')!;
+    expect(panel.hidden).toBe(false);
+    for (const mode of ['raw', 'clean'] as const) {
+      editor.setViewMode(mode);
+      await frame();
+      expect(badges(editor), mode).toHaveLength(0);
+      expect(links(editor), mode).toHaveLength(0);
+      expect(panel.hidden, mode).toBe(true);
+      expect(editor.view.dom.querySelectorAll('.rl-note:not([hidden])'), mode).toHaveLength(0);
+      editor.setViewMode('redlines');
+      await frame();
+      expect(badges(editor), `${mode}, then Redlines`).toHaveLength(1);
+    }
+  });
+});
