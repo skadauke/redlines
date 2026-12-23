@@ -1,6 +1,6 @@
 // The first-launch onboarding (#1206, design §5.11a), in its two windows on the dev page. The first
-// three screens are the Preferences window's Welcome mode (`/preferences.html?welcome`, where the
-// installs only say so); the tour is the document window's (`/?onboarding`). Each screen and card
+// three screens are the first run's own window (`/welcome.html`, #2350, where the installs only say
+// so); the tour is the document window's (`/?onboarding`). Each screen and card
 // has a picture in the look the run is in.
 
 import type { Page } from '@playwright/test';
@@ -27,7 +27,7 @@ async function open(page: Page, url: string): Promise<void> {
   await page.goto(url);
 }
 
-test('the Welcome mode of Preferences: you, your agent, and the extras', async ({ page }) => {
+test('the first run’s window: you, your agent, and the extras', async ({ page }) => {
   const look = test.info().project.name;
   // Each screen is reached with the keyboard: after a mouse click WebKit draws the focus ring of the
   // select (or leaves it out) as its timing falls, and the pointer is left over whichever button
@@ -36,7 +36,7 @@ test('the Welcome mode of Preferences: you, your agent, and the extras', async (
     await page.mouse.move(2, 790);
     await expect.soft(page).toHaveScreenshot(`onboarding-${name}-${look}.png`, { timeout: 10_000 });
   };
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   const sheet = page.locator('.rl-onb');
   await expect(sheet).toBeVisible();
 
@@ -92,7 +92,7 @@ test('the extras say the Quick Look preview is on already, and ask nothing for i
 }) => {
   const look = test.info().project.name;
   // The dev page's `?quick-look=on` answers as a Mac where both extensions are on.
-  await open(page, '/preferences.html?welcome&quick-look=on');
+  await open(page, '/welcome.html?quick-look=on');
   const sheet = page.locator('.rl-onb');
   await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
   await expect(sheet).toContainText('Your agent');
@@ -131,7 +131,7 @@ for (const [query, said] of [
   }) => {
     const look = test.info().project.name;
     // `fails`: turning them on didn't take; `elsewhere`: a copy that isn't the installed one.
-    await open(page, `/preferences.html?welcome&quick-look=${query}`);
+    await open(page, `/welcome.html?quick-look=${query}`);
     const sheet = page.locator('.rl-onb');
     await sheet.getByRole('button', { name: 'Continue' }).press('Enter');
     await expect(sheet).toContainText('Your agent');
@@ -162,7 +162,7 @@ for (const [source, said] of [
     const look = test.info().project.name;
     // A fresh profile (no name in Preferences); the dev page answers as the app does on a Mac
     // where they come from `source`.
-    await open(page, `/preferences.html?welcome&identity-from=${source}`);
+    await open(page, `/welcome.html?identity-from=${source}`);
     const sheet = page.locator('.rl-onb');
     await expect(sheet).toContainText('Who are you?');
     const from = sheet.locator('.rl-onb-from');
@@ -192,10 +192,10 @@ for (const [source, said] of [
   });
 }
 
-test('Skip Setup ends the Welcome mode from the first screen, and says it was skipped', async ({
+test('Skip Setup ends the first run from the first screen, and says it was skipped', async ({
   page,
 }) => {
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   await page.locator('.rl-onb').getByRole('button', { name: 'Skip Setup' }).click();
   await expect(page.locator('.rl-sheet-backdrop')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('redlines.welcome-result'))).toContain(
@@ -209,7 +209,7 @@ test('every screen fits the Preferences window, its buttons in view, Skip Setup 
   const look = test.info().project.name;
   // The window's own size (`PREFERENCES_SIZE` in src-tauri/src/zoom.rs).
   await page.setViewportSize({ width: 560, height: 440 });
-  await open(page, '/preferences.html?welcome');
+  await open(page, '/welcome.html');
   const sheet = page.locator('.rl-onb');
   /** Each button of the screen is whole inside the window, on one row with the others. */
   const fits = async (screen: string) => {

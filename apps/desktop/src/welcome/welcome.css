@@ -1,0 +1,35 @@
+/*
+ * The first run's window (welcome.html, #2350): the onboarding's card is the window itself, not a
+ * card over Preferences. No backdrop, border or shadow of its own (the window has the system's), the
+ * room at its top for the title bar, which drags it, and nothing that scrolls: the window grows to
+ * what each screen holds (main.ts). The sizes and grays are the theme's, as in the card.
+ */
+
+html,
+body {
+  margin: 0;
+  background: var(--rl-card, Canvas);
+}
+
+.rl-welcome-window .rl-sheet-backdrop {
+  position: static;
+  display: block;
+  background: none;
+}
+
+.rl-welcome-window .rl-sheet.rl-onb {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  /* The window has no title drawn: this room is its title bar, where it is dragged. */
+  padding: 32px 22px 18px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.rl-welcome-window .rl-onb-content {
+  overflow: visible;
+  scrollbar-gutter: auto;
+}

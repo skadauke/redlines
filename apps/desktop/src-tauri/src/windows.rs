@@ -44,6 +44,10 @@ pub(crate) const ABOUT_WINDOW: &str = "about";
 /// holds no document either.
 pub(crate) const OPENCLAW_SETUP_WINDOW: &str = "openclaw-setup";
 
+/// The label of the first run's window (`src/welcome/main.ts`, #2350): the onboarding's first three
+/// screens, by themselves. It holds no document either.
+pub(crate) const WELCOME_WINDOW: &str = "welcome";
+
 /// How the labels of the document windows opened after the main one begin: `doc-1`, `doc-2` and
 /// on (`Registry::next_label`).
 const DOCUMENT_LABEL: &str = "doc-";
@@ -54,10 +58,15 @@ pub(crate) fn is_document_window(label: &str) -> bool {
     label == MAIN_WINDOW || label.starts_with(DOCUMENT_LABEL)
 }
 
-/// The windows that hold no document and stay while the app runs: Preferences, About and the
-/// OpenClaw setup. The app quits when its last window is gone, so these close with the last document
+/// The windows that hold no document and stay while the app runs: Preferences, About, the
+/// OpenClaw setup and the first run's window. The app quits when its last window is gone, so these close with the last document
 /// window, or they would keep it running behind a menu bar that can do nothing.
-const WITHOUT_DOCUMENT: [&str; 3] = [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW];
+const WITHOUT_DOCUMENT: [&str; 4] = [
+    PREFERENCES_WINDOW,
+    ABOUT_WINDOW,
+    OPENCLAW_SETUP_WINDOW,
+    WELCOME_WINDOW,
+];
 
 /// The windows to close now that the window `closed` is gone and no document window is left: those
 /// without a document, but for `closed` itself.
@@ -1109,6 +1118,7 @@ mod tests {
             PREFERENCES_WINDOW,
             ABOUT_WINDOW,
             OPENCLAW_SETUP_WINDOW,
+            WELCOME_WINDOW,
             question,
             "",
             "doc",
@@ -1131,22 +1141,31 @@ mod tests {
             let closing: Vec<_> = left_behind(last).collect();
             assert_eq!(
                 closing,
-                [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW],
+                [
+                    PREFERENCES_WINDOW,
+                    ABOUT_WINDOW,
+                    OPENCLAW_SETUP_WINDOW,
+                    WELCOME_WINDOW
+                ],
                 "{last}"
             );
         }
         // One of them closing last has nothing more to close but the others.
         assert_eq!(
             left_behind(PREFERENCES_WINDOW).collect::<Vec<_>>(),
-            [ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW]
+            [ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW, WELCOME_WINDOW]
         );
         assert_eq!(
             left_behind(ABOUT_WINDOW).collect::<Vec<_>>(),
-            [PREFERENCES_WINDOW, OPENCLAW_SETUP_WINDOW]
+            [PREFERENCES_WINDOW, OPENCLAW_SETUP_WINDOW, WELCOME_WINDOW]
         );
         assert_eq!(
             left_behind(OPENCLAW_SETUP_WINDOW).collect::<Vec<_>>(),
-            [PREFERENCES_WINDOW, ABOUT_WINDOW]
+            [PREFERENCES_WINDOW, ABOUT_WINDOW, WELCOME_WINDOW]
+        );
+        assert_eq!(
+            left_behind(WELCOME_WINDOW).collect::<Vec<_>>(),
+            [PREFERENCES_WINDOW, ABOUT_WINDOW, OPENCLAW_SETUP_WINDOW]
         );
     }
 
@@ -1178,6 +1197,32 @@ mod tests {
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/about.json")).unwrap();
         assert_eq!(capability["windows"], serde_json::json!([ABOUT_WINDOW]));
+    }
+
+    #[test]
+    fn the_first_run_is_a_window_of_its_own_that_opens_hidden_with_a_capability_of_its_own() {
+        // `open_welcome` builds it from the config, hidden: its page sizes it to its screen and
+        // shows it once it is styled (src/welcome/main.ts, #2350). It is not Preferences.
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let window = config["app"]["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["label"] == WELCOME_WINDOW)
+            .expect("the first run has a window in tauri.conf.json");
+        assert_eq!(window["url"], "welcome.html");
+        assert_eq!(window["title"], "Welcome to Redlines");
+        assert_eq!(window["hiddenTitle"], true);
+        assert_eq!(window["visible"], false);
+        for fixed in ["resizable", "minimizable", "maximizable"] {
+            assert_eq!(window[fixed], false, "{fixed}");
+        }
+        let page = include_str!("../../welcome.html");
+        assert!(page.contains("<title>Welcome to Redlines</title>"), "{page}");
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/welcome.json")).unwrap();
+        assert_eq!(capability["windows"], serde_json::json!([WELCOME_WINDOW]));
     }
 
     #[test]

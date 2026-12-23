@@ -86,6 +86,7 @@ const COMMANDS: &[&str] = &[
     "open_openclaw_setup",
     "open_preferences",
     "open_quick_look_settings",
+    "open_welcome",
     "open_window",
     "opened_files",
     "paste_in_field",

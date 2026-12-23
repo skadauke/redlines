@@ -363,6 +363,41 @@ fn open_preferences(app: AppHandle) -> tauri::Result<()> {
         .inner_size(width, height)
         .build()?;
     zoom::apply(&window);
+    // Escape and ⌘W close it, and it is never minimized or zoomed: it shows no window buttons
+    // (#2350), as the install question shows none.
+    #[cfg(target_os = "macos")]
+    install::macos::hide_window_buttons(&window);
+    Ok(())
+}
+
+/// Opens the first run's window, or brings it forward: there is only ever one (#2350). It holds the
+/// onboarding's first three screens by themselves, with the commands they install with, and not
+/// Preferences under them. It is made hidden at the app's zoom, with no window buttons (it ends with
+/// its own Skip Setup and Continue, or Escape); its page fits the window to the screen it shows and
+/// then shows it (`src/welcome/main.ts`). It runs off the main thread, one call at a time, as About.
+#[tauri::command(async)]
+fn open_welcome(app: AppHandle) -> tauri::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(window) = app.get_webview_window(windows::WELCOME_WINDOW) {
+        window.show()?;
+        return window.set_focus();
+    }
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == windows::WELCOME_WINDOW)
+        .ok_or(tauri::Error::WindowNotFound)?;
+    let window = tauri::WebviewWindowBuilder::from_config(&app, config)?
+        .initialization_script(zoom::init_script(&app, &config.label))
+        .build()?;
+    zoom::apply(&window);
+    #[cfg(target_os = "macos")]
+    install::macos::hide_window_buttons(&window);
     Ok(())
 }
 
@@ -555,6 +590,7 @@ pub fn run() {
             office_picture::read_office_picture,
             open_preferences,
             open_about,
+            open_welcome,
             open_openclaw_setup,
             dock_icon::app_icon_mark,
             dock_icon::show_app_icon_mark,
