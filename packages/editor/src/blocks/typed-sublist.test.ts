@@ -156,11 +156,20 @@ describe('a list type changes its own level only (#2339)', () => {
         on: { caret: '- a⏎  - [ ] <fmt was=ul>⏎    b‸</fmt>⏎  - [ ] <fmt was=ul>⏎    c</fmt>⏎- d' },
       },
       {
-        name: "where the format can't write the level, the item alone, as before (#2370)",
+        name: 'an item over its sublist: the level whole, the sublist re-indented (#2370)',
         doc: '- a‸⏎  - b⏎- d',
         keys: [{ command: 'block.ol' }],
-        off: { caret: '1. a‸⏎   - b⏎- d' },
-        on: { caret: '1. <fmt was=ul was=column=2>⏎   a‸⏎   - b</fmt>⏎- d' },
+        off: { caret: '1. a‸⏎   - b⏎1. d' },
+        on: { caret: '1. <fmt was=ul was=column=2>⏎   a‸⏎   - b</fmt>⏎1. <fmt was=ul>⏎   d</fmt>' },
+      },
+      {
+        name: 'a nested numbered level made bulleted: the level whole (#2370)',
+        doc: '1. a⏎   1. b‸⏎   2. c⏎2. d',
+        keys: [{ command: 'block.ul' }],
+        off: { caret: '1. a⏎   - b‸⏎   - c⏎2. d' },
+        on: {
+          caret: '1. a⏎   - <fmt was=ol>⏎     b‸</fmt>⏎   - <fmt was=ol=2.\\x20>⏎     c</fmt>⏎2. d',
+        },
       },
     ]),
   );
