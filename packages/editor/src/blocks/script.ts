@@ -29,6 +29,8 @@ import { micromark } from 'micromark';
 import { expect, it } from 'vitest';
 import { createFormatting } from '../../../../plugins/formatting/src/index.ts';
 import { redo, undo } from '../history/index.ts';
+import type { EditorCommand } from '../api.ts';
+import { imageInSelection, setImageLook } from '../image-size.ts';
 import { createEditor, type Editor } from '../index.ts';
 import { plainPastes } from '../tracked/clipboard.ts';
 import { isWidenedNotice } from '../tracked/intent.ts';
@@ -423,6 +425,7 @@ function mount(script: Script, expanded: Expanded, seen?: Set<string>): Mounted 
       ...(seen ? [EditorView.updateListener.of((u) => void seen.add(u.state.doc.toString()))] : []),
     ],
   });
+  registerImageWidths(editor, (message) => refusals.push(message));
   const remove = createFormatting(editor, {
     author: ada,
     notice: (message) => refusals.push(message),
@@ -1231,4 +1234,23 @@ export function scriptRows(rows: Script[], timeout?: number): void {
   for (const row of rows) {
     it(row.name, () => checkInvariants(runScript(row)), timeout);
   }
+}
+
+/**
+ * Commands that write a picture's width in px, as a drag of its handle does: `script.image.width.360`
+ * and the others. A test's rows run them to write a size; the menu's steps (Bigger and Smaller, #2344)
+ * step from the width a picture is drawn at, which nothing lays out here.
+ */
+export const IMAGE_WIDTHS = [180, 360, 540] as const;
+
+/** Registers `IMAGE_WIDTHS`' commands on `editor`; `notice` hears what they say. */
+export function registerImageWidths(editor: Editor, notice?: (message: string) => void): void {
+  const commands: EditorCommand[] = IMAGE_WIDTHS.map((width) => ({
+    id: `script.image.width.${width}`,
+    title: `Image ${width} px Wide`,
+    disabledReason: (state) =>
+      imageInSelection(state) === null ? 'Select an image to change it.' : undefined,
+    run: (target) => setImageLook(target.view, { width }, undefined, notice),
+  }));
+  editor.commands.register(commands);
 }

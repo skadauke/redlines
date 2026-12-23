@@ -82,7 +82,7 @@ test.describe('a reference-style picture @blocks', () => {
         () => window.__redlines!.editor.getUiState()['disabledReasons'] as Record<string, string>,
       );
       const handles = await j.page.locator('.rl-image-handle').count();
-      const ids = ['image.crop', 'image.size.medium', 'image.align.center'];
+      const ids = ['image.crop', 'image.size.bigger', 'image.align.center'];
       if (name === 'reference') {
         expect(handles, 'no handles').toBe(0);
         for (const id of ids) expect(reasons[id], id).toMatch(/address is in a link definition/);
