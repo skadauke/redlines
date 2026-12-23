@@ -2157,10 +2157,14 @@ export function itemsJoinListAbove(text: string, edits: readonly TextChange[]): 
     const first = text.slice(start, edit.from) + edit.insert.split('\n')[0]!;
     const shape = itemShape(first);
     if (shape === undefined) return false;
-    let end = lineStart(text, start - 1) - 1;
+    // A line between in fewer quotes ends the quote: items in a quote below it start another.
+    const depth = Number(shape.split('|')[0]);
+    const quotes = (line: string) => (/^(?:[ \t]*>)*/.exec(line)![0].match(/>/g) ?? []).length;
+    let end = start - 1;
     while (end > 0) {
       const from = lineStart(text, end);
       const here = text.slice(from, end).replace(/\r$/, '');
+      if (quotes(here) < depth) return false;
       if (itemShape(here) === shape) return true;
       if (here.trim() !== '' && !/^[ \t>]+/.test(here) && itemShape(here) === undefined) break;
       end = from - 1;

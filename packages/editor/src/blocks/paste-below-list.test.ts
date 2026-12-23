@@ -157,6 +157,8 @@ describe('lines below a list that don’t join it: the insertion as typed, the e
     ['- one⏎- two⏎⏎‸⏎⏎para after⏎', '3. pqa\n4. pqb'],
     ['* one⏎* two⏎⏎‸⏎⏎para after⏎', '- pqa\n- pqb'],
     ['- one⏎- two⏎⏎‸⏎', '> - pqa\n> - pqb'],
+    // A blank line out of the quote ends it: the quote pasted below starts another.
+    ['> - one⏎> - two⏎⏎‸⏎', '> - pqa\n> - pqb'],
   ] as const) {
     it(`${doc} ← ${JSON.stringify(paste)}`, () => {
       const on = runScript({ name: doc, doc, keys: [{ paste }], tc: true, expect: {} });

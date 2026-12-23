@@ -4641,7 +4641,7 @@ there stays the open empty item (#139), which micromark also reads as an underli
 
 Items written on an empty line one blank line below a list that they join (lines of more than one
 item, the first at the column of an item of the list, in the same quote, with the same kind of
-marker: `-`, `*` or `+`, or a number's `.` or `)`) are written as a replacement of the list's last
+marker: `-`, `*` or `+`, or a number's `.` or `)`, and no line between them out of that quote) are written as a replacement of the list's last
 item, the blank lines with it (#2215): an insertion's opener alone on its line between them would
 be an HTML block that ends the list for a reader that doesn't know the markers, and changes how
 loose it reads. Lines that don't join it (numbers below bullets, another bullet, a quote) start a
