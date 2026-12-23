@@ -9,7 +9,7 @@
 import { applyChanges } from './changes.ts';
 import { changesBetween } from './edit-support.ts';
 import { EditError } from './errors.ts';
-import { LIST_PENDING, TAKES_IN } from './format-blocks.ts';
+import { LIST_PENDING, QUOTE_PENDING, TAKES_IN } from './format-blocks.ts';
 import { untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { parse } from './parse.ts';
@@ -131,7 +131,7 @@ const WIDENABLE_CELL: readonly string[] = ['no-legal-placement', 'would-hide-mar
 
 /** Whether a change replaces text that holds a pending change or a comment of the person's own:
  * rejecting the change alone would lose it. */
-function foldsOwn(
+export function foldsOwn(
   parsed: ReturnType<typeof parse>,
   changes: readonly TextChange[],
   ctx: EditContext,
@@ -373,7 +373,7 @@ export function widenedCellFormat(
  * the words say what to do (`LIST_PENDING`): no question is asked about another's changes yet
  * (#2043).
  */
-function refusedFor(
+export function refusedFor(
   text: string,
   parsed: ReturnType<typeof parse>,
   ranges: readonly Range[],
@@ -399,7 +399,10 @@ function refusedFor(
     for (const range of ranges) untrackedFormat(text, range, op);
     return new EditError(TAKES_IN, 'no-legal-placement');
   } catch (error) {
-    if (!(error instanceof EditError)) throw error;
+    // Only a probe: where Track Changes off fails, for any reason, nothing can be asked. (A quote
+    // taken off untracked can throw a TypeError on some documents, at the Epic too: #2186's PR.)
+    if (!(error instanceof Error)) throw error;
+    if (op.kind === 'quote') return new EditError(QUOTE_PENDING, 'no-legal-placement');
     return new EditError(LIST_PENDING, 'no-legal-placement');
   }
 }
