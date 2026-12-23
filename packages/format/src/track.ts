@@ -6624,6 +6624,24 @@ function editsWideningAll(
   return stands(fine) ? fine : whole();
 }
 
+/**
+ * Whether `changes` replace text that holds another person's pending change or comment: a write
+ * that would fold it into the author's replacement (#2319).
+ */
+function takesOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  return changes.some(
+    (change) =>
+      change.from < change.to &&
+      theirs.some((mark) =>
+        mark.segments.some(
+          (segment) =>
+            segment.open.from < change.to && (segment.close ?? segment.content).to > change.from,
+        ),
+      ),
+  );
+}
+
 /** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
  * when no other person's holds them inside it. */
 function ownAround(
@@ -6687,7 +6705,7 @@ function editsWideningIn(
   if (below) {
     try {
       const done = widenedAtOnce(text, below, ctx, false, true);
-      if (done) return done;
+      if (done && !takesOthers(text, done.changes, ctx.author.handle)) return done;
     } catch {
       // no unit holds it: the fine forms are tried
     }
@@ -6818,6 +6836,10 @@ function editsWideningIn(
             // the block after the items, which is never folded into the replacement.
             if (!whole && !(below && markerAfterItems(text, list))) {
               whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            }
+            // Items below a list never fold another person's change into a replacement (#2319).
+            if (below && whole && takesOthers(text, whole.changes, ctx.author.handle)) {
+              whole = undefined;
             }
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
