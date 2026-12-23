@@ -163,6 +163,90 @@ describe('a picture’s move handle (#1883)', () => {
   });
 });
 
+describe('a press on a picture (#2334)', () => {
+  const BLOCK = 'Before\n\n![A cat](cat.png)\n\nAfter';
+  const ITEM = '- First.\n- Text ![A cat](cat.png) more.\n- Last.';
+  const PARAGRAPH = 'Before ![A cat](cat.png) after.';
+
+  /** A press on the picture's frame (or on `selector`), and whether it was taken. */
+  function press(editor: Editor, init: MouseEventInit = {}, selector = '.rl-image-frame') {
+    const target = editor.view.contentDOM.querySelector<HTMLElement>(selector)!;
+    expect(target, selector).not.toBeNull();
+    const event = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      ...init,
+    });
+    try {
+      target.dispatchEvent(event);
+    } catch (error) {
+      // A press the picture leaves is the editor's own, whose selection by mouse happy-dom can't run.
+      if (!String(error).includes('update is in progress')) throw error;
+    }
+    const taken = event.defaultPrevented;
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    const { main } = editor.view.state.selection;
+    return { taken, selection: [main.from, main.to] };
+  }
+  const pictureOf = (doc: string) => [doc.indexOf('!['), doc.indexOf(')') + 1];
+
+  it('selects a block’s picture, and one in a list item’s line, and the press is the picture’s', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      const editor = editorWith(doc, local, 0);
+      expect(press(editor), doc).toEqual({ taken: true, selection: pictureOf(doc) });
+      expect(editor.getDoc(), 'a press alone writes nothing').toBe(doc);
+    }
+  });
+
+  it('leaves a picture among a paragraph’s words to the text’s own press', () => {
+    const editor = editorWith(PARAGRAPH, local, 0);
+    const { taken, selection } = press(editor);
+    expect(taken).toBe(false);
+    // The editor's own press puts a caret, as in text: the picture is not selected.
+    expect(selection[0]).toBe(selection[1]);
+  });
+
+  it('takes no second press, no press with a modifier and no right button', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      for (const init of [
+        { detail: 2 },
+        { shiftKey: true },
+        { metaKey: true },
+        { ctrlKey: true },
+        { altKey: true },
+        { button: 2 },
+      ] as MouseEventInit[]) {
+        const editor = editorWith(doc, local, 0);
+        expect(press(editor, init).taken, `${doc} ${JSON.stringify(init)}`).toBe(false);
+      }
+    }
+  });
+
+  it('takes no press on a missing file’s box, nor on its Find… button', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, {
+        doc,
+        author,
+        view: 'redlines',
+        resolveImage: local,
+        findPictures: () => {},
+      });
+      open.push(editor);
+      forceParsing(editor.view, doc.length, 10_000);
+      editor.view.dispatch({ selection: { anchor: 0 } });
+      // The file isn't there: the picture is drawn as a box with its name.
+      editor.view.contentDOM.querySelector('.rl-image img')!.dispatchEvent(new Event('error'));
+      expect(press(editor, {}, '.rl-image-box-name').taken, doc).toBe(false);
+      // The button takes its own press, and selects nothing.
+      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([0, 0]);
+    }
+  });
+});
+
 describe('an image under the selection (#675)', () => {
   const DOC = 'Before ![A cat](cat.png) after';
   const from = DOC.indexOf('![');
