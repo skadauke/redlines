@@ -370,13 +370,17 @@ class Card implements TooltipView {
    * placed through a host that calls it unbound.
    */
   readonly getCoords = (): Rect => {
-    const { box } = this.found;
-    if (box?.isConnected) {
-      const rect = box.getBoundingClientRect();
+    const { box, change } = this.found;
+    // Blocks replaced and struck above their new block (#2187): all of them, with the new block
+    // below, so that the card covers none of the old blocks nor the new.
+    const replaced = change.kind === 'sub' && box?.classList.contains('rl-struck');
+    const measured = replaced ? (box?.closest('.rl-struck-blocks') ?? box) : box;
+    if (measured?.isConnected) {
+      const rect = measured.getBoundingClientRect();
       this.boxRect = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
     }
     // A block deleted whole is a widget: its own box, whatever is under its hidden markers.
-    if (this.boxRect && box?.classList.contains('rl-struck')) return this.boxRect;
+    if (this.boxRect && box?.classList.contains('rl-struck') && !replaced) return this.boxRect;
     const start = this.view.coordsAtPos(this.found.start, 1);
     const end = this.view.coordsAtPos(this.found.span.to, -1);
     const first = start ?? end;
