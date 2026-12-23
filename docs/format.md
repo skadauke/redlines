@@ -2071,7 +2071,10 @@ file back byte for byte; rejecting only the split joins the text to the line abo
 split does. Under a callout's marker (`> [!NOTE]`) or a Quarto div's opening fence, with the
 callout's text right under it, the editor opens the empty paragraph between them (#2018); Markdown
 reads the marker and that text as one paragraph, which a split would leave in the old text of the
-change, so what is typed there is the author's replacement of that paragraph, a blank line either
+change (pandoc reads a div's fence as a line of its own, §9.4, but the paragraph typed there is
+written as in any other file: so it reads alike in a plain preview of a `.qmd` too, and only the
+first word typed into a callout's body is the plain insertion of §9.4), so what is typed there is
+the author's replacement of that paragraph, a blank line either
 side of the new one: accepted, it is the file Track Changes off writes, rejected, the file as it
 was. Where that paragraph holds another person's pending change or comment, which the replacement
 would take into its old text, the editor asks to make the edit without tracking instead. A tag alone is a block tag when its name starts an HTML block whatever follows it
@@ -6220,7 +6223,29 @@ A file changes only when its content does.
   a fence line is a replacement of the unit that holds it (§3.12), the div's paragraph or the
   whole div, and an edit that touches a reference is one of the whole reference (a deletion of all
   of it is a deletion, and text typed next to it stands outside it). Text typed at the start of a
-  div's body is such an edit too, since its opener would stand on the line under the opening fence.
+  div's body, on the line right under its opening fence (a callout's empty line, or in front of its
+  text), is a plain insertion, its opener alone on the line under the fence as at a block's start
+  (§3.3: `::: {.callout-note}`⏎`<!--ins k3x9-->`⏎⏎`Hi <!--/k3x9-->Body.`). Pandoc reads the fence as a
+  line of its own, and so does the judge of a pandoc file (§12), so that line parts nothing that
+  pandoc reads as one; a CommonMark reader, for which the fence is text, reads the fence and the
+  body as two paragraphs there (#2268). Only at the line's text, though: an edit inside the line's
+  white space or quote markers, or in front of a bullet or a quote marker that starts the body, is
+  written as before #2268, and so is one where the body's first line is, or becomes by the edit, a
+  heading, which Quarto takes for the callout's title and which a line of its own in front of it
+  would cost (#2286). A first word typed key by key that starts with `#` reads as a heading at its
+  first key and is written so (at the top level, asked about before it is made without tracking,
+  as before #2268), where pasted whole (`#1 priority`) it is the plain insertion. Nor is it an
+  insertion of its own in the run of an opener that already stands alone under the fence (another
+  person's insertion at the body's start): on that opener's line, on the blank line under it, in
+  the white space and quote markers in front of its text or at its start, the edit is written as
+  before, since rejected, an opener in front of theirs would leave theirs starting the line. And
+  an edit that takes in a line of the fences of such a div, or the line break after one, is written
+  as before, asked about where it was: under pandoc's reading of the fences it would be widened over
+  them, the other person's opener held in the author's replacement (#2286). Before #2268 the edit
+  was written as a replacement of the fence and the body's first paragraph, and it still is under a fence indented into a list item right under the
+  item's text (no blank line between), where the blank line under the opener would loosen a tight
+  list; there, text typed into an empty callout is asked about before it is made without tracking,
+  as it was.
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the
@@ -6556,6 +6581,12 @@ R users can still get full fidelity: the R package can run the TypeScript export
   without the comments and without white space that no reader shows: before a line break or a
   closing tag, the line break after an item's opener (`- <!--ins k3x9-->`⏎`  a`), and the line
   break after a task item's box there (`- [ ] <!--ins k3x9-->`⏎`  a`, read as `- [ ] a`, #1519).
+  In a file of the pandoc dialect (§9.1) the judge reads each fence line of a closed div (§9.4) as a
+  line of its own, as pandoc does: as a thematic break, behind the line's quote markers and white
+  space, so that it ends the paragraph above it and takes no line below it. micromark alone would
+  read a fence as a line of the paragraph around it. Every check of a pandoc file is made in this
+  reading, the writer's at run time (`asJudged` in `micromark-read.ts`) and the suites' (`readAs`);
+  a GitHub file's `:::` lines are text, read as micromark reads them (#2268).
 - Markup that breaks these rules, for example after a bad merge, is reported, shown with a warning
   and otherwise treated as text, so the document still opens.
 

@@ -25,6 +25,10 @@ isn't held*, and a gap is a bug.
    §2.1, §3.4; one decision takes a second mark with it, below); the words the file reads as must not depend on the order, and are judged by micromark
    4.0.2 with GFM tables and strikethrough, the oracle of the suites ([format.md](format.md) §12), and
    not by eye.
+   In a `.qmd` or `.Rmd` file, and only there, the judge reads a closed div's `:::` fence lines as
+   lines of their own, as pandoc does, where micromark alone would read them as lines of the
+   paragraph around them (format §12, #2268): what a pandoc file is held to is its reading by
+   pandoc there, and not by a CommonMark reader, for which the fence is text.
 2. **Redlines is meant to widen rather than refuse, and ask before an untracked edit.** An edit that
    no fine form can write soundly is written as a replacement of the smallest unit that holds it,
    with other people's pending changes in its old text (except on a link reference definition's
@@ -485,6 +489,16 @@ its case; each is a bug. The list is what has been found, not a count of what is
   by one with the order of deciding the two (63 of the 10,640 rows of #2310's review, all indented
   code; pinned as known in `code-end.test.ts`). The writer's change is #2318.
 
+- In a `.qmd` or `.Rmd` file, text typed on the line right under a div's opening fence is a plain
+  insertion with its opener alone on that line (format §9.4, #2268), which the judge of a pandoc
+  file reads as pandoc does. A CommonMark reader, which takes the fence for text, reads the fence
+  and the body's first paragraph as one paragraph in the newest view and as two in the file: a plain
+  Markdown preview of a `.qmd` reads every such write otherwise than its newest view (583 of 583 in
+  the review's rows), where before #2268 it read them alike. Pandoc reads them alike, as the judge
+  does, which takes a fence line for a thematic break (`asJudged`): it takes any line of three
+  colons and more with text after them for an opening fence, looser than pandoc, which wants
+  attributes or one word. Not at a heading, which Quarto takes for the callout's title: that edit
+  is written as before (#2286).
 - Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
   written as a replacement of the item only where it is its list's first, outside a quote, with no
   marker in the list and the block above and 600 characters at most (#2202, format §3.12).
