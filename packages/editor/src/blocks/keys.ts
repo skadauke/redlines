@@ -1172,17 +1172,33 @@ export function canOpenAround(state: EditorState, where: 'above' | 'below'): boo
 }
 
 /**
- * A Return's two insertions, the empty paragraph and the blank line under it, as one insertion at
- * the end of the line: the format tracks the two together only as one.
+ * An empty paragraph after `block`, out of its item but in the containers round the item (a quote's
+ * marks, an outer item's indent): Return at its end, one level out. Its blank line below, where the
+ * next block is right under it, is in the same insertion.
  */
-function oneInsertion(opened: KeyEdit): KeyEdit {
-  const [first, second] = opened.changes as { from: number; insert: string }[];
-  if (!first || !second) return opened;
+function outOfItem(state: EditorState, block: Block): KeyEdit {
+  const { doc } = state;
+  const last = doc.lineAt(block.lines.to);
+  const end = block.containers.at(-2)?.prefix.to ?? block.lines.from;
+  const cont = state
+    .sliceDoc(block.lines.from, Math.max(block.lines.from, end))
+    .replace(/([-*+]|\d{1,9}[.)])(?=[ \t]|$)/g, (marker) => ' '.repeat(marker.length));
+  const blank = cont.replace(/[ \t]+$/, '');
+  const at = last.to;
+  const insert = `\n${blank}\n${cont}`;
+  const next = last.number < doc.lines ? doc.line(last.number + 1) : null;
+  const glued = next !== null && !/^[\s>]*$/.test(next.text);
   return {
-    ...opened,
-    changes: [{ from: first.from, insert: `${first.insert}\n${second.insert.slice(0, -1)}` }],
-    caretAfterText: { from: first.from, text: first.insert },
-    open: opened.open && { ...opened.open, up: 1 },
+    changes: [{ from: at, insert: glued ? `${insert}\n${blank}` : insert }],
+    selection: EditorSelection.single(at + insert.length),
+    userEvent: 'input.break',
+    ...(glued ? { caretAfterText: { from: at, text: insert } } : {}),
+    open: {
+      at,
+      assoc: 1,
+      ...(glued ? { up: 1 } : {}),
+      pressedIn: { from: block.lines.from, to: block.lines.to },
+    },
   };
 }
 
@@ -1299,22 +1315,25 @@ const richReturnAtEnd = blockKey((view) => {
     main.head >= open.empty.from &&
     main.head <= open.empty.to;
   const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
-  if (inOpen && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // An item's paragraph in a quote: its indent after the quote's marks.
+  const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
+  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
   // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
   // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
   // back and one is opened after the item, out of the list, in one step to undo (#2230).
-  if (
-    inOpen &&
-    /^[ \t]+$/.test(emptyLine) &&
-    takeBack(view, 'delete.selection', undefined, 'before')
-  ) {
+  if (inOpen && itemLine && takeBack(view, 'delete.selection', undefined, 'before')) {
     const item = blockAt(view.state, view.state.selection.main.head);
     const out =
-      item && item.containers.at(-1)?.kind === 'item'
-        ? oneInsertion(returnAtEnd(view.state, item, true))
-        : null;
+      item && item.containers.at(-1)?.kind === 'item' ? outOfItem(view.state, item) : null;
+    // It goes in as it is, which the file never gets, and is written with what is typed in it.
     return out
-      ? applyKeyEdit(view, { ...out, userEvent: 'delete.selection', join: true, record: true })
+      ? applyKeyEdit(view, {
+          ...out,
+          userEvent: 'delete.selection',
+          join: true,
+          record: true,
+          plain: true,
+        })
       : true;
   }
   const atEnd = atBlockEnd(view.state);

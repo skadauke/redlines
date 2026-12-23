@@ -99,9 +99,12 @@ describe('⌘↩ in an item with Track Changes on: one insertion in the item, ne
 describe('⌘↩ where a paragraph in the item can’t be written as it is: what Return does (#2230)', () => {
   // Each with Track Changes off and on: on reads as off, accepted; rejected, the start.
   const cases: [name: string, doc: string, keys: number, off: string][] = [
-    // The second ⌘↩, in the empty paragraph the first opened, leaves the list, as ⌘↩ twice did.
+    // The second ⌘↩, in the empty paragraph the first opened, leaves the list, as ⌘↩ twice did:
+    // in a quote, the quote stays.
     ['twice, a tight list', '- one‸⏎- two⏎- three⏎', 2, '- one⏎⏎x‸⏎⏎- two⏎- three⏎'],
     ['twice, a loose list', '- one‸⏎⏎- two⏎', 2, '- one⏎⏎x‸⏎⏎- two⏎'],
+    ['twice, in a quote', '> - one‸⏎> - two⏎⏎after⏎', 2, '> - one⏎>⏎> x‸⏎>⏎> - two⏎⏎after⏎'],
+    ['twice, a numbered list', '1. a‸⏎2. b⏎', 2, '1. a⏎⏎x‸⏎⏎2. b⏎'],
     ['twice, the last item before text', '- one⏎- two‸⏎⏎after⏎', 2, '- one⏎- two⏎⏎x‸⏎⏎after⏎'],
     // A tab after the marker: the new paragraph's indent would read otherwise. A new item.
     ['a tab after the marker', '-\ta one‸⏎-\tb two⏎', 1, '-\ta one⏎-\tx‸⏎-\tb two⏎'],
@@ -115,6 +118,7 @@ describe('⌘↩ where a paragraph in the item can’t be written as it is: what
       checkInvariants(plain);
       const on = runScript({ name, doc, keys, tc: true, expect: {} });
       expect(on.refusals).toEqual([]);
+      expect(on.file, 'one insertion, never the list replaced').not.toContain('<!--sub ');
       // A space left at a line's end, as Return in an empty item leaves it at the Epic, reads alike.
       const trim = (file: string) => text(file).replace(/[ \t]+$/gm, '');
       expect(trim(applyChanges(on.file, acceptAll(on.file))), 'accepted, the off file').toBe(

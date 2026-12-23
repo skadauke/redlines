@@ -181,10 +181,11 @@ describe('a picture in the empty paragraph Return opened', () => {
       name: 'in a quote, between the items of its list (⌘↩ twice)',
       doc: '> - one‸⏎> - two⏎⏎after⏎',
       keys: ['Mod-Enter', 'Mod-Enter'],
-      // The first ⌘↩ opens a paragraph in the item; the second, in that empty paragraph, does what
-      // Return does there: a new item (#2230).
-      off: '> - one⏎> - ![](picture.png)‸⏎> - two⏎⏎after⏎',
-      on: '> - one<ins><split>⏎> - ![](picture.png)</ins>‸⏎> - two⏎⏎after',
+      // The first ⌘↩ opens a paragraph in the item; the second leaves the list, in the quote, as
+      // ⌘↩ twice did before; with Track Changes on, one insertion (#2230). The caret before the
+      // insertion is #2327.
+      off: '> - one⏎>⏎> ![](picture.png)‸⏎>⏎> - two⏎⏎after⏎',
+      on: '> - one‸<ins><split>⏎>⏎> ![](picture.png)⏎></ins>⏎> - two⏎⏎after',
     },
     {
       name: "at the file's end",
