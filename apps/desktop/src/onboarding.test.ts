@@ -271,6 +271,22 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(at()).toBe('Skip');
   });
 
+  it('the agents’ screen keeps the keys in the card: Continue until they are found, then the list (#2350)', async () => {
+    let found: (list: { id: string; name: string }[]) => void = () => {};
+    const { container, deps, click, step } = setup({
+      agents: () => new Promise((resolve) => (found = resolve)),
+    });
+    void runWelcome(deps);
+    click('Continue');
+    expect(step()).toBe('2');
+    const sheet = container.querySelector('.rl-onb')!;
+    // While they are looked for, the keys are on Continue, never on the page outside the card.
+    expect(document.activeElement?.textContent).toBe('Continue');
+    found([{ id: 'claude', name: 'Claude' }]);
+    await tick();
+    expect(document.activeElement).toBe(sheet.querySelector('select'));
+  });
+
   it('on Windows, says agents aren’t available, and offers no skill', async () => {
     const reason = 'Agents aren’t available on Windows yet.';
     const { container, deps, click, step } = setup({

@@ -209,7 +209,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       row.append(skipAll, ...buttons);
       sheet.replaceChildren(content, row);
       sheet.dataset['step'] = String(step);
-      const field = sheet.querySelector<HTMLElement>('input, select');
+      // A field that is still hidden (the agents' list, until they are found) can't take the keys.
+      const field = [...sheet.querySelectorAll<HTMLElement>('input, select')].find(
+        (f) => !f.hidden,
+      );
       if (field) field.focus();
       else buttons.at(-1)?.focus();
       backdrop.onkeydown = (event) => {
@@ -361,6 +364,8 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
       };
       next.addEventListener('click', () => go(true));
       skip.addEventListener('click', () => go(false));
+      // Hidden until the agents are found: the screen opens with Continue focused.
+      select.hidden = true;
       frame(
         2,
         'Your agent',
@@ -369,7 +374,6 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
         [skip, next],
         () => go(false),
       );
-      select.hidden = true;
       void deps.agents().then(
         (list) => {
           if (ended || sheet.dataset['step'] !== '2') return;
@@ -392,6 +396,10 @@ export function runWelcome(deps: WelcomeDeps): Promise<WelcomeEnd> {
             ? (deps.defaultAgent as string)
             : (list[0]?.id ?? '');
           select.hidden = false;
+          // The list takes the keys as it shows, unless the person has moved them on.
+          if (document.activeElement === next || !sheet.contains(document.activeElement)) {
+            select.focus();
+          }
           note.textContent =
             list.length > 1
               ? 'Change it any time in Preferences › Agents.'
