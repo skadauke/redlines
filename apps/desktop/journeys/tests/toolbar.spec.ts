@@ -69,6 +69,47 @@ test.describe('the toolbar @views', () => {
         if (width === 1280) await j.shot(`docked-${sidebar ? 'sidebar' : 'no-sidebar'}`);
       }
     }
+    // Under 600 px the sidebar covers the page, and the toolbar with it (#2193).
+    await j.page.setViewportSize({ width: 560, height: 800 });
+    await j.settle();
+    await expect(toolbar(j), 'covered with the page').toBeHidden();
+    await j.shot('docked-sidebar-narrow');
+    await j.page.getByRole('button', { name: 'Hide Sidebar' }).click();
+    await expect(toolbar(j), 'and back when the sidebar goes').toBeVisible();
+  });
+
+  test('docked, it is centered on the text beside a classic scrollbar (#2193)', async ({
+    start,
+  }) => {
+    // Long enough to scroll, so that the bar is drawn.
+    const j = await start({ doc: DOC.repeat(60), tracking: false, view: 'clean' });
+    // A mouse attached: the page's scrollbar takes 15 px at its right.
+    await j.page.addStyleTag({
+      content:
+        '::-webkit-scrollbar { width: 15px; height: 15px; background: #eee; }' +
+        '::-webkit-scrollbar-thumb { background: #999; border-radius: 7px; }',
+    });
+    // WebKit makes a scroller's bars when it first scrolls: made again, they take the style.
+    await j.page.locator('.rl-scroller').evaluate(async (scroller) => {
+      scroller.style.overflow = 'hidden';
+      scroller.getBoundingClientRect();
+      scroller.style.removeProperty('overflow');
+      await new Promise(requestAnimationFrame);
+    });
+    await j.page.setViewportSize({ width: 900, height: 800 });
+    await j.dockToolbar();
+    await j.settle();
+    const gutter = await j.page
+      .locator('.rl-scroller')
+      .evaluate((scroller: HTMLElement) => scroller.offsetWidth - scroller.clientWidth);
+    expect(gutter, 'the scrollbar takes room').toBe(15);
+    const middle = async (selector: string) => {
+      const box = (await j.page.locator(selector).first().boundingBox())!;
+      return box.x + box.width / 2;
+    };
+    await expect
+      .poll(async () => Math.abs((await middle('.rl-toolbar')) - (await middle('.cm-line'))))
+      .toBeLessThan(2);
   });
 
   test('⇧⌘P shows it at the caret', async ({ start }) => {

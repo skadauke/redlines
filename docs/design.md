@@ -2489,6 +2489,19 @@ syntax Markdown needs, and never shows them.
   and over a selection there it refuses before it deletes anything. At a heading's start or end it
   does what Return does (an empty paragraph beside it). A table cell is one line too, and there
   Return and Shift-Return write a line break as `<br>` (§5.8).
+- **⌘↩ opens a paragraph after the block** (Return at its end, wherever the caret is in it). At
+  the end of a list item's paragraph, its last too, the new paragraph is the item's, never a new
+  item, so a picture pasted next is the item's (#2230). A tight list turns loose, which spaces out
+  every item, not only this one. With Track Changes on, the new paragraph is one insertion in the
+  item: while it is pending the list reads loose, and once it is rejected it is tight again. Where
+  another person has a pending change or a comment in the list, or in the block right after it,
+  ⌘↩ makes a new item, as Return does, and so it does over a nested list right under the
+  paragraph, in an item with no text (which Return leaves the list from) and after a tab following
+  the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
+  staying in a quote round the list. With Track Changes on, an empty paragraph that ⌘↩ opens is
+  written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
+  hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
+  CodeMirror's new line below, as before (#2326).
 - **Return again in the empty paragraph gives the text room.** At the top level it writes a line
   that holds only `&nbsp;` and opens the next empty paragraph below it; every view draws that line
   as an empty line, and GitHub and other readers show an empty paragraph (format §3.4).
