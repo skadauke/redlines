@@ -1301,6 +1301,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'plugins/formatting/src/index.ts',
+    'IN_PARAGRAPH',
+    'info',
+    'the fine writer’s words, compared to ask about the caret’s item untracked (#2378); not said here',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'asked',
+    'alert',
+    'the error the caret’s item is asked about with (#1601, #2378): a question, not a refusal',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
+    'says[mine]',
+    'alert',
+    'the format’s own words for the caret’s item, said beside the level written around another person’s change (#2378)',
+  ],
+  [
+    'plugins/formatting/src/index.ts',
     'ITEM_NEEDS_TEXT_HINT',
     'disable',
     'an item with no text cannot change type (R6a)',
