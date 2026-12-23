@@ -475,6 +475,9 @@ const roomsPlugin = ViewPlugin.fromClass(
             let n = here.number - 1;
             while (n > 1 && BLANK.test(doc.line(n).text)) n--;
             if (n < 1) continue;
+            // Only the line above is read here, not the list it goes on (`blockStarts` tracks
+            // that): an item after a wrapped item isn't sampled, which leaves the median as it is,
+            // since every item's space is the same `item` token.
             const kind = kindOf(here.text, doc.line(n).text, n < here.number - 1);
             if (!kind) continue;
             found[kind].push(parseFloat(getComputedStyle(line).paddingTop) || 0);
