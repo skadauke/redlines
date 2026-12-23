@@ -30,7 +30,8 @@ function headingText(state: EditorState, node: SyntaxNode): Span {
   if (node.name.startsWith('ATX')) {
     if (first?.name === 'HeaderMark') from = first.to;
     const last = node.lastChild;
-    if (last && last !== first && last.name === 'HeaderMark') to = last.from;
+    // A closing run of `#`s; the opening one is the first child, at the same place.
+    if (last && last.from !== first?.from && last.name === 'HeaderMark') to = last.from;
   } else {
     // A setext heading's text ends with the line before its underline.
     to = state.doc.lineAt(node.to).from - 1;
@@ -174,8 +175,18 @@ export const selectMore: Command = (view) => {
 export function selectSteps(): Extension {
   return Prec.high(
     keymap.of([
+      // ⇧⌘A by its key code: a letter's name drops Shift, so CodeMirror would find Mod-a for it.
+      { any: (view, event) => isShiftModA(event) && selectAll(view) },
       { key: 'Mod-a', run: selectMore },
-      { key: 'Shift-Mod-a', run: selectAll },
     ]),
   );
+}
+
+const mac = typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(navigator.platform);
+
+/** ⇧⌘A on a Mac, Shift-Ctrl-A elsewhere, by the key's place. */
+function isShiftModA(event: KeyboardEvent): boolean {
+  const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  const a = event.code === 'KeyA' || event.key.toLowerCase() === 'a';
+  return mod && event.shiftKey && !event.altKey && a;
 }

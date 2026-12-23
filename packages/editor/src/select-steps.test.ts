@@ -63,7 +63,7 @@ function press(editor: Editor, shift = false): boolean {
   return [{ metaKey: true }, { ctrlKey: true }].some((init) =>
     runScopeHandlers(
       editor.view,
-      new KeyboardEvent('keydown', { key: shift ? 'A' : 'a', shiftKey: shift, ...init }),
+      new KeyboardEvent('keydown', { key: 'a', shiftKey: shift, ...init }),
       'editor',
     ),
   );
@@ -204,7 +204,12 @@ describe('a step and the changes', () => {
         for (const editor of [stepped, byHand]) {
           editor.view.dispatch(editor.view.state.replaceSelection('X'), { userEvent: 'input.type' });
         }
-        const write = (editor: Editor) => editor.view.state.doc.toString();
+        // The new marks' ids are drawn at random: the same write has other ids.
+        const write = (editor: Editor) => {
+          const text = editor.view.state.doc.toString();
+          const ids = [...new Set(text.match(/\b(?!k3x9)[a-z0-9]{4}(?=(:| |-->))/g) ?? [])];
+          return ids.reduce((all, id, n) => all.replaceAll(id, `id${n}`), text);
+        };
         expect(write(stepped), `${at}, ${presses} presses`).toBe(write(byHand));
       }
     }
