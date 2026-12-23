@@ -112,12 +112,13 @@ describe("a block's type where a pending change starts its text (#1601)", () => 
     expect(quote.editor.getDoc()).toBe(
       `## <!--ins k3x9-->New <!--/k3x9-->Text here.\n\nAfter.${LEDGER}`,
     );
-    // The text of the item goes to the column of its new marker.
+    // The text of the item goes to the column of its new marker. The list's type changes for every
+    // item of the level (#2339).
     const item = mount(ITEM, false, [], true, 'here');
     expect(item.editor.commands.run('block.ol')).toBe(true);
     expect(item.refused).toEqual([]);
     expect(item.editor.getDoc()).toBe(
-      `- one\n1. <!--ins k3x9-->\n   New <!--/k3x9-->Text here.\n- three${LEDGER}`,
+      `1. one\n1. <!--ins k3x9-->\n   New <!--/k3x9-->Text here.\n1. three${LEDGER}`,
     );
   });
 
