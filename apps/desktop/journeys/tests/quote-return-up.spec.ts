@@ -51,6 +51,12 @@ async function clickGutterAbove(j: Journey) {
   await j.page.mouse.click(x, y);
 }
 
+/** The body as its newest view reads, roughly: a replacement's old text and every marker taken out. */
+const newest = (body: string) =>
+  body
+    .replaceAll(/<!--sub [a-z0-9]{4} [^]*?-->/g, '')
+    .replaceAll(/<!--\/?[a-z]*\s?[a-z0-9]{4}-->/g, '');
+
 /** How many characters of the caret's line in front of it are a quote's or an item's syntax. */
 const syntaxBefore = (text: string, column: number) => {
   const syntax = /^(?:[ \t]*>[ \t]?|[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+|[ \t]+)*/.exec(text)![0];
@@ -87,6 +93,13 @@ test.describe('the caret past a quote’s marks and an item’s marker @blocks',
           body.split('\n').some((line) => /^x/.test(line)),
           `the file: ${JSON.stringify(body)}`,
         ).toBe(false);
+        // The paragraphs stay apart: a blank line of the quote or the item above "apples pears",
+        // never the letter on a line that joins the two (#2309's review, ← from the open line).
+        const lines = newest(body).split('\n');
+        const apples = lines.findIndex((line) => line.includes('apples pears'));
+        expect(lines[apples - 1], `the newest view: ${JSON.stringify(newest(body))}`).toMatch(
+          /^[ \t>]*$/,
+        );
       });
     }
   }
