@@ -61,7 +61,10 @@ test.describe('a sentence pasted with its bullets stays right after them (#2342)
       const crew = back.slice(0, back.indexOf('To order'));
       expect(crew).not.toContain('Cotton');
       expect(crew).not.toContain('Friday');
-      expect(back.slice(back.indexOf('To order'))).toBe(DOC.slice(DOC.indexOf('To order')));
+      // (The blank line in front of the list of changes at the file's end, with Track Changes on, aside.)
+      expect(back.slice(back.indexOf('To order')).trimEnd()).toBe(
+        DOC.slice(DOC.indexOf('To order')).trimEnd(),
+      );
     });
   }
 });
