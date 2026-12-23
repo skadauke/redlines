@@ -1262,6 +1262,8 @@ body.rl-image-dragging * {
 
 .rl-dev-note textarea.rl-sheet-field {
   display: block;
+  /* It wraps: never a bar across (#2337). */
+  overflow-x: hidden;
   resize: vertical;
   min-height: 64px;
   line-height: 1.4;

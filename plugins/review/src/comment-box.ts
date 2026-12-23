@@ -123,9 +123,12 @@ export class CommentBox {
     const { field } = this;
     this.postButton.disabled = !this.written || !this.postable;
     this.error.hidden = true;
-    // As high as the text, with the borders that `scrollHeight` leaves out.
+    // As high as the text, with the borders that `scrollHeight` leaves out. The box grows with its
+    // text, so nothing is left to scroll: `scrollHeight` is a whole number while the text's height
+    // at a zoom is fractional, and the part of a pixel would show a bar (#2337).
     field.style.height = 'auto';
     field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    field.style.overflowY = 'hidden';
     this.actions.resize();
   }
 
