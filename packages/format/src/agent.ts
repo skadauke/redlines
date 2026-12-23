@@ -686,6 +686,8 @@ function blocksAsOne(
   newStr: string,
   ctx: EditContext,
 ): TrackedEdits | undefined {
+  // A CR alone is read as a line break, and written as the file's: the text would not be the asked.
+  if (/\r(?!\n)/.test(oldStr) || /\r(?!\n)/.test(newStr)) return undefined;
   try {
     const eol = eolOf(text);
     const before = inEol(oldStr, eol);

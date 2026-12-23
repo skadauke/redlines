@@ -209,6 +209,20 @@ describe('a change of a line break beside the blocks keeps the edit as before (#
     ],
     ['in a quote', '> One alpha<!--split p3dm-->\n>\n> Next para.', 'Next para.', '## Next para.'],
   ];
+  it('leaves a CR alone in the new text to the comparison, which refuses it', () => {
+    const text = file('Intro.<!--split p3dm-->\n\n***\n\nAfter one.\nAfter two.', {
+      p3dm: 'bo',
+    }).replace(/\n/g, '\r\n');
+    expect(() =>
+      suggestReplaceAsOne(
+        text,
+        'After one.\r\nAfter two.\r',
+        '- After one.\r After two.\r',
+        context(claudeAda, IDS),
+      ),
+    ).toThrow(EditError);
+  });
+
   for (const eol of ['\n', '\r\n']) {
     it.each(rows)(`%s${eol === '\n' ? '' : ', with CRLF'}`, (label, body, old, added) => {
       const crlf = (s: string) => s.replace(/\n/g, eol);
