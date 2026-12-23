@@ -41,7 +41,10 @@ struct Told(Mutex<Option<Vec<String>>>);
 impl Told {
     /// Keeps `list`, and says whether it differs from the one kept.
     fn changes_to(&self, list: &[String]) -> bool {
-        let mut told = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut told = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if told.as_deref() == Some(list) {
             return false;
         }
@@ -123,7 +126,10 @@ mod tests {
     #[test]
     fn the_list_is_absolute_paths_each_once_newest_first() {
         let list = parse_recent(r#"["/a/Plan.md","notes.md","/b/Log.md","/a/Plan.md",""]"#);
-        assert_eq!(list, Some(vec!["/a/Plan.md".to_owned(), "/b/Log.md".to_owned()]));
+        assert_eq!(
+            list,
+            Some(vec!["/a/Plan.md".to_owned(), "/b/Log.md".to_owned()])
+        );
         assert_eq!(parse_recent("[]"), Some(vec![]));
         for payload in ["", "null", "{}", "\"/a.md\"", "[1]", "[\"/a.md\""] {
             assert_eq!(parse_recent(payload), None, "{payload:?}");
@@ -140,7 +146,11 @@ mod tests {
 
     #[test]
     fn the_oldest_is_told_first_so_the_newest_ends_on_top() {
-        let list = vec!["/new.md".to_owned(), "/mid.md".to_owned(), "/old.md".to_owned()];
+        let list = vec![
+            "/new.md".to_owned(),
+            "/mid.md".to_owned(),
+            "/old.md".to_owned(),
+        ];
         let told: Vec<&String> = told_order(&list).collect();
         assert_eq!(told, ["/old.md", "/mid.md", "/new.md"]);
     }
