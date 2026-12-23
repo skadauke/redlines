@@ -695,12 +695,13 @@ export function pasteListItems(
   const rest = (): void => {
     const trailing = pasted.at(-1)?.trailing;
     if (!trailing) return;
-    const planned = planRest(view.state, pasted, clock);
-    if (planned && step({ ...planned, joinsNewest: true })) return;
-    // After the line of the last pasted item. With Track Changes off the caret is after it, where
-    // the items' step put it; with it on, the caret the tracked layer leaves can stand on another
-    // line (#2123), and the item is found in what the step wrote.
+    // The end of the last pasted item. With Track Changes off the caret is after it, where the
+    // items' step put it; with it on, the caret the tracked layer leaves can stand on another line
+    // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
+    const planned = planRest(view.state, pasted, clock, at ?? view.state.selection.main.head);
+    if (planned && step({ ...planned, joinsNewest: true })) return;
+    // Where that isn't made, after the line of the last pasted item.
     const end = view.state.doc.lineAt(at ?? view.state.selection.main.head).to;
     step({
       changes: [{ from: end, insert: `\n\n${trailing.join('\n')}` }],
