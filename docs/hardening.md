@@ -480,13 +480,10 @@ its case; each is a bug. The list is what has been found, not a count of what is
 
 - A Return (or any edit that writes a replacement) inside the new text of a replacement of code
   that ends the document, whose closer takes the line break in front of it (format §3.5, #2019), is
-  refused ("Track Changes can't record this edit exactly."; Track Changes off can't make it there
-  either, so nothing is asked, and accepting the replacement first and tracking the edit would leave
-  the extra line break that a tracked Return in indented code at the end leaves): the writer puts the inner closer on a line of its
-  own above the outer one, and no reading of that file ends the document alike in every order of
-  deciding the two (`code-end-orders.ts`, #2310; 63 of the 10,640 rows of #2310's review, all
-  indented code). The writer's change is #2318. Old files of that shape read as their newest view
-  in some orders only, as they did before #2019.
+  written as before: the writer puts the inner closer on a line of its own above the outer one, and
+  every order reads alike as CommonMark reads it, but the trailing line breaks of the file differ
+  by one with the order of deciding the two (63 of the 10,640 rows of #2310's review, all indented
+  code; pinned as known in `code-end.test.ts`). The writer's change is #2318.
 
 - Backspace at the start of a heading item's text (`- Harbor`⏎`  ---`) under another block is
   written as a replacement of the item only where it is its list's first, outside a quote, with no

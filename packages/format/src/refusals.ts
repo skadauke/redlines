@@ -1142,12 +1142,6 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/untracked.ts', 'HIDES', 'widen', 'inventory #133'],
   [
-    'packages/format/src/code-end-orders.ts',
-    'message',
-    'widen',
-    'a replacement written inside one of code that ends the document, which the order of decisions ends otherwise (format §3.5, #2310): asked where Track Changes off can make the edit, else these words are the refusal, until #2318 writes it',
-  ],
-  [
     'packages/format/src/untracked.ts',
     'ACCEPT_FIRST',
     'alert',

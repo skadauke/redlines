@@ -3084,11 +3084,10 @@ Next paragraph.
   the block), the line break in front of the closer is the new text's own, as before. Any other
   closer at the end of the document (after a paragraph, a heading, an item or a table, where it could
   have shared the line, or a Return typed there) reads as it always has. A replacement written inside
-  the new text of such a replacement, where the order of deciding the two would end the document with
-  a line break more or less, isn't written (#2310, until #2318 places its closer): the editor would
-  ask to make the edit untracked, but Track Changes off can't make it there either (it would split
-  the replacement where Markdown can't hold its marks), so it is refused, "Track Changes can't record
-  this edit exactly." In a quote or a list item the
+  the new text of such a replacement is written as before: every order of deciding the two reads
+  alike, and the newest view is the edit made with Track Changes off, but the run of line breaks at
+  the file's end can differ by one with the order (known, #2318 places the inner closer). In a quote
+  or a list item the
   opener stands on a line of its own with the container's prefix, and every line of the block keeps
   it.
 - A fenced block with no closing fence runs to the end of its container, or of the file
@@ -4617,10 +4616,8 @@ for byte: one after a line it could have shared (a paragraph, a heading, an item
 definition), where the line break in front of it may be typed text; one whose old text ends in a line
 break; and an insertion's, whose line break in front is inserted text. The writer writes what it
 wrote before. An edit that writes a replacement inside the new text of one whose closer takes its
-line break, where deciding the two in one order or the other ends the document otherwise, isn't
-written (`code-end-orders.ts`, #2310): it is refused in the words of the ladder's last rung, which
-the editor asks about only where Track Changes off can make the edit, and there it can't. #2318 is
-the writer's change that will write it instead.
+line break is written too; every order reads alike, and only the line breaks at the file's end can
+differ by order (#2318 is the writer's change that will place the inner closer).
 
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the

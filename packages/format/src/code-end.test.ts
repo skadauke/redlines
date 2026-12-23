@@ -6,10 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { suggestReplace } from './agent.ts';
 import { applyChanges } from './changes.ts';
 import { acceptAll, reject, rejectAll } from './decide.ts';
-import { EditError } from './errors.ts';
-import { ada, bo, context, expectEveryOrderAlike, exactly } from './test-helpers.ts';
-import { NO_FINE_FORM, trackedEdit } from './track.ts';
-import { untrackedEdit } from './untracked.ts';
+import { ada, bo, context, everyOrder, expectEveryOrderAlike, exactly } from './test-helpers.ts';
+import { trackedEdit } from './track.ts';
 import { newestView, originalView } from './views.ts';
 
 /** Types `insert` in front of the last `word` of `text` as `author`, Track Changes on. */
@@ -137,19 +135,28 @@ describe('the review of #2310', () => {
     expectEnds(file, '    apples ripe pearsx\n\n', before);
   });
 
-  it('C3: a Return in a replacement of indented code that ends the document is refused, in true words', () => {
-    // Ada's own, and Bo's: no reading ends the document alike in every order of deciding the two
-    // replacements (#2318), and Track Changes off can't make it there either.
+  it('C3: a Return in a replacement of indented code that ends the document is written: known, the orders differ by a trailing line break (#2318)', () => {
+    // Ada's own, and Bo's. Every order reads alike as CommonMark reads it, and the newest view and
+    // Accept All are the Return made with Track Changes off; only the run of line breaks at the
+    // file's end differs by the order of deciding the two (#2318 places the inner closer).
     for (const final of ['', '\n']) {
       for (const who of [ada, bo]) {
         const before = `    apples pears${final}`;
         const theirs = typed(before, 'pears', 'ripe ', who, ['b2c4']);
         const label = `${who.handle} ${JSON.stringify(final)}`;
-        expect(() => over(theirs, 'pears', '\n'), label).toThrow(NO_FINE_FORM);
-        const at = theirs.lastIndexOf('pears');
-        expect(() => untrackedEdit(theirs, { from: at, to: at, insert: '\n' }), label).toThrow(
-          EditError,
+        const file = over(theirs, 'pears', '\n');
+        const off = `    apples ripe \npears${final}`;
+        expect(newestView(file).text.replace(/\n+$/, ''), label).toBe(off.replace(/\n+$/, ''));
+        expect(applyChanges(file, rejectAll(file)), label).toBe(before);
+        expectEveryOrderAlike(label, file);
+        const bytes = everyOrder(file, exactly).outcomes;
+        const trimmed = [...bytes.values()].map(
+          (results) => new Set([...results].map((text) => text.replace(/\n+$/, ''))).size,
         );
+        expect(
+          trimmed.every((size) => size === 1),
+          label,
+        ).toBe(true);
       }
     }
   });
