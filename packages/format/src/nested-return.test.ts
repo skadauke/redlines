@@ -114,7 +114,7 @@ describe("Return right after a container line's indentation (#2291)", () => {
         const ledger =
           comments === ''
             ? LEDGER
-            : LEDGER.replace(/  bchn: .*\n/, '').replace('-->', `${comments}-->`);
+            : LEDGER.replace(/ {2}bchn: .*\n/, '').replace('-->', `${comments}-->`);
         const lf = `1. alpha\n\n   ![a](b.png) ${mark}\n\n2. beta\n${ledger}`;
         const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
         const nl = crlf ? '\r\n' : '\n';
