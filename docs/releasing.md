@@ -157,6 +157,13 @@ A copy updates itself only when it can do so without asking anyone: a release bu
 leaves updating to the copy it installs; a copy that only an administrator could replace, and a
 test or development build, don't update. Check for Updates… says which.
 
+Installing from the disk image over a Redlines that is open asks to quit it first (Quit and
+Install). That Redlines, asked to quit, notes the documents its windows hold in its data folder
+(`left-open.json`) before it asks about unsaved edits; the installer reads the list once that
+Redlines is gone, only if it was written for this quit, removes it, and starts the installed copy
+with those documents, which it opens as it opens any file it is started with (#2352). Restart to
+update needs none of this: the window passes its documents to the new version itself.
+
 ## One-time setup
 
 These need the Apple Developer account, and admin rights on the repository. The secrets are the

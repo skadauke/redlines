@@ -72,6 +72,10 @@ mod dev_log;
 // preferences are a Mac's (see docs/platforms.md).
 #[cfg(unix)]
 mod new_install;
+// The documents open when the app was asked to quit, for the copy that replaces it (#2352). Only
+// a Mac's installer replaces a running copy; the tests run everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod left_open;
 mod recovery;
 mod session;
 mod updates;

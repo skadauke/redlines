@@ -342,6 +342,9 @@ fn copy_app(on_image: &OnImage, target: &Target) -> io::Result<()> {
     })
 }
 
+/// The documents the Redlines that was quit to make room had open, to hand to the installed copy.
+static LEFT_OPEN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
 /// The files the window hasn't taken yet, to hand to the installed copy.
 fn waiting_files(app: &AppHandle) -> Vec<OsString> {
     let opened = app.state::<crate::Opened>();
@@ -461,7 +464,18 @@ fn answered(app: &AppHandle, asked: Asked, install: bool) {
                     pid: std::process::id(),
                 };
                 let mut args = handoff.args();
-                args.extend(waiting_files(app));
+                let mut files = waiting_files(app);
+                // The documents the Redlines it replaced had open, each once (#2352).
+                let left = std::mem::take(
+                    &mut *LEFT_OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+                );
+                for file in left {
+                    let file = OsString::from(file);
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                args.extend(files);
                 let opened = run(Command::new("/usr/bin/open")
                     .arg("-n")
                     .arg(&target.path)
@@ -655,7 +669,13 @@ fn make_room(app: &AppHandle, asked: &Asked) -> bool {
     if !ask_to_quit(app, asked) {
         return false;
     }
+    let quit_asked = std::time::SystemTime::now();
     if quit_running(&target.path, &asked.identifier) {
+        // The documents it had open go to the installed copy (#2352).
+        if let Ok(folder) = app.path().app_data_dir() {
+            let left = crate::left_open::take_since(&folder, quit_asked);
+            *LEFT_OPEN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = left;
+        }
         return true;
     }
     tell(asked, still_open(target, &asked.home));

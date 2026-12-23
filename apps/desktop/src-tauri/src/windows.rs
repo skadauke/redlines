@@ -920,8 +920,23 @@ pub mod macos {
         _application: &AnyObject,
     ) -> NSApplicationTerminateReply {
         match APP.get() {
-            Some(app) => ask_windows(app),
+            Some(app) => {
+                write_left_open(app);
+                ask_windows(app)
+            }
             None => NSApplicationTerminateReply::TerminateNow,
+        }
+    }
+
+    /// Writes the documents the windows hold as the app is asked to quit, for an installer that
+    /// quits this app to replace it and starts the new copy with them (`left_open`, #2352). Written
+    /// before any window asks about unsaved edits, while every window still holds its document.
+    fn write_left_open(app: &AppHandle) {
+        let documents = app.state::<Windows>().documents();
+        if let Ok(folder) = app.path().app_data_dir()
+            && let Err(error) = crate::left_open::write(&folder, &documents)
+        {
+            eprintln!("Redlines couldn't note the open documents as it quit: {error}");
         }
     }
 
