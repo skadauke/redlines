@@ -4813,7 +4813,10 @@ tracked write.
 
 **The old text holds other people's marks.** The old text of a replacement may hold another
 person's pending marks, in a table's cells and elsewhere: they stay in the payload, and every
-order of accepting and rejecting the replacement and the marks in it reads alike (#808). The one
+order of accepting and rejecting the replacement and the marks in it reads alike (#808). The writer
+prefers a write that leaves other people's marks outside the replacement, where one holds the edit
+and reads as its newest view in every order: it writes that one, and the wider one only where none
+does (#2371, #2383); a reader of the format takes either. The one
 refusal that stays is for a mark of theirs that ends at the unit's edge without being in it, as a
 split's break right in front of the unit or an insertion right after it (`touchingOthers` of
 `widen`), where the block beside the unit (see Delimiters) does not hold it either: it is decided

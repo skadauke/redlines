@@ -6602,7 +6602,11 @@ function editsWideningAll(
   // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
   // and one beside it keeps the blank line between them, and its markers off the table's lines.
   const grid = gridEdits(text, edits);
-  if (!grid) return breakWithPrefix(text, edits, ctx, widening);
+  if (!grid) {
+    return keepTheirsOut
+      ? theirsOut(text, edits, ctx, widening)
+      : editsWideningIn(text, edits, ctx, widening);
+  }
   if (changesNothing(text, grid.edits)) {
     return { changes: grid.edits, markIds: [], extendedIds: [] };
   }
@@ -6625,6 +6629,75 @@ function editsWideningAll(
   }
   const fine = editsWideningIn(text, grid.edits, ctx, widening);
   return stands(fine) ? fine : whole();
+}
+
+/** Whether the writer tries the writes that keep other people's marks out of a replacement (#2371,
+ * #2383); off only in a test that compares with the writes before them. */
+let keepTheirsOut = true;
+
+/** `run` as the writer wrote before #2371 and #2383: for the differential that holds them. */
+export function withoutTheirsOut<T>(run: () => T): T {
+  const was = keepTheirsOut;
+  keepTheirsOut = false;
+  try {
+    return run();
+  } finally {
+    keepTheirsOut = was;
+  }
+}
+
+/**
+ * A write that holds another person's pending marks in the old text of the author's replacement
+ * (format §3.12, #808) is written again, with the same ids, as a replacement that leaves them out of
+ * its old text, where the unit allows one (#2383): their marks stay theirs to decide, beside it. It
+ * is kept only where it folds nothing and reads as its newest view in every order; elsewhere the
+ * first write stands. No refusal and no ask is added.
+ */
+function theirsOut(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const first: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  const written = breakWithPrefix(text, edits, first, widening);
+  // A mark held in a replacement's old text is written in the payload's encoding: none, none held.
+  if (!widening || !written.changes.some((change) => change.insert.includes('<!-\\-'))) {
+    return written;
+  }
+  if (!foldsOthers(text, written.changes, ctx.author.handle)) return written;
+  let next = 0;
+  const again: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  let apart: TrackedEdits | undefined;
+  try {
+    apart = widenedAtOnce(text, edits, again, false, false, true);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+  }
+  return apart &&
+    !foldsOthers(text, apart.changes, ctx.author.handle) &&
+    !readsOtherMicromark(text, apart.changes)
+    ? apart
+    : written;
 }
 
 /**
