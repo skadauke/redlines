@@ -106,6 +106,10 @@ describe('⌘↩ where a paragraph in the item can’t be written as it is: what
     ['twice, in a quote', '> - one‸⏎> - two⏎⏎after⏎', 2, '> - one⏎>⏎> x‸⏎>⏎> - two⏎⏎after⏎'],
     ['twice, a numbered list', '1. a‸⏎2. b⏎', 2, '1. a⏎⏎x‸⏎⏎2. b⏎'],
     ['twice, the last item before text', '- one⏎- two‸⏎⏎after⏎', 2, '- one⏎- two⏎⏎x‸⏎⏎after⏎'],
+    // A lazy line in the paragraph: the format can't write the new paragraph after it. A new item.
+    ['a lazy line in the paragraph', '- a one⏎lazy two‸⏎- b⏎', 1, '- a one⏎lazy two⏎- x‸⏎- b⏎'],
+    // (A task's second line, indented, is the item's: a paragraph in it, as ever.)
+    ['a task of two lines', '- [ ] a⏎  two‸⏎- [ ] b⏎', 1, '- [ ] a⏎  two⏎⏎  x‸⏎- [ ] b⏎'],
     // A tab after the marker: the new paragraph's indent would read otherwise. A new item.
     ['a tab after the marker', '-\ta one‸⏎-\tb two⏎', 1, '-\ta one⏎-\tx‸⏎-\tb two⏎'],
   ];

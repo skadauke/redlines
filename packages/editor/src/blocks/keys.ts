@@ -1254,6 +1254,16 @@ function opensInItem(state: EditorState, block: Block | null): block is Block {
   if (state.sliceDoc(block.lines.from, block.lines.to).replace(ITEM_PREFIX, '').trim() === '') {
     return false;
   }
+  // A lazy line in the paragraph (one not indented to the item's text): the format can't write the
+  // new paragraph after it as it is, and would replace the list. A new item, as Return makes.
+  const cont = state
+    .sliceDoc(first.from, block.containers.at(-1)?.prefix.to ?? first.from)
+    .replace(/\[[ xX]\][ \t]*$/, '')
+    .replace(/[-+*]|\d{1,9}[.)]/, (marker) => ' '.repeat(marker.length));
+  const lastLine = state.doc.lineAt(block.lines.to).number;
+  for (let n = first.number + 1; n <= lastLine; n++) {
+    if (!state.doc.line(n).text.startsWith(cont)) return false;
+  }
   // A tab after the item's marker: the new paragraph's indent would be read otherwise (#2230).
   if (/^(?:[ \t]*>)*[ \t]*(?:[-+*]|\d{1,9}[.)])\t/.test(first.text)) return false;
   // Where another person's change is in the list (or in the quote round it), turning the list loose
