@@ -6294,7 +6294,7 @@ the same way (the Quarto check's guards, [research](research/quarto-check.md), s
 - **A grid table holds no marker,** and every edit in or beside one leaves it a grid table, in the
   file and in both views. This is tested, not proved (`grid-table.test.ts`, which also draws edits at
   random): what is written is read back by the library's own reader of grid tables, `trace` in
-  `grid-table.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
+  `grid-read.ts`, which finds cells as pandoc does, from each corner right along the rule, down the
   bars, and left and up again, and which takes no grid that leaves a part of itself in no cell
   (pandoc does, and misreads it). The Quarto check ([research](research/quarto-check.md)) has pandoc
   itself read what was written.
