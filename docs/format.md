@@ -3082,7 +3082,17 @@ A new paragraph.<!--split v2pc-->
   form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
   widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
   the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
-  #2471).
+  #2471). But where the pieces would leave a prefix that joins two blocks (a range from right after
+  a heading's `#`s that reaches a later block's line, or one that ends at a quote's or an item's
+  line or in its prefix), the blocks are deleted as blocks, as above, the heading with its `#`s and
+  the other person's marks standing on blocks of their own, so that the next block keeps its kind
+  (#2532). That form is kept only where each of the author's new marks can be accepted alone and
+  rejected alone, as written and after any one decision of the other person's marks: their pending
+  substitution or deletion in the heading leaves no such form (accepting the deletion would put a
+  marker at the start of a line of a paragraph). There the deletion is written in pieces, as
+  above, where its newest view reads as Track Changes off makes it, and is otherwise widened
+  (§3.12), or refused where no unit holds it, and the editor asks to make it with Track Changes off
+  (#2555).
 - Text typed over a range that starts a line's text and holds another person's insertion or
   replacement takes the place of the range's first piece, as its replacement, and the other pieces
   are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed

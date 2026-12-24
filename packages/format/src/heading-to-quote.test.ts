@@ -3,11 +3,16 @@
 // lines (`othersTextWithin` at the top level), and the last piece took the break with the quote's
 // `> `: the heading kept its `## ` and took the quote's first line. Where the range ends at a
 // container's line, the blocks are deleted as blocks again, the heading with its `## `, and the
-// quote stays a quote (format §3.4).
+// quote stays a quote (format §3.4). That form is kept only where each of the author's new marks
+// can be accepted and rejected alone (#2555's review): with another person's substitution or
+// deletion in the heading it can't, and the deletion is written in pieces where they read as Track
+// Changes off makes it, or else widened or refused, never joined.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { accept, reject } from './decide.ts';
+import { EditError } from './errors.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, context, file } from './test-helpers.ts';
@@ -18,6 +23,39 @@ import { readsOtherMicromark } from './widen.ts';
 
 const IDS = ['vsbr', 'vsbs', 'vsbt', 'vsbu'];
 const viewOf = (text: string) => newestView(text).text.replace(/\s+$/, '');
+
+/**
+ * Each new mark of `after` (not in `before`; no comment) accepted alone and rejected alone, in the
+ * file and after any one decision of another person's mark: none is refused. `expectSound` reads
+ * every order that can be made, and so doesn't see a decision that throws.
+ */
+function expectEachDecidedAlone(label: string, before: string, after: string): void {
+  const known = new Set(parse(before).marks.map((mark) => mark.id));
+  const marks = parse(after).marks.filter((mark) => mark.kind !== 'cmt');
+  const fresh = marks.filter((mark) => !known.has(mark.id)).map((mark) => mark.id);
+  const states: [string, string][] = [['as written', after]];
+  for (const mark of marks) {
+    if (!known.has(mark.id) || mark.kind === 'hl') continue;
+    for (const decide of [accept, reject]) {
+      try {
+        states.push([`${mark.id} ${decide.name}ed`, applyChanges(after, decide(after, mark.id))]);
+      } catch (error) {
+        if (!(error instanceof EditError)) throw error;
+      }
+    }
+  }
+  for (const [state, text] of states) {
+    const present = new Set(parse(text).marks.map((mark) => mark.id));
+    for (const id of fresh.filter((one) => present.has(one))) {
+      for (const decide of [accept, reject]) {
+        expect(
+          () => decide(text, id),
+          `${label}: ${id} ${decide.name}ed alone, ${state}`,
+        ).not.toThrow();
+      }
+    }
+  }
+}
 
 describe('a deletion from a heading’s text to a quote’s line, over other people’s text (#2532)', () => {
   const shapes: [string, string, Record<string, string>, string][] = [
@@ -79,27 +117,20 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
   });
 
   it('the random suite’s document at seed 206: a heading under front matter, then a paragraph', () => {
-    // `track.test.ts` at REDLINES_SEED=206, step 1: Delete from the heading's text, over Bo's and
-    // Cy's marks, to the paragraph under it; the paragraph stays a paragraph.
+    // `track.test.ts` at REDLINES_SEED=206, step 1: Delete from the heading, over Bo's and Cy's
+    // marks, to the paragraph under it. The blocks deleted as blocks leave the author's deletion
+    // undecidable alone while Bo's substitution is pending, and the pieces keep the heading's `## `
+    // on the paragraph: refused, and the editor asks.
     const seed = JSON.parse(
       readFileSync(new URL('./fixtures/track-seed-206.json', import.meta.url), 'utf8'),
-    ) as {
-      text: string;
-      edit: TextChange;
-      author: string;
-      view: string;
-      wanted: { blocks: TextChange };
-    };
+    ) as { text: string; edit: TextChange; author: string };
     const ctx: EditContext = {
       author: { handle: seed.author, name: seed.author },
       time: '2026-11-01T10:00Z',
     };
-    const changes = trackedEdit(seed.text, seed.edit, ctx);
-    const after = applyChanges(seed.text, changes);
-    expect(viewOf(after)).toBe(applyChanges(seed.view, [seed.wanted.blocks]).replace(/\s+$/, ''));
-    // The write before #2471, byte for byte but for its id: the heading is deleted with its `## `,
-    // and the marks in it stand on blocks of their own.
-    expect(after).toMatch(/\.\.\.\n<!--del [a-z0-9]{4} ## gamma -->\n\n<!--ins j9v2-->\n\n/);
+    expect(() => trackedEdit(seed.text, seed.edit, ctx)).toThrow(
+      /joining the blocks after it to the text above, around .+'s /,
+    );
   });
 
   it('a heading, Bo’s text, and the paragraph under it: the paragraph is no heading', () => {
@@ -116,17 +147,123 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
     expect(readsOtherMicromark(text, changes)).toBe(false);
   });
 
-  it('the random suite’s document at seed 73: the heading goes with its `## `', () => {
+  it('the random suite’s document at seed 73: refused, never the quote’s line on the heading', () => {
     // `track.test.ts` at REDLINES_SEED=73: a heading, a callout and a quote, with pending marks of
-    // three people in every block; Delete from the heading's text to the quote's line.
+    // three people in every block; Delete from the heading's text to the quote's line. The blocks
+    // can't be decided alone, the pieces put the quote's line on the heading: refused.
     const seed = JSON.parse(
       readFileSync(new URL('./fixtures/track-seed-73.json', import.meta.url), 'utf8'),
-    ) as { text: string; edit: TextChange; view: string; wanted: { blocks: TextChange } };
+    ) as { text: string; edit: TextChange };
     const ctx: EditContext = { author: ada, time: '2026-11-01T10:00Z' };
-    const changes = fineEdit(seed.text, seed.edit, ctx);
-    const after = applyChanges(seed.text, changes);
-    const want = applyChanges(seed.view, [seed.wanted.blocks]);
-    expect(viewOf(after)).toBe(want.replace(/\s+$/, ''));
-    expect(readsOtherMicromark(seed.text, changes)).toBe(false);
+    expect(() => fineEdit(seed.text, seed.edit, ctx)).toThrow(
+      /joining the blocks after it to the text above, around .+'s /,
+    );
   });
+});
+
+describe('the same deletion over Bo’s substitution or deletion in the heading (#2555’s review)', () => {
+  const marks: Record<string, string> = {
+    sub: '<!--sub k3x9 old-->new<!--/k3x9-->',
+    del: 'new<!--del k3x9  old-->',
+    ins: '<!--ins k3x9-->new<!--/k3x9-->',
+  };
+  const between: Record<string, string> = {
+    none: '',
+    para: 'Para <!--ins k3x8-->more<!--/k3x8--> text.\n\n',
+  };
+  const next: Record<string, string> = {
+    para: 'Under new line.',
+    quote: '> Quote new line.',
+    list: '- Item new line.',
+    setext: 'Next line\n---',
+  };
+  for (const eol of ['\n', '\r\n']) {
+    for (const [kind, mark] of Object.entries(marks)) {
+      for (const [gap, para] of Object.entries(between)) {
+        for (const [shape, block] of Object.entries(next)) {
+          for (const write of [trackedEdit, fineEdit]) {
+            const label = `${kind} in the heading, ${gap} between, then a ${shape}, ${write.name}${eol === '\n' ? '' : ', CRLF'}`;
+            it(label, () => {
+              const body = `## Head ${mark} words\n\n${para}${block}`;
+              const text = file(body, { k3x9: 'bo', k3x8: 'bo' }).replaceAll('\n', eol);
+              const from = text.indexOf('Head');
+              const to = text.indexOf(block.slice(0, 4));
+              let changes: TextChange[];
+              try {
+                changes = write(text, { from, to, insert: '' }, context(ada, IDS));
+              } catch (error) {
+                // Refused, in words: the editor asks to make it with Track Changes off.
+                expect(error).toBeInstanceOf(EditError);
+                return;
+              }
+              const after = applyChanges(text, changes);
+              // Never the next block's line on the heading but as Track Changes off joins it.
+              expect(readsOtherMicromark(text, changes)).toBe(false);
+              for (const id of ['k3x9', 'k3x8']) {
+                if (!text.includes(id)) continue;
+                const held = parse(after).marks.find((one) => one.id === id);
+                if (held) expect(held.entry.by).toBe('bo');
+              }
+              // (Every order is not read here: at the body's start some leave blank lines there,
+              // #2487's, and Bo's deletion beside Ada's in pieces leaves a space in one order, as
+              // on the Epic; #2555's review harness reads them.)
+              expectEachDecidedAlone(label, text, after);
+            });
+          }
+        }
+      }
+    }
+  }
+});
+
+describe('the words of the refusal', () => {
+  it('name whose change it is', () => {
+    const text = file('## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n> Quote new line.', {
+      k3x9: 'bo',
+    });
+    const edit = { from: text.indexOf('Head'), to: text.indexOf('> Quote'), insert: '' };
+    expect(() => fineEdit(text, edit, context(ada, IDS))).toThrow(
+      /joining the blocks after it to the text above, around Bo Chen's replacement\.$/,
+    );
+  });
+});
+
+// A timing test, run with REDLINES_COST set as the others are: a busy machine can't time it. The
+// check that each of the author's marks can be decided alone (`eachDecidable`) tries the other
+// people's marks in the span the write covers, not every mark in the file: a long file with Bo's
+// marks in many other paragraphs costs what it costs without them.
+describe.skipIf(!process.env['REDLINES_COST'])('the cost of the blocks form’s check', () => {
+  it('does not grow with other people’s marks elsewhere in the file', () => {
+    const make = (theirs: boolean) => {
+      const marks: Record<string, string> = { k3x9: 'bo' };
+      const above = Array.from({ length: 4000 }, (_, i) => {
+        if (!theirs || i % 10 !== 3)
+          return `Para ${i} of the long file, which goes on for a while.`;
+        const id = `b${i.toString(36).padStart(3, '0')}`;
+        marks[id] = 'bo';
+        return `Para ${i} with <!--ins ${id}-->Bo's<!--/${id}--> words.`;
+      }).join('\n\n');
+      return file(
+        `${above}\n\n## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n- Item line.`,
+        marks,
+      );
+    };
+    const time = (text: string) => {
+      const edit = { from: text.indexOf('Head'), to: text.indexOf('- Item'), insert: '' };
+      const runs: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        const t = performance.now();
+        try {
+          trackedEdit(text, edit, context(ada, IDS));
+        } catch {
+          // Refused or written: the time is what is held.
+        }
+        runs.push(performance.now() - t);
+      }
+      return runs.slice(1).sort((a, b) => a - b)[1]!;
+    };
+    const without = time(make(false));
+    const withTheirs = time(make(true));
+    expect(withTheirs).toBeLessThan(without * 1.5 + 50);
+  }, 600_000);
 });
