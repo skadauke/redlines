@@ -639,6 +639,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ['packages/format/src/formatting.ts', 'BOX_START', 'widen', 'inventory #149'],
   [
     'packages/format/src/formatting.ts',
+    'codeAcrossAnchor(name, comment)',
+    'keep',
+    "#2493 round 2: Code over part of another person's highlight or comment grows their anchor to the code span's edges (format §5, #1601) and is written; refused, in words that name it, only where §5 places no such anchor (a backtick or `*`, `_`, `~` right outside the span) or the file already has their marker starting a line of text (`line-start-marker`), where no format mark beside it reads right in every order. It replaces THEIRS_FIRST there, which named a decision that doesn't exist",
+  ],
+  [
+    'packages/format/src/formatting.ts',
     "Front matter can't be formatted.",
     'disable',
     'inventory #140',
@@ -661,7 +667,19 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/formatting.ts',
     'TAKES_IN',
     'alert',
-    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+    "#2322's review, and #2488 for every inline format: an inline format change with no fine form and no narrower write that leaves their change out, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'THEIRS_FIRST',
+    'alert',
+    "#2488: the same inline format change where the change made without tracking can't keep their mark either (a selection that reaches into their insertion, Bold off or Clear on their own pending bold): theirs is in its way, and the editor asks whether to accept it, as a key asks (`pendingInTheWay`, #1601), never folds it",
+  ],
+  [
+    'packages/format/src/takes-in.ts',
+    'THEIRS_FIRST',
+    'alert',
+    'the words of the refusal in formatting.ts above, where it is thrown',
   ],
   [
     'packages/format/src/formatting.ts',
@@ -1359,6 +1377,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'a notice that tells, or shows an error that has its own tier',
   ],
   ['plugins/formatting/src/index.ts', 'ALREADY_CODE', 'disable', 'already a code block'],
+  [
+    'plugins/formatting/src/index.ts',
+    'said',
+    'info',
+    "#2493 round 2, not a refusal; the notice after Code that took another person's highlight or comment out to the code span's edges, which says so (`drainAnchorNotices`)",
+  ],
   [
     'plugins/formatting/src/index.ts',
     'ITEMS_LEFT(...whoseMarks(theirs))',

@@ -77,6 +77,7 @@ export {
   QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
   TAKES_IN,
 } from './format-blocks.ts';
+export { THEIRS_FIRST } from './takes-in.ts';
 export { parseFormatOps } from './format-ops.ts';
 export { THEIRS_TAKEN_IN } from './takes-in.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
@@ -91,6 +92,7 @@ export type {
 export {
   CODE_LINK,
   CODE_PICTURE,
+  drainAnchorNotices,
   fineFormat,
   trackedFormat,
   trackedFormatRanges,

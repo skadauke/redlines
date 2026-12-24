@@ -12,3 +12,9 @@ export const TAKES_IN =
  * person's pending change into its old text (#2445): their change is in its way, and the editor
  * asks whether to accept it and make the edit (`pendingInTheWay`). */
 export const THEIRS_TAKEN_IN = "This edit would take another person's pending change into yours.";
+
+/** Why an inline format change is refused where its replacement would take in another person's
+ * pending change and the change made without tracking can't keep theirs either (#2488): it is theirs
+ * to decide first. The editor asks whether to accept it (`pendingInTheWay`). */
+export const THEIRS_FIRST =
+  "This change would take in another person's pending change. Accept or reject it first.";
