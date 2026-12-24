@@ -3,6 +3,8 @@
 // Track Changes off makes it, and `widen` writes that. `trackedEdits` tries it when its own
 // writing is refused, in the places whose lane has been built (`widen-scope.ts`).
 
+import { blankBefore } from './blank-lines.ts';
+import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { maxOf, minOf } from './many.ts';
 import { becomesHeading, itemMarkerLine, marksAround, stretchAround } from './fine-crossing.ts';
@@ -233,28 +235,49 @@ function apartFrom(
     const done = withTheirsAround(() => widen(text, edits, ctx, false, blocks));
     const kept = apart(done, ctx.author.handle);
     if (!kept) return undefined;
-    const after = parse(done.text);
-    const standing = new Set(after.marks.map((mark) => mark.id));
-    if (!parse(text).marks.every((mark) => standing.has(mark.id))) return undefined;
-    if (readsOtherMicromark(text, kept.changes)) return undefined;
-    // From the block before the replacement, where a mark of theirs at its edge stands, to its end:
-    // every order of deciding them reads as its newest view, and gives one text (#107).
-    const end = parse(text).ledgerRange?.from ?? Infinity;
-    const body = kept.changes.filter((change) => change.from < end);
-    const at = minOf(body.map((change) => change.from));
-    // The changes are in the order of the text, so the last one ends where the stretch does.
-    let shift = 0;
-    for (const change of body) shift += change.insert.length - (change.to - change.from);
-    const to = maxOf(body.map((change) => change.to)) + shift;
-    const from = Math.max(0, done.text.lastIndexOf('\n\n', Math.max(0, at - 2)));
-    if (ordersReadNear(done.text, from, to) !== 'alike' || ordersDifferNear(done.text, from, to)) {
-      return undefined;
-    }
+    if (!keepsTheirsOut(text, kept.changes)) return undefined;
     return kept;
   } catch (error) {
     if (error instanceof Untrackable || error instanceof EditError) return undefined;
     throw error;
   }
+}
+
+/**
+ * Whether `changes`, a write tried in place of one that holds another person's marks in a
+ * replacement's old text, leaves every mark of `text` standing outside a payload, is read by
+ * micromark as its newest view, and reads alike in every order of deciding the marks around it,
+ * as one text (#107, #2411, #2448).
+ */
+export function keepsTheirsOut(text: string, changes: readonly TextChange[]): boolean {
+  return theirsOutRead(text, changes) === 'alike';
+}
+
+/**
+ * `keepsTheirsOut`, told apart: 'alike' where it holds; 'unread' where every condition holds but
+ * the stretch has more marks than are read in every order; 'otherwise' elsewhere.
+ */
+export function theirsOutRead(
+  text: string,
+  changes: readonly TextChange[],
+): 'alike' | 'otherwise' | 'unread' {
+  const file = applyChanges(text, changes);
+  const standing = new Set(parse(file).marks.map((mark) => mark.id));
+  if (!parse(text).marks.every((mark) => standing.has(mark.id))) return 'otherwise';
+  if (readsOtherMicromark(text, changes)) return 'otherwise';
+  // From the block before the change, where a mark of theirs at its edge stands, to its end.
+  const end = parse(text).ledgerRange?.from ?? Infinity;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return 'alike';
+  const at = minOf(body.map((change) => change.from));
+  // The changes are in the order of the text, so the last one ends where the stretch does.
+  let shift = 0;
+  for (const change of body) shift += change.insert.length - (change.to - change.from);
+  const to = maxOf(body.map((change) => change.to)) + shift;
+  const from = blankBefore(file, Math.max(0, at - 2))?.from ?? 0;
+  const read = ordersReadNear(file, from, to);
+  if (read !== 'alike') return read;
+  return ordersDifferNear(file, from, to) ? 'otherwise' : 'alike';
 }
 
 /**
