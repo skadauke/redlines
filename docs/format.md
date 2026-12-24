@@ -5369,7 +5369,8 @@ the author's insertion opened at the end of the blank line above and their split
 opener (`> -`⏎`><!--ins d4nj--><!--split thgm-->`⏎`> x<!--/d4nj-->`⏎`>`⏎`> two`). The two are one
 suggestion, in one group, decided together, as the pair above is: alone, the split would leave the
 insertion's opener alone on its line once accepted, and at the start of the text's line once
-rejected. Deciding either of their ids decides both.
+rejected. Deciding either of their ids decides both, in the editor and on the
+command line.
 
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret
