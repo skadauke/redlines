@@ -53,3 +53,31 @@ describe('Return at a quote’s end above an HTML comment line (#2417)', () => {
         if (keys.length > 1) expect(newestView(on.file).text).toBe(newestView(off.file).text);
       });
 });
+
+// The ledger's opening line with one line break before it, which a reader takes as the ledger
+// (format §5.1, §9.5), is no HTML line of the person's: Return twice there writes as on the Epic
+// (the review of #2433).
+describe('Return twice at a quote’s end right above the ledger (#2417)', () => {
+  const LEDGER = '<!-- redlines⏎version: 1⏎marks:⏎  k3x9: {by: bo, at: 2026-10-31T09:30Z}⏎-->⏎';
+  const docs = [`> text here‸⏎${LEDGER}`, `> text <!--ins k3x9-->new <!--/k3x9-->here‸⏎${LEDGER}`];
+  for (const doc of docs)
+    for (const crlf of [false, true])
+      it(`${doc.includes('k3x9-->new') ? 'Bo’s insertion' : 'no mark'}, ${crlf ? 'CRLF' : 'LF'}`, () => {
+        const text = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: doc,
+          doc: text,
+          keys: ['Enter', 'Enter'],
+          tc: true,
+          expect: {},
+        });
+        expect(on.refusals).toEqual([]);
+        const eol = crlf ? '\r\n' : '\n';
+        expect(
+          on.file.startsWith(
+            `> text ${doc.includes('k3x9-->new') ? '<!--ins k3x9-->new <!--/k3x9-->' : ''}here${eol}`,
+          ),
+        ).toBe(true);
+        expect(newestView(on.file).text.replaceAll('\r', '')).toMatch(/^> text (?:new )?here\n/);
+      });
+});
