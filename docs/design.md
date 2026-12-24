@@ -539,9 +539,12 @@ The window, on the desktop:
   typing stops, one block type at a time, and at once when a menu opens, the palette asks, or a
   key or click runs a command. Until then a type keeps the gray it last showed, so typing never
   waits on them, and a command run from a stale item still gets the format's real answer. Code is
-  grayed, with the format's words, where the selection holds a whole picture or autolink and the
-  format refuses it there: it would show the Markdown in place of the picture or the link (#2083).
-  Over a link with text it goes in the link's text, which reads as code and stays a link.
+  grayed, with the format's words, where the selection is a picture, a linked picture or an
+  autolink and nothing else: it would show the Markdown in place of the picture or the link (#2083).
+  The gray is read from the syntax tree, never from a write of the format, so a selection of a
+  whole long file costs no more than its nodes (#2322). Over a link with text Code goes in the
+  link's text, which reads as code and stays a link; text beside a whole picture or autolink takes
+  the code, and the picture or the link is left as it is.
   Table (#552) is in the bar only with the caret in a
   table. Its header says where the caret is or what is selected ("Table · Row 2, column 2", "Row 3
   selected", "2 columns selected", "Whole table selected"). Its menu is two sides, Row and Column,

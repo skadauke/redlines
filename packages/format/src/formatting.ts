@@ -159,10 +159,8 @@ const JOINS_MARKED =
 
 /** Code on a picture or a link writes its Markdown source in code, which shows in place of the
  * picture or the link (#2083). */
-export const CODE_PICTURE =
-  "Code would show the picture's Markdown instead of the picture. Select only the text beside it.";
-export const CODE_LINK =
-  "Code would show the link's Markdown instead of the link. Select only the text beside it.";
+export const CODE_PICTURE = "Code would show the picture's Markdown instead of the picture.";
+export const CODE_LINK = "Code would show the link's Markdown instead of the link.";
 const IN_CODE_SPAN = "Text inside code can't be formatted. Select the whole code span instead.";
 
 const IN_VERBATIM = "Text inside code, an HTML block or an HTML comment can't be formatted.";
@@ -696,52 +694,6 @@ function refuseInComment(layout: Layout, clamp: Piece): void {
   }
 }
 
-/** What Code on the selection would show the Markdown of, a picture's or a link's, for the words of
- * its refusal where Markdown would read it otherwise (#2083); undefined outside a Code command. */
-let codeShown: string | undefined;
-
-/** Notes where Code would show a picture's or a link's Markdown in place of it: the selection holds
- * some of one, and not only of its text (code there reads as code in the link). A picture, linked or
- * not, is named first. What is in code already is no picture or link. */
-function noteSourceShown(layout: Layout, clamp: Piece): void {
-  for (const hit of layout.hits) {
-    if (hit.to <= clamp.from || clamp.to <= hit.from) continue;
-    const inner = hit.text ?? hit.alt;
-    if (inner && inner.from <= clamp.from && clamp.to <= inner.to) continue;
-    const reference = hit.kind === 'reference';
-    if (
-      hit.kind === 'image' ||
-      (reference && layout.v.slice(Math.max(0, hit.from - 1), hit.from + 1).includes('!'))
-    )
-      codeShown = CODE_PICTURE;
-    else if (
-      (hit.kind === 'link' || hit.kind === 'autolink' || reference) &&
-      codeShown !== CODE_PICTURE
-    ) {
-      codeShown = CODE_LINK;
-    }
-  }
-}
-
-/** `run`, whose refusal of Code where Markdown would read it otherwise names the picture or the link
- * whose Markdown Code would show (#2083). Only the words change: what is written, and what is
- * refused, is as it was. */
-function namingSource<T>(op: FormatOp, run: () => T): T {
-  if (op.kind !== 'inline' || op.format !== 'code' || !op.on) return run();
-  const outer = codeShown;
-  codeShown = undefined;
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof EditError && error.message === READS_OTHERWISE && codeShown) {
-      throw refused(codeShown);
-    }
-    throw error;
-  } finally {
-    codeShown = outer;
-  }
-}
-
 /**
  * Throws unless the tags of `format` in a piece are whole pairs, so that the pair a change writes
  * around it pairs with each other: a closing tag with no opening tag in the piece would close the
@@ -764,7 +716,6 @@ function assertPaired(layout: Layout, piece: Piece, format: InlineFormat): void 
 /** Formats that are off in `clamp` turned on: what has it already is left out. */
 function planOn(planning: Planning, layout: Layout, clamp: Piece, format: InlineFormat): Step[] {
   if (format !== 'code') refuseInCode(layout, clamp);
-  else noteSourceShown(layout, clamp);
   refuseInComment(layout, clamp);
   const start = trimmed(layout, clamp);
   if (!start) return [];
@@ -774,15 +725,35 @@ function planOn(planning: Planning, layout: Layout, clamp: Piece, format: Inline
     if (other === format) skip.push({ from: open.from, to: close.to });
   }
   // Code over a link's syntax goes in the link's text instead: the link stays, and its text reads
-  // as code (`[`a`](u)`), as code on the text alone writes it (#2083 review). A picture, whose
-  // alt text isn't shown, and an autolink, which has no text apart from its address, are left to
-  // the rules below.
+  // as code (`[`a`](u)`), as code on the text alone writes it (#2083 review). A picture (linked or
+  // not), whose alt text isn't shown, and an autolink, which has no text apart from its address,
+  // are skipped whole: the text beside them takes the code (#2322's review). Where nothing else is
+  // selected, Code is refused with the picture's or the link's words.
   const linkTexts: Range[] = [];
+  let shown: string | undefined;
   if (format === 'code') {
+    const pictures = layout.hits.filter(
+      (hit) =>
+        hit.kind === 'image' ||
+        (hit.kind === 'reference' &&
+          layout.v.slice(Math.max(0, hit.from - 1), hit.from + 1).includes('!')),
+    );
+    const holdsPicture = ({ text }: (typeof layout.hits)[number]) =>
+      !!text && pictures.some((p) => text.from <= p.from && p.to <= text.to);
     for (const hit of layout.hits) {
-      if ((hit.kind !== 'link' && hit.kind !== 'reference') || !hit.text) continue;
       if (hit.to <= start.from || start.to <= hit.from) continue;
-      if (layout.v.slice(Math.max(0, hit.from - 1), hit.from + 1).includes('!')) continue;
+      const picture = pictures.includes(hit) || holdsPicture(hit);
+      if (picture || hit.kind === 'autolink') {
+        const inner = hit.text ?? hit.alt;
+        if (!picture && inner && inner.from <= start.from && start.to <= inner.to) continue;
+        // A picture by reference starts at its `!`, one before the hit.
+        const bang = hit.kind === 'reference' && pictures.includes(hit) ? 1 : 0;
+        skip.push({ from: hit.from - bang, to: hit.to });
+        if (picture) shown = CODE_PICTURE;
+        else shown ??= CODE_LINK;
+        continue;
+      }
+      if ((hit.kind !== 'link' && hit.kind !== 'reference') || !hit.text) continue;
       if (hit.text.from <= start.from && start.to <= hit.text.to) continue;
       skip.push({ from: hit.from, to: hit.text.from }, { from: hit.text.to, to: hit.to });
       linkTexts.push(hit.text);
@@ -798,6 +769,7 @@ function planOn(planning: Planning, layout: Layout, clamp: Piece, format: Inline
   }
   const nesters = nestersFor(planning, layout, format);
   const holders = holdersIn(planning, layout);
+  let wrapped = 0;
   for (const free of without(overAtoms(layout, start), skip)) {
     for (const cut of nested(layout, free, nesters)) {
       let piece = aroundSyntax(layout, cut, nesters);
@@ -807,8 +779,10 @@ function planOn(planning: Planning, layout: Layout, clamp: Piece, format: Inline
       assertPaired(layout, piece, format);
       const [left, right] = syntaxFor(format, layout.v.slice(piece.from, piece.to));
       steps.push(wrapStep(planning, layout, holders, piece, left, right, `+${format}`));
+      wrapped++;
     }
   }
+  if (shown && wrapped === 0) throw refused(shown);
   return steps;
 }
 
@@ -2508,12 +2482,10 @@ export function trackedFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return namingSource(op, () =>
-    withDialect(ctx.dialect, () =>
-      op.kind === 'quote'
-        ? quoteTracked(text, range, op.on, ctx)
-        : formatOrWidened(text, range, op, ctx),
-    ),
+  return withDialect(ctx.dialect, () =>
+    op.kind === 'quote'
+      ? quoteTracked(text, range, op.on, ctx)
+      : formatOrWidened(text, range, op, ctx),
   );
 }
 
@@ -2535,9 +2507,50 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
       (cause) =>
         cause instanceof EditError && cause.message === BOX_IN_HEADING
           ? boxOverHeading(text, range, op, recorded.replay, cause)
-          : widenedCellFormat(text, [range], op, recorded.replay(), cause),
+          : keepingOthers(
+              text,
+              range,
+              op,
+              widenedCellFormat(text, [range], op, recorded.replay(), cause),
+              ctx,
+            ),
     );
   }
+}
+
+/** Whether `op` is Code on a selection whose lines hold a link, a picture or an autolink, where
+ * the Epic refused Code before #2322 wrote it: there a replacement never takes in another person's
+ * change. Elsewhere the replacement stays as it was (an older family, #2190). */
+function codeBesideSource(text: string, range: Range, op: FormatOp): boolean {
+  if (op.kind !== 'inline' || op.format !== 'code' || !op.on) return false;
+  const from = text.lastIndexOf('\n', range.from - 1) + 1;
+  const end = text.indexOf('\n', range.to);
+  const lines = text.slice(from, end < 0 ? text.length : end).replace(/<!--[^]*?-->/g, '');
+  return /\]\(|\]\[|<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[^\s<>@]+@[^\s<>]+>/.test(lines);
+}
+
+/**
+ * `done`, a replacement of the unit that holds a format change, unless its old text would take in
+ * another person's pending change or comment: accepting the replacement would accept it for them,
+ * and its new text would hold it as plain text (#2322's review). There the editor asks to make the
+ * change without tracking, which keeps their change as it is (`TAKES_IN`).
+ */
+function keepingOthers(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  done: TrackedEdits,
+  ctx: EditContext,
+): TrackedEdits {
+  if (!codeBesideSource(text, range, op)) return done;
+  if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle))
+    return done;
+  const parsed = parse(applyChanges(text, done.changes));
+  const replaced = parsed.marks.some(
+    (mark) => mark.kind === 'sub' && done.markIds.includes(mark.id),
+  );
+  if (!replaced) return done;
+  throw new EditError(TAKES_IN);
 }
 
 /**
@@ -2625,12 +2638,10 @@ export function fineFormat(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return namingSource(op, () =>
-    withDialect(ctx.dialect, () =>
-      op.kind === 'quote'
-        ? quoteTracked(text, range, op.on, ctx)
-        : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
-    ),
+  return withDialect(ctx.dialect, () =>
+    op.kind === 'quote'
+      ? quoteTracked(text, range, op.on, ctx)
+      : formatTracked(text, [range], op, ctx, LEAVING_MARKS_APART),
   );
 }
 
@@ -2651,26 +2662,24 @@ export function trackedFormatRanges(
   op: FormatOp,
   ctx: EditContext,
 ): TrackedEdits {
-  return namingSource(op, () =>
-    withDialect(ctx.dialect, () => {
-      if (op.kind === 'quote') {
-        const [range, ...more] = ranges;
-        if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
-        return quoteTracked(text, range, op.on, ctx);
-      }
-      const recorded = recordIds(ctx);
-      try {
-        return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
-      } catch (error) {
-        return afterRefusal(
-          error,
-          text,
-          () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-          (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
-        );
-      }
-    }),
-  );
+  return withDialect(ctx.dialect, () => {
+    if (op.kind === 'quote') {
+      const [range, ...more] = ranges;
+      if (!range || more.length > 0) throw new TypeError('A quote is asked of one range.');
+      return quoteTracked(text, range, op.on, ctx);
+    }
+    const recorded = recordIds(ctx);
+    try {
+      return formatTracked(text, ranges, op, recorded.ctx, LEAVING_MARKS_APART);
+    } catch (error) {
+      return afterRefusal(
+        error,
+        text,
+        () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
+        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
+      );
+    }
+  });
 }
 
 /** A range that lies in the text, or the error every writer throws for one that doesn't. */
@@ -3594,14 +3603,12 @@ export function untrackedFormat(
   op: FormatOp,
   ctx: UntrackedContext = {},
 ): TextChange[] {
-  return namingSource(op, () => {
-    const grid = withDialect(ctx.dialect, () =>
-      gridFormatted(text, range, op, (part) =>
-        formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
-      ),
-    );
-    return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
-  });
+  const grid = withDialect(ctx.dialect, () =>
+    gridFormatted(text, range, op, (part) =>
+      formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
+    ),
+  );
+  return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
 }
 
 /**
@@ -3974,20 +3981,37 @@ function formatUntrackedIn(
       }
     }
     // From the end, so that what comes first is where it was, unless a repair moved it.
-    let todo: (TextChange & { was?: string })[] = inOrder(edits);
-    let changes: TextChange[] = [];
-    let current = text;
-    for (let edit = todo.pop(); edit; edit = todo.pop()) {
-      const { was, ...plain } = edit;
-      if (was !== undefined && current.slice(edit.from, edit.to) !== was) throw refused(SELF_CHECK);
-      const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
-      changes = spliceRepairs(text, changes, current, step);
-      current = applyChanges(current, step);
-      todo = todo.map((later) => ({
-        ...later,
-        from: positionAfter(step, later.from),
-        to: positionAfter(step, later.to),
-      }));
+    const typed = (fromStart: boolean): TextChange[] => {
+      let todo: (TextChange & { was?: string })[] = inOrder(edits);
+      if (fromStart) todo.reverse();
+      let changes: TextChange[] = [];
+      let current = text;
+      for (let edit = todo.pop(); edit; edit = todo.pop()) {
+        const { was, ...plain } = edit;
+        if (was !== undefined && current.slice(edit.from, edit.to) !== was)
+          throw refused(SELF_CHECK);
+        const step = was !== undefined ? [plain] : untrackedEdit(current, plain, ctx);
+        changes = spliceRepairs(text, changes, current, step);
+        current = applyChanges(current, step);
+        todo = todo.map((later) => ({
+          ...later,
+          from: positionAfter(step, later.from),
+          to: positionAfter(step, later.to),
+        }));
+      }
+      return changes;
+    };
+    // Typed from the end, the closer of a piece can pair with the opener of a piece after it,
+    // and the code between them hides another person's marker until that piece's own opener is
+    // typed (`Fmt` before `**a` in Bo's format change, #2322's review): typed from the start,
+    // no backtick has one after it to pair with until its own.
+    let changes: TextChange[];
+    try {
+      changes = typed(false);
+    } catch (error) {
+      if (!(error instanceof EditError) || error.code !== 'would-hide-marks') throw error;
+      if (!steps.every((step) => step.kind === 'wrap')) throw error;
+      changes = typed(true);
     }
     // A block that a mark starts reads as its newest view does, to a Markdown reader, in every order
     // of deciding the marks in it: the mark's opener stands between the syntax and the text. And in

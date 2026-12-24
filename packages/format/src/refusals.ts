@@ -712,6 +712,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2202: Backspace at an item's start under a code fence, whose fine write SYNTAX_ONLY refused (its marker on the closing fence's line), with a mark in what the item's replacement would take in, which it would fold into its old text: the same ask as before, in words that say why, and the editor asks to make it without tracking, which keeps every mark; with no mark there the item is replaced",
   ],
   [
+    'packages/format/src/formatting.ts',
+    'TAKES_IN',
+    'alert',
+    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
     'packages/format/src/table-widen.ts',
     'TAKES_IN',
     'alert',

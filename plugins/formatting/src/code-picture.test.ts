@@ -46,7 +46,7 @@ describe('Code on a picture or a link (#2083)', () => {
     const label = tracking ? 'Track Changes on' : 'Track Changes off';
     for (const [doc, selected, words] of [
       [NESTED, '![](images/shot-1.jpg)', CODE_PICTURE],
-      ['See ![alt](a.png) here.\n', 'See ![alt](a.png) here.', CODE_PICTURE],
+      ['  ![alt](a.png)  \n', '  ![alt](a.png)  ', CODE_PICTURE],
       ['[![](a.png)](https://example.org)\n', '[![](a.png)](https://example.org)', CODE_PICTURE],
       ['See <https://example.org> here.\n', '<https://example.org>', CODE_LINK],
       ['An ![i][r] here.\n\n[r]: https://example.org\n', '![i][r]', CODE_PICTURE],
@@ -85,6 +85,9 @@ describe('Code on a picture or a link (#2083)', () => {
       ['A [ref][r] here.\n\n[r]: https://example.org\n', '[ref][r]', 'A [`ref`][r] here.'],
       ['[link with `code`](u)\n', '[link with `code`](u)', '[`link with` `code`](u)'],
       ['Mix `code` and [a](u)\n', '`code` and [a](u)', 'Mix code and [a](u)'],
+      // Text beside a whole picture or autolink takes the code; the picture is skipped (#2322).
+      ['See ![alt](a.png) here.\n', 'See ![alt](a.png) here.', '`See` ![alt](a.png) `here.`'],
+      ['Go <https://e.org> now.\n', 'Go <https://e.org>', '`Go` <https://e.org> now.'],
     ] as const) {
       it(`leaves Code on, and writes it, on ${JSON.stringify(selected)}, ${label}`, () => {
         const { code, editor } = reasons(doc, selected, tracking);

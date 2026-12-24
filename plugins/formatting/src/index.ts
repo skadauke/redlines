@@ -7,7 +7,7 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { ChangeSet, type EditorState, type Line, type Text, Transaction } from '@codemirror/state';
+import { ChangeSet, type EditorState, type Line, Transaction } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 import { EditorView } from '@codemirror/view';
 import {
@@ -70,7 +70,6 @@ import {
   TYPE_INSIDE,
   TYPE_QUOTE_BLOCKS,
   TYPE_QUOTE_PARAGRAPHS,
-  untrackedFormat,
   untrackedWhat,
 } from '@redlines/format';
 import type { Plugin } from '@redlines/plugin-api';
@@ -716,46 +715,52 @@ function inlineReason(state: EditorState): string | undefined {
   return undefined;
 }
 
-/** The last selection Code was asked about, and the format's answer (#2083 review). */
-let codeAsked: { doc: Text; from: number; to: number; reason: string | undefined } | undefined;
-
 /**
- * Why Code is off: the format refuses it with its words for a picture or an autolink, whose
- * Markdown it would show in place of the picture or the link (#2083). Only where the selection
- * holds a whole one is the format asked, and its answer kept for that selection; anywhere else
- * Code keeps its other reasons, and the command its own words.
+ * Why Code is off: the selection is a picture (linked or not) or an autolink and nothing else, whose
+ * Markdown Code would show in place of it (#2083). Text beside one takes the code, and the picture
+ * or the link is skipped (the format's own rule). Read from the syntax tree alone, in time linear in
+ * the selection, and stopped at the first text: the menus ask it on every selection change, where
+ * a write of the format would cost seconds on a large file (#2322's review).
  */
 function codeReason(state: EditorState): string | undefined {
   const reason = inlineReason(state);
   if (reason !== undefined) return reason;
   const range = formatTarget(state);
-  if (!range) return undefined;
-  let whole = false;
+  if (!range || range.from >= range.to) return undefined;
+  // Code on already: the command takes it off, which shows no Markdown.
+  if (atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
+  const textIn = (from: number, to: number) =>
+    from < to && /\S/.test(state.sliceDoc(from, to).replace(/<!--[^]*?-->/g, ''));
+  let at = range.from;
+  let found: string | undefined;
+  let text = false;
   ensureSyntaxTree(state, range.to, 50)?.iterate({
     from: range.from,
     to: range.to,
     enter: (node) => {
-      if (whole) return false;
+      if (text) return false;
       if (node.to <= range.from || range.to <= node.from) return undefined;
-      if (node.name !== 'Image' && node.name !== 'Autolink') return undefined;
-      if (range.from <= node.from && node.to <= range.to) whole = true;
-      return undefined;
+      // The text between the nodes is read as the walk goes, once: it stops at the first.
+      if (node.from > at) {
+        if (textIn(at, node.from)) {
+          text = true;
+          return false;
+        }
+        at = node.from;
+      }
+      const picture =
+        node.name === 'Image' || (node.name === 'Link' && !!node.node.getChild('Image'));
+      if (!picture && node.name !== 'Autolink') return undefined;
+      if (node.from < range.from || range.to < node.to) {
+        text = true;
+        return false;
+      }
+      found = picture ? CODE_PICTURE : (found ?? CODE_LINK);
+      at = node.to;
+      return false;
     },
   });
-  // Code on already: the command takes it off, which shows no Markdown.
-  if (!whole || atSelection(state).some(({ name }) => name === INLINE_NODE.code)) return undefined;
-  if (codeAsked?.doc === state.doc && codeAsked.from === range.from && codeAsked.to === range.to) {
-    return codeAsked.reason;
-  }
-  let answer: string | undefined;
-  try {
-    untrackedFormat(state.doc.toString(), range, { kind: 'inline', format: 'code', on: true });
-  } catch (error) {
-    if (!(error instanceof EditError)) throw error;
-    if (error.message === CODE_PICTURE || error.message === CODE_LINK) answer = error.message;
-  }
-  codeAsked = { doc: state.doc, from: range.from, to: range.to, reason: answer };
-  return answer;
+  return !text && found && !textIn(at, range.to) ? found : undefined;
 }
 
 /**
