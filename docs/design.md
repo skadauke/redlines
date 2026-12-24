@@ -1206,6 +1206,20 @@ mode has no counterpart in the desktop app.
   change lets it be tracked, whether its own plan or Track Changes would refuse it (Backspace at a
   file's first item with Bo's split at its end, in any list: #1862). A host with no sheet refuses as before, and an agent's edit is
   never made untracked.
+  A widened replacement can hold other people's pending changes in its old text (format §3.12):
+  accepting it keeps its new text, which reads their words, whatever is decided on them. Its card
+  and note say so in a gray line, "Also holds 2 pending changes by Bo Chen", and Accept asks first,
+  every time and with Cancel the default: "Claude's change also holds 2 pending changes by Bo Chen.
+  Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
+  (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
+  person's own changes held, the change's author's, or changes accepted in the same step. Accept
+  All Changes and Stop Tracking asks the same with a selection, where it accepts only the changes
+  the selection touches; with a caret it accepts every change, theirs too, and doesn't ask. With
+  Track Changes off, an edit that must accept such a replacement names the changes it holds in its
+  question ("…accepts Claude's 1 pending change in this selection, which also holds 2 pending
+  changes by Bo Chen. Make the text bold?"). A host with no sheet accepts at once. `redlines
+  accept` refuses such a replacement and names the changes it holds, unless `--settle-held` is
+  given; then it says what it settled.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
   ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
@@ -2175,7 +2189,16 @@ Export as PDF are built.
   the item is asked again then: where it no longer takes the picture, the picture goes under the
   list, as a drag there puts it, and keeps its link. The list's end is read from a parse that
   reaches it; where that can't be had at once, or the gap under the list would move another
-  person's pending change, the links aren't written and a notice says so. A gray drop line shows the gap while files are dragged over the
+  person's pending change, the links aren't written and a notice says so. Beside another person's pending
+  change, a pasted or dropped picture goes only where every order of deciding the two people's
+  changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
+  was put; put on an item's bullet, at the start of the item's text; else after the blocks their
+  change reaches into, else in front of them, and a notice says where it went and whose change
+  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  first, in words that name whose change it is and where the picture goes, and before the picture
+  is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
+  plain write is judged the same way, and where no place leaves theirs whole it goes where it was
+  put. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image
