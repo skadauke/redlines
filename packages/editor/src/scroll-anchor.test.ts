@@ -2,6 +2,11 @@
 // The line held still while the view scrolls is one drawn in the frame before (#1972). happy-dom
 // has no layout, so the view state's blocks stand in for it here; the journey
 // `scroll-steady.spec.ts` flings the long document through real layout.
+//
+// The patch wraps an internal of CodeMirror's, `ViewState.prototype.scrollAnchorAt`, at the version
+// the lockfile pins. Where an update of `@codemirror/view` renames it, or changes what it takes (one
+// argument, the scroll offset) or what the patch reads beside it (`lineBlockAtHeight`,
+// `viewportLines`), the patch leaves CodeMirror's own anchor, and the first test here fails.
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,6 +55,13 @@ afterEach(() => {
 });
 
 describe('the line held still while the view scrolls', () => {
+  it('finds in CodeMirror’s view state the function it wraps, and patches it', () => {
+    const { view: made, state } = view();
+    expect(typeof state.scrollAnchorAt).toBe('function');
+    expect(state.scrollAnchorAt.length).toBe(1);
+    expect(drawnScrollAnchor(made)).toBe(true);
+  });
+
   it('is the first drawn line, wherever it is in the window', () => {
     const { view: made, state } = view();
     expect(drawnScrollAnchor(made)).toBe(true);

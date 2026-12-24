@@ -39,6 +39,8 @@ export function drawnScrollAnchor(view: EditorView): boolean {
   if (
     !state ||
     typeof state.scrollAnchorAt !== 'function' ||
+    // (The one argument, the scroll offset, that the patch passes on.)
+    state.scrollAnchorAt.length !== 1 ||
     typeof state.lineBlockAtHeight !== 'function' ||
     !Array.isArray(state.viewportLines)
   ) {
