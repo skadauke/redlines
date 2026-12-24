@@ -11,7 +11,7 @@
 
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { Facet, type EditorState, type Transaction } from '@codemirror/state';
+import { Facet, type EditorState, Transaction } from '@codemirror/state';
 import { ownReplacement, payloadMarksOf, type MarkRange } from '@redlines/format';
 import type { EditorView } from '@codemirror/view';
 import { dialectFacet } from './dialect.ts';
@@ -802,9 +802,14 @@ function askBeside(
       : (names[0] ?? 'a change');
   const why = `This change can't be tracked without taking in ${list} next to it.`;
   // (asked only where Make Edit can make it: an untracked write the rules refuse is said, not asked)
+  // (as Make Edit dispatches it)
   const trial = state.update({
     changes: untracked.changes,
-    annotations: [untrackedAnswerAnnotation.of(true)],
+    annotations: [
+      Transaction.userEvent.of('input.image.size'),
+      isolateHistory.of('full'),
+      untrackedAnswerAnnotation.of(true),
+    ],
   });
   if (trial.effects.some((effect) => effect.is(refusedEditEffect))) {
     notice?.(IMAGE_PARTS_PARAGRAPH);
