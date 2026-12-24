@@ -4741,7 +4741,9 @@ in; the author's own pending change there may be taken into the replacement, as 
 One item alone there, pasted or typed, is written as Return twice and the item write it: an
 insertion after the list's last item, its line break and the blank line in it, the empty line it
 was put on left under it (#2434); where that insertion doesn't read as the newest view, or would
-move another person's change, the item is written as it was before. Not this case: items that end
+move another person's change, the item is written as it was before. Its checks are read near the
+list, as below, and no further than 20,000 characters of it: past them too, the item is written as
+it was before, at the cost it had. Not this case: items that end
 in a line break, items past two blank lines, lines
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
 hold that change in its old text. No write on this path takes in another person's change or

@@ -219,14 +219,16 @@ describe('one item a blank line below a long list (#2434)', () => {
       const blanks = (s: string) => s.replace(/((?:\r?\n>?[ ]?)+)(?=\r?\n)/g, '').trim();
       const made = applyChanges(text, [{ from: at, to: at, insert }]);
       expect(blanks(newestView(file).text)).toBe(blanks(newestView(made).text));
-      expect(newestView(applyChanges(file, rejectAll(file))).text).toBe(newestView(text).text);
+      // Ada's rejected: the start, Bo's change as it was.
+      const ada = (mark: { entry: { by: string } }) => mark.entry.by === 'ada';
+      expect(newestView(applyChanges(file, rejectAll(file, ada))).text).toBe(newestView(text).text);
       if (text.includes('k3x9')) expect(bos(file)).toEqual(bos(text));
     });
   }
 
   it('keeps the write it had where too much is left to read', () => {
-    // Items that each hold HTML are read in full: past the bound, the item is written as before.
-    const text = `${items(3000, (i) => `- <b>item</b> ${i}`)}\n\n\n\nAfter.\n`;
+    // Items that each hold a comment are read in full: past the bound, the item is written as before.
+    const text = `${items(3000, (i) => `- item <!-- note --> ${i}`)}\n\n\n\nAfter.\n`;
     const at = text.indexOf('\n\n') + 2;
     const file = applyChanges(
       text,
