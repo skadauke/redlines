@@ -584,12 +584,65 @@ function beforeRangeOpener(plan: Plan, position: number, trail: string): number 
   return undefined;
 }
 
+/** Whether a new item's break goes in front of another person's opener (#2406); off only in a test
+ * that compares with the writes before it. */
+let beforeTheirs = true;
+
+/** `run` as the writer wrote before #2406. */
+export function withoutBeforeTheirs<T>(run: () => T): T {
+  const was = beforeTheirs;
+  beforeTheirs = false;
+  try {
+    return run();
+  } finally {
+    beforeTheirs = was;
+  }
+}
+
+/**
+ * Where a new item's line break goes at the start of an item's text that begins with another
+ * person's insertion, deletion or substitution (#2406): in front of its opener, which then follows
+ * the new item's bullet, where it starts no line, and their change stays whole and theirs. Past the
+ * opener, the split would stand inside their change, and rejecting the author's changes could no
+ * longer give the file back. The caret on either side of the hidden opener is the same place to the
+ * eye. Undefined anywhere else.
+ */
+function beforeTheirsAtItemStart(plan: Plan, position: number, trail: string): number | undefined {
+  if (!beforeTheirs) return undefined;
+  if (!/\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(trail)) return undefined;
+  const theirs = (m: MarkerRange) =>
+    m.role === 'open' &&
+    (m.mark?.kind === 'ins' || m.mark?.kind === 'del' || m.mark?.kind === 'sub') &&
+    m.mark.entry.by !== plan.ctx.author.handle &&
+    // (a deletion is its opener alone, its text in it; an insertion or a substitution closes on the
+    // same line)
+    m.mark.segments.some(
+      (segment) =>
+        segment.open.from === m.from &&
+        !segment.carrier &&
+        (m.mark?.kind === 'del' || segment.close !== undefined),
+    ) &&
+    !plan.text.slice(m.from, m.to).includes('\n');
+  // Back over their openers that end at the caret, then forward over those that start there.
+  let start = position;
+  for (let step = 0; step < plan.markers.length; step++) {
+    const marker = plan.markers.find((m) => m.to === start && theirs(m));
+    if (!marker) break;
+    start = marker.from;
+  }
+  const first = plan.markers.find((m) => m.from === start && theirs(m));
+  if (!first) return undefined;
+  const line = plan.text.slice(lineStart(plan.text, start), start);
+  return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/.test(line) ? start : undefined;
+}
+
 /** The place for breaks that are typed with no text: after the markers that stand there, so that
  * none of them starts the new line, where a renderer would read the rest of it as raw HTML
  * (format §3.2). A marker after spaces would start it as well: it gets a line of its own when the
  * break has a blank line (a new block), and otherwise the break is refused. */
 function breakPosition(plan: Plan, position: number, trail: string, insertion = false): number {
-  const at = beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
+  const front = beforeTheirsAtItemStart(plan, position, trail);
+  const at = front ?? beforeRangeOpener(plan, position, trail) ?? pastMarkers(plan, position);
   // At the start of a line that goes on a paragraph's text, the split would stand alone there, an
   // HTML block that ends the paragraph, or the list it is in, which the file reads and the newest
   // view doesn't (#598: Return at the start of a lazy line that a pending change put there).

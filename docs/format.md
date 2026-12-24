@@ -2448,6 +2448,15 @@ end it for every other reader, so there they are refused. Accepting a split
 removes the marker. Rejecting it removes the marker and the break, and the original view leaves the
 break out.
 
+**Return at the start of an item's text that begins with another person's change.** Where an
+item's text starts with another person's pending insertion, substitution or deletion, the split of
+Return there stands in front of its opener, which then follows the new item's bullet, where it
+starts no line: `- aa`⏎`- <!--split m2bd-->`⏎`- <!--ins k3x9-->Z<!--/k3x9-->bb` (#2406). Their
+change stays whole and theirs, and goes down with the item's text. The caret on either side of the
+hidden opener is the same place to the eye, and the split is written there from both. Past the
+opener, the split stood inside their insertion, and rejecting the author's changes no longer gave
+the file back.
+
 **A blank line and an item in an item's text.** An empty item can't start a list under a line of
 text, so Return at the start of the first item of a list that stands under the text of its own
 item, which puts an empty item above it, puts a blank line between the text and the new list, and
