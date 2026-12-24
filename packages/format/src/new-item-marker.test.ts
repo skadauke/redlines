@@ -167,8 +167,9 @@ describe("a list marker typed in the item Return opened, beside another person's
 
   // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
   // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
-  // CRLF, the two in turn. (Each key takes 5–15 s in CRLF, where every reading is the whole file's:
-  // #2553.)
+  // CRLF, the two in turn; that holds the ask's own extra. A slowdown both keys share is held by
+  // the bound beside it: the asked key under 300 ms in LF. (Each key takes 5–15 s in CRLF, where
+  // every reading is the whole file's: #2553.)
   it.runIf(process.env.REDLINES_COST === 'check')(
     'the asked key costs what the key does',
     () => {
@@ -191,16 +192,26 @@ describe("a list marker typed in the item Return opened, beside another person's
         for (let k = 0; k < 5; k++) {
           keys.forEach((key, i) => {
             const t = performance.now();
+            // (the held key writes; the asked key asks, and any other throw fails the row)
+            let asked: unknown;
             try {
               key();
-            } catch {
-              // asked
+            } catch (error) {
+              asked = error;
             }
             runs[i]!.push(performance.now() - t);
+            if (i === 0) expect(asked).toBeUndefined();
+            else {
+              expect(asked).toBeInstanceOf(EditError);
+              expect((asked as EditError).message).toContain(
+                "This change can't be tracked without taking in Bo Chen's comment next to it.",
+              );
+            }
           });
         }
         const [held, asked] = runs.map((r) => r.sort((x, y) => x - y)[2]!);
         expect(asked! / held!, crlf ? 'CRLF' : 'LF').toBeLessThan(1.5);
+        if (!crlf) expect(asked!, 'LF, the asked key').toBeLessThan(300);
       }
     },
     600_000,
