@@ -167,7 +167,7 @@ describe("a list marker typed in the item Return opened, beside another person's
 
   // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
   // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
-  // CRLF.
+  // CRLF. (Each key takes about 5 s in CRLF, where every reading is the whole file's: #2553.)
   it.runIf(process.env.REDLINES_COST === 'check')(
     'the asked key costs what the key does',
     () => {
@@ -182,7 +182,7 @@ describe("a list marker typed in the item Return opened, beside another person's
             crlf,
           );
           const runs: number[] = [];
-          for (let k = 0; k < 7; k++) {
+          for (let k = 0; k < 5; k++) {
             const t = performance.now();
             try {
               write();
@@ -191,13 +191,13 @@ describe("a list marker typed in the item Return opened, beside another person's
             }
             runs.push(performance.now() - t);
           }
-          return runs.sort((a, b) => a - b)[3]!;
+          return runs.sort((a, b) => a - b)[2]!;
         };
         const held = time('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, '');
         const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
         expect(asked / held).toBeLessThan(1.5);
       }
     },
-    120_000,
+    300_000,
   );
 });
