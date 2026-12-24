@@ -47,6 +47,8 @@ const SHAPES: readonly (readonly [string, string, string])[] = [
     '- > ‸# Harbor lamp fog⏎  > ⏎  > Ledger THEIRS.',
     '<!--sub zbb9 - > # Harbor lamp fog-->⏎⏎- ># Harbor lamp fog<!--/zbb9-->⏎  > ⏎  > Ledger THEIRS.',
   ],
+  // (Two quotes deep, the newest view keeps the next line's `> >` where the key with Track Changes
+  // off makes it `> `: they read alike, a `>` ending the paragraph; pinned below.)
   [
     'a paragraph two quotes deep',
     '> > ‸a⏎> >⏎> > Ledger THEIRS.',
@@ -106,6 +108,27 @@ describe('#2496: Backspace in front of a heading’s # beside Bo’s change belo
         });
       }
     }
+  }
+});
+
+// Finding 3 of #2568's review: two quotes deep, the newest view's next line is `> >`, the plain
+// edit's `> `; the bytes differ and the reading doesn't, in every order of decisions.
+describe('Backspace at a paragraph two quotes deep: the next line keeps its `> >`', () => {
+  for (const eol of ['LF', 'CRLF'] as const) {
+    it(eol, () => {
+      const nl = eol === 'CRLF' ? '\r\n' : '\n';
+      const doc = ('> > ‸a⏎> >⏎> > Ledger ' + THEIRS.insertion + '.' + LEDGER).replaceAll(
+        '⏎',
+        eol === 'CRLF' ? '\r⏎' : '⏎',
+      );
+      const on = runScript(script(doc, true));
+      const off = runScript(script(doc, false));
+      const lines = (text: string) => text.split(nl).slice(0, 2);
+      expect(lines(newestView(on.file).text)).toEqual(['> a', '> >']);
+      expect(lines(off.file)).toEqual(['> a', '> ']);
+      expect(html(newestView(on.file).text)).toBe(html(newestView(off.file).text));
+      expectSound(doc, on.file);
+    });
   }
 });
 
