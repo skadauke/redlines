@@ -18,7 +18,7 @@ import { destination } from './images.ts';
 import { labelKey, referenceDefinition, referenceLabel } from './reference-definitions.ts';
 import { fileText } from './line-breaks.ts';
 import { trackedEditAnnotation } from './tracked/field.ts';
-import { refusedEditEffect } from './tracked/typing.ts';
+import { refusedEditEffect, trackingField } from './tracked/typing.ts';
 
 type SyntaxNode = ReturnType<typeof syntaxTree>['topNode'];
 
@@ -537,6 +537,29 @@ function swallows(
 const OPENERS_TO_END =
   /^(?:<!--(?:split|del|sub|ins) [a-z0-9]{4}(?:[ \t](?:(?!-->)[^])*)?-->)+[ \t]*$/;
 
+/**
+ * The container's prefix for the line the replacement's closer goes on, above a caption under the
+ * picture (#2374): the picture's own line's quote markers and item indent, its item markers made
+ * spaces (`- > ` gives `  > `), never the caption line's own extra indent. Null where the caption's
+ * line doesn't go on in that container as a paragraph's line: it isn't under that prefix, or starts
+ * with a tab or four columns or more past it (its text indented code or a line of its own), or it
+ * is closers alone, the end of the person's own replacement around the picture. Null too where the
+ * picture's container is a quote in an item (`- > `), where the tracked writer would carry the
+ * item's marker to the line it opens, or an item in a quote (`> - `), where it leaves the prefix's
+ * line alone and replaces the item (#2476): there the paragraph is parted as before.
+ */
+function captionPrefix(state: EditorState, image: ImageElement, next: string): string | null {
+  const line = state.doc.lineAt(image.from);
+  const lead = state.sliceDoc(line.from, image.from).replace(/<!--(?:(?!-->)[^])*-->/g, '');
+  if (!/^(?:[ >]*|(?: {2})*(?:[-*+]|\d{1,9}[.)]) +)$/.test(lead)) return null;
+  const cont = lead.replace(/(?:[-*+]|\d{1,9}[.)])(?= )/, (marker) => ' '.repeat(marker.length));
+  if (!next.startsWith(cont)) return null;
+  const rest = next.slice(cont.length);
+  if (/^(?:\t| {0,3}\t| {4})/.test(rest)) return null;
+  if (/^[ \t>]*(?:<!--\/[a-z0-9]{4}-->[ \t]*)+$/.test(next)) return null;
+  return cont;
+}
+
 /** Whether the image is in the text of a setext heading, which a tag on its line would end. */
 function inSetextHeading(state: EditorState, image: ImageElement): boolean {
   for (
@@ -604,6 +627,48 @@ export function lookEdit(
       // ends there, as a closer after a tag alone (format §3.3): after the tag on its line, they
       // would make it a paragraph, which the newest view doesn't read (#1332). The line breaks
       // they hold or stand before stay after them.
+      // With Track Changes on, the parting is one edit with the tag, and leaves a line of the
+      // container's prefix alone above the text under it: the replacement's closer goes there, on a
+      // line of its own, and the text under the picture (a caption) is not taken into the change,
+      // with another person's mark in it live and theirs (#2374). Written as a break at the end of
+      // the image's line, the closer stood in front of the caption and the whole paragraph was
+      // replaced, their mark in its old text.
+      // (Not where the line under it is closers alone, as the closer of the person's own
+      // replacement around the picture: there is no caption to keep out.)
+      const under =
+        !openers && state.field(trackingField, false)
+          ? captionPrefix(state, image, next.text)
+          : null;
+      if (under !== null) {
+        const caption = next.text.slice(under.length);
+        const quoted = under.includes('>');
+        // A caption line that starts with an opener (another person's change or comment) is raw
+        // HTML of its own in the file, but not in the newest view, which leaves the markers out.
+        // Where deciding it changes no text (a comment, not in an item's later paragraph), the
+        // picture's tag alone is written, with no parting, and their marker stays where it is.
+        // In a quote, their deletion of the whole line is parted from the tag as any caption is.
+        // Elsewhere (their insertion or deletion, whose text a decision puts on the line or takes
+        // off it) no write keeps their change outside and reads alike once it is decided: the
+        // closer can't stand at a line's start in front of their marker, and the tag alone takes
+        // the text into its raw HTML once their change is decided. Deciding it first lets the
+        // picture be sized, as for a change right after the picture (the review of #2455). Under
+        // a comment's opener in a quote, where the closer can't have a line of its own, and under
+        // a closer, the end of a change around the picture, the paragraph is parted as before.
+        if (/^<!--(?!\/|cmt )/.test(caption) || (!quoted && caption.startsWith('<!--cmt '))) {
+          const lead = state.sliceDoc(line.from, image.from).replace(/<!--(?:(?!-->)[^])*-->/g, '');
+          const comment = caption.startsWith('<!--cmt ');
+          if (comment && !/^ +$/.test(lead)) return { changes: [change] };
+          const deleted = /^<!--del [a-z0-9]{4}(?:(?!-->)[^])*-->[ \t]*$/.test(caption);
+          if (!(quoted && deleted)) return { changes: [], blocked: IMAGE_PARTS_PARAGRAPH };
+        }
+        if (!/^<!--(?:cmt |\/)/.test(caption)) {
+          const parting = quoted ? under.trimEnd() : '';
+          return {
+            changes: [{ ...change, insert: `${insert}\n${parting}\n${under}` }],
+            parts: true,
+          };
+        }
+      }
       const at = openers ? image.to : line.to;
       const tail = openers ? `\n${prefix}` : '';
       return {
