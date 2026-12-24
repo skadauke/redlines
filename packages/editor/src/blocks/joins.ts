@@ -2726,7 +2726,9 @@ export function planBackspace(state: EditorState): KeyEdit | null {
  * author's old text (the quote or the list replaced, their change in a later block or item, #2451).
  * Then it is written as one replacement that ends at the end of the heading's line, before their
  * mark, where that reads alike in every order (`theirsOutside`); where it doesn't, the editor asks
- * to make the key's edit without tracking, which keeps their mark theirs.
+ * to make the key's edit without tracking, which keeps their mark theirs. (Where their change is
+ * further down in the quote or the item, the format writes the heading's line alone, from the
+ * line's start, and nothing folds: #2496.)
  */
 function inFrontOfText(state: EditorState, block: Block, head: number): KeyEdit | null {
   if (!state.field(trackingField, false) || head === 0) return null;
