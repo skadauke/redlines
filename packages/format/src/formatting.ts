@@ -74,6 +74,7 @@ import { quoteLevel, quoteLevelEdits } from './quote-level.ts';
 import { unitsOf } from './widen-units.ts';
 import type { Unit } from './widen-units.ts';
 import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
+import { THEIRS_FIRST } from './takes-in.ts';
 import {
   heardAsTables,
   ordersDifferNear,
@@ -2626,25 +2627,55 @@ function holdsBesideTheirs(text: string, changes: readonly TextChange[], me: str
   if (read.warnings.length > before.warnings.length) return false;
   const standing = new Set(read.marks.map((mark) => mark.id));
   if (!before.marks.every((mark) => standing.has(mark.id))) return false;
-  if (readsOtherMicromark(text, [...changes])) return false;
+  // Read with LF line breaks, as the orders below: in a CRLF file it reads the whole body.
+  if (readsOtherMicromark(...changesWithLf(text, changes))) return false;
   const from = minOf(body.map((change) => change.from));
   let shift = 0;
   for (const change of body) shift += change.insert.length - (change.to - change.from);
   const to = maxOf(body.map((change) => change.to)) + shift;
-  if (ordersReadNear(after, from, to) !== 'alike') return false;
+  // The orders are read with LF line breaks: both walks find the paragraphs around the edit by
+  // their blank lines, `\n\n`, and in a CRLF file would read the whole body in every state.
+  const lf = withLf(after, from, to);
+  if (ordersReadNear(lf.text, lf.from, lf.to) !== 'alike') return false;
   // The marks of the stretch decided in every order give one text: read on the stretch alone, with
   // the ledger after it, so that the cost is the paragraph's, not the file's.
-  const cut = stretchOf(after, read.ledgerRange?.from ?? after.length, from, to);
+  const lfRead = lf.text === after ? read : parse(lf.text);
+  const cut = stretchOf(lf.text, lfRead.ledgerRange?.from ?? lf.text.length, lf.from, lf.to);
   const last = cut.from + cut.length;
   // A mark that runs out of the stretch is decided with all of it: the whole file is read.
-  const across = read.marks.some((mark) => {
+  const across = lfRead.marks.some((mark) => {
     const ends = mark.segments.map((g) => [g.open.from, (g.close ?? g.open).to] as const);
     const inside = ends.some(([a, b]) => a < last && b > cut.from);
     const outside = ends.some(([a, b]) => a < cut.from || b > last);
     return inside && outside;
   });
-  if (across) return !ordersDifferNear(after, from, to);
-  return !ordersDifferNear(cut.text, from - cut.from, to - cut.from);
+  if (across) return !ordersDifferNear(lf.text, lf.from, lf.to);
+  return !ordersDifferNear(cut.text, lf.from - cut.from, lf.to - cut.from);
+}
+
+/** `text` with LF line breaks, and `changes` made to it. */
+function changesWithLf(text: string, changes: readonly TextChange[]): [string, TextChange[]] {
+  if (!text.includes('\r\n')) return [text, [...changes]];
+  const at = (end: number) => end - (text.slice(0, end).split('\r\n').length - 1);
+  return [
+    text.replaceAll('\r\n', '\n'),
+    changes.map((change) => ({
+      from: at(change.from),
+      to: at(change.to),
+      insert: change.insert.replaceAll('\r\n', '\n'),
+    })),
+  ];
+}
+
+/** `text` with LF line breaks, and `from` and `to` in it. */
+function withLf(
+  text: string,
+  from: number,
+  to: number,
+): { text: string; from: number; to: number } {
+  if (!text.includes('\r\n')) return { text, from, to };
+  const crs = (end: number) => text.slice(0, end).split('\r\n').length - 1;
+  return { text: text.replaceAll('\r\n', '\n'), from: from - crs(from), to: to - crs(to) };
 }
 
 /** The lines of `text` from the blank line before `from` to the one after `to` (or the body's
@@ -2754,7 +2785,10 @@ function keepingOthers(
     }
     forgetWidenings(heardFirst);
   }
-  if (!codeBesideSource(text, range, op)) return done;
+  // Where nothing narrower reads right, an inline format (and Code beside a link or a picture,
+  // #2322) is not written as a replacement that holds their change in its old text: the editor
+  // asks to make it without tracking, which keeps their change pending (#2488).
+  if (!inlineFormat(op) && !codeBesideSource(text, range, op)) return done;
   if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle))
     return done;
   const parsed = parse(applyChanges(text, done.changes));
@@ -2764,7 +2798,39 @@ function keepingOthers(
   if (!replaced) return done;
   // Not written: the replacement's notice is not told.
   forgetWidenings(heard);
+  // Made without tracking, the change must keep their marks as they are; where it can't (Bold off
+  // on their own pending bold, text of their insertion), theirs is to be decided first (#2488).
+  if (inlineFormat(op) && !untrackedKeepsTheirs(text, range, op, ctx)) {
+    throw new EditError(THEIRS_FIRST, 'no-legal-placement');
+  }
   throw new EditError(TAKES_IN, 'no-legal-placement');
+}
+
+/** Whether `op` made without tracking on `range` writes something and keeps every other person's
+ * mark of `text` as it stands: its markers, and no warning more. */
+function untrackedKeepsTheirs(text: string, range: Range, op: FormatOp, ctx: EditContext): boolean {
+  let changes: TextChange[];
+  try {
+    changes = untrackedFormat(text, range, op, { dialect: ctx.dialect });
+  } catch (error) {
+    if (error instanceof EditError) return false;
+    throw error;
+  }
+  if (changes.length === 0) return false;
+  const before = parse(text);
+  const after = parse(applyChanges(text, changes));
+  if (after.warnings.length > before.warnings.length) return false;
+  const markers = (read: typeof before) =>
+    read.marks
+      .filter((mark) => mark.entry.by !== ctx.author.handle)
+      .flatMap((mark) =>
+        mark.segments.flatMap(({ open, close }) => [
+          read.text.slice(open.from, open.to),
+          close ? read.text.slice(close.from, close.to) : '',
+        ]),
+      )
+      .join('|');
+  return markers(before) === markers(after);
 }
 
 /**

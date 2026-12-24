@@ -77,6 +77,7 @@ export {
   QUOTE_PARAGRAPHS as TYPE_QUOTE_PARAGRAPHS,
   TAKES_IN,
 } from './format-blocks.ts';
+export { THEIRS_FIRST } from './takes-in.ts';
 export { parseFormatOps } from './format-ops.ts';
 export { ALERT_LINE, GITHUB_TYPES, calloutWord, typeOfWord } from './callout.ts';
 export { SHORTCODE_SOURCE, shortcodeAt, startsEmoji } from './shortcode.ts';

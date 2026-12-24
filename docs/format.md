@@ -402,14 +402,24 @@ beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
 message "Accept or reject the changes in this paragraph first." (`no-legal-placement`), unless the
 format's own marks stand beside theirs. An inline format (bold, italic, strikethrough, code,
-subscript, superscript, a link, or clearing them) is written as its fine form there (#2488). Its
+subscript, superscript, a link, or clearing them) on a selection in one paragraph or cell is
+written as its fine form there (#2488). Its
 markers and syntax take out or replace nothing of theirs. In their marks it only puts in its own
 marks: no deletion or replacement that holds theirs. Every mark of the file stands after it, and
 micromark reads the file as its newest view. Every order of deciding the marks of its paragraphs
 reads as the newest view and gives one text. `Bo <!--ins b2b2-->his<!--/b2b2--> and y.` with `and`
 bold is `Bo <!--ins b2b2-->his<!--/b2b2--> <!--fmt k3x9 +bold-->**and**<!--/k3x9--> y.`. Where that
 reads otherwise, the replacement of the unit is written with their marks left out of its old text,
-as for a block change (§3.12), if one reads right. Else the replacement stands, as before. The
+as for a block change (§3.12), if one reads right. A replacement that would hold their change in its
+old text, where accepting it would accept theirs, is never written for an inline format: the
+change is refused with "This change can't be tracked without taking in the pending changes and
+comments next to it." (`no-legal-placement`), and the editor asks to make it without tracking,
+which keeps their change pending. Where the change made without tracking can't keep their change
+either (the selection reaches into their insertion: `Alpha bra<!--ins b2b2-->vo ch<!--/b2b2-->arlie`
+with `charlie` bold; Bold off or Clear on their own pending bold), it is refused with "This change
+would take in another person's pending change. Accept or reject it first.", and the editor asks
+whether to accept their change and make the format on the text it leaves. A selection of whole
+cells (`trackedFormatRanges`) is not written this way: its replacement still holds their change. The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with

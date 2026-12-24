@@ -63,6 +63,7 @@ import {
   newId,
   drainWidenings,
   parse,
+  pendingInTheWay,
   type Person,
   type Range,
   TAKES_IN,
@@ -1097,7 +1098,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
     // person's changes are never accepted for it (#2043).
     const tracking = state.field(trackingField);
-    if (tracking && (refusal?.message !== TAKES_IN || !person)) return false;
+    // Except an inline format whose replacement would take in another person's change that nothing
+    // made without tracking keeps either (#2488): theirs is in its way, and they are asked whether
+    // to accept it, as a key asks (`pendingInTheWay`, #1601).
+    const theirs = tracking && !!refusal && pendingInTheWay(refusal);
+    if (tracking && !theirs && (refusal?.message !== TAKES_IN || !person)) return false;
     const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
@@ -1117,7 +1122,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     };
     const written = (doc: string, ranges: readonly Range[]) =>
       (tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false);
-    const only = tracking ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
+    const only =
+      tracking && !theirs ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
     for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const ranges = request.ranges.map((range) => ({
         from: choice.changes.mapPos(range.from, 1),

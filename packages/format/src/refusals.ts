@@ -643,7 +643,19 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/formatting.ts',
     'TAKES_IN',
     'alert',
-    "#2322's review: an inline format change with no fine form, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+    "#2322's review, and #2488 for every inline format: an inline format change with no fine form and no narrower write that leaves their change out, whose replacement of its unit would take another person's pending change into its old text (accepting it would accept theirs): the editor asks to make it without tracking, which keeps their change, never folds it",
+  ],
+  [
+    'packages/format/src/formatting.ts',
+    'THEIRS_FIRST',
+    'alert',
+    "#2488: the same inline format change where the change made without tracking can't keep their mark either (a selection that reaches into their insertion, Bold off or Clear on their own pending bold): theirs is in its way, and the editor asks whether to accept it, as a key asks (`pendingInTheWay`, #1601), never folds it",
+  ],
+  [
+    'packages/format/src/takes-in.ts',
+    'THEIRS_FIRST',
+    'alert',
+    'the words of the refusal in formatting.ts above, where it is thrown',
   ],
   [
     'packages/format/src/formatting.ts',

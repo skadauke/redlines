@@ -4,7 +4,10 @@
 // replacement it widened to took their change into its old text: accepting it accepted theirs.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { trackedFormat } from './formatting.ts';
+import { trackedFormat, untrackedFormat } from './formatting.ts';
+import { EditError } from './errors.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
+import { pendingInTheWay } from './track.ts';
 import type { FormatOp } from './format-ops.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
@@ -79,4 +82,82 @@ describe('an inline format that reaches into their change (#2488)', () => {
       expectSound(name, after);
     });
   }
+});
+
+describe('the bytes beside each kind of their change (#2488)', () => {
+  const bold = { kind: 'inline', format: 'bold', on: true } as const;
+  for (const eol of ['\n', '\r\n'])
+    for (const [kind, mark] of THEIRS) {
+      it(`Bold beside Bo's ${kind}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const text = file(`Bo ${mark} and y.\n`, { b2b2: 'bo' }).replaceAll('\n', eol);
+        const from = text.indexOf('and');
+        const done = trackedFormat(text, { from, to: from + 3 }, bold, context(ada, ['k3x9']));
+        const after = applyChanges(text, done.changes);
+        const body = after.slice(0, parse(after).ledgerRange?.from).trimEnd();
+        expect(body).toBe(`Bo ${mark} <!--fmt k3x9 +bold-->**and**<!--/k3x9--> y.`);
+        expect(after).toContain(`  k3x9: {by: ada, at: 2026-10-31T09:00Z}${eol}`);
+      });
+    }
+});
+
+describe('where nothing narrower than a replacement holding their change reads right (#2488)', () => {
+  /** The refusal of `op` on the text between ‹ and ›, Track Changes on. */
+  const refusalOf = (marked: string, op: FormatOp): EditError => {
+    const text = file(marked.replace('‹', '').replace('›', ''), { b2b2: 'bo' });
+    const from = marked.indexOf('‹');
+    const range = { from, to: marked.indexOf('›') - 1 };
+    try {
+      trackedFormat(text, range, op, context(ada, ['k3x9', 'm4n5', 'p6q7']));
+    } catch (error) {
+      if (error instanceof EditError) return error;
+      throw error;
+    }
+    throw new Error(`written: ${marked}`);
+  };
+  /** The same made with Track Changes off. */
+  const untracked = (marked: string, op: FormatOp): string => {
+    const text = file(marked.replace('‹', '').replace('›', ''), { b2b2: 'bo' });
+    const from = marked.indexOf('‹');
+    const range = { from, to: marked.indexOf('›') - 1 };
+    return applyChanges(text, untrackedFormat(text, range, op));
+  };
+  const bold = { kind: 'inline', format: 'bold', on: true } as const;
+
+  it('asks to make it without tracking where that keeps their change pending', () => {
+    for (const [marked, op] of [
+      ['a ‹and›<!--ins b2b2-->\\<!--/b2b2--> y.\n', bold],
+      [
+        'x_ <!--ins b2b2-->q<!--/b2b2--> ‹and›_y.\n',
+        { kind: 'inline', format: 'italic', on: true },
+      ],
+    ] as const) {
+      const error = refusalOf(marked, op);
+      expect(error.message, marked).toBe(TAKES_IN);
+      expect(pendingInTheWay(error)).toBe(false);
+      // Make Edit's write keeps his insertion as it was.
+      expect(untracked(marked, op)).toContain('<!--ins b2b2-->');
+      expect(parse(untracked(marked, op)).marks.map((m) => m.id)).toContain('b2b2');
+    }
+  });
+
+  it('asks to accept theirs first where the change made without tracking breaks theirs too', () => {
+    for (const [marked, op] of [
+      // The selection reaches into his insertion.
+      ['Alpha bra<!--ins b2b2-->vo ‹ch<!--/b2b2-->arlie› delta echo.\n', bold],
+      [
+        'Alpha bra<!--ins b2b2-->vo ‹ch<!--/b2b2-->arlie› delta echo.\n',
+        { kind: 'inline', format: 'code', on: true },
+      ],
+      // Bold off, and Clear, on his own pending bold.
+      [
+        'a <!--fmt b2b2 +bold-->**‹and›**<!--/b2b2--> y.\n',
+        { kind: 'inline', format: 'bold', on: false },
+      ],
+      ['a <!--fmt b2b2 +bold-->**‹and›**<!--/b2b2--> y.\n', { kind: 'clear' }],
+    ] as const) {
+      const error = refusalOf(marked, op);
+      expect(error.message, marked).toBe(THEIRS_FIRST);
+      expect(pendingInTheWay(error)).toBe(true);
+    }
+  });
 });
