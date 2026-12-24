@@ -2234,14 +2234,6 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
   });
 }
 
-/**
- * Whether an edit types a line break (an insertion that starts with one) right after the white
- * space that starts a line of a container (an item's later paragraph, a nested item's text): the
- * split that stands for the break is then alone on that line, an HTML block of the item, and the
- * text after the break leaves the indentation behind, which can end the list. The list then reads
- * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
- * for it (`readsOtherAtBoundary`).
- */
 /** Whether Return at an item's text start goes in front of another person's opener there, and the
  * reads that let it (#2406); off only in a test that compares with the writes before it. */
 let beforeTheirs = true;
@@ -2262,29 +2254,56 @@ export function withoutBeforeTheirs<T>(run: () => T): T {
   }
 }
 
-/** An item's line with nothing after its prefix but a pending change's opener and its carrier. Not
- * a task's: the new item's box with nothing after it is text to micromark, and a box where the
- * split follows it, so that line reads otherwise whichever side of the opener the caret is
- * (#2500). */
+/** An item's line with nothing after its prefix but a pending change's opener and its carrier: its
+ * prefix and the opener's id. Not a task's: the new item's box with nothing after it is text to
+ * micromark, and a box where the split follows it, so that line reads otherwise whichever side of
+ * the opener the caret is (#2500). */
 const OPENER_ALONE_ON_ITEM =
-  /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+<!--(?:ins|del|sub) [^]*?-->\r?\n$/;
+  /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+)<!--(?:ins|del|sub) ([a-z0-9]{4})\b[^]*?-->\r?\n$/;
 
+/** A Return that types a new item: a line break, the containers' prefix, an item's marker. */
+const NEW_ITEM_TYPED = /^\r?\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/**
+ * Where Return typed after the carrier of another person's opener alone on an item's line goes (as
+ * the format writes a change typed at an item's text start, `- <!--ins k3x9-->⏎  ‸Z…`): in front of
+ * the opener, the same place to the eye, where the caret on the opener's other side puts the
+ * split, so that both are written and judged alike (#2406). `theirs` says whether a mark is another
+ * person's; without it, the write `changes` must have put the author's split there. Undefined for
+ * any other edit.
+ */
+export function theirItemFront(
+  text: string,
+  edit: TextChange,
+  theirs: ((id: string) => boolean) | readonly TextChange[],
+): number | undefined {
+  if (!beforeTheirs || edit.from !== edit.to || !NEW_ITEM_TYPED.test(edit.insert)) return undefined;
+  const start = lineStart(text, edit.from);
+  if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, edit.from))) return undefined;
+  const above = lineStart(text, start - 1);
+  const found = OPENER_ALONE_ON_ITEM.exec(text.slice(above, start));
+  if (!found) return undefined;
+  const front = above + found[1]!.length;
+  if (typeof theirs === 'function') return theirs(found[2]!) ? front : undefined;
+  return theirs.some((change) => change.from === front && change.insert.startsWith('<!--split '))
+    ? front
+    : undefined;
+}
+
+/**
+ * Whether an edit types a line break (an insertion that starts with one) right after the white
+ * space that starts a line of a container (an item's later paragraph, a nested item's text): the
+ * split that stands for the break is then alone on that line, an HTML block of the item, and the
+ * text after the break leaves the indentation behind, which can end the list. The list then reads
+ * otherwise than its newest view (a tight list made loose by the block, #2291). Only these are read
+ * for it (`readsOtherAtBoundary`).
+ */
 export function breakAfterLineIndent(text: string, edits: readonly TextChange[]): boolean {
   return edits.some((edit) => {
     // Only a typed break: a replacement whose new text holds a break (a picture sized as one edit,
     // with its parting) is written as it was, whose fine write reads as its newest view.
     if (edit.from !== edit.to || !/^\r?\n/.test(edit.insert)) return false;
-    const start = lineStart(text, edit.from);
-    const before = text.slice(start, edit.from).replace(/<!--[^]*?-->/g, '');
-    // The indentation after the carrier of another person's opener alone on an item's line, as the
-    // format writes a change typed at an item's text start: the split goes in front of the opener,
-    // as from the caret on its other side (#2406), and is alone on no line.
-    if (
-      beforeTheirs &&
-      start > 0 &&
-      OPENER_ALONE_ON_ITEM.test(text.slice(lineStart(text, start - 1), start))
-    )
-      return false;
+    const before = text.slice(lineStart(text, edit.from), edit.from).replace(/<!--[^]*?-->/g, '');
     // (a quote's `>` and the one space that goes with it are its marker, not indentation)
     return /^[ \t>]*$/.test(before) && /^[ \t]+$/.test(before.replace(/^(?:[ \t]*>[ ]?)*/, ''));
   });
@@ -2383,6 +2402,9 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
   });
 }
 
+/** A Return that types a new item whose bullet is a `*`: a line break, the container, the bullet. */
+const NEW_ITEM_STAR = /^\r?\n[ \t>]*\*(?=[ \t]+$)/;
+
 /**
  * Whether an edit that types or touches a delimiter run stands right against a pending split or
  * deletion (a block break, a word): deciding it reads the run in another place than the file shows
@@ -2390,9 +2412,6 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
  * micromark's reading of the file as written: it reads alike as written, and not after the break
  * is decided.
  */
-/** A Return that types a new item whose bullet is a `*`: a line break, the container, the bullet. */
-const NEW_ITEM_STAR = /^\r?\n[ \t>]*\*(?=[ \t]+$)/;
-
 export function delimiterBesideBreak(text: string, edits: readonly TextChange[]): boolean {
   const DELIMITER = /[*_~]/;
   return edits.some((edit) => {

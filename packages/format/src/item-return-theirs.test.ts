@@ -111,3 +111,80 @@ describe('Return at the start of an item with no other person’s change there',
     );
   });
 });
+
+describe('Return after the carrier of their opener, where the front of it is no narrower write (#2406)', () => {
+  const crlf = (s: string) => s.replaceAll('\n', '\r\n');
+  /** The file written (or the refusal's words), now and as before #2406. */
+  const made = (
+    body: string,
+    insert: string,
+    marks: Record<string, string>,
+    eol: 'LF' | 'CRLF',
+  ) => {
+    const conv = eol === 'LF' ? (s: string) => s : crlf;
+    const withCaret = conv(file(body, marks));
+    const from = withCaret.indexOf('‸');
+    const doc = withCaret.replace('‸', '');
+    const write = () => {
+      try {
+        return written(doc, from, from, conv(insert));
+      } catch (error) {
+        return `refused: ${(error as Error).message}`;
+      }
+    };
+    return { now: write(), before: withoutBeforeTheirs(write) };
+  };
+  for (const eol of ['LF', 'CRLF'] as const) {
+    const conv = eol === 'LF' ? (s: string) => s : crlf;
+    for (const bullet of ['-', '*']) {
+      it(`Bo's deletion alone on the line, emphasis after it, ${bullet}, ${eol}: the split in front of it`, () => {
+        const { now, before } = made(
+          `${bullet} aa\n${bullet} <!--del k3x9 Y-->\n  ‸*em* bb cc\n${bullet} dd\n`,
+          `\n${bullet} `,
+          { k3x9: 'bo' },
+          eol,
+        );
+        expect(before).toBe(`refused: ${TAKES_IN}`);
+        expect(bodyOf(now)).toBe(
+          bodyOf(
+            conv(
+              file(
+                `${bullet} aa\n${bullet} <!--split m2bd-->\n${bullet} <!--del k3x9 Y-->\n  *em* bb cc\n${bullet} dd\n`,
+                {},
+              ),
+            ),
+          ),
+        );
+        expectSound(`${bullet} ${eol}`, now);
+      });
+      it(`Bo's insertion alone on a callout's first item, ${bullet}, ${eol}: refused as before, never folded`, () => {
+        const { now, before } = made(
+          `> [!NOTE]\n> ${bullet} <!--ins k3x9-->\n>   ‸Z<!--/k3x9-->bb cc\n> ${bullet} dd\n`,
+          `\n> ${bullet} `,
+          { k3x9: 'bo' },
+          eol,
+        );
+        expect(now).toBe(before);
+        expect(now).toBe(`refused: ${TAKES_IN}`);
+      });
+      it(`a pasted line break after Bo's deletion's carrier in a callout, ${bullet}, ${eol}: as before`, () => {
+        const { now, before } = made(
+          `> [!NOTE]\n> ${bullet} <!--del k3x9 Y-->\n>   ‸bb cc\n> ${bullet} dd\n`,
+          '\n',
+          { k3x9: 'bo' },
+          eol,
+        );
+        expect(now).toBe(before);
+      });
+      it(`Ada's own insertion alone on a callout's first item, ${bullet}, ${eol}: byte for byte as before`, () => {
+        const { now, before } = made(
+          `> [!NOTE]\n> ${bullet} <!--ins d5f6-->\n>   ‸Z<!--/d5f6-->bb cc\n> ${bullet} dd\n`,
+          `\n> ${bullet} `,
+          { d5f6: 'ada' },
+          eol,
+        );
+        expect(now).toBe(before);
+      });
+    }
+  }
+});
