@@ -4868,7 +4868,9 @@ write, and the list's replacement would take another person's change above it in
 It is written so that their marks stay out of the replacement's old text where that reads right,
 and where nothing does the key is asked about, in words that name their change ("This change can't
 be tracked without taking in Bo Chen's insertion next to it."), and is made without tracking only if
-the person agrees; never folded (#2462). A table's cells keep their own rule (§3.12).
+the person agrees; never folded (#2462). The question is for a replacement of a list's lines; a
+paragraph's replacement that holds their marks, every order of deciding them reading alike, stays
+the form a key beside them takes (#265). A table's cells keep their own rule (§3.12).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
