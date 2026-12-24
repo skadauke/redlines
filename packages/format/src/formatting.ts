@@ -77,6 +77,7 @@ import {
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   forgetWidenings,
+  readsOtherExactly,
   Untrackable,
   widen,
   widenedSoFar,
@@ -2667,6 +2668,10 @@ function quoteTracked(
       : null;
     if (inner) return inner;
     const done = widen(text, edits, recorded.replay(), true, level.lines);
+    // A deeper quote's write reads as its newest view line for line, as the oracle reads it, where
+    // the file did before: the replacement of an item's text, its opener on the marker's line, can
+    // stand where micromark reads no item, and a line break there shows (#2388).
+    if (deeper && readsOtherAfter(text, done.changes)) throw new Untrackable('no-unit', '');
     // Another person's mark that ends at the unit's edge is decided with the block next to it, and
     // the replacement would not read alike in every order with it (#107).
     if (done.touchingOthers.length > 0) throw new Untrackable('no-unit', '');
@@ -2690,6 +2695,12 @@ function quoteTracked(
   }
 }
 
+/** Whether `changes` leave a file that reads otherwise than its newest view, line for line, where
+ * `text` read as its own. */
+function readsOtherAfter(text: string, changes: readonly TextChange[]): boolean {
+  return !readsOtherExactly(text) && readsOtherExactly(applyChanges(text, changes));
+}
+
 /**
  * A deeper quote written as the replacement of its own blocks, the quote around them left outside
  * (#2388): the opener stands on a line of the quote of its own above them (format §3.3), so that
@@ -2709,6 +2720,7 @@ function innerWrite(
   try {
     const done = widen(text, edits, by, false, inner);
     if (done.held.length > 0 || done.touchingOthers.length > 0) return null;
+    if (readsOtherAfter(text, done.changes)) return null;
     if (done.folded.length > 0 || foldsOwn(parsed, done.changes, ctx)) return null;
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {

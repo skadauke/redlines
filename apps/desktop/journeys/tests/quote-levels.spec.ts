@@ -79,6 +79,7 @@ test.describe('Quote levels @blocks', () => {
     await j.caretAfter('Harbor office');
     await j.press('Tab');
     expect(await j.text()).toContain('<!--sub ');
+    await j.settle();
     await clickIn(j, '> > Harbor office keeps');
     await expect(card(j)).toContainText('Formatted: Quote');
     await j.shot('tracked-level');
@@ -99,11 +100,13 @@ test.describe('Quote levels @blocks', () => {
 
     const bos = j.page.locator('.rl-ins', { hasText: 'cotton' }).first();
     await expect(bos).toHaveClass(/rl-author-[2-8]\b/);
+    await j.settle();
     await j.click('cotton');
     await expect(card(j)).toContainText('Bo Chen');
     await expect(card(j)).not.toContainText('Formatted: Quote');
     await j.shot('bo-keeps-his-card');
     await j.press('Escape');
+    await j.settle();
 
     await clickIn(j, '> > Harbor office keeps');
     await expect(card(j)).toContainText('Formatted: Quote');
