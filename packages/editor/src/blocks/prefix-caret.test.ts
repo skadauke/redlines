@@ -3,7 +3,7 @@
 // them, on the open line and on a block's first line (#2309). WebKit's Up and Home put it at the
 // line's column 0, where the marks have no width; happy-dom has no layout, so the rows dispatch the
 // selection those keys make. Elsewhere, in Plain, and for an edit's caret, nothing changes.
-import { EditorSelection } from '@codemirror/state';
+import { EditorSelection, StateEffect, StateField } from '@codemirror/state';
 import { newestView } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
@@ -143,5 +143,25 @@ describe('← from a text’s start into hidden container syntax (#2309)', () =>
     const editor = load(`> Intro.\n\nAfter.${LEDGER}`);
     editor.view.dispatch({ selection: EditorSelection.cursor(2) });
     expect(put(editor, 1)).toEqual({ line: 1, column: 2 });
+  });
+});
+
+describe('the cost of a moved caret (#2309’s review)', () => {
+  it('builds the new state once: the filter reads the start state of a move', () => {
+    const editor = load(`> Intro.\n\n> apples pears${LEDGER}`);
+    let updates = 0;
+    const counted = StateField.define<number>({
+      create: () => 0,
+      update: (value) => {
+        updates += 1;
+        return value;
+      },
+    });
+    editor.view.dispatch({ effects: StateEffect.appendConfig.of(counted) });
+    const line = editor.view.state.doc.line(3);
+    updates = 0;
+    expect(put(editor, line.from)).toEqual({ line: 3, column: 2 });
+    // One for the moved caret's transaction; reading `tr.state` in the filter built one more.
+    expect(updates).toBe(1);
   });
 });

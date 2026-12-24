@@ -56,7 +56,13 @@ function textAbove(state: EditorState, pos: number): number | undefined {
 /** Moves a caret that a key or a click put in front of hidden container syntax past it. */
 export const caretPastContainerSyntax: Extension = EditorState.transactionFilter.of((tr) => {
   if (tr.docChanged || !tr.selection || !tr.isUserEvent('select')) return tr;
-  const { state } = tr;
+  // The state the syntax is read in. A transaction that changes no text and carries no effect
+  // leaves the document, its tree and every field the filter reads (the view mode, the open line)
+  // as they were, so the start state reads the same; `tr.state` would build the whole new state
+  // (the preview's decorations and all) only to throw it away when the caret is moved (#2309's
+  // review: three quarters of a snapped click's time in a long document). With an effect, which may
+  // change a field, the new state is read as before.
+  const state = tr.effects.length === 0 ? tr.startState : tr.state;
   if (state.field(viewModeField, false) === 'raw') return tr;
   const { ranges, main } = tr.newSelection;
   if (ranges.length > 1 || !main.empty) return tr;
