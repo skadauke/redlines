@@ -13,6 +13,14 @@ body {
   background: var(--rl-card, Canvas);
 }
 
+/* The window grows with the app's zoom, as Preferences does, and its text is the frame's (#2351):
+   the interface's sizes up to 150%, and the room beyond it for the words, as in Preferences' top
+   bar. Set here, below the root where the frame's sizes are worked out, so that they don't loop. */
+.rl-welcome-window {
+  --rl-size-ui: var(--rl-size-ui-frame);
+  --rl-size-ui-small: var(--rl-size-ui-small-frame);
+}
+
 body {
   color: var(--rl-ink, CanvasText);
   font-family: var(--rl-font-ui);
@@ -61,4 +69,20 @@ body {
 
 .rl-welcome-window.rl-welcome-cut .rl-onb-content {
   overflow-y: auto;
+}
+
+/* Where the words scroll, the bar shows that they do, always, not only while they move (#2351): a
+   Mac's overlay bar is hidden until the words scroll, and the person would not know there is more. */
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--rl-ink-2);
+}
+
+.rl-welcome-window.rl-welcome-cut .rl-onb-content::-webkit-scrollbar-track {
+  border-radius: 4px;
+  background: var(--rl-rule);
 }

@@ -224,20 +224,20 @@ describe('the menu in an alert’s title', () => {
   });
 });
 
-describe('the Alert command', () => {
+describe('the Callout command (block.alert)', () => {
   it('is a command of the Insert menu, with the table and the code block, and no shortcut', () => {
     const { editor } = mount('One.\n');
     const command = editor.commands.list().find((candidate) => candidate.id === 'block.alert');
     expect(command).toMatchObject({
       id: 'block.alert',
-      title: 'Alert',
+      title: 'Callout',
       menu: 'insert',
       group: 'insert',
     });
     expect(command?.shortcut).toBeUndefined();
     expect(plugin.manifest.contributes?.commands).toContainEqual({
       id: 'block.alert',
-      title: 'Alert',
+      title: 'Callout',
     });
   });
 
