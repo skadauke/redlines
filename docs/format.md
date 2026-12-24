@@ -4727,8 +4727,8 @@ spaces in at most) is the paragraph's underline, as micromark reads it: the head
 its underline, as with `===`, and no rule stands apart from it (`- - -` stays a rule). A single dash
 there stays the open empty item (#139), which micromark also reads as an underline.
 
-Items written on an empty line one blank line below a list that they join (lines of more than one
-item, the first at the column of an item of the list, in the same quote, with the same kind of
+Items written on an empty line one blank line below a list that they join (lines of one item or
+more, pasted or typed, #2434; the first at the column of an item of the list, in the same quote, with the same kind of
 marker: `-`, `*` or `+`, or a number's `.` or `)`, and no line between them out of that quote) are written as a replacement of the list's last
 item, the blank lines with it (#2215): an insertion's opener alone on its line between them would
 be an HTML block that ends the list for a reader that doesn't know the markers, and changes how
@@ -4738,7 +4738,7 @@ alike. The replacement's old text is the last item and the blank lines; its new 
 items; the block after the list is not in it. Where that unit can't be written, the list's own
 unit is tried, unless another person's change is in the block after the items, which it would take
 in; the author's own pending change there may be taken into the replacement, as any of hers may.
-Not this case: items that end in a line break, items past two blank lines, one item alone, lines
+Not this case: items that end in a line break, items past two blank lines, lines
 below indented code (no list's), and a list that holds a change's marker, whose replacement would
 hold that change in its old text. No write on this path takes in another person's change or
 comment; where each would, the write is the one it was before, except that a container's

@@ -12,7 +12,7 @@ import {
   rejectAll,
   trackedEdits,
 } from '@redlines/format';
-import { checkInvariants, runScript } from './script.ts';
+import { checkInvariants, runScript, type Step } from './script.ts';
 
 const docs = [
   '- one⏎- two⏎⏎‸⏎⏎para⏎',
@@ -282,5 +282,38 @@ describe('lines below a list that don’t join it: the insertion as typed, the e
       expect(library, 'no replacement').not.toContain('<!--sub ');
       expect(normal(library), 'the editor’s bytes').toBe(normal(on.file));
     });
+  }
+});
+
+// One item put on the empty line a blank line below a list (#2434), pasted, typed, or typed and
+// followed by Return and another: written as two or more items are (#2215), so that every reader
+// reads one list, never the insertion's opener alone on its line between the list and the item.
+describe('one item put a blank line below a list (#2434)', () => {
+  const docs = [
+    ['a list', '- one⏎- two⏎⏎‸⏎⏎para⏎', '- two'],
+    ['a list at the end', '- one⏎- two⏎⏎‸⏎', '- two'],
+    ['a list in a quote', '> - one⏎> - two⏎>⏎> ‸⏎>⏎> para⏎', '> - two'],
+    ['a list in a callout', '> [!NOTE]⏎> - one⏎> - two⏎>⏎> ‸⏎', '> - two'],
+  ] as const;
+  const steps: [string, Step[]][] = [
+    ['pasted', [{ paste: '- pqa' }]],
+    ['typed', [{ type: '- ' }, { type: 'pqa' }]],
+    ['typed, Return and another', [{ type: '- ' }, { type: 'pqa' }, 'Enter', { type: 'pqb' }]],
+  ];
+  for (const [where, doc, last] of docs) {
+    for (const [how, keys] of steps) {
+      for (const eol of ['LF', 'CRLF']) {
+        it(`${where}: ${how} (${eol})`, () => {
+          const crlf = (s: string) => (eol === 'CRLF' ? s.replaceAll('⏎', '\r⏎') : s);
+          const on = runScript({ name: doc, doc: crlf(doc), keys, tc: true, expect: {} });
+          expect(on.refusals, 'written, not refused or asked').toEqual([]);
+          // One list in the newest view: the item a blank line under the list's last.
+          const view = newestView(on.file).text.replaceAll('\r', '');
+          const quote = last.startsWith('>') ? '> ' : '';
+          expect(view).toContain(`${last}\n${quote.trim()}\n${quote}- pqa`);
+          checkInvariants(on);
+        });
+      }
+    }
   }
 });

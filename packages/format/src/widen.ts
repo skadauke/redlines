@@ -2092,9 +2092,8 @@ export function atBlockBoundary(text: string, edits: readonly TextChange[]): boo
  * indented later line. Only the blank lines between are read.
  */
 function itemsBelowList(text: string, edit: TextChange, start: number, marks = false): boolean {
-  if (edit.from !== edit.to || !edit.insert.includes('\n') || !LIST_LINE.test(edit.insert)) {
-    return false;
-  }
+  // One item too, typed or pasted (#2434): its opener alone on its line would end the list as well.
+  if (edit.from !== edit.to || !LIST_LINE.test(edit.insert)) return false;
   // (Items that end in a line break, or a run of blank lines above them, keep what they had.)
   if (/\n$/.test(edit.insert)) return false;
   if (!/^[ \t>]*$/.test(text.slice(start, edit.from))) return false;
