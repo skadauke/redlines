@@ -110,6 +110,11 @@ export interface MenuCommands {
    */
   writeToLog?(): void;
   revealDevLog?(): void;
+  /**
+   * Help › Welcome to Redlines, in every build (#2351): the app's own document to try it in, here
+   * when the window holds nothing, and otherwise in a window of its own.
+   */
+  welcomeDocument(): void;
   /** Help › Replay Onboarding, in dev builds only (#1206): the first-launch sheet and tour again. */
   replayOnboarding?(): void;
   /**
@@ -340,10 +345,39 @@ export function drawnCommandsCheck(registry: CommandRegistry): () => void {
 export function appMenuModel(
   commands: MenuCommands,
   registry: CommandRegistry,
-  options: { browser?: boolean } = {},
+  options: {
+    browser?: boolean;
+    /**
+     * The order of each menu's registered commands, by menu: the palette's (`MENU_ORDER` of
+     * @redlines/toolbar, #2358), so that the menu bar and the palette list them alike. A command it
+     * doesn't name follows, in the registry's order.
+     */
+    order?: Readonly<Record<string, readonly string[]>>;
+  } = {},
 ): MenuModel {
   // In a browser the zoom is the browser's own: its three keys stay with it (design §5.1).
   const zoomKey = options.browser ? { keyInMenuOnly: true as const } : {};
+  /** A menu's registered commands, in the palette's order where it gives one. */
+  const commandsOf = (menu: NonNullable<EditorCommand['menu']>): EditorCommand[] => {
+    const listed = registry.list().filter((command) => command.menu === menu);
+    const order = options.order?.[menu];
+    if (!order) return listed;
+    const rank = (command: EditorCommand) => {
+      const at = order.indexOf(command.id);
+      return at < 0 ? order.length : at;
+    };
+    // Stable: those the order doesn't name keep the registry's order, after the others.
+    return listed
+      .map((command, index) => ({ command, index }))
+      .sort((a, b) => rank(a.command) - rank(b.command) || a.index - b.index)
+      .map(({ command }) => command);
+  };
+  /** The rows of `commands`, with a separator wherever the group changes. */
+  const rowsOfCommands = (commands: readonly EditorCommand[]): MenuRow[] =>
+    commands.flatMap((command, i) => {
+      const row = commandRow(command, registry);
+      return i > 0 && commands[i - 1]?.group !== command.group ? [SEPARATOR, row] : [row];
+    });
   /**
    * A menu's own rows, then its registered commands in order, set apart from them, with a separator
    * wherever the group changes.
@@ -353,11 +387,7 @@ export function appMenuModel(
     rows: readonly MenuRow[],
     last: readonly MenuRow[] = [],
   ): MenuRow[] => {
-    const registered = registry.list().filter((command) => command.menu === menu);
-    const commandRows = registered.flatMap((command, i) => {
-      const row = commandRow(command, registry);
-      return i > 0 && registered[i - 1]?.group !== command.group ? [SEPARATOR, row] : [row];
-    });
+    const commandRows = rowsOfCommands(commandsOf(menu));
     const body =
       rows.length && commandRows.length
         ? [...rows, SEPARATOR, ...commandRows]
@@ -524,7 +554,17 @@ export function appMenuModel(
       ]),
     },
     { title: 'Insert', rows: withCommands('insert', []) },
-    { title: 'Format', rows: withCommands('format', []) },
+    {
+      title: 'Format',
+      // The picture's commands are a submenu of Format (#2358), as the palette's Image menu.
+      rows: ((): MenuRow[] => {
+        const rows = withCommands('format', []);
+        const image = rowsOfCommands(commandsOf('image'));
+        if (!image.length) return rows;
+        const submenu: SubmenuRow = { text: 'Image', rows: image };
+        return rows.length ? [...rows, SEPARATOR, submenu] : [submenu];
+      })(),
+    },
     { title: 'Paragraph', rows: withCommands('paragraph', []) },
     {
       title: 'Table',
@@ -697,6 +737,8 @@ export function appMenuModel(
       title: 'Help',
       helpMenu: true,
       rows: [
+        { text: 'Welcome to Redlines', action: () => commands.welcomeDocument() },
+        SEPARATOR,
         { text: 'Report a Problem…', action: () => commands.reportProblem() },
         { text: 'Reveal Log', action: () => commands.revealCrashLog() },
         ...(commands.writeToLog && commands.revealDevLog

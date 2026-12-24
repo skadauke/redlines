@@ -161,6 +161,9 @@ import {
   ordersReadOtherwiseNear,
   readsOtherExactly,
   readsOtherMicromark,
+  itemsFromListAbove,
+  itemsJoinListAbove,
+  markerAfterItems,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -1208,7 +1211,9 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
  * blank line apart from the text above and below them or none, or one each side where no list is
  * above, which the typed list would go on; and not in front of an item's later lines. Elsewhere
  * the break is the line's, as before, which is refused: the insertion's opener alone on its line
- * between a list and the typed items, or a blank line of the run left stray (#2215).
+ * between a list and the typed items, or a blank line of the run left stray. Items a blank line
+ * below a list, which that opener would part from it, are written as the list's replacement
+ * (`itemsBelowList`, #2215).
  */
 function itemTypedAlone(where: TypedAt | undefined): boolean {
   if (!where || where.rest.trim() !== '') return false;
@@ -6564,7 +6569,45 @@ function editsWideningOnce(
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
   }
-  return whole && !readsOtherMicromark(text, whole.changes) ? whole : written;
+  return whole && !readsOtherOnce(text, whole.changes) ? whole : written;
+}
+
+/**
+ * Changes that make the same file as `changes`: the body's as one change, from the first character
+ * it changes to the last, and the ledger's as another. Reading them reads the paragraphs the edit
+ * is in, where a replacement that `widen` wrote in a file with no ledger yet runs from the unit to
+ * the end of the file, which would be read whole.
+ */
+function narrowed(text: string, changes: readonly TextChange[]): readonly TextChange[] {
+  if (changes.length === 0) return changes;
+  const file = applyChanges(text, changes);
+  const oldEnd = parse(text).ledgerRange?.from ?? text.length;
+  const newEnd = parse(file).ledgerRange?.from ?? file.length;
+  // (white space at the end of the body goes with the ledger)
+  const oldBody = text.slice(0, oldEnd).trimEnd();
+  const newBody = file.slice(0, newEnd).trimEnd();
+  let head = 0;
+  while (head < oldBody.length && head < newBody.length && oldBody[head] === newBody[head]) head++;
+  let tail = 0;
+  while (
+    tail < oldBody.length - head &&
+    tail < newBody.length - head &&
+    oldBody[oldBody.length - 1 - tail] === newBody[newBody.length - 1 - tail]
+  ) {
+    tail++;
+  }
+  const out: TextChange[] = [];
+  if (head < oldBody.length - tail || head < newBody.length - tail) {
+    out.push({
+      from: head,
+      to: oldBody.length - tail,
+      insert: newBody.slice(head, newBody.length - tail),
+    });
+  }
+  if (text.slice(oldBody.length) !== file.slice(newBody.length)) {
+    out.push({ from: oldBody.length, to: text.length, insert: file.slice(newBody.length) });
+  }
+  return out;
 }
 
 /** What `readsOtherMicromark` answered for a list of changes to a text, so that a write it was asked
@@ -6572,11 +6615,12 @@ function editsWideningOnce(
  * read is seconds. */
 const readOther = new WeakMap<readonly TextChange[], { text: string; other: boolean }>();
 
-/** `readsOtherMicromark` of `changes`, read once for each list and text. */
-function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
+/** `readsOtherMicromark` of `changes`, read once for each list and text, over the paragraphs they
+ * change (`narrowed`). */
+export function readsOtherOnce(text: string, changes: readonly TextChange[]): boolean {
   const known = readOther.get(changes);
   if (known?.text === text) return known.other;
-  const other = readsOtherMicromark(text, changes);
+  const other = readsOtherMicromark(text, narrowed(text, changes));
   readOther.set(changes, { text, other });
   return other;
 }
@@ -6636,6 +6680,24 @@ function editsWideningAll(
   return stands(fine) ? fine : whole();
 }
 
+/**
+ * Whether `changes` replace text that holds another person's pending change or comment: a write
+ * that would fold it into the author's replacement (#2319).
+ */
+function takesOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  return changes.some(
+    (change) =>
+      change.from < change.to &&
+      theirs.some((mark) =>
+        mark.segments.some(
+          (segment) =>
+            segment.open.from < change.to && (segment.close ?? segment.content).to > change.from,
+        ),
+      ),
+  );
+}
+
 /** The id of the author's own pending insertion or replacement whose new text holds all of `edits`,
  * when no other person's holds them inside it. */
 function ownAround(
@@ -6693,6 +6755,18 @@ function editsWideningIn(
   const asked = edits;
   const taking = edits.length === 1 ? takingEmptiedItem(text, edits[0]!) : undefined;
   if (taking) edits = [taking];
+  // Items written a blank line below a list (#2215): the list's last item, with the blank lines,
+  // holds them. Tried first, as one unit, before the fine forms, which read the whole file again.
+  const below = widening ? itemsFromListAbove(text, edits) : undefined;
+  // Only items that join the list: other lines are an insertion as typed, which reads alike.
+  if (below && itemsJoinListAbove(text, edits)) {
+    try {
+      const done = widenedAtOnce(text, below, ctx, false, true);
+      if (done && !takesOthers(text, done.changes, ctx.author.handle)) return done;
+    } catch {
+      // no unit holds it: the fine forms are tried
+    }
+  }
   // A block's start typed into an empty item is a block of its own in the newest view, and the file
   // reads it as text of the item (#583): the whole item is written as a replacement.
   if (edits.some((edit) => startsBlockInEmptyItem(text, edit))) {
@@ -6810,7 +6884,20 @@ function editsWideningIn(
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
-            whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            // Items written below a list, past its blank lines: the same edit made from the list's
+            // end, which the list's last item holds with the blank lines, first; the list's own
+            // ladder would take the block after it in too (#2215).
+            const below = itemsFromListAbove(text, list);
+            if (below) whole = widenedAtOnce(text, below, again(), false, true);
+            // Where that fails, the list's own ladder, unless it would take in a change's marker in
+            // the block after the items, which is never folded into the replacement.
+            if (!whole && !(below && markerAfterItems(text, list))) {
+              whole = widenedAtOnce(text, list, again(), false, !runsOutOfCopy(text, list));
+            }
+            // Items below a list never fold another person's change into a replacement (#2319).
+            if (below && whole && takesOthers(text, whole.changes, ctx.author.handle)) {
+              whole = undefined;
+            }
             // A typed edit in a table's cell is held by the table's own unit, which the cells'
             // rungs of the ladder write (#490): where its fine write reads otherwise in some order
             // of decisions, the table that holds the cell is replaced.
@@ -6961,6 +7048,15 @@ function editsWideningIn(
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // Items below a list never fold another person's change into a replacement (#2319): where the
+    // replacement around them would, the edit is refused, as at the Epic.
+    if (
+      below &&
+      error instanceof EditError &&
+      takesOthers(text, whole.changes, ctx.author.handle)
+    ) {
+      throw error;
+    }
     // On a definition's lines, the replacement holds no other person's mark and leaves no marker on
     // a definition's line (#1997).
     if (!onDefinitionLines(text, edits) || definitionWrites(text, whole, ctx.author.handle)) {
@@ -7285,8 +7381,25 @@ function delimiterOrdersDiffer(
     const to = text.indexOf('\n\n', edit.to);
     return /<!--fmt [a-z0-9]{4} \+italic/.test(text.slice(from, to < 0 ? text.length : to));
   });
-  const first = Math.min(...changes.map((change) => change.from));
-  const last = Math.max(...changes.map((change) => change.from + change.insert.length));
+  // The changes of the body: the ledger's is no paragraph, and reading to the body's end would take
+  // in every mark below it (#2204: a `*` typed beside Bo's italic in a long loose list read
+  // 'unread', and the write was widened over his italic).
+  const bodyEnd = parse(text).ledgerRange?.from ?? text.length;
+  const body = changes.filter(
+    (change) => change.from < bodyEnd || !change.insert.includes('<!-- redlines'),
+  );
+  const near = new Set(body.length > 0 ? body : changes);
+  // Where they are in the file they make (`after`): each is moved by the changes before it.
+  let first = Infinity;
+  let last = -Infinity;
+  let delta = 0;
+  for (const change of changes.toSorted((a, b) => a.from - b.from || a.to - b.to)) {
+    if (near.has(change)) {
+      first = Math.min(first, change.from + delta);
+      last = Math.max(last, change.from + delta + change.insert.length);
+    }
+    delta += change.insert.length - (change.to - change.from);
+  }
   if (
     italic &&
     (readsOtherMicromark(text, changes) || ordersReadOtherwiseNear(after, first, last))

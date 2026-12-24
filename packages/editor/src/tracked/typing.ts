@@ -13,6 +13,7 @@
 // hidden text they act on the visible character beyond it, and nothing is typed after the ledger
 // at the end of the file.
 
+import { heldByOthers, heldWords } from './held-others.ts';
 import { defaultKeymap, toggleBlockComment, toggleComment } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -1396,7 +1397,28 @@ function writtenBelowOpenBlock(
     if (!entries.people.has(handle)) entries.people.set(handle, person);
   }
   const final = applyChanges(withLines, setLedgerEntries(withLines, entries));
-  const changes = ChangeSet.of(lineChanges(docText, final), doc.length);
+  // The body and the ledger apart: one stretch from the edit to the ledger's change would be taken
+  // back as a whole, and another window's letter typed in it would land after the words (#2420).
+  // (The blank lines before the ledger go with it: a ledger written new brings one.)
+  const ledgerAt = (text: string) => {
+    let at = text.search(/^<!-- redlines/m);
+    if (at < 0) at = text.length;
+    while (at > 0 && text[at - 1] === '\n') at--;
+    return at;
+  };
+  const docLedger = ledgerAt(docText);
+  const finalLedger = ledgerAt(final);
+  const changes = ChangeSet.of(
+    [
+      ...lineChanges(docText.slice(0, docLedger), final.slice(0, finalLedger)),
+      ...lineChanges(docText.slice(docLedger), final.slice(finalLedger)).map((change) => ({
+        ...change,
+        from: change.from + docLedger,
+        to: change.to + docLedger,
+      })),
+    ],
+    doc.length,
+  );
   // The open lines untouched: what the edit wrote is after them.
   let touched = false;
   below.back.iterChanges((from, to) => {
@@ -2346,13 +2368,21 @@ function acceptWords(
 ): UntrackedWords {
   const who = ownersOf(state, parsed, marks);
   const n = marks.length;
+  // A replacement that holds other people's pending changes settles them when accepted (#2325).
+  const held = heldByOthers(
+    parsed,
+    marks,
+    state.facet(authorFacet)?.handle ?? '',
+    new Set(marks.map((mark) => mark.id)),
+  );
+  const holds = held.length ? `, which also ${n === 1 ? 'holds' : 'hold'} ${heldWords(held)}` : '';
   // Changes of one suggestion are decided together, so some may lie outside the unit.
   const group = marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : '';
   if (why?.code === 'would-hide-marks' && !group) {
     const changes = n === 1 ? 'pending change' : `${n} pending changes`;
     const them = n === 1 ? 'it' : 'them';
     return {
-      title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+      title: `This edit would hide ${who} ${changes} inside code${holds}. Accept ${them} and make the edit?`,
     };
   }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
@@ -2363,11 +2393,11 @@ function acceptWords(
   if (marks.every((mark) => mark.entry.by === 'unknown')) {
     const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
     return {
-      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. ${ask}`,
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}${holds}. ${ask}`,
     };
   }
   const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. ${ask}` };
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}${holds}. ${ask}` };
 }
 
 /** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
