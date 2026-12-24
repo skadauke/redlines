@@ -205,7 +205,7 @@ describe('a toolbar left open, docked (#1601)', () => {
     const numbers = () =>
       document.querySelector<HTMLElement>('.rl-toolbar [data-command="block.ol"]')!;
     const list = [...document.querySelectorAll<HTMLElement>('.rl-toolbar .rl-toolbar-top')].find(
-      (top) => top.textContent?.includes('List'),
+      (top) => top.textContent?.includes('Paragraph'),
     )!;
     expect(numbers().getAttribute('aria-disabled')).toBe('false');
     // Into the nested item, as a keystroke: asked ahead of time, Numbered List is shown as before.

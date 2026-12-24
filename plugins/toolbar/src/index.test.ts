@@ -164,10 +164,10 @@ describe('the items', () => {
     expect(buttons().map((button) => button.dataset['command'])).toEqual([
       'format.link',
       'block.table',
-      'highlight.toggle',
       'format.bold',
       'format.italic',
       'format.clear',
+      'highlight.toggle',
     ]);
     for (const button of buttons()) {
       expect(button.querySelector('svg')).not.toBeNull();
@@ -184,19 +184,19 @@ describe('the items', () => {
   it('are in a menu for each group, in the bar’s order, shut until a menu opens', () => {
     mount();
     mounted.at(-1)?.toolbar.show();
-    expect(tops().map((top) => top.textContent)).toEqual(['Insert', 'Review', 'Format']);
+    expect(tops().map((top) => top.textContent)).toEqual(['Insert', 'Format', 'Review']);
     const menus = [...document.querySelectorAll<HTMLElement>('.rl-toolbar-menu')];
     expect(menus.map((menu) => menu.getAttribute('aria-label'))).toEqual([
       'Insert',
-      'Review',
       'Format',
+      'Review',
     ]);
     expect(menus.every((menu) => menu.hidden)).toBe(true);
     // No Ask here, so no rule after it.
     expect(document.querySelectorAll('.rl-toolbar-rule')).toHaveLength(0);
   });
 
-  it('puts Ask first, with a rule after it, and the List menu only where a list can be made', () => {
+  it('puts Ask first, with a rule after it, and the Paragraph menu only where a block can be made', () => {
     const { editor } = mount('Hello\n\n# Title\n', {}, [
       command('ask.start'),
       command('block.body'),
@@ -206,7 +206,7 @@ describe('the items', () => {
     forceParsing(editor.view, editor.view.state.doc.length, 1000);
     editor.view.dispatch({ selection: { anchor: 2 } });
     mounted.at(-1)?.toolbar.show();
-    expect(tops().map((top) => top.textContent)).toEqual(['Ask', 'List', 'Format']);
+    expect(tops().map((top) => top.textContent)).toEqual(['Ask', 'Format', 'Paragraph']);
     expect(document.querySelectorAll('.rl-toolbar-rule')).toHaveLength(1);
   });
 
@@ -220,7 +220,7 @@ describe('the items', () => {
       command('format.bold', { title: 'Bold' }),
     ]);
     editor.commands.run('toolbar.show');
-    expect(tops().map((top) => top.textContent)).toEqual(['Ask', 'Comment', 'Review', 'Format']);
+    expect(tops().map((top) => top.textContent)).toEqual(['Ask', 'Comment', 'Format', 'Review']);
     // One rule, after the bar's own buttons, and Comment is not in the Review menu too.
     const bar = document.querySelector('.rl-toolbar-bar')!;
     expect([...bar.children].map((child) => child.className.split(' ').at(-1))).toEqual([
@@ -242,7 +242,7 @@ describe('the items', () => {
     pointer(tops()[0]!, 'pointerenter');
     vi.advanceTimersByTime(400);
     expect(tipOf()?.textContent).toBe('Ask⌥⌘K');
-    // The arrow keys go Ask, Comment, Review; Comment opens no menu, and a click runs it.
+    // The arrow keys go Ask, Comment, Format; Comment opens no menu, and a click runs it.
     key(tops()[0]!, 'ArrowRight');
     expect(document.activeElement).toBe(comment);
     key(comment, 'ArrowDown');
@@ -275,7 +275,7 @@ describe('the items', () => {
   it('opens a menu on a click, shows one at a time, and switches on hover', () => {
     mount();
     mounted.at(-1)?.toolbar.show();
-    const [insert, review] = tops();
+    const [insert, format] = tops();
     const menu = (name: string) =>
       document.querySelector<HTMLElement>(`.rl-toolbar-menu[aria-label="${name}"]`)!;
     insert!.click();
@@ -283,12 +283,12 @@ describe('the items', () => {
     expect(insert!.getAttribute('aria-expanded')).toBe('true');
     expect(menu('Insert').querySelector('.rl-toolbar-menu-head')?.textContent).toBe('Insert');
     // Hovering from the open menu to another switches menus.
-    pointer(review!, 'pointerenter');
+    pointer(format!, 'pointerenter');
     expect(menu('Insert').hidden).toBe(true);
-    expect(menu('Review').hidden).toBe(false);
+    expect(menu('Format').hidden).toBe(false);
     // The same button again puts it away.
-    review!.click();
-    expect(menu('Review').hidden).toBe(true);
+    format!.click();
+    expect(menu('Format').hidden).toBe(true);
     // With none open, hovering opens nothing.
     pointer(insert!, 'pointerenter');
     expect(menu('Insert').hidden).toBe(true);
@@ -297,16 +297,16 @@ describe('the items', () => {
   it('puts an open menu away on Esc first, with the keyboard on its button, and on a press outside', () => {
     const { editor, toolbar } = mount();
     editor.commands.run('toolbar.show');
-    tops()[1]!.focus();
-    key(tops()[1]!, 'ArrowDown');
+    tops()[2]!.focus();
+    key(tops()[2]!, 'ArrowDown');
     const open = document.querySelector<HTMLElement>('.rl-toolbar-menu:not([hidden])');
     expect(open?.getAttribute('aria-label')).toBe('Review');
     expect(document.activeElement).toBe(itemFor('highlight.toggle'));
     key(itemFor('highlight.toggle')!, 'Escape');
     expect(document.querySelector('.rl-toolbar-menu:not([hidden])')).toBeNull();
-    expect(document.activeElement).toBe(tops()[1]);
+    expect(document.activeElement).toBe(tops()[2]);
     expect(toolbar.isOpen()).toBe(true);
-    key(tops()[1]!, 'Escape');
+    key(tops()[2]!, 'Escape');
     expect(toolbar.isOpen()).toBe(false);
     // A press in the text puts a menu away, though the toolbar stays docked.
     toolbar.toggle();
@@ -921,12 +921,12 @@ describe('from the keyboard', () => {
     expect(document.activeElement).toBe(itemFor('block.table'));
     key(itemFor('block.table')!, 'ArrowUp');
     key(itemFor('format.link')!, 'ArrowRight');
-    // Past the end of Insert's line: Review, which opens.
-    expect(document.activeElement).toBe(itemFor('highlight.toggle'));
+    // Past the end of Insert's line: Format, which opens.
+    expect(document.activeElement).toBe(itemFor('format.bold'));
     expect(
       document.querySelector('.rl-toolbar-menu:not([hidden])')?.getAttribute('aria-label'),
-    ).toBe('Review');
-    key(itemFor('highlight.toggle')!, 'ArrowLeft');
+    ).toBe('Format');
+    key(itemFor('format.bold')!, 'ArrowLeft');
     expect(document.activeElement).toBe(itemFor('format.link'));
   });
 
@@ -1167,19 +1167,19 @@ describe('docked, by the wrench or the preference', () => {
   it('draws again when the items change, with the keyboard kept in the bar', () => {
     const ids = ['block.body', 'block.ul', 'format.bold'];
     const { editor, toolbar } = mount(
-      'Hello\n\n# Title\n',
+      'Hello\n\n```\ncode\n```\n',
       {},
       ids.map((id) => command(id)),
     );
     forceParsing(editor.view, editor.view.state.doc.length, 1000);
     editor.view.dispatch({ selection: { anchor: 2 } });
     toolbar.toggle();
-    tops()[0]!.focus();
-    key(tops()[0]!, 'ArrowDown');
-    expect(tops().map((top) => top.textContent)).toEqual(['List', 'Format']);
-    expect(document.activeElement).toBe(itemFor('block.ul'));
-    // The selection moves into the heading: List goes, and the keyboard stays in the bar.
-    editor.view.dispatch({ selection: { anchor: 10 } });
+    tops()[1]!.focus();
+    key(tops()[1]!, 'ArrowDown');
+    expect(tops().map((top) => top.textContent)).toEqual(['Format', 'Paragraph']);
+    expect(document.activeElement).toBe(itemFor('block.body'));
+    // The selection moves into the code block: Paragraph goes, and the keyboard stays in the bar.
+    editor.view.dispatch({ selection: { anchor: 13 } });
     expect(tops().map((top) => top.textContent)).toEqual(['Format']);
     expect(panelOf()?.contains(document.activeElement)).toBe(true);
   });
@@ -1239,6 +1239,39 @@ describe('docked, by the wrench or the preference', () => {
     expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('');
   });
 
+  it('is centered on the text, not on a classic scrollbar’s room beside it (#2193)', () => {
+    // As in the app: the container holds the page's scroller, which holds the editor.
+    const container = document.createElement('div');
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    container.append(scroller);
+    document.body.append(container);
+    container.getBoundingClientRect = () =>
+      ({ left: 240, right: window.innerWidth, top: 0, bottom: 800 }) as DOMRect;
+    // 15 px of the scroller's width is the scrollbar's; the container itself doesn't scroll.
+    Object.defineProperty(scroller, 'offsetWidth', { value: 800 });
+    Object.defineProperty(scroller, 'clientWidth', { value: 785 });
+    const { editor, toolbar } = mount('Hello', { container });
+    scroller.append(editor.view.dom.parentElement!);
+    toolbar.setAtBottom(true);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-left')).toBe('240px');
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('15px');
+  });
+
+  it('counts no room of an element that doesn’t scroll', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    container.getBoundingClientRect = () =>
+      ({ left: 240, right: window.innerWidth, top: 0, bottom: 800 }) as DOMRect;
+    // A border makes the same difference; it is no scrollbar.
+    Object.defineProperty(container, 'offsetWidth', { value: 800 });
+    Object.defineProperty(container, 'clientWidth', { value: 785 });
+    const { editor, toolbar } = mount('Hello', { container });
+    container.append(editor.view.dom.parentElement!);
+    toolbar.setAtBottom(true);
+    expect(panelOf()?.style.getPropertyValue('--rl-dock-right')).toBe('0px');
+  });
+
   it('follows the preference, and goes with it', () => {
     const changes: boolean[] = [];
     const { toolbar } = mount('Hello', { onChange: (shown) => changes.push(shown) });
@@ -1290,7 +1323,7 @@ describe('the palette in the toolbar', () => {
   const COMMANDS_FOR_SEARCH = [
     command('format.link', { title: 'Link…', shortcut: 'Mod-k' }),
     command('block.ul', { title: 'Bulleted List' }),
-    command('block.task', { title: 'Task List' }),
+    command('block.task', { title: 'Checklist' }),
     command('format.bold', { title: 'Bold', shortcut: 'Mod-b' }),
     command('format.italic', { title: 'Italic', disabledReason: () => 'Not here.' }),
   ];
@@ -1302,19 +1335,23 @@ describe('the palette in the toolbar', () => {
     expect(panelOf()?.hasAttribute('data-search')).toBe(true);
     expect(searchBox()?.value).toBe('t');
     expect(document.activeElement).toBe(searchBox());
-    expect(results()).toEqual(['Make Checklist']);
+    expect(results()).toEqual(['Checklist']);
   });
 
-  it('finds by synonym, leaves out what does not work here, and names a command as a verb phrase', () => {
+  it('finds by synonym, leaves out what does not work here, and names a command as the menu bar does', () => {
     const { editor } = mount('Hello', {}, COMMANDS_FOR_SEARCH);
     editor.commands.run('toolbar.show');
     key(tops()[0]!, 'x');
     type('todo');
-    expect(results()).toEqual(['Make Checklist']);
+    expect(results()).toEqual(['Checklist']);
     type('link');
-    expect(results()).toEqual(['Insert Link']);
+    expect(results()).toEqual(['Link']);
     expect(document.querySelector('.rl-toolbar-result .rl-toolbar-result-keys')?.textContent).toBe(
       '⌘K',
+    );
+    // The menu it is in, in gray (#2358).
+    expect(document.querySelector('.rl-toolbar-result .rl-toolbar-result-where')?.textContent).toBe(
+      'Insert',
     );
     // Italic is grayed at the caret, so it isn't offered.
     type('italic');
@@ -1344,7 +1381,7 @@ describe('the palette in the toolbar', () => {
     ]);
     editor.commands.run('toolbar.show');
     key(tops()[0]!, 'l');
-    expect(results()).toEqual(['Make Bulleted List', 'Make Numbered List']);
+    expect(results()).toEqual(['Bulleted List', 'Numbered List']);
     key(searchBox()!, 'ArrowDown');
     expect(document.querySelectorAll('.rl-toolbar-result')[1]?.getAttribute('aria-selected')).toBe(
       'true',

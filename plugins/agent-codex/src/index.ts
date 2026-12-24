@@ -216,6 +216,8 @@ interface CodexState {
   lastMessage?: string;
   /** The last top-level error, for a stream that ends without saying why. */
   lastError?: string;
+  /** Whether the line just read was a retry ("Reconnecting... 2/5"), which doesn't end the run. */
+  retry?: boolean;
   /** What the run may read, to tell a refused read in it from a limit doing its work. */
   reach?: RunReach;
   /** Whether the run may use the web (#529). */
@@ -290,6 +292,7 @@ function failureFrom(message: string): string {
  * "Thinking…".
  */
 export function parseCodexLine(line: string, state: CodexState): AgentEvent | null {
+  state.retry = false;
   let event: unknown;
   try {
     event = JSON.parse(line);
@@ -317,6 +320,7 @@ export function parseCodexLine(line: string, state: CodexState): AgentEvent | nu
     case 'error':
       // "Reconnecting... 2/5" is a retry, not the end: turn.failed says when it is.
       if (typeof event.message === 'string') state.lastError = event.message;
+      state.retry = true;
       return null;
     case 'item.started':
     case 'item.completed': {
@@ -445,6 +449,8 @@ export function createCodexProvider(
           },
           newState: () => newCodexState(reachOf(request), request.web === true),
           parse: parseCodexLine,
+          // A reconnect for want of the network is given a few seconds, not Codex's own (#2345).
+          held: (state) => state.retry === true,
           failure: (state) =>
             state.lastError === undefined ? undefined : failureFrom(state.lastError),
           cause: causeOf,

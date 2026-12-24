@@ -7,6 +7,7 @@ import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { expect } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { asJudged } from './micromark-read.ts';
 import { accept, reject } from './decide.ts';
 import { EditError } from './errors.ts';
 import { parse } from './parse.ts';
@@ -41,7 +42,8 @@ const BOX_THEN_BREAK = new RegExp(
  * break, a closing tag or a hard break, and at the start of a cell). */
 export function readAs(text: string): string {
   return (
-    micromark(text, {
+    // In a pandoc file a div's fences are lines of their own (`asJudged`, #2268).
+    micromark(asJudged(text), {
       allowDangerousHtml: true,
       extensions: [gfmStrikethrough(), gfmTable()],
       htmlExtensions: [gfmStrikethroughHtml(), gfmTableHtml()],

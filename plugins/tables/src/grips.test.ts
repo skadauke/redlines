@@ -344,6 +344,55 @@ describe('row grips', () => {
   });
 });
 
+describe('the handles follow the text size, within limits (#2357)', () => {
+  const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
+  const corner = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-table-select');
+
+  // The text size, and the handles' scale: held between 75% and 150%.
+  for (const [text, scale] of [
+    [0.25, 0.75],
+    [0.5, 0.75],
+    [1, 1],
+    [1.25, 1.25],
+    [2, 1.5],
+    [4, 1.5],
+  ] as const) {
+    it(`at ${text * 100}%, the grips, the + and the table's handle are ${scale} times their size`, () => {
+      const editor = mount();
+      // Where the app sets it, the root, the editor inherits it; happy-dom reads an element's own.
+      editor.view.contentDOM.style.setProperty('--rl-text-scale', String(text));
+      move(editor, LEFT + 50, rowY(2));
+      const row = grip(editor);
+      // Its reach ends 2 px (scaled) before the table, and it is as tall as its span (26 px), scaled.
+      const left = parseFloat(row?.style.left ?? '');
+      // Each length is on whole pixels, so the place is the sum of the rounded ones.
+      const r = (px: number) => Math.round(px * scale);
+      expect(left).toBe(LEFT - r(2) - r(14));
+      expect(parseFloat(row?.style.height ?? '')).toBe(r(26));
+      // The table's handle, a 24 px square, at its top left corner.
+      const square = corner(editor);
+      expect(parseFloat(square?.style.left ?? '')).toBe(LEFT - r(24));
+      expect(parseFloat(square?.style.top ?? '')).toBe(TOP - r(24));
+      // The column's grip, above the table, as wide as its span.
+      move(editor, LEFT + 300, TOP - 10 * scale);
+      expect(parseFloat(colGrip(editor)?.style.top ?? '')).toBe(TOP - r(2) - r(14));
+      expect(parseFloat(colGrip(editor)?.style.width ?? '')).toBe(r(26));
+    });
+  }
+
+  it("sizes the drawing in the style by the theme's scale, and keeps its lines", async () => {
+    const { GRIPS_STYLE } = await import('./grips.ts');
+    expect(GRIPS_STYLE).toContain(
+      '.rl-grip { width: round(calc(14px * var(--rl-mark-scale, 1)), 1px); height: round(calc(26px * var(--rl-mark-scale, 1)), 1px); }',
+    );
+    expect(GRIPS_STYLE).toContain(
+      '.rl-table-select { width: round(calc(24px * var(--rl-mark-scale, 1)), 1px); height: round(calc(24px * var(--rl-mark-scale, 1)), 1px);',
+    );
+    // A 1 px line stays 1 px.
+    expect(GRIPS_STYLE).not.toMatch(/calc\(1px/);
+  });
+});
+
 describe('column grips', () => {
   const colGrip = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-grip');
   const colPlus = (editor: Editor) => editor.view.dom.querySelector<HTMLElement>('.rl-col-plus');
@@ -651,6 +700,18 @@ describe('edge widgets', () => {
     move(editor, LEFT + 300, BOTTOM - 10);
     move(editor, LEFT + 100, BOTTOM - 10);
     expect(parseFloat(q(editor, '.rl-edge-row')?.style.height ?? '')).toBe(20);
+  });
+
+  it('keeps the + on the row strip at the smallest text size (#2357)', () => {
+    const editor = mount();
+    editor.view.contentDOM.style.setProperty('--rl-text-scale', '0.5');
+    nextTop = BOTTOM + 80;
+    move(editor, LEFT + 300, BOTTOM - 10);
+    move(editor, LEFT + 100, BOTTOM - 10);
+    const strip = q(editor, '.rl-edge-row');
+    // Its full length at 75%, 15 px, and the + is drawn in it, as in the column's strip.
+    expect(parseFloat(strip?.style.height ?? '')).toBe(15);
+    expect(strip?.querySelector('svg')).not.toBeNull();
   });
 
   it('adds a column at the end, and a row at the end, on a click', () => {

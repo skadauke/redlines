@@ -626,7 +626,7 @@ describe('Shift-Tab on a line of indented code that is not its last (#1321)', ()
           caret: 'p⏎⏎    one⏎    tw‸o⏎    three',
         },
         on: {
-          newest: 'p⏎⏎    one⏎    two⏎    three⏎',
+          newest: 'p⏎⏎    one⏎    two⏎    three',
           original: 'p⏎⏎    one⏎        two⏎    three',
         },
       },
@@ -635,7 +635,7 @@ describe('Shift-Tab on a line of indented code that is not its last (#1321)', ()
         doc: 'p⏎⏎    one⏎      tw‸o⏎    three',
         keys: ['Shift-Tab'],
         off: { file: 'p⏎⏎    one⏎    two⏎    three' },
-        on: { newest: 'p⏎⏎    one⏎    two⏎    three⏎' },
+        on: { newest: 'p⏎⏎    one⏎    two⏎    three' },
       },
       {
         name: 'the last line leaves the code, a paragraph under it',

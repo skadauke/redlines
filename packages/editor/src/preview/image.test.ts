@@ -72,17 +72,25 @@ describe('a picture’s move handle (#1883)', () => {
   const from = DOC.indexOf('![');
   const to = DOC.indexOf(')') + 1;
 
-  it('is at the top left of a picture on a line of its own, as a table’s is, and only there', () => {
+  it('is at the top left of a picture on a line of its own, as a table’s is, and in a list item', () => {
     const [own] = drawn(editorWith(DOC, local, 0));
     expect(own?.querySelectorAll('.rl-image-move')).toHaveLength(1);
     expect(own?.querySelector('.rl-image-frame > .rl-image-move')).not.toBeNull();
     expect(own?.querySelector('.rl-image-move svg')).not.toBeNull();
-    // In a line of text, a picture is no block: nothing to move it by.
-    const [inline] = drawn(editorWith('Before ![A cat](cat.png) after', local, 0));
-    expect(inline?.querySelector('.rl-image-move')).toBeNull();
+    // In a list item's line it moves the item (#2333).
+    const [item] = drawn(editorWith('- Before ![A cat](cat.png) after', local, 0));
+    expect(item?.querySelectorAll('.rl-image-move')).toHaveLength(1);
+    // In a paragraph's line of text, a picture is no block: the theme hides what would move it.
+    const rule =
+      baseThemeSpec['.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move'];
+    expect(rule).toMatchObject({ display: 'none' });
     // Its alt text alone has no handles.
     const [missing] = drawn(editorWith(DOC, () => null, 0));
     expect(missing?.querySelector('.rl-image-move')).toBeNull();
+  });
+
+  it('keeps the size pill’s text in it in a list item, whose line hangs its text (#2335)', () => {
+    expect(baseThemeSpec['.rl-image-badge']).toMatchObject({ textIndent: '0' });
   });
 
   it('is a button VoiceOver names and explains, with six dots (#1893)', () => {
@@ -94,11 +102,21 @@ describe('a picture’s move handle (#1883)', () => {
     expect(handle.querySelectorAll('svg circle')).toHaveLength(6);
   });
 
+  it('takes no focus, as the table’s doesn’t, and the theme draws no focus for it (#2193)', () => {
+    const [own] = drawn(editorWith(DOC, local, 0));
+    const handle = own!.querySelector<HTMLElement>('.rl-image-move')!;
+    expect(handle.hasAttribute('tabindex')).toBe(false);
+    // A rule for a state the handle can't be in is a rule no one sees.
+    const focus = Object.keys(baseThemeSpec).filter((key) => /rl-image-move[^,]*:focus/.test(key));
+    expect(focus).toEqual([]);
+  });
+
   it('is drawn as every handle is: a 24 px reach, the theme’s tokens, no shadow, and no press while hidden (#1893)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
-      width: '24px',
-      height: '24px',
+      // 24 px at 100%, following the text size within limits (#2357).
+      width: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
+      height: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
       opacity: '0',
       pointerEvents: 'none',
     });
@@ -152,6 +170,92 @@ describe('a picture’s move handle (#1883)', () => {
       });
     }
     expect(pictureAt(editor.view, contentDOM.querySelector('.cm-line')!)).toBeNull();
+  });
+});
+
+describe('a press on a picture (#2334)', () => {
+  const BLOCK = 'Before\n\n![A cat](cat.png)\n\nAfter';
+  const ITEM = '- First.\n- Text ![A cat](cat.png) more.\n- Last.';
+  const PARAGRAPH = 'Before ![A cat](cat.png) after.';
+
+  /** A press on the picture's frame (or on `selector`), and whether it was taken. */
+  function press(editor: Editor, init: MouseEventInit = {}, selector = '.rl-image-frame') {
+    const target = editor.view.contentDOM.querySelector<HTMLElement>(selector)!;
+    expect(target, selector).not.toBeNull();
+    const event = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      ...init,
+    });
+    try {
+      target.dispatchEvent(event);
+    } catch (error) {
+      // A press the picture leaves is the editor's own, whose selection by mouse happy-dom can't run.
+      if (!String(error).includes('update is in progress')) throw error;
+    }
+    const taken = event.defaultPrevented;
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    const { main } = editor.view.state.selection;
+    return { taken, selection: [main.from, main.to] };
+  }
+  const pictureOf = (doc: string) => [doc.indexOf('!['), doc.indexOf(')') + 1];
+
+  it('selects a block’s picture, and one in a list item’s line, and the press is the picture’s', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      const editor = editorWith(doc, local, 0);
+      expect(press(editor), doc).toEqual({ taken: true, selection: pictureOf(doc) });
+      expect(editor.getDoc(), 'a press alone writes nothing').toBe(doc);
+    }
+  });
+
+  it('leaves a picture among a paragraph’s words to the text’s own press', () => {
+    const editor = editorWith(PARAGRAPH, local, 0);
+    const { taken, selection } = press(editor);
+    expect(taken).toBe(false);
+    // The editor's own press puts a caret, as in text: the picture is not selected.
+    expect(selection[0]).toBe(selection[1]);
+  });
+
+  it('takes no second press, no press with a modifier and no right button', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      for (const init of [
+        { detail: 2 },
+        { shiftKey: true },
+        { metaKey: true },
+        { ctrlKey: true },
+        { altKey: true },
+        { button: 2 },
+      ] as MouseEventInit[]) {
+        const editor = editorWith(doc, local, 0);
+        expect(press(editor, init).taken, `${doc} ${JSON.stringify(init)}`).toBe(false);
+      }
+    }
+  });
+
+  it('takes no press on a missing file’s box, nor on its Find… button', () => {
+    for (const doc of [BLOCK, ITEM]) {
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      const editor = createEditor(parent, {
+        doc,
+        author,
+        view: 'redlines',
+        resolveImage: local,
+        findPictures: () => {},
+      });
+      open.push(editor);
+      forceParsing(editor.view, doc.length, 10_000);
+      // The caret at the first line's text: in front of an item's marker it never rests (#2309).
+      const start = doc.startsWith('- ') ? 2 : 0;
+      editor.view.dispatch({ selection: { anchor: start } });
+      // The file isn't there: the picture is drawn as a box with its name.
+      editor.view.contentDOM.querySelector('.rl-image img')!.dispatchEvent(new Event('error'));
+      expect(press(editor, {}, '.rl-image-box-name').taken, doc).toBe(false);
+      // The button takes its own press, and selects nothing.
+      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([start, start]);
+    }
   });
 });
 
@@ -287,9 +391,26 @@ describe('images', () => {
     // A marker whose payload holds a `>` is still a marker.
     const payload = `Before\n\n![A cat](cat.png)<!--del k3x9 a > b-->\n\nAfter${ledger(['k3x9'])}`;
     expect(alone(payload)?.classList.contains('rl-image-own')).toBe(true);
-    // An item's or a quote's text flows with its marker: not alone.
-    expect(alone('- ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
-    expect(alone('> ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // All of an item's or a quote's line, after its bullet, box or `>`, it is a line of its own
+    // (#2332); beside the item's words it is in their line.
+    for (const doc of [
+      '- ![A cat](cat.png)\n',
+      '> ![A cat](cat.png)\n',
+      '1. ![A cat](cat.png)\n',
+      '- [ ] ![A cat](cat.png)\n',
+      '> - ![A cat](cat.png)\n',
+      '- Words\\\n  ![A cat](cat.png)\n',
+      `Before\n\n- ![A cat](cat.png)<!--del k3x9 wicks-->\n${ledger(['k3x9'])}`,
+    ]) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);
+    }
+    expect(alone('- Words ![A cat](cat.png)\n')?.classList.contains('rl-image-own')).toBe(false);
+    // A line that only looks like an item's, inside a paragraph (a `2.` can't interrupt one), is
+    // the paragraph's words (#2366's review).
+    for (const doc of ['Text here\n2. ![A cat](cat.png)\n', '> text\n> 3. ![A cat](cat.png)\n']) {
+      expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(false);
+    }
+    expect(alone('- ![A cat](cat.png) words\n')?.classList.contains('rl-image-own')).toBe(false);
     // Text beside it keeps it in the line.
     const inline = 'Before ![A cat](cat.png) after';
     expect(alone(inline)?.classList.contains('rl-image-own')).toBe(false);

@@ -13,8 +13,9 @@ import {
   EditorSelection,
   type EditorState,
   type Line,
+  type Text,
 } from '@codemirror/state';
-import type { FormatOp, MarkRange } from '@redlines/format';
+import { TAKES_IN, type FormatOp, type MarkRange } from '@redlines/format';
 import { dialectFacet } from '../dialect.ts';
 import { atomsOf, onlyHidden, pastHidden } from '../tracked/decorations.ts';
 import {
@@ -25,7 +26,7 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { acceptChoices, calloutHead, trackingField } from '../tracked/typing.ts';
+import { acceptChoices, calloutHead, setTrackingEffect, trackingField } from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -236,7 +237,7 @@ const MARKER_START = /^<!--(?:\/[a-z0-9]+|(?:ins|del|sub|split|fmt|hl|cmt) [a-z0
  * whatever pending change of another person's is on it (#2222's third review).
  */
 const ENDS_PARAGRAPH =
-  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|blockquote|center|details|dialog|div|dl|fieldset|figure|footer|form|h[1-6]|header|hr|main|nav|ol|p|pre|script|section|style|table|textarea|ul)(?:[ \t>]|\/>|$))/i;
+  /^ {0,3}(?:([*_])(?:[ \t]*\1){2,}[ \t]*$|`{3,}[^`]*$|~{3,}|#{1,6}(?:[ \t]|$)|<!--|<\?|<![A-Za-z]|<!\[CDATA\[|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul)(?:[ \t>]|\/>|$))/i;
 
 /**
  * Whether Return at the end of a block writes as at a GitHub alert's first line, `[!NOTE]`, in a
@@ -282,6 +283,46 @@ function fenceUnder(state: EditorState, line: Line): boolean {
   return !!state.field(trackingField, false) && changes.every((mark) => mark.entry.by === me);
 }
 
+/** The list item before `node` among its siblings, past the quote markers between them. */
+function itemBeforeIn(node: SyntaxNode | null): SyntaxNode | null {
+  let at = node?.prevSibling ?? null;
+  while (at && at.name !== 'ListItem') at = at.prevSibling;
+  return at;
+}
+
+/** Whether another person's mark has a marker in `from`–`to`. */
+function othersMarkAt(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  return parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/** Whether the tracked layer writes `edit` so that a mark of another person's is no longer live in
+ * the file: taken into the old text of a replacement. */
+function takesOthersIn(state: EditorState, edit: KeyEdit): boolean {
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return false;
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = parsed.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id);
+  if (theirs.length === 0) return false;
+  const after = state.update({
+    changes: edit.changes,
+    selection: edit.selection,
+    userEvent: edit.userEvent,
+  }).state;
+  if (after.doc === state.doc) return false;
+  const live = new Set(after.field(parsedField).marks.map((mark) => mark.id));
+  return theirs.some((id) => !live.has(id));
+}
+
 /** Return above a Quarto div's closing fence: an empty paragraph under the text, above the fence. */
 function emptyAboveFence(block: Block, line: Line, cont: string): KeyEdit {
   const at = line.to;
@@ -298,8 +339,8 @@ function emptyAboveFence(block: Block, line: Line, cont: string): KeyEdit {
 function fenceShape(state: EditorState, line: Line): boolean {
   if (state.facet(dialectFacet) !== 'pandoc' || line.number >= state.doc.lines) return false;
   // A fence's own line (a nested div's closing fence over the outer one's) is no text of the div.
-  if (/^[ \t]*:{3,}/.test(line.text)) return false;
-  return /^[ \t]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
+  if (/^[ \t>]*:{3,}/.test(line.text)) return false;
+  return /^[ \t>]*:{3,}[ \t]*$/.test(state.doc.line(line.number + 1).text);
 }
 
 /**
@@ -927,7 +968,20 @@ function doneTaskAbove(
   // line, a loose list's with the others (the format puts no closer on the blank line under it).
   const first = BLANK.test(over.text) && n > 2 && quotes(over.text) === quotes(item.line.text);
   if (!item.node.prevSibling && !first) return null;
-  if (first && !item.loose) {
+  // A list in a quote, with the quote's blank line (`>`) over this, its second item or a later
+  // one: an insertion at the end of that line puts its opener on it, which the format writes as a
+  // replacement of the whole list, taking in another person's marks there, or, under a line of
+  // text there (a paragraph, a callout's title), as two tight lists (the review of #2317). The
+  // empty item goes in at the end of the item above, with a blank line of the quote's own: the list
+  // is as loose as it was, and reads as Track Changes off writes it (which puts no blank line
+  // between the new item and this one).
+  const itemBefore = (node: typeof item.node | null) => {
+    let at = node?.prevSibling ?? null;
+    while (at && at.name !== 'ListItem') at = at.prevSibling;
+    return at;
+  };
+  const inQuote = BLANK.test(over.text) && quotes(item.line.text) > 0 && !!itemBefore(item.node);
+  if (first && !item.loose && !inQuote) {
     const insert = line;
     return {
       changes: [{ from: over.to, insert }],
@@ -948,7 +1002,7 @@ function doneTaskAbove(
   if (split.test(doc.line(k).text) || (k > 1 && split.test(doc.line(k - 1).text))) return null;
   if (first && quotes(doc.line(k).text) !== quotes(item.line.text)) return null;
   const at = doc.line(k).to;
-  const insert = `${between}${line}`;
+  const insert = `${inQuote && !between ? `\n${blankOf(item.indent)}` : between}${line}`;
   return {
     changes: [{ from: at, insert }],
     selection: EditorSelection.single(start + insert.length),
@@ -1034,7 +1088,10 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     // container's first line), the key writes as it does for any task: the new item takes a copy of
     // the box; and where the format refuses the write, too.
     const isDone = !!box && tracking && /^\[[xX]\]/.test(state.sliceDoc(box.from, box.from + 3));
-    const done = isDone ? doneTaskAbove(state, item, start, between) : null;
+    // A task not done in a list of `*`, under an item, likewise (#2190): there the format writes the
+    // item's own new line as a replacement of the whole list, which takes in another person's marks.
+    const starred = !!box && tracking && item.marker.startsWith('*') && !!item.node.prevSibling;
+    const done = isDone || starred ? doneTaskAbove(state, item, start, between) : null;
     const at = box && !tracking ? box.from : block.text.from;
     const insert = !box
       ? `${between}\n${sibling}`
@@ -1062,7 +1119,23 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       ['paragraph', 'heading', 'table'].includes(aboveBlock.kind) &&
       !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,})[ \t]*$/.test(above.text) &&
       !/^[ \t>]*\[[^\]]+\]:/.test(above.text);
-    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove);
+    // In a quote, a line of the quote's own text right above (a paragraph, a callout's title): the
+    // new item and the blank line it needs go in as one insertion at the end of that line, as in the
+    // text of an item. Two insertions, or a copy of the box at the item's text, were written as a
+    // replacement of the item or the quote, which took in another person's marks in them (#2368).
+    const quoteDepth = (text: string) => (/^[ \t>]*/.exec(text)?.[0].match(/>/g) ?? []).length;
+    const inQuoteText =
+      !!above &&
+      tracking &&
+      quoteDepth(item.line.text) > 0 &&
+      quoteDepth(above.text) === quoteDepth(item.line.text) &&
+      !HARD_BREAK_END.test(above.text) &&
+      // An item's text that starts with a mark's opener, with no box before it: the write moved
+      // the text under the opener to a line of its own, inside that mark (the key's write with
+      // Track Changes off does the same); the key writes as before there.
+      (!!box || start === block.text.from) &&
+      !/^[ \t>]*(?:=+|-+|\*{3,}|_{3,}|`{3,}|~{3,})[ \t]*$/.test(above.text);
+    const joinedBreak = items.length > 1 || (item.marker === '-' && textAbove) || inQuoteText;
     if (under && tracking && joinedBreak && HARD_BREAK_END.test(above.text)) {
       // A hard break above: the break typed after its backslash would put a marker right behind it.
       return refuse(NEEDS_BLANK_AFTER_HARD_BREAK);
@@ -1099,6 +1172,28 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       userEvent: 'input.break',
       caretAt: start,
     };
+    // A list's first task item whose own text holds another person's pending mark, with no line of
+    // text above it in its container to write the new item at the end of: where the tracked layer
+    // writes the item's new line as a replacement of the item that takes in their mark (in a list
+    // of `*`, whose typed bullet the format reads as an emphasis delimiter, #2393), the key asks to
+    // make the edit without tracking, which keeps every mark (#2368). Never to accept their change
+    // (#2202): the edit Track Changes off makes is the one asked about. Tried only there: no other
+    // key pays for it.
+    if (
+      !done &&
+      tracking &&
+      box &&
+      !itemBeforeIn(item.node) &&
+      othersMarkAt(state, item.line.from, block.lines.to) &&
+      takesOthersIn(state, edit)
+    ) {
+      const untracked = planReturn(state.update({ effects: setTrackingEffect.of(false) }).state);
+      return {
+        ...nothing(state),
+        refusal: TAKES_IN,
+        ...(untracked && !untracked.refusal ? { untracked } : {}),
+      };
+    }
     return done ? { ...done, fallback: edit } : edit;
   }
   // The start of a later paragraph of the item: an empty paragraph above it, in the item, as in
@@ -1152,7 +1247,10 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
     return after;
   }
   const line = state.doc.lineAt(head);
-  if (head === line.to && line.to < block.text.to && fenceShape(state, line)) {
+  // The end of the line, or in front of the hidden markers that end it: the author's own insertion
+  // typed there ends in its closer, which the caret stays in front of (#2286).
+  const atLineEnd = head === line.to || head === pastHidden(state, line.to, false);
+  if (atLineEnd && line.to < block.text.to && fenceShape(state, line)) {
     // Above a Quarto div's closing fence, which the parse reads as a line of the item's text: the
     // end of the div's text. In a list in the div, the new item goes under the line, the fence
     // staying on its own line below it (#2189), never in the new item.
@@ -1370,7 +1468,16 @@ export function returnAtEnd(state: EditorState, block: Block, outside = false): 
   const caret = at + insert.length;
   let merged = false;
   changes.push({ from: at, insert });
-  if (!(!outside && isAlertLine(state, block)) && !blankAfter(state, last)) {
+  // Right above a line that starts an HTML block (a person's comment, a block tag; not a marker of
+  // a pending change, nor the ledger), the empty paragraph needs no blank line under it: that line
+  // ends the paragraph typed in it, as Markdown reads it. Written there, the blank line would part
+  // the quote from the line below with a change that takes in another person's pending change in
+  // the quote (#2417).
+  if (
+    !(!outside && isAlertLine(state, block)) &&
+    !blankAfter(state, last) &&
+    !htmlBelow(doc, last)
+  ) {
     // The block below is right under this one: the empty paragraph gets a blank line below it too.
     const next = neighbours(state, block).next;
     const below = next ? blankOf(continuation(state, next)) : '';
@@ -1722,6 +1829,25 @@ function lazyStart(next: string, syntax: number, cont: string): string | null {
   if (BLOCK_START.test(next.slice(syntax))) return null;
   return `${blank.slice(own.length)}\n${cont}`;
 }
+
+/** Whether the line under `line` starts an HTML block that ends a paragraph (`ENDS_PARAGRAPH`: a
+ * person's comment, `<?`, `<!` and a letter, CDATA, a block tag), and is neither a marker of a
+ * pending change, which is hidden, nor the ledger's opening line. */
+function htmlBelow(doc: Text, line: Line): boolean {
+  if (line.number >= doc.lines) return false;
+  const next = doc.line(line.number + 1).text;
+  const start = next.trimStart();
+  return (
+    ENDS_PARAGRAPH.test(next) &&
+    start.startsWith('<') &&
+    !MARKER_START.test(start) &&
+    !LEDGER_START.test(start)
+  );
+}
+
+/** The ledger's opening line, which a reader takes as the ledger with one line break before it
+ * (format §5.1, §9.5): no HTML line of the person's. */
+const LEDGER_START = /^<!-- redlines(?:\s|$)/;
 
 /** Return in the middle of a block's text: two blocks of its kind, the caret at the second's start. */
 function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit {

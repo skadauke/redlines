@@ -15,12 +15,18 @@
 //! - the skills the app installed for Claude Code, Codex and OpenClaw, and only those
 //!   (`agents::skills`: a skill of somebody's own with the same name, or a link, stays);
 //! - the command line's link, in `~/.local/bin` or `/usr/local/bin`, only when it is Redlines' own
-//!   (`command_line`), and only where the app may remove it without an administrator.
+//!   (`command_line`). Where only an administrator may remove it, macOS asks for one in its own
+//!   dialog (`command_line::unlink_as_administrator`, #2349), and the app never sees the password;
+//!   when the person cancels it, the link stays, everything else is still set aside, and the
+//!   report says what stayed. Restore makes the link again the same way;
+//! - the person's choices for the Quick Look preview and thumbnails (`pluginkit -e`, #2349): set
+//!   back to the default a first run finds, and chosen again by Restore. The registration itself
+//!   macOS makes again for any copy of the app that runs, so the app can't undo it; it is the
+//!   choice that a first run's Quick Look step reads.
 //!
 //! What stays: the logs (`~/Library/Logs/<id>`: crash, dev and refusal logs are what a test is
-//! reported from, and a first run reads none of them), the person's documents, which app opens
-//! `.md` files, and the Quick Look registration, which macOS makes again for any copy of the app
-//! that runs, so the app can't undo it.
+//! reported from, and a first run reads none of them), the person's documents, and which app
+//! opens `.md` files.
 //!
 //! **Nothing of the person's is ever deleted, only moved**, and every step can be run again after
 //! any interruption (a crash, a power loss, a failed move) and finishes the job:
@@ -48,8 +54,8 @@
 //! WebKit start (`on_launch`, from `run`). A `pending` older than two minutes is ignored.
 //!
 //! Only what is under `$HOME` is touched. When `$HOME` isn't the account's own home folder (a
-//! scratch profile, `HOME=/tmp/rl`), WebKit and `defaults` still use the account's, and
-//! `/usr/local/bin` is the account's too, so those are left alone and the report says so.
+//! scratch profile, `HOME=/tmp/rl`), WebKit, `defaults` and `pluginkit` still use the account's,
+//! and `/usr/local/bin` is the account's too, so those are left alone and the report says so.
 
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
@@ -59,6 +65,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
+
+use crate::command_line::Privileged;
+use crate::quick_look::Election;
 
 /// Whether this build has the commands: not in a release.
 pub const ENABLED: bool = cfg!(not(redlines_release));
@@ -146,6 +155,17 @@ struct Manifest {
     entries: Vec<Entry>,
     /// Whether the person's preferences are in `preferences.plist`, and not yet put back.
     preferences: bool,
+    /// The person's Quick Look choices, while they are set aside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quick_look: Option<Vec<Choice>>,
+}
+
+/// One Quick Look extension's choice, as it was: `on`, `off` or `unset` (`quick_look::Election`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Choice {
+    identifier: String,
+    election: Election,
 }
 
 impl Manifest {
@@ -211,6 +231,64 @@ impl Preferences for Defaults {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
         }
     }
+}
+
+/// What is the account's, and not a file below `$HOME`: an administrator, for the command line's
+/// link in `/usr/local/bin`, and the Quick Look choices. Tests stand in for all of it; only `System`
+/// asks macOS.
+pub trait Account {
+    /// Removes `link`, a link to `program`, as an administrator, for whom macOS asks in its own
+    /// dialog (`command_line::unlink_as_administrator`).
+    fn unlink_as_administrator(&self, program: &Path, link: &Path) -> Privileged;
+    /// Links `link` to `program` as an administrator (`command_line::as_administrator`).
+    fn link_as_administrator(&self, program: &Path, link: &Path) -> Privileged;
+    /// The choice for the Quick Look extension `identifier`.
+    fn quick_look(&self, identifier: &str) -> Election;
+    /// Chooses `election` (on, off, or unset: the default) for it.
+    fn choose_quick_look(&self, identifier: &str, election: Election) -> Result<(), String>;
+}
+
+/// The real one.
+struct System;
+
+impl Account for System {
+    fn unlink_as_administrator(&self, program: &Path, link: &Path) -> Privileged {
+        crate::command_line::unlink_as_administrator(program, link)
+    }
+    fn link_as_administrator(&self, program: &Path, link: &Path) -> Privileged {
+        crate::command_line::as_administrator(program, link)
+    }
+    fn quick_look(&self, identifier: &str) -> Election {
+        crate::quick_look::election(identifier)
+    }
+    fn choose_quick_look(&self, identifier: &str, election: Election) -> Result<(), String> {
+        crate::quick_look::choose(identifier, election)
+    }
+}
+
+/// Whether `target` is the app's own program: the one this copy ships, or a file in the place of
+/// the program in a bundle whose `Info.plist` names the app's identifier.
+fn the_apps_program(target: &Path) -> bool {
+    if crate::command_line::shipped_program().is_ok_and(|own| own == target) {
+        return target.is_file();
+    }
+    crate::command_line::is_app_program(target)
+        && fs::symlink_metadata(target).is_ok_and(|meta| meta.is_file())
+        && target
+            .ancestors()
+            .nth(3)
+            .and_then(crate::install::bundle_identifier)
+            .is_some_and(|identifier| identifier == IDENTIFIER)
+}
+
+/// What a link's removal or making says when the person cancelled macOS's administrator dialog.
+const CANCELLED: &str = "macOS’s administrator prompt was cancelled";
+
+/// Whether two choices are the same to a first run: an extension never chosen and one not
+/// registered yet both get the default.
+fn same_choice(a: Election, b: Election) -> bool {
+    let unset = |e| matches!(e, Election::Unset | Election::Missing);
+    a == b || (unset(a) && unset(b))
 }
 
 /// The places, below `home`, and the command line's link in `shared` (`/usr/local/bin`). `own_home`
@@ -390,6 +468,8 @@ pub struct Setup<'a> {
     /// The shared folder of programs, `/usr/local/bin`: a folder in a temporary home in tests.
     pub shared: PathBuf,
     pub preferences: &'a dyn Preferences,
+    /// An administrator, and the Quick Look choices.
+    pub account: &'a dyn Account,
     /// How many changes on disk a step may make before it is interrupted (tests), or none.
     budget: Cell<Option<usize>>,
     halted: Cell<bool>,
@@ -411,12 +491,14 @@ impl<'a> Setup<'a> {
         own_home: bool,
         shared: PathBuf,
         preferences: &'a dyn Preferences,
+        account: &'a dyn Account,
     ) -> Self {
         Setup {
             home,
             own_home,
             shared,
             preferences,
+            account,
             budget: Cell::new(None),
             halted: Cell::new(false),
         }
@@ -439,6 +521,68 @@ impl<'a> Setup<'a> {
 
     fn places(&self) -> Vec<Place> {
         places(&self.home, self.own_home, &self.shared)
+    }
+
+    /// Whether macOS may be asked for an administrator for the link at `path` to `target`: only
+    /// for the shared link in the account's own home, and only to the app's own program
+    /// (`the_apps_program`).
+    fn administrator_for(&self, path: &Path, target: &Path) -> bool {
+        self.own_home && path == self.shared.join("redlines") && the_apps_program(target)
+    }
+
+    /// Whether `path` is one of the app's own link places, and `target` a copy of its program:
+    /// Restore puts back no other link.
+    fn own_link(&self, path: &Path, target: &Path) -> bool {
+        crate::command_line::is_app_program(target)
+            && self
+                .places()
+                .iter()
+                .any(|place| place.how == How::Link && place.path == path)
+    }
+
+    /// Removes the link at `path`, whose target is `target`; where only an administrator may,
+    /// asks macOS for one, which takes it away only while it still leads to `target`.
+    fn remove_link(&self, path: &Path, target: &Path) -> io::Result<()> {
+        match fs::remove_file(path) {
+            Err(error)
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    && self.administrator_for(path, target) =>
+            {
+                match self.account.unlink_as_administrator(target, path) {
+                    Privileged::Removed | Privileged::Gone => Ok(()),
+                    Privileged::Cancelled => Err(io::Error::other(CANCELLED)),
+                    Privileged::Left | Privileged::Linked => Err(io::Error::other(
+                        "it doesn’t lead to the Redlines it led to any more",
+                    )),
+                    Privileged::Failed(why) => Err(io::Error::other(why)),
+                }
+            }
+            done => done,
+        }
+    }
+
+    /// Makes the link at `path` to `target`; where only an administrator may, asks macOS for one.
+    fn make_link(&self, target: &Path, path: &Path) -> io::Result<()> {
+        let made = path
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| std::os::unix::fs::symlink(target, path));
+        match made {
+            Err(error)
+                if error.kind() == io::ErrorKind::PermissionDenied
+                    && self.administrator_for(path, target) =>
+            {
+                match self.account.link_as_administrator(target, path) {
+                    Privileged::Linked if fs::read_link(path).is_ok_and(|now| now == target) => {
+                        Ok(())
+                    }
+                    Privileged::Cancelled => Err(io::Error::other(CANCELLED)),
+                    Privileged::Failed(why) => Err(io::Error::other(why)),
+                    _ => Err(io::Error::other("something else is there")),
+                }
+            }
+            made => made,
+        }
     }
 
     /// The folder what the new install made goes into, made the first time it is needed.
@@ -478,7 +622,7 @@ impl<'a> Setup<'a> {
                 )
                 .and_then(|()| {
                     self.change().map_err(|Halted| io::Error::other("halted"))?;
-                    fs::remove_file(path)
+                    self.remove_link(path, &target)
                 })
             }
             Err(_) => {
@@ -629,7 +773,8 @@ impl<'a> Setup<'a> {
                 (How::Link, Some(entry)) => {
                     if entry.target == target {
                         self.change()?;
-                        if let Err(error) = fs::remove_file(&place.path) {
+                        let target = target.unwrap_or_default();
+                        if let Err(error) = self.remove_link(&place.path, &target) {
                             run.report.problems.push(format!(
                                 "{} ({}) stays: {error}",
                                 place.name,
@@ -655,7 +800,7 @@ impl<'a> Setup<'a> {
                         continue;
                     }
                     self.change()?;
-                    match fs::remove_file(&place.path) {
+                    match self.remove_link(&place.path, &target.unwrap_or_default()) {
                         Ok(()) => run.report.done.push(format!("set aside {}", place.name)),
                         Err(error) => {
                             run.report.problems.push(format!(
@@ -678,6 +823,7 @@ impl<'a> Setup<'a> {
             );
             return Ok(());
         }
+        self.set_aside_quick_look(run, &folder, &mut manifest)?;
         if manifest.preferences {
             // The person's are in the folder: these are the new install's.
             let test_install = match self.test_install(run)? {
@@ -733,6 +879,123 @@ impl<'a> Setup<'a> {
                     .problems
                     .push(format!("the preferences stay: {error}")),
             }
+        }
+        Ok(())
+    }
+
+    /// Sets the Quick Look choices back to the default, as a first run finds them, writing the
+    /// person's down first; with the person's written down already, the choices now are the new
+    /// install's, and are only set back.
+    fn set_aside_quick_look(
+        &self,
+        run: &mut Run,
+        folder: &Path,
+        manifest: &mut Manifest,
+    ) -> Result<(), Halted> {
+        let now: Vec<Choice> = crate::quick_look::IDENTIFIERS
+            .iter()
+            .map(|identifier| Choice {
+                identifier: (*identifier).to_owned(),
+                election: self.account.quick_look(identifier),
+            })
+            .collect();
+        if now
+            .iter()
+            .any(|choice| choice.election == Election::Unknown)
+        {
+            run.report.problems.push(
+                "the Quick Look choices stay: pluginkit couldn’t say what they are".to_owned(),
+            );
+            return Ok(());
+        }
+        let whose = if manifest.quick_look.is_some() {
+            "the new install’s"
+        } else {
+            manifest.quick_look = Some(now.clone());
+            if !self.save(run, folder, manifest)? {
+                manifest.quick_look = None;
+                return Ok(());
+            }
+            "your"
+        };
+        let mut failed = Vec::new();
+        let mut changed = false;
+        for choice in &now {
+            if same_choice(choice.election, Election::Unset) {
+                continue;
+            }
+            self.change()?;
+            changed = true;
+            if let Err(error) = self
+                .account
+                .choose_quick_look(&choice.identifier, Election::Unset)
+            {
+                failed.push(error);
+            }
+        }
+        if !failed.is_empty() {
+            run.report.problems.push(format!(
+                "{whose} Quick Look choices stay: {}",
+                failed.join("; ")
+            ));
+        } else if changed {
+            run.report
+                .done
+                .push(format!("set aside {whose} Quick Look choices"));
+        }
+        Ok(())
+    }
+
+    /// Chooses the person's Quick Look choices again, and takes them off the manifest once
+    /// pluginkit says they are what they were.
+    fn restore_quick_look(
+        &self,
+        run: &mut Run,
+        folder: &Path,
+        manifest: &mut Manifest,
+    ) -> Result<(), Halted> {
+        // They are the account's: a scratch home's restore leaves them for the account's own.
+        let (true, Some(choices)) = (self.own_home, manifest.quick_look.clone()) else {
+            return Ok(());
+        };
+        let mut failed = Vec::new();
+        for choice in &choices {
+            // Only the app's own two extensions.
+            if !crate::quick_look::IDENTIFIERS.contains(&choice.identifier.as_str()) {
+                continue;
+            }
+            let now = self.account.quick_look(&choice.identifier);
+            if same_choice(now, choice.election) {
+                continue;
+            }
+            self.change()?;
+            let chosen = self
+                .account
+                .choose_quick_look(&choice.identifier, choice.election)
+                .and_then(|()| {
+                    let now = self.account.quick_look(&choice.identifier);
+                    if same_choice(now, choice.election) {
+                        Ok(())
+                    } else {
+                        Err(format!("{} is still {now:?}", choice.identifier))
+                    }
+                });
+            if let Err(error) = chosen {
+                failed.push(error);
+            }
+        }
+        if failed.is_empty() {
+            manifest.quick_look = None;
+            if self.save(run, folder, manifest)? {
+                run.report
+                    .done
+                    .push("put back the Quick Look choices".to_owned());
+            }
+        } else {
+            run.report.problems.push(format!(
+                "the Quick Look choices couldn’t go back: {}",
+                failed.join("; ")
+            ));
         }
         Ok(())
     }
@@ -800,6 +1063,15 @@ impl<'a> Setup<'a> {
                 }
                 How::Link => {
                     let target = entry.target.clone().unwrap_or_default();
+                    if !self.own_link(&entry.path, &target) {
+                        run.report.problems.push(format!(
+                            "{} ({}) wasn’t put back: Restore puts back only Redlines’ own link, \
+                             in its own places",
+                            entry.name,
+                            entry.path.display()
+                        ));
+                        continue;
+                    }
                     if fs::read_link(&entry.path).is_ok_and(|now| now == target) {
                         Ok(())
                     } else {
@@ -809,11 +1081,7 @@ impl<'a> Setup<'a> {
                             continue;
                         }
                         self.change()?;
-                        entry
-                            .path
-                            .parent()
-                            .map_or(Ok(()), fs::create_dir_all)
-                            .and_then(|()| std::os::unix::fs::symlink(&target, &entry.path))
+                        self.make_link(&target, &entry.path)
                     }
                 }
             };
@@ -831,6 +1099,7 @@ impl<'a> Setup<'a> {
                 )),
             }
         }
+        self.restore_quick_look(run, &folder, &mut manifest)?;
         if manifest.preferences {
             // The new install's preferences are moved aside before the person's come back.
             let test_install = match self.test_install(run)? {
@@ -879,7 +1148,7 @@ impl<'a> Setup<'a> {
                 )),
             }
         }
-        if !manifest.entries.is_empty() || manifest.preferences {
+        if !manifest.entries.is_empty() || manifest.preferences || manifest.quick_look.is_some() {
             run.report.problems.push(format!(
                 "what didn’t go back is still in {}, and Restore My Setup can be chosen again",
                 folder.display()
@@ -1030,7 +1299,7 @@ pub fn on_launch() {
     let Some((home, own_home)) = home() else {
         return;
     };
-    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults);
+    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults, &System);
     let Some(pending) = setup.take(seconds_now()) else {
         return;
     };
@@ -1099,7 +1368,7 @@ fn allowed(enabled: bool) -> Result<(), String> {
 fn again(app: AppHandle, step: Step) -> Result<(), String> {
     allowed(ENABLED)?;
     let (home, own_home) = home().ok_or("Redlines can’t tell where your home folder is.")?;
-    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults);
+    let setup = Setup::new(home, own_home, PathBuf::from(SHARED), &Defaults, &System);
     if step == Step::Restore && set_aside(&setup.home).is_none() {
         return Err("There is no setup set aside.".to_owned());
     }
@@ -1117,20 +1386,125 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Preferences kept in memory: the domain's text, or none; and failures to make.
+    /// Preferences kept in memory: the domain's text, or none; and failures to make. With them,
+    /// the account's other half (`machine`).
     #[derive(Default)]
     struct Kept {
         domain: RefCell<Option<String>>,
         failing_exports: Cell<usize>,
         failing_imports: Cell<usize>,
+        machine: Machine,
+    }
+
+    /// The account, in memory: the Quick Look choices, and an administrator whose dialog is
+    /// answered by `cancels`. Every time the dialog would show is in `asked`. Its administrator
+    /// does what the scripts do, in the temporary home: it makes the folder writable for the one
+    /// change, as root may write it, and read-only again.
+    #[derive(Default)]
+    struct Machine {
+        choices: RefCell<std::collections::BTreeMap<String, Election>>,
+        /// pluginkit can't be asked.
+        pluginkit_down: Cell<bool>,
+        cancels: Cell<bool>,
+        asked: RefCell<Vec<String>>,
+    }
+
+    /// The person's own choices, in `Kept::with`: the preview on, the thumbnails off.
+    fn persons_choices() -> Vec<(String, Election)> {
+        vec![
+            ("md.redlines.editor.preview".to_owned(), Election::On),
+            ("md.redlines.editor.thumbnail".to_owned(), Election::Off),
+        ]
+    }
+
+    impl Machine {
+        fn choices(&self) -> Vec<(String, Election)> {
+            self.choices
+                .borrow()
+                .iter()
+                .map(|(id, e)| (id.clone(), *e))
+                .collect()
+        }
+
+        /// Does `change` in `link`'s folder as an administrator would.
+        fn as_root<T>(&self, what: &str, link: &Path, change: impl FnOnce() -> T) -> Option<T> {
+            self.asked
+                .borrow_mut()
+                .push(format!("{what} {}", link.display()));
+            if self.cancels.get() {
+                return None;
+            }
+            let folder = link.parent().unwrap();
+            read_only(folder, false);
+            let done = change();
+            read_only(folder, true);
+            Some(done)
+        }
+    }
+
+    /// Makes `folder` read-only for its owner, as `/usr/local/bin` is to a person who isn't an
+    /// administrator, or writable again.
+    fn read_only(folder: &Path, yes: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = if yes { 0o555 } else { 0o755 };
+        fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    impl Account for Machine {
+        fn unlink_as_administrator(&self, program: &Path, link: &Path) -> Privileged {
+            self.as_root("unlink", link, || match fs::read_link(link) {
+                Ok(target) if target == program => {
+                    fs::remove_file(link).unwrap();
+                    Privileged::Removed
+                }
+                Ok(_) => Privileged::Left,
+                Err(_) if fs::symlink_metadata(link).is_ok() => Privileged::Left,
+                Err(_) => Privileged::Gone,
+            })
+            .unwrap_or(Privileged::Cancelled)
+        }
+        fn link_as_administrator(&self, program: &Path, link: &Path) -> Privileged {
+            self.as_root("link", link, || {
+                if fs::symlink_metadata(link).is_ok() {
+                    Privileged::Left
+                } else {
+                    symlink(program, link).unwrap();
+                    Privileged::Linked
+                }
+            })
+            .unwrap_or(Privileged::Cancelled)
+        }
+        fn quick_look(&self, identifier: &str) -> Election {
+            if self.pluginkit_down.get() {
+                return Election::Unknown;
+            }
+            self.choices
+                .borrow()
+                .get(identifier)
+                .copied()
+                .unwrap_or(Election::Missing)
+        }
+        fn choose_quick_look(&self, identifier: &str, election: Election) -> Result<(), String> {
+            // `default` leaves an extension never chosen, as pluginkit does.
+            let election = match election {
+                Election::Missing => Election::Unset,
+                election => election,
+            };
+            self.choices
+                .borrow_mut()
+                .insert(identifier.to_owned(), election);
+            Ok(())
+        }
     }
 
     impl Kept {
         fn with(text: &str) -> Self {
-            Kept {
+            let kept = Kept {
                 domain: RefCell::new(Some(text.to_owned())),
                 ..Kept::default()
-            }
+            };
+            kept.machine.choices.borrow_mut().extend(persons_choices());
+            kept
         }
         fn now(&self) -> Option<String> {
             self.domain.borrow().clone()
@@ -1192,6 +1566,7 @@ mod tests {
             true,
             home.join("usr/local/bin"),
             preferences,
+            &preferences.machine,
         )
     }
 
@@ -1312,6 +1687,14 @@ mod tests {
         );
         link(TEST_APP, &home.join(".local/bin/redlines"));
         preferences.set(tag);
+        // Its first run turned both Quick Look extensions on.
+        for (identifier, _) in persons_choices() {
+            preferences
+                .machine
+                .choices
+                .borrow_mut()
+                .insert(identifier, Election::On);
+        }
     }
 
     /// Runs `step` with a budget of `n` changes; true when it was interrupted.
@@ -1359,12 +1742,28 @@ mod tests {
             "what a first run finds"
         );
         assert_eq!(preferences.now(), None);
+        assert_eq!(
+            preferences.machine.choices(),
+            [
+                ("md.redlines.editor.preview".to_owned(), Election::Unset),
+                ("md.redlines.editor.thumbnail".to_owned(), Election::Unset),
+            ],
+            "the Quick Look choices a first run finds"
+        );
+        assert!(
+            report
+                .done
+                .contains(&"set aside your Quick Look choices".to_owned())
+        );
 
         a_new_install_runs(&home, &preferences, "new");
         let report = setup.restore("2026-12-20 11.00.00");
         assert_eq!(report.problems, Vec::<String>::new());
         assert_eq!(tree(&home), before);
         assert_eq!(preferences.now().as_deref(), Some("{ zoom = 2; }"));
+        assert_eq!(preferences.machine.choices(), persons_choices());
+        // Nothing needed an administrator.
+        assert_eq!(*preferences.machine.asked.borrow(), Vec::<String>::new());
         assert!(set_aside(&home).is_none(), "the dated folder is gone");
         // What the new install made is kept, not deleted.
         let kept = test_installs(&home);
@@ -1406,6 +1805,11 @@ mod tests {
                 Some("mine"),
                 "after {n} changes"
             );
+            assert_eq!(
+                preferences.machine.choices(),
+                persons_choices(),
+                "after {n} changes"
+            );
             stopped
         });
         // Or Start as a New Install again finishes the job, and Restore still brings back all.
@@ -1425,6 +1829,11 @@ mod tests {
             assert_eq!(
                 preferences.now().as_deref(),
                 Some("mine"),
+                "after {n} changes"
+            );
+            assert_eq!(
+                preferences.machine.choices(),
+                persons_choices(),
                 "after {n} changes"
             );
             stopped
@@ -1452,6 +1861,11 @@ mod tests {
                 Some("mine"),
                 "after {n} changes"
             );
+            assert_eq!(
+                preferences.machine.choices(),
+                persons_choices(),
+                "after {n} changes"
+            );
             let kept = test_installs(home);
             assert!(
                 kept.iter().any(|line| line.ends_with("zoom.json: new")),
@@ -1477,6 +1891,11 @@ mod tests {
             assert_eq!(
                 preferences.now().as_deref(),
                 Some("mine"),
+                "after {n} changes"
+            );
+            assert_eq!(
+                preferences.machine.choices(),
+                persons_choices(),
                 "after {n} changes"
             );
             stopped
@@ -1567,6 +1986,7 @@ mod tests {
             false,
             home.join("usr/local/bin"),
             &preferences,
+            &preferences.machine,
         );
         let report = setup.new_install("2026-12-20 10.00.00");
         assert!(home.join("Library/WebKit/md.redlines.editor").exists());
@@ -1583,6 +2003,358 @@ mod tests {
         setup.restore("2026-12-20 11.00.00");
         assert_eq!(tree(&home), before);
         assert_eq!(preferences.now().as_deref(), Some("account"));
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// A copy of the app in the temporary home, `name.app`, whose `Info.plist` says `identifier`:
+    /// its program.
+    fn bundle(home: &Path, name: &str, identifier: Option<&str>) -> PathBuf {
+        let app = home.join(format!("Apps/{name}.app/Contents"));
+        write(&app.join("MacOS/redlines"), "#!/bin/sh\n");
+        if let Some(identifier) = identifier {
+            write(
+                &app.join("Info.plist"),
+                &format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+                     <key>CFBundleIdentifier</key><string>{identifier}</string></dict></plist>"
+                ),
+            );
+        }
+        app.join("MacOS/redlines")
+    }
+
+    /// The shared link, to a copy of the app in the temporary home, in a folder only an
+    /// administrator may change (#2349).
+    fn shared_link(home: &Path) -> PathBuf {
+        let link = home.join("usr/local/bin/redlines");
+        let program = bundle(home, "Redlines", Some(IDENTIFIER));
+        self::link(program.to_str().unwrap(), &link);
+        read_only(link.parent().unwrap(), true);
+        link
+    }
+
+    /// Lets the test remove its home.
+    fn done_with(home: &Path) {
+        read_only(&home.join("usr/local/bin"), false);
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn the_shared_link_goes_and_comes_back_through_macos_own_administrator_dialog() {
+        let home = temp_home("admin");
+        a_setup(&home);
+        let link = shared_link(&home);
+        let before = tree(&home);
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
+
+        let report = setup.new_install("2026-12-20 10.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert!(fs::symlink_metadata(&link).is_err(), "the link is gone");
+        // Asked once, for the one link only an administrator may remove; never for the one in
+        // `~/.local/bin`.
+        assert_eq!(
+            *preferences.machine.asked.borrow(),
+            [format!("unlink {}", link.display())]
+        );
+
+        a_new_install_runs(&home, &preferences, "new");
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            home.join("Apps/Redlines.app/Contents/MacOS/redlines")
+        );
+        assert_eq!(tree(&home), before);
+        assert_eq!(
+            *preferences.machine.asked.borrow(),
+            [
+                format!("unlink {}", link.display()),
+                format!("link {}", link.display())
+            ]
+        );
+        assert!(set_aside(&home).is_none());
+        done_with(&home);
+    }
+
+    #[test]
+    fn cancelling_the_administrator_dialog_leaves_the_link_and_does_all_the_rest() {
+        let home = temp_home("cancel");
+        a_setup(&home);
+        let link = shared_link(&home);
+        let before = tree(&home);
+        let preferences = Kept::with("mine");
+        preferences.machine.cancels.set(true);
+        let setup = setup(&home, &preferences);
+
+        let report = setup.new_install("2026-12-20 10.00.00");
+        assert_eq!(
+            report.problems,
+            [format!(
+                "the command line’s link ({}) stays: macOS’s administrator prompt was cancelled",
+                link.display()
+            )]
+        );
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            home.join("Apps/Redlines.app/Contents/MacOS/redlines")
+        );
+        // The rest is set aside, as without the link.
+        assert!(fs::symlink_metadata(home.join(".local/bin/redlines")).is_err());
+        assert!(
+            !home
+                .join("Library/Application Support/md.redlines.editor")
+                .exists()
+        );
+        assert_eq!(preferences.now(), None);
+        assert!(
+            preferences
+                .machine
+                .choices()
+                .iter()
+                .all(|(_, e)| *e == Election::Unset)
+        );
+        // Restore leaves the link that stayed as it is, and asks for nothing.
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(tree(&home), before);
+        assert_eq!(preferences.machine.choices(), persons_choices());
+        assert_eq!(preferences.machine.asked.borrow().len(), 1);
+        assert!(set_aside(&home).is_none());
+        done_with(&home);
+    }
+
+    #[test]
+    fn cancelling_it_on_restore_says_so_and_restore_can_be_chosen_again() {
+        let home = temp_home("cancel-restore");
+        a_setup(&home);
+        let link = shared_link(&home);
+        let before = tree(&home);
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+
+        preferences.machine.cancels.set(true);
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems.len(), 2, "{:?}", report.problems);
+        assert_eq!(
+            report.problems[0],
+            format!(
+                "the command line’s link couldn’t go back to {}: {CANCELLED}",
+                link.display()
+            )
+        );
+        assert!(report.problems[1].contains("Restore My Setup can be chosen again"));
+        assert!(fs::symlink_metadata(&link).is_err());
+
+        preferences.machine.cancels.set(false);
+        let report = setup.restore("2026-12-20 11.30.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(tree(&home), before);
+        assert!(set_aside(&home).is_none());
+        done_with(&home);
+    }
+
+    #[test]
+    fn restore_puts_back_only_the_apps_own_links_and_choices() {
+        let home = temp_home("own-only");
+        let preferences = Kept::with("mine");
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        let folder = set_aside(&home).unwrap();
+        // Folders only an administrator may write, and entries that aren't the app's own.
+        let shared = home.join("usr/local/bin");
+        let other = home.join("etc/paths.d");
+        for folder in [&shared, &other] {
+            fs::create_dir_all(folder).unwrap();
+            read_only(folder, true);
+        }
+        let mut manifest = read_manifest(&folder).unwrap();
+        let entry = |path: PathBuf, target: &str| Entry {
+            name: "the command line’s link".to_owned(),
+            path,
+            how: How::Link,
+            kept_as: None,
+            target: Some(PathBuf::from(target)),
+        };
+        manifest.entries = vec![
+            // One of the places, to something that isn't the app's program.
+            entry(shared.join("redlines"), "/opt/elsewhere/redlines"),
+            entry(home.join(".local/bin/redlines"), "/opt/elsewhere/redlines"),
+            // The app's program, at a place that isn't one of the app's.
+            entry(other.join("redlines"), APP),
+            entry(home.join("Library/redlines"), APP),
+        ];
+        manifest.quick_look = Some(vec![
+            Choice {
+                identifier: "com.example.other".to_owned(),
+                election: Election::On,
+            },
+            Choice {
+                identifier: "md.redlines.editor.preview".to_owned(),
+                election: Election::On,
+            },
+        ]);
+        save_manifest(&folder, &manifest).unwrap();
+
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(*preferences.machine.asked.borrow(), Vec::<String>::new());
+        for path in [
+            shared.join("redlines"),
+            home.join(".local/bin/redlines"),
+            other.join("redlines"),
+            home.join("Library/redlines"),
+        ] {
+            assert!(fs::symlink_metadata(&path).is_err(), "{}", path.display());
+            assert!(
+                report
+                    .problems
+                    .iter()
+                    .any(|problem| problem.contains(&format!(
+                        "({}) wasn’t put back: Restore puts back only Redlines’ own link, in its own \
+                     places",
+                        path.display()
+                    ))),
+                "{:?}",
+                report.problems
+            );
+        }
+        // The entries stay in the folder, as anything that didn't go back does.
+        assert_eq!(read_manifest(&folder).unwrap().entries.len(), 4);
+        // Only the app's own extension is chosen.
+        let choices = preferences.machine.choices();
+        assert!(choices.iter().all(|(id, _)| id != "com.example.other"));
+        assert!(choices.contains(&("md.redlines.editor.preview".to_owned(), Election::On)));
+        read_only(&other, false);
+        done_with(&home);
+    }
+
+    #[test]
+    fn macos_is_asked_only_for_the_apps_own_program() {
+        let home = temp_home("bundles");
+        let preferences = Kept::default();
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        let folder = set_aside(&home).unwrap();
+        let shared = home.join("usr/local/bin");
+        fs::create_dir_all(&shared).unwrap();
+        read_only(&shared, true);
+        // Each in the shape of a copy of the app's program, and none the app's own.
+        for (case, target) in [
+            (
+                "no such file",
+                home.join("Gone.app/Contents/MacOS/redlines"),
+            ),
+            ("no Info.plist", bundle(&home, "Bare", None)),
+            (
+                "another app",
+                bundle(&home, "Other", Some("com.example.other")),
+            ),
+        ] {
+            let mut manifest = read_manifest(&folder).unwrap();
+            manifest.entries = vec![Entry {
+                name: "the command line’s link".to_owned(),
+                path: shared.join("redlines"),
+                how: How::Link,
+                kept_as: None,
+                target: Some(target),
+            }];
+            save_manifest(&folder, &manifest).unwrap();
+            let report = setup.restore("2026-12-20 11.00.00");
+            assert_eq!(
+                *preferences.machine.asked.borrow(),
+                Vec::<String>::new(),
+                "{case}"
+            );
+            assert!(
+                fs::symlink_metadata(shared.join("redlines")).is_err(),
+                "{case}"
+            );
+            assert!(
+                report.problems[0].starts_with("the command line’s link couldn’t go back"),
+                "{case}: {:?}",
+                report.problems
+            );
+        }
+        // The app's own, as a real copy of it: asked.
+        let own = bundle(&home, "Redlines", Some(IDENTIFIER));
+        let mut manifest = read_manifest(&folder).unwrap();
+        manifest.entries[0].target = Some(own.clone());
+        save_manifest(&folder, &manifest).unwrap();
+        let report = setup.restore("2026-12-20 12.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(fs::read_link(shared.join("redlines")).unwrap(), own);
+        assert_eq!(preferences.machine.asked.borrow().len(), 1);
+        done_with(&home);
+    }
+
+    #[test]
+    fn a_shared_link_to_another_program_is_never_asked_about() {
+        let home = temp_home("admin-other");
+        link(
+            "/opt/elsewhere/redlines",
+            &home.join("usr/local/bin/redlines"),
+        );
+        let link = home.join("usr/local/bin/redlines");
+        read_only(link.parent().unwrap(), true);
+        let preferences = Kept::default();
+        let report = setup(&home, &preferences).new_install("2026-12-20 10.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            Path::new("/opt/elsewhere/redlines")
+        );
+        assert_eq!(*preferences.machine.asked.borrow(), Vec::<String>::new());
+        done_with(&home);
+    }
+
+    #[test]
+    fn quick_look_choices_pluginkit_cant_say_stay_and_the_rest_is_done() {
+        let home = temp_home("pluginkit");
+        a_setup(&home);
+        let preferences = Kept::with("mine");
+        preferences.machine.pluginkit_down.set(true);
+        let setup = setup(&home, &preferences);
+        let report = setup.new_install("2026-12-20 10.00.00");
+        assert_eq!(
+            report.problems,
+            ["the Quick Look choices stay: pluginkit couldn’t say what they are"]
+        );
+        assert_eq!(preferences.now(), None);
+        assert_eq!(preferences.machine.choices(), persons_choices());
+        preferences.machine.pluginkit_down.set(false);
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert_eq!(preferences.machine.choices(), persons_choices());
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_person_who_never_chose_gets_never_chosen_back() {
+        let home = temp_home("unset");
+        let preferences = Kept::default();
+        let setup = setup(&home, &preferences);
+        setup.new_install("2026-12-20 10.00.00");
+        a_new_install_runs(&home, &preferences, "new");
+        // A second new install sets the new install's choices back too.
+        let report = setup.new_install("2026-12-20 10.30.00");
+        assert!(
+            report
+                .done
+                .contains(&"set aside the new install’s Quick Look choices".to_owned()),
+            "{:?}",
+            report.done
+        );
+        a_new_install_runs(&home, &preferences, "newer");
+        let report = setup.restore("2026-12-20 11.00.00");
+        assert_eq!(report.problems, Vec::<String>::new());
+        assert!(
+            preferences
+                .machine
+                .choices()
+                .iter()
+                .all(|(_, e)| *e == Election::Unset)
+        );
         fs::remove_dir_all(&home).unwrap();
     }
 
