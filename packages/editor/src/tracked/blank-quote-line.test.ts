@@ -113,10 +113,10 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
     expect(editor.view.state.doc.toString()).toBe('> one\n>\n> x\n>\n> two');
   });
 
-  it('in front of the marks of a line of text, the letter goes right after them', () => {
+  it('in front of the marks of a line of text, the letter goes where its text starts', () => {
     const editor = load('> one\n>   two', false);
     typeAt(editor, editor.view.state.doc.line(2).from, 'x');
-    expect(editor.view.state.doc.toString()).toBe('> one\n> x  two');
+    expect(editor.view.state.doc.toString()).toBe('> one\n>   xtwo');
   });
 
   it('in front of a quote line’s text, the letter goes after the marks', () => {
@@ -270,5 +270,22 @@ describe('a letter typed at the start of a blank quote line (#2419)', () => {
         ),
       ),
     ).toBe(doc);
+  });
+
+  it('a paragraph’s first line with hidden spaces: the letter goes where its text starts', () => {
+    const doc = '>    more\n>   more\n> two <!--ins wq3m-->new<!--/wq3m-->' + LEDGER;
+    for (const tracking of [false, true])
+      for (const at of [0, 1, 2, 4]) {
+        const editor = load(doc, tracking);
+        typeAt(editor, at, 'x');
+        const text = editor.view.state.doc.toString();
+        expect(
+          others(text).map((m) => m.id),
+          text,
+        ).toEqual(['wq3m']);
+        for (const mark of parse(text).marks.filter((m) => m.entry.by === 'ada'))
+          expect(mark.payload ?? '', text).not.toContain('wq3m');
+        if (!tracking) expect(bodyOf(text)).toBe(bodyOf(doc)!.replace('>    more', '>    xmore'));
+      }
   });
 });

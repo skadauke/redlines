@@ -402,10 +402,27 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
   const lead = LEAD.exec(line.text)?.[0] ?? '';
   const item = /(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/.test(line.text.slice(marks.length, lead.length));
   const blankLine = !/\S/.test(line.text.slice(marks.length));
-  const text = line.from + (item ? lead.length : marks.length);
-  // In front of the marks, or in front of an item's marker (`> ‸- item`); anywhere on a blank line,
-  // which the caret steps over whole, so that a click lands at either end of it.
-  if (blankLine ? main.head > line.to : main.head >= text) return tr;
+  // A paragraph's line may start with spaces after the marks, which the view hides too: its text
+  // starts past them.
+  const spaces = /^[ \t]*/.exec(line.text.slice(marks.length))![0].length;
+  const text = line.from + (item ? lead.length : marks.length + (blankLine ? 0 : spaces));
+  // In front of the marks, or in front of an item's marker (`> ‸- item`). On a blank line between
+  // two lines of the quote's text, which the caret steps over whole so that a click lands at either
+  // end of it, past the marks too: typed there the letter would join the text around it. A blank
+  // line under another, or under a hard break, is where Return or Shift-Return opens an empty
+  // line, and is left as typed.
+  const quoteText = (n: number) =>
+    n >= 1 &&
+    n <= start.doc.lines &&
+    /\S/.test(start.doc.line(n).text.replace(/^(?: {0,3}>[ \t]?)+/, ''));
+  const between =
+    blankLine &&
+    quoteText(line.number - 1) &&
+    !/\\$/.test(start.doc.line(line.number - 1).text) &&
+    quoteText(line.number + 1);
+  if (main.head >= (blankLine ? (between ? line.to + 1 : line.from + marks.length) : text)) {
+    return tr;
+  }
   // A quote's line, and no code's: its `>` marks are syntax, not text.
   const tree = treeThrough(start, line.to);
   let quoted = false;
