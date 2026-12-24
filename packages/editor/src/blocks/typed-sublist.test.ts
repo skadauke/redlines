@@ -281,6 +281,36 @@ describe('a list type changes its own level only (#2339)', () => {
         },
       },
       {
+        name: "a top-level list, Bo's comment inside another item's text: the whole level, his comment live (#2409)",
+        doc: `- c‸w⏎- s<!--cmt cq29-->w<!--/cq29-->⏎- e${BO_COMMENT}`,
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. c‸w⏎1. s<!--cmt cq29-->w<!--/cq29-->⏎1. e' },
+        on: {
+          caret:
+            '1. <fmt was=ul>⏎   c‸w</fmt>⏎1. <fmt was=ul>⏎   s<!--cmt cq29-->w<!--/cq29--></fmt>⏎1. <fmt was=ul>⏎   e</fmt>',
+        },
+      },
+      {
+        name: "a top-level list, Bo's comment inside the caret's item's text: the whole level, his comment live (#2409)",
+        doc: `- c<!--cmt cq29-->‸w<!--/cq29-->⏎- sw⏎- e${BO_COMMENT}`,
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. c<!--cmt cq29-->‸w<!--/cq29-->⏎1. sw⏎1. e' },
+        on: {
+          caret:
+            '1. <fmt was=ul>⏎   c<!--cmt cq29-->‸w<!--/cq29--></fmt>⏎1. <fmt was=ul>⏎   sw</fmt>⏎1. <fmt was=ul>⏎   e</fmt>',
+        },
+      },
+      {
+        name: "a top-level list, Bo's highlight inside another item's text: the whole level, his mark live (#2409)",
+        doc: `- c‸w⏎- s<!--hl hq29-->w<!--/hq29-->⏎- e${BO_MARK}`,
+        keys: [{ command: 'block.ol' }],
+        off: { caret: '1. c‸w⏎1. s<!--hl hq29-->w<!--/hq29-->⏎1. e' },
+        on: {
+          caret:
+            '1. <fmt was=ul>⏎   c‸w</fmt>⏎1. <fmt was=ul>⏎   s<!--hl hq29-->w<!--/hq29--></fmt>⏎1. <fmt was=ul>⏎   e</fmt>',
+        },
+      },
+      {
         name: "a top-level list, Bo's highlight on another item (#2409)",
         doc: `- c‸w⏎- <!--hl hq29-->sw<!--/hq29-->⏎- e${BO_MARK}`,
         keys: [{ command: 'block.ol' }],
