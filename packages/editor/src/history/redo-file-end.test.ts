@@ -123,3 +123,97 @@ describe('Undo and Redo of ⌘↩ beside Bo’s marks in other blocks (#2572)', 
           for (const f of files) expect(problemsOf(parse(f))).toEqual(problemsOf(parse(text)));
         });
 });
+
+// ⌘↩, a letter, ⌫ ⌫ (the letter, then the open paragraph), Undo four times, Redo four times, and
+// Undo once more: each press gives back a file one of the steps had, byte for byte, and the last
+// Undo the file the first one gave. Undo of a ⌫ that only took text away puts the caret back in the
+// paragraph it closed, so that the paragraph is open again and not written into the file (the
+// review of #2614).
+const BACKSPACE_DOCS: [string, string][] = [
+  ['a paragraph, no final line break', 'Before.\n\nOne two'],
+  ['a paragraph, a final line break', 'Before.\n\nOne two\n'],
+  ['a list item, no final line break', 'Before.\n\n- One two'],
+  ['a list item, a final line break', 'Before.\n\n- One two\n'],
+  ['a quote, no final line break', 'Before.\n\n> One two'],
+  ['a quote, a final line break', 'Before.\n\n> One two\n'],
+  ['a heading, a final line break', 'Before.\n\n## One two\n'],
+  [
+    'a paragraph, Bo’s insertion a block before',
+    'Bo <!--ins b2b2-->said<!--/b2b2-->.\n\nOne two\n',
+  ],
+  [
+    'a list item, Bo’s insertion a block before',
+    'Bo <!--ins b2b2-->said<!--/b2b2-->.\n\n- One two\n',
+  ],
+  ['a quote, Bo’s insertion a block before', 'Bo <!--ins b2b2-->said<!--/b2b2-->.\n\n> One two\n'],
+  ['a paragraph, Bo’s deletion a block after', 'One two\n\nAfter <!--del b3b3 bo-->.\n'],
+];
+const BO_LEDGER =
+  '\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\nmarks:\n  b2b2: {by: bo, at: 2026-11-01T10:00Z}\n  b3b3: {by: bo, at: 2026-11-01T10:00Z}\n-->\n';
+
+// The same on the Epic before #2614, and not yet right: the last Undo gives `> One two⏎>` at a
+// quote's end, and writes the open paragraph before another block (#2617).
+const KNOWN_2617 = new Set([
+  'a quote, a final line break',
+  'a quote, Bo’s insertion a block before',
+  'a paragraph, Bo’s deletion a block after',
+]);
+
+describe('⌘↩, a letter, ⌫ ⌫, then Undo and Redo, Track Changes on (the review of #2614)', () => {
+  for (const [name, body] of BACKSPACE_DOCS)
+    for (const eol of ['\n', '\r\n'])
+      (KNOWN_2617.has(name) ? it.fails : it)(`${name}, ${eol === '\n' ? 'LF' : 'CRLF'}`, () => {
+        const withBo = body.includes('<!--');
+        const lf = withBo
+          ? `${body}${body.endsWith('\n') ? '' : '\n'}${BO_LEDGER}`.replace(
+              body.includes('b2b2') ? / {2}b3b3:.*\n/ : / {2}b2b2:.*\n/,
+              '',
+            )
+          : body;
+        const text = lf.replaceAll('\n', eol);
+        const ed = editor(text, true);
+        const problems = problemsOf(parse(text));
+        const inDoc = ed.view.state.doc.toString();
+        ed.view.dispatch({ selection: { anchor: inDoc.indexOf('One two') + 'One two'.length } });
+        const files = [ed.getDoc()];
+        press(ed, true);
+        files.push(ed.getDoc());
+        const head = ed.view.state.selection.main.head;
+        ed.view.dispatch({
+          changes: { from: head, insert: 'x' },
+          selection: { anchor: head + 1 },
+          userEvent: 'input.type',
+        });
+        parsed(ed);
+        files.push(ed.getDoc());
+        for (let i = 0; i < 2; i++) {
+          runScopeHandlers(ed.view, new KeyboardEvent('keydown', { key: 'Backspace' }), 'editor');
+          parsed(ed);
+          files.push(ed.getDoc());
+        }
+        const seen: string[] = [];
+        for (let i = 0; i < 4; i++) {
+          undoSayingWhy(ed.view);
+          parsed(ed);
+          seen.push(ed.getDoc());
+        }
+        for (let i = 0; i < 4; i++) {
+          redoSayingWhy(ed.view);
+          parsed(ed);
+          seen.push(ed.getDoc());
+        }
+        undoSayingWhy(ed.view);
+        parsed(ed);
+        seen.push(ed.getDoc());
+        // Every press gives a file one of the steps had; the Redos end at the file after the
+        // second ⌫, and the Undo after them gives what the first Undo gave.
+        for (const [i, f] of seen.entries()) expect(files, `press ${i + 1}`).toContain(f);
+        expect(seen[7]).toBe(files[4]);
+        expect(seen[8]).toBe(seen[0]);
+        for (const f of seen) expect(problemsOf(parse(f))).toEqual(problems);
+        if (withBo)
+          expect(
+            parse(seen[8]!).marks.filter((m) => m.id === 'b2b2' || m.id === 'b3b3'),
+          ).toHaveLength(1);
+      });
+});
