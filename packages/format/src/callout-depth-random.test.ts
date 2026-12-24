@@ -14,7 +14,7 @@ import { readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
 import { ada, bodyOf, context, everyOrder, exactly, file } from './test-helpers.ts';
-import { trackedEdits } from './track.ts';
+import { trackedEdits, withoutBreakPrefix } from './track.ts';
 import { newestView } from './views.ts';
 
 type Verdict = 'sound' | 'wrong' | 'refused' | 'asked';
@@ -161,8 +161,14 @@ describe('a callout two items deep writes as one item deep, beside Bo’s marks 
           // A write wrong one deep is the older fold of a blank line typed in a tight item
           // (#2383), listed here: two deep is held to one deep.
           if (v1 === 'wrong') older.push(where);
-          if (v2 === 'wrong' && v1 !== 'wrong') failures.push(`two deep wrong: ${where}`);
-          if (v1 === 'sound' && v2 !== 'sound') failures.push(`two deep ${v2}: ${where}`);
+          // Two deep worse than one deep where the writer before #2371's prefixed break was as bad is
+          // older (the wider callout fold, #2448): listed, not failed.
+          const worse = (v2 === 'wrong' && v1 !== 'wrong') || (v1 === 'sound' && v2 !== 'sound');
+          if (worse) {
+            const before = withoutBreakPrefix(() => verdict(two, atTwo, insert2, del));
+            if (before === v2) older.push(`two deep, older (#2448): ${where}`);
+            else failures.push(`two deep ${v2} (${before} before #2371): ${where}`);
+          }
         }
       });
       console.log(`#2371 depth differential: ${JSON.stringify(counts)}`, older);

@@ -6639,6 +6639,21 @@ function editsWideningAll(
  * one level up.
  * Elsewhere the break is written as it was typed.
  */
+/** Whether a bare break may be written again with its line's prefix (#2371); off only in a test that
+ * compares with the writes before it. */
+let breakPrefix = true;
+
+/** `run` as the writer wrote before #2371's prefixed break. */
+export function withoutBreakPrefix<T>(run: () => T): T {
+  const was = breakPrefix;
+  breakPrefix = false;
+  try {
+    return run();
+  } finally {
+    breakPrefix = was;
+  }
+}
+
 /** Whether the break `edit` with the line's continuation `prefix` after it reads, in the newest
  * view and in plain CommonMark, as the bare break does (#2386's review). */
 function meansBare(text: string, edit: TextChange, prefix: string): boolean {
@@ -6658,7 +6673,7 @@ function breakWithPrefix(
   const edit = edits.length === 1 ? edits[0]! : undefined;
   const bare = edit && edit.from === edit.to && /^\r?\n$/.test(edit.insert);
   const prefix = bare ? continuationPrefix(linePrefixAt(text, edit.from)) : '';
-  if (!edit || !widening || prefix === '' || /\S/.test(prefix.replace(/>/g, ''))) {
+  if (!breakPrefix || !edit || !widening || prefix === '' || /\S/.test(prefix.replace(/>/g, ''))) {
     return editsWideningIn(text, edits, ctx, widening);
   }
   // The ids the first write drew are drawn again by the second, so that it writes the same marks.
