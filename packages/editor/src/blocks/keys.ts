@@ -706,7 +706,16 @@ export function pasteListItems(
     // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
     const itemEnd = at ?? view.state.selection.main.head;
-    const planned = planRestPlaced(view.state, pasted, clock, itemEnd);
+    // Where the tracked layer widened the items' step to the list's replacement beside another
+    // person's mark, what followed goes after the whole list, as before (#2395 review).
+    const widened =
+      !!written &&
+      written.after === view.state &&
+      mySubs(written.after) > mySubs(written.before) &&
+      othersMarkIn(written.before, 0, written.before.doc.length);
+    const planned = widened
+      ? planRest(view.state, pasted, clock, itemEnd, 'list')
+      : planRestPlaced(view.state, pasted, clock, itemEnd);
     if (planned && step({ ...planned, joinsNewest: true })) {
       caretAfterItems(view, pasted, trailing);
       return;
@@ -862,6 +871,14 @@ function planRestPlaced(
   return planRest(state, pasted, clock, at, 'item');
 }
 
+/** How many replacements of the author's own the text holds. */
+function mySubs(state: EditorState): number {
+  const me = state.facet(authorFacet)?.handle;
+  return state
+    .field(parsedField)
+    .marks.filter((mark) => mark.kind === 'sub' && mark.entry.by === me).length;
+}
+
 /** Whether a mark of another person has a marker in `from`–`to`. */
 function othersMarkIn(state: EditorState, from: number, to: number): boolean {
   const me = state.facet(authorFacet)?.handle;
@@ -925,11 +942,14 @@ function planItemsWithRest(
   if (inOthersChange(mid, rest)) return null;
   // After code, the blank line in front of the next item is the closer's own line, which the
   // tracked layer puts it on: written again, the insertion would leave two once accepted (#2395).
+  // The blank line goes after the closing fence, whatever follows it: at the end of the insertion, or
+  // in front of the marker of the item the paste split.
   const [only] = changes;
-  if (changes.length === 1 && only && /\n[ \t>]*(?:```|~~~)[^\n]*\n[ \t>]*$/.test(only.insert)) {
+  const closer = /(\n[ \t>]*(?:```|~~~)[^\n]*)\n[ \t>]*(?=\n[^\n]*$|$)/;
+  if (changes.length === 1 && only && closer.test(only.insert)) {
     const shorter: KeyEdit = {
       ...edit,
-      changes: [{ ...only, insert: only.insert.replace(/\n[ \t>]*$/, '') }],
+      changes: [{ ...only, insert: only.insert.replace(closer, '$1') }],
     };
     if (!unfine(state, shorter)) return shorter;
   }
@@ -937,7 +957,8 @@ function planItemsWithRest(
 }
 
 /** Whether an edit's first change lies strictly inside another person's change, from its opener
- * to its closer (a comment over a list too): a split there has no order that decides it (#2395). */
+ * to its closer (a comment over a list too), or right in front of one that starts on the next line
+ * (a comment on the item below): a split there has no order that decides it (#2395). */
 function inOthersChange(state: EditorState, edit: KeyEdit): boolean {
   const first = ChangeSet.of(edit.changes, state.doc.length);
   let at = -1;
@@ -946,12 +967,15 @@ function inOthersChange(state: EditorState, edit: KeyEdit): boolean {
   });
   if (at < 0) return false;
   const me = state.facet(authorFacet)?.handle;
+  const line = state.doc.lineAt(at);
+  const next = line.number < state.doc.lines ? state.doc.line(line.number + 1).to : line.to;
   return state.field(parsedField).marks.some((mark) => {
     if (mark.entry.by === me) return false;
     const start = mark.segments[0]?.open.from;
     const last = mark.segments.at(-1);
     const end = last ? (last.close ?? last.content).to : undefined;
-    return start !== undefined && end !== undefined && at > start && at < end;
+    if (start === undefined || end === undefined) return false;
+    return (at > start && at < end) || (start >= at && start <= next);
   });
 }
 

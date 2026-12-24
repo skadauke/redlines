@@ -180,4 +180,46 @@ describe('the review of #2395', () => {
     expect(newestView(accepted).text).toBe(newestView(off.file).text);
     checkInvariants(on);
   });
+
+  // Round 2. Bo's comment on the item below the caret, or in the list: every order decides what the
+  // paste wrote, and the list after the sentence reads as a list.
+  const COMMENTS =
+    '⏎⏎<!-- redlines⏎version: 1⏎comments:⏎  zb2c:⏎    by: bo⏎    at: 2026-11-01T10:00Z⏎    text: |-⏎      Why?⏎-->';
+  it('6. Bo’s comment on the item below, code after the items, in a quote', () => {
+    const doc = '> - one⏎> - two‸⏎> - <!--cmt zb2c-->th<!--/zb2c-->ree' + COMMENTS;
+    const result = run(doc, CODE, true);
+    expect(result.refusals).toEqual([]);
+    expect(newestView(result.file).text).toContain('pqk');
+    checkInvariants(result);
+  });
+  for (const doc of [
+    '1. one⏎2. ‸⏎3. <!--cmt zb2c-->th<!--/zb2c-->ree⏎4. four',
+    '1. <!--cmt zb2c-->one⏎2. ‸⏎3. th<!--/zb2c-->ree⏎4. four',
+  ]) {
+    it(`7. tasks into an empty numbered item, Bo’s comment in the list: ${doc}`, () => {
+      const result = run(doc + COMMENTS, '- [ ] pqa⏎- [x] pqb⏎⏎pqc', true);
+      const newest = newestView(result.file).text;
+      expect(html(newest)).toContain('<p>pqc</p>');
+      expect(html(newest)).toMatch(/<li>th(?:<!--[^>]*-->)*ree<\/li>/);
+      checkInvariants(result);
+    });
+  }
+
+  // 8. Accepting the pasted code gives the Track Changes off file at an item's start, in its middle,
+  // over a selection, nested, and in a numbered list.
+  for (const doc of [
+    '- one⏎- ‸two⏎- three⏎',
+    '- one⏎- t‸wo⏎- three⏎',
+    '- o⟦ne⏎- tw⟧o⏎- three⏎',
+    '- one⏎  - x‸y⏎- three⏎',
+    '1. one⏎2. ‸two⏎3. three⏎',
+  ]) {
+    it(`8. code after the items, accepted: ${doc}`, () => {
+      const on = run(doc, CODE, true);
+      const off = run(doc, CODE, false);
+      const accepted = applyChanges(on.file, acceptAll(on.file));
+      expect(newestView(accepted).text).toBe(newestView(off.file).text);
+      checkInvariants(on);
+    });
+  }
 });
