@@ -22,3 +22,20 @@ test.describe('⇧↩ in the empty paragraph Return opened @blocks', () => {
     });
   }
 });
+
+// #2564's review: in the paragraph ⌘↩ opens in a list item, Return's write is one that Undo doesn't
+// give back (#2584), so ⇧↩ there does nothing yet; ⌘↩, ⇧↩ and Undo give the file back as it was.
+test.describe('⇧↩ in the paragraph ⌘↩ opened in an item, then Undo @lists', () => {
+  const doc = '## Notes\n\n- One two\n- After.\n';
+  for (const tracking of [false, true]) {
+    test(`the file as it was, with Track Changes ${tracking ? 'on' : 'off'}`, async ({ start }) => {
+      const j = await start({ doc, tracking, view: 'redlines' });
+      await j.place(doc.indexOf('One two') + 'One two'.length);
+      await j.press('ControlOrMeta+Enter');
+      await j.press('Shift+Enter');
+      await j.press('ControlOrMeta+z');
+      expect(await j.text()).toBe(doc);
+      expect((await j.caret()).lineText).toBe('- One two');
+    });
+  }
+});
