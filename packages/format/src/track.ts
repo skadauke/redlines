@@ -7021,7 +7021,7 @@ function atTheirItemFront(
         },
       }
     : ctx;
-  return withoutBeforeTheirs(() => write(edits, again));
+  return withoutBeforeTheirs(() => write(edits, again), true);
 }
 
 function editsWidening(

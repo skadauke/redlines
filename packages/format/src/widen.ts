@@ -2305,14 +2305,22 @@ export function itemStartBeforeTheirs(): boolean {
   return beforeTheirs;
 }
 
-/** `run` as the writer wrote before #2406. */
-export function withoutBeforeTheirs<T>(run: () => T): T {
+/** Whether the narrower replacements of a line break after a container line's indentation are
+ * tried (`stretchReplacement`, #2450); off with `withoutBeforeTheirs` in a test. */
+let stretchRungs = true;
+
+/** `run` as the writer wrote before #2406, and so before the narrower replacements of #2450, which
+ * came after it; `keepRungs` keeps them, for the writer's own fallback from #2406's write. */
+export function withoutBeforeTheirs<T>(run: () => T, keepRungs = false): T {
   const was = beforeTheirs;
+  const rungs = stretchRungs;
   beforeTheirs = false;
+  if (!keepRungs) stretchRungs = false;
   try {
     return run();
   } finally {
     beforeTheirs = was;
+    stretchRungs = rungs;
   }
 }
 
@@ -2417,6 +2425,7 @@ export function stretchReplacement(
   ctx: EditContext,
   taken?: ReadonlySet<string>,
 ): { changes: TextChange[]; markIds: string[]; extendedIds: string[] } | undefined {
+  if (!stretchRungs) return undefined;
   if (edits.length !== 1) return undefined;
   const edit = edits[0]!;
   const parsed = parse(text);
