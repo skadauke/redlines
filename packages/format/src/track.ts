@@ -7393,6 +7393,15 @@ function editsWideningIn(
   // but where that replacement was already found to take in another person's change (#2291).
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
+    // A list marker typed in an item's text (#2410) is tried first as the item alone, their marks
+    // kept out, which is what the guard below writes where the unit's replacement holds their
+    // change, and with no mark of theirs in the way the same unit as that replacement: the common
+    // case doesn't pay for the wide write first (#2439's third review). Not a task's box, which the
+    // guard writes as the item's change of type.
+    if (listInItem(text, edits) && error instanceof EditError && !boxTyped(text, edits)) {
+      const first = widenedAtOnce(text, edits, again(), false, false, true);
+      if (first && !readsOtherMicromark(text, first.changes)) return first;
+    }
     const whole = widenedEdits(text, edits, again(), error);
     // A list marker typed in an item's text, which makes a list in the item (`  - 1. ‸sw`, #2410):
     // the replacement around it never takes another person's change in. The item alone is
@@ -9009,6 +9018,17 @@ function spanChange(
   }
   if (aFrom + lo === aTo - hi && bFrom + lo === bTo - hi) return [];
   return [{ from: aFrom + lo, to: aTo - hi, insert: b.slice(bFrom + lo, bTo - hi) }];
+}
+/** Whether the edit types the space after a task's box (`[ ]`, `[x]`) at an item's text start. */
+function boxTyped(text: string, edits: readonly TextChange[]): boolean {
+  const edit = edits[0];
+  if (!edit || edits.length !== 1) return false;
+  const from = text.lastIndexOf('\n', edit.from - 1) + 1;
+  const before = text
+    .slice(from, edit.from)
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/\r$/, '');
+  return /\[[ xX]\]$/.test(before) || /^[ \t>]*\[[ xX]\]$/.test(before);
 }
 function listInItem(text: string, edits: readonly TextChange[]): boolean {
   if (edits.length !== 1) return false;
