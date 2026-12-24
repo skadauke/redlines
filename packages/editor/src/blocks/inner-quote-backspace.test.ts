@@ -203,16 +203,27 @@ describe('#2359: Backspace at the start of a quote in a quote, Track Changes on'
   // On the file's first line, where the key can't write the join, a write that would take another
   // person's mark in the quote into the author's old text asks to be made without tracking instead
   // (#2405).
-  for (const doc of [
-    '> - ‸In<!--ins k3x9-->tr<!--/k3x9-->o.',
-    '> > ‸a⏎> >⏎> > b <!--ins k3x9-->new<!--/k3x9-->',
-  ]) {
+  for (const doc of ['> - ‸In<!--ins k3x9-->tr<!--/k3x9-->o.']) {
     it(`#2405: ${doc}: asked, Bo’s mark never taken in`, () => {
       const result = runScript(script(doc, doc + withMark, true));
       expect(result.refusals).toEqual([
         "This change can't be tracked without taking in the pending changes and comments next to it.",
       ]);
       expect(result.file).toBe(result.start);
+    });
+  }
+  // A one-line paragraph in the inner quote, Bo's change further down: the line's own replacement,
+  // from its start, leaves his mark outside it, live and his (#2496; before, this was asked).
+  for (const eol of ['⏎', '\r⏎']) {
+    const doc = '> > ‸a⏎> >⏎> > b <!--ins k3x9-->new<!--/k3x9-->'.replaceAll('⏎', eol);
+    it(`#2496: ${JSON.stringify(doc)}: the line alone, Bo’s mark outside it`, () => {
+      const result = runScript(script(doc, doc + withMark, true));
+      expect(result.refusals).toEqual([]);
+      // (The ledger and the line break before it are LF, as the starting file's are.)
+      expect(result.file.split('<!-- redlines')[0]).toBe(
+        `${'<!--sub m2bd > > a-->⏎⏎> a<!--/m2bd-->⏎> >⏎> > b <!--ins k3x9-->new<!--/k3x9-->'.replaceAll('⏎', eol === '⏎' ? '\n' : '\r\n')}\n\n`,
+      );
+      checkInvariants(result);
     });
   }
 
