@@ -246,12 +246,14 @@ describe('a press on a picture (#2334)', () => {
       });
       open.push(editor);
       forceParsing(editor.view, doc.length, 10_000);
-      editor.view.dispatch({ selection: { anchor: 0 } });
+      // The caret at the first line's text: in front of an item's marker it never rests (#2309).
+      const start = doc.startsWith('- ') ? 2 : 0;
+      editor.view.dispatch({ selection: { anchor: start } });
       // The file isn't there: the picture is drawn as a box with its name.
       editor.view.contentDOM.querySelector('.rl-image img')!.dispatchEvent(new Event('error'));
       expect(press(editor, {}, '.rl-image-box-name').taken, doc).toBe(false);
       // The button takes its own press, and selects nothing.
-      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([0, 0]);
+      expect(press(editor, {}, '.rl-image-find').selection, doc).toEqual([start, start]);
     }
   });
 });
