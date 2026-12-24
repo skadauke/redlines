@@ -43,6 +43,7 @@ import {
 import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import {
   acceptChoices,
+  calloutHead,
   caretAfterNewestText,
   caretKeptFromEnd,
   probeAnnotation,
@@ -1119,6 +1120,37 @@ function onOpenLine(state: EditorState): boolean {
   return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
 }
 
+/**
+ * Whether the caret is in an open empty paragraph where Shift-Return does what Return does (#2552):
+ * not an empty item, nor Shift-Return's line, and not two where Return itself writes wrong: the
+ * paragraph ⌘↩ opened in a list item, whose Return Undo doesn't give back (#2584), and the one under
+ * a callout's head, whose Return takes the callout's text out of it (#2585). There it does nothing,
+ * as before.
+ */
+function inOpenParagraph(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  if (
+    !open ||
+    open.item ||
+    open.line ||
+    !main.empty ||
+    main.head < open.empty.from ||
+    main.head > open.empty.to
+  ) {
+    return false;
+  }
+  const pressed = open.pressedIn && blockAt(state, open.pressedIn.from);
+  if (pressed && pressed.kind === 'paragraph' && pressed.containers.at(-1)?.kind === 'item') {
+    return false;
+  }
+  // The first line with text above it: a callout's head, past the quote's blank lines.
+  const { doc } = state;
+  let at = doc.lineAt(open.empty.from).number - 1;
+  while (at >= 1 && /^[ \t>]*$/.test(doc.line(at).text)) at--;
+  return at < 1 || calloutHead(state, doc.line(at).text) === null;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -1285,6 +1317,10 @@ const shiftReturnKey = blockKey((view) => {
   }
   if (leaveNestedItem(view)) return true;
   if (breakAgainOnLine(view)) return true;
+  // In the empty paragraph that Return or ⌘↩ just opened: what Return does there (#2552). A hard
+  // break has nothing to break after in it, and Markdown can't write one there; a key typed is
+  // never a silent no-op.
+  if (inOpenParagraph(view.state)) return returnKey(view);
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });

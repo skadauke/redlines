@@ -5,7 +5,8 @@
 
 use rquickjs::function::{Func, Opt};
 use rquickjs::{
-    Coerced, Context, Ctx, Error, Exception, Function, Object, Promise, Result, Runtime, TypedArray,
+    Coerced, Context, Ctx, Error, Exception, Function, Object, Promise, Result, Runtime,
+    TypedArray, Value, qjs,
 };
 #[cfg(unix)]
 use std::ffi::CString;
@@ -54,7 +55,7 @@ fn call_main(ctx: &Ctx<'_>, args: &[String]) -> Result<i32> {
     let globals = ctx.globals();
     globals.set("__host", host(ctx)?)?;
     globals.set("crypto", crypto(ctx)?)?;
-    ctx.eval::<(), _>(BUNDLE)?;
+    eval_script(ctx, BUNDLE)?;
     let main: Function = globals.get("redlinesMain")?;
     let exit_code: Promise = main.call((args.to_vec(),))?;
     exit_code.finish()
@@ -275,7 +276,35 @@ fn app_call(line: String) -> Option<String> {
 
 /// Evaluates the Word half of the program, which sets `__redlinesWord`.
 fn load_word(ctx: Ctx<'_>) -> Result<()> {
-    ctx.eval::<(), _>(WORD)
+    eval_script(&ctx, WORD)
+}
+
+/// Evaluates a script in the global scope, strict, as `Ctx::eval` does, but by its length, so that a
+/// script may hold any character. `Ctx::eval` makes a C string of the script and fails on a NUL in
+/// it, and a minifier may write the character `\0` of a string or a template as the raw byte: then
+/// no command ran at all.
+fn eval_script(ctx: &Ctx<'_>, source: &str) -> Result<()> {
+    // QuickJS reads `len` bytes, and asks for a NUL after them, as the end of its input.
+    let mut input = Vec::with_capacity(source.len() + 1);
+    input.extend_from_slice(source.as_bytes());
+    input.push(0);
+    let flags = (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_STRICT) as i32;
+    // SAFETY: the context is live for the call, `input` holds `source.len()` bytes and a NUL after
+    // them, and the value QuickJS gives is owned, so `Value::from_raw` takes it and frees it.
+    let value = unsafe {
+        let raw = qjs::JS_Eval(
+            ctx.as_raw().as_ptr(),
+            input.as_ptr().cast(),
+            source.len() as _,
+            c"eval_script".as_ptr(),
+            flags,
+        );
+        Value::from_raw(ctx.clone(), raw)
+    };
+    if value.is_exception() {
+        return Err(Error::Exception);
+    }
+    Ok(())
 }
 
 /// Fills `bytes` from the operating system.
@@ -301,4 +330,56 @@ fn get_random_values<'js>(
         array.as_object().set(index, byte)?;
     }
     Ok(array)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A script that holds a raw NUL, in a string, a template and a comment, is run, and its
+    /// strings keep the character.
+    #[test]
+    fn evaluates_a_script_with_a_nul_byte() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            let script = "// a\0b\nvar shown = '\0'; var found = `x${shown}\0`;";
+            assert!(script.contains('\0'));
+            eval_script(&ctx, script).unwrap();
+            let found: String = ctx.globals().get("found").unwrap();
+            assert_eq!(found, "x\0\0");
+        });
+    }
+
+    /// A script that throws gives the exception, as `Ctx::eval` does.
+    #[test]
+    fn gives_a_thrown_error() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            assert!(matches!(
+                eval_script(&ctx, "throw new Error('no')"),
+                Err(Error::Exception)
+            ));
+            let thrown: Exception = ctx.catch().into_exception().unwrap();
+            assert_eq!(thrown.message().as_deref(), Some("no"));
+            assert!(matches!(eval_script(&ctx, "var ="), Err(Error::Exception)));
+            ctx.catch();
+        });
+    }
+
+    /// The bundle is evaluated by its length, whatever it holds.
+    #[test]
+    fn evaluates_the_bundle() {
+        let runtime = Runtime::new().unwrap();
+        runtime.set_max_stack_size(MAX_STACK);
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            ctx.globals().set("__host", host(&ctx).unwrap()).unwrap();
+            ctx.globals().set("crypto", crypto(&ctx).unwrap()).unwrap();
+            eval_script(&ctx, BUNDLE).unwrap();
+            let main: Function = ctx.globals().get("redlinesMain").unwrap();
+            assert!(main.is_function());
+        });
+    }
 }
