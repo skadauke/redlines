@@ -56,6 +56,7 @@ import {
   type TextChange,
 } from '@redlines/format';
 import { parsedField } from '../tracked/field.ts';
+import { refusedEditEffect } from '../tracked/typing.ts';
 import type { AgentStep } from '../api.ts';
 import { plainIntent, recordedAs } from '../tracked/intent.ts';
 import type { StepLabel } from './names.ts';
@@ -387,6 +388,14 @@ export function history(config: HistoryConfig = {}): Extension {
 
 /** The state field that holds the history. */
 export const historyField: StateField<unknown> = historyField_;
+
+/** What Undo says when the step it took is all gone and nothing below changes the text: another
+ * person's edit or decision took what it wrote. */
+export const UNDO_NOTHING_LEFT =
+  'Nothing of that step is left to undo: another person’s edit or decision took it.';
+/** What Redo says likewise. */
+export const REDO_NOTHING_LEFT =
+  'Nothing of that step is left to redo: another person’s edit or decision took it.';
 
 function cmd(side: BranchName, selection: boolean): StateCommand {
   return function ({ state, dispatch }) {
@@ -1800,9 +1809,14 @@ class HistoryState {
           this.isolated,
           this.trimmed,
         ).pop(side, state, onlySelection);
-        return (
-          below ??
-          state.update({
+        // A press is never a silent no-op: where nothing below changes the text either, it says
+        // why (the review of #2541, round 3).
+        const why = refusedEditEffect.of(side === DONE ? UNDO_NOTHING_LEFT : REDO_NOTHING_LEFT);
+        // (only for a step another person touched: a step of the person's own that their other
+        // window moved, or an open block's, changes what the file holds, not the text)
+        if (below?.docChanged || (below && !event.meta.touchedBy)) return below;
+        if (!event.meta.touchedBy) {
+          return state.update({
             annotations: fromHistory.of({
               side,
               rest,
@@ -1813,8 +1827,24 @@ class HistoryState {
             }),
             filter: false,
             userEvent: 'undo',
-          })
-        );
+          });
+        }
+        return state.update({
+          annotations: below?.annotation(fromHistory)
+            ? fromHistory.of(below.annotation(fromHistory)!)
+            : fromHistory.of({
+                side,
+                rest,
+                selection,
+                owner: null,
+                label: null,
+                meta: NO_META,
+              }),
+          ...(below ? { selection: below.selection } : {}),
+          effects: [...(below?.effects ?? []), why],
+          filter: false,
+          userEvent: 'undo',
+        });
       }
       const cleared = touched
         ? { ...event.meta, touchedBy: null, tainted: false, taintedIds: [] }
@@ -1833,7 +1863,9 @@ class HistoryState {
       // As recorded, or made again with its ledger from its notes (`plainWay`).
       const changes = personal
         ? event.changes
-        : joinedAfter(event, state, back ?? plainWay(event, state));
+        : side === DONE
+          ? joinedAfter(event, state, back ?? plainWay(event, state))
+          : (back ?? plainWay(event, state));
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
