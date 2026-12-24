@@ -3134,11 +3134,12 @@ A new paragraph.<!--split v2pc-->
   rejected alone, as written and after any one decision of the other person's marks: their pending
   substitution or deletion in the heading leaves no such form (accepting the deletion would put a
   marker at the start of a line of a paragraph). There the deletion is written in pieces, as
-  above, but a range that ends at or in a quote's or an item's prefix ends there, the prefix kept
-  as Track Changes off keeps it, not taken with the break; the pieces are kept where their newest
-  view reads as Track Changes off makes it, and the deletion is otherwise widened (§3.12), or
-  refused where no unit holds it, naming the mark the blocks couldn't be decided around, and the
-  editor asks to make it with Track Changes off (#2555).
+  above, where its newest view reads as Track Changes off makes it, and is otherwise widened
+  (§3.12), or refused where no unit holds it, naming the mark the blocks couldn't be decided
+  around, and the editor asks to make it with Track Changes off (#2555). Pieces that keep the next
+  block's prefix are not written for a range that takes all a heading's text: they would keep its
+  `#`s as well, and the next block's line would be the heading's text, where the heading goes as
+  a block.
 - Text typed over a range that starts a line's text and holds another person's insertion or
   replacement takes the place of the range's first piece, as its replacement, and the other pieces
   are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed

@@ -2330,15 +2330,9 @@ function prefixPieces(plan: Plan, from: number, to: number): undefined {
 }
 
 /** Whether a write took the blocks for `leavesPrefix` (`prefixCover`), and whether it may. */
-const prefixWritten: {
-  used: boolean;
-  mode: 'blocks' | 'pieces' | 'wide';
-  /** Whether the pieces ended in front of a container's prefix, which they kept. */
-  kept: boolean;
-} = {
+const prefixWritten: { used: boolean; mode: 'blocks' | 'pieces' | 'wide' } = {
   used: false,
   mode: 'blocks',
-  kept: false,
 };
 
 /**
@@ -2360,12 +2354,12 @@ function prefixChecked(
   run: (text: string, edits: readonly TextChange[], first: boolean) => TrackedEdits,
 ): TrackedEdits {
   const was = { ...prefixWritten };
+  const wasUndecided = undecidedBy.id;
   undecidedBy.id = undefined;
   let first = true;
   const once = (mode: 'blocks' | 'pieces' | 'wide', on: string, these: readonly TextChange[]) => {
     prefixWritten.mode = mode;
     prefixWritten.used = false;
-    prefixWritten.kept = false;
     const made = first;
     first = false;
     return run(on, these, made);
@@ -2381,11 +2375,7 @@ function prefixChecked(
     if (!prefixWritten.used) return { mode: undefined, written };
     if (written && eachDecidable(on, written, author)) return { mode: 'blocks' as const, written };
     const pieces = once('pieces', on, these);
-    // Pieces that kept a container's prefix are new to #2555's third round: kept, as the blocks
-    // are, only where each new mark can be decided alone (a setext heading's underline, else, leaves
-    // a marker at the start of a paragraph's line).
-    const decided = !prefixWritten.kept || eachDecidable(on, pieces, author);
-    return decided && readsAsOff(on, these, pieces)
+    return readsAsOff(on, these, pieces)
       ? { mode: 'pieces' as const, written: pieces }
       : { mode: 'wide' as const, written: undefined };
   };
@@ -2406,15 +2396,15 @@ function prefixChecked(
         from: part.toExcerpt(edit.from),
         to: part.toExcerpt(edit.to),
       }));
-      let mode: 'blocks' | 'pieces' | 'wide' | undefined;
+      let chosen: { mode: 'blocks' | 'pieces' | 'wide' | undefined } | undefined;
       try {
-        ({ mode } = formIn(part.text, local));
+        chosen = formIn(part.text, local);
       } catch (error) {
+        // Refused in the excerpt: the file is read whole, below.
         if (!(error instanceof EditError)) throw error;
-        mode = undefined;
       }
       // Written once in the file, in the form the blocks around the edits take.
-      return once(mode ?? 'blocks', text, edits);
+      if (chosen) return once(chosen.mode ?? 'blocks', text, edits);
     }
     const { mode, written } = formIn(text, edits);
     if (mode === 'wide') return once('wide', text, edits);
@@ -2422,6 +2412,7 @@ function prefixChecked(
     return once('blocks', text, edits);
   } finally {
     Object.assign(prefixWritten, was);
+    undecidedBy.id = wasUndecided;
   }
 }
 
@@ -5755,23 +5746,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
   let tail = '';
   if (blocks) ({ from, to } = blocks);
   else if (!past) {
-    const asked = to;
     const covered = coverBreaks(plan, from, to, typed);
     ({ from, to } = covered);
-    // In pieces for #2532 (`prefixChecked`), a range that ends at or in a container's prefix ends
-    // there: the prefix stays, as Track Changes off leaves it, and joins no blocks (the review of
-    // #2555, round 2).
-    const keepPrefix =
-      prefixWritten.mode === 'pieces' &&
-      typed === '' &&
-      asked < to &&
-      othersTextWithin(plan, from, asked) &&
-      atTopLevel(plan, from) &&
-      inPrefix(plan, asked);
-    if (keepPrefix) {
-      to = asked;
-      prefixWritten.kept = true;
-    } else typed += covered.kept;
+    typed += covered.kept;
     lead = covered.lead;
     tail = covered.tail;
     if (covered.retype) {

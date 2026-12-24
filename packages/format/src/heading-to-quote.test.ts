@@ -5,9 +5,8 @@
 // container's line, the blocks are deleted as blocks again, the heading with its `## `, and the
 // quote stays a quote (format §3.4). That form is kept only where each of the author's new marks
 // can be accepted and rejected alone (#2555's review): with another person's substitution or
-// deletion in the heading it can't, and the deletion is written in pieces, ending in front of the
-// next block's `> ` or `- ` where the range does, where they read as Track Changes off makes it, or
-// else widened or refused, never joined.
+// deletion in the heading it can't, and the deletion is written in pieces where they read as Track
+// Changes off makes it, or else widened or refused, never joined.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -171,22 +170,20 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
     expect(readsOtherMicromark(text, changes)).toBe(false);
   });
 
-  it('the random suite’s document at seed 73: in pieces to the quote’s `> `, which stays', () => {
+  it('the random suite’s document at seed 73: refused, never the quote’s line on the heading', () => {
     // `track.test.ts` at REDLINES_SEED=73: a heading, a callout and a quote, with pending marks of
-    // three people in every block; Delete from the heading's text to the quote's line. The blocks
-    // can't be decided alone; the pieces end where the range does, in front of the quote's `> `
-    // (#2555's second review), and read as Track Changes off makes the edit.
+    // three people in every block; Delete all the heading's text to the quote's line. The blocks
+    // can't be decided alone, and the pieces that keep the quote's `> ` keep the heading's `## `
+    // too: an h2 whose text is the quote's line, where a deletion of all the text of a block takes
+    // the block (§3.4, the suite's own check). Refused, naming the mark the blocks failed on.
     const seed = JSON.parse(
       readFileSync(new URL('./fixtures/track-seed-73.json', import.meta.url), 'utf8'),
     ) as { text: string; edit: TextChange };
     const ctx: EditContext = { author: ada, time: '2026-11-01T10:00Z' };
     for (const write of [trackedEdit, fineEdit]) {
-      const after = applyChanges(seed.text, write(seed.text, seed.edit, ctx));
-      expect(newestView(after).text).toBe(
-        newestView(applyChanges(seed.text, untrackedEdit(seed.text, seed.edit))).text,
+      expect(() => write(seed.text, seed.edit, ctx)).toThrow(
+        /^This deletion can't be tracked without joining the blocks after it to the text above, around Claude's insertion\.$/,
       );
-      expect(after.slice(seed.edit.from, seed.edit.to + 400)).toMatch(/-->> /);
-      expect(parse(after).warnings).toEqual([]);
     }
   });
 });
@@ -330,14 +327,15 @@ describe('a CRLF range that ends between a line break’s `\\r` and its `\\n`', 
   }
 });
 
-describe('Bo’s substitution in the heading, to a quote’s or a list’s line (#2555’s second review)', () => {
-  // The pieces end where the range does, in front of the next block's `> ` or `- `, which stays:
-  // the newest view is what Track Changes off makes, rejecting Ada's deletion gives the old file
-  // back, and Bo's substitution stays his, outside her mark. Before, the last piece took the break
-  // with the prefix, and the deletion was refused (`fineEdit`) or folded into a replacement.
+describe('Bo’s substitution in the heading, to a quote’s or a list’s line (C9, C13)', () => {
+  // The range takes all the heading's text with its break, which takes the heading as a block
+  // (§3.4). The blocks can't be decided alone, and the pieces that keep the next block's `> ` or
+  // `- ` keep the `## ` too: an h2 whose text is the quote's line (#2555's third round). So
+  // `fineEdit` refuses, naming Bo's replacement, and `trackedEdit` widens it to Ada's replacement
+  // holding Bo's substitution, whose Accept asks first.
   const rows: [string, string, string][] = [
-    ['a quote (C9)', '> Quote new line.', '> Quote'],
-    ['a list (C13)', '- Item new line.', '- Item'],
+    ['a quote', '> Quote new line.', '> Quote'],
+    ['a list', '- Item new line.', '- Item'],
   ];
   for (const eol of ['\n', '\r\n']) {
     for (const [name, block, end] of rows) {
@@ -346,23 +344,22 @@ describe('Bo’s substitution in the heading, to a quote’s or a list’s line 
           const text = file(`## Head <!--sub k3x9 old-->new<!--/k3x9--> words\n\n${block}`, {
             k3x9: 'bo',
           }).replaceAll('\n', eol);
-          const changes = write(
-            text,
-            { from: text.indexOf('Head'), to: text.indexOf(end), insert: '' },
-            context(ada, IDS),
-          );
+          const edit = { from: text.indexOf('Head'), to: text.indexOf(end), insert: '' };
+          if (write === fineEdit) {
+            expect(() => write(text, edit, context(ada, IDS))).toThrow(
+              /^This deletion can't be tracked without joining the blocks after it to the text above, around Bo Chen's replacement\.$/,
+            );
+            return;
+          }
+          const changes = write(text, edit, context(ada, IDS));
           const after = applyChanges(text, changes);
-          expect(after).toBe(
-            '## <!--del vsbr Head --><!--sub k3x9 old--><!--del vsbr new--><!--/k3x9-->' +
-              `<!--del vsbr  words\\n\\n-->${block}${eol}${eol}` +
-              ledger({ vsbr: 'ada', k3x9: 'bo' }, eol),
-          );
+          // Ada's replacement from the heading's line, Bo's substitution held in its old text.
+          expect(after.startsWith('<!--sub vsbr ## Head <!-\\-sub k3x9 old-\\->new')).toBe(true);
+          expect(after).not.toMatch(/-->[>-] /);
+          expect(readsOtherMicromark(text, changes)).toBe(false);
           expect(newestView(applyChanges(after, reject(after, 'vsbr'))).text).toBe(
             newestView(text).text,
           );
-          expect(readsOtherMicromark(text, changes)).toBe(false);
-          expectSound(name, after);
-          expectEachDecidedAlone(name, text, after);
         });
       }
     }
