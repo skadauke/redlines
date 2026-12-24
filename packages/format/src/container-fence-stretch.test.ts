@@ -53,7 +53,15 @@ describe('a key in a fence in a container: the stretch reads it as the file does
           const end = text.indexOf('```', text.indexOf(`${lead}let b`)) + 3;
           let read = 0;
           let narrowed = 0;
+          // (a key in his marker is no key in the code; one at a line's start, in front of an
+          // item's lead, takes the line out of the item: both are read, and need not be narrowed)
+          const marker = [text.indexOf('<!--ins k3x9'), text.indexOf('<!--/k3x9-->') + 12];
           for (let at = first; at <= end; at++) {
+            const inMarker =
+              (marker[0]! >= 0 &&
+                at > marker[0]! && at < text.indexOf('-->', marker[0]!) + 3) ||
+              (marker[0]! >= 0 && at > text.indexOf('<!--/k3x9') && at < marker[1]!);
+            const outOfItem = text[at - 1] === '\n' && lead.startsWith(' ');
             for (const [insert, back] of [
               ['x', 0],
               [`${eol}${lead}`, 0],
@@ -70,8 +78,10 @@ describe('a key in a fence in a container: the stretch reads it as the file does
               } catch {
                 continue;
               }
-              read++;
-              if (stretchReadFor(text, changes) !== undefined) narrowed++;
+              if (!inMarker && !outOfItem) {
+                read++;
+                if (stretchReadFor(text, changes) !== undefined) narrowed++;
+              }
               const key = `${JSON.stringify(insert || 'Backspace')} at ${at - first}`;
               expect(readsOtherMicromark(text, changes), key).toBe(
                 readsOtherMicromark(text, changes, true),
