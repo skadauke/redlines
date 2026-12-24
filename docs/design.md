@@ -829,6 +829,14 @@ Redlines covers everything in the Markdown Guide's
   a block of its own, and the space between a table and a table under it is room above the second
   one's first row), so the page keeps its length and the view its place while it is scrolled
   (#1875). The page is as long when the document opens as once every line has been drawn (#1972).
+  While the page is scrolled, the line held still as the counted heights are corrected is the first
+  line drawn in the frame before, wherever it is in the window, and not the line at the window's
+  top, which a fast scroll may not have drawn: the text then moves no further than the wheel turns,
+  at every text size (#1875, #1972). It is the third patch of an internal of CodeMirror's, after
+  `heightForLine` and `HeightMapText.replace`: `ViewState.prototype.scrollAnchorAt`
+  (`packages/editor/src/scroll-anchor.ts`), at the version of `@codemirror/view` the lockfile pins.
+  It costs one comparison each time the view measures after a scroll. Where an update changes that
+  function, CodeMirror's own anchor stays, and the first test of `scroll-anchor.test.ts` fails.
   A line not drawn is counted at the rows it is expected to fill in the column, not in the page's
   padding. A list item's lines and a quote's are counted in the narrower width past their marker or
   rule, and a formula of its own in lines of the text. Each row of a table is counted at the lines
