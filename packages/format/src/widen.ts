@@ -7,6 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { definitionsUsed, endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
@@ -2461,11 +2462,10 @@ function containerStart(text: string, from: number): number {
     // Back over the blank lines above to the end of the paragraph before them, then to its start:
     // each pass moves up, past at least one line that is not blank.
     let end = from;
-    while (end > 0 && text[end - 1] === '\n') end--;
+    while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
     if (end === from) return from;
-    const before = end > 0 ? text.lastIndexOf('\n\n', end - 1) : -1;
-    let above = before < 0 ? 0 : before + 2;
-    while (text[above] === '\n') above++;
+    let above = end > 0 ? (blankBefore(text, end - 1)?.to ?? 0) : 0;
+    while (text[above] === '\n' || text[above] === '\r') above++;
     // An item's line goes on up only while the paragraph above is of its list.
     if (!indented && !listy(text, above)) return from;
     from = above;
@@ -2484,12 +2484,12 @@ function containerEnd(text: string, from: number, to: number, limit = text.lengt
   const inList = listy(text, from);
   for (;;) {
     let next = to;
-    while (next < limit && text[next] === '\n') next++;
+    while (next < limit && (text[next] === '\n' || text[next] === '\r')) next++;
     if (next === to || next >= limit) return to;
     const indented = text[next] === ' ' || text[next] === '\t';
     if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
-    const after = text.indexOf('\n\n', next);
-    to = after < 0 || after > limit ? limit : after;
+    const after = blankAfter(text, next)?.from;
+    to = after === undefined || after > limit ? limit : after;
   }
 }
 
@@ -2501,15 +2501,15 @@ function stretchOf(
 ): string | undefined {
   // (`atEnd`: a change at the end of the body is one of its last paragraph, not of the ledger.)
   const stretch = changedStretch(changes, body.length + (atEnd ? 1 : 0));
-  if (!stretch || stretch.to > body.length || body.length <= 2000 || body.includes('\r')) {
-    return undefined;
-  }
-  const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
-  const nextBreak = body.indexOf('\n\n', stretch.to);
+  if (!stretch || stretch.to > body.length || body.length <= 2000) return undefined;
+  // Blank lines found in a CRLF file as in an LF one (`blankBefore`, `blankAfter`): a CRLF file has
+  // no `\n\n`, and its every widened write read the whole body twice.
+  const lastBreak = blankBefore(body, Math.max(0, stretch.from - 1));
+  const nextBreak = blankAfter(body, stretch.to);
   // (an indented stretch is read from its container's own line)
-  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
+  const from = containerStart(body, lastBreak?.to ?? 0);
   // (and to the end of its container, past the indented paragraphs under it)
-  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
+  const to = containerEnd(body, from, nextBreak?.from ?? body.length);
   const here = body.slice(from, to);
   if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.

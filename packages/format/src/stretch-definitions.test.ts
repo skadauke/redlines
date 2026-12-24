@@ -31,26 +31,32 @@ const ROWS: [string, string][] = [
 ];
 
 describe('the narrowed reading resolves references as the whole file does', () => {
-  for (const [name, paragraph] of ROWS) {
-    it(`a fine insertion ${name}`, () => {
-      const text = file(doc(paragraph.replace('‸', ''), DEFINITIONS), { k3x9: 'ada' });
-      const at = text.indexOf(paragraph.slice(0, paragraph.indexOf('‸'))) + paragraph.indexOf('‸');
-      const changes = [{ from: at, to: at, insert: '<!--ins k3x9-->d<!--/k3x9-->' }];
-      expect(readsOtherMicromark(text, changes), 'narrowed').toBe(
-        readsOtherMicromark(text, changes, true),
-      );
-    });
-    it(`the writer's insertion ${name} reads as its newest view in the whole file`, () => {
-      const text = file(doc(paragraph.replace('‸', ''), DEFINITIONS));
-      const at = text.indexOf(paragraph.slice(0, paragraph.indexOf('‸'))) + paragraph.indexOf('‸');
-      const written = trackedEdits(text, [{ from: at, to: at, insert: 'd' }], {
-        author: ada,
-        time: TIME,
+  // (In a CRLF file as in an LF one: its blank lines are found as `\r\n\r\n`, and it is read narrowed.)
+  for (const eol of ['\n', '\r\n'] as const)
+    for (const [name, paragraph] of ROWS) {
+      const crlf = (s: string) => s.replace(/\n/g, eol);
+      const tag = eol === '\n' ? '' : ' (CRLF)';
+      it(`a fine insertion ${name}${tag}`, () => {
+        const text = crlf(file(doc(paragraph.replace('‸', ''), DEFINITIONS), { k3x9: 'ada' }));
+        const at =
+          text.indexOf(paragraph.slice(0, paragraph.indexOf('‸'))) + paragraph.indexOf('‸');
+        const changes = [{ from: at, to: at, insert: '<!--ins k3x9-->d<!--/k3x9-->' }];
+        expect(readsOtherMicromark(text, changes), 'narrowed').toBe(
+          readsOtherMicromark(text, changes, true),
+        );
       });
-      expect(applyChanges(text, written.changes)).not.toBe(text);
-      expect(readsOtherMicromark(text, written.changes, true)).toBe(false);
-    });
-  }
+      it(`the writer's insertion ${name} reads as its newest view in the whole file${tag}`, () => {
+        const text = crlf(file(doc(paragraph.replace('‸', ''), DEFINITIONS)));
+        const at =
+          text.indexOf(paragraph.slice(0, paragraph.indexOf('‸'))) + paragraph.indexOf('‸');
+        const written = trackedEdits(text, [{ from: at, to: at, insert: 'd' }], {
+          author: ada,
+          time: TIME,
+        });
+        expect(applyChanges(text, written.changes)).not.toBe(text);
+        expect(readsOtherMicromark(text, written.changes, true)).toBe(false);
+      });
+    }
 
   it('an edit on the definition’s line, read narrowed and whole alike', () => {
     const text = file(doc('See [the text][foo] here.', DEFINITIONS));
