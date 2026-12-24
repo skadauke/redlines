@@ -46,7 +46,12 @@ const standIns: Plugin = {
  * import) and which draws nothing in a `.md` file. A name stands for its member calls as well
  * (`StateField` for `StateField.define`). `EditorView` is listed member by member, since
  * `EditorView.findFromDOM(dom)?.dispatch(...)` is a call whose effect counts; the calls of it a
- * module of ours or CodeMirror makes are these. Leaving one out costs bytes, never behavior.
+ * module of ours or CodeMirror makes are these. Leaving one out costs bytes, never behavior; adding
+ * one is a promise the bundler can't check. A name listed whole makes every call rooted at that
+ * spelling pure, a local variable's too (a `keymap.forEach(...)` on a local `keymap` would go), and
+ * the bundler also matches what a name was imported as. So a new entry needs its definition read,
+ * in the version installed, and `src/pure-calls.test.ts` (which holds the versions read, and finds
+ * a listed call whose value is thrown away) passing.
  */
 export const PURE = [
   'Annotation',
