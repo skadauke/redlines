@@ -4697,7 +4697,9 @@ the containers' indents or `>` marks after it) is written as typed. Where that w
 a unit whose old text holds another person's pending change, or is refused, the break is written
 with the line's continuation prefix after it instead, but only where the two read alike in the
 newest view, in plain CommonMark: in a paragraph, where the bare line is a lazy line of the same
-paragraph (#2371). On a heading's, a code block's or a table row's line, right after an item's
+paragraph (#2371). The prefixed write is kept only where it folds nothing, every other person's
+mark still a mark of the file, and the file reads as its newest view; it reaches an indented line of
+a paragraph at the top level too, where the two writes are the same paragraph. On a heading's, a code block's or a table row's line, right after an item's
 marker, at a line's start, or before text that starts a block, the bare line leaves the item or the
 quote and the prefixed one would not: the break is written as typed there, or refused, as before.
 
