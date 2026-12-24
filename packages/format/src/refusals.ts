@@ -709,13 +709,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/format/src/track.ts',
     'THEIRS_TAKEN_IN',
     'widen',
-    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), whose write would hold another person's pending mark in its old text, where the line alone and its paragraph would too: it folded the mark before; it is theirs to accept, and the editor asks whether to accept it and make the edit (`pendingInTheWay`, #1601)",
-  ],
-  [
-    'packages/format/src/widen.ts',
-    'TAKES_IN',
-    'alert',
-    "#2445: an edit on such a lazy line whose write, where the line alone and its paragraph would too, would hold only another person's comments: it folded them before; a comment has nothing to accept, and the editor asks to make the edit without tracking, which keeps it",
+    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), whose write would hold another person's pending mark in its old text, where the line alone and its paragraph would too: it folded the mark before; it is theirs to accept, and the editor asks whether to accept it and make the edit (`pendingInTheWay`, #1601); where only their comments would be held, it asks to make the edit without tracking (`TAKES_IN`), which keeps them",
   ],
   [
     'packages/format/src/takes-in.ts',

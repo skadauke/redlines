@@ -1000,9 +1000,10 @@ function foldsTheirs(
   changes: readonly TextChange[],
   ctx: EditContext,
 ): boolean {
-  // (A mark the edit itself runs into is the edit's to hold, as a replacement of a selection holds
-  // one in its old text.)
+  // (A change the edit itself runs into is the edit's to hold, as a replacement of a selection
+  // holds one in its old text; a comment has nothing to decide, and is never the edit's.)
   const touched = (mark: MarkRange) =>
+    mark.kind !== 'cmt' &&
     edits.some((edit) =>
       mark.segments.some(
         (segment) =>
@@ -1013,7 +1014,9 @@ function foldsTheirs(
     (mark) => mark.entry.by !== ctx.author.handle && !touched(mark),
   );
   if (theirs.length === 0) return false;
-  const kept = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  const after = parse(applyChanges(text, changes));
+  const kept = new Set(after.marks.map((mark) => mark.id));
+  for (const { mark } of payloadMarksOf(after)) kept.delete(mark.id);
   return theirs.some((mark) => !kept.has(mark.id));
 }
 
