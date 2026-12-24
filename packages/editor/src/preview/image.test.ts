@@ -400,6 +400,8 @@ describe('images', () => {
       '- [ ] ![A cat](cat.png)\n',
       '> - ![A cat](cat.png)\n',
       '- Words\\\n  ![A cat](cat.png)\n',
+      'Before\n\n> [!NOTE]\n> ![A cat](cat.png)\n',
+      'Before\n\n> Words\\\n> ![A cat](cat.png)\n',
       `Before\n\n- ![A cat](cat.png)<!--del k3x9 wicks-->\n${ledger(['k3x9'])}`,
     ]) {
       expect(alone(doc)?.classList.contains('rl-image-own'), doc).toBe(true);

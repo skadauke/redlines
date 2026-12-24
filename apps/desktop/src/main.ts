@@ -835,6 +835,9 @@ const editor = createEditor(element('#editor'), {
       text: unreadMessage(files),
     });
   },
+  // What is typed in a grid table of a .qmd or .Rmd file is fitted to its cell by the Quarto
+  // plugin's code, loaded when such a file opens (#2237).
+  gridTables: () => import('@redlines/format/grid-fit').then((module) => module.gridFitting),
   // Math is drawn as MathML by Temml, loaded when a document has a formula.
   math: () => import('temml').then((module) => module.default),
   // An include of a Quarto document (`{{< include _part.qmd >}}`) is read and opened as a file of
