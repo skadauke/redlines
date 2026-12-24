@@ -2296,6 +2296,62 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
   });
 }
 
+/** Whether Return at an item's text start goes in front of another person's opener there, and the
+ * reads that let it (#2406); off only in a test that compares with the writes before it. */
+let beforeTheirs = true;
+
+/** Whether `withoutBeforeTheirs` is not running. */
+export function itemStartBeforeTheirs(): boolean {
+  return beforeTheirs;
+}
+
+/** `run` as the writer wrote before #2406. */
+export function withoutBeforeTheirs<T>(run: () => T): T {
+  const was = beforeTheirs;
+  beforeTheirs = false;
+  try {
+    return run();
+  } finally {
+    beforeTheirs = was;
+  }
+}
+
+/** An item's line with nothing after its prefix but a pending change's opener and its carrier: its
+ * prefix and the opener's id. Not a task's: the new item's box with nothing after it is text to
+ * micromark, and a box where the split follows it, so that line reads otherwise whichever side of
+ * the opener the caret is (#2500). */
+const OPENER_ALONE_ON_ITEM =
+  /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+)<!--(?:ins|del|sub) ([a-z0-9]{4})\b[^]*?-->\r?\n$/;
+
+/** A Return that types a new item: a line break, the containers' prefix, an item's marker. */
+const NEW_ITEM_TYPED = /^\r?\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/**
+ * Where Return typed after the carrier of another person's opener alone on an item's line goes (as
+ * the format writes a change typed at an item's text start, `- <!--ins k3x9-->⏎  ‸Z…`): in front of
+ * the opener, the same place to the eye, where the caret on the opener's other side puts the
+ * split, so that both are written and judged alike (#2406). `theirs` says whether a mark is another
+ * person's; without it, the write `changes` must have put the author's split there. Undefined for
+ * any other edit.
+ */
+export function theirItemFront(
+  text: string,
+  edit: TextChange,
+  theirs: ((id: string) => boolean) | readonly TextChange[],
+): number | undefined {
+  if (!beforeTheirs || edit.from !== edit.to || !NEW_ITEM_TYPED.test(edit.insert)) return undefined;
+  const start = lineStart(text, edit.from);
+  if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, edit.from))) return undefined;
+  const above = lineStart(text, start - 1);
+  const found = OPENER_ALONE_ON_ITEM.exec(text.slice(above, start));
+  if (!found) return undefined;
+  const front = above + found[1]!.length;
+  if (typeof theirs === 'function') return theirs(found[2]!) ? front : undefined;
+  return theirs.some((change) => change.from === front && change.insert.startsWith('<!--split '))
+    ? front
+    : undefined;
+}
+
 /**
  * Whether an edit types a line break (an insertion that starts with one) right after the white
  * space that starts a line of a container (an item's later paragraph, a nested item's text): the
@@ -2522,13 +2578,17 @@ function containerStart(text: string, from: number): number {
     if (!indented && !ITEM_START.test(text.slice(from, from + 12))) return from;
     // Back over the blank lines above to the end of the paragraph before them, then to its start:
     // each pass moves up, past at least one line that is not blank.
+    // (Back over a blank line's spaces too: from inside a blank line that holds its indentation,
+    // `blankBefore` finds that blank line itself, which ends at `from`, #2558.)
     let end = from;
     while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
     if (end === from) return from;
+    while (end > 0 && /[ \t\r\n]/.test(text[end - 1]!)) end--;
     let above = end > 0 ? (blankBefore(text, end - 1)?.to ?? 0) : 0;
     while (text[above] === '\n' || text[above] === '\r') above++;
     // An item's line goes on up only while the paragraph above is of its list.
     if (!indented && !listy(text, above)) return from;
+    if (above >= from) return from;
     from = above;
   }
 }
@@ -2550,7 +2610,10 @@ function containerEnd(text: string, from: number, to: number, limit = text.lengt
     const indented = text[next] === ' ' || text[next] === '\t';
     if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
     const after = blankAfter(text, next)?.from;
-    to = after === undefined || after > limit ? limit : after;
+    const further = after === undefined || after > limit ? limit : after;
+    // (Each pass moves down: `blankAfter` from past the line breaks is after them.)
+    if (further <= to) return to;
+    to = further;
   }
 }
 
