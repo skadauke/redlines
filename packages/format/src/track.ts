@@ -2335,20 +2335,28 @@ function prefixChecked(
   }
 }
 
-/** Whether `written`'s newest view reads as Track Changes off's for `edits` (one edit; else true). */
+/**
+ * Whether `written`'s newest view reads as Track Changes off's for `edits`, or as the same deletion
+ * taken from the start of its first line, the blocks deleted as blocks (§3.4), as Markdown reads
+ * them (one edit; else true).
+ */
 function readsAsOff(text: string, edits: readonly TextChange[], written: TrackedEdits): boolean {
-  if (edits.length !== 1) return true;
-  let off: TextChange[];
-  try {
-    off = untrackedEdit(text, edits[0]!);
-  } catch (error) {
-    if (error instanceof EditError) return true;
-    throw error;
-  }
+  const edit = edits[0];
+  if (edits.length !== 1 || !edit) return true;
   // As Markdown reads them: blank lines and the line breaks of the file don't count.
   const view = (changes: readonly TextChange[]) =>
     readHtmlExactly(newestView(applyChanges(text, changes)).text);
-  return view(written.changes) === view(off);
+  const made = view(written.changes);
+  const lineStart = text.lastIndexOf('\n', edit.from - 1) + 1;
+  for (const one of [edit, { ...edit, from: lineStart }]) {
+    try {
+      if (made === view(untrackedEdit(text, one))) return true;
+    } catch (error) {
+      if (!(error instanceof EditError)) throw error;
+      if (one === edit) return true;
+    }
+  }
+  return false;
 }
 
 /**
