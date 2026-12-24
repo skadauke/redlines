@@ -2258,10 +2258,6 @@ export function stretchReplacement(
   const start = lineStart(text, edit.from);
   const prefix = text.slice(start, edit.from);
   if (/<!--/.test(prefix)) return undefined;
-  // (not where the selection starts inside the line's indentation: its opener would sit in
-  // another container than the text it replaces)
-  const indent = /^[ \t>]*/.exec(text.slice(start, lineEnd(text, start)))?.[0].length ?? 0;
-  if (edit.from < start + indent) return undefined;
   // (not where the selection ends in an item's line: the rest of that item would leave it)
   const ending = text.slice(lineStart(text, edit.to), edit.to).replace(/^[ \t>]*/, '');
   if (lineStart(text, edit.to) !== start && /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(ending)) {
@@ -2329,6 +2325,10 @@ export function stretchReplacement(
     return at < 0 ? file : file.slice(0, at);
   };
   if (bodyOf(rejected) !== bodyOf(text)) {
+    return undefined;
+  }
+  // (and accepting it gives the file the edit makes with Track Changes off)
+  if (bodyOf(applyChanges(done, accept(done, id))) !== bodyOf(applyChanges(text, [edit]))) {
     return undefined;
   }
   const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
