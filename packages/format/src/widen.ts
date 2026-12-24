@@ -2235,6 +2235,72 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
 }
 
 /**
+ * The edited stretch's own replacement, for a line break typed after a container line's
+ * indentation (#2436, the review of #2450): the author's replacement from the edit's start to the
+ * end of the paragraph it ends in, or to another person's mark that starts before that end, its
+ * opener after the line's prefix and its new text on the next line, behind that prefix. Undefined
+ * where its old text holds a mark, or where it reads otherwise than its newest view, or some order
+ * of deciding the marks near it reads otherwise or gives another text: the unit's replacement, or
+ * the question, stands.
+ */
+export function stretchReplacement(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+): { changes: TextChange[]; markIds: string[]; extendedIds: string[] } | undefined {
+  if (edits.length !== 1) return undefined;
+  const edit = edits[0]!;
+  const parsed = parse(text);
+  const body = parsed.ledgerRange?.from ?? text.length;
+  if (edit.to > body) return undefined;
+  const eol = eolOf(text, parsed.ledgerRange);
+  const start = lineStart(text, edit.from);
+  const prefix = text.slice(start, edit.from);
+  if (/<!--/.test(prefix)) return undefined;
+  // (the paragraph's end: a blank line, the end of the edit's line where the edit ends there, or
+  // another person's mark)
+  const blank = text.slice(edit.to, body).search(/\r?\n[ \t>]*\r?\n/);
+  let end = blank === -1 ? body : edit.to + blank;
+  if (text.startsWith(eol, edit.to)) end = edit.to;
+  const opens = parsed.marks.flatMap((mark) =>
+    mark.segments.map((segment) => ({
+      mine: mark.entry.by === ctx.author.handle,
+      from: segment.open.from,
+      to: segment.close?.to ?? segment.open.to,
+    })),
+  );
+  for (const mark of opens)
+    if (!mark.mine && mark.from >= edit.to && mark.from < end) end = mark.from;
+  // (no mark of anyone in the old text, so rejecting gives the bytes back)
+  if (opens.some((mark) => mark.from < end && mark.to > edit.from)) return undefined;
+  const id = newId(idsIn(text), ctx.random);
+  const ledger = workingLedger(parsed.ledger);
+  addPerson(ledger, ctx.author);
+  const entry: MarkEntry = { by: ctx.author.handle, at: ctx.time };
+  if (ctx.group !== undefined) entry.group = ctx.group;
+  if (ctx.note !== undefined) entry.note = ctx.note;
+  ledger.marks[id] = entry;
+  const old = text.slice(edit.from, end);
+  const now = `${edit.insert}${text.slice(edit.to, end)}`;
+  const written = `<!--sub ${id} ${encodePayload(old, eol)}-->${eol}${continuationPrefix(prefix)}${now}<!--/${id}-->`;
+  const done = withLedger(
+    applyChanges(text, [{ from: edit.from, to: end, insert: written }]),
+    ledger,
+  );
+  if (!done) return undefined;
+  const changes = changesBetween(text, done);
+  if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
+    return undefined;
+  }
+  const from = Math.max(0, done.lastIndexOf('\n\n', Math.max(0, edit.from - 2)));
+  const to = edit.from + written.length;
+  if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
+    return undefined;
+  }
+  return { changes, markIds: [id], extendedIds: [] };
+}
+
+/**
  * Whether an edit types a line break (new text that starts with one) right after the white
  * space that starts a line of a container (an item's later paragraph, a nested item's text): the
  * split that stands for the break is then alone on that line, an HTML block of the item, and the
