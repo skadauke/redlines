@@ -731,10 +731,13 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     // At the start of an item after another, the pasted items go in as new items at the end of the
     // previous one, and the item is left as it is: its marker stays out of the change.
     if (boxFirst && listClear) return withMarker(start, tail);
-    if (boxFirst && tightAfterPrev) {
-      const insert = items(0)
-        .map((c) => sep + c)
-        .join('');
+    // Not where a pasted item holds code, which no insertion holds there: the write would widen to
+    // the list, and take in another person's mark in it (#2545).
+    const moved = items(0)
+      .map((c) => sep + c)
+      .join('');
+    if (boxFirst && tightAfterPrev && !/\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(moved)) {
+      const insert = moved;
       return {
         changes: [{ from: prevEnd, insert }],
         selection: EditorSelection.single(prevEnd + insert.length),

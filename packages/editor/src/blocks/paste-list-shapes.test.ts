@@ -959,3 +959,38 @@ describe('the new shapes at every caret of a list', () => {
     }
   }
 });
+
+// The differential of #2522's round 1: items that hold code, pasted at a middle item's start beside
+// another person's mark, aren't put at the previous item's end (no insertion holds code there, and
+// the write would take in the list with his mark): the plan the Epic had, his mark kept. (Its box,
+// after the replacement's opener, is read as text there, as at the Epic: #2545.)
+describe('code items pasted at a middle item’s start beside another person’s mark: his mark kept', () => {
+  for (const [doc, body] of [
+    [
+      '- one⏎- ‸two⏎- <ins>bob</ins>three',
+      '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <ins>bob</ins>three',
+    ],
+    [
+      '- one⏎- ‸two⏎- <del two>three',
+      '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <del two>three',
+    ],
+  ] as const) {
+    for (const crlf of [false, true]) {
+      it(`${doc}${crlf ? ' (CRLF)' : ''}`, () => {
+        const start = crlf ? doc.replaceAll('⏎', '\r⏎') : doc;
+        const on = runScript({
+          name: doc,
+          doc: start,
+          keys: [{ paste: text('- [ ] pqa⏎⏎  ```⏎  pqb⏎  ```') }],
+          tc: true,
+          others: 'bo',
+          expect: {},
+        });
+        expect(on.refusals).toEqual([]);
+        expect(on.caret).toBe(body);
+        expect(parse(on.file).marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(1);
+        checkInvariants(on);
+      });
+    }
+  }
+});
