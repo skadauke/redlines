@@ -1145,6 +1145,21 @@ steps over it, a click selects it, a deletion over it takes all of it (written w
 deletion), and a copy holds all of it, since a copy reads the document. There is no way yet to see
 it in parts. A `data:` URI of an image in `![](…)` or `<img src>` is drawn as the image.
 
+**Quotes and lists nested past 100 on a long line (every view).** On a line longer than 4,096
+characters, the parse holds at most 100 quotes and lists open at once (a list and its item count as
+two, and a list that would open at the 100th place is held too; `nesting.ts`, #2258). Past that, the
+rest of the line is a paragraph in the deepest one, its `>`, `-` or `1.` drawn as typed, and a line
+after it that would continue it lazily is read on its own. No document a person writes comes near
+it: it is there for a line of `> > > …` or `1. 1. 1. …` a megabyte long, which otherwise takes the
+parse gigabytes or minutes, and now parses in about a tenth of a second. A shorter line nests as
+deep as it says. The bound is on what is drawn, never on what a key writes: on a line it cut, no
+key and no command plans a write from the tree. Typing and deleting in the line's text go through,
+and the format reads them with the whole line. Return, Backspace or Delete across the line's markers
+or its line break, Tab and Shift-Tab, a paste of lines, and the list and quote commands write
+nothing, and say so: the line nests its quotes and lists too deeply to change them there, and Plain
+edits all of it. The bound reads the text alone, and the file is unchanged: it opens, and saves,
+byte for byte.
+
 Redlines remembers its look, the one a click on a change bar or the Simple Look switch chose last,
 the full markup at first.
 A document that has redlines (pending changes, highlights or comment threads) opens in the view it

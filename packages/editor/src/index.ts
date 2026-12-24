@@ -60,6 +60,7 @@ export {
   setFold,
 } from './blocks/containers.ts';
 import { tabItems } from './blocks/tab-items.ts';
+import { boundedNesting, cutLineGuard } from './nesting.ts';
 import { quotedHtmlBlocks } from './blocks/quoted-html.ts';
 import { tableMarkers } from './table/markers.ts';
 import { imageFetcherFacet, images, imageSpot } from './images.ts';
@@ -516,6 +517,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     extensions: [
       GFM,
       tabItems,
+      boundedNesting,
       quotedHtmlBlocks,
       tableMarkers,
       frontMatter,
@@ -697,6 +699,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       )
         report();
     }),
+    // On a line the parse's depth bound cut, no edit is planned from the tree. Last of the editor's
+    // own: among filters of one precedence CodeMirror runs the last registered first, so the guard
+    // tells before any other filter (the hidden lines' backstop among them) drops an edit unsaid.
+    cutLineGuard,
     options.extensions ?? [],
   ];
   /** Extensions added after the editor was made (`addExtension`), each once, in order. */
