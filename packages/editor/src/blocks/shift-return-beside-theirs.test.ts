@@ -7,6 +7,7 @@ import { micromark } from 'micromark';
 import { describe, expect, it } from 'vitest';
 import { accept, applyChanges, newestView, originalView, parse, reject } from '@redlines/format';
 import { expectSound } from '../../../format/src/oracle.ts';
+import { problemsOf } from '../../../format/src/test-helpers.ts';
 import { checkInvariants, runScript, type Step } from './script.ts';
 
 const read = (text: string) => micromark(text.replace(/\r\n/g, '\n'));
@@ -260,6 +261,12 @@ describe('Return in a setext heading, or Shift-Return before a table row, beside
     ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎', ['Shift-Enter']],
     ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎| - | - |⏎⏎Next.⏎', ['Shift-Enter']],
     ['Prev.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎Next.⏎', ['Shift-Enter', { type: 'x' }]],
+    // Bo's marks far from the key too, a block before and a block after (#2598).
+    ['P<ins>re</ins>v.⏎⏎One\\‸⏎t<ins>w</ins>o.⏎==⏎⏎N<ins>ex</ins>t.⏎', ['Enter', { type: 'x' }]],
+    [
+      'P<ins>re</ins>v.⏎⏎One‸  ⏎t<ins>w</ins>o | b⏎- | -⏎⏎N<ins>ex</ins>t.⏎',
+      ['Shift-Enter', { type: 'x' }],
+    ],
   ];
   for (const [doc, keys] of rows) {
     for (const crlf of [false, true]) {
@@ -284,7 +291,10 @@ describe('Return in a setext heading, or Shift-Return before a table row, beside
           expect: {},
         });
         // Bo's insertion is live, and his; nothing is folded into a payload.
-        expect(parse(on.file).marks.filter(isBo).length).toBe(1);
+        expect(parse(on.file).marks.filter(isBo).length).toBe(doc.split('<ins>').length - 1);
+        // No ledger entry of his is dropped (#2598): no new problem in the file.
+        const before = new Set(problemsOf(parse(on.start)));
+        expect(problemsOf(parse(on.file)).filter((p) => !before.has(p))).toEqual([]);
         expect(on.file).not.toMatch(/<!-\\-/);
         expectSound(start, on.file);
       });
