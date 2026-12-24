@@ -588,7 +588,7 @@ The window, on the desktop:
   yet asked. The items are the editor's own commands
   (`image.align.*`, `image.size.*`, `image.edit`), so the toolbar's search and the shortcuts see the same; they
   exist where the host can open image files, and the menu is only there; the menu bar has them as
-  Format › Image, but for a step bigger or smaller, the palette's alone until #2344.
+  Format › Image.
   An item that can't be used here is dimmed, and
   its hover hint (after the title bar's delay) says why, from the command's own reason. A menu
   opens on the side of the bar with room and scrolls when taller, never over the bar. A docked
@@ -603,7 +603,11 @@ The window, on the desktop:
   Table, Review (Accept Change and Reject Change, Review Changes, Highlight; Add Comment and Ask…,
   the bar's own buttons) and Edit. The palette's menus are the one list, and the menu bar orders
   each menu's commands by it; `apps/desktop/src/menu-alignment.test.ts` fails when a command is in
-  one and not the other, but for a short list of exceptions, each with its reason. The Paragraph
+  one and not the other, but for a short list of exceptions, each with its reason. Each line is
+  named as its row in the menu bar, less a final "…" (Link… is the palette's Link: the bar's dots
+  say a window or a question comes next, and a line runs at once from its name), and the test
+  holds every name to it. Insert Table, in the Table menu, is Insert › Table's command again,
+  named for its menu. The Paragraph
   menu shows where the selection holds a paragraph, an item or a heading; Check Item, Indent and
   Outdent only where they can run. The arrow keys move along the bar; ↓ or Return opens a
   menu, ↑ and ↓ move by line, ← and → move inside a shared line and, past its end, switch menus.
@@ -1767,8 +1771,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px at 100%
+  text; a table's and a picture's handles follow the text size between 75% and 150%, on whole
+  pixels, #2357, docs/widgets.md) at the table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
   its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
   click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens the
@@ -2588,7 +2593,10 @@ syntax Markdown needs, and never shows them.
   in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
-  block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
+  block, which is taken back when the caret leaves it, as the empty paragraph is. Right next to a
+  hard break, and on that empty line, it writes another: a line of only a backslash, so that an item
+  or a paragraph takes as many line breaks as are typed (#2338; format §3.4); breaks with nothing
+  typed after them go when the caret leaves, since breaks at a paragraph's end read as none. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
   does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
