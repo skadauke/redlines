@@ -633,6 +633,7 @@ const openBlockField = StateField.define<OpenBlock | null>({
       emptyParagraphAt(tr.state) ??
       emptyParagraphAbove(tr) ??
       openedAgain(tr) ??
+      itemParagraphAgain(tr) ??
       emptyItemAt(tr) ??
       emptyLineAt(tr) ??
       emptiedItemAt(tr)
@@ -712,6 +713,26 @@ function reopened(start: EditorState, tr: Transaction): Opened | null {
 function openedAgain(tr: Transaction): OpenBlock | null {
   const entry = reopened(tr.startState, tr);
   return entry && inOpen(entry.open, tr.newSelection) ? entry.open : null;
+}
+
+/**
+ * The paragraph ⌘↩ opened in a list item (its line the item's indentation alone, under the item's
+ * paragraph), when the person's ⌘Z or ⇧⌘Z has brought back a document it was open in: open again.
+ * Return there takes the ⌘↩ back and makes a new item in one step, and Undo of that step gave the
+ * line back as the file's, a stray blank line that made the list loose (#2584).
+ */
+function itemParagraphAgain(tr: Transaction): OpenBlock | null {
+  if (!tr.docChanged || (!tr.isUserEvent('undo') && !tr.isUserEvent('redo'))) return null;
+  if (agentOf(tr) !== null || tr.startState.field(viewModeField, false) === 'raw') return null;
+  const entry = tr.startState.field(openedDocs, false)?.findLast((e) => e.doc.eq(tr.newDoc));
+  const open = entry?.open;
+  if (!open || open.item || open.line || !open.pressedIn || !inOpen(open, tr.newSelection)) {
+    return null;
+  }
+  const line = tr.newDoc.sliceString(open.empty.from, open.empty.to);
+  if (!/^[ \t]+$/.test(line.replace(/^(?:[ \t]*> ?)+/, ''))) return null;
+  const pressed = blockAt(tr.state, open.pressedIn.from);
+  return pressed?.kind === 'paragraph' && pressed.containers.at(-1)?.kind === 'item' ? open : null;
 }
 
 /** Where the caret goes, in the open block that Undo or Redo of an agent's step has brought back. */
