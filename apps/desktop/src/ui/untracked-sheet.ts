@@ -22,7 +22,10 @@ interface UntrackedSheetOptions {
   /** The path of the document, which "Don't ask again" is kept for; null before it is saved. */
   path: () => string | null;
   answers: UntrackedAnswers;
-  /** Gives the keyboard back to the editor when the sheet closes. */
+  /**
+   * Gives the keyboard back to the editor when the sheet closes, where it was in the editor's text
+   * or nowhere. Where it was elsewhere (the review bar, whose Accept asked), it goes back there.
+   */
   restoreFocus: () => void;
 }
 
@@ -33,6 +36,13 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
   const ask = (reason: UntrackedReason, words: UntrackedWords): Promise<UntrackedAnswer> =>
     new Promise((resolve) => {
       open = true;
+      // Where the keyboard was: given back there when the sheet closes, unless that is the
+      // editor's text (or nothing), which the host gives back as it does (`restoreFocus`).
+      const before = document.activeElement;
+      const back =
+        before instanceof HTMLElement && before !== document.body && !before.closest('.cm-content')
+          ? before
+          : null;
       const backdrop = document.createElement('div');
       backdrop.className = 'rl-sheet-backdrop';
       const sheet = document.createElement('div');
@@ -86,7 +96,15 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
         if (answer === 'make' && check.checked) answers.skip(options.path());
         backdrop.remove();
         open = false;
-        options.restoreFocus();
+        // An element that can't take it any more (gone, hidden or disabled since: the bar after
+        // its last change was accepted) leaves the keyboard on nothing: the editor takes it.
+        const takes =
+          back?.isConnected &&
+          !back.matches(':disabled') &&
+          !back.closest('[hidden]') &&
+          back.checkVisibility?.() !== false;
+        if (takes) back.focus();
+        if (!back || document.activeElement !== back) options.restoreFocus();
         resolve(answer);
       };
       cancel.addEventListener('click', () => settled() && done('cancel'));
