@@ -138,9 +138,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/editor/src/blocks/edits.ts',
-    'BREAK_TAKES_THEIRS',
+    'breakTakesTheirs(state, block.lines.from, block.lines.to)',
     'alert',
-    "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text: accept it first, or make it with Track Changes off (#2408). It replaces a silent fold",
+    "the words of the question `planOrAsk` asks before a line break, or Return, in a paragraph with a hard break, whose replacement would take another person's change into its old text and where no narrower write (through the next line's first letter) keeps it outside: whose change it is, and accept it first or make it with Track Changes off; for a comment or a highlight, that it stays as it is (#2408, #2432's review). It replaces a silent fold",
   ],
   ['packages/editor/src/blocks/edits.ts', 'THEIR_SPLIT', 'widen', 'inventory #1'],
   ['packages/editor/src/blocks/edits.ts', 'NEEDS_BLANK_LINE', 'widen', 'inventory #2'],

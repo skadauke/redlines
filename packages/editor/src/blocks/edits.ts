@@ -2255,8 +2255,39 @@ function breakAgain(
   return edit;
 }
 
-const BREAK_TAKES_THEIRS =
-  'This line break would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
+/**
+ * The words of the question before a line break whose replacement would take another person's mark
+ * in (#2408): whose mark, and what it is. A comment or a highlight is no change to accept or
+ * reject: made without tracking, it stays as it is (#2432's review).
+ */
+function breakTakesTheirs(state: EditorState, from: number, to: number): string {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  const theirs =
+    parsed?.marks.filter(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
+    ) ?? [];
+  const people = [...new Set(theirs.map((mark) => mark.entry.by))];
+  const whose =
+    people.length === 1
+      ? `${parsed?.ledger.people.find((person) => person.handle === people[0])?.name ?? people[0]}'s`
+      : "other people's";
+  if (theirs.length > 0 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl')) {
+    const what = theirs.every((mark) => mark.kind === 'cmt')
+      ? theirs.length > 1
+        ? 'comments'
+        : 'comment'
+      : theirs.every((mark) => mark.kind === 'hl')
+        ? theirs.length > 1
+          ? 'highlights'
+          : 'highlight'
+        : 'comments and highlights';
+    return `This line break would take ${whose} ${what} into your change. Made without Track Changes, the ${what} ${theirs.length > 1 ? 'stay' : 'stays'} as ${theirs.length > 1 ? 'they are' : 'it is'}.`;
+  }
+  return `This line break would take ${whose} pending changes in this paragraph into yours. Accept or reject them first, or make the break with Track Changes off.`;
+}
 
 /**
  * A line break in a paragraph that has a hard break, with Track Changes on (#2408): the tracked
@@ -2272,7 +2303,51 @@ function besideTheirs(state: EditorState, edit: KeyEdit | null): KeyEdit | null 
   const lines = state.sliceDoc(block.lines.from, block.lines.to);
   if (!/(?<!\\)(?:\\\\)*(?:\\| {2,})\r?\n/.test(lines)) return edit;
   if (!othersIn(state, block.lines.from, block.lines.to) || !foldsTheirs(state, edit)) return edit;
-  return { ...nothing(state), refusal: BREAK_TAKES_THEIRS };
+  // The same edit carried on over the next line's first letter, written again: its replacement
+  // ends after that letter, before their mark, which stays outside (#2432's review). The caret
+  // goes where the edit put it, before the letter.
+  const on = toNextLetter(state, edit);
+  if (on && !foldsTheirs(state, on)) return on;
+  return { ...nothing(state), refusal: breakTakesTheirs(state, block.lines.from, block.lines.to) };
+}
+
+/**
+ * `edit`, one change that ends at the start of a line or in its containers (`>`, indent), carried
+ * on over them and the line's first letter, which it takes out and writes again. Null where the
+ * line starts with a marker, or the edit is of another shape.
+ */
+function toNextLetter(state: EditorState, edit: KeyEdit): KeyEdit | null {
+  if (edit.changes.length !== 1) return null;
+  const change = edit.changes[0] as { from?: number; to?: number; insert?: unknown };
+  if (
+    typeof change.from !== 'number' ||
+    (change.insert !== undefined && typeof change.insert !== 'string')
+  ) {
+    return null;
+  }
+  const from = change.from;
+  const to = change.to ?? from;
+  const insert = typeof change.insert === 'string' ? change.insert : '';
+  const line = state.doc.lineAt(to);
+  if (!/^[ \t>]*$/.test(state.sliceDoc(line.from, to))) return null;
+  let at = to;
+  while (at < line.to && /[ \t>]/.test(state.sliceDoc(at, at + 1))) at++;
+  if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
+  const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
+  const end = at + (code > 0xffff ? 2 : 1);
+  // The caret after the edit's own text, whatever the key asked: the letter is written again.
+  const rest: KeyEdit = { ...edit };
+  delete rest.caretAt;
+  delete rest.caretExact;
+  delete rest.caretBefore;
+  delete rest.caretInOpen;
+  delete rest.caretOnLine;
+  delete rest.range;
+  return {
+    ...rest,
+    changes: [{ from, to: end, insert: insert + state.sliceDoc(to, end) }],
+    caretAfterText: { from, text: insert },
+  };
 }
 
 /**
