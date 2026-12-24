@@ -2875,6 +2875,24 @@ function quoteTracked(
     // replacement's start once it is accepted, as in any replacement.)
     const foldsTheirs =
       !keepsMarks && foldsOthers(parsed, applyChanges(text, done.changes), ctx, true);
+    // A quote put on blocks whose unit would hold another person's pending change: written apart
+    // from their marks at the grain of the edit, as a deeper level is (#2289), where each of theirs
+    // can still be decided; the narrower write, so before the unit that leaves theirs out (#2411).
+    if (foldsTheirs) {
+      // (Tried in place of the unit's write, they take its ids first, then new ones.)
+      const around = aroundMarks(text, view, edits, () => drawing.replay());
+      if (around && othersDecidable(text, around.changes, ctx)) {
+        forgetWidenings(heardBefore);
+        return around;
+      }
+      // Else the block's first line up to their first mark, in a line prefix's form (§3.3), its
+      // later lines lazy where they go on its paragraph (#2289).
+      const prefix = prefixQuote(text, parsed, view, edits, drawing.replay());
+      if (prefix && othersDecidable(text, prefix.changes, ctx)) {
+        forgetWidenings(heardBefore);
+        return prefix;
+      }
+    }
     // Where its old text holds another person's pending change, the write of the unit alone that
     // leaves theirs out is written, if one reads right (#2411); else this one stands, and the card
     // of the change says what it holds (#2325). The unit told of is the one written.
@@ -2889,23 +2907,6 @@ function quoteTracked(
       return kept;
     }
     forgetWidenings(heardFirst);
-    // A quote put on blocks whose unit would hold another person's pending change, where no unit
-    // leaves theirs out: written apart from their marks, as a deeper level is (#2289), where each of
-    // theirs can still be decided.
-    if (foldsTheirs) {
-      const around = aroundMarks(text, view, edits, recorded.replay);
-      if (around && othersDecidable(text, around.changes, ctx)) {
-        forgetWidenings(heardBefore);
-        return around;
-      }
-      // Else the block's first line up to their first mark, in a line prefix's form (§3.3), its
-      // later lines lazy where they go on its paragraph (#2289).
-      const prefix = prefixQuote(text, parsed, view, edits, recorded.replay());
-      if (prefix && othersDecidable(text, prefix.changes, ctx)) {
-        forgetWidenings(heardBefore);
-        return prefix;
-      }
-    }
     if (unsound(done.changes)) throw new Untrackable('no-unit', '');
     // Asked about, where another person's mark would go into the old text: the editor names whose.
     if ((keepsMarks && othersHeld(parsed, done.held, ctx)) || foldsTheirs) {
@@ -3062,7 +3063,11 @@ function prefixQuote(
   const cut = spans
     .filter((span) => span.from >= at && span.from < lineEnd)
     .reduce((min, span) => Math.min(min, span.from), lineEnd);
-  const written = linePrefixWrite(text, parsed, at, cut, first.edit.insert, ctx);
+  // It stands for the level's own edits (a quote put on the item alone, where items follow it).
+  const plain = placed.every(({ edit }) => edit.from === edit.to)
+    ? placed.map(({ from, edit }) => ({ from, to: from, insert: edit.insert }))
+    : undefined;
+  const written = linePrefixWrite(text, parsed, at, cut, first.edit.insert, ctx, plain);
   if (!written) return null;
   const stretch = Math.max(cut, last.from);
   const ids = keptApart(text, parsed, view, edits, written.changes, at, stretch, true);

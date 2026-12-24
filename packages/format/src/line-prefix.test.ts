@@ -9,7 +9,7 @@ import { linePrefixWrite } from './line-prefix.ts';
 import { readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
-import { newestView } from './views.ts';
+import { newestView, originalView } from './views.ts';
 
 const IDS = ['k3x9', 'm2b4', 'p5q6'];
 
@@ -72,6 +72,15 @@ describe("a line's prefix, substituted alone (§3.3)", () => {
       '> <!--sub k3x9 [!note]-->\n>\n> > [!note]<!--/k3x9-->\n> café <!--ins m2bd-->new<!--/m2bd-->',
       '> > [!note]\n> café new',
     ],
+    [
+      'his marks far from it too, a block before and a block after (#2598)',
+      'Far <!--ins f4rb-->Bo<!--/f4rb-->.\n\n1. beta <!--hl qnxz-->café<!--/qnxz-->\n\nTail<!--del t4kb gone-->.',
+      '1. beta ',
+      '> ',
+      { f4rb: 'bo', qnxz: 'bo', t4kb: 'bo' },
+      'Far <!--ins f4rb-->Bo<!--/f4rb-->.\n\n<!--sub k3x9 1. beta -->\n\n> 1. beta <!--/k3x9--><!--hl qnxz-->café<!--/qnxz-->\n\nTail<!--del t4kb gone-->.',
+      'Far Bo.\n\n> 1. beta café\n\nTail.',
+    ],
   ];
   it.each(WRITTEN)('%s', (name, body, old, insert, marks, wanted, newest) => {
     for (const eol of ['\n', '\r\n']) {
@@ -85,11 +94,9 @@ describe("a line's prefix, substituted alone (§3.3)", () => {
       expect(readAs(newestView(accepted).text), name).toBe(readAs(newest.replace(/\n/g, eol)));
       expect(applyChanges(after, reject(after, done.id)), name).toBe(doc);
       // His mark is live, and decided alone, each line is its old or its new text.
-      for (const id of Object.keys(marks)) {
-        expect(
-          parse(after).marks.some((mark) => mark.id === id),
-          name,
-        ).toBe(true);
+      // ...with its ledger entry, which the oracle doesn't read yet (#2598).
+      for (const [id, by] of Object.entries(marks)) {
+        expect(parse(after).marks.find((mark) => mark.id === id)?.entry.by, name).toBe(by);
       }
       expectEachLineOldOrNew(name, doc, after);
       // Each mark decided alone, and the other after it, in either order: none throws.
@@ -116,6 +123,60 @@ describe("a line's prefix, substituted alone (§3.3)", () => {
     ['a later line opens a heading', 'One <!--hl qnxz-->x<!--/qnxz-->\n# Two', 'One '],
   ])('is not written where %s', (_name, body, old) => {
     expect(write(body, old, '> ', { qnxz: 'bo' }).done).toBeNull();
+  });
+
+  it('stands for the plain write its caller names: a quote put on one item, items after it', () => {
+    const doc = file('- a <!--hl qnxz-->x<!--/qnxz-->\n- b', { qnxz: 'bo' });
+    const parsed = parse(doc);
+    const from = doc.indexOf('- a');
+    const to = from + '- a '.length;
+    const plain = [{ from, to: from, insert: '> ' }];
+    const done = linePrefixWrite(doc, parsed, from, to, '> ', context(ada, [...IDS]), plain);
+    expect(done).not.toBeNull();
+    const after = applyChanges(doc, done!.changes);
+    expect(bodyOf(after)).toBe(
+      '<!--sub k3x9 - a -->\n\n> - a <!--/k3x9--><!--hl qnxz-->x<!--/qnxz-->\n- b',
+    );
+    expect(readAs(newestView(after).text)).toBe(readAs('> - a x\n- b'));
+    expect(parse(after).warnings).toEqual([]);
+    expect(readAs(originalView(after).text)).toBe(readAs(originalView(doc).text));
+  });
+
+  // Planted: plain writes that the form doesn't read as, which the check with `plain` refuses.
+  const at = (doc: string, find: string) => {
+    const from = doc.indexOf(find);
+    return { from, to: from, insert: '> ' };
+  };
+  it.each([
+    // The next item taken into the quote, as a lazy line can't be.
+    ['the next item too', '- a <!--hl qnxz-->x<!--/qnxz-->\n- b', ['- a', '- b']],
+    // One line too few for the form: the item's fence is quoted in the plain write, not the form.
+    [
+      "the item's fence too, which isn't lazy",
+      '- a <!--hl qnxz-->x<!--/qnxz-->\n  ```\n  code\n  ```',
+      ['- a', '  ```', '  code', '  ```'],
+    ],
+    // One line too many in the form: the plain write quotes only the next item.
+    ['the next item alone', '- a <!--hl qnxz-->x<!--/qnxz-->\n- b', ['- b']],
+    // None at all.
+    ['nothing', '- a <!--hl qnxz-->x<!--/qnxz-->\n- b', []],
+  ])('is not written where the plain write is %s', (_name, body, lines) => {
+    const doc = file(body, { qnxz: 'bo' });
+    const from = doc.indexOf('- a');
+    const seen = new Set<number>();
+    const plain = lines.map((line) => {
+      let change = at(doc, line);
+      // A line that repeats (the fence's closer) is the next of it.
+      while (seen.has(change.from)) {
+        const next = doc.indexOf(line, change.from + 1);
+        change = { from: next, to: next, insert: '> ' };
+      }
+      seen.add(change.from);
+      return change;
+    });
+    expect(
+      linePrefixWrite(doc, parse(doc), from, from + 4, '> ', context(ada, [...IDS]), plain),
+    ).toBeNull();
   });
 
   it('is not written for nothing', () => {

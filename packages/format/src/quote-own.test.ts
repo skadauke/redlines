@@ -1,20 +1,33 @@
 // Quote on a list's item never takes in the person's own pending change (#2186): the replacement
 // of the list would fold it into its old text, and rejecting Quote alone would lose it. Refused
 // with TAKES_IN instead, which the editor asks about: Track Changes off quotes the item and keeps
-// every mark. Another person's mark is #2168's ground and is written as before.
+// every mark. Another person's mark is #2168's ground: written apart from it, the item's line
+// alone, and their mark stays live (#2289).
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { rejectMarks } from './decide.ts';
 import { EditError } from './errors.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
 import { TAKES_IN } from './format-blocks.ts';
-import { expectSound } from './oracle.ts';
+import { expectSound as expectSharedSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bo, context } from './test-helpers.ts';
+import { payloadMarksOf } from './payload-marks.ts';
+import { ada, bo, context, file, problemsOf } from './test-helpers.ts';
 import { trackedEdit } from './track.ts';
+import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
 const quote = { kind: 'quote', on: true } as const;
+
+/** Sound (the shared oracle), and every mark keeps its ledger entry, which the oracle doesn't read
+ * yet (#2598): no mark of the file reads as nobody's. */
+function expectSound(label: string, text: string): void {
+  expectSharedSound(label, text);
+  expect(
+    problemsOf(parse(text)).filter((problem) => problem.startsWith('missing-entry')),
+    `${label}: every mark keeps its ledger entry`,
+  ).toEqual([]);
+}
 
 function message(write: () => unknown): string | undefined {
   try {
@@ -60,17 +73,50 @@ describe('Quote beside your own pending change in a list (#2186)', () => {
           expect(rejected).not.toContain('more');
         });
 
-        it(`writes another person's as before: ${label}`, () => {
+        it(`writes another person's apart from it: ${label}`, () => {
           const doc = typed(bo);
           const c = at(doc);
+          let changes: TextChange[] = [];
           expect(
-            message(() =>
-              trackedFormat(doc, { from: c, to: c }, quote, context(ada, ['q1x9', 'q2x9'])),
-            ),
+            message(() => {
+              changes = trackedFormat(
+                doc,
+                { from: c, to: c },
+                quote,
+                context(ada, ['q1x9', 'q2x9']),
+              ).changes;
+            }),
             label,
           ).toBeUndefined();
+          const after = applyChanges(doc, changes);
+          // Bo's insertion stands, live, in no old text; the quote's is the item's line alone.
+          expect(parse(after).marks.find((mark) => mark.id === 'k3x9')?.kind).toBe('ins');
+          expect(payloadMarksOf(parse(after)).map((found) => found.mark.id)).toEqual([]);
+          expect(newestView(after).text).toMatch(/^> .*beta( more)?$/m);
+          expect(newestView(after).text).not.toMatch(/^> .*(alpha|gamma)/m);
+          expectSound(label, after);
         });
       }
+});
+
+describe('Quote on an item, another person’s marks far from it (#2289, #2598)', () => {
+  it('writes the item’s line alone, and their marks before and after keep their entries', () => {
+    const doc = file(
+      'Far <!--ins f4rb-->Bo<!--/f4rb-->.\n\n- alpha\n- beta <!--hl qnxz-->x<!--/qnxz-->\n- gamma\n\nTail<!--del t4kb gone-->.',
+      { f4rb: 'bo', qnxz: 'bo', t4kb: 'bo' },
+    );
+    const c = doc.indexOf('beta') + 1;
+    const after = applyChanges(
+      doc,
+      trackedFormat(doc, { from: c, to: c }, quote, context(ada, ['q1x9', 'q2x9'])).changes,
+    );
+    for (const id of ['f4rb', 'qnxz', 't4kb']) {
+      expect(parse(after).marks.find((mark) => mark.id === id)?.entry.by, id).toBe('bo');
+    }
+    expect(payloadMarksOf(parse(after))).toEqual([]);
+    expect(newestView(after).text).toMatch(/^> - beta x$/m);
+    expectSound('far', after);
+  });
 });
 
 describe('Quote where no tracked write holds (#2186)', () => {
