@@ -3,6 +3,18 @@
 // icon's color. They have no labels: a hint names each on hover.
 
 const ICONS = {
+  /** Body: a pilcrow. */
+  paragraph: '<path d="M7 13V3h5M10 3v10"/><path d="M7 3a2.6 2.6 0 0 0 0 5.2"/>',
+  /** Check Item: a box with a tick. */
+  check: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.2 8.2l2 2 3.8-4.2"/>',
+  /** Indent: lines, and an arrow into them. */
+  indent: '<path d="M7 4h7M7 8h7M7 12h7"/><path d="M2 5.5L4.5 8 2 10.5"/>',
+  /** Outdent: lines, and an arrow out of them. */
+  outdent: '<path d="M7 4h7M7 8h7M7 12h7"/><path d="M4.5 5.5L2 8l2.5 2.5"/>',
+  /** Horizontal Rule: a line across. */
+  rule: '<path d="M2 8h12"/><path d="M4 4.5h8M4 11.5h8" opacity="0.4"/>',
+  /** Citation: an at sign's ring and a bracket. */
+  citation: '<path d="M5 3H3.5v10H5M11 3h1.5v10H11"/><path d="M6.5 8h3"/>',
   /** Add Comment: a speech bubble. */
   comment:
     '<path d="M3.6 2.6h8.8a1.6 1.6 0 0 1 1.6 1.6v5a1.6 1.6 0 0 1-1.6 1.6H8.2L5.2 13.4v-2.6H3.6A1.6 1.6 0 0 1 2 9.2v-5a1.6 1.6 0 0 1 1.6-1.6z"/>',
@@ -83,9 +95,8 @@ const ICONS = {
   'align-center': '<path d="M3 4h10M5 7.3h6M3 10.6h10M5 13.9h6" transform="translate(0 -1)"/>',
   'align-right': '<path d="M3 4h10M7 7.3h6M3 10.6h10M7 13.9h6" transform="translate(0 -1)"/>',
   /** Image sizes: the frame grows from small to large; original size is the frame's own corners. */
-  'size-small': '<rect x="5" y="5.5" width="6" height="5" rx="1"/>',
-  'size-medium': '<rect x="3.5" y="4.5" width="9" height="7" rx="1.2"/>',
-  'size-large': '<rect x="2" y="3" width="12" height="10" rx="1.4"/>',
+  'size-smaller': '<rect x="5" y="5.5" width="6" height="5" rx="1"/>',
+  'size-bigger': '<rect x="2" y="3" width="12" height="10" rx="1.4"/>',
   'original-size': '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
   /** Edit in Preview: a frame with an arrow leaving it. */
   preview:

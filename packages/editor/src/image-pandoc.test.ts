@@ -5,6 +5,7 @@ import { forceParsing } from '@codemirror/language';
 import { parse } from '@redlines/format';
 import type { MarkdownDialect } from './api.ts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { registerImageWidths } from './blocks/script.ts';
 import { undo } from './history/index.ts';
 import { IMAGE_ATTRIBUTES, imageInSelection, lookEdit } from './image-size.ts';
 import type { ImageLook } from './image-size.ts';
@@ -27,6 +28,8 @@ function load(doc: string, dialect: MarkdownDialect = 'pandoc') {
     openImage: () => {},
   });
   open.push(editor);
+  // A command that writes a width, as a drag of a handle does (`registerImageWidths`).
+  registerImageWidths(editor);
   forceParsing(editor.view, editor.view.state.doc.length, 5000);
   return editor;
 }
@@ -147,7 +150,7 @@ describe('an image in a pandoc file', () => {
     const editor = load('Words ![A cat](a.png){width=40px} more');
     editor.view.dispatch({ selection: { anchor: 8 } });
     editor.setTracking(true, { inFile: false });
-    expect(editor.commands.run('image.size.medium')).toBe(true);
+    expect(editor.commands.run('script.image.width.360')).toBe(true);
     const file = editor.getDoc();
     expect(parse(file).marks.map((mark) => mark.kind)).toEqual(['sub']);
     expect(file).toMatch(
@@ -158,7 +161,7 @@ describe('an image in a pandoc file', () => {
   it('writes the size without marks with Track Changes off, and Undo takes it back', () => {
     const editor = load('![A cat](a.png)\n');
     editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(editor.commands.run('image.size.small')).toBe(true);
+    expect(editor.commands.run('script.image.width.180')).toBe(true);
     expect(editor.getDoc()).toMatch(/^!\[A cat\]\(a\.png\)\{width=\d+px\}\n$/);
     expect(parse(editor.getDoc()).marks).toEqual([]);
     undo(editor.view);
@@ -200,7 +203,7 @@ describe('an image in a .md file', () => {
     const editor = load('![A cat](a.png)\n', 'gfm');
     editor.setKind('markdown', 'pandoc');
     editor.view.dispatch({ selection: { anchor: 0 } });
-    expect(editor.commands.run('image.size.medium')).toBe(true);
+    expect(editor.commands.run('script.image.width.360')).toBe(true);
     expect(editor.getDoc()).toMatch(/\{width=\d+px\}/);
   });
 });

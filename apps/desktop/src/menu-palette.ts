@@ -74,15 +74,18 @@ export function menuPaletteCommands(
     )
     .map((placed): AppCommand => {
       const { row, key, menu } = placed;
+      // A row whose label follows the state (Back to “Plan.md”) is named as the menu names it now.
+      const text = now && row.textFor ? row.textFor(now) : row.text;
       const title =
         key.startsWith('File/Open Recent/') && row.text !== 'Clear Menu'
-          ? `Open Recent: ${row.text}`
-          : row.text.replace(/…$/, '');
+          ? `Open Recent: ${text}`
+          : text.replace(/…$/, '');
       const keys = keyFor(placed);
       return {
         id: `menu.${key}`,
         title,
-        synonyms: [menu],
+        menu,
+        synonyms: [menu, ...(row.synonyms ?? [])],
         ...(keys ? { keys } : {}),
         run: row.action,
         // A row that can't be chosen now is left out, as the menu bar greys it.

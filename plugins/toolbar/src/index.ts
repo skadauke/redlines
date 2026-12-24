@@ -45,7 +45,7 @@ import { installStyle } from './styles.ts';
 
 export { pageClipboard } from './edit.ts';
 export type { AppCommand } from './palette.ts';
-export { MENUS, shownBar } from './items.ts';
+export { LEADS, MENU_ORDER, MENUS, shownBar } from './items.ts';
 
 export interface ToolbarOptions {
   /**
@@ -393,6 +393,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
         ? (query) => ({
             id: 'ask.about',
             name: `Ask about “${query}”`,
+            where: null,
             icon: 'ask',
             keys: null,
             words: '',
@@ -593,8 +594,17 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
       return;
     }
     const column = container.getBoundingClientRect();
+    // The page's scroller, the editor's or the container itself, keeps room at its right for a
+    // classic scrollbar (`scrollbar-gutter`), which the text column it centers is not in (#2193).
+    let gutter = 0;
+    for (let at: HTMLElement | null = view.dom; at; at = at.parentElement) {
+      const { overflowY } = win.getComputedStyle(at);
+      if (overflowY === 'auto' || overflowY === 'scroll')
+        gutter = Math.max(gutter, at.offsetWidth - at.clientWidth);
+      if (at === container) break;
+    }
     const left = `${Math.max(0, Math.round(column.left))}px`;
-    const right = `${Math.max(0, Math.round(win.innerWidth - column.right))}px`;
+    const right = `${Math.max(0, Math.round(win.innerWidth - column.right + gutter))}px`;
     if (panel.style.getPropertyValue('--rl-dock-left') !== left) {
       panel.style.setProperty('--rl-dock-left', left);
     }

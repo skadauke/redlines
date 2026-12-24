@@ -23,7 +23,15 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, MarkRange, Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { scopeOf, widensHere } from './widen-scope.ts';
-import { forgetWidenings, ordersReadNear, Untrackable, widen, widenedSoFar } from './widen.ts';
+import { recordIds, theirsKeptOut } from './edits-widen.ts';
+import {
+  forgetWidenings,
+  forgetWideningsBetween,
+  ordersReadNear,
+  Untrackable,
+  widen,
+  widenedSoFar,
+} from './widen.ts';
 
 /**
  * The operation as a replacement of the table.
@@ -241,6 +249,27 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   return beside && ordersReadNear(after, from, to) !== 'alike';
 }
 
+/** The split of `own`'s that is the line break before the range's line (and the blank lines above
+ * it): its marker stands at the end of the line above (#2209). Undefined where there is none. */
+function ownSplitBefore(
+  text: string,
+  own: readonly MarkRange[],
+  range: Range,
+): MarkRange | undefined {
+  let lineFrom = text.lastIndexOf('\n', Math.max(0, range.from - 1));
+  // Past the blank lines of a loose list, which the split stands for too.
+  while (lineFrom > 0) {
+    const above = text.lastIndexOf('\n', lineFrom - 1);
+    if (text.slice(above + 1, lineFrom).trim() !== '') break;
+    lineFrom = above;
+  }
+  if (lineFrom < 0) return undefined;
+  const breakAt = text[lineFrom - 1] === '\r' ? lineFrom - 1 : lineFrom;
+  return own.find(
+    (mark) => mark.kind === 'split' && mark.segments.some((segment) => segment.open.to === breakAt),
+  );
+}
+
 /**
  * A format change in the cells of a table that `trackedFormat` refused (`first`: another person's
  * change is in the cell, a row they inserted holds it, no place for the mark), written as a
@@ -307,7 +336,8 @@ export function widenedCellFormat(
     // edge whole, is tried before the unit alone (#107, #265).
     const outsideCells = ranges.some((r) => scopeOf(text, r.from, r.to) !== 'cell');
     const heardBefore = widenedSoFar();
-    const done = widen(text, edits, ctx, outsideCells);
+    const recorded = recordIds(ctx);
+    const done = widen(text, edits, recorded.ctx, outsideCells);
     // A block command never writes a replacement that a pending change or a comment of the
     // person's own is folded into: rejecting the command alone would lose it (the review of #2135).
     // Asked about instead: the editor offers to make it without tracking, which keeps every mark
@@ -326,6 +356,18 @@ export function widenedCellFormat(
     // line parts them from it (the third look at #2179). Held back to the next rung: the editor
     // asks to make it without tracking, or the first refusal stands.
     const emptyApart = empty && !asks && !touching && !emptyFolds && readsApart(text, done.changes);
+    // A block command's replacement that holds another person's marks in its old text (§3.12)
+    // gives way to the write of the unit alone that leaves them out, where one reads right
+    // (#2411); else it stands, and the card of the change says what it holds (#2325).
+    if (op.kind === 'block' && outsideCells && !asks && !empty) {
+      const heardFirst = widenedSoFar();
+      const kept = theirsKeptOut(text, edits, recorded.replay(true), done);
+      if (kept && !foldsOwn(parsed, kept.changes, ctx)) {
+        forgetWideningsBetween(heardBefore, heardFirst);
+        return kept;
+      }
+      forgetWidenings(heardFirst);
+    }
     if (!asks && !touching && !emptyFolds && !emptyApart) {
       return { changes: done.changes, markIds: [done.id], extendedIds: [] };
     }
@@ -404,7 +446,15 @@ function retypedOwn(
   const [range] = ranges;
   if (!range) return null;
   // The block's lines, with the line break before them, which its item's or paragraph's start is.
-  const breakAt = Math.max(0, text.lastIndexOf('\n', Math.max(0, range.from - 1)));
+  let breakAt = Math.max(0, text.lastIndexOf('\n', Math.max(0, range.from - 1)));
+  // An item with no text: past the blank lines above it, whose break its Return may be (#2209).
+  if (emptyItems(text, [range])) {
+    while (breakAt > 0) {
+      const above = text.lastIndexOf('\n', breakAt - 1);
+      if (text.slice(above + 1, breakAt).trim() !== '') break;
+      breakAt = Math.max(0, above);
+    }
+  }
   const lineStart = text[breakAt - 1] === '\r' ? breakAt - 1 : breakAt;
   const next = text.indexOf('\n', range.to);
   const lineEnd = next === -1 ? text.length : next + 1;
@@ -420,10 +470,27 @@ function retypedOwn(
   );
   // The block is new, not text typed into an older one (an empty item's): a line break that starts
   // or ends it is the person's own, pending.
-  if (!own.some((mark) => mark.kind === 'ins') || !own.some((mark) => mark.kind === 'split')) {
+  // Or an item with no text that the person's own Return just made: their split before it, and
+  // nothing typed in it yet (#2209).
+  // A split alone, of no group or move, whose decision is its own.
+  // The item's own line holds its marker and nothing else, no marker of any change (another
+  // person's deletion or comment there would make it another item in some view, #2312 review), and
+  // the change is that split alone.
+  const itemFrom = text.lastIndexOf('\n', Math.max(0, range.from - 1)) + 1;
+  const bareItem = /^[ \t>]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*\r?\n?$/.test(
+    text.slice(itemFrom, lineEnd),
+  );
+  const split = bareItem ? ownSplitBefore(text, own, range) : undefined;
+  const returned =
+    split !== undefined && !split.entry.group && !split.entry.move && emptyItems(text, [range]);
+  if (returned) own.splice(0, own.length, split);
+  if (
+    !returned &&
+    (!own.some((mark) => mark.kind === 'ins') || !own.some((mark) => mark.kind === 'split'))
+  ) {
     return null;
   }
-  if (!typedWhole(text, parsed, own, range)) return null;
+  if (!returned && !typedWhole(text, parsed, own, range)) return null;
   let from = Math.min(...own.map((mark) => extent(mark).from));
   let to = Math.max(...own.map((mark) => extent(mark).to));
   for (let grown = true; grown;) {

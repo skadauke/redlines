@@ -39,6 +39,9 @@ const LADDER: [f64; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 /// Preferences' size in points at 100%, which is its size in `tauri.conf.json`.
 const PREFERENCES_SIZE: (f64, f64) = (560.0, 440.0);
 
+/// The first run's window's width in points at 100%, its width in `tauri.conf.json` (#2350).
+const WELCOME_WIDTH: f64 = 480.0;
+
 /// The app's level, once it has one.
 #[derive(Default)]
 pub struct Zoom(Mutex<Option<f64>>);
@@ -186,6 +189,89 @@ pub fn preferences_frame(zoom: f64, current: Frame, area: Frame) -> Frame {
         width,
         height,
     }
+}
+
+/// The first run's window's frame at `zoom`, for a page that wants `wanted` points of height
+/// (#2350): its width times the zoom, as Preferences' is, so that the page has the same room at
+/// every zoom; and the height it wants, but never more than the work area `area`, keeping the top
+/// edge and the middle of `current`, then moved the least distance that keeps it inside. Says
+/// whether the height was cut, when the page's words must scroll so that its buttons stay in view.
+pub fn welcome_frame(zoom: f64, wanted: f64, current: Frame, area: Frame) -> (Frame, bool) {
+    let width = (WELCOME_WIDTH * zoom).round().min(area.width);
+    let height = wanted.min(area.height);
+    let x = current.x + current.width / 2.0 - width / 2.0;
+    let frame = Frame {
+        x: x.clamp(area.x, area.x + area.width - width),
+        y: current.y.clamp(area.y, area.y + area.height - height),
+        width,
+        height,
+    };
+    (frame, wanted > area.height)
+}
+
+/// The first run's window's size when it is built, at the app's zoom, within the primary screen's
+/// visible area: its height is fitted to its page before it shows (`fit_welcome`).
+pub fn welcome_inner_size(app: &AppHandle, height: f64) -> (f64, f64) {
+    let zoom = (*app.state::<Zoom>().lock()).unwrap_or(1.0);
+    let area = app.primary_monitor().ok().flatten().map(|monitor| {
+        let size = monitor
+            .work_area()
+            .size
+            .to_logical::<f64>(monitor.scale_factor());
+        (size.width, size.height)
+    });
+    let (width, height) = ((WELCOME_WIDTH * zoom).round(), (height * zoom).round());
+    match area {
+        Some((area_width, area_height)) => (width.min(area_width), height.min(area_height)),
+        None => (width, height),
+    }
+}
+
+/// Fits the first run's window to `height` points, what its page wants, at the app's zoom and
+/// within its screen (`welcome_frame`). Answers whether the height was cut, so that the page lets
+/// its words scroll.
+#[tauri::command]
+pub fn fit_welcome(app: AppHandle, window: WebviewWindow, height: f64) -> Result<bool, String> {
+    if window.label() != crate::windows::WELCOME_WINDOW {
+        return Err(format!(
+            "the window {} is not the first run's",
+            window.label()
+        ));
+    }
+    if !height.is_finite() || height <= 0.0 {
+        return Err(format!("{height} is not a height"));
+    }
+    let zoom = (*app.state::<Zoom>().lock()).unwrap_or(1.0);
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let position: LogicalPosition<f64> = window
+        .outer_position()
+        .map_err(|e| e.to_string())?
+        .to_logical(scale);
+    let size: LogicalSize<f64> = window
+        .inner_size()
+        .map_err(|e| e.to_string())?
+        .to_logical(scale);
+    let current = Frame {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    };
+    // Without a screen to measure, the height is the page's.
+    let area = work_area(&window).unwrap_or(Frame {
+        x: f64::MIN / 4.0,
+        y: f64::MIN / 4.0,
+        width: f64::MAX / 4.0,
+        height: f64::MAX / 4.0,
+    });
+    let (frame, cut) = welcome_frame(zoom, height, current, area);
+    window
+        .set_size(LogicalSize::new(frame.width, frame.height))
+        .map_err(|e| e.to_string())?;
+    if frame.x != current.x || frame.y != current.y {
+        let _ = window.set_position(LogicalPosition::new(frame.x, frame.y));
+    }
+    Ok(cut)
 }
 
 /// Reads the level the app kept, before any window opens.
@@ -337,6 +423,61 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("redlines-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         folder
+    }
+
+    #[test]
+    fn the_first_runs_window_is_as_wide_as_its_zoom_and_never_taller_than_the_screen() {
+        // A 13-inch Mac's visible area, below the menu bar.
+        let area = Frame {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 835.0,
+        };
+        let current = Frame {
+            x: 480.0,
+            y: 100.0,
+            width: 480.0,
+            height: 400.0,
+        };
+        // At 100%, what the page wants, where it is.
+        assert_eq!(
+            welcome_frame(1.0, 380.0, current, area),
+            (
+                Frame {
+                    x: 480.0,
+                    y: 100.0,
+                    width: 480.0,
+                    height: 380.0
+                },
+                false
+            )
+        );
+        // At 200%, twice as wide about its middle, and a page that wants more than the screen
+        // gets the screen, from its top, and is told so.
+        let (frame, cut) = welcome_frame(2.0, 1100.0, current, area);
+        assert!(cut);
+        assert_eq!(
+            frame,
+            Frame {
+                x: 240.0,
+                y: 25.0,
+                width: 960.0,
+                height: 835.0
+            }
+        );
+        // Taller than what is left below it: moved up, not cut.
+        let (frame, cut) = welcome_frame(1.5, 800.0, current, area);
+        assert!(!cut);
+        assert_eq!((frame.y, frame.height, frame.width), (60.0, 800.0, 720.0));
+        assert!(frame.y + frame.height <= area.y + area.height);
+        // A screen narrower than the zoomed width: the screen's width.
+        let small = Frame {
+            width: 700.0,
+            ..area
+        };
+        assert_eq!(welcome_frame(2.0, 300.0, current, small).0.width, 700.0);
+        assert_eq!(welcome_frame(2.0, 300.0, current, small).0.x, 0.0);
     }
 
     #[test]

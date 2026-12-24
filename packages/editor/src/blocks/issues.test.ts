@@ -39,7 +39,7 @@ const both = (rows: Row[]): Script[] =>
   );
 
 const SELF_CHECK =
-  "This edit can't be made with Track Changes off without changing other text or the changes around it. Accept or reject those changes first, or turn on Track Changes.";
+  "This edit can't be made with Track Changes off without changing other text, or the changes and comments the file keeps. Turn on Track Changes, or accept or reject any changes next to it first.";
 const TWO_BREAKS =
   'The format writes the break as two line breaks that read as one, where a plain blank line would change what renders (#136, chunk C)';
 const SELECTION =
@@ -415,7 +415,8 @@ describe('the linked issues', () => {
         name: '#442: …the caret leaving takes it back',
         doc: '- one⏎  - [x]',
         keys: ['Backspace', 'ArrowUp'],
-        off: { file: '- one', caret: '‸- one' },
+        // Past the item's marker, never in front of it (#2309).
+        off: { file: '- one', caret: '- ‸one' },
       },
       {
         name: '#442: …the next Backspace takes it away',

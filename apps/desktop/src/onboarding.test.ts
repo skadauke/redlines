@@ -42,10 +42,30 @@ function setup(over: Partial<WelcomeDeps> = {}) {
   return { container, deps, click, step };
 }
 
+/** Runs the screens, and goes past the welcome to the first question. */
+function begin(deps: WelcomeDeps) {
+  const ended = runWelcome(deps);
+  press(deps.container, 'Get Started');
+  return ended;
+}
+
+function press(container: HTMLElement, text: string) {
+  const found = [...container.querySelectorAll('button')].find((b) => b.textContent === text);
+  if (!found) throw new Error(`no button ${text}`);
+  found.click();
+}
+
+/** Escape, where the keys are: it goes on from a question without saving it. */
+function escape() {
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+  );
+}
+
 describe('the Welcome mode: the first three screens of the onboarding (#1206)', () => {
   it('goes through the three screens, saving and installing what was chosen', async () => {
     const { container, deps, click, step } = setup();
-    const ended = runWelcome(deps);
+    const ended = begin(deps);
     expect(step()).toBe('1');
     const name = container.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
     name.value = 'Grace Hopper';
@@ -57,6 +77,12 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     container.querySelector<HTMLSelectElement>('select')!.value = 'codex';
     click('Continue');
     expect(deps.saveDefaultAgent).toHaveBeenCalledWith('codex');
+    // The skill installs as the agents' screen goes on, for the agents found.
+    expect(deps.install.skills).toHaveBeenCalledExactlyOnceWith([
+      { id: 'claude', name: 'Claude' },
+      { id: 'codex', name: 'Codex' },
+    ]);
+    await tick();
     expect(step()).toBe('3');
     // Quick Look is left out; the other two are installed, and what each said is shown.
     container.querySelector<HTMLInputElement>('input[aria-label="Quick Look preview"]')!.click();
@@ -68,67 +94,212 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     expect(deps.install.commandLine).toHaveBeenCalledOnce();
     expect(container.textContent).toContain('Not installed: no.');
     click('Continue');
+    // The offer to try it, and Try It ends the screens for the tour.
+    expect(container.querySelector('.rl-onb-title')?.textContent).toBe('Try it in a real document');
+    click('Try It');
     expect(await ended).toBe('finished');
     expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
     expect(deps.restoreFocus).toHaveBeenCalled();
   });
 
-  it('installs nothing on Skip, and saves nothing the person skipped', async () => {
-    const { deps, click, step } = setup();
-    const ended = runWelcome(deps);
-    click('Skip');
+  it('installs nothing on Escape, and saves nothing the person passed over', async () => {
+    const { container, deps, click, step } = setup();
+    const ended = begin(deps);
+    escape();
     await tick();
-    click('Skip');
+    expect(step()).toBe('2');
+    escape();
     expect(step()).toBe('3');
-    click('Skip');
+    escape();
+    expect(container.querySelector('.rl-onb-title')?.textContent).toBe('Try it in a real document');
+    click('Try It');
     expect(await ended).toBe('finished');
+    expect(deps.saveColor).not.toHaveBeenCalled();
     expect(deps.saveIdentity).not.toHaveBeenCalled();
     expect(deps.saveDefaultAgent).not.toHaveBeenCalled();
     expect(deps.install.skills).not.toHaveBeenCalled();
     expect(deps.install.commandLine).not.toHaveBeenCalled();
   });
 
-  it('puts Skip Setup at the start of every screen’s buttons, as a button like them (#1323)', async () => {
+  it('puts Skip Setup at the start of every screen’s buttons, as a button like them (#1323, #2351)', async () => {
     const { container, deps, click } = setup();
     void runWelcome(deps);
     const row = () =>
       [...container.querySelectorAll('.rl-sheet-buttons button')].map((b) => b.textContent);
-    expect(row()).toEqual(['Skip Setup', 'Skip', 'Continue']);
+    expect(row()).toEqual(['Skip Setup', 'Get Started']);
+    click('Get Started');
+    expect(row()).toEqual(['Skip Setup', 'Back', 'Continue']);
     // The words scroll apart from the buttons, which stay in view.
     expect(container.querySelector('.rl-onb > .rl-onb-content')).not.toBeNull();
     expect(container.querySelector('.rl-onb > .rl-sheet-buttons')).not.toBeNull();
     click('Continue');
     await tick();
-    expect(row()).toEqual(['Skip Setup', 'Skip', 'Continue']);
+    expect(row()).toEqual(['Skip Setup', 'Back', 'Continue']);
     click('Continue');
-    expect(row()).toEqual(['Skip Setup', 'Skip', 'Install and Continue']);
-    const skipAll = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent === 'Skip Setup',
-    );
-    expect(skipAll?.className).toBe('rl-sheet-button rl-onb-skip-all');
+    await tick();
+    expect(row()).toEqual(['Skip Setup', 'Back', 'Install and Continue']);
+    click('Install and Continue');
+    await tick();
+    await tick();
+    click('Continue');
+    // The offer has its own left button: the empty document in place of the one to try.
+    expect(row()).toEqual(['New Empty Document', 'Try It']);
+    const left = container.querySelector('.rl-sheet-buttons button');
+    expect(left?.className).toBe('rl-sheet-button rl-onb-skip-all');
   });
 
-  it('counts the setup in three, says no more than the list on the extras, and leaves the agent’s note short (#1871)', async () => {
+  it('counts the three questions, and neither the welcome nor the offer (#1871, #2351)', async () => {
     const { container, deps, click } = setup();
     void runWelcome(deps);
     const place = () => container.querySelector('.rl-onb-step')?.textContent;
+    const title = () => container.querySelector('.rl-onb-title')?.textContent;
+    expect(place()).toBeUndefined();
+    expect(title()).toBe('Welcome to Redlines');
+    click('Get Started');
     expect(place()).toBe('1 of 3');
+    expect(title()).toBe('Sign your changes');
     click('Continue');
     await tick();
     expect(place()).toBe('2 of 3');
-    expect(container.textContent).not.toContain('It answers an Ask that names none.');
-    expect(container.querySelector('.rl-onb-note')?.textContent).toBe(
-      'Change it any time in Preferences › Agents.',
-    );
+    expect(title()).toBe('Your agents');
     click('Continue');
+    await tick();
     expect(place()).toBe('3 of 3');
-    expect(container.querySelector('.rl-onb-title')?.textContent).toBe('Extras');
-    expect(container.querySelector('.rl-onb-content .rl-sheet-detail')).toBeNull();
+    expect(title()).toBe('Finder and Terminal');
+    escape();
+    expect(place()).toBeUndefined();
+    expect(title()).toBe('Try it in a real document');
+  });
+
+  it('welcomes in the website’s words, its one line in red, and Return starts (#2351)', () => {
+    const { container, deps, step } = setup({ icon: 'caret.png' });
+    void runWelcome(deps);
+    expect(step()).toBe('0');
+    expect(container.querySelector<HTMLImageElement>('.rl-onb-icon')?.getAttribute('src')).toBe(
+      'caret.png',
+    );
+    expect(container.querySelector('.rl-onb-tagline')?.textContent).toBe(
+      'The most beautiful Markdown editor. See every change.',
+    );
+    expect(container.querySelector('.rl-onb-accent')?.textContent).toBe('See every change.');
+    expect(container.textContent).toContain('Three short questions, then a document to try it in.');
+    // The keys are on Get Started; Return, where no button has them, starts too.
+    expect(document.activeElement?.textContent).toBe('Get Started');
+    container
+      .querySelector('.rl-sheet-backdrop')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(step()).toBe('1');
+  });
+
+  it('goes Back to the screen before with what was typed and chosen kept (#2351)', async () => {
+    const { container, deps, click, step } = setup();
+    void begin(deps);
+    const name = container.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    name.value = 'Grace Hopper';
+    name.dispatchEvent(new Event('input'));
+    container.querySelector<HTMLButtonElement>('.rl-colors button[aria-label="Teal"]')!.click();
+    click('Continue');
+    await tick();
+    click('Back');
+    expect(step()).toBe('1');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.value).toBe(
+      'Grace Hopper',
+    );
+    expect(
+      container.querySelector('.rl-colors [aria-checked="true"]')?.getAttribute('aria-label'),
+    ).toBe('Teal');
+    click('Back');
+    expect(step()).toBe('0');
+  });
+
+  it('lists the agents found, asks which answers only of two or more, and offers the skill (#2351)', async () => {
+    const two = setup();
+    void begin(two.deps);
+    two.click('Continue');
+    await tick();
+    const names = (c: HTMLElement) =>
+      [...c.querySelectorAll('.rl-onb-agent-name')].map((n) => n.textContent);
+    expect(names(two.container)).toEqual(['Claude', 'Codex']);
+    expect(two.container.querySelector<HTMLElement>('.rl-onb-pick')!.hidden).toBe(false);
+    expect(
+      two.container.querySelector<HTMLInputElement>('input[aria-label="Teach them Redlines"]')!
+        .checked,
+    ).toBe(true);
+    expect(two.container.querySelector('.rl-onb-note')?.textContent).toContain('Add Agent…');
+    two.container.replaceChildren();
+    const one = setup({ agents: () => Promise.resolve([{ id: 'claude', name: 'Claude' }]) });
+    void begin(one.deps);
+    one.click('Continue');
+    await tick();
+    expect(names(one.container)).toEqual(['Claude']);
+    expect(one.container.querySelector<HTMLElement>('.rl-onb-pick')!.hidden).toBe(true);
+    // Unchecked, the skill isn't installed.
+    one.container
+      .querySelector<HTMLInputElement>('input[aria-label="Teach them Redlines"]')!
+      .click();
+    one.click('Continue');
+    expect(one.deps.install.skills).not.toHaveBeenCalled();
+    expect(one.deps.saveDefaultAgent).toHaveBeenCalledWith('claude');
+  });
+
+  it('says on the next screen when the skill didn’t install (#2351)', async () => {
+    const { container, deps, click, step } = setup({
+      install: {
+        skills: vi.fn(() => Promise.resolve({ ok: false, line: 'No room.' })),
+        quickLook: vi.fn(() => Promise.resolve({ ok: true, line: 'Opened.' })),
+        commandLine: vi.fn(() => Promise.resolve({ ok: true, line: 'Installed.' })),
+      },
+    });
+    void begin(deps);
+    click('Continue');
+    await tick();
+    click('Continue');
+    await tick();
+    expect(step()).toBe('3');
+    expect(container.querySelector('.rl-onb-failed')?.textContent).toBe(
+      'The Redlines skill: No room.',
+    );
+  });
+
+  it('says Continue for the installs when none is chosen (#2351)', async () => {
+    const { container, deps, click } = setup();
+    void begin(deps);
+    click('Continue');
+    await tick();
+    click('Continue');
+    await tick();
+    for (const label of ['Quick Look preview', 'The redlines command']) {
+      container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click();
+    }
+    click('Continue');
+    expect(deps.install.quickLook).not.toHaveBeenCalled();
+    expect(deps.install.commandLine).not.toHaveBeenCalled();
+    expect(container.querySelector('.rl-onb-title')?.textContent).toBe('Try it in a real document');
+  });
+
+  it('ends skipped on New Empty Document, and on Escape at the welcome or the offer (#2351)', async () => {
+    for (const how of ['empty', 'escape-welcome', 'escape-offer'] as const) {
+      const { container, deps, click } = setup();
+      const ended = runWelcome(deps);
+      if (how === 'escape-welcome') escape();
+      else {
+        click('Get Started');
+        escape();
+        await tick();
+        escape();
+        escape();
+        if (how === 'empty') click('New Empty Document');
+        else escape();
+      }
+      expect(await ended).toBe('skipped');
+      expect(container.querySelector('.rl-sheet-backdrop')).toBeNull();
+      container.replaceChildren();
+    }
   });
 
   it('ends from any screen with Skip Setup', async () => {
     const { container, deps, click } = setup();
-    const ended = runWelcome(deps);
+    const ended = begin(deps);
     click('Continue');
     await tick();
     click('Skip Setup');
@@ -138,10 +309,11 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
 
   it('says the preview and thumbnails are on already, and installs nothing for them (#1872)', async () => {
     const { container, deps, click } = setup({ quickLookOn: () => Promise.resolve(true) });
-    void runWelcome(deps);
+    void begin(deps);
     click('Continue');
     await tick();
     click('Continue');
+    await tick();
     const box = container.querySelector<HTMLInputElement>(
       'input[aria-label="Quick Look preview"]',
     )!;
@@ -166,7 +338,7 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
       () => Promise.reject(new Error('no')),
     ]) {
       const { container, deps, click } = setup({ quickLookOn });
-      void runWelcome(deps);
+      void begin(deps);
       click('Continue');
       await tick();
       click('Continue');
@@ -186,7 +358,7 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
   it('says under the fields where they came from, until either is edited (#1869)', () => {
     for (const field of ['Name', 'Handle']) {
       const { container, deps } = setup({ identityFrom: 'Filled in from your git settings.' });
-      void runWelcome(deps);
+      void begin(deps);
       const from = () => container.querySelector('.rl-onb-from');
       expect(from()?.textContent).toBe('Filled in from your git settings.');
       // Under the two fields, before the color.
@@ -212,13 +384,13 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
 
   it('says nothing of where they came from when nothing does, or the fields are empty', () => {
     const plain = setup();
-    void runWelcome(plain.deps);
+    void begin(plain.deps);
     expect(plain.container.querySelector('.rl-onb-from')).toBeNull();
     const empty = setup({
       identity: { name: '', handle: '' },
       identityFrom: 'Filled in from this Mac’s account.',
     });
-    void runWelcome(empty.deps);
+    void begin(empty.deps);
     expect(empty.container.querySelector('.rl-onb-from')).toBeNull();
   });
 
@@ -227,11 +399,13 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
       agents: () => Promise.resolve([]),
       quickLook: false,
     });
-    void runWelcome(deps);
+    void begin(deps);
     click('Continue');
     await tick();
     expect(container.textContent).toContain('No agent was found on this Mac');
-    click('Skip');
+    expect(container.querySelector<HTMLElement>('.rl-onb-install')!.hidden).toBe(true);
+    click('Continue');
+    expect(deps.install.skills).not.toHaveBeenCalled();
     expect(step()).toBe('3');
     expect(container.textContent).not.toContain('Quick Look');
   });
@@ -242,7 +416,7 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
     const under = document.createElement('input');
     under.setAttribute('aria-label', 'Under the sheet');
     container.before(under);
-    void runWelcome(deps);
+    void begin(deps);
     const tab = (shiftKey = false) => {
       const event = new KeyboardEvent('keydown', {
         key: 'Tab',
@@ -263,12 +437,66 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
       expect(tab(), 'the sheet moves the focus itself').toBe(true);
       seen.push(at());
     }
-    expect(seen).toEqual(['Handle', 'Red', 'Skip Setup', 'Skip', 'Continue', 'Name']);
+    expect(seen).toEqual(['Handle', 'Red', 'Skip Setup', 'Back', 'Continue', 'Name']);
     // And back: from the first to the last.
     tab(true);
     expect(at()).toBe('Continue');
     tab(true);
-    expect(at()).toBe('Skip');
+    expect(at()).toBe('Back');
+  });
+
+  it('the agents’ screen keeps the keys in the card: Continue until they are found, then the list (#2350)', async () => {
+    let found: (list: { id: string; name: string }[]) => void = () => {};
+    const { container, deps, click, step } = setup({
+      agents: () => new Promise((resolve) => (found = resolve)),
+    });
+    void begin(deps);
+    click('Continue');
+    expect(step()).toBe('2');
+    const sheet = container.querySelector('.rl-onb')!;
+    // While they are looked for, the keys are on Continue, never on the page outside the card.
+    expect(document.activeElement?.textContent).toBe('Continue');
+    // With two to choose between, the choice takes the keys.
+    found([
+      { id: 'claude', name: 'Claude' },
+      { id: 'codex', name: 'Codex' },
+    ]);
+    await tick();
+    expect(document.activeElement).toBe(sheet.querySelector('select'));
+  });
+
+  it('Tab passes over what a style hides, and from a swatch goes to its neighbours (#2193)', () => {
+    const { deps } = setup();
+    void begin(deps);
+    const tab = (shiftKey = false) => {
+      const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true });
+      document.activeElement!.dispatchEvent(event);
+    };
+    const at = () => {
+      const node = document.activeElement as HTMLElement;
+      return node.getAttribute('aria-label') ?? node.textContent;
+    };
+    const named = (text: string) =>
+      [...document.querySelectorAll<HTMLElement>('button')].find(
+        (node) => (node.getAttribute('aria-label') ?? node.textContent) === text,
+      )!;
+    // A button hidden by a style, its own or its box's, is no stop.
+    named('Back').style.display = 'none';
+    named('Red').focus();
+    tab();
+    expect(at()).toBe('Skip Setup');
+    tab();
+    expect(at(), 'past the hidden Back').toBe('Continue');
+    named('Back').style.display = '';
+    // A swatch that isn't the chosen one (tabindex -1) has the stops around it as neighbours.
+    const blue = named('Blue');
+    expect(blue.tabIndex).toBe(-1);
+    blue.focus();
+    tab();
+    expect(at(), 'the stop after the swatches').toBe('Skip Setup');
+    blue.focus();
+    tab(true);
+    expect(at(), 'the stop before them').toBe('Red');
   });
 
   it('on Windows, says agents aren’t available, and offers no skill', async () => {
@@ -278,13 +506,14 @@ describe('the Welcome mode: the first three screens of the onboarding (#1206)', 
       agentsUnavailable: reason,
       quickLook: false,
     });
-    void runWelcome(deps);
+    void begin(deps);
     click('Continue');
     await tick();
     expect(container.querySelector('.rl-onb-note')?.textContent).toBe(reason);
-    click('Skip');
+    expect(container.querySelector<HTMLElement>('.rl-onb-install')!.hidden).toBe(true);
+    click('Continue');
     expect(step()).toBe('3');
-    expect(container.textContent).not.toContain('The Redlines skill');
+    expect(container.textContent).not.toContain('Teach them Redlines');
     click('Install and Continue');
     await tick();
     expect(deps.install.skills).not.toHaveBeenCalled();
@@ -300,7 +529,7 @@ describe('your color, on the first screen (#1316)', () => {
 
   it('offers the theme’s eight author colors, red chosen, and a line that shows it', () => {
     const { container, deps } = setup();
-    void runWelcome(deps);
+    void begin(deps);
     const names = [...container.querySelectorAll('.rl-colors button')].map((b) =>
       b.getAttribute('aria-label'),
     );
@@ -325,13 +554,13 @@ describe('your color, on the first screen (#1316)', () => {
 
   it('starts with the color Preferences hold', () => {
     const { container, deps } = setup({ color: 5 });
-    void runWelcome(deps);
+    void begin(deps);
     expect(checked(container)).toBe('Magenta');
   });
 
   it('saves the color chosen with Continue, with or without a new name', () => {
     const { container, deps, click } = setup();
-    void runWelcome(deps);
+    void begin(deps);
     swatch(container, 'Blue').click();
     expect(checked(container)).toBe('Blue');
     // The line is drawn in it.
@@ -347,16 +576,16 @@ describe('your color, on the first screen (#1316)', () => {
 
   it('saves the first color too, so that the answer is kept as it was made', () => {
     const { deps, click } = setup();
-    void runWelcome(deps);
+    void begin(deps);
     click('Continue');
     expect(deps.saveColor).toHaveBeenCalledExactlyOnceWith(1);
   });
 
-  it('saves nothing on Skip, whatever was chosen', () => {
-    const { container, deps, click, step } = setup();
-    void runWelcome(deps);
+  it('saves nothing on Escape, whatever was chosen', () => {
+    const { container, deps, step } = setup();
+    void begin(deps);
     swatch(container, 'Gold').click();
-    click('Skip');
+    escape();
     expect(step()).toBe('2');
     expect(deps.saveColor).not.toHaveBeenCalled();
     expect(deps.saveIdentity).not.toHaveBeenCalled();
@@ -364,7 +593,7 @@ describe('your color, on the first screen (#1316)', () => {
 
   it('chooses a swatch with the arrow keys, and Return there does not go on', () => {
     const { container, deps, step } = setup();
-    void runWelcome(deps);
+    void begin(deps);
     const red = swatch(container, 'Red');
     red.focus();
     red.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));

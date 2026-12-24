@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { NETWORK_GRACE_MS } from '@redlines/agent-process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AgentEvent,
   AgentRequest,
@@ -56,7 +57,8 @@ function eventsOf(lines: string[]): AgentEvent[] {
 interface FakeOptions {
   which?: string | null;
   exec?: (program: string, args: string[]) => { code: number | null; stdout: string };
-  lines?: string[];
+  /** The program's lines; a number is a wait, in milliseconds, before the next. */
+  lines?: (string | number)[];
   code?: number | null;
   stderr?: string;
   hang?: boolean;
@@ -83,12 +85,24 @@ function fakeProcesses(options: FakeOptions = {}) {
       let release: () => void = () => {};
       const released = new Promise<void>((resolve) => (release = resolve));
       let killed = false;
+      // A program ends after its last line: with waits among its lines, not before them.
+      const waits = (options.lines ?? []).some((line) => typeof line === 'number');
+      let written: () => void = () => {};
+      const allWritten = new Promise<void>((resolve) => (written = resolve));
+      if (!waits) written();
       return Promise.resolve({
         lines: (async function* () {
-          for (const line of options.lines ?? []) yield line;
+          for (const line of options.lines ?? []) {
+            if (typeof line === 'number') {
+              await new Promise((resolve) => setTimeout(resolve, line));
+              if (killed) return;
+            } else yield line;
+          }
+          written();
           if (options.hang) await released;
         })(),
         ended: (async () => {
+          await Promise.race([allWritten, released]);
           if (options.hang) await released;
           return { code: killed ? null : (options.code ?? 0), stderr: options.stderr ?? '' };
         })(),
@@ -786,6 +800,55 @@ describe('run', () => {
       { type: 'error', message: 'Stopped.', cause: 'stopped' },
     ]);
     expect(fake.stopped()).toBeGreaterThan(0);
+  });
+
+  describe('with the network down (#2345)', () => {
+    const reconnect = (n: number) =>
+      JSON.stringify({
+        type: 'error',
+        message: `Reconnecting... ${n}/5 (stream disconnected before completion: error sending request)`,
+      });
+    const started = '{"type":"thread.started","thread_id":"t"}';
+    const thinking =
+      '{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"Looking."}}';
+    const answer = [
+      '{"type":"item.completed","item":{"id":"m","type":"agent_message","text":"Fine."}}',
+      '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}',
+    ];
+    const runTimed = async (lines: (string | number)[], hang = false) => {
+      const fake = fakeProcesses({ lines: [started, ...lines], hang });
+      const began = Date.now();
+      const running = run(fake);
+      await vi.runAllTimersAsync();
+      const events = await running;
+      return { events, took: Date.now() - began, stopped: fake.stopped() };
+    };
+    afterEach(() => vi.useRealTimers());
+
+    it('says so within seconds while Codex keeps reconnecting, and stops it', async () => {
+      vi.useFakeTimers();
+      const { events, took, stopped } = await runTimed(
+        [reconnect(1), 1000, reconnect(2), 2000, reconnect(3), 4000, reconnect(4)],
+        true,
+      );
+      expect(events.at(-1)).toEqual({
+        type: 'error',
+        message: "Codex can't reach the network.",
+        cause: 'network',
+      });
+      expect(took).toBeGreaterThanOrEqual(NETWORK_GRACE_MS);
+      expect(took).toBeLessThan(NETWORK_GRACE_MS + 3_000);
+      expect(stopped).toBeGreaterThan(0);
+      // Try Again is a new run, which answers once the network is back.
+      expect((await runTimed(answer)).events.at(-1)?.type).toBe('done');
+    });
+
+    it('lets a reconnect that worked answer, though its next line is one it doesn’t show', async () => {
+      vi.useFakeTimers();
+      const { events } = await runTimed([reconnect(1), 1000, thinking, 20_000, ...answer]);
+      expect(events.at(-1)?.type).toBe('done');
+      expect(events.some((event) => event.type === 'error')).toBe(false);
+    });
   });
 
   it('says so when Codex is gone', async () => {
