@@ -5,6 +5,7 @@
 // unless the host sets --rl-caret.
 
 import { EditorView } from '@codemirror/view';
+import { markPx } from './handles.ts';
 
 /** The advance of one monospace (Cousine) character, which lines list text up with its source. */
 const MONO = '0.6em';
@@ -657,7 +658,7 @@ export const baseThemeSpec: ThemeSpec = {
     position: 'absolute',
     top: '0',
     bottom: '0',
-    width: '14px',
+    width: markPx(14),
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -676,8 +677,8 @@ export const baseThemeSpec: ThemeSpec = {
   '.rl-image-handle::before': {
     content: '""',
     boxSizing: 'border-box',
-    width: '6px',
-    height: '32px',
+    width: markPx(6),
+    height: markPx(32),
     maxHeight: '60%',
     border: '1px solid var(--rl-ink-3)',
     borderRadius: '3px',
@@ -693,6 +694,7 @@ export const baseThemeSpec: ThemeSpec = {
   },
   '.rl-image-frame:hover .rl-image-handle, .rl-image:not(.rl-image-own):hover .rl-image-handle, .rl-image-resizing .rl-image-handle':
     { opacity: '1' },
+  // The handles' lengths follow the text size within limits (`markPx`, #2357); their lines don't.
   // The object handle of a picture on a line of its own (#1883), the table's at its top left: a
   // 24 px reach outside the corner, whose 20 px square is drawn as every handle is (#1893), with six
   // dots. Hidden, it takes no press: shown with the resize handles. It takes no focus, as the
@@ -702,8 +704,8 @@ export const baseThemeSpec: ThemeSpec = {
     right: '100%',
     bottom: '100%',
     boxSizing: 'border-box',
-    width: '24px',
-    height: '24px',
+    width: markPx(24),
+    height: markPx(24),
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -723,7 +725,12 @@ export const baseThemeSpec: ThemeSpec = {
     borderRadius: '6px',
     backgroundColor: 'var(--rl-card)',
   },
-  '.rl-image-move svg': { position: 'relative', pointerEvents: 'none' },
+  '.rl-image-move svg': {
+    position: 'relative',
+    width: markPx(8),
+    height: markPx(12),
+    pointerEvents: 'none',
+  },
   '.rl-image-move:hover': { color: 'var(--rl-ink)' },
   '.rl-image-move:hover::before': {
     backgroundColor: 'var(--rl-pressed)',
