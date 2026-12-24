@@ -27,6 +27,14 @@ describe('a line break beside a hard break and Bo’s insertion (#2408)', () => 
       expect: { caret: 'Prev.⏎⏎One<ins>x‸</ins>\\⏎t<ins>w</ins>o.⏎⏎Next.', refusal: ASK },
     },
     {
+      name: 'Shift-Return right before Bo’s insertion: written beside it, his mark live, not asked',
+      doc: 'Prev.⏎⏎One\\⏎two‸<ins>bo</ins>.⏎⏎Next.',
+      others: 'bo',
+      keys: ['Shift-Enter'],
+      tc: true,
+      expect: { caret: 'Prev.⏎⏎One\\⏎two<ins><split>\\⏎‸bo</ins>.⏎⏎Next.' },
+    },
+    {
       name: 'Shift-Return with no mark of another person: the break, as before',
       doc: 'Prev.⏎⏎One\\⏎two‸ more.⏎⏎Next.',
       keys: ['Shift-Enter'],
