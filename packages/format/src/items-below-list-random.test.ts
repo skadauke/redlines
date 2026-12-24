@@ -123,8 +123,8 @@ describe('items below a list, on random documents (#2215)', () => {
         expect(readsOtherAsIs(file), `${label}: reads as its newest view`).toBe(false);
       }
       // Bo's change in the block after keeps the Epic's write, the insertion as typed, whose
-      // opener's line can part the items from the list in some order (#2320): his marks are held,
-      // not the orders.
+      // opener alone on its line can part the items from the list in some order (#2215's lone
+      // opener, as at the base): his marks are held, not the orders.
       if (!(markerAfterItems(text, edits) && !file.includes('<!--sub '))) expectSound(label, file);
     }
     expect(written, 'some written').toBeGreaterThan(runs / 10);
