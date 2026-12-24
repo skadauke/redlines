@@ -66,11 +66,15 @@ export type UntrackedAnswer = 'make' | 'cancel';
 export interface UntrackedWords {
   title: string;
   detail?: string;
+  /** The button that makes the edit, where it isn't Make Edit (Accept, #2325). */
+  confirm?: string;
 }
 
 /** The words the sheet shows for an edit held for `reason`, with the edit's own title if it has one. */
 export function untrackedWords(reason: UntrackedReason, words?: UntrackedWords): UntrackedWords {
-  if (reason === 'accept-pending') return { title: words?.title ?? '' };
+  if (reason === 'accept-pending') {
+    return { title: words?.title ?? '', ...(words?.confirm ? { confirm: words.confirm } : {}) };
+  }
   const title =
     words?.title ??
     (reason === 'untrackable'
@@ -398,14 +402,14 @@ export function askRawEdit(view: EditorView, make: (view: EditorView) => void): 
  */
 export function askAccept(
   view: EditorView,
-  edit: { title: string; make: (view: EditorView) => void },
+  edit: { title: string; make: (view: EditorView) => void; confirm?: string },
 ): boolean {
   const { state } = view;
   if (!state.facet(untrackedAskFacet)) return false;
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'accept-pending',
-      words: { title: edit.title },
+      words: { title: edit.title, ...(edit.confirm ? { confirm: edit.confirm } : {}) },
       doc: state.doc,
       changes: state.changes([]),
       selection: undefined,

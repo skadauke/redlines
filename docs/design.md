@@ -1206,6 +1206,20 @@ mode has no counterpart in the desktop app.
   change lets it be tracked, whether its own plan or Track Changes would refuse it (Backspace at a
   file's first item with Bo's split at its end, in any list: #1862). A host with no sheet refuses as before, and an agent's edit is
   never made untracked.
+  A widened replacement can hold other people's pending changes in its old text (format §3.12):
+  accepting it keeps its new text, which reads their words, whatever is decided on them. Its card
+  and note say so in a gray line, "Also holds 2 pending changes by Bo Chen", and Accept asks first,
+  every time and with Cancel the default: "Claude's change also holds 2 pending changes by Bo Chen.
+  Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
+  (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
+  person's own changes held, the change's author's, or changes accepted in the same step. Accept
+  All Changes and Stop Tracking asks the same with a selection, where it accepts only the changes
+  the selection touches; with a caret it accepts every change, theirs too, and doesn't ask. With
+  Track Changes off, an edit that must accept such a replacement names the changes it holds in its
+  question ("…accepts Claude's 1 pending change in this selection, which also holds 2 pending
+  changes by Bo Chen. Make the text bold?"). A host with no sheet accepts at once. `redlines
+  accept` refuses such a replacement and names the changes it holds, unless `--settle-held` is
+  given; then it says what it settled.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
   ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.
@@ -2120,10 +2134,19 @@ Export as PDF are built.
   typed with Track Changes on, then a paste); at a line break inside an item's text the break
   becomes the items' own, as it becomes the new item's for Return; and at the end of a heading in
   an item the items follow it. What follows the list in the paste (the sentence after the
-  bullets, a heading, code, more lists after those) goes after the list the caret is in, as blocks
-  of their own (in its quote, where the list is in one), so that no marker of the paste is
-  written into an item's text and the list stays as tight as it was: under the last pasted item it
-  would give every item of the list paragraph spacing. In a tight list a pasted item's blank line
+  bullets, a heading, code, more lists after those) goes right after the last pasted item, as
+  blocks of their own outside the list (in its quote, where the list is in one), and the items that
+  were below the caret go on after it as a list (#2342, the owner's decision on #1876): the pasted
+  block stays together, no marker of the paste is written into an item's text, and both lists stay
+  as tight as the list was (inside the last pasted item it would give every item of the list
+  paragraph spacing). Pasted into a nested item, it goes after the item of the outermost list that
+  holds the items, so that no line below has to move. A numbered list below it goes on from the
+  last pasted number. The same with Track Changes on: the items and what followed them are one
+  insertion where that is written as it is; where it isn't, what followed is tried right after the
+  last pasted item and right after its text, and where neither has a fine form the list's
+  replacement is written, the caret after the last pasted item. A place inside another person's
+  change is never taken, with Track Changes on or off, and where the replacement would write their
+  change again, what followed goes after the whole list instead, as before (#2395). In a tight list a pasted item's blank line
   goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an

@@ -777,11 +777,14 @@ export interface Editor {
    * Accepts every pending change the selection touches, or with only a caret every change of the
    * document, and turns Track Changes off, in one step that Undo takes back with the switch.
    * Comments and highlights stay. Returns false, and does nothing, when there is nothing to
-   * accept (`EditorUiState.canAcceptAll`).
+   * accept (`EditorUiState.canAcceptAll`); `'asked'` when a change it would accept holds other
+   * people's pending changes and the person is asked first (#2325), which accepts nothing yet;
+   * `'done'` when it accepted. `done` runs once the changes are accepted: before it returns
+   * `'done'`, or when the person answers Accept.
    *
    * @throws EditError when the format can't write the decision.
    */
-  acceptAllAndStopTracking(): boolean;
+  acceptAllAndStopTracking(done?: () => void): 'done' | 'asked' | false;
   /** Rejects a pending change by its mark id, as `accept` does. */
   reject(id: string | readonly string[]): void;
   /**
