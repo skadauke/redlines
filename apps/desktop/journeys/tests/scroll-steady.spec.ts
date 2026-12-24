@@ -526,14 +526,6 @@ test.describe('the view holds still while it is scrolled @views', () => {
   });
 });
 
-/**
- * The places of the long document where #2324's review measured a fling up at 200% (its R2): the
- * window's top at the top of each line, then 40 wheel events of 560 px up, one a frame. How much
- * further than the wheel the text moved, jump by jump, at each place, as the Epic before #2403
- * moved it there (this journey, run on the Epic at 2b9e2c1, light-200 and dark-200 alike): the
- * largest jump and their sum. #2403 holds the line drawn in the frame before still, and is held to
- * be no worse at any of them.
- */
 /** How much further than the wheel had turned the text moved, in each frame where it did (as
  * `jumps` reads a recording, less its slack). */
 function overshoots(frames: readonly Frame[], direction: 1 | -1): number[] {
@@ -556,16 +548,24 @@ function overshoots(frames: readonly Frame[], direction: 1 | -1): number[] {
   return found;
 }
 
+/**
+ * The places of the long document where #2324's review measured a fling up at 200% (its R2): the
+ * window's top at the top of each line, then 40 wheel events of 560 px up, one a frame. How much
+ * further than the wheel the text moved there, jump by jump, on the Epic before #2324 and #2403
+ * (e9f4f07e8; this journey, light-200; dark-200 read the same but at line 760, 254 px together):
+ * the largest jump and their sum. #2403 holds still the line drawn in the frame before, and is held
+ * to be no worse at any of them (#1875).
+ */
 const FLING_PLACES: Record<number, { largest: number; sum: number }> = {
-  109: { largest: 9999, sum: 99999 },
-  217: { largest: 9999, sum: 99999 },
-  326: { largest: 9999, sum: 99999 },
-  434: { largest: 9999, sum: 99999 },
-  543: { largest: 9999, sum: 99999 },
-  652: { largest: 9999, sum: 99999 },
-  760: { largest: 9999, sum: 99999 },
-  869: { largest: 9999, sum: 99999 },
-  977: { largest: 9999, sum: 99999 },
+  109: { largest: 45, sum: 57 },
+  217: { largest: 91, sum: 235 },
+  326: { largest: 71, sum: 172 },
+  434: { largest: 66, sum: 120 },
+  543: { largest: 73, sum: 106 },
+  652: { largest: 55, sum: 55 },
+  760: { largest: 81, sum: 214 },
+  869: { largest: 140, sum: 408 },
+  977: { largest: 56, sum: 310 },
 };
 
 test.describe('a fling up at the places #2324’s review measured @views', () => {
@@ -599,6 +599,10 @@ test.describe('a fling up at the places #2324’s review measured @views', () =>
       await startRecording(page);
       await wheel(page, -1, 40, [[40, 560]]);
       const up = await stopRecording(page);
+      // The fling went up: the frames were read, and the text moved most of the wheel's way.
+      expect(up.length, `line ${line}: frames were read`).toBeGreaterThan(30);
+      const travelled = up[0]!.scrollTop - up.at(-1)!.scrollTop;
+      expect(travelled, `line ${line}: the page scrolled up`).toBeGreaterThan(10_000);
       const over = overshoots(up, -1);
       const largest = Math.max(0, ...over);
       const sum = over.reduce((a, b) => a + b, 0);
