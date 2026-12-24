@@ -57,5 +57,5 @@ export function objectHandleLabel(what: 'table' | 'picture'): string {
 export function objectHandleDescription(what: 'table' | 'picture'): string {
   return what === 'table'
     ? 'Click to select the table, drag to move it. From the keyboard, ⌘A twice in a cell selects the table.'
-    : 'Click to select the picture, drag to move it. From the keyboard, ⌥↑ and ⌥↓ move the line it is on.';
+    : 'Click to select the picture, drag to move it with the block it is in. From the keyboard, ⌥↑ and ⌥↓ move that block; in a list, its item, with the items under it.';
 }

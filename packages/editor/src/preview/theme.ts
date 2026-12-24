@@ -615,6 +615,17 @@ export const baseThemeSpec: ThemeSpec = {
   '.cm-line .cm-widgetBuffer:has(+ .rl-image-own), .cm-line .rl-image-own + .cm-widgetBuffer': {
     position: 'absolute',
   },
+  // In a list item, on a line an item's indentation starts, and in a quote, the bullet, the
+  // indentation or the hidden `>` is drawn before the picture: as a block, the picture made a line box
+  // of them above it, and stood a line too low (#2332). There it fills the rest of the line, beside
+  // them.
+  '.cm-line.rl-hang > .rl-image-own, .cm-line.rl-li > .rl-image-own, .cm-line.rl-quote > .rl-image-own':
+    {
+      display: 'inline-block',
+      width: '100%',
+      boxSizing: 'border-box',
+      verticalAlign: 'top',
+    },
   '.rl-image-own.rl-image-center': { textAlign: 'center' },
   '.rl-image-own.rl-image-right': { textAlign: 'right' },
   '.rl-image-frame': {
@@ -735,6 +746,17 @@ export const baseThemeSpec: ThemeSpec = {
     pointerEvents: 'auto',
   },
   '.rl-image-resizing .rl-image-move': { opacity: '0', pointerEvents: 'none' },
+  // Among a paragraph's words a picture is no block: nothing moves it. In a list item's line it moves
+  // the item (#2333).
+  '.cm-line:not(.rl-hang) .rl-image:not(.rl-image-own) .rl-image-move': { display: 'none' },
+  // In a line of an item's text, the line above is the item's: the handle goes in the picture's
+  // top left corner, over nothing but the picture.
+  '.cm-line.rl-hang .rl-image:not(.rl-image-own) .rl-image-move': {
+    right: 'auto',
+    bottom: 'auto',
+    top: '2px',
+    left: '2px',
+  },
   // During a crop the picture's own handles go: the crop's are the only ones (#1893).
   '.rl-image-cropping .rl-image-handle, .rl-image-cropping .rl-image-move': { display: 'none' },
   // The line a dragged image file shows between blocks (#681), the faint blue of every drop marker.
@@ -760,6 +782,9 @@ export const baseThemeSpec: ThemeSpec = {
     fontSize: 'var(--rl-size-ui-small)',
     lineHeight: '1.4',
     whiteSpace: 'nowrap',
+    // A list item's line hangs its text with a negative indent, which the pill would take on: its
+    // text far to the left of it, the pill as narrow as its padding (#2335).
+    textIndent: '0',
     pointerEvents: 'none',
   },
 
