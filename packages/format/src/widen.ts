@@ -34,6 +34,8 @@ import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
 import { indentedCodeBlocks } from './indented-code.ts';
 import { normalizeLedger } from './ledger-order.ts';
+import { markGroups, shapeOf as tableShapeOf, stands } from './orders-groups.ts';
+import type { MarkGroup } from './orders-groups.ts';
 import { setLedger } from './ledger-write.ts';
 import { parse } from './parse.ts';
 import { scan } from './scan.ts';
@@ -2765,7 +2767,11 @@ export function ordersReadNear(
   file: string,
   first: number,
   last: number,
+  /** For the tests: the walk over every mark together (`grouped: false`), and its bounds. */
+  bounds: { grouped?: boolean; marks?: number; states?: number } = {},
 ): 'alike' | 'otherwise' | 'unread' {
+  const mostMarks = bounds.marks ?? MOST_NEAR_MARKS;
+  const mostStates = bounds.states ?? MOST_STATES;
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
   // Blank lines in LF and CRLF alike (`blankBefore`, `blankAfter`).
@@ -2806,15 +2812,22 @@ export function ordersReadNear(
     if (!grown) break;
     if (round >= 3) return 'unread';
   }
-  if (ids.size > MOST_NEAR_MARKS) return 'unread';
-  let over = false;
   // The ledger only: the body after the stretch holds no mark that a decision here could reach.
   const tail = file.slice(end);
+  // Marks in blocks that read apart, decided group by group (#2589); else all of them together.
+  if (ids.size > 1 && bounds.grouped !== false) {
+    const stretch = file.slice(from, to);
+    const groups = markGroups(stretch, parse(stretch + tail).marks, ids);
+    const grouped = groups && ordersReadGrouped(stretch, tail, groups);
+    if (grouped !== undefined) return grouped;
+  }
+  if (ids.size > mostMarks) return 'unread';
+  let over = false;
   const seen = new Set<string>();
   const walk = (stretch: string): boolean => {
     if (seen.has(stretch)) return true;
     seen.add(stretch);
-    if (seen.size > MOST_STATES) {
+    if (seen.size > mostStates) {
       over = true;
       return false;
     }
@@ -2838,6 +2851,82 @@ export function ordersReadNear(
   };
   if (walk(file.slice(from, to))) return 'alike';
   return over ? 'unread' : 'otherwise';
+}
+
+/**
+ * `ordersReadNear` over `groups` of the marks of `stretch` (`markGroups`), each decided in every
+ * order with the others as they stand: a state of one group, with the others as they are, is a
+ * state of the whole, and where each block reads apart (`stands`, in every state read) the whole
+ * reads as its blocks in every combination of the groups' states, so the groups' states are all
+ * there is to read (#2589). Each group is held to the bounds alone. Undefined where a state of a
+ * group doesn't read apart: the caller reads every mark together.
+ */
+function ordersReadGrouped(
+  stretch: string,
+  tail: string,
+  groups: readonly MarkGroup[],
+): 'alike' | 'otherwise' | 'unread' | undefined {
+  let unread = false;
+  for (const group of groups) {
+    if (group.ids.size > MOST_NEAR_MARKS) {
+      unread = true;
+      continue;
+    }
+    // The text after the group is the same in every one of its states.
+    const after = stretch.length - group.to;
+    // (some cells of a table: the table's shape as it is, and as its newest view)
+    const table = stretch.slice(group.from, group.to);
+    const shape = tableShapeOf(table);
+    const newestShape = tableShapeOf(newestView(table).text);
+    const seen = new Set<string>();
+    let over = false;
+    let apart = true;
+    const walk = (state: string): boolean => {
+      if (seen.has(state)) return true;
+      seen.add(state);
+      if (seen.size > MOST_STATES) {
+        over = true;
+        return false;
+      }
+      const block = state.slice(group.from, state.length - after);
+      const newest = newestView(block).text;
+      // (a decision that changed text outside the group's blocks: a move's other half, a split's
+      // break; the groups are then not apart)
+      const outside =
+        state.slice(0, group.from) !== stretch.slice(0, group.from) ||
+        state.slice(state.length - after) !== stretch.slice(group.to);
+      if (
+        outside ||
+        !stands(block) ||
+        !stands(newest) ||
+        (group.cells && (tableShapeOf(block) !== shape || tableShapeOf(newest) !== newestShape))
+      ) {
+        apart = false;
+        return false;
+      }
+      if (readHtml(block) !== readHtml(newest)) return false;
+      const current = state + tail;
+      for (const mark of parse(current).marks) {
+        if (!group.ids.has(mark.id)) continue;
+        for (const decide of [accept, reject]) {
+          let next: string;
+          try {
+            next = applyChanges(current, decide(current, mark.id));
+          } catch (error) {
+            if (!(error instanceof EditError)) throw error;
+            continue;
+          }
+          if (!walk(next.slice(0, parse(next).ledgerRange?.from ?? next.length))) return false;
+        }
+      }
+      return true;
+    };
+    if (walk(stretch)) continue;
+    if (!apart) return undefined;
+    if (over) unread = true;
+    else return 'otherwise';
+  }
+  return unread ? 'unread' : 'alike';
 }
 
 /**

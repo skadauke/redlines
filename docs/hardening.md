@@ -102,6 +102,38 @@ records one earlier shortcut in them that was "wrong on both counts" (§2.6):
 - **§3.7, cells apart.** A format change inside one table cell is checked against that cell's marks
   only.
 
+**The every-order reading by groups (#2589).** `ordersReadNear` (`widen.ts`) reads, for a write,
+every order of deciding the marks near it, and stops at four marks and a hundred states. Marks that
+can't change each other's reading are now decided group by group (`orders-groups.ts`), the sum of
+their states and not the product, each group held to the bounds alone. The groups are the blocks
+between blank lines and, in a table, its cells. A mark that runs over two blocks or two cells
+joins them, and so do a split (the blocks it parts), a move's two halves and a group of the ledger.
+That the groups are apart is not assumed; the proof obligation is met in every state that is read:
+- every block of the stretch reads alone as it reads after and before each kind of block (a
+  paragraph, an item of each list, a quote, indented code, a table), a blank line between
+  (`stands`): no fence, comment or HTML block left open, no list a later block goes on, no line
+  that goes on an earlier one;
+- no block holds a reference definition, which blocks elsewhere read;
+- the stretch reads as its blocks;
+- a state of a group changes no text outside its blocks;
+- a state of some cells keeps the table's shape: its rows, its delimiter row and the pipes of
+  each row, as it is and as its newest view (GFM parts a row into cells at its pipes before it
+  reads any cell).
+
+Where all of these hold, the stretch reads as its blocks in every combination of the groups'
+states, so reading each group's states with the others as they stand reads every state there is.
+Where one fails, the reading gives up the groups, and every mark is decided together with the old
+bounds. `orders-groups.test.ts` holds it:
+- marks that interact are one group: two marks in a cell, a split and the text it parts, a move's
+  two halves;
+- a mark across a cell edge, an inserted `- ` above an indented block, a deleted fence closer and
+  a deleted reference definition read as every mark together does;
+- blocks that don't stand apart (an open fence, a list, an indented line, a definition, an open
+  comment, indented code) are refused;
+- drawn files with up to eight marks of Bo's own tracked edits, over paragraphs, lists, quotes,
+  fences, tables, definitions, indented code and setext headings: the groups never say `alike`
+  where every mark decided together, with the bounds lifted, says `otherwise`.
+
 The other rules are rules, and where they are built they are held by tests; the word for that here
 is *tested*: §3.2 (line starts), §3.4 (block breaks, splits and joins), §3.5's rule 9 (content that
 can't hold a marker, such as code, is changed whole, as a substitution with the old block as its
