@@ -1816,7 +1816,12 @@ written as nothing, typed or pasted, as at the start of an item's or a heading's
 word with them is written as before. A block with no such mark keeps the write as typed, so spaces
 typed one at a time still reach indented code. A tab, four columns, spaces in front of a list's, a
 quote's or a heading's marker, and a paragraph under a list, where the spaces could take it into an
-item, are written as before. With Track Changes off every space stays as typed.
+item, are written as before. A marker is one as CommonMark reads it: a list's marker or a heading's
+`#`s with a space, a tab or the line's end after them, a quote's `>`, a fence, a tag, a comment, a
+thematic break or a setext underline that is the whole line. Text that only looks like one
+(`1.5 liters`, `#tag`, `*em* x`, `_x_`, `+1`, `<3`, `-word`) starts no other block, and the
+spaces in front of it are written as nothing beside another person's mark, as in front of any
+plain text (#2407). With Track Changes off every space stays as typed.
 
 A word typed against such a deletion, after it or in front of it, gets the space back at its end:
 `## <!--del k3x9 gamma --><!--ins m2bd-->del <!--/m2bd-->42` reads `## del 42`, as the same keys
