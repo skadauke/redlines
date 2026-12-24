@@ -52,8 +52,9 @@ const box = (page: Page, selector: string) =>
   page.evaluate((selector) => {
     const el = document.querySelector(selector);
     if (!el) return null;
+    // As drawn, not rounded here: every length of a handle is on whole pixels (docs/widgets.md).
     const { width, height } = el.getBoundingClientRect();
-    return { width: Math.round(width), height: Math.round(height) };
+    return { width, height };
   }, selector);
 
 test.describe('handles follow the text size @tables', () => {
