@@ -2739,10 +2739,11 @@ syntax Markdown needs, and never shows them.
   Paragraph menu, the palette or the keys, with the caret in an item, change every item of that
   item's level of its list, task items too: not the items of the list it is nested in, and not the
   sublists under its items (#2339). With Track Changes on, a level of up to six items is written
-  item by item, each item's marker a change of its own; a longer level is written as one
-  replacement of its items, as a selection over them is, since the format checks the changes it
-  adds to one list item by item for up to six items. Where the format can't write the whole level
-  (#2370), the item the caret is in changes alone, as before, and nothing is said. Where another
+  item by item, each item's marker a change of its own; a list of more than six one-line items is
+  written as one replacement of the whole list, as a selection over them is, since the format
+  checks the changes it adds to one list item by item for up to six items. Where the format can't
+  write the whole level (#2370), and where a longer level has an item with lines under it (a
+  sublist, a paragraph), the item the caret is in changes alone, as before, and nothing is said. Where another
   person's mark is in the level or the item that holds it, the caret's item changes with every item
   whose lines hold no mark of theirs, as one group, where the format writes them so, and else
   alone; the items left keep their type, and the notice says whose pending change, comment or

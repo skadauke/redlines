@@ -196,8 +196,9 @@ const BO_ROWS: [body: string, word: string, command: string, made: string][] = [
 
 const LEFT =
   "Some items of this list keep their type beside Bo Chen's pending change: accept or reject it, then change them.";
-const ONLY_THIS =
-  'Only this item changes: the other items of this list keep their type. Without tracking, the edit leaves no change to accept or reject.';
+// The question's detail names whose mark it is (#2378's third review, R3-B).
+const ONLY_THIS = (what: string) =>
+  `The change is beside Bo Chen's ${what}. Only this item changes: the other items of this list keep their type. Without tracking, the edit leaves no change to accept or reject.`;
 
 describe('a list type where Bo’s insertion is in the level (#2339, #2378)', () => {
   for (const [body, word, command, changed] of CLEAN_ROWS) {
@@ -223,7 +224,7 @@ describe('a list type where Bo’s insertion is in the level (#2339, #2378)', ()
       expect(editor.commands.run(command)).toBe(true);
       await settle();
       expect(asked).toHaveLength(1);
-      expect(details).toEqual([ONLY_THIS]);
+      expect(details).toEqual([ONLY_THIS('pending change')]);
       const doc = editor.getDoc();
       expect(doc.startsWith(made)).toBe(true);
       expect(doc).not.toContain('<!-\\-ins');
@@ -256,7 +257,7 @@ describe('a list type in Bo’s item that holds a sublist (#2378)', () => {
     expect(editor.commands.run('block.ol')).toBe(true);
     await settle();
     expect(asked).toHaveLength(1);
-    expect(details).toEqual([ONLY_THIS]);
+    expect(details).toEqual([ONLY_THIS('pending change')]);
     expect(refused).toEqual([]);
     expect(editor.getDoc().startsWith('1. cw <!--ins k3x9-->bo<!--/k3x9-->\n   - kw\n- sw\n')).toBe(
       true,
@@ -283,7 +284,7 @@ describe('a list type beside Bo’s comment opening a sibling’s text (#2378)',
     expect(editor.commands.run('block.ol')).toBe(true);
     await settle();
     expect(asked).toHaveLength(1);
-    expect(details).toEqual([ONLY_THIS]);
+    expect(details).toEqual([ONLY_THIS('comment')]);
     expect(refused).toEqual([]);
     expect(
       editor
@@ -297,5 +298,42 @@ describe('a list type beside Bo’s comment opening a sibling’s text (#2378)',
     await settle();
     expect(asked).toHaveLength(1);
     expect(editor.getDoc()).toBe(`${body}${COMMENTED}`);
+  });
+});
+
+// Past six items, with Track Changes on (#2378's third review). A level whose first item holds a
+// sublist, nobody's marks in the file: the level's items and the run of one-line items after the
+// sublist can't be written together, which the format would say only after a whole check of the
+// file; the caret's item changes alone, as at the Epic, and nothing is asked or said (R3-A).
+// Bo's comment in one item's text: the caret's item changes alone, and the notice says it is
+// the number of items, not his comment, that keeps the rest (R3-C).
+describe('a list type on a level of more than six items (#2378)', () => {
+  const items = ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((x) => `- l${x}\n`).join('');
+  it('nobody’s marks, the first item with a sublist: the caret’s item alone, nothing asked', async () => {
+    const body = `- la\n  - sa\n${items}`;
+    const { editor, asked, refused } = mount(body, true, [], true, 'ld');
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([]);
+    expect(editor.getDoc()).toMatch(
+      /^- la\n {2}- sa\n- lb\n- lc\n1\. <!--fmt [a-z0-9]{4} was=ul-->\n {3}ld<!--\/[a-z0-9]{4}-->\n- le\n/,
+    );
+  });
+
+  const COMMENTED =
+    '\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\ncomments:\n  cq29:\n    by: bo\n    at: 2026-11-30T09:00Z\n    text: |-\n      Why?\n-->\n';
+  it('Bo’s comment in an item’s text: the caret’s item alone, the notice says the number', async () => {
+    const body = `- la\n- l<!--cmt cq29-->z<!--/cq29-->w\n${items}`;
+    const { editor, asked, refused } = mount(`${body}${COMMENTED}`, true, [], true, 'ld');
+    expect(editor.commands.run('block.ol')).toBe(true);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(refused).toEqual([
+      "Only this item changed: with Track Changes on, a list of more than six items beside Bo Chen's comment changes one item at a time.",
+    ]);
+    const doc = editor.getDoc();
+    expect(doc).toContain('- l<!--cmt cq29-->z<!--/cq29-->w\n');
+    expect(doc.match(/<!--fmt /g)).toHaveLength(1);
   });
 });

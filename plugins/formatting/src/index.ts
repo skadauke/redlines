@@ -120,8 +120,14 @@ const ITEMS_LEFT = (whose: string, what: 'change' | 'comment' | 'highlight' | 'm
   what === 'change'
     ? `Some items of this list keep their type beside ${whose} pending change: accept or reject it, then change them.`
     : `Some items of this list keep their type beside ${whose} ${what}: change them with Track Changes off.`;
-// Said with the question about the caret's item alone, where the level can't change (#2378's review).
-const ONLY_THIS_ITEM = 'Only this item changes: the other items of this list keep their type.';
+// Said with the question about the caret's item alone, where the level can't change, with whose mark
+// is beside it (#2378's review).
+const ONLY_THIS_ITEM = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `The change is beside ${whose} ${what === 'change' ? 'pending change' : what}. Only this item changes: the other items of this list keep their type.`;
+// What the list commands say where a level of more than six items beside another person's comment or
+// highlight changes the caret's item alone: the number of items keeps the rest (#2378's third review).
+const ITEMS_MANY = (whose: string, what: 'change' | 'comment' | 'highlight' | 'mark') =>
+  `Only this item changed: with Track Changes on, a list of more than six items beside ${whose} ${what} changes one item at a time.`;
 // What a task box says when it can't change, for a click and for Check Item alike.
 const CHANGE_IN_WAY = 'A pending change in this item is in the way. Accept or reject it first.';
 const BOX_STUCK = "This box can't be changed here. Turn off Track Changes to change it.";
@@ -1557,8 +1563,15 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
             mark.segments.every(({ open }) => open.from > found!.ranges[i]!.from),
         );
       };
+      // Runs of items, one or more of them with lines under it: the format refuses to write a run
+      // beside another range, whose line breaks the run's replacement takes (`BREAK_PENDING`),
+      // after a whole check of the file, seconds in a large one; not asked of it (#2378's third
+      // review). The item the caret is in changes alone, as where it refuses.
+      const mixed = (runs: readonly Range[]) =>
+        runs.length > 1 && runs.some((run) => run.from < run.to);
       let levelSays: string | undefined;
       if (level && theirs.length > 0 && !level.every((_, i) => fits(i))) levelSays = '';
+      else if (level && mixed(runsOf(level))) levelSays = '';
       else if (
         level &&
         editable() &&
@@ -1586,23 +1599,32 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const clean = level.filter((_, i) => i !== mine && fits(i));
         // A write, made where the format makes it, or its refusal.
         const tried = (ranges: readonly Range[]): boolean | string => {
+          const runs = runsOf(ranges);
+          if (mixed(runs)) return '';
           try {
-            const { changes, intent } = writeRanges(runsOf(ranges), op, true);
+            const { changes, intent } = writeRanges(runs, op, true);
             return put(changes, 'format.block', true, intent);
           } catch (error) {
             if (!(error instanceof EditError)) throw error;
             return error.message;
           }
         };
+        // Past six items the group is written as replacements of its runs, which reach the items
+        // that hold their marks: not asked of the format (#2378's second review).
+        const reaches = level.length > 6 && level.some((_, i) => !fits(i));
+        // Where only comments or highlights of theirs are there, past six items it is the number of
+        // items that keeps the rest: a replacement of their runs would take the comment in, which
+        // the writes item by item, up to six, keep live. The notice says so (#2378's third review).
+        const many =
+          level.length > 6 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl');
         const told = (done: boolean, count: number) => {
-          if (done && count < level.length) notice(ITEMS_LEFT(...whoseMarks(theirs)));
+          if (done && count < level.length) {
+            notice((many ? ITEMS_MANY : ITEMS_LEFT)(...whoseMarks(theirs)));
+          }
           return done;
         };
         // The caret's item with every clean one, then the caret's item alone: one write each.
         const group = [level[mine]!, ...clean].sort((a, b) => a.from - b.from);
-        // Past six items the group is written as replacements of its runs, which reach the items
-        // that hold their marks: not asked of the format (#2378's second review).
-        const reaches = level.length > 6 && level.some((_, i) => !fits(i));
         if (group.length > 1 && group.length < level.length && fits(mine) && !reaches) {
           const done = tried(group);
           if (typeof done === 'boolean') return told(done, group.length);
@@ -1627,7 +1649,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
             new EditError(asked, 'would-hide-marks'),
             { ranges: [{ from: caret.from, to: caret.to }], op },
             'format.block',
-            ONLY_THIS_ITEM,
+            ONLY_THIS_ITEM(...whoseMarks(theirs)),
           )
         ) {
           return true;
