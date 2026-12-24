@@ -566,3 +566,94 @@ describe('a step of yours the other author took out with yours below it (#2490, 
     });
   }
 });
+
+describe('Undo of a step another person touched, by its text alone, and nothing else (the review of #2541)', () => {
+  const body = (editor: Editor) => {
+    const text = editor.view.state.doc.toString();
+    return text.slice(0, parse(text).ledgerRange?.from ?? text.length);
+  };
+
+  it("Bo's Undo of his paste leaves two of Ada's suggestions side by side apart (C1)", () => {
+    const doc =
+      'Intro <!--ins k3x9-->new <!--/k3x9--><!--ins h4kz-->words <!--/h4kz-->here.\n\napples pears\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: ada, at: 2026-11-01T10:00Z}\n  h4kz: {by: ada, at: 2026-11-01T10:00Z, note: Second reason}\n-->\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    const at = doc.indexOf('apples') + 3;
+    B.view.dispatch({
+      changes: { from: at, insert: 'QJ K' },
+      selection: { anchor: at + 4 },
+      userEvent: 'input.paste',
+    });
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, at + 1, 'X');
+    forward(sentA, B, 'ada');
+    for (let round = 0; round < 2; round++) {
+      undoSayingWhy(B.view);
+      parsed(B);
+      forward(sentB, A, 'bo');
+      expect(body(B)).toContain('<!--ins k3x9-->new <!--/k3x9--><!--ins h4kz-->words <!--/h4kz-->');
+      expect(parse(B.view.state.doc.toString()).ledger.marks.h4kz?.note).toBe('Second reason');
+      expect(newestView(B.view.state.doc.toString()).text).toContain('appXles pears');
+      if (round === 0) {
+        redoSayingWhy(B.view);
+        parsed(B);
+        forward(sentB, A, 'bo');
+      }
+    }
+  });
+
+  it("Bo's Undo of his Reject of Ada's deletion puts her deletion back, with its entry (C2)", () => {
+    const doc = 'apples pears\n\nNext para.\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    A.view.dispatch({ selection: { anchor: 7, head: 12 } });
+    runScopeHandlers(A.view, new KeyboardEvent('keydown', { key: 'Backspace' }), 'editor');
+    parsed(A);
+    forward(sentA, B, 'ada');
+    const deletion = parse(B.view.state.doc.toString()).marks.find((m) => m.kind === 'del')!;
+    B.reject(deletion.id);
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, A.view.state.doc.toString().indexOf('pears') + 2, 'X');
+    forward(sentA, B, 'ada');
+    undoSayingWhy(B.view);
+    parsed(B);
+    const text = B.view.state.doc.toString();
+    // Her deletion stands again, with its entry: no untracked deletion of `pears`.
+    const back = parse(text).marks.find((m) => m.id === deletion.id);
+    expect(back?.kind).toBe('del');
+    expect(parse(text).ledger.marks[deletion.id]?.by).toBe('ada');
+    expect(parse(text).warnings).toEqual([]);
+    expect(text).toContain('pears');
+  });
+
+  it("Bo's Undo of his Accept of Ada's insertion puts her insertion back, with its entry (C2)", () => {
+    const doc = 'apples pears\n\nNext para.\n';
+    const sentA: ChangeSet[] = [];
+    const sentB: ChangeSet[] = [];
+    const A = window(doc, 'ada', true, sentA);
+    const B = window(doc, 'bo', false, sentB);
+    typeIn(A, doc.indexOf('pears'), 'new ');
+    forward(sentA, B, 'ada');
+    const insertion = parse(B.view.state.doc.toString()).marks.find((m) => m.kind === 'ins')!;
+    B.accept(insertion.id);
+    parsed(B);
+    forward(sentB, A, 'bo');
+    typeIn(A, A.view.state.doc.toString().indexOf('new') + 1, 'X');
+    forward(sentA, B, 'ada');
+    const before = B.view.state.doc.toString();
+    undoSayingWhy(B.view);
+    parsed(B);
+    const text = B.view.state.doc.toString();
+    // Not a silent no-op: her insertion stands again.
+    expect(text).not.toBe(before);
+    expect(parse(text).marks.some((m) => m.id === insertion.id)).toBe(true);
+    expect(parse(text).ledger.marks[insertion.id]?.by).toBe('ada');
+    expect(parse(text).warnings).toEqual([]);
+  });
+});

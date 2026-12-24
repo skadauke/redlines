@@ -88,6 +88,11 @@ interface StepMeta {
   person: string | null;
   marks: readonly string[];
   touchedBy: string | null;
+  /**
+   * Whether the step is typing or deleting with Track Changes off (its intent says so): only such a
+   * step is taken back by its text alone (`untrackedBack`). A decision or a comment is not.
+   */
+  untracked?: boolean;
   /** Whether another person typed inside the step's text, which rejecting its marks would take. */
   tainted?: boolean;
   /** Which of its marks that was typed inside: rejecting the others takes nobody's typing. */
@@ -128,6 +133,8 @@ interface DeletedText {
 export interface StepInfo {
   person: string | null;
   marks: readonly string[];
+  /** The step's edits are the person's, made with Track Changes off (no decision, no comment). */
+  untracked?: boolean;
   deleted?: readonly DeletedText[];
   entries?: Readonly<Record<string, LedgerNote>>;
 }
@@ -720,6 +727,7 @@ function metaOf(config: Required<HistoryConfig>, tr: Transaction): StepMeta {
     person: info.person,
     marks: info.marks,
     touchedBy: null,
+    ...(info.untracked ? { untracked: true } : {}),
     deleted: info.deleted,
     entries: info.entries,
   };
@@ -1087,8 +1095,10 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
           other.segments.length === 1 &&
           other.segments[0]!.close?.to === seg.open.from &&
           !before.marks.some((was) => was.id === mark.id && was.segments.length > 1) &&
-          other.entry.by === mark.entry.by &&
-          other.entry.at === mark.entry.at,
+          // The same entry, whole: one suggestion, not two of one person's (the review of #2541).
+          JSON.stringify(other.entry) === JSON.stringify(mark.entry) &&
+          // Parted by this step: not side by side before it, as two suggestions can stand.
+          !adjacentIn(before, other.id, mark.id),
       );
       if (!prev) continue;
       const close = prev.segments[0]!.close!;
@@ -1115,6 +1125,25 @@ function markersLeft(event: HistEvent, state: EditorState): ChangeSet | null {
     return null;
   }
   return changes;
+}
+
+/** `selection` with its points no further than `length`: the last resort, after mapping. */
+function within(selection: EditorSelection, length: number): EditorSelection {
+  if (selection.ranges.every((range) => range.to <= length)) return selection;
+  return EditorSelection.create(
+    selection.ranges.map((range) =>
+      EditorSelection.range(Math.min(range.anchor, length), Math.min(range.head, length)),
+    ),
+    selection.mainIndex,
+  );
+}
+
+/** Whether mark `first` ends right where mark `next` starts in `parsed`, both single parts. */
+function adjacentIn(parsed: Parsed, first: string, next: string): boolean {
+  const a = parsed.marks.find((mark) => mark.id === first);
+  const b = parsed.marks.find((mark) => mark.id === next);
+  if (!a || !b) return false;
+  return a.segments.some((x) => b.segments.some((y) => x.close?.to === y.open.from));
 }
 
 /**
@@ -1470,6 +1499,7 @@ class HistoryState {
             person: lastEvent.meta.person ?? event.meta.person,
             marks: [...lastEvent.meta.marks, ...event.meta.marks],
             touchedBy: lastEvent.meta.touchedBy,
+            ...(lastEvent.meta.untracked && event.meta.untracked ? { untracked: true } : {}),
             ...joinedDeleted(lastEvent.meta, event),
           },
         ),
@@ -1652,7 +1682,15 @@ class HistoryState {
         side === DONE && !!event.meta.person && !event.meta.touchedBy && breaksFile(event, state);
       const touched = (side === DONE && !!event.meta.person && !!event.meta.touchedBy) || broken;
       const personal = touched ? takenBack(event, state) : null;
-      if (personal === 'nothing') {
+      // Taken back by its text alone, the step writes nothing: what it left now serves the marks
+      // that stand (its line break, an opener's carrier). Nothing of it is left (the review of
+      // #2541: else its Redo writes the break a second time).
+      const back =
+        touched && personal === null && !event.meta.marks.length && event.meta.untracked
+          ? untrackedBack(event, state, state.facet(historyConfig))
+          : null;
+      const writesNothing = !!back && back.apply(state.doc).eq(state.doc);
+      if (personal === 'nothing' || writesNothing) {
         // Nothing of the step is left: Undo goes on to the step below, with no message. The steps
         // below stand where the step's recorded way back would leave the text; nothing is written
         // for it, so they are mapped back over that to the text as it stands, as in `withoutDead`
@@ -1702,14 +1740,16 @@ class HistoryState {
       // As recorded, or made again with its ledger from its notes (`plainWay`).
       const changes = personal
         ? event.changes
-        : ((touched && !event.meta.marks.length
-            ? untrackedBack(event, state, state.facet(historyConfig))
-            : null) ?? plainWay(event, state));
+        : (back ?? plainWay(event, state));
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
+      // The selection it had is mapped over the same difference: it is in the recorded text.
+      let startSelection = event.startSelection;
       if (!personal && changes !== event.changes) {
-        rest = addMappingToBranch(rest, difference(state.doc, event.changes, changes));
+        const moved = difference(state.doc, event.changes, changes);
+        rest = addMappingToBranch(rest, moved);
+        if (startSelection) startSelection = within(startSelection.map(moved), changes.newLength);
       }
       if (personal) {
         // The steps below are where the step's own way back would leave the text (`rest` is mapped
@@ -1753,7 +1793,7 @@ class HistoryState {
       }
       const spec = {
         changes,
-        selection: event.startSelection,
+        selection: startSelection,
         effects: event.effects,
         annotations: [
           fromHistory.of({

@@ -3,6 +3,9 @@
 // each other's text, with Undo and Redo by either, Track Changes on or off for each (the review of
 // #2490, round 3). Undo and Redo never throw: a step taken back as nothing, or dropped as dead, maps
 // the steps below it to the text as it stands. Seeded: the walks the review found throwing are in it.
+// Since the review of #2541 the walks also accept and reject the other's marks, have two
+// suggestions of one person made in the same minute, one with a note, and end with Undo all and Redo
+// all in each window; an Undo never takes away a mark of another person or changes its entry.
 import { Transaction, type ChangeSet } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { parse } from '@redlines/format';
@@ -79,7 +82,31 @@ const DOCS = [
   crlf('- apples\n- pears\n'),
   'Intro <!--ins k3x9-->new <!--/k3x9-->text.\n\n- one\n- apples pears\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: bo, at: 2026-11-01T10:00Z}\n-->\n',
   '```\n<!-- redlines\n```\n\n> apples\n',
+  // Two of Ada's suggestions side by side, made in the same minute, one with a note (#2541's C1).
+  'Intro <!--ins k3x9-->new <!--/k3x9--><!--ins h4kz-->words <!--/h4kz-->here.\n\napples pears\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  k3x9: {by: ada, at: 2026-11-01T10:00Z}\n  h4kz: {by: ada, at: 2026-11-01T10:00Z, note: Second reason}\n-->\n',
+  // Bo's deletion and insertion, for the decisions.
+  'apples <!--del b5b5 old -->pears <!--ins b6b6-->new<!--/b6b6--> plums\n\nNext.\n\n<!-- redlines\nversion: 1\npeople:\n  ada: {name: Ada Lovelace}\n  bo: {name: Bo Chen}\nmarks:\n  b5b5: {by: bo, at: 2026-11-01T10:00Z}\n  b6b6: {by: bo, at: 2026-11-01T10:00Z}\n-->\n',
 ];
+
+/**
+ * What an Undo in `person`'s window took of another person's suggestions: one with a note gone
+ * (joined into another, #2541's C1), or the entry of one that stands changed. Other losses in these
+ * long walks are older than #2541 and are their own issue (#2461).
+ */
+function tookOthers(before: string, after: string, person: string): string | null {
+  const was = parse(before);
+  const now = parse(after);
+  for (const mark of was.marks) {
+    if (mark.entry.by === person || mark.kind === 'cmt') continue;
+    const entry = JSON.stringify(was.ledger.marks[mark.id]);
+    if (!now.marks.some((m) => m.id === mark.id)) {
+      if (was.ledger.marks[mark.id]?.note !== undefined) return `${mark.id}, with its note, gone`;
+    } else if (now.ledger.marks[mark.id] && JSON.stringify(now.ledger.marks[mark.id]) !== entry) {
+      return `${mark.id}'s entry changed`;
+    }
+  }
+  return null;
+}
 
 /** The places in the body a caret can be: not inside a marker. */
 function bodyPositions(text: string): number[] {
@@ -136,9 +163,33 @@ function walk(w: number): string | null {
       } else if (r < 0.55) {
         act = 'paste';
         typeIn(editor, at, who === 'A' ? 'xy z' : 'QJ K', 'input.paste');
-      } else if (r < 0.8) {
+      } else if (r < 0.62) {
+        // A decision on a mark of the other window's person.
+        const mine = who === 'A' ? 'ada' : bPerson;
+        const theirs = parse(editor.view.state.doc.toString()).marks.filter(
+          (mark) => mark.kind !== 'cmt' && mark.entry.by !== mine,
+        );
+        act = rnd() < 0.5 ? 'accept' : 'reject';
+        const mark = theirs.length ? pick(theirs) : null;
+        if (mark) {
+          try {
+            if (act === 'accept') editor.accept(mark.id);
+            else editor.reject(mark.id);
+          } catch (error) {
+            // A decision the format refuses is no part of this walk.
+            if (!(error instanceof Error) || error.name !== 'EditError') throw error;
+          }
+        }
+      } else if (r < 0.85) {
         act = 'undo';
+        const before = editor.view.state.doc.toString();
         if (undoDepth(editor.view.state) > 0) undoSayingWhy(editor.view);
+        const took = tookOthers(
+          before,
+          editor.view.state.doc.toString(),
+          who === 'A' ? 'ada' : bPerson,
+        );
+        if (took) return `w${w} step ${k} ${who} undo took another person's: ${took}`;
       } else {
         act = 'redo';
         if (redoDepth(editor.view.state) > 0) redoSayingWhy(editor.view);
@@ -149,6 +200,31 @@ function walk(w: number): string | null {
       else forward(sentB, A, bPerson);
     } catch (error) {
       return `w${w} step ${k} ${who} ${act}: ${String(error).slice(0, 160)}`;
+    }
+  }
+  // Undo all, then Redo all, in each window.
+  for (const [who, editor, person] of [
+    ['A', A, 'ada'],
+    ['B', B, bPerson],
+  ] as const) {
+    try {
+      for (let n = 0; n < 80 && undoDepth(editor.view.state) > 0; n++) {
+        const before = editor.view.state.doc.toString();
+        undoSayingWhy(editor.view);
+        parsed(editor);
+        const took = tookOthers(before, editor.view.state.doc.toString(), person);
+        if (took) return `w${w} ${who} undo all took another person's: ${took}`;
+        if (who === 'A') forward(sentA, B, 'ada');
+        else forward(sentB, A, bPerson);
+      }
+      for (let n = 0; n < 80 && redoDepth(editor.view.state) > 0; n++) {
+        redoSayingWhy(editor.view);
+        parsed(editor);
+        if (who === 'A') forward(sentA, B, 'ada');
+        else forward(sentB, A, bPerson);
+      }
+    } catch (error) {
+      return `w${w} ${who} undo all, redo all: ${String(error).slice(0, 160)}`;
     }
   }
   expect(A.view.state.doc.toString(), `w${w}: the windows differ`).toBe(

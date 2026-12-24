@@ -234,7 +234,25 @@ function stepInfo(tr: Transaction): StepInfo {
     'tracking' in intent
       ? intent.tracking
       : intent.kind === 'move' || intent.kind === 'widened-paste';
-  if (!person || !tracked) return { person, marks: [] };
+  // Typing, deleting or pasting with Track Changes off: what Undo may take back by its text alone.
+  const untracked = 'tracking' in intent && !intent.tracking;
+  if (!person || !tracked) {
+    // A decision's step keeps the entries of the marks it took away, for its Undo to write them
+    // back when another person's edit has since changed the ledger (the review of #2541).
+    const decided =
+      !('tracking' in intent) &&
+      (() => {
+        const before = tr.startState.field(parsedField, false);
+        const after = tr.state.field(parsedField, false);
+        return before && after ? markNotes(before, after) : undefined;
+      })();
+    return {
+      person,
+      marks: [],
+      ...(untracked ? { untracked } : {}),
+      ...(decided && Object.keys(decided).length ? { entries: decided } : {}),
+    };
+  }
   const before = tr.startState.field(parsedField, false);
   const after = tr.state.field(parsedField, false);
   if (!before || !after) return { person, marks: [] };
