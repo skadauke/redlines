@@ -36,10 +36,10 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
     doc.startsWith('-   ') ||
     // A numbered item's space and tab, read as the item's text by the writer (#2191).
     (doc.startsWith('1.') && paste === ' \tpqc\n \tpqd') ||
-    // A quoted item's tab lines, and a quote's tab lines with a blank line between them: the
-    // code written whole reads otherwise there, and the narrower write takes Bo's change in (#2191).
+    // A quoted item's tab lines: the code written whole reads otherwise there, and the narrower
+    // write takes Bo's change in (#2191). (A quote's tab lines with a blank line between them are
+    // out of the quote after it, code at the top level, written whole: #2518.)
     (doc.startsWith('> -') && !paste.startsWith('    ')) ||
-    (/^>(?: |)pa/.test(doc) && paste.includes('\n\n')) ||
     // Two lines of four spaces and a tab in a bullet or a numbered item: the second line is the
     // item's text by its indentation, and the list is replaced, at the base too (#2191).
     (/^(?:- pa|1\.)/.test(doc) && paste === '    \tpqc\n    \tpqd');
