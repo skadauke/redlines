@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { acceptAll, acceptMarks, rejectAll, rejectMarks } from './decide.ts';
+import { accept, acceptAll, acceptMarks, reject, rejectAll, rejectMarks } from './decide.ts';
 import { EditError } from './errors.ts';
 import { expectSound, readAs, readsAsNewest } from './oracle.ts';
 import { parse } from './parse.ts';
@@ -54,6 +54,21 @@ const SHAPES: [string, string, string][] = [
     'Dee’s insertion inside Cy’s, Dee’s closing after the word and Cy’s at the line’s end',
     '- a <!--ins n8fx-->is <!--ins k3x9-->x\n- bee<!--/k3x9--> cat<!--/n8fx-->\n',
     '- a <!--ins n8fx-->is <!--ins k3x9-->x<!--del k3x7 \\n- bee--><!--/k3x9--><!--split k3x8-->\n-  cat<!--/n8fx-->\n',
+  ],
+  [
+    'a nested item',
+    '- top\n  - a <!--ins n8fx-->is\n  - bee<!--/n8fx--> cat\n',
+    '- top\n  - a <!--ins n8fx-->is<!--del k3x7 \\n  - bee--><!--/n8fx--><!--split k3x8-->\n  -  cat\n',
+  ],
+  [
+    'a task item',
+    '- [ ] a <!--ins n8fx-->is\n- [ ] bee<!--/n8fx--> cat\n',
+    '- [ ] a <!--ins n8fx-->is<!--del k3x7 \\n- [ ] bee--><!--/n8fx--><!--split k3x8-->\n- [ ]  cat\n',
+  ],
+  [
+    'their insertion over three lines',
+    '- a <!--ins n8fx-->is\n- mid\n- bee<!--/n8fx--> cat\n',
+    '- a <!--ins n8fx-->is\n- mid<!--del k3x7 \\n- bee--><!--/n8fx--><!--split k3x8-->\n-  cat\n',
   ],
   [
     'an item, their closer a space later',
@@ -133,6 +148,38 @@ function expectOneSuggestion(doc: string, after: string, word: string) {
     expect(bodyOf(applyChanges(after, rejectMarks(after, ids)))).toBe(bodyOf(doc));
     const kept = applyChanges(after, acceptMarks(after, ids));
     expect(readAs(newestView(kept).text)).toBe(readAs(newestView(doc).text.replace(word, '')));
+    // Decided by its id alone, either half decides both, as a move's halves are; the other id is
+    // then gone, as any decided mark's is.
+    const other = pair.find((m) => m.id !== mark.id)!.id;
+    for (const [one, both] of [
+      [accept, acceptMarks],
+      [reject, rejectMarks],
+    ] as const) {
+      const decided = applyChanges(after, one(after, mark.id));
+      expect(decided).toBe(applyChanges(after, both(after, ids)));
+      expect(() => one(decided, other)).toThrow(
+        expect.objectContaining({ code: 'unknown-id' }) as Error,
+      );
+    }
+  }
+}
+
+/** Not the pair: its halves by two people, or a group with a third mark (a hand-edited file). */
+function expectDecidedAlone(after: string) {
+  const parsed = parse(after);
+  const [del, split] = ['del', 'split'].map((kind) =>
+    parsed.marks.find((mark) => mark.entry.by === 'bo' && mark.kind === kind)!,
+  );
+  const twoPeople = after.replace(`  ${split!.id}: {by: bo,`, `  ${split!.id}: {by: ada,`);
+  const group = del!.entry.group!;
+  const third = after
+    .replace('<!--/n8fx-->', '<!--/n8fx--><!--ins q9zz-->!<!--/q9zz-->')
+    .replace(/(\nmarks:(\r?\n))/, `$1  q9zz: {by: bo, at: 2026-10-31T09:30Z, group: ${group}}$2`);
+  for (const file of [twoPeople, third]) {
+    expect(file).not.toBe(after);
+    const left = parse(applyChanges(file, reject(file, del!.id))).marks.map((mark) => mark.id);
+    expect(left).toContain(split!.id);
+    expect(left).not.toContain(del!.id);
   }
 }
 
@@ -152,6 +199,7 @@ describe('deleting the first word of a line in front of another person’s close
         expectSound(shape, after);
         expectDecisions(doc, after, 'bee');
         expectOneSuggestion(doc, after, 'bee');
+        expectDecidedAlone(after);
       });
       it(`${shape}, ${eol}: a letter of the word is written as before`, () => {
         const one = write(doc, at + 1, at + 2);

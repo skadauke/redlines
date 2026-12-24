@@ -5855,7 +5855,12 @@ puts `version: 1`.
     not part of one. A client shows a suggestion as one card and accepts or rejects all its marks in
     one step, or none of them when one can't be decided. A decision asked of one mark of a
     suggestion by its id (the command line's `accept` and `reject`, an agent's or a script's) is
-    the decision of the whole suggestion: its marks may read right only together (#2161).
+    the decision of the whole suggestion: its marks may read right only together (#2161). The
+    library's own `accept` and `reject` of one id decide one mark, but for the pair a deletion at a
+    line's text start in front of another person's closer is written as (§3.4, #2472): one
+    author's deletion whose old text starts with a line break, and a split of the same group, and
+    of nothing else, right after the closers that follow it. Either id decides both, as a move's
+    halves are decided together.
   - `move`: the id of the other half of a move, a deletion and an insertion that the editor shows
     as "Moved" and Word export writes as `w:moveFrom` and `w:moveTo`.
   - `parts`: for a substitution made by Simplify markup, a literal copy of the marked-up region it
