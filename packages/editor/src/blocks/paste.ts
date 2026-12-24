@@ -40,6 +40,7 @@ import {
   textEnd,
   textStart,
 } from './edits.ts';
+import { parsedField } from '../tracked/field.ts';
 import { trackingField } from '../tracked/typing.ts';
 import { EMPTY_ITEM } from './empty-item.ts';
 import { openBlock } from './open.ts';
@@ -568,22 +569,6 @@ function listByLines(state: EditorState, pos: number): { from: number; to: numbe
   return { from: doc.line(start).from + quote.length, to: doc.line(end).to };
 }
 
-/**
- * Whether the list at `pos` holds a task. There, where the tracked layer has no fine form for
- * pasted items, the paste goes in as text, as it did before #1876: a widened change of a task can
- * start between its marker and its box, which #1993 settles in the format (#2043).
- */
-export function inTaskList(
-  state: EditorState,
-  pos: number,
-  clock: ParseClock = parseClock(),
-): boolean {
-  const list = outermostList(state, pos, clock);
-  if (!list) return false;
-  const text = state.sliceDoc(state.doc.lineAt(list.from).from, list.to);
-  return /^[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t]|$)/m.test(text);
-}
-
 function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
@@ -666,6 +651,76 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     selection: EditorSelection.single(at + insert.length),
     userEvent,
   });
+  // A task pasted first into an item that is no task, with Track Changes on: its box would be new
+  // text right behind the item's marker, where the change's opener would stand between them and a
+  // reader with GFM's task lists draws no checkbox (format §3.3). The item's marker is written
+  // again with the pasted items, so that the change holds it and the box stays behind it (#2043).
+  const markFrom = item.node.getChild('ListMark')?.from;
+  const boxFirst =
+    !!state.field(trackingField, false) && !item.task && !!pasted[0]?.box && markFrom !== undefined;
+  // Only where the change stays in the item: the previous item's end is where it starts, so a
+  // list's first item keeps the plan it had (a change from the list's start is the list's
+  // replacement, which would take any pending mark in it: the review of #2522).
+  // (Past the quote marks of the item's line, which a list in a quote has between its items.)
+  let before = item.node.prevSibling;
+  while (before?.name === 'QuoteMark') before = before.prevSibling;
+  const prevItem = before?.name === 'ListItem' ? before : null;
+  const above = item.line.number > 1 ? doc.line(item.line.number - 1) : null;
+  const prevEnd = above?.to ?? -1;
+  const tightAfterPrev =
+    !!prevItem &&
+    !!above &&
+    above.to > prevItem.from &&
+    above.from <= prevItem.to &&
+    !/^[ \t>]*$/.test(above.text) &&
+    // Only after a line of the previous item's paragraph: after a fence, code, a table, a quote or
+    // a nested list the new items would read otherwise (the review of #2522, round 2).
+    prevItem.lastChild?.name === 'Paragraph' &&
+    doc.lineAt(prevItem.lastChild.to).number === above.number;
+  // A list's first item: the change starts at the list's start, and is the list's replacement,
+  // made only where no pending mark or comment is in the list, the author's own neither (rejecting
+  // the paste would take her earlier words with it, #2186's kind).
+  const list = item.node.parent;
+  const listClear =
+    !prevItem &&
+    !!list &&
+    !state
+      .field(parsedField, false)
+      ?.marks.some((mark) =>
+        mark.segments.some(
+          ({ open, close }) => open.from < list.to && (close?.to ?? open.to) > list.from,
+        ),
+      );
+  const markerHeld = tightAfterPrev || listClear;
+  // Tasks that hold code (a fence or indented code, past the quote marks of each line), in a list
+  // that holds a task: no tracked write puts them behind the item's marker with the box after it,
+  // so the paste takes the text way, as it did before #2043 there (the review of #2522, round 2;
+  // #2545). In a list with no task it keeps the plan it had.
+  let listTask = false;
+  for (let child = item.node.parent?.firstChild; child; child = child.nextSibling) {
+    if (child.name === 'ListItem' && child.getChild('Task')) listTask = true;
+  }
+  const codeItems =
+    boxFirst &&
+    /\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(
+      items(0)
+        .map((c) => sep + c)
+        .join('')
+        .replace(/\n(?:[ \t]*>[ \t]?)*/g, '\n'),
+    );
+  const holdsCode = codeItems && listTask;
+  const withMarker = (to: number, after = '') => {
+    const insert =
+      items(0)
+        .map((c, i) => (i === 0 ? c.slice(item.indent.length) : sep + c))
+        .join('') + after;
+    return {
+      changes: [{ from: markFrom!, to, insert }],
+      selection: EditorSelection.single(markFrom! + insert.length - after.length),
+      userEvent: 'input.paste' as const,
+      caretAfterText: { from: markFrom!, text: insert.slice(0, insert.length - after.length) },
+    };
+  };
 
   if (empty) {
     // Only on the item's own line (not on a line after it), with the caret behind its marker and
@@ -680,6 +735,8 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     if (head < (box?.to ?? markEnd) || head > at || state.sliceDoc(head, at).trim()) return null;
     const spaced = /[ \t]$/.test(state.sliceDoc(line.from, at));
     if (!spaced && state.field(trackingField, false)) return null;
+    if (holdsCode) return null;
+    if (boxFirst && markerHeld) return withMarker(at);
     return done(at, (spaced ? '' : ' ') + inPlace() + rest());
   }
   // The start of a later paragraph of the item: no item of its own to put them before, so the
@@ -691,6 +748,22 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const box = item.node.getChild('Task');
     const copy = box ? state.sliceDoc(box.from, block.text.from) : '';
     const tail = `${sep}${item.indent}${markerAt(pasted.length)}${item.after}${copy}`;
+    // At the start of an item after another, the pasted items go in as new items at the end of the
+    // previous one, and the item is left as it is: its marker stays out of the change.
+    if (holdsCode) return null;
+    if (boxFirst && listClear) return withMarker(start, tail);
+    // (Not for code items, which no insertion holds there: the write would widen to the list.)
+    if (boxFirst && tightAfterPrev && !codeItems) {
+      const insert = items(0)
+        .map((c) => sep + c)
+        .join('');
+      return {
+        changes: [{ from: prevEnd, insert }],
+        selection: EditorSelection.single(prevEnd + insert.length),
+        userEvent: 'input.paste',
+        caretAfterText: { from: prevEnd, text: insert },
+      };
+    }
     const insert = inPlace() + rest();
     return {
       changes: [{ from: start, insert: insert + tail }],
