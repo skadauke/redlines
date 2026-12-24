@@ -1126,7 +1126,8 @@ export function pendingInTheWay(error: EditError): boolean {
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
     error.message === GRID_THEIRS ||
-    error.message === THEIRS_FIRST
+    error.message === THEIRS_FIRST ||
+    error.message.startsWith(TAKES_THEIRS)
   );
 }
 
@@ -6634,17 +6635,197 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
+    const lead = leadWrittenAsNothing(text, edits, ctx, written);
+    const kept = () => keptOut(text, edits, ctx, written, writeOf, () => recorded.replay());
+    let outside: TrackedEdits | undefined;
+    if (!lead) {
+      try {
+        outside = foldsAround(text, edits, written, ctx);
+      } catch (error) {
+        // Asked only where no other write keeps their marks out either.
+        outside = error instanceof EditError ? kept() : undefined;
+        if (!outside) throw error;
+      }
+    }
     return besideGrid(
       text,
       ctx,
-      leadWrittenAsNothing(text, edits, ctx, written) ??
-        keptOut(text, edits, ctx, written, writeOf, () => recorded.replay()) ??
-        written,
+      lead ?? outside ?? kept() ?? written,
       () => edits,
       () =>
         edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
     );
   });
+}
+
+/** The first words of the refusal of a write that would take another person's change around the
+ * edit into the author's (#2472): the editor asks to accept their change first. */
+export const TAKES_THEIRS = 'Tracking this change would take';
+
+/** Whether a write may fold another person's change that holds the edit (#2472); off only in the
+ * test that compares with the writes before it. */
+let askAround = true;
+
+/** `run` as the writer wrote before #2472. */
+export function withoutAskAround<T>(run: () => T): T {
+  const was = askAround;
+  askAround = false;
+  try {
+    return run();
+  } finally {
+    askAround = was;
+  }
+}
+
+/** Whether only a line's containers (quote markers, a list's marker, a task's box) and markers of
+ * changes stand in front of `at` on its line. */
+function atTextStart(text: string, at: number): boolean {
+  const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at).replace(/<!--[^]*?-->/g, '');
+  return /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?$/.test(line);
+}
+
+/**
+ * A write that takes into its old text another person's pending insertion or replacement whose
+ * new text holds every edit (#2472): the text from a line's start to their closer deleted, where
+ * the fine form would start the rest of the line with their closer, an HTML block. Accepting the
+ * author's change would accept theirs. It is written instead as a deletion of the line break and
+ * the word inside their text, and the author's own line break after their closer
+ * (`is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->⏎-  cat`), where that reads as the
+ * newest view in every order and keeps their marks; where it doesn't, it is refused with words
+ * that name whose changes it would take, and the ids of those marks, which the editor asks to
+ * accept first. Nothing where the write keeps their marks.
+ */
+function foldsAround(
+  text: string,
+  edits: readonly TextChange[],
+  written: TrackedEdits,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  // Deletions only: text typed or pasted there is #2472's next step (a paste of items falls back
+  // to other writes when a step is refused).
+  if (!askAround || edits.length === 0 || written.changes.length === 0) return;
+  if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
+  const from = edits.reduce((least, edit) => Math.min(least, edit.from), Infinity);
+  const to = edits.reduce((most, edit) => Math.max(most, edit.to), -Infinity);
+  // Cheap first: at a line's text start, and a write that reaches back past the edit (a fine
+  // deletion's markers stand at it): no other key reads the marks again.
+  if (!atTextStart(text, from) || !written.changes.some((change) => change.from < from)) return;
+  const parsed = parse(text);
+  // Their change holds the edits, and the write changes its opener.
+  const around = parsed.marks.filter(
+    (mark) =>
+      mark.entry.by !== ctx.author.handle &&
+      (mark.kind === 'ins' || mark.kind === 'sub') &&
+      // A move's copy is taken whole, with its other half, by design (#1517).
+      mark.entry.move === undefined &&
+      mark.segments.some(
+        (segment) =>
+          segment.close !== undefined &&
+          segment.open.to <= from &&
+          to <= segment.close.from &&
+          // (All of their text taken is no edit inside it: a move's copy deleted whole, say.)
+          !(from <= segment.content.from && to >= segment.close.from) &&
+          atTextStart(text, from) &&
+          written.changes.some(
+            (change) => change.from < segment.open.to && segment.open.from < change.to + 1,
+          ),
+      ),
+  );
+  if (around.length === 0) return;
+  const after = parse(applyChanges(text, written.changes));
+  const folded = around.filter(
+    (mark) => !after.marks.some((m) => m.id === mark.id && m.kind === mark.kind),
+  );
+  if (folded.length === 0) return;
+  const outside = breakOutside(text, edits, folded, ctx);
+  if (outside) return outside;
+  const names = [...new Set(folded.map((mark) => mark.entry.by))].map(
+    (by) => `${parsed.ledger?.people.find((person) => person.handle === by)?.name ?? by}’s`,
+  );
+  const whose =
+    names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
+  const changes = folded.length === 1 ? 'pending change' : 'pending changes';
+  throw new EditError(
+    `${TAKES_THEIRS} ${whose} ${changes} into yours.`,
+    'no-legal-placement',
+    folded.map((mark) => mark.id),
+  );
+}
+
+/**
+ * The narrower write of a deletion at a line's text start whose fine form folds `folded`, other
+ * people's changes around it (#2472): the line break before the line and the deleted text, inside
+ * their text, deleted, and the same break typed after their closer, which is then the author's own.
+ * The two are one suggestion (a group), decided together. Only for one deletion followed on its line
+ * by closers of the folded marks, with nothing but white space between, the split after the last of
+ * them; and only where the write keeps their marks, adds no warning, and reads as the newest view,
+ * in the file and in every order of decisions near it.
+ */
+function breakOutside(
+  text: string,
+  edits: readonly TextChange[],
+  folded: readonly MarkRange[],
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const [edit] = edits;
+  if (!edit || edits.length !== 1) return undefined;
+  // Their segments that hold the edit, and the closers of folded marks after it, with only white
+  // space between (Dee's insertion inside Cy's, both closing after the word): the split goes after
+  // the last of them.
+  const holding = folded
+    .flatMap((mark) => mark.segments)
+    .filter((s) => s.close !== undefined && s.open.to <= edit.from && edit.to <= s.close.from);
+  const closers = new Map(holding.map((s) => [s.close!.from, s.close!.to]));
+  let splitAt: number | undefined;
+  for (let at = edit.to; ;) {
+    while (text[at] === ' ' || text[at] === '\t') at++;
+    const end = closers.get(at);
+    if (end === undefined) break;
+    splitAt = at = end;
+  }
+  if (splitAt === undefined) return undefined;
+  // Back over the line's containers and the blank lines above it, to the end of the text before.
+  let brk = text.lastIndexOf('\n', edit.from - 1);
+  while (brk > 0) {
+    const above = text.lastIndexOf('\n', brk - 1);
+    if (!/^[ \t>]*\r?$/.test(text.slice(above + 1, brk))) break;
+    brk = above;
+  }
+  if (brk <= 0) return undefined;
+  if (text[brk - 1] === '\r') brk--;
+  const prefix = text.slice(brk, edit.from);
+  if (holding.some((s) => brk < s.content.from) || prefix.includes('<!--')) return undefined;
+  const plan: TextChange[] = [
+    { from: brk, to: edit.to, insert: '' },
+    { from: splitAt, to: splitAt, insert: prefix },
+  ];
+  // One suggestion: alone, the deletion leaves the word's item without its text, and the split
+  // a line that reads as neither the old nor the new.
+  const group = ctx.group ?? newId(idsIn(text), ctx.random);
+  let written: TrackedEdits;
+  try {
+    written = trackedEdits(text, plan, { ...ctx, group });
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  const result = applyChanges(text, written.changes);
+  const after = parse(result);
+  if (after.warnings.length > parse(text).warnings.length) return undefined;
+  const kept = (mark: MarkRange) =>
+    after.marks.some(
+      (m) => m.id === mark.id && m.kind === mark.kind && m.entry.by === mark.entry.by,
+    );
+  const escapes = (file: string) => file.split('<!-\\-').length;
+  if (!folded.every(kept) || escapes(result) > escapes(text)) return undefined;
+  if (readsOtherMicromark(text, written.changes)) return undefined;
+  const first = written.changes.reduce((least, change) => Math.min(least, change.from), Infinity);
+  const last = written.changes.reduce(
+    (most, change) => Math.max(most, change.from + change.insert.length),
+    -Infinity,
+  );
+  if (ordersReadOtherwiseNear(result, first, last)) return undefined;
+  return written;
 }
 
 /**

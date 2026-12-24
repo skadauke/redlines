@@ -4544,7 +4544,19 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   `|é<!--cmt k3x9-->**b**<!--/k3x9-->|`, #1757). A delimiter typed in the next list item, or in a
   table's separator row, leaves the marker as it was.
 - Text typed next to a pending deletion goes where it is typed, before or after the deleted text,
-  which the editor shows. Text is never typed between a split and its break: it goes in front of
+  which the editor shows. A deletion that is all of a block (a paragraph, a heading, a list of one
+  item, a quote) is an opener alone on its line, whose carrier takes the blank line after it
+  (§3.3), and the newest view has no block there: text typed at its opener, on either side of the
+  deleted text and with no line break in it, goes behind the opener and its carrier, at the start
+  of the next block's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after `pw`, gives
+  `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`): past an item's marker and a task's box, a heading's
+  `#`s and a quote's `>`s, where the block's text starts with a letter or a digit. White space typed there
+  is left out, as at an item's text (§3.2): no view shows it. In front of the opener the text would
+  end the carrier's reach and join the blocks, and rejecting the deletion would bring its text back
+  in the block after (#2547). Text with a line break in it, and text before anything else (a fence,
+  a table, a rule, HTML, indented code, a callout's `[!NOTE]`, a footnote or a link definition,
+  `$$`, a div's `:::`, or text that starts with other syntax), is still written in front of the
+  opener, which joins them (#2565). Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part
   the break, which rejecting the split could then read otherwise: the edit is refused until the
   split is decided, or made with Track Changes on (§3.4), where your own split is typed again with
@@ -5352,6 +5364,28 @@ that the edit would hide in code), is asked about in the same way, never made wi
 edit would take in Bo Chen's pending line break. Accept it and make the edit?" Make Edit accepts the
 changes around it, as above, and tracks the edit on the text that results, as one step.
 
+**A deletion at a line's text start inside another person's pending insertion or replacement**
+whose fine write would take their change into the author's old text (#2472): their first word on
+the line deleted in front of their closer (`- a <!--ins n8fx-->is`⏎`- bee<!--/n8fx--> cat`). There
+the rest of the line would start with their closer, which makes the line an HTML block. It is
+written as a deletion of the line break and the word inside their text, and the author's own line
+break after their closer: `- a <!--ins n8fx-->is<!--del p2bd \n- bee--><!--/n8fx--><!--split k3x9-->`⏎`-  cat`.
+The two are one suggestion, in one group, decided together: alone, the split would leave the line
+reading `- a is cat`, and the deletion an item of the word alone. Where several of their closers
+stand after the word (a person's insertion inside another's), the split goes after the last of
+them that the fine write would take: `…more<!--del p2bd \n- bee--><!--/k3x9--><!--/n8fx--><!--split m2bd-->`.
+Their marks stay where they were, and rejecting the author's two changes gives the file back.
+Where that write doesn't read as the newest view in every order of decisions, or the closer has
+other text before it on the line (`a <!--ins n8fx-->is`⏎`bee cat<!--/n8fx-->`), the editor asks to
+accept, first, only the changes the edit would take, by name: "This edit would take Cy Diaz's
+pending change into yours. Accept it and make the edit?" Every other mark stays as it was. With
+Track Changes off the closer would start the line too. A move's copy is taken whole with its other
+half, as before (#1517), and so is an edit that takes all of their text. Not yet covered (#2472,
+its next steps): the soft-wrapped line with their closer at its end, still asked, where a deletion
+inside their text and the author's replacement of the space after it with a line break would do;
+and, still written as before, which takes their change in too, text typed or pasted at that place
+and the same deletion in front of another person's comment or highlight closer.
+
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret
 (in the same order: its unit, then the units next to it) lets the key be made: Delete before an item
@@ -5958,7 +5992,12 @@ puts `version: 1`.
     not part of one. A client shows a suggestion as one card and accepts or rejects all its marks in
     one step, or none of them when one can't be decided. A decision asked of one mark of a
     suggestion by its id (the command line's `accept` and `reject`, an agent's or a script's) is
-    the decision of the whole suggestion: its marks may read right only together (#2161).
+    the decision of the whole suggestion: its marks may read right only together (#2161). The
+    library's own `accept` and `reject` of one id decide one mark, but for the pair a deletion at a
+    line's text start in front of another person's closer is written as (§3.4, #2472): one
+    author's deletion whose old text starts with a line break, and a split of the same group, and
+    of nothing else, right after the closers that follow it. Either id decides both, as a move's
+    halves are decided together.
   - `move`: the id of the other half of a move, a deletion and an insertion that the editor shows
     as "Moved" and Word export writes as `w:moveFrom` and `w:moveTo`.
   - `parts`: for a substitution made by Simplify markup, a literal copy of the marked-up region it
