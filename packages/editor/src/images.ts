@@ -18,6 +18,7 @@ import {
   parse,
   rejectAll,
   serializeLedger,
+  THEIRS_TAKEN_IN,
   type MarkRange,
   type Parsed,
 } from '@redlines/format';
@@ -41,6 +42,7 @@ import {
   untrackedAskFacet,
   untrackedTitle,
   untrackedWords,
+  wasHeld,
 } from './tracked/ask.ts';
 import {
   RAW_READ_ONLY,
@@ -53,6 +55,10 @@ import { treeThrough } from './blocks/structure.ts';
 
 /** Why an image doesn't go where the caret is in code, which would show the link as it is. */
 export const IMAGE_IN_CODE = "A picture can't go inside code. Put the caret outside it.";
+
+/** What `refusal` gives where the edit at the spot is held for a question, another person's change
+ * in its way (#2445): not there, and the picture tries its other places. Never shown. */
+const THEIRS_IN_WAY = "Another person's pending change is in the way of the picture here.";
 
 /** Why an image doesn't go where it would never be drawn: front matter, HTML, a comment, display math, the inside of a link's address or of another image. Such a place takes it on its own line after its block (`holdSpot`); this is said only where no such line is. */
 export const IMAGE_NOT_DRAWN = 'An image can’t go here: it wouldn’t be drawn.';
@@ -319,7 +325,10 @@ export function pictureGap(
   if (!moved) return null;
   const gap = gapAfter(state, to);
   if (!gap) return null;
-  if (refusal(state, gap.pos, gap.pos, gap) === null) return gap;
+  // (Their change in the way there too: the gap all the same, where `holdSpot` finds the place that
+  // keeps it whole, #2445.)
+  const there = refusal(state, gap.pos, gap.pos, gap);
+  if (there === null || there === THEIRS_IN_WAY) return gap;
   const tries: { pos: number; before: string; after: string }[] = [];
   // At the end of a file that is front matter alone, after the closing line's line break: there
   // the image starts the body, which Track Changes writes.
@@ -332,7 +341,12 @@ export function pictureGap(
   let end = gap.pos;
   while (end > 0 && /\s/.test(state.sliceDoc(end - 1, end))) end--;
   if (end > 0 && end < gap.pos) tries.push({ pos: end, before: '\n\n', after: '' });
-  return tries.find((place) => refusal(state, place.pos, place.pos, place) === null) ?? null;
+  return (
+    tries.find((place) => {
+      const why = refusal(state, place.pos, place.pos, place);
+      return why === null || why === THEIRS_IN_WAY;
+    }) ?? null
+  );
 }
 
 /** The nodes that are whole blocks, which a tracked change's marker at a line's start makes of a paragraph. */
@@ -425,8 +439,12 @@ function refusal(
   if (undrawn(state, from)) return IMAGE_NOT_DRAWN;
   const probe = probeWrite(state, from, to, wrap ? wrap.before + PROBE + wrap.after : PROBE);
   const refused = probe.effects.find((effect) => effect.is(refusedEditEffect));
-  if (refused) return refused.value;
-  return probe.docChanged ? null : IMAGE_IN_CODE;
+  // (Refused for it where nobody can be asked, #2445: the same.)
+  if (refused) return refused.value === THEIRS_TAKEN_IN ? THEIRS_IN_WAY : refused.value;
+  if (probe.docChanged) return null;
+  // Held for a question (another person's change in the way, as on a lazy line, #2445): not there,
+  // and the picture tries its other places, which keep their change whole (`THEIRS_IN_WAY`).
+  return wasHeld(probe) ? THEIRS_IN_WAY : IMAGE_IN_CODE;
 }
 
 /** The line breaks around a block of its own, and whether it goes in a list item (`itemGap`). */
@@ -1126,15 +1144,20 @@ function holdSpot(
     });
   }
   const reason = plain ? null : refusal(state, range.from, range.to, wrap);
-  if (reason !== null) {
-    notice?.(reason);
+  // Their change in the way where it was put: the places that keep it whole, as below (#2445).
+  const inWay = reason === THEIRS_IN_WAY && !wrap?.item && !wrap?.placed;
+  // (A place written without tracking, once the person says so: what the tracked write would ask is
+  // beside the point there.)
+  const untrackedPlace = reason === THEIRS_IN_WAY && wrap?.ask === true;
+  if (reason !== null && !inWay && !untrackedPlace) {
+    notice?.(reason === THEIRS_IN_WAY ? IMAGE_IN_CODE : reason);
     return null;
   }
   // Beside another person's pending change, the picture goes where every order of deciding the two
   // people's changes gives a sound file; where it is, else in the list's own gap (#2412).
   // With Track Changes off the same, judged by the plain write, and nothing is asked: where no
   // place leaves their change whole, it is written where it was put, as any typing is (#2443 review).
-  if (!wrap?.item && !wrap?.placed && !wholeForOthers(state, range, wrap)) {
+  if (!wrap?.item && !wrap?.placed && (inWay || !wholeForOthers(state, range, wrap))) {
     const place = whole(state, range.from, wrap?.origin);
     if (place) {
       return holdSpot(view, { from: place.pos, to: place.pos }, notice, {

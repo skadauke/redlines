@@ -427,9 +427,9 @@ function assertOutOfIndentedCode(
   const comment = marks.some((mark) => mark.kind === 'cmt' && grown.includes(mark.id));
   // Where only comments would be hidden, their ids go with the refusal, for the editor to name
   // whose they are: a comment has nothing to accept (#2465's review).
-  const onlyComments = grown.every((id) =>
-    marks.some((mark) => mark.id === id && mark.kind === 'cmt'),
-  );
+  const onlyComments =
+    grown.length > 0 &&
+    grown.every((id) => marks.some((mark) => mark.id === id && mark.kind === 'cmt'));
   throw hiddenError(options.removes === true, comment, onlyComments ? grown : undefined);
 }
 
