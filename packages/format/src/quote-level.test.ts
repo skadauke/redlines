@@ -23,7 +23,16 @@ import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
-const IDS = ['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc', 'q4wn', 'z8tk', 'f3hm', 'j6ry', 'b9dx'];
+/** Ids enough for a write that tries several forms (#2423): a level deeper parted around three marks
+ * of a paragraph tries its parts as the edits reach, then to the lines' ends, then the unit, and
+ * draws twelve before it asks (seed of the 300-draw run, a callout with three marks in one block). */
+const IDS = [
+  ...['k3x9', 'm2b4', 'p5q6', 'r7s8', 'v2pc', 'q4wn', 'z8tk', 'f3hm', 'j6ry', 'b9dx'],
+  ...Array.from(
+    { length: 30 },
+    (_, i) => `w${'bcdfghjkmn'[i % 10]}${'23456789'[Math.floor(i / 10)]}t`,
+  ),
+];
 const ON: FormatOp = { kind: 'quote', on: true };
 const OFF: FormatOp = { kind: 'quote', on: false };
 
