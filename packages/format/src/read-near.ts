@@ -23,7 +23,15 @@ const BLANK = /^[ \t>]*\r?$/;
  */
 const HOLDS_NOTHING = (part: string) => !/<|\]:|`|~~~|\$\$|:::|^ {4}|^\t/m.test(part);
 
-interface Cut {
+/** Whether every write is worked out on the whole text: for the tests that compare the two. */
+let readingWhole = false;
+
+/** Work every write out on the whole text (`true`), or near it: the tests compare the two. */
+export function readWhole(on: boolean): void {
+  readingWhole = on;
+}
+
+export interface Cut {
   from: number;
   to: number;
 }
@@ -40,7 +48,7 @@ interface Cut {
  *   indent), where it holds nothing and its own first line is no item, quote or indent either. The
  *   ledger stays.
  */
-function cutsFor(text: string, edit: TextChange): Cut[] {
+export function cutsFor(text: string, edit: TextChange): Cut[] {
   const ledger = parse(text).ledgerRange?.from ?? text.length;
   // The block's last line: the line above the blank lines over the edit.
   let last = lineStart(text, edit.from);
@@ -105,7 +113,7 @@ export function writtenNear<T extends { changes: TextChange[] }>(
   edit: TextChange,
   write: (text: string, edit: TextChange) => T | undefined,
 ): T | undefined {
-  const cuts = cutsFor(text, edit);
+  const cuts = readingWhole ? [] : cutsFor(text, edit);
   if (cuts.length === 0) return write(text, edit);
   let near = '';
   let at = 0;
