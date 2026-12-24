@@ -2970,14 +2970,7 @@ export function trackedFormatRanges(
         error,
         text,
         () => formatTracked(text, ranges, op, recorded.replay(), LEAVING_MARKS_APART),
-        (cause) => {
-          const heard = widenedSoFar();
-          const done = widenedCellFormat(text, ranges, op, recorded.replay(), cause);
-          // Whole cells, as one cell (#2488): never a replacement that holds their change.
-          if (!inlineFormat(op) || !holdsTheirs(text, done, ctx)) return done;
-          forgetWidenings(heard);
-          throw theirsInTheWay(text, ranges, op, ctx);
-        },
+        (cause) => widenedCellFormat(text, ranges, op, recorded.replay(), cause),
       );
     }
   });
