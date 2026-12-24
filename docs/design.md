@@ -623,15 +623,14 @@ The window, on the desktop:
   tracking ([format §2.6](format.md#26-format-changes), "Quote levels"). Backspace at the start of
   the text of a quote in a quote, with Track Changes on, makes the same change as Quote on that
   block: one level off, a format change with nothing struck (#2359), and each further press the
-  next level, in a replacement of the author's around the change before it. Over another person's change or comment in
-  what that change replaces (the whole inner quote, and the block above where their change ends at
-  its edge), which it would hold in its old text, it writes the join it always did, so that their
-  change stays theirs and live. Where another person's mark or comment is in what the key writes,
-  between the block above and the end of the outermost item or quote (an item right under a
-  paragraph), and
-  Backspace at the start of its text would hold it in one replacement's old text, it writes the
-  replacement so that it ends before their mark, or
-  starts after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
+  next level, in a replacement of the author's around the change before it. Over another person's
+  change or comment in what that change replaces (the whole inner quote, and the block above where
+  their change ends at its edge), which it would hold in its old text, it writes the join it always
+  did, so that their change stays theirs and live. Where another person's mark or comment is in
+  what the key writes, between the block above and the end of the outermost item or quote (an item
+  right under a paragraph), and Backspace at the start of its text would hold it in one
+  replacement's old text, it writes the replacement so that it ends before their mark, or starts
+  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
   file's first line), it asks to make the edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
