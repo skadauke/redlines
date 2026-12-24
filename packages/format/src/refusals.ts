@@ -1567,6 +1567,24 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   ['packages/format/src/track.ts', 'GRID_TRACK', 'widen', 'the place that says it (format §9.7)'],
   [
+    'packages/format/src/grid-beside.ts',
+    'GRID_TRACK',
+    'widen',
+    'beside a grid table (#2289), a tracked edit or format change whose replacement would take another person’s pending change into its old text, where no replacement written around their mark holds it; before #2289 it was written, and accepting it decided theirs. The editor asks to make it without tracking, which keeps their work as it is (where it would not, the entry below names what it does, and `GRID_THEIRS` asks to accept theirs)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    '${GRID_TRACK} ${harm.words}',
+    'widen',
+    'beside a grid table (#2289), `GRID_TRACK` where making the edit without tracking keeps another person’s pending changes but removes their highlight or comment, or changes the text of one of their pending changes: the question offers it in words that name them and say what it does (the review of #2396)',
+  ],
+  [
+    'packages/format/src/grid-beside.ts',
+    'GRID_THEIRS',
+    'widen',
+    'beside a grid table (#2289), the same edit where making it without tracking would lose another person’s pending change or part it in two: theirs to accept first, never an edit made without tracking (`pendingInTheWay`, as #1601). The editor asks whether to accept it, naming whose it is',
+  ],
+  [
     'packages/format/src/untracked.ts',
     "Text in this grid table can't be edited with Tra",
     'alert',
