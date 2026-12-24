@@ -1,3 +1,4 @@
+// @whole-tree: it reads every source of the format, so a change to any of them reruns it
 // A search for `'\n\n'` misses every blank line of a CRLF file (`\r\n\r\n`) and of one whose blank
 // lines hold spaces, and then reads from the file's start or to its end: the whole file is the
 // paragraph, a reading past four marks gives up, and a key that LF writes narrowly asks to go

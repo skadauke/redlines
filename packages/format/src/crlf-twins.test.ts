@@ -5,23 +5,32 @@
 // Each row runs in both line endings, and the two must agree.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
-import { ada, context } from './test-helpers.ts';
+import { parse } from './parse.ts';
+import { ada, context, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 
 const REST = 'bcdfghjkmnpqrstvwxz23456789';
 const IDS = ['p9q8', 'p9q7', 'p9q6', 'p9q5', 'p9q4', 'p9q3', 'p9q2', 'p9q9'];
 
-/** What a key writes, with the line breaks as LF, or the words of its refusal. */
-function written(text: string, from: number, to: number, insert: string): string {
+/** What a key writes, with the line breaks as LF, or the words of its refusal. Every row's file
+ * holds Bo's marks in the blocks before and after the key's, far from it, and no write drops one
+ * of their ledger entries (#2598). */
+function written(text: string, from: number, to: number, insert: string, entries = true): string {
+  let file: string;
   try {
-    const file = applyChanges(
+    file = applyChanges(
       text,
       trackedEdits(text, [{ from, to, insert }], context(ada, IDS)).changes,
     );
-    return file.replace(/\r\n/g, '\n');
   } catch (error) {
     return `refused: ${(error as Error).message}`;
   }
+  if (!entries) return file;
+  const missing = (source: string) =>
+    problemsOf(parse(source)).filter((problem) => problem.startsWith('missing-entry'));
+  const before = new Set(missing(text));
+  expect(missing(file).filter((problem) => !before.has(problem))).toEqual([]);
+  return file.replace(/\r\n/g, '\n');
 }
 
 /** The same key in the CRLF twin of an LF `text`: the place moved past the `\r`s in front of it. */
@@ -101,7 +110,8 @@ describe.runIf(process.env.REDLINES_COST === 'check')(
         const times: number[] = [];
         for (let i = 0; i < 5; i++) {
           const t0 = performance.now();
-          written(plain, at, at, ' ');
+          // (the write alone, not the check of the ledger)
+          written(plain, at, at, ' ', false);
           times.push(performance.now() - t0);
         }
         return times.sort((a, b) => a - b)[2]!;

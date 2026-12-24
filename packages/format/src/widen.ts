@@ -2555,7 +2555,12 @@ export function atDelimiter(text: string, edits: readonly TextChange[]): boolean
     const paragraph = text.slice(from, to);
     // A marker in the paragraph, or just over its edge (a split's break, a deletion of one).
     const near = text.slice(Math.max(0, edit.from - 100), edit.to + 100);
-    if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near)) return false;
+    // (and a marker that ends the paragraph above, against the blank line: a write at the line's
+    // start goes from the end of that paragraph, as it does in CRLF, #2596)
+    const above = text.slice(Math.max(0, from - 100), from);
+    if (!paragraph.includes('<!--') && !/<!--(?:split|del)/.test(near) && !/-->$/.test(above)) {
+      return false;
+    }
     // A list's bullet `*` that the edit deletes is no delimiter (#1961). A `*` that it types is one,
     // whatever it may be once typed, and so is a `*` beside it: a marker written there, or a letter
     // typed in front of it, can let it open or close emphasis (the review of #2066).
@@ -2654,8 +2659,8 @@ function opensBlock(above: string): boolean {
 /**
  * The paragraphs the changes are in, between blank lines, of `body` (the file without its ledger),
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
- * no mark across their edges; undefined where it is not so. A CRLF file's blank lines are found as an LF
- * file's are (`blankBefore`, `blankAfter`).
+ * no mark across their edges; undefined where it is not so. A CRLF file's blank lines are found
+ * as an LF file's are (`blankBefore`, `blankAfter`).
  */
 /** A list item's first line: a bullet or a number, then a space, a tab or the line's end. */
 const ITEM_START = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;

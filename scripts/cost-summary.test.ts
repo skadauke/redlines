@@ -29,8 +29,14 @@ describe('the recorder', () => {
       if (job === undefined) delete process.env['REDLINES_COST_REPORT'];
       else process.env['REDLINES_COST_REPORT'] = job;
     }
-    // The job's report has none of them.
-    if (job) expect(existsSync(job) ? readFileSync(job, 'utf8') : '').toBe(before);
+    // The job's report has none of them. (Only this file's lines are compared: the job's other test
+    // files, in other workers, add their own readings to it meanwhile.)
+    const mine = (lines: string) =>
+      lines.split('\n').filter((line) => line.includes(JSON.stringify(import.meta.filename)));
+    if (job) expect(mine(existsSync(job) ? readFileSync(job, 'utf8') : '')).toEqual(mine(before));
+    // (and a line of this file's in it is seen: a planted one)
+    const planted = `${JSON.stringify({ file: import.meta.filename, reading: 3 })}\n`;
+    expect(mine(`${before}${planted}`)).not.toEqual(mine(before));
     const readings = parseReadings(readFileSync(report, 'utf8')).filter(
       ({ file }) => file === import.meta.filename,
     );
