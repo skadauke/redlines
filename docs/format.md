@@ -5025,7 +5025,15 @@ sub-item), and Make Edit accepts those. A line break alone before the item's tex
 is held to the same: the replacement that would take their change into its old text is no write.
 A change of theirs further down, past the list, is not in the way, and the edit is written as in a
 file without it. The rest is read on its own, from the block that holds the edit to the end of the
-indented lines, so the key costs the size of its list, not of the file.
+indented lines, so the key costs the size of its list, not of the file. A list marker
+typed in the item that Return opened (`- pw bo⏎- ‸` and `*`, an item that holds an empty item,
+which a marker beside the `*` would make a paragraph) has no fine write either, and the list is
+replaced. Another person's pending change above it is held in the replacement's old text, which
+accepting it settles, every order reading alike (#2325): written so. Their comment or highlight
+there would be lost when the replacement is accepted: the key is asked about, in words that
+name their comment ("This change can't be tracked without taking in Bo Chen's comment next to
+it."), and is made without tracking only if the person agrees (#2462). A table's cells keep their
+own rule (§3.12).
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the
