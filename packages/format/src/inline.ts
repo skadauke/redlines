@@ -418,7 +418,11 @@ export function hitsIn(
   // Escapes: a backslash and the character it escapes. A backslash before a marker escapes it.
   for (let i = 0; i < w.length; i++) {
     if (w[i] !== '\\') continue;
-    if (i + 1 < w.length && w[i + 1] !== '\n') {
+    // A carriage return is the line's end too, before a line feed (CRLF) or alone (CommonMark's
+    // line endings): a backslash before it is a hard break, as before a line feed, and escapes
+    // nothing (#2456).
+    const eol = w[i + 1] === '\n' || w[i + 1] === '\r';
+    if (i + 1 < w.length && !eol) {
       hits.push({ lo: i + 1, hi: i + 1, from: i, to: i + 2, kind: 'escape' });
       i++;
     } else {
