@@ -2173,9 +2173,13 @@ Export as PDF are built.
   person's pending change, the links aren't written and a notice says so. Beside another person's pending
   change, a pasted or dropped picture goes only where every order of deciding the two people's
   changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
-  was put, else after the blocks their change reaches into, else in front of them; where only a
-  write without tracking leaves theirs whole, the person is asked first, as for any edit that
-  can't be tracked. A gray drop line shows the gap while files are dragged over the
+  was put; put on an item's bullet, at the start of the item's text; else after the blocks their
+  change reaches into, else in front of them, and a notice says where it went and whose change
+  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  first, in words that name whose change it is and where the picture goes, and before the picture
+  is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
+  plain write is judged the same way, and where no place leaves theirs whole it goes where it was
+  put. A gray drop line shows the gap while files are dragged over the
   text, from the item's text in an item and across the column between blocks (in the Mac app the system hands the window only the
   drop, so there the line isn't drawn live and the image lands where it would have shown). A drop
   over the sidebar, the title bar or the ground below the text goes where the caret is. The image

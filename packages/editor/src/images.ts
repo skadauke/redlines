@@ -5,7 +5,7 @@
 // editor knows nothing of where files are kept: that is the host's (`EditorOptions.onImageFiles`).
 
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { Facet, type EditorState, type Extension } from '@codemirror/state';
+import { Facet, type EditorState, type Extension, type Transaction } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { ImageSpot } from './api.ts';
 import { EMPTY_LINE_HOLD } from './blocks/edits.ts';
@@ -17,7 +17,9 @@ import {
   newestView,
   parse,
   rejectAll,
+  serializeLedger,
   type MarkRange,
+  type Parsed,
 } from '@redlines/format';
 import {
   dropLine,
@@ -396,6 +398,21 @@ function insideMath(state: EditorState, pos: number): boolean {
  * Why the document takes no image in `from`–`to`, or null when it does: in code, where none is
  * drawn, or by what the edit would be refused for, asked of the editing rules themselves so that none is repeated here.
  */
+/** The probe's write, kept per state: the refusal and the trial beside another person's change
+ * read the same one, which in a long document is the costly part (#2443 review). */
+const probes = new WeakMap<EditorState, Map<string, Transaction>>();
+function probeWrite(state: EditorState, from: number, to: number, insert: string): Transaction {
+  let known = probes.get(state);
+  if (!known) probes.set(state, (known = new Map<string, Transaction>()));
+  const key = `${from} ${to} ${insert}`;
+  let tr = known.get(key);
+  if (!tr) {
+    tr = state.update({ changes: { from, to, insert }, userEvent: 'input.image' });
+    known.set(key, tr);
+  }
+  return tr;
+}
+
 function refusal(
   state: EditorState,
   from: number,
@@ -404,10 +421,7 @@ function refusal(
 ): string | null {
   if (inCode(state, from)) return IMAGE_IN_CODE;
   if (undrawn(state, from)) return IMAGE_NOT_DRAWN;
-  const probe = state.update({
-    changes: { from, to, insert: wrap ? wrap.before + PROBE + wrap.after : PROBE },
-    userEvent: 'input.image',
-  });
+  const probe = probeWrite(state, from, to, wrap ? wrap.before + PROBE + wrap.after : PROBE);
   const refused = probe.effects.find((effect) => effect.is(refusedEditEffect));
   if (refused) return refused.value;
   return probe.docChanged ? null : IMAGE_IN_CODE;
@@ -554,9 +568,12 @@ function othersAround(state: EditorState, pos: number): boolean {
   if (othersNear(state, pos)) return true;
   const { doc } = state;
   const line = doc.lineAt(pos);
+  // Both sides: a split's break ends the block above with its marker, and the next has none.
   for (let n = line.number + 1; n <= doc.lines; n++) {
     const next = doc.line(n);
-    if (next.text.trim()) return othersNear(state, next.from);
+    if (!next.text.trim()) continue;
+    if (othersNear(state, next.from)) return true;
+    break;
   }
   for (let n = line.number - 1; n >= 1; n--) {
     const previous = doc.line(n);
@@ -571,10 +588,14 @@ function othersAround(state: EditorState, pos: number): boolean {
  * as a block of its own. Null outside a block, or where the parse can't reach its end in time.
  */
 function blocksWithTheirs(state: EditorState, pos: number): { from: number; to: number } | null {
-  // At the start of the file, the block that starts there; on a line that is a change's opener
+  // At the start of a line, the block that starts there; on a line that is a change's opener
   // alone, which is no block, the change.
+  const line = state.doc.lineAt(pos);
   const top =
-    topBlock(state, pos, 100) ?? (pos === 0 && state.doc.length ? topBlock(state, 1, 100) : null);
+    topBlock(state, pos, 100) ??
+    (pos === line.from && line.text.trim() && pos < state.doc.length
+      ? topBlock(state, pos + 1, 100)
+      : null);
   const parsed = state.field(parsedField, false);
   const author = state.facet(authorFacet)?.handle;
   let { from, to } = top ?? { from: pos, to: pos };
@@ -652,7 +673,19 @@ function whole(
   pos: number,
   origin = pos,
 ): (Wrap & { pos: number; ask?: true }) | null {
-  const run = blocksWithTheirs(state, pos);
+  let run = blocksWithTheirs(state, pos);
+  // A block of its own between two blocks is beside both: where the one above holds another
+  // person's change (a split's break ends it with its marker), the run takes it in too.
+  const { doc } = state;
+  for (let n = doc.lineAt(pos).number - 1; run && n >= 1; n--) {
+    const above = doc.line(n);
+    if (!above.text.trim()) continue;
+    if (above.to < run.from && othersNear(state, above.to)) {
+      const more = blocksWithTheirs(state, above.to);
+      if (more) run = { from: Math.min(run.from, more.from), to: Math.max(run.to, more.to) };
+    }
+    break;
+  }
   const places: (Wrap & { pos: number })[] = [];
   // Put on an item's bullet: the start of its text, the nearest place, in the text as a paste there is.
   const line = state.doc.lineAt(origin);
@@ -682,11 +715,84 @@ function whole(
       wholeForOthers(state, { from: place.pos, to: place.pos }, place),
   );
   if (tracked) return tracked;
+  // With Track Changes off every write is untracked already, and nothing is asked.
+  if (!state.field(trackingField, false)) return null;
   const untracked = places.find(
     (place) =>
       place.moved && wholeForOthers(state, { from: place.pos, to: place.pos }, place, true),
   );
   return untracked ? { ...untracked, ask: true } : null;
+}
+
+/**
+ * The blocks round `range`, with the block on either side and every other person's change that
+ * reaches into them (`blocksWithTheirs`), and the ledger: the text and the written text cut to them,
+ * where the write changed nothing else in the body. Null where they can't be cut so.
+ */
+function trialWindow(
+  state: EditorState,
+  range: { from: number; to: number },
+  written: string,
+): { text: string; written: string } | null {
+  const { doc } = state;
+  const ledger = state.field(parsedField, false)?.ledgerRange;
+  if (!ledger) return null;
+  const around = (pos: number) => blocksWithTheirs(state, pos) ?? { from: pos, to: pos };
+  const run = around(range.from);
+  let from = Math.min(run.from, range.from);
+  let to = Math.max(run.to, range.to);
+  // The block on either side, with what reaches into it.
+  for (let n = doc.lineAt(from).number - 1; n >= 1; n--) {
+    const line = doc.line(n);
+    if (!line.text.trim()) continue;
+    from = Math.min(from, around(line.from).from);
+    break;
+  }
+  for (let n = doc.lineAt(to).number + 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    if (!line.text.trim() || line.from >= ledger.from) continue;
+    to = Math.max(to, around(line.to).to);
+    break;
+  }
+  from = doc.lineAt(from).from;
+  to = doc.lineAt(to).to;
+  if (to > ledger.from) return null;
+  const text = doc.toString();
+  const writtenLedger = parse(written).ledgerRange;
+  if (!writtenLedger) return null;
+  const delta = writtenLedger.from - ledger.from;
+  if (
+    written.slice(0, from) !== text.slice(0, from) ||
+    written.slice(to + delta, writtenLedger.from) !== text.slice(to, ledger.from)
+  ) {
+    return null;
+  }
+  const body = text.slice(from, to);
+  const writtenBody = written.slice(from, to + delta);
+  const parsed = state.field(parsedField, false);
+  if (!parsed) return null;
+  return {
+    text: body + ledgerFor(parsed, text, body),
+    written: writtenBody + ledgerFor(parse(written), written, writtenBody),
+  };
+}
+
+/** The file's ledger with the entries of the marks and threads in `body` alone, as the file writes it. */
+function ledgerFor(parsed: Parsed, text: string, body: string): string {
+  const range = parsed.ledgerRange;
+  if (!range) return '';
+  const tail = text.slice(range.from);
+  const open = tail.indexOf('<!-- redlines');
+  const close = tail.indexOf('-->', open);
+  if (open < 0 || close < 0) return tail;
+  const held = (id: string) => body.includes(id);
+  const { ledger } = parsed;
+  const trimmed = {
+    ...ledger,
+    marks: Object.fromEntries(Object.entries(ledger.marks).filter(([id]) => held(id))),
+    comments: ledger.comments.filter((thread) => held(thread.id)),
+  };
+  return tail.slice(0, open) + serializeLedger(trimmed) + tail.slice(close + 3);
 }
 
 /**
@@ -704,17 +810,20 @@ function wholeForOthers(
 ): boolean {
   if (!untracked && !othersAround(state, range.from)) return true;
   const insert = wrap ? wrap.before + PROBE + wrap.after : PROBE;
-  const text = state.doc.toString();
+  let text = state.doc.toString();
   let written: string;
   if (untracked) written = applyChanges(text, [{ ...range, insert }]);
   else {
-    const after = state.update({ changes: { ...range, insert }, userEvent: 'input.image' }).state
-      .doc;
+    const after = probeWrite(state, range.from, range.to, insert).state.doc;
     // Refused: the editing rules say why when it is written.
     if (after === state.doc) return true;
     written = after.toString();
   }
   if (othersMarks(state, written) !== othersMarks(state, text)) return false;
+  // The orders are tried on the blocks round the spot and the ledger alone, where nothing else
+  // changed: a long document is read a few times, not a dozen (#2443 review).
+  const window = trialWindow(state, range, written);
+  if (window) ({ text, written } = window);
   const author = state.facet(authorFacet)?.handle;
   const mine = (mark: MarkRange) => mark.entry.by === author;
   const theirs = (mark: MarkRange) => mark.entry.by !== author;
@@ -922,14 +1031,9 @@ function holdSpot(
   }
   // Beside another person's pending change, the picture goes where every order of deciding the two
   // people's changes gives a sound file; where it is, else in the list's own gap (#2412).
-  // With Track Changes off the picture is written where it was put, as any typing is: no change of
-  // the author's is there to decide, and nothing is asked (#2443 review).
-  if (
-    state.field(trackingField, false) &&
-    !wrap?.item &&
-    !wrap?.placed &&
-    !wholeForOthers(state, range, wrap)
-  ) {
+  // With Track Changes off the same, judged by the plain write, and nothing is asked: where no
+  // place leaves their change whole, it is written where it was put, as any typing is (#2443 review).
+  if (!wrap?.item && !wrap?.placed && !wholeForOthers(state, range, wrap)) {
     const place = whole(state, range.from, wrap?.origin);
     if (place) {
       return holdSpot(view, { from: place.pos, to: place.pos }, notice, {
