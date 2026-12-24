@@ -1211,7 +1211,9 @@ mode has no counterpart in the desktop app.
   and note say so in a gray line, "Also holds 2 pending changes by Bo Chen", and Accept asks first,
   every time and with Cancel the default: "Claude's change also holds 2 pending changes by Bo Chen.
   Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
-  (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
+  (#2325). The review bar moves on to the next change only once the person answers Accept; after
+  Cancel it stays on the change, with the keyboard in the bar (#2193). Accepting several changes at
+  once asks once. Reject never asks, and neither do the
   person's own changes held, the change's author's, or changes accepted in the same step. Accept
   All Changes and Stop Tracking asks the same with a selection, where it accepts only the changes
   the selection touches; with a caret it accepts every change, theirs too, and doesn't ask. With

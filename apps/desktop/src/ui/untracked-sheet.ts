@@ -22,7 +22,10 @@ interface UntrackedSheetOptions {
   /** The path of the document, which "Don't ask again" is kept for; null before it is saved. */
   path: () => string | null;
   answers: UntrackedAnswers;
-  /** Gives the keyboard back to the editor when the sheet closes. */
+  /**
+   * Gives the keyboard back to the editor when the sheet closes, where it was in the editor's text
+   * or nowhere. Where it was elsewhere (the review bar, whose Accept asked), it goes back there.
+   */
   restoreFocus: () => void;
 }
 
@@ -33,6 +36,13 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
   const ask = (reason: UntrackedReason, words: UntrackedWords): Promise<UntrackedAnswer> =>
     new Promise((resolve) => {
       open = true;
+      // Where the keyboard was: given back there when the sheet closes, unless that is the
+      // editor's text (or nothing), which the host gives back as it does (`restoreFocus`).
+      const before = document.activeElement;
+      const back =
+        before instanceof HTMLElement && before !== document.body && !before.closest('.cm-content')
+          ? before
+          : null;
       const backdrop = document.createElement('div');
       backdrop.className = 'rl-sheet-backdrop';
       const sheet = document.createElement('div');
@@ -86,7 +96,8 @@ export function createUntrackedSheet(options: UntrackedSheetOptions): UntrackedA
         if (answer === 'make' && check.checked) answers.skip(options.path());
         backdrop.remove();
         open = false;
-        options.restoreFocus();
+        if (back?.isConnected) back.focus();
+        else options.restoreFocus();
         resolve(answer);
       };
       cancel.addEventListener('click', () => settled() && done('cancel'));
