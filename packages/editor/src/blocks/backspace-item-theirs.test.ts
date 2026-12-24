@@ -8,6 +8,10 @@
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, runScript, type Script } from './script.ts';
 
+const FIRST_LINE =
+  "Taking out a bullet or quote mark on the first line of the file can't be tracked.";
+const UNDERLINE =
+  "This edit can't be tracked: the line of dashes or equals signs under the text would read differently.";
 const ASKED =
   "This change can't be tracked without taking in the pending changes and comments next to it.";
 const MARK =
@@ -96,5 +100,61 @@ describe('without Bo’s mark in the way, as before', () => {
       expect(result.refusals).toEqual([]);
       expect(caretBody(result.caret)).toBe(caret);
     });
+  }
+});
+
+/** Bo's change or comment, as each kind is written: the word `new` inserted, `old` deleted, a
+ * comment on `new`, a split. */
+const THEIRS: [string, string, string][] = [
+  ['insertion', '<!--ins k3x9-->new<!--/k3x9-->', MARK],
+  ['deletion', '<!--del k3x9 old -->', MARK],
+  ['comment', '<!--cmt c7q2-->new<!--/c7q2-->', COMMENT],
+  ['split', 'ne<!--split k3x9-->\n\nw', MARK],
+];
+
+/** Ids enough for the dry runs that try a write before the key asks. */
+const MANY = [
+  'm2bd',
+  'n8fx',
+  ...Array.from({ length: 38 }, (_, i) => `z${String(i).padStart(3, '0')}`),
+];
+
+describe('#2451: Bo’s change past the outermost container, where the write reaches it', () => {
+  for (const [kind, theirs, ledger] of THEIRS) {
+    for (const eol of ['LF', 'CRLF'] as const) {
+      const at = (doc: string) => {
+        const full = doc.replace('THEIRS', theirs.replaceAll('\n', '⏎')) + ledger;
+        return eol === 'CRLF' ? crlf(full) : full;
+      };
+      it(`${kind}, ${eol}: in the next item, the list item's write ends before it`, () => {
+        for (const doc of [
+          'Intro.⏎- ‸Harbor log⏎- Two THEIRS',
+          'Intro.⏎1. ‸Harbor log⏎2. Two THEIRS',
+        ]) {
+          const result = runScript({ ...script(at(doc)), ids: MANY });
+          checkInvariants(result);
+          expect(result.refusals, doc).toEqual([]);
+          expect(result.file, doc).not.toMatch(/<!-\\-/);
+          // Bo's mark or comment is live, and his.
+          expect(result.file, doc).toMatch(
+            kind === 'comment' ? /<!--cmt c7q2-->/ : /<!--(?:ins|del|split) k3x9/,
+          );
+        }
+      });
+      it(`${kind}, ${eol}: past the quote, and in front of a heading's # in a quote, asked`, () => {
+        for (const doc of [
+          '> > ‸a⏎> -⏎⏎Next THEIRS.',
+          'Para.⏎⏎> > ‸a⏎> -⏎⏎Next THEIRS.',
+          '> ‸# Harbor lamp fog⏎>⏎> Ledger THEIRS.',
+          '> > ‸# Harbor lamp fog⏎> >⏎> > Ledger THEIRS.',
+        ]) {
+          const result = runScript({ ...script(at(doc)), ids: MANY });
+          // Asked, or (Bo's split in the paragraph after) said no as the Epic already did, on the
+          // file's first line and under a paragraph: the file as it was, Bo's mark live.
+          expect([[ASKED], [FIRST_LINE], [UNDERLINE]], doc).toContainEqual(result.refusals);
+          expect(result.file, doc).toBe(result.start);
+        }
+      });
+    }
   }
 });

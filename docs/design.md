@@ -626,12 +626,13 @@ The window, on the desktop:
   next level, in a replacement of the author's around the change before it. Over another person's
   change or comment in what that change replaces (the whole inner quote, and the block above where
   their change ends at its edge), which it would hold in its old text, it writes the join it always
-  did, so that their change stays theirs and live. Where another person's mark or comment is in
-  what the key writes, between the block above and the end of the outermost item or quote (an item
-  right under a paragraph), and Backspace at the start of its text would hold it in one
-  replacement's old text, it writes the replacement so that it ends before their mark, or starts
-  after it, which keeps it live and theirs (#2413); where no such write reads alike (on the
-  file's first line), it asks to make the edit without tracking (#2405).
+  did, so that their change stays theirs and live. Wherever Backspace at the start of an item's
+  text or in a quote (in front of a heading's `#` in one too) would hold another person's mark or
+  comment in the old text of the replacement it writes, wherever in the file that write reaches (the
+  next item, the paragraph after the quote, #2451), it writes the replacement so that it ends before
+  their mark, at the end of the block's line where their mark is further on, or starts after it,
+  which keeps it live and theirs (#2413); where no such write reads alike (on the file's first
+  line), it asks to make the edit without tracking (#2405).
   Esc closes the open menu, then a toolbar at the caret or the pointer. **Typing with the toolbar
   open is a search** (#550): the card turns into a search box and a list, in place of the bar's
   row, over every command that works at the caret and every app command and setting the host
