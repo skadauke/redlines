@@ -127,7 +127,7 @@ function longFile(crlf: boolean): { text: string; at: number; short: string; sho
 // The bounds: about twice the ratio measured in a slot run.
 const LONG_BOUND = { on: 5, off: 15 };
 const PARTED_BOUND = 30;
-const ASKED_BOUND = 2.5;
+const ASKED_BOUND = 4.5;
 
 describe.skipIf(!process.env['REDLINES_COST'])(
   'a quote level in a file of 0.5 MB, its cost',
@@ -173,7 +173,8 @@ describe.skipIf(!process.env['REDLINES_COST'])('a quote one level deeper, its co
     }, 120_000);
     // One quote of 2,000 lines is one block, which no excerpt makes shorter: Bo's mark costs the
     // Epic's own write of the unit and its tries to keep his mark out (#2411), four of them, before
-    // the key asks (#2194). The bound is the one the review set.
+    // the key asks (#2194). The review's bar for this row is 2.5×, held in the slot run (1.9× to
+    // 2.2×); the bound here is twice that, as for the others.
     it(`a quote of 2,000 lines: asked, nothing folded, at most ${ASKED_BOUND}× the quote with no mark${eol}`, () => {
       const text = quote(2000, crlf);
       expect(() => tab(text)()).toThrow();
@@ -195,4 +196,15 @@ describe.skipIf(!process.env['REDLINES_COST'])('a quote one level deeper, its co
     );
     expect(ratio).toBeGreaterThan(PARTED_BOUND);
   }, 120_000);
+  // Planted: the asked key four times over is a slowdown the bound shows.
+  it(`planted: the asked key of 2,000 lines four times over is over ${ASKED_BOUND}× the quote with no mark`, () => {
+    const key = tab(quote(2000, false));
+    const { ratio } = ratioOf(
+      () => {
+        for (let n = 0; n < 4; n++) key();
+      },
+      tab(quote(2000, false, false)),
+    );
+    expect(ratio).toBeGreaterThan(ASKED_BOUND);
+  }, 300_000);
 });
