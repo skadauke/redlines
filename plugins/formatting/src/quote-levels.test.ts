@@ -283,6 +283,29 @@ describe('a list in a quote: Tab is the list’s, Indent takes the whole list (#
       if (tracking) expect(decided(editor, reject).trimEnd()).toBe(DOC.trimEnd());
     }
   });
+
+  // The same, with a paragraph of the quote after the list: the list's node goes on over the
+  // quote's blank `>` line, and the whole list ends at its last line with text (#2423's round 2).
+  const AFTER = '>\n> Closing words.\n';
+  it.each(cases.filter(([, , last]) => last !== undefined))(
+    '%s, a paragraph of the quote after the list',
+    (_name, text, last, key, wanted) => {
+      for (const tracking of [false, true]) {
+        const editor = mount(DOC + AFTER, tracking);
+        const doc = editor.getDoc();
+        editor.view.dispatch({
+          selection: { anchor: doc.indexOf(text) - 2, head: doc.indexOf(last!) + last!.length },
+        });
+        if (key.startsWith('block.')) editor.commands.run(key);
+        else press(editor, 'Tab', key === 'Shift-Tab');
+        const tail = key === 'block.outdent' ? '\n> Closing words.\n' : AFTER;
+        expect(shows(editor), tracking ? 'on' : 'off').toBe(
+          wanted === DOC ? DOC + AFTER : wanted + tail,
+        );
+        if (tracking) expect(decided(editor, reject).trimEnd()).toBe((DOC + AFTER).trimEnd());
+      }
+    },
+  );
 });
 
 describe('Tab in a quote, the review of #2423', () => {

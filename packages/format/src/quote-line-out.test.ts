@@ -9,7 +9,7 @@ import { trackedFormat, untrackedFormat } from './formatting.ts';
 import type { FormatOp } from './formatting.ts';
 import { expectEveryOrderRead, expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
 import { newestView } from './views.ts';
 
 const OFF: FormatOp = { kind: 'quote', on: false };
@@ -93,6 +93,7 @@ describe('Quote off on a line a change reaches into (#2254)', () => {
             return;
           }
           expectSound(label, applyChanges(doc, changes));
+          expectEachLineOldOrNew(label, doc, applyChanges(doc, changes));
         });
       }
     }

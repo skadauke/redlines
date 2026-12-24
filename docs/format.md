@@ -1320,8 +1320,10 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   Neither it nor *Off*, tracked, ever writes a replacement that holds a pending mark (#2423). Where
   the blocks hold one, the replacement is parted around it: it ends before the mark and opens again
   after it, the mark left where it stands and live, and each part's old and new text are the lines'
-  text on its side of the mark (`> <!--sub p5q6 Cotton⏎> burn -->⏎>⏎> > Cotton<!--split r7s8-->⏎> >
-  burn <!--/p5q6--><!--ins m2bd-->slow<!--/m2bd--> today.`, Bo's insertion after Ada's change).
+  text on its side of the mark, the line breaks inside a paragraph held in the one replacement, with
+  no split, since they are no block break and the old text has them (`> <!--sub p5q6 Cotton
+  wicks\n> burn -->⏎>⏎> > Cotton wicks⏎> > burn <!--/p5q6--><!--ins m2bd-->slow<!--/m2bd--> today.`,
+  Bo's insertion after Ada's change).
   Where no parting reads right (a mark across the lines' starts, a list's line before the blocks),
   the write of the unit that leaves another person's marks out is taken (§3.12), and where none is
   either, the person is asked whether to make the change without tracking, the question naming

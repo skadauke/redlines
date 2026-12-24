@@ -615,8 +615,13 @@ function wholeListInQuote(state: EditorState, from: number, to: number): boolean
   if (!list || list.parent?.name !== 'Blockquote') return false;
   const first = list.firstChild;
   const text = first?.getChild('ListMark')?.to ?? list.from;
-  const end = state.doc.lineAt(list.to).to;
-  return from <= text + 1 && to >= Math.min(end, list.to);
+  // The list's end is its last line with text: the node goes on over the quote's blank `>` line
+  // after it, where a paragraph of the quote follows (#2423's round 2).
+  let last = state.doc.lineAt(list.to);
+  while (last.from > list.from && /^[\s>]*$/.test(last.text))
+    last = state.doc.line(last.number - 1);
+  const end = Math.min(last.to, list.to);
+  return from <= text + 1 && to >= end;
 }
 
 /**

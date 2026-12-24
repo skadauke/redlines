@@ -12,7 +12,7 @@ import { expectEveryOrderRead, readAs } from './oracle.ts';
 import { parse } from './parse.ts';
 import { quoteLevel } from './quote-level.ts';
 import { fuzzCount, fuzzTimeout, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
 import type { TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { widen } from './widen.ts';
@@ -92,8 +92,11 @@ function sound(before: string, changes: TextChange[]): boolean {
     } catch {
       soundBefore = false;
     }
-    if (soundBefore) expectEveryOrderRead('after', after);
-    else if (readAs(bodyOf(after)) !== readAs(newestView(after).text)) return false;
+    if (soundBefore) {
+      expectEveryOrderRead('after', after);
+      // Each new mark decided alone, then the rest: every line its old or its new text (#2423).
+      expectEachLineOldOrNew('after', before, after);
+    } else if (readAs(bodyOf(after)) !== readAs(newestView(after).text)) return false;
     const known = new Set(Object.keys(parse(before).ledger.marks));
     let back = after;
     for (const mark of parse(after).marks) {

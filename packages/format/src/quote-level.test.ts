@@ -19,7 +19,7 @@ import { payloadMarksOf } from './payload-marks.ts';
 import { quoteLevelChange, quoteLevelEdits } from './quote-level.ts';
 import { scan } from './scan.ts';
 import { fuzzCount, fuzzTimeout, listDocument, randomDocument, seeded } from './random-docs.ts';
-import { ada, bodyOf, context, file, thread } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file, thread } from './test-helpers.ts';
 import type { Range, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 
@@ -229,6 +229,8 @@ function expectHolds(label: string, before: string, changes: TextChange[]): void
   }
   if (soundBefore) expectEveryOrderRead(label, after);
   else expect(readAs(bodyOf(after)), label).toBe(readAs(newestView(after).text));
+  // Each new mark decided alone, then the rest: every line its old or its new text (#2423).
+  if (soundBefore) expectEachLineOldOrNew(label, before, after);
   const read = parse(before);
   const known = new Set(Object.keys(read.ledger.marks));
   const live = new Set(parse(after).marks.map((mark) => mark.id));
@@ -1149,4 +1151,87 @@ describe('a quote one level deeper (#2388)', () => {
     },
     fuzzTimeout(600_000, 60),
   );
+});
+
+describe("#2423's round 3: no split in a paragraph, a `>` with no space, CRLF", () => {
+  /** The body, LF, the id of the new replacement read as `k3x9` (the writer draws ids for the
+   * forms it tries first). */
+  const named = (after: string) => {
+    const body = bodyOf(after).replaceAll('\r\n', '\n');
+    const id = /<!--sub ([a-z0-9]{4}) (?:Cotton|>)/.exec(body)?.[1];
+    return id ? body.replaceAll(id, 'k3x9') : body;
+  };
+  const cotton = (bo: boolean) =>
+    `> Cotton wicks\n> burn ${bo ? '<!--ins m2bd-->slow<!--/m2bd-->' : 'slow'} today.\n>\n> Oil lamps glow.\n`;
+  it("the check of each mark decided alone finds round 2's split, and passes the one replacement", () => {
+    const before = file(cotton(true), { m2bd: 'bo' });
+    const split = file(
+      '> <!--sub wf2t Cotton wicks\\n> burn -->\n>\n> > Cotton wicks<!--split wg2t-->\n> > burn <!--/wf2t--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+      { m2bd: 'bo', wf2t: 'ada', wg2t: 'ada' },
+    );
+    // Rejected alone, the split joins `Cotton wicksburn`, which neither version has.
+    expect(() => expectEachLineOldOrNew('the split', before, split)).toThrow(/neither old nor new/);
+    const one = file(
+      '> <!--sub wf2t Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/wf2t--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.\n',
+      { m2bd: 'bo', wf2t: 'ada' },
+    );
+    expectEachLineOldOrNew('one replacement', before, one);
+  });
+  for (const eol of ['\n', '\r\n']) {
+    const crlf = eol === '\n' ? '' : ', CRLF';
+    const of = (body: string, marks: Record<string, string> = { m2bd: 'bo' }) =>
+      file(body, marks).replaceAll('\n', eol);
+    it(`a level deeper beside another person's insertion: one replacement, no split${crlf}`, () => {
+      const doc = of(cotton(true));
+      const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+      const after = applyChanges(doc, changes);
+      expect(named(after).trimEnd()).toBe(
+        '> <!--sub k3x9 Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/k3x9--><!--ins m2bd-->slow<!--/m2bd--> today.\n>\n> Oil lamps glow.',
+      );
+      expect(after).not.toMatch(/<!--split /);
+      expectHolds(`deeper${crlf}`, doc, changes);
+    });
+    it(`a level deeper with another person's marks elsewhere in the file${crlf}`, () => {
+      const lead = Array.from(
+        { length: 2 },
+        (_, k) => `Para ${k} has <!--ins m${'bcdf'[k]}3d-->new<!--/m${'bcdf'[k]}3d--> words.\n\n`,
+      ).join('');
+      const marks = { m2bd: 'bo', mb3d: 'bo', mc3d: 'bo' };
+      const doc = of(lead + cotton(true), marks);
+      const changes = trackedFormat(doc, at(doc, 'today'), DEEPER, context(ada, IDS)).changes;
+      const after = applyChanges(doc, changes);
+      expect(named(after)).toContain(
+        '> <!--sub k3x9 Cotton wicks\\n> burn -->\n>\n> > Cotton wicks\n> > burn <!--/k3x9--><!--ins m2bd-->',
+      );
+      expectHolds(`marks elsewhere${crlf}`, doc, changes);
+      // (Every order of three marks: room for a busy machine.)
+    }, 120_000);
+    for (const space of [' ', '']) {
+      const quote = (bo: boolean) =>
+        `Intro text here.\n\n>${space}Cotton wicks\n>${space}burn ${bo ? '<!--ins m2bd-->slow<!--/m2bd-->' : 'slow'} today.\n\nAfter text here.\n`;
+      const name = space ? '`> `' : '`>` with no space';
+      it(`Quote off (Shift-Tab, Outdent), ${name}, another person's insertion: asked, nothing folded${crlf}`, () => {
+        const doc = of(quote(true));
+        expect(refusal(() => trackedFormat(doc, at(doc, 'today'), OFF, context(ada, IDS)))).toMatch(
+          /can't be taken out of their quote as a tracked change/,
+        );
+      });
+      it(`Quote off, ${name}, no mark: the quote's own lines, never the paragraph before${crlf}`, () => {
+        const doc = of(quote(false), {});
+        const changes = trackedFormat(doc, at(doc, 'today'), OFF, context(ada, IDS)).changes;
+        const after = applyChanges(doc, changes);
+        const body = named(after);
+        expect(body.startsWith('Intro text here.\n\n')).toBe(true);
+        expect(newestView(after).text.replaceAll('\r\n', '\n').trimEnd()).toBe(
+          'Intro text here.\n\nCotton wicks\nburn slow today.\n\nAfter text here.',
+        );
+        expect(body).toBe(
+          space
+            ? 'Intro text here.\n\n<!--fmt k3x9 was=quote-->\n\nCotton wicks\nburn slow today.<!--/k3x9-->\n\nAfter text here.\n'
+            : 'Intro text here.\n\n<!--sub k3x9 >Cotton wicks\\n>burn slow today.-->\n\nCotton wicks\nburn slow today.<!--/k3x9-->\n\nAfter text here.\n',
+        );
+        expectHolds(`off ${name}${crlf}`, doc, changes);
+      });
+    }
+  }
 });

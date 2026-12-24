@@ -7,6 +7,7 @@
 // Nothing calls this yet: the writers that refuse today will call it in their turn. It is the one
 // writer all of them share: they differ in why the fine form failed, not in what to write.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { definitionsUsed, endsInDefinition } from './definitions.ts';
 import { isPandoc, withDialect } from './dialect.ts';
 import {
@@ -2644,13 +2645,11 @@ export function ordersReadNear(
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const startOf = (at: number) => {
-    const before = file.lastIndexOf('\n\n', Math.max(0, at - 1));
-    return before < 0 ? 0 : before + 2;
-  };
+  // (Blank lines as the format reads them, CRLF's too: `\n\n` finds none in a CRLF file, #2423.)
+  const startOf = (at: number) => blankBefore(file, Math.max(0, at - 1))?.to ?? 0;
   const endOf = (at: number) => {
-    const after = file.indexOf('\n\n', Math.min(at, end));
-    return after < 0 || after > end ? end : after;
+    const after = blankAfter(file, Math.min(at, end))?.from;
+    return after === undefined || after > end ? end : after;
   };
   let near = startOf(first);
   let from: number;

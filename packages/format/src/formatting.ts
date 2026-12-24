@@ -39,6 +39,7 @@ import {
   prefixLength,
   scaffold,
 } from './blocks.ts';
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { leadKept } from './lead-kept.ts';
 import { applyChanges } from './changes.ts';
 import { accept, acceptAll, acceptMarks, reject, rejectMarks } from './decide.ts';
@@ -46,6 +47,7 @@ import { readHtml } from './micromark-read.ts';
 import {
   addPerson,
   assertNoMarkup,
+  changesBetween,
   commitEdit,
   eolOf,
   inEol,
@@ -2814,7 +2816,21 @@ function quoteTracked(
       // The same lines, but for a blank line the mark writes (under a thematic break, rule 2).
       const lines = (of: string) => of.replace(/\n{2,}/g, '\n');
       const written = applyChanges(text, kinds.changes);
-      if (kinds.changes.length > 0 && lines(newestView(written).text) === lines(apart)) {
+      // Never where it takes another person's mark into a payload (a quote taken off writes its
+      // blocks apart from their marks below, #2423).
+      const folds = !on && foldsOthers(parsed, written, ctx);
+      // Nor where its unit reaches past the quote's lines, into the block before it (a `>` with no
+      // space after it, whose light mark can't give the space back, #2423).
+      const from = view.map.toSource(level.lines.from, -1);
+      const past =
+        !on &&
+        kinds.changes.some((change) => change.from < from && !onlyMarkers(text, change, from));
+      if (
+        kinds.changes.length > 0 &&
+        !folds &&
+        !past &&
+        lines(newestView(written).text) === lines(apart)
+      ) {
         return kinds;
       }
     } catch (error) {
@@ -2980,6 +2996,12 @@ function aroundMarksAt(
     if (error instanceof EditError || error instanceof Untrackable) return null;
     throw error;
   }
+  // No split inside a paragraph: the line break the writer marks there is no block break, and the
+  // old text has it, so a split decided alone would join the two lines' words, which neither
+  // version has (#2423's round 2). The replacement holds both lines; its split is left out.
+  const written = withoutOwnSplits(text, done, parsed);
+  if (!written) return null;
+  done = written;
   const after = applyChanges(text, done.changes);
   const read = parse(after);
   // Every mark of the file stands as it did, outside every payload.
@@ -3016,10 +3038,49 @@ function aroundMarksAt(
     if (change.to <= last.to) moved += change.insert.length - (change.to - change.from);
   }
   const stop = read.ledgerRange?.from ?? after.length;
-  const next = after.indexOf('\n\n', moved);
-  const from = Math.max(0, after.lastIndexOf('\n\n', Math.max(0, first.from - 2)));
-  if (ordersReadNear(after, from, next < 0 ? stop : Math.min(next, stop)) !== 'alike') return null;
+  // (Blank lines as the format reads them, CRLF's too; a quote's blank `>` line is none.)
+  const next = blankAfter(after, moved)?.from;
+  const from = blankBefore(after, Math.max(0, first.from - 2))?.from ?? 0;
+  if (ordersReadNear(after, from, next === undefined ? stop : Math.min(next, stop)) !== 'alike') {
+    return null;
+  }
   return { changes: done.changes, markIds: ids, extendedIds: [] };
+}
+
+/**
+ * `done` without the splits it writes, each taken out as accepting it does (the marker and its
+ * entry go, the line break stays), so that the replacement around them holds the line break as its
+ * old and new text both do. Null where accepting one fails.
+ */
+function withoutOwnSplits(text: string, done: TrackedEdits, parsed: Parsed): TrackedEdits | null {
+  const known = new Set(parsed.marks.map((mark) => mark.id));
+  let after = applyChanges(text, done.changes);
+  const splits = parse(after)
+    .marks.filter((mark) => mark.kind === 'split' && !known.has(mark.id))
+    .map((mark) => mark.id);
+  if (splits.length === 0) return done;
+  try {
+    for (const id of splits) after = applyChanges(after, accept(after, id));
+  } catch (error) {
+    if (error instanceof EditError) return null;
+    throw error;
+  }
+  return {
+    changes: changesBetween(text, after),
+    markIds: done.markIds.filter((id) => !splits.includes(id)),
+    extendedIds: done.extendedIds,
+  };
+}
+
+/** Whether `change`, before `from`, is only the lines a mark's opener stands on (§3.3). */
+function onlyMarkers(text: string, change: TextChange, from: number): boolean {
+  return change.to <= from && /^(?:\r?\n)*$/.test(text.slice(change.from, change.to));
+}
+
+/** Whether `written` holds another person's mark of `parsed` in a payload. */
+function foldsOthers(parsed: Parsed, written: string, ctx: EditContext): boolean {
+  const inPayload = new Set(payloadMarksOf(parse(written)).map((found) => found.mark.id));
+  return parsed.marks.some((mark) => inPayload.has(mark.id) && mark.entry.by !== ctx.author.handle);
 }
 
 /** Whether `held`, the marks a replacement takes in, has another person's. */

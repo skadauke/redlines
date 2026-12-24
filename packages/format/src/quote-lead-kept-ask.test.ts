@@ -7,7 +7,7 @@ import { applyChanges } from './changes.ts';
 import { trackedFormat } from './formatting.ts';
 import { expectSound } from './oracle.ts';
 import { parse } from './parse.ts';
-import { ada, bodyOf, context, file } from './test-helpers.ts';
+import { ada, bodyOf, context, expectEachLineOldOrNew, file } from './test-helpers.ts';
 
 const LEAD = '<!--sub b9xx # u000 u001\\n\\nu002 u003-->\n\n> # u000 eb000 u001\n>\n> u002 u003';
 
@@ -45,6 +45,7 @@ describe("a kept lead and another person's mark in the quote", () => {
       );
       const after = applyChanges(text, run().changes);
       expectSound(text, after);
+      expectEachLineOldOrNew('kept', text, after);
       expect(
         parse(after)
           .marks.filter((m) => m.entry.by === 'bo')
@@ -60,6 +61,7 @@ describe("a kept lead and another person's mark in the quote", () => {
       const { text, run } = write(`${LEAD}<!--/b9xx-->\n`, false, eol);
       const after = applyChanges(text, run().changes);
       expectSound(text, after);
+      expectEachLineOldOrNew('kept', text, after);
       if (eol === '\n') {
         expect(bodyOf(after)).toBe(
           '<!--sub b9xx # u000 u001\\n\\nu002 u003-->\n\n> # u000 eb000 u001\n<!--sub zcxq >\\n> u002 u003-->\n\nu002 u003<!--/zcxq--><!--/b9xx-->\n',
