@@ -611,16 +611,16 @@ describe('under an empty item, the bytes written', () => {
       true,
       `> one ${mark}<!--ins d4nj--><!--split thgm-->\n>\n> x<!--/d4nj-->\n>\n>   two`,
     ]);
-  // On the second of two blank lines under an empty item: the paragraph takes its place.
-  for (const end of [false, true])
-    ROWS.push([
-      '`> -` above two blank lines, the caret on the second',
-      `> -\n>\n>\n> two ${BDF}`,
-      2,
-      end,
-      true,
-      `> -\n>${INS}<!--split thgm-->\n> x<!--/d4nj-->\n>\n> two ${BDF}`,
-    ]);
+  // On the second of two blank lines under an empty item, the caret at its start: the paragraph
+  // takes its place. (At the line's end, the letter is typed where it is, as on the Epic: #2554.)
+  ROWS.push([
+    '`> -` above two blank lines, the caret on the second',
+    `> -\n>\n>\n> two ${BDF}`,
+    2,
+    false,
+    true,
+    `> -\n>${INS}<!--split thgm-->\n> x<!--/d4nj-->\n>\n> two ${BDF}`,
+  ]);
   // Two blank lines: the paragraph takes the second's place, one blank line on each side.
   ROWS.push([
     '`> -` above two blank lines',
