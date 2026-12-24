@@ -1642,7 +1642,10 @@ const richReturnAtEnd = blockKey((view) => {
   const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
   // An item's paragraph in a quote: its indent after the quote's marks.
   const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
-  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
+  // Out of a quote too, in the empty paragraph that Return or ⌘↩ opened: the block's end is the
+  // caret, and ⌘↩ is Return there (its next paragraph, the one it opened written as it writes it),
+  // never this paragraph written as blank lines alone, which no reader shows (#2464).
+  if (inOpen && !itemLine) return returnKey(view);
   // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
   // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
   // back and one is opened after the item, out of the list, in one step to undo (#2230).

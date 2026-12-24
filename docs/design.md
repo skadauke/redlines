@@ -2777,7 +2777,8 @@ syntax Markdown needs, and never shows them.
   ⌘↩ makes a new item, as Return does, and so it does over a nested list right under the
   paragraph, in an item with no text (which Return leaves the list from) and after a tab following
   the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
-  staying in a quote round the list. With Track Changes on, an empty paragraph that ⌘↩ opens is
+  staying in a quote round the list. In an empty paragraph out of a list, the one Return or ⌘↩
+  opened, ⌘↩ is Return: the block's end is the caret (#2464). With Track Changes on, an empty paragraph that ⌘↩ opens is
   written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
   hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
   CodeMirror's new line below, as before (#2326).
