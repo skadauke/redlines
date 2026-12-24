@@ -1310,6 +1310,12 @@ function readTokens(
       // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
+    } else if (at > 0 && lineStarts && /^[ \t]/.test(typed.slice(at, start))) {
+      // A later typed line led by white space: the file reads its break with the line's whole
+      // prefix, its white space too (`breakEnd`), and so does the writer, which takes as much of the
+      // next line's indentation (a third line of four spaces in a lazy quote, #2444's review).
+      const line = prefix + typed.slice(at, start);
+      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1416,6 +1422,9 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
   const tabInContainer = (i: number): boolean => {
     const token = tokens[i];
     if (!token || !('text' in token) || !/^[ ]*\t/.test(token.text)) return false;
+    // Spaces in front of the tab that make code by themselves: the line is code, written whole as
+    // four spaces are (#2444's review, round 2).
+    if (codeIndented(containerOf(i), /^[ ]*/.exec(token.text)![0])) return false;
     return containerOf(i) !== '' || goesOn !== '';
   };
   const codeAt = (i: number): boolean =>

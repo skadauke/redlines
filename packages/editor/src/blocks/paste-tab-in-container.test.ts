@@ -26,16 +26,30 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
     // At the top level: code.
     { doc: 'pa <ins>bo</ins> ra⏎⏎‸⏎⏎en d⏎' },
   ];
-  // The same at the Epic, older than #2444 (#2191): a numbered item's space and tab, code in an
-  // item whose text starts at column four, and a quote's tab lines beside Bo's insertion, which the
-  // writer leaves to the narrower write in a container, as before.
+  // The same at the Epic, older than #2444, each in #2191 (paste): the rows below fail at the base
+  // as here, and none of them folds a mark that the base kept.
   const known = (doc: string, paste: string) =>
+    // An item whose text starts at column four: code there, which the writer leaves to the list's
+    // replacement (#2191).
     doc.startsWith('-   ') ||
-    (doc.startsWith('1.') && paste.startsWith(' ')) ||
-    doc.startsWith('> -') ||
-    (doc.startsWith('> pa') && paste.includes('\n\n'));
+    // A numbered item's space and tab, read as the item's text by the writer (#2191).
+    (doc.startsWith('1.') && paste === ' \tpqc\n \tpqd') ||
+    // A quoted item's tab lines, and a quote's tab lines with a blank line between them: the
+    // code written whole reads otherwise there, and the narrower write takes Bo's change in (#2191).
+    (doc.startsWith('> -') && !paste.startsWith('    ')) ||
+    (doc.startsWith('> pa') && paste.includes('\n\n')) ||
+    // Two lines of four spaces and a tab in a bullet or a numbered item: the second line is the
+    // item's text by its indentation, and the list is replaced, at the base too (#2191).
+    (/^(?:- pa|1\.)/.test(doc) && paste === '    \tpqc\n    \tpqd');
   for (const { doc } of docs) {
-    for (const paste of ['\tpqc\n\tpqd', ' \tpqc\n \tpqd', '\tpqc\n\n\tpqd']) {
+    for (const paste of [
+      '\tpqc\n\tpqd',
+      ' \tpqc\n \tpqd',
+      '\tpqc\n\n\tpqd',
+      // Four spaces and then a tab: the spaces make code by themselves (round 2).
+      '    \tpqc',
+      '    \tpqc\n    \tpqd',
+    ]) {
       (known(doc, paste) ? it.fails : it)(`${doc} ← ${JSON.stringify(paste)}`, () => {
         const run = (tc: boolean) =>
           runScript({ name: doc, doc, keys: [{ paste }], tc, others: 'bo', expect: {} });
@@ -61,5 +75,29 @@ describe('a tab pasted at a line start in an item or a quote reads as the reader
         checkInvariants(on);
       });
     }
+  }
+});
+
+// Round 2 of #2444's review: three lines of four spaces in a quote with no space after its `>`,
+// beside Bo's insertion. `>    ` is three columns past the quote's text, a paragraph's; the lines
+// go in as an insertion of Ada's, as two lines do, and his insertion stays his.
+describe('lines of four spaces pasted in a quote with no space after `>`', () => {
+  for (const paste of ['    pqc\n    pqd', '    pqc\n    pqd\n    pqe']) {
+    it(JSON.stringify(paste), () => {
+      const doc = '>pa <ins>bo</ins> ra⏎>⏎>‸⏎>⏎>en d⏎';
+      const run = (tc: boolean) =>
+        runScript({ name: doc, doc, keys: [{ paste }], tc, others: 'bo', expect: {} });
+      const off = run(false);
+      const on = run(true);
+      expect(on.refusals).toEqual([]);
+      expect(
+        parse(on.file)
+          .marks.filter(isBo)
+          .map((mark) => mark.kind),
+      ).toEqual(['ins']);
+      expect(on.file).not.toMatch(/<!--sub /);
+      expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+      checkInvariants(on);
+    });
   }
 });
