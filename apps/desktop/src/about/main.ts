@@ -20,6 +20,10 @@ import redline from '../../src-tauri/icons/family/redline.png';
 import '@redlines/themes/fonts.css';
 import '@redlines/themes/tokens.css';
 import './about.css';
+import { swallowBackAndForward } from '../text-system-keys.ts';
+
+// ⌃⌘← and ⌃⌘→ do nothing here, without a sound (#2341).
+swallowBackAndForward();
 
 const isTauri = '__TAURI_INTERNALS__' in window;
 

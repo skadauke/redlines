@@ -117,6 +117,7 @@ test.describe('back and forward between files @files', () => {
     const line = toolbar(j).locator('.rl-toolbar-result', { hasText: 'Back' }).first();
     await expect(line).toBeVisible();
     await expect(line).toContainText('⌃⌘←');
+    await expect(line.locator('.rl-toolbar-result-name')).toHaveText(/^Back to “.+”$/);
     await j.shot('palette-back');
     await j.press('Enter');
     await expect.poll(() => j.text()).toBe(sample);
@@ -126,7 +127,8 @@ test.describe('back and forward between files @files', () => {
     await j.press('Meta+Shift+P');
     await j.page.keyboard.type('forward');
     const name = (text: RegExp) => toolbar(j).locator('.rl-toolbar-result-name', { hasText: text });
-    await expect(name(/^Forward$/)).toHaveCount(1);
+    // Each names the file it goes to, as the menu does (#2341).
+    await expect(name(/^Forward to “third\.md”$/)).toHaveCount(1);
     await j.page.locator('.rl-toolbar-input').fill('back');
     await expect(name(/^Ask about/)).toHaveCount(1);
     await expect(name(/^Back$/)).toHaveCount(0);
