@@ -1544,17 +1544,19 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       // The level's write is made once: kept where it is made, its refusal read where it isn't.
       // Another person's mark in the level or the item that holds it, with Track Changes on.
       const theirs = found && view.state.field(trackingField) ? othersIn(found.region) : [];
-      // An item the format can change beside their marks: one line, and with none of their marks
-      // but comments or highlights inside its text, after its start (#2409). The format is asked
-      // only of such items, since each refusal it gives costs a whole check of the file (#2378's
-      // second review).
-      const fits = (i: number) =>
-        alone(i) &&
-        othersIn(found!.spans[i]!).every(
+      // An item the format can change beside their marks: none of their marks on its line but
+      // comments or highlights inside its text, after its start (#2409); a mark of theirs in a
+      // sublist under it is no part of its marker's change. The format is asked only of such
+      // items, since each refusal it gives costs a whole check of the file (#2378's second review).
+      const fits = (i: number) => {
+        const span = found!.spans[i]!;
+        const line = view.state.doc.lineAt(span.from);
+        return othersIn({ from: line.from, to: line.to }).every(
           (mark) =>
             (mark.kind === 'cmt' || mark.kind === 'hl') &&
             mark.segments.every(({ open }) => open.from > found!.ranges[i]!.from),
         );
+      };
       let levelSays: string | undefined;
       if (level && theirs.length > 0 && !level.every((_, i) => fits(i))) levelSays = '';
       else if (
@@ -1600,7 +1602,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
         const group = [level[mine]!, ...clean].sort((a, b) => a.from - b.from);
         // Past six items the group is written as replacements of its runs, which reach the items
         // that hold their marks: not asked of the format (#2378's second review).
-        const reaches = level.length > 6 && found.spans.some((span) => othersIn(span).length > 0);
+        const reaches = level.length > 6 && level.some((_, i) => !fits(i));
         if (group.length > 1 && group.length < level.length && fits(mine) && !reaches) {
           const done = tried(group);
           if (typeof done === 'boolean') return told(done, group.length);
