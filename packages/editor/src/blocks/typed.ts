@@ -611,17 +611,18 @@ const intoQuote = EditorState.transactionFilter.of((tr) => {
     ) {
       return tr;
     }
-    // Under an empty item, on the second of two blank lines of the quote, the paragraph takes this
-    // line's place, so that one blank line stays on each side of it (#2526's review, round 2).
-    // Written at the end of the blank line above, so that it is an insertion and this line stays
-    // as it is, its space and all: a replacement of that space would be written wide, with the
-    // blocks around it (#2526's review, round 3).
-    if (emptyText && !blankBelow && n < line.number - 1) {
-      const point = start.doc.line(line.number - 1).to;
+    // Under an empty item, on either of two blank lines of the quote, the paragraph takes the
+    // second one's place, so that one blank line stays on each side of it (#2526's review, round
+    // 2). Written at the end of the first blank line, or of the line above the second, so that it
+    // is an insertion and the blank lines stay as they are, their spaces and all: a replacement of
+    // a space would be written wide, with the blocks around it (round 3), and a write after the
+    // second line's marks would leave the insertion's split outside its group (the final check).
+    if (emptyText && (blankBelow || n < line.number - 1)) {
+      const point = blankBelow ? line.to : start.doc.line(line.number - 1).to;
       return {
         changes: { from: point, insert: `\n${bare} ${typed}` },
         selection: EditorSelection.cursor(point + bare.length + 2 + typed.length),
-        annotations: [...annotationsOf(tr), caretAfterText(line.from, `${bare} ${typed}`)],
+        annotations: [...annotationsOf(tr), caretAfterText(point + 1, `${bare} ${typed}`)],
         effects: tr.effects,
         scrollIntoView: tr.scrollIntoView,
       };
