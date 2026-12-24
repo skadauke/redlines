@@ -124,7 +124,9 @@ test.describe('⌘↩ in a list item, then a picture', () => {
         .locator('.rl-list-mark')
         .boundingBox())!;
       expect(marker.x + marker.width, 'left of the picture').toBeLessThanOrEqual(picture.x + 1);
-      expect(marker.y, 'beside it, not under it').toBeGreaterThanOrEqual(picture.y - 1);
+      // Beside its top, as #2332 draws a picture that is all of an item's line: their tops within
+      // half a line of text (picture-list-line.spec.ts), not a line above it or under it.
+      expect(Math.abs(marker.y - picture.y), 'beside its top').toBeLessThan(marker.height / 2);
       expect(marker.y + marker.height, 'beside it, not under it').toBeLessThanOrEqual(
         picture.y + picture.height + 1,
       );
