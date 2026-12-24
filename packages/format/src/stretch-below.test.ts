@@ -54,6 +54,12 @@ const bodyOf = (file: string) => file.slice(0, file.indexOf('\n<!-- redlines'));
 /** The marks that have no ledger entry (#2598: a write never drops another person's). */
 const missing = (file: string) =>
   problemsOf(parse(file)).filter((problem) => problem.startsWith('missing-entry'));
+/** The far rows whose paste the quote's rules refuse once his block follows the quote. */
+const FAR_REFUSED = new Set([
+  'quoted/para/gap+ins-before "- pqa\\n> - pqb"',
+  'quoted/para/gap+ins-before "- pqa\\n> - pqb\\n"',
+  'quoted/para/under+ins-before "- pqa\\n> - pqb\\n"',
+]);
 const FAR_TOP = 'top <!--ins f4r3-->far<!--/f4r3-->⏎⏎';
 const FAR_TAIL = '⏎tail <!--ins f4r2-->far<!--/f4r2-->⏎';
 /** The start with Bo's insertions in a block before and one after, far from the caret. */
@@ -204,6 +210,16 @@ describe('blocks put below a list that holds his change: the blank stretch repla
           const at = marked.indexOf('‸');
           const text = marked.replace('‸', '');
           const edit = { from: at, to: at, insert: paste.replace(/\n/g, eol) };
+          // The start parses with his marks, the far ones among them, and no problem.
+          const marks = parse(text).marks.map((mark) => mark.id);
+          if (away) expect(marks).toEqual(expect.arrayContaining(['f4r3', 'f4r2', 'k3x9']));
+          expect(problemsOf(parse(text))).toEqual([]);
+          if (away && FAR_REFUSED.has(`${shape} ${JSON.stringify(paste)}`)) {
+            // His block after the quote: the paste is no longer at the body's end, where the
+            // stretch's replacement writes it, and the quote's own rules refuse it as before.
+            expect(() => trackedEdits(text, [edit], context(ada, IDS))).toThrow(EditError);
+            return;
+          }
           if (written === 'asked') {
             let asked: unknown;
             try {
@@ -223,7 +239,12 @@ describe('blocks put below a list that holds his change: the blank stretch repla
                 .replace(FAR_TOP.replaceAll('⏎', '\n'), '')
                 .replace(FAR_TAIL.replaceAll('⏎', '\n'), '')
             : body;
-          expect(unfar).toBe(written.replaceAll('⏎', '\n'));
+          // (the new mark's id is drawn after his far marks' ids are taken: ids aside, the bytes)
+          const ids = (s: string) =>
+            s.replace(/(<!--(?:(?:sub|ins|del|split) |\/))[a-z0-9]{4}/g, '$1id');
+          expect(away ? ids(unfar) : unfar).toBe(
+            away ? ids(written.replaceAll('⏎', '\n')) : written.replaceAll('⏎', '\n'),
+          );
           const had = new Set(missing(text));
           expect(missing(file).filter((problem) => !had.has(problem))).toEqual([]);
           if (away) {
