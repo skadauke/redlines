@@ -373,15 +373,18 @@ The window, on the desktop:
   ⌘[ and ⌘], which are Outdent and Indent.
 - **Select by steps.** ⌘A widens the selection a step at a time, from the caret or the selection
   there is (#2354, `packages/editor/src/select-steps.ts`). Each press takes the smallest thing in
-  the document's structure that holds more than the selection: a heading's or a code block's text,
+  the document's structure that holds more than the selection: a heading's, a task's (without its
+  box), a callout's (without its `[!NOTE]` line) or a code block's text,
   the paragraph, the list item, the item it is nested in, the list, the quote, the code block, the
   section under a heading, the larger section, and last the whole document. In a table the table's
-  steps come first, as before (the cell's text, then the table), and the steps go on outward. A
+  steps come first, as before (the cell's text, then the table), and the steps go on outward: the
+  third press, which was the whole document, is now the section the table is in, when there is one. A
   step's edges never cut a change: they move outward past its markers, so a step selects whole
   changes, as a drag over them does, and typing over it with Track Changes on writes what typing
   over the same selection made by hand writes. ⇧⌘A selects the whole document at once. Edit ›
   Select More (⌘A) and Select All (⇧⌘A) are the app's own items, and both are in the command
-  palette; in a text field (a comment box, the find bar) either selects the field's text. In a
+  palette; in a text field (a comment box, a reply box, the find bar, a field of Preferences)
+  either selects the field's text and keeps the focus there. In a
   Plain-only file (text or code, not Markdown) ⌘A selects everything, as before.
 - **File menu.** New, Open, Open Recent (the last ten files), Back and Forward, Save, Save As, Rename (the file name
   in the title bar becomes a field; so does a double-click on it), Move To… (to another folder,
@@ -1975,7 +1978,7 @@ can come with one key where each acts in its own place (⌘L aligns a table's co
 picture), until the person gives one of them another. A click on the key records a new one: it needs ⌘, ⌃ or ⌥, Esc
 cancels and ⌫ clears. A key that is another command's asks "⌘I is Italic's" with Replace (which
 leaves the other with no key) or Cancel; a key macOS keeps (⌘Q, ⌘H, ⌘M, ⌘W, ⌘Space, ⌥⌘H, ⌃⌘F, ⌘Tab,
-⌃↑, ⌃↓) and Cut, Copy, Paste and Select All are refused, with the reason in the row. Quit, Undo and
+⌃↑, ⌃↓) and Cut, Copy, Paste, Select More (⌘A) and Select All (⇧⌘A) are refused, with the reason in the row. Quit, Undo and
 Redo keep their keys. The pane has its own Filter (typing in it goes there, not to the window's
 filter) and Reset All. The commands' keymap comes before every other keymap of the editor, so a
 key the person chose beats a binding of the editor's or a plugin's own.

@@ -202,7 +202,6 @@ interface StandardRow {
     | 'Cut'
     | 'Copy'
     | 'Paste'
-    | 'SelectAll'
     | 'Fullscreen'
     | 'CloseWindow'
     | 'Minimize'

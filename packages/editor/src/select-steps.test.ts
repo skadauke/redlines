@@ -141,12 +141,34 @@ describe('⌘A by steps', () => {
     expect(steps(DOC, 'code();')).toEqual(['code();', '```js\ncode();\n```', harbor, DOC]);
   });
 
+  // The first two presses are a table's own, as before (#2354); the third, which was the document,
+  // is now the section the table is in, as everywhere: a document with a heading shows it.
   it('in a table cell: the cell, the table (as before), then on outward', () => {
     const seen = steps(DOC, '12');
     expect(seen[0]).toBe('12');
     // The table's own second step, cells selected: from the first cell's text to the last's.
     expect(seen[1]).toBe(between('a |', '34'));
     expect(seen.slice(2)).toEqual([supplies, harbor, DOC]);
+  });
+
+  it('in a task: its text without the box, the item, the list, …', () => {
+    const doc = 'Intro.\n\n- [ ] Trim the wicks\n- [x] Fill the oil\n\nAfter.\n';
+    expect(steps(doc, 'wicks')).toEqual([
+      'Trim the wicks',
+      '- [ ] Trim the wicks',
+      '- [ ] Trim the wicks\n- [x] Fill the oil',
+      doc,
+    ]);
+  });
+
+  it('in a callout: its body without the [!NOTE] line, the paragraph, the quote, …', () => {
+    const doc = 'Intro.\n\n> [!NOTE]\n> The lamp burns\n> all night.\n\nAfter.\n';
+    expect(steps(doc, 'lamp')).toEqual([
+      'The lamp burns\n> all night.',
+      '[!NOTE]\n> The lamp burns\n> all night.',
+      '> [!NOTE]\n> The lamp burns\n> all night.',
+      doc,
+    ]);
   });
 
   it('in an empty document: the document', () => {
@@ -168,6 +190,23 @@ describe('⌘A by steps', () => {
     const editor = load(DOC, DOC.indexOf('Nested one') + 2);
     expect(press(editor, true)).toBe(true);
     expect(selected(editor)).toBe(DOC);
+  });
+
+  it('⇧⌘A goes by the letter: not the key in A’s place when it types another letter', () => {
+    const shifted = (key: string, code: string) => {
+      const editor = load(DOC, DOC.indexOf('Nested one') + 2);
+      const before = selected(editor);
+      for (const init of [{ metaKey: true }, { ctrlKey: true }]) {
+        const event = new KeyboardEvent('keydown', { key, code, shiftKey: true, ...init });
+        runScopeHandlers(editor.view, event, 'editor');
+      }
+      return selected(editor) === DOC ? 'all' : selected(editor) === before ? 'none' : 'other';
+    };
+    // AZERTY: the key in A's place types Q, and the key in Q's place types A.
+    expect(shifted('Q', 'KeyA')).toBe('none');
+    expect(shifted('A', 'KeyQ')).toBe('all');
+    // A layout without Latin letters (Russian): the place decides.
+    expect(shifted('Ф', 'KeyA')).toBe('all');
   });
 });
 

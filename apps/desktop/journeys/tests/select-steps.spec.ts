@@ -83,4 +83,91 @@ test.describe('select by steps @editing', () => {
     await j.page.keyboard.type('New.');
     await expect.poll(() => j.text()).toMatch(/^New\.\n?$/);
   });
+
+  // On the Mac the menu's ⌘A comes before the page's keymap: Edit › Select More and Select All in a
+  // field select the field's text, keep the focus there, and leave the document's selection alone.
+  test('the menu rows in a comment box, a reply box and the find bar select the field', async ({
+    start,
+  }) => {
+    const ledger = [
+      '<!-- redlines',
+      'version: 1',
+      'people:',
+      '  bo: {name: Bo Chen}',
+      'comments:',
+      '  c2dk:',
+      '    by: bo',
+      '    at: 2026-11-27T09:41Z',
+      '    text: |-',
+      '      Which lamp is this?',
+      '-->',
+    ].join('\n');
+    const doc = `The <!--cmt c2dk-->lamp<!--/c2dk--> burns all night.\n\nAfter.\n\n${ledger}\n`;
+    const j = await start({ doc, tracking: false, view: 'redlines' });
+    const editorSelection = () =>
+      j.page.evaluate(() => {
+        const { anchor, head } = window.__redlines!.editor.view.state.selection.main;
+        return [anchor, head];
+      });
+    const row = (text: string) =>
+      j.page.evaluate((name) => window.__redlines!.menuRow(name)?.run() ?? null, text);
+    /** The field with the focus: its text's selection and whether it is a field at all. */
+    const field = () =>
+      j.page.evaluate(() => {
+        const active = document.activeElement;
+        if (!(active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement)) {
+          return null;
+        }
+        return {
+          from: active.selectionStart,
+          to: active.selectionEnd,
+          length: active.value.length,
+        };
+      });
+    const check = async (where: string) => {
+      const before = await editorSelection();
+      for (const name of ['Select More', 'Select All']) {
+        await j.page.evaluate(() => {
+          const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement;
+          active.setSelectionRange(1, 1);
+        });
+        expect(await row(name), `${where}: ${name} runs`).not.toBeNull();
+        const now = await field();
+        expect(now, `${where}: ${name} keeps the focus in the field`).not.toBeNull();
+        expect([now!.from, now!.to], `${where}: ${name} selects the field's text`).toEqual([
+          0,
+          now!.length,
+        ]);
+        expect(await editorSelection(), `${where}: ${name} leaves the document`).toEqual(before);
+      }
+    };
+
+    // A new comment's box.
+    await j.caretAfter('burns');
+    await j.press('Shift+Alt+ArrowLeft');
+    await j.press('Alt+Meta+m');
+    await j.page.keyboard.type('hello comment');
+    await check('a new comment');
+    await j.press('Escape');
+
+    // The reply box of Bo's card.
+    const note = j.page.locator('.rl-note').first();
+    if (await j.page.locator('.rl-rail-compact').count()) {
+      await j.page.locator('.rl-note-dot').first().click();
+    }
+    await note.hover();
+    await note.getByRole('button', { name: 'Reply' }).click();
+    const reply = note.locator('textarea');
+    await expect(reply).toBeVisible();
+    await reply.fill('a reply');
+    await check('a reply');
+    await j.press('Escape');
+
+    // The find bar.
+    await j.caretAfter('After');
+    await j.press('Meta+f');
+    await expect(j.page.locator('.rl-find-bar')).toBeVisible();
+    await j.page.keyboard.type('lamp');
+    await check('the find bar');
+  });
 });

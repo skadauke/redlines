@@ -163,6 +163,7 @@ const COMMANDS: &[&str] = &[
     "start_file_drag",
     "turn_on_quick_look",
     "undo_in_field",
+    "select_all_in_field",
     "unwatch_document",
     "update_check",
     "update_dismiss",

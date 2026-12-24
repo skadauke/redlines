@@ -609,6 +609,7 @@ pub fn run() {
             spelling::spelling_guesses,
             spelling::spelling_learn,
             edit_menu::undo_in_field,
+            edit_menu::select_all_in_field,
             edit_menu::paste_in_field,
             office_picture::read_office_picture,
             open_preferences,

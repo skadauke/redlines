@@ -178,7 +178,7 @@ import { showChatTip } from './ui/chat-tip.ts';
 import { applyTextSize } from './text-size.ts';
 import { followTextZoom } from './text-zoom.ts';
 import { closeQuietly } from './close-window.ts';
-import { historyIsDocuments, routeHistory, type HistoryRoute } from './undo-target.ts';
+import { historyIsDocuments, routeHistory, takesText, type HistoryRoute } from './undo-target.ts';
 import { createDocumentNotice } from './ui/document-notice.ts';
 import { createNotice } from './ui/notice.ts';
 import { createNoticeRoom } from './ui/notice-room.ts';
@@ -3154,20 +3154,24 @@ async function refreshRecent(): Promise<void> {
 }
 
 /**
- * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). The editor's keymap takes both keys in the
- * document, so the menu's rows run for a choice with the mouse, and for the keys in a text field
- * outside the editor (a comment box, the find bar), where they select the field's text, as the Mac's
- * own Select All did.
+ * Edit › Select More (⌘A) and Select All (⇧⌘A) (#2354). On the Mac the menu's key comes before the
+ * page's keymap, so this is where ⌘A lands. A text field with the keys, wherever it is (a comment
+ * box, a box of the rail and the find bar are inside the editor's element), selects its own text,
+ * as the Mac's own Select All did, and keeps the focus. With the keys in another window (a field of
+ * Preferences, the OpenClaw setup or the first run, which have no menu bar of their own), the app
+ * sends the Mac's `selectAll:` there. Only the document's own text goes by steps.
  */
 function selectFromMenu(all: boolean): void {
-  const active = document.activeElement;
-  const inEditor = active instanceof Node && editor.view.dom.contains(active);
-  if (!inEditor && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) {
-    active.select();
+  if (!document.hasFocus()) {
+    if (isTauri) void invoke<boolean>('select_all_in_field').catch(() => false);
     return;
   }
-  if (!inEditor && active instanceof HTMLElement && active.isContentEditable) {
-    document.execCommand('selectAll');
+  const active = document.activeElement;
+  const isDocument = active instanceof Node && editor.view.contentDOM.contains(active);
+  if (active && !isDocument && takesText(active)) {
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      active.select();
+    else document.execCommand('selectAll');
     return;
   }
   (all ? selectEverything : selectByStep)(editor.view);

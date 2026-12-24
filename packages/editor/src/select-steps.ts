@@ -54,6 +54,16 @@ function spansAround(state: EditorState, node: SyntaxNode | null): Span[] {
       const code = at.getChild('CodeText');
       if (code) spans.push({ from: code.from, to: code.to });
       spans.push({ from: at.from, to: at.to });
+    } else if (name === 'Task') {
+      // A task's text, without its box.
+      const box = at.getChild('TaskMarker');
+      const text = box ? trimmed(state, { from: box.to, to: at.to }) : null;
+      if (text) spans.push(text);
+    } else if (name === 'Paragraph' && at.parent?.name === 'Blockquote') {
+      // A callout's body, without its `[!NOTE]` line, and then the paragraph with it.
+      const body = calloutBody(state, at);
+      if (body) spans.push(body);
+      spans.push({ from: at.from, to: at.to });
     } else if (
       name === 'Paragraph' ||
       name === 'ListItem' ||
@@ -67,6 +77,25 @@ function spansAround(state: EditorState, node: SyntaxNode | null): Span[] {
     }
   }
   return spans;
+}
+
+/** `span` without the white space at its ends, or null when nothing else is left. */
+function trimmed(state: EditorState, span: Span): Span | null {
+  const text = state.sliceDoc(span.from, span.to);
+  const from = span.from + (text.length - text.trimStart().length);
+  const to = span.to - (text.length - text.trimEnd().length);
+  return from < to ? { from, to } : null;
+}
+
+/** The text after a callout's `[!NOTE]` line in a quote's first paragraph, or null. */
+function calloutBody(state: EditorState, paragraph: SyntaxNode): Span | null {
+  const first = state.doc.lineAt(paragraph.from);
+  if (!/^\[![A-Za-z]+\][+-]?[^\n]*$/.test(state.sliceDoc(paragraph.from, first.to))) return null;
+  if (first.to >= paragraph.to) return null;
+  const next = state.doc.lineAt(first.to + 1);
+  // Past the quote's markers on the body's first line.
+  const lead = /^[ \t]*(?:>[ \t]?)*/.exec(next.text)?.[0].length ?? 0;
+  return trimmed(state, { from: next.from + lead, to: paragraph.to });
 }
 
 /** The sections that hold `span`: each heading of the document's top level before it, to the next
@@ -196,6 +225,8 @@ const mac = typeof navigator !== 'undefined' && /Mac|iP(hone|[oa]d)/.test(naviga
 /** ⇧⌘A on a Mac, Shift-Ctrl-A elsewhere, by the key's place. */
 function isShiftModA(event: KeyboardEvent): boolean {
   const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  const a = event.code === 'KeyA' || event.key.toLowerCase() === 'a';
+  // The letter where the key types a letter (AZERTY's A is on the key whose place is Q); the place
+  // only where the layout types none of the Latin letters.
+  const a = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'a' : event.code === 'KeyA';
   return mod && event.shiftKey && !event.altKey && a;
 }

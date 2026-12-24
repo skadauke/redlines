@@ -140,11 +140,16 @@ const RESERVED: Readonly<Record<System, Readonly<Record<string, string>>>> = {
   },
 };
 
-/** The standard items the system draws and handles, so that their keys are theirs. */
+/**
+ * The standard items the system draws and handles, and the Edit menu's Select More and Select All
+ * (#2354), so that their keys are theirs.
+ */
 const SYSTEM: Readonly<Record<string, string>> = {
   'Mod-x': 'Cut',
   'Mod-c': 'Copy',
   'Mod-v': 'Paste',
+  'Mod-a': 'Select More',
+  'Shift-Mod-a': 'Select All',
 };
 
 /** What an attempt to give a command a key comes to. */
