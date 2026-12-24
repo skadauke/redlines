@@ -3005,7 +3005,24 @@ A new paragraph.<!--split v2pc-->
   text is as it was before it was typed. The letter typed on the new item after Enter at the end of
   a list item, in one insertion with the split, leaves the new item, empty, as Enter made it; the
   letter typed on the line after a heading, or after Enter twice, a block of its own, leaves the
-  line breaks that Enter wrote, with no mark.
+  line breaks that Enter wrote, with no mark. Where the blocks hold text of another person's pending
+  insertion or replacement past their first character, their markers stay in the text, and the
+  deletion is written in pieces around them: it takes the break in front of the blocks, with the
+  first block's prefix (`- `, `> `), not the one after
+  (`Before.<!--del ab12 ⏎⏎The --><!--ins k3x9--><!--del ab12 new-->…`), so that no opener starts a
+  line and takes it for its own (§3.3), which would part the block in some order of deciding. It does
+  so only behind a line that ends in text a marker may follow (a paragraph, a heading or an item
+  with text, a table row: not a fence, a rule, a link reference definition, or an item or heading
+  with no text), and not where the break after holds a setext heading's underline; a write in that
+  form that reads otherwise is written without it. Elsewhere, and with no block in front, it is
+  widened (§3.12) at the top level, unless it takes all the text of the body, and in a container
+  the blocks are deleted as above. The other person's marks must each sit within one line (#2401,
+  #2471).
+- Text typed over a range that starts a line's text and holds another person's insertion or
+  replacement takes the place of the range's first piece, as its replacement, and the other pieces
+  are deleted (`<!--sub ab12 The -->⏎⏎X<!--/ab12--><!--ins k3x9--><!--del cd34 new-->…`): typed
+  after the old text, every piece would start the line in some order of deciding (#2401). Only for
+  marks within one line, and never next to an emphasis delimiter.
 - A replacement that takes away all the text of such a line but keeps the line break after it, as
   an agent's `str_replace` can, asks for a line with nothing but white space on it. Where the closer
   of another person's mark stays on that line, the deletion stands there, as asked. Otherwise its
@@ -4862,11 +4879,19 @@ an agent's replacement; #2436), is read the same way: its split stands alone on 
 text after the break, which the white space stays behind, can leave the list. The list then reads
 otherwise than its newest view (a tight list made loose by that block), and the unit is replaced.
 Where that replacement would take another person's pending change into its old text, the edit is
-asked about instead, and is made without tracking only if the person agrees (#2291). Not so a
-selection that ends at a line's start, behind its indentation (right before the next item's
-marker): it leaves no text behind the white space, and is written as a deletion, as before; nor new
-text whose last line is white space as wide as the whole indentation of the line, which keeps the
-text after it in the container.
+asked about instead, and is made without tracking only if the person agrees (#2291). Before it is asked, a break typed over a selection there is written as the edited stretch's own replacement where that keeps their marks out and reads right: from the selection's start to the end of its paragraph or to their mark, its opener after the line's prefix and its new text on the next line, behind that prefix (the review of #2450). Not so a selection that ends at a line's start, behind its indentation (right before the next item's marker): it leaves no text behind the white space, and is written as a deletion, as before; nor new text whose last line is white space as wide as the whole indentation of the line, which keeps the text after it in the container. A line break
+in a nested item's text whose text after it, at the first column, ends the list (`  - b t‸wo`, with
+`    c` under it) makes the item's indented paragraphs code in the newest view: another person's
+change there would be hidden in code, by the fine write and by the unit's replacement alike, and
+only a write that takes their change in reads right. The writer answers `would-hide-marks`, and the
+editor asks whether to accept that change first and then tracks the edit ("This edit would hide Bo
+Chen's pending change inside code. Accept it and make the edit?"). The answer names the marks
+(`EditError.marks`), wherever they are in the item's indented rest (a second paragraph, a later
+sub-item), and Make Edit accepts those. A line break alone before the item's text (`  - ‸b two`)
+is held to the same: the replacement that would take their change into its old text is no write.
+A change of theirs further down, past the list, is not in the way, and the edit is written as in a
+file without it. The rest is read on its own, from the block that holds the edit to the end of the
+indented lines, so the key costs the size of its list, not of the file.
 
 **The unit** is a paragraph, a heading, an alert, a definition, a list item (its content, with the
 bullet outside), a list, a code block or a table. The edit is written as the replacement of the

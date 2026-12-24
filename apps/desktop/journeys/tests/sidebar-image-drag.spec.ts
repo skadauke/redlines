@@ -66,6 +66,52 @@ test.describe('an image dragged from the sidebar', () => {
     expect(await j.text()).toBe(DOC);
   });
 
+  test('in Plain, it goes in as text where it is let go, with no line between blocks (#2193)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'raw' });
+    await j.page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 90;
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), 'image/png'));
+      window.__redlinesImages!.replace('red.png', blob);
+    });
+    await j.press('Meta+s');
+    await j.press('Control+Meta+s');
+    const image = j.page.locator('.rl-sidebar-image', { hasText: 'red.png' });
+    await expect(image).toBeVisible();
+
+    // On the text of the second paragraph, right after "Second".
+    const at = await j.page.evaluate(() => {
+      const walker = document.createTreeWalker(document.querySelector('.cm-content')!, 4);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const i = node.textContent!.indexOf('Second');
+        if (i < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, i + 'Second'.length);
+        range.setEnd(node, i + 'Second'.length + 1);
+        const box = range.getBoundingClientRect();
+        return { x: box.left, y: box.top + box.height / 2 };
+      }
+      return null;
+    });
+    expect(at).not.toBeNull();
+    const row = (await image.boundingBox())!;
+    await j.page.mouse.move(row.x + row.width / 2, row.y + row.height / 2);
+    await j.page.mouse.down();
+    await j.page.mouse.move(at!.x - 100, at!.y + 10, { steps: 6 });
+    await j.page.mouse.move(at!.x, at!.y, { steps: 6 });
+    await expect(j.page.locator('.rl-sidebar-drag')).toHaveText('red.png');
+    await j.shot('plain-image-drag');
+    await expect(j.page.locator('.rl-drop-line'), 'no line between blocks in Plain').toHaveCount(0);
+    await j.page.mouse.up();
+    await j.shot('plain-image-dropped');
+    expect(await j.text()).toBe(
+      'First paragraph of the plan.\n\nSecond![](red.png) paragraph, after a gap.\n',
+    );
+  });
+
   test('a drag let go over the sidebar, or given up with Escape, writes nothing', async ({
     start,
   }) => {

@@ -719,7 +719,7 @@ describe('Shift-Return', () => {
 // A second line break right next to one is a line holding only a backslash, which reads as a hard
 // break in a paragraph's middle (#2338).
 const BREAK_BESIDE_THEIRS =
-  'Another line break here would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
+  "This line break would take another person's pending changes in this paragraph into yours. Accept or reject them first, or make the break with Track Changes off.";
 describe('Shift-Return next to a hard break: another one (#2338)', () => {
   scriptRows(
     both([
