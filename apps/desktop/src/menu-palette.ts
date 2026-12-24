@@ -37,17 +37,32 @@ export function placedRows(model: MenuModel, state: MenuState | null): PlacedRow
   return found;
 }
 
-/** Rows the palette's own, hand-written lines stand for (main.ts, `toolbarCommands`). */
-export const HAND_WRITTEN: ReadonlySet<string> = new Set([
-  'Redlines/Preferences…',
-  'Redlines/Check for Updates…',
-  'Review/Track Changes',
-  'Review/Show Resolved Comments',
-  'View/Clean',
-  'View/Redlines',
-  'View/Plain',
-  'View/Simple Look',
-]);
+/**
+ * Rows the palette's own, hand-written lines stand for (main.ts, `toolbarCommands`, which takes
+ * each line's id, name and menu from here), by the row's path. A line is named as its row, less a
+ * final "…" (#2358); `menu-alignment.test.ts` holds the names to the menu bar's rows.
+ */
+export const HAND_WRITTEN: Readonly<Record<string, { id: string; title: string }>> = {
+  'Redlines/Preferences…': { id: 'app.preferences', title: 'Preferences' },
+  'Redlines/Check for Updates…': { id: 'app.updates', title: 'Check for Updates' },
+  'Review/Track Changes': { id: 'app.tracking', title: 'Track Changes' },
+  'Review/Show Resolved Comments': { id: 'app.resolved', title: 'Show Resolved Comments' },
+  'View/Clean': { id: 'app.clean', title: 'Clean' },
+  'View/Redlines': { id: 'app.redlines', title: 'Redlines' },
+  'View/Plain': { id: 'app.raw', title: 'Plain' },
+  'View/Simple Look': { id: 'app.simple', title: 'Simple Look' },
+};
+
+/** A hand-written line's id, name and menu, by its row's path. */
+export function handWritten(key: string): {
+  id: string;
+  title: string;
+  menu: string;
+} {
+  const line = HAND_WRITTEN[key];
+  if (!line) throw new Error(`No hand-written line for ${key}`);
+  return { ...line, menu: key.slice(0, key.indexOf('/')) };
+}
 
 /**
  * Rows that aren't lines of the palette, each with its reason. The Mac's own items (Services, Hide,
@@ -70,7 +85,7 @@ export function menuPaletteCommands(
   return placedRows(model, now)
     .filter(
       ({ key, row }) =>
-        !HAND_WRITTEN.has(key) && !(key in LEFT_OUT) && !row.id?.startsWith('command:'),
+        !(key in HAND_WRITTEN) && !(key in LEFT_OUT) && !row.id?.startsWith('command:'),
     )
     .map((placed): AppCommand => {
       const { row, key, menu } = placed;

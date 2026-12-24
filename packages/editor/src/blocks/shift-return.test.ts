@@ -50,8 +50,6 @@ const same = (caret: string) => ({ off: { caret }, on: { caret } });
 const SELECTION_TAKE_BACK =
   'Backspace right after a Return over a selection joins the blocks again and leaves the deleted text deleted';
 
-const ALREADY = 'There is a line break here already. Return starts a new paragraph.';
-
 describe('Shift-Return', () => {
   scriptRows(
     both([
@@ -543,11 +541,11 @@ describe('Shift-Return', () => {
         ...same('‸One two.⏎⏎Next.'),
       },
       {
-        name: 'in the empty line: Shift-Return does nothing',
+        name: 'in the empty line: another line break, the line under it (#2338)',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Shift-Enter', 'Shift-Enter'],
-        off: { caret: 'One two.\\⏎‸·⏎⏎Next.' },
-        on: { caret: 'One two.<ins><split>\\⏎‸·</ins>⏎⏎Next.' },
+        off: { file: 'One two.⏎⏎Next.', caret: 'One two.\\⏎\\⏎‸·⏎⏎Next.' },
+        on: { file: 'One two.⏎⏎Next.', caret: 'One two.<ins><split>\\⏎\\⏎‸·</ins>⏎⏎Next.' },
       },
       {
         name: 'at a soft line break: the backslash in front of the line break there',
@@ -666,20 +664,6 @@ describe('Shift-Return', () => {
         ...same('One two.⏎⏎‸⏎⏎Next.'),
       },
       {
-        name: 'at the end of a line that has a hard break: refused, saying why (review minor 5)',
-        doc: 'One\\‸⏎two.',
-        keys: ['Shift-Enter'],
-        off: { caret: 'One\\‸⏎two.', refusal: ALREADY },
-        on: { caret: 'One\\‸⏎two.', refusal: ALREADY },
-      },
-      {
-        name: 'at the start of the line after a hard break: the same',
-        doc: 'One\\⏎‸two.',
-        keys: ['Shift-Enter'],
-        off: { caret: 'One\\⏎‸two.', refusal: ALREADY },
-        on: { caret: 'One\\⏎‸two.', refusal: ALREADY },
-      },
-      {
         name: 'at the end of a heading: what Return does',
         doc: '## Head‸⏎⏎Body.',
         keys: ['Shift-Enter'],
@@ -732,6 +716,128 @@ describe('Shift-Return', () => {
   );
 });
 
+// A second line break right next to one is a line holding only a backslash, which reads as a hard
+// break in a paragraph's middle (#2338).
+const BREAK_BESIDE_THEIRS =
+  'Another line break here would take the pending changes in this paragraph into yours. Accept or reject them first, or make it with Track Changes off.';
+describe('Shift-Return next to a hard break: another one (#2338)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'at the end of a line that has one',
+        doc: 'One\\‸⏎two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'at the start of the line after one',
+        doc: 'One\\⏎‸two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'in front of its backslash',
+        doc: 'One‸\\⏎two.',
+        keys: ['Shift-Enter'],
+        off: { caret: 'One\\⏎\\⏎‸two.' },
+        on: { caret: '<sub One\\⏎two.>⏎⏎One\\⏎\\⏎‸two.</sub>' },
+      },
+      {
+        name: 'in an item, twice in the middle',
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '- One\\⏎   \\⏎   ‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One\\⏎   \\⏎   ‸two.</sub>⏎- Next' },
+      },
+      {
+        name: 'in an item, three times, then typed',
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎   \\⏎   \\⏎   x‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One\\⏎   \\⏎   \\⏎   x‸two.</sub>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice, then typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎  \\⏎  x‸⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  x‸</ins>⏎- Next' },
+      },
+      {
+        name: "in a quote's item",
+        doc: '> - One‸ two.⏎> - Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '> - One\\⏎>    \\⏎>    ‸two.⏎> - Next' },
+        on: { caret: '> - <sub One two.>⏎>   One\\⏎>    \\⏎>    ‸two.</sub>⏎> - Next' },
+      },
+      {
+        name: 'in a nested item',
+        doc: '- a⏎  - One‸ two.⏎- b',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { caret: '- a⏎  - One\\⏎     \\⏎     ‸two.⏎- b' },
+        on: { caret: '- a⏎  - <sub One two.>⏎    One\\⏎     \\⏎     ‸two.</sub>⏎- b' },
+      },
+      {
+        name: 'in an item, at its end three times, then typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '- One\\⏎  \\⏎  \\⏎  x‸⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  \\⏎  x‸</ins>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice: the file as it was until a letter is typed',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter'],
+        off: { file: '- One⏎- Next', caret: '- One\\⏎  \\⏎  ‸·⏎- Next' },
+        on: { file: '- One⏎- Next', caret: '- One<ins><split>\\⏎  \\⏎  ‸·</ins>⏎- Next' },
+      },
+      {
+        name: 'in an item, at its end twice, then the caret leaves',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'ArrowDown'],
+        off: { caret: '- One⏎- Next‸' },
+        on: { caret: '- One⏎- Next‸' },
+      },
+      {
+        name: 'in an item, at its end twice, then Undo',
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }, 'Mod-z'],
+        off: { caret: '- One\\⏎  \\⏎  ‸·⏎- Next' },
+        on: { caret: '- One<ins><split>\\⏎  \\⏎  ‸·</ins>⏎- Next' },
+      },
+      {
+        name: "in a quote's item, at its end twice, then typed",
+        doc: '> - One‸⏎> - Next',
+        keys: ['Shift-Enter', 'Shift-Enter', { type: 'x' }],
+        off: { caret: '> - One\\⏎>   \\⏎>   x‸⏎> - Next' },
+        on: { caret: '> - One<ins><split>\\⏎>   \\⏎>   x‸</ins>⏎> - Next' },
+      },
+      {
+        name: 'twice, then Backspace twice',
+        doc: '- One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Backspace', 'Backspace'],
+        off: { caret: '- One‸ two.' },
+        on: { caret: '- One‸ two.' },
+      },
+      {
+        name: "beside another person's insertion",
+        doc: '- One\\⏎  ‸two <ins>bo</ins>.',
+        others: 'bo',
+        keys: ['Shift-Enter'],
+        // With Track Changes on the paragraph's replacement would take Bo's insertion into its old
+        // text: the person is asked first (`shift-return-again-ask.test.ts`).
+        off: { caret: '- One\\⏎  \\⏎  ‸two <ins>bo</ins>.' },
+        on: {
+          caret: '- One\\⏎  ‸two <ins>bo</ins>.',
+          refusal: BREAK_BESIDE_THEIRS,
+        },
+      },
+    ]),
+  );
+});
+
 describe('Return after an HTML block', () => {
   scriptRows(
     both([
@@ -761,6 +867,50 @@ describe('The Option variants', () => {
         keys: ['Alt-Shift-Enter'],
         off: { caret: 'One \\⏎‸two.' },
         on: { caret: 'One <split>\\⏎‸two.' },
+      },
+    ]),
+  );
+});
+
+// Return right after the breaks Shift-Return wrote again takes the whole run of them, as it takes
+// one break: no backslash is left at a paragraph's end, read as a literal one (#2364's review).
+describe('Return after Shift-Return twice: the paragraph break, every break taken (#2338)', () => {
+  scriptRows(
+    both([
+      {
+        name: 'in a paragraph',
+        doc: 'Prev.⏎⏎One‸ two.⏎⏎Next.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'Prev.⏎⏎One⏎⏎x‸two.⏎⏎Next.' },
+        on: { caret: 'Prev.⏎⏎<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>⏎⏎Next.' },
+      },
+      {
+        name: "in an item's middle",
+        doc: '- One‸ two.⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸two.⏎- Next' },
+        on: { caret: '- <sub One two.>⏎  One<split>⏎- x‸two.</sub>⏎- Next' },
+      },
+      {
+        name: "at an item's end",
+        doc: '- One‸⏎- Next',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '- One⏎- x‸⏎- Next' },
+        on: { caret: '- One<ins><split>⏎- x‸</ins>⏎- Next' },
+      },
+      {
+        name: 'in a quote',
+        doc: '> One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: '> One⏎>⏎> x‸two.' },
+        on: { caret: '> <sub One two.>⏎>⏎> One<split>⏎>⏎> x‸two.</sub>' },
+      },
+      {
+        name: 'three times in a paragraph',
+        doc: 'One‸ two.',
+        keys: ['Shift-Enter', 'Shift-Enter', 'Shift-Enter', 'Enter', { type: 'x' }],
+        off: { caret: 'One⏎⏎x‸two.' },
+        on: { caret: '<sub One two.>⏎⏎One<split>⏎⏎x‸two.</sub>' },
       },
     ]),
   );

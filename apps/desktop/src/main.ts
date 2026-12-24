@@ -132,7 +132,7 @@ import {
   type RequestedAction,
   type RequestedPane,
 } from './preferences/pane-request.ts';
-import { menuPaletteCommands } from './menu-palette.ts';
+import { handWritten, menuPaletteCommands } from './menu-palette.ts';
 import {
   carryAlong,
   foundText,
@@ -2311,9 +2311,7 @@ function toolbarCommands(): AppCommand[] {
   };
   return [
     {
-      id: 'app.tracking',
-      title: 'Track Changes',
-      menu: 'Review',
+      ...handWritten('Review/Track Changes'),
       keys: keyFor('Review/Track Changes', '⇧⌘E'),
       synonyms: ['suggest', 'suggesting', 'redline'],
       control: {
@@ -2325,9 +2323,7 @@ function toolbarCommands(): AppCommand[] {
       },
     },
     {
-      id: 'app.resolved',
-      title: 'Show Resolved Comments',
-      menu: 'Review',
+      ...handWritten('Review/Show Resolved Comments'),
       synonyms: ['done', 'closed'],
       control: {
         kind: 'switch',
@@ -2358,49 +2354,37 @@ function toolbarCommands(): AppCommand[] {
     },
     {
       // The View menu's names (#2358): the menu word says the rest.
-      id: 'app.clean',
-      title: 'Clean',
-      menu: 'View',
+      ...handWritten('View/Clean'),
       keys: keyFor('View/Clean', '⌥⌘1'),
       synonyms: ['preview', 'read', 'show'],
       run: () => editor.showView('clean'),
     },
     {
-      id: 'app.redlines',
-      title: 'Redlines',
-      menu: 'View',
+      ...handWritten('View/Redlines'),
       keys: keyFor('View/Redlines', '⌥⌘2'),
       synonyms: ['changes', 'markup', 'show'],
       run: () => editor.showView('redlines'),
     },
     {
-      id: 'app.raw',
-      title: 'Plain',
-      menu: 'View',
+      ...handWritten('View/Plain'),
       keys: keyFor('View/Plain', '⌥⌘3'),
       synonyms: ['markdown', 'source', 'raw', 'show'],
       run: () => editor.showView('raw'),
     },
     {
-      id: 'app.simple',
-      title: 'Simple Look',
-      menu: 'View',
+      ...handWritten('View/Simple Look'),
       keys: keyFor('View/Simple Look', '⌥⌘4'),
       synonyms: ['plain', 'quiet'],
       run: () => editor.switchLook(),
     },
     {
-      id: 'app.preferences',
-      title: 'Preferences',
-      menu: 'Redlines',
+      ...handWritten('Redlines/Preferences…'),
       keys: keyFor('Redlines/Preferences…', '⌘,'),
       synonyms: ['settings', 'options', 'open'],
       run: () => commands.openPreferences(),
     },
     {
-      id: 'app.updates',
-      title: 'Check for Updates',
-      menu: 'Redlines',
+      ...handWritten('Redlines/Check for Updates…'),
       run: () => commands.checkForUpdates(),
       available: () => updateNotifications !== undefined,
     },
