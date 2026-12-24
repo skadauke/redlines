@@ -92,6 +92,7 @@ import { documentKind, markdownDialect } from './file-names.ts';
 import { findWorks, prepareWork } from './citation-insert.ts';
 import { createCitationSheet } from './ui/citation-sheet.ts';
 import {
+  basename,
   createHost,
   dirname,
   NOT_A_DOCUMENT,
@@ -121,6 +122,7 @@ import {
   createNativeMenu,
   installPlusKeys,
   installShortcuts,
+  installTextSystemKeys,
   type NativeMenu,
 } from './native-menu.ts';
 import { HEADINGS_EVENT, NO_HEADINGS } from '@redlines/outline';
@@ -3237,6 +3239,8 @@ function render(): void {
     recent: recentShown,
     canGoBack: fileHistory.canGoBack,
     canGoForward: fileHistory.canGoForward,
+    backTo: fileHistory.backPath && basename(fileHistory.backPath),
+    forwardTo: fileHistory.forwardPath && basename(fileHistory.forwardPath),
     activeCommands: ui.activeCommands,
     enabledCommands: ui.enabledCommands,
     disabledReasons: ui.disabledReasons,
@@ -3334,8 +3338,11 @@ if (isTauri) {
   // The zoom rows were disabled until now.
   render();
   // ⌘+ typed as "+" reaches Zoom In through the page: the menu bar's keys have no plus key.
-  if (/Macintosh/.test(navigator.userAgent))
+  if (/Macintosh/.test(navigator.userAgent)) {
     installPlusKeys(menuModel, () => menuState, shortcutBook);
+    // ⌃⌘← and ⌃⌘→ (Back and Forward) are the text system's before the menu bar's (#2341).
+    installTextSystemKeys(menuModel, () => menuState, shortcutBook);
+  }
   // A file the app gives this window, from its command line, the system (`open -a Redlines
   // plan.md`) or a drop on a window, opens in place of the empty document. Should the window have
   // been used by the time it opens, it takes a window of its own. The app gives documents alone.
