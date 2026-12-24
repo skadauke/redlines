@@ -425,7 +425,11 @@ function breakDependsOn(
       if (change?.role === 'close') return change.id;
       // Or another split whose break the item's line starts after (a bullet typed after a Return in
       // a paragraph, `te<!--split n8fx-->⏎⏎- xt`): rejecting it takes the marker away as well.
-      const split = splitEndingAt(text, holder, markerAt);
+      // (Only where the line after the break is text: a nested item there reads as one either way.)
+      const next = withoutMarkers(text.slice(line, Math.min(lineEnd(text, line), limit)));
+      const split = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(next)
+        ? undefined
+        : splitEndingAt(text, holder, markerAt);
       if (split !== undefined && split !== id) return split;
     }
   }
