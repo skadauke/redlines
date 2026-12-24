@@ -779,6 +779,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/track.ts',
+    "This change can't be tracked without taking in $",
+    'alert',
+    "#2462: an ordinary key (a list marker typed in the item that Return opened, `- *`) whose fine write reads otherwise and whose unit's replacement would take another person's comment or highlight into its old text, where accepting it loses them: the words name whose comment, and the editor asks to make the key without tracking, which keeps every mark; it wrote the fold before. Where their marks are on one side of the key, the replacement parted at their mark reads right (#2481, widened to it): the key keeps the ask until #2481 writes that. It stays asked where their comment spans the key, or is in the same item",
+  ],
+  [
+    'packages/format/src/track.ts',
     'apartWords(text, whole.changes, ctx.author.handle)',
     'alert',
     "#2410, #2439: a list marker typed at the start of a sub-item's text, beside another person's pending change in its parent or a sibling, where neither the sub-item's replacement nor, for a task's box, the item's change of type keeps their change outside and reads alike (`2. `, a box in a quote): the editor asks to make it without tracking, naming whose change, which stays pending",
@@ -787,7 +793,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/blocks/joins.ts',
     'TAKES_IN',
     'alert',
-    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before. Also Backspace in front of a heading's `#` in a quote or an item (lang-markdown's key, `inFrontOfText`, #2451), which on the file's first line has no such replacement: the format writes only the heading's text, which reads otherwise, or the whole quote or list",
+    "#2405, #2413: Backspace at an item's start or in a quote whose tracked write would take another person's mark or comment into the author's old text, and no replacement that leaves it outside reads alike: the editor asks to make it without tracking, which keeps every mark; it wrote the fold before. Also Backspace in front of a heading's `#` in a quote or an item (lang-markdown's key, `inFrontOfText`, #2451) where no replacement leaves their mark outside; where their change is further down in the quote or item, the format writes the heading's line alone, from the line's start, and nothing is asked (#2496)",
   ],
   [
     'packages/format/src/table-widen.ts',
