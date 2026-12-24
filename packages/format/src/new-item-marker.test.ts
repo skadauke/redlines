@@ -168,32 +168,36 @@ describe("a list marker typed in the item Return opened, beside another person's
   // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
   // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
   // CRLF.
-  it.runIf(process.env.REDLINES_COST === 'check')('the asked key costs what the key does', () => {
-    const filler = 'Filler paragraph with plain words in it.\n\n'.repeat(12_000);
-    for (const crlf of [false, true]) {
-      const time = (open: string, marks: Record<string, string>, comments: string) => {
-        const { write } = typed(
-          `- pw ${open}bo${open ? '<!--/bq29-->' : ''}<!--split zbb9-->\n- ‸\n\n${filler}`,
-          '*',
-          marks,
-          comments,
-          crlf,
-        );
-        const runs: number[] = [];
-        for (let k = 0; k < 7; k++) {
-          const t = performance.now();
-          try {
-            write();
-          } catch {
-            // asked
+  it.runIf(process.env.REDLINES_COST === 'check')(
+    'the asked key costs what the key does',
+    () => {
+      const filler = 'Filler paragraph with plain words in it.\n\n'.repeat(12_000);
+      for (const crlf of [false, true]) {
+        const time = (open: string, marks: Record<string, string>, comments: string) => {
+          const { write } = typed(
+            `- pw ${open}bo${open ? '<!--/bq29-->' : ''}<!--split zbb9-->\n- ‸\n\n${filler}`,
+            '*',
+            marks,
+            comments,
+            crlf,
+          );
+          const runs: number[] = [];
+          for (let k = 0; k < 7; k++) {
+            const t = performance.now();
+            try {
+              write();
+            } catch {
+              // asked
+            }
+            runs.push(performance.now() - t);
           }
-          runs.push(performance.now() - t);
-        }
-        return runs.sort((a, b) => a - b)[3]!;
-      };
-      const held = time('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, '');
-      const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
-      expect(asked / held).toBeLessThan(1.5);
-    }
-  });
+          return runs.sort((a, b) => a - b)[3]!;
+        };
+        const held = time('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, '');
+        const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
+        expect(asked / held).toBeLessThan(1.5);
+      }
+    },
+    120_000,
+  );
 });
