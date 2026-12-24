@@ -1631,6 +1631,26 @@ function innerBreaks(tokens: Token[]): boolean {
   return changed;
 }
 
+/**
+ * The hard breaks of typed text (a backslash, or two spaces or more, before the line break) where
+ * nothing but hard breaks come before them in the change and text comes after them: written as
+ * text of the change, not as splits (#2478). A hard break leaves the line in its paragraph, so the
+ * change holds it as it holds the line's text. True when a break was changed.
+ */
+function hardBreaksAsText(tokens: Token[]): boolean {
+  const last = tokens.at(-1);
+  if (!last || !('text' in last) || last.text === '') return false;
+  let changed = false;
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!('brk' in token)) continue;
+    if (!/^(?:\\| {2,})\r?\n[ \t>]*$/.test(token.brk)) return changed;
+    tokens[i] = { text: token.brk };
+    changed = true;
+  }
+  return changed;
+}
+
 /** A line of a table: pipes, after the prefix of its container. */
 const TABLE_LINE = /^[ \t]*(?:>[ \t]*)*\|/;
 
@@ -5258,6 +5278,10 @@ function planEdit(plan: Plan, edit: TextChange): void {
     // Where the splits of the breaks would read otherwise in some order, each depending on the
     // other's decision, the breaks between the typed lines are text of the change (#1964).
     if (breaksAsText && innerBreaks(tokens)) plain = true;
+    // Hard breaks typed next to a hard break, with text after them in the same paragraph: the
+    // breaks are text of the change, so that no split's marker starts the line of only a backslash
+    // (format §3.12, #2478).
+    if (breaksAsText && hardBreaksAsText(tokens)) plain = true;
     // The line break in front of a prefix is typed again as text, not as a break: it is not new. A
     // split that the range took in is cancelled with its break, and the break is not typed again.
     if (lead !== '' && from === covers.from && to === covers.to) tokens.unshift({ text: lead });

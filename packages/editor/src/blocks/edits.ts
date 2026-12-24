@@ -26,7 +26,15 @@ import {
   viewModeField,
 } from '../tracked/field.ts';
 import type { Unnamed } from '../tracked/intent.ts';
-import { acceptChoices, calloutHead, setTrackingEffect, trackingField } from '../tracked/typing.ts';
+import { heldEditEffect } from '../tracked/ask.ts';
+import {
+  acceptChoices,
+  calloutHead,
+  probeAnnotation,
+  refusedEditEffect,
+  setTrackingEffect,
+  trackingField,
+} from '../tracked/typing.ts';
 import { planCodeReturn } from './code.ts';
 import { BLANK } from './hidden.ts';
 import { openBlock, type OpenRequest } from './open.ts';
@@ -2372,9 +2380,56 @@ function breakAgain(
     state.field(trackingField, false) &&
     (othersIn(state, block.lines.from, block.lines.to) || foldsTheirs(state, edit))
   ) {
+    // The break and the next line's first letter replaced, the new break in the replacement's new
+    // text: their mark stays outside it, as it is (#2478).
+    const narrow = breakAgainNarrow(state, there, lead);
+    if (narrow) return narrow;
     return { ...nothing(state), refusal: BREAK_BESIDE_THEIRS };
   }
   return edit;
+}
+
+/**
+ * Shift-Return again beside another person's mark, with Track Changes on (#2478): the old hard
+ * break and the next line's first letter, written again with one more break between them, which
+ * the tracked layer writes as a replacement of just those (format §3.4). Null where the next line
+ * starts with a marker or an emphasis delimiter, where the letter is in another person's mark, or
+ * where that write would take their mark in, refuse, or ask.
+ */
+function breakAgainNarrow(
+  state: EditorState,
+  there: { from: number; to: number },
+  lead: string,
+): KeyEdit | null {
+  const line = state.doc.lineAt(there.to);
+  const at = there.to;
+  if (at >= line.to || state.sliceDoc(at, at + 4) === '<!--') return null;
+  if (/[*_~`\\[<!]/.test(state.sliceDoc(at, at + 1))) return null;
+  if (othersIn(state, at, at + 1)) return null;
+  const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
+  const end = at + (code > 0xffff ? 2 : 1);
+  const old = state.sliceDoc(there.from, at);
+  const insert = `${old}\\\n${lead}`;
+  const edit: KeyEdit = {
+    changes: [{ from: there.from, to: end, insert: insert + state.sliceDoc(at, end) }],
+    selection: EditorSelection.single(there.from + insert.length),
+    userEvent: 'input.break.line',
+    caretAfterText: { from: there.from, text: insert },
+  };
+  if (foldsTheirs(state, edit) || !madeAsIs(state, edit)) return null;
+  return edit;
+}
+
+/** Whether the tracked layer writes `edit` as it is: no refusal, no question. */
+function madeAsIs(state: EditorState, edit: KeyEdit): boolean {
+  return !state
+    .update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations: probeAnnotation.of(true),
+    })
+    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
 }
 
 /**
