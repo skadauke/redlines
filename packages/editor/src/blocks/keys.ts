@@ -568,6 +568,9 @@ function planOrAsk<T extends unknown[]>(
     const accepted = acceptable(choices);
     return accepted ? { ...edit, accepted } : edit;
   }
+  // A plan refused for taking another person's change in, that names its own edit without
+  // tracking (`untracked`), asks that, never to accept their change first (#2202, #2368).
+  if (edit.untracked && edit.refusal === TAKES_IN) return edit;
   const accepted = acceptable(acceptChoices(state));
   if (accepted) return { ...edit, accepted };
   if (!state.field(trackingField, false)) return edit;
@@ -895,6 +898,13 @@ function leaveNestedItem(view: EditorView): boolean {
   return true;
 }
 
+/** Whether the caret is on the open empty line Shift-Return left. */
+function onOpenLine(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -908,6 +918,11 @@ const returnKey = blockKey((view) => {
     // paragraph below the block (two steps: replacing the line break in one edit would leave the
     // split pending).
     if (!takeBackEmptyLine(view)) return true;
+    // After Shift-Return again on it (#2338), the line it was held on before is open again: every
+    // one is taken back, so that Return starts the item as after one Shift-Return.
+    for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
+      if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
+    }
     const again = planReturn(view.state);
     return again
       ? applyKeyEdit(view, { ...again, userEvent: 'delete.selection', join: true, record: true })
@@ -989,6 +1004,34 @@ const nothingAt = (state: EditorState): KeyEdit => ({
   userEvent: 'input.break.line',
 });
 
+/**
+ * Shift-Return on the empty line Shift-Return opened at a paragraph's end (#2338): one more hard
+ * break, a line of only a backslash where the empty line was, and the empty line under it. Kept in
+ * the record of Returns with the first: leaving the line with nothing typed takes them all back,
+ * since breaks at a paragraph's end read as none.
+ */
+function breakAgainOnLine(view: EditorView): boolean {
+  const { state } = view;
+  const open = openBlock(state);
+  const { head } = state.selection.main;
+  if (!open?.line || head < open.empty.from || head > open.empty.to) return false;
+  const line = state.doc.lineAt(head);
+  const lead = state.sliceDoc(line.from, head);
+  if (!/^[ \t>]*$/.test(lead)) return false;
+  const insert = `\\\n${lead}`;
+  return applyKeyEdit(view, {
+    changes: [{ from: head, insert }],
+    selection: EditorSelection.single(head + insert.length),
+    userEvent: 'input.break.line',
+    open: { at: head, assoc: 1, down: 1, line: true },
+    caretInOpen: true,
+    record: true,
+    // With Track Changes on, the line and its break are the author's own insertion already, which
+    // this line break goes into as it is (#2338).
+    plain: true,
+  });
+}
+
 const shiftReturnKey = blockKey((view) => {
   const { main } = view.state.selection;
   if (!main.empty) {
@@ -1027,6 +1070,7 @@ const shiftReturnKey = blockKey((view) => {
     return true;
   }
   if (leaveNestedItem(view)) return true;
+  if (breakAgainOnLine(view)) return true;
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
@@ -1101,7 +1145,7 @@ const paragraphKey = (forward: boolean, extend: boolean) =>
   });
 
 /**
- * ⌥← and ⌥→ (with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
+ * ⌥← and ⌥→ (Ctrl off the Mac; with ⇧, selecting): by word, and at a block's edge across its break, as they cross a
  * line break in other Mac apps: the word move goes on from the end of the text above, or the start
  * of the text below, never resting in the hidden lines between. Inside the text it is CodeMirror's.
  */
@@ -1680,8 +1724,11 @@ export function blockKeys(): Extension {
         { key: 'Alt-ArrowDown', run: blockKey((view) => moveBlocks(view, false)) },
         { key: 'Shift-Alt-ArrowUp', run: paragraphKey(false, true) },
         { key: 'Shift-Alt-ArrowDown', run: paragraphKey(true, true) },
-        { key: 'Alt-ArrowLeft', run: groupKey(false, false) },
-        { key: 'Alt-ArrowRight', run: groupKey(true, false) },
+        // The word move: ⌥ on the Mac, Ctrl elsewhere, as CodeMirror's own (#2309): a caret that
+        // CodeMirror's word-left put at column 0 would be put back by the resting filter. A word
+        // selection is no caret, which the filter leaves be: its ⇧ forms stay as they were.
+        { key: 'Mod-ArrowLeft', mac: 'Alt-ArrowLeft', run: groupKey(false, false) },
+        { key: 'Mod-ArrowRight', mac: 'Alt-ArrowRight', run: groupKey(true, false) },
         { key: 'Shift-Alt-ArrowLeft', run: groupKey(false, true) },
         { key: 'Shift-Alt-ArrowRight', run: groupKey(true, true) },
         { key: 'Tab', run: tabKey(false) },

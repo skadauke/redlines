@@ -351,7 +351,7 @@ describe('Return in a list item', () => {
         name: 'at the start of the first item, right under a line of text in a quote',
         doc: '> Beta⏎> + ‸delta',
         off: { file: '> Beta⏎>⏎> + ⏎> + delta', caret: '> Beta⏎>⏎> + ⏎> + ‸delta' },
-        on: { caret: '> Beta<ins>⏎></ins>⏎> + <split>⏎> + ‸delta' },
+        on: { caret: '> Beta<split>⏎>⏎> + ⏎> + ‸delta' },
       },
       // #248: the blank line is the first line of one break with the new item, a split at the end
       // of the line above (the format writes it as it writes any split whose break holds a blank

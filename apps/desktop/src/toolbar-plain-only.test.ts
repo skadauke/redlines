@@ -38,9 +38,9 @@ function mount(kind: 'markdown' | 'plain-only'): Editor {
 }
 
 const MARKDOWN_ONLY = /^Only Markdown files have /;
-const CHECKED = ['format', 'insert', 'list', 'table', 'image'];
+const CHECKED = ['format', 'insert', 'paragraph', 'table', 'image'];
 
-it('disables every Format, Insert, List, Table and Image command, with the Plain-only reason', () => {
+it('disables every Format, Insert, Paragraph, Table and Image command, with the Plain-only reason', () => {
   const editor = mount('plain-only');
   const ui = editor.getUiState();
   const registered = new Set(editor.commands.list().map((command) => command.id));
@@ -60,8 +60,8 @@ it('draws the bar’s items in those menus disabled, each with its reason', () =
   const editor = mount('plain-only');
   const bar = shownBar(editor.commands.list(), editor.view.state);
   const menus = bar.menus.filter((menu) => CHECKED.includes(menu.id));
-  // Insert, List and Format are always in the bar; Table and Image only at a table or an image.
-  expect(menus.map((menu) => menu.id)).toEqual(['insert', 'list', 'format']);
+  // Insert, Format and Paragraph are always in the bar; Table and Image only at a table or an image.
+  expect(menus.map((menu) => menu.id)).toEqual(['insert', 'format', 'paragraph']);
   for (const menu of menus) {
     for (const item of menu.rows.flat()) {
       expect(item.enabled, `${menu.label}: ${item.id}`).toBe(false);

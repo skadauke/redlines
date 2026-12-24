@@ -4,6 +4,7 @@
 // writing is refused, in the places whose lane has been built (`widen-scope.ts`).
 
 import { EditError } from './errors.ts';
+import { maxOf, minOf } from './many.ts';
 import { becomesHeading, itemMarkerLine, marksAround, stretchAround } from './fine-crossing.ts';
 import { TAKES_IN } from './takes-in.ts';
 import { SYNTAX_ONLY } from './inline.ts';
@@ -15,7 +16,14 @@ import type { TrackedEdits } from './track.ts';
 import type { EditContext, TextChange } from './types.ts';
 import { newestView } from './views.ts';
 import { widensEditHere, widensHere } from './widen-scope.ts';
-import { Untrackable, ordersReadNear, widen, withTheirsAround } from './widen.ts';
+import {
+  Untrackable,
+  ordersDifferNear,
+  ordersReadNear,
+  readsOtherMicromark,
+  widen,
+  withTheirsAround,
+} from './widen.ts';
 
 /**
  * `edits`, each in offsets of `text`, as one replacement of the smallest unit that holds them.
@@ -115,7 +123,7 @@ export function widenedAtOnce(
  * from it: undefined where its old text holds one of them (accepting it would decide theirs), or
  * where one ends at its edge and some order of deciding them and it reads otherwise (#107).
  */
-function apart(done: ReturnType<typeof widen>, author: string): TrackedEdits | undefined {
+export function apart(done: ReturnType<typeof widen>, author: string): TrackedEdits | undefined {
   const read = parse(done.text);
   const held = payloadMarksOf(read).map((found) => found.mark);
   // A comment or highlight in the old text is let be only where it stands in the new text too
@@ -148,11 +156,110 @@ function apart(done: ReturnType<typeof widen>, author: string): TrackedEdits | u
 }
 
 /**
+ * Where `written`, a replacement a block command widened to, holds another person's marks in its
+ * old text (format §3.12, #808), the write that leaves them out (#2411), if there is one:
+ * `widenedApart`. Undefined where it holds none of theirs, or no such write reads right. `ctx`
+ * draws the ids `written` drew, so that the marks are the same.
+ */
+export function theirsKeptOut(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  written: { held: readonly string[] },
+  blocks?: { from: number; to: number },
+): TrackedEdits | undefined {
+  if (!theirsOutOn) return undefined;
+  const theirs = new Set(
+    parse(text)
+      .marks.filter((mark) => mark.entry.by !== ctx.author.handle)
+      .map((mark) => mark.id),
+  );
+  if (!written.held.some((id) => theirs.has(id))) return undefined;
+  return widenedApart(text, edits, ctx, blocks);
+}
+
+/** Whether block commands try the write that leaves other people's marks out (#2411); off only in
+ * a test that compares with the writes before it. */
+let theirsOutOn = true;
+
+/** `run` as block commands wrote before #2411: for the differential that holds it. */
+export function withoutTheirsKeptOut<T>(run: () => T): T {
+  const was = theirsOutOn;
+  theirsOutOn = false;
+  try {
+    return run();
+  } finally {
+    theirsOutOn = was;
+  }
+}
+
+/**
+ * The write of a block command that leaves other people's pending marks out of its replacement's
+ * old text (#2411): the unit alone, never the block beside it, as a grid table's (`theirsApart`),
+ * with the ladder from the blocks (`blocks`, for a change of quote level) and then from the text.
+ * Kept only where it folds no mark (every mark of the file stands outside a payload after it as
+ * before), micromark reads its file as the newest view, and every order of deciding the marks
+ * around it reads alike; undefined elsewhere, and the write that holds their marks stands.
+ */
+function widenedApart(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  blocks: { from: number; to: number } | undefined,
+): TrackedEdits | undefined {
+  for (const from of blocks ? [blocks, undefined] : [undefined]) {
+    const kept = apartFrom(text, edits, ctx, from);
+    if (kept) return kept;
+  }
+  return undefined;
+}
+
+function apartFrom(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  blocks: { from: number; to: number } | undefined,
+): TrackedEdits | undefined {
+  try {
+    const done = withTheirsAround(() => widen(text, edits, ctx, false, blocks));
+    const kept = apart(done, ctx.author.handle);
+    if (!kept) return undefined;
+    const after = parse(done.text);
+    const standing = new Set(after.marks.map((mark) => mark.id));
+    if (!parse(text).marks.every((mark) => standing.has(mark.id))) return undefined;
+    if (readsOtherMicromark(text, kept.changes)) return undefined;
+    // From the block before the replacement, where a mark of theirs at its edge stands, to its end:
+    // every order of deciding them reads as its newest view, and gives one text (#107).
+    const end = parse(text).ledgerRange?.from ?? Infinity;
+    const body = kept.changes.filter((change) => change.from < end);
+    const at = minOf(body.map((change) => change.from));
+    // The changes are in the order of the text, so the last one ends where the stretch does.
+    let shift = 0;
+    for (const change of body) shift += change.insert.length - (change.to - change.from);
+    const to = maxOf(body.map((change) => change.to)) + shift;
+    const from = Math.max(0, done.text.lastIndexOf('\n\n', Math.max(0, at - 2)));
+    if (ordersReadNear(done.text, from, to) !== 'alike' || ordersDifferNear(done.text, from, to)) {
+      return undefined;
+    }
+    return kept;
+  } catch (error) {
+    if (error instanceof Untrackable || error instanceof EditError) return undefined;
+    throw error;
+  }
+}
+
+/**
  * A context that remembers the ids it draws, and a way to get one that draws them again first: the
  * replacement that follows a refused fine write takes the ids that write took, as each way of
  * writing an edit does.
  */
-export function recordIds(ctx: EditContext): { ctx: EditContext; replay: () => EditContext } {
+export function recordIds(ctx: EditContext): {
+  ctx: EditContext;
+  /** With `again`, the ids drawn are drawn over again once they run out, and no new one: for a
+   * write tried in place of the one that drew them, which may try more rungs, each a write of its
+   * own (#2411). */
+  replay: (again?: boolean) => EditContext;
+} {
   const random = ctx.random;
   if (!random) return { ctx, replay: () => ctx };
   const drawn: Uint8Array[] = [];
@@ -165,11 +272,12 @@ export function recordIds(ctx: EditContext): { ctx: EditContext; replay: () => E
         return bytes;
       },
     },
-    replay: () => {
+    replay: (again = false) => {
       let next = 0;
       return {
         ...ctx,
         random: (n) => {
+          if (again && next >= drawn.length && drawn.length > 0) next = 0;
           const bytes = drawn[next++];
           return bytes?.length === n ? bytes : random(n);
         },
