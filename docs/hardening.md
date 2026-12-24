@@ -466,6 +466,13 @@ micromark 4.0.2's reading; it draws 4,000 layouts by default, and its checks ran
    it. A shape that no random document draws is a shape nothing has tested.
 3. **Hold it to micromark.** The judge is micromark 4.0.2 with GFM, on the file and on every decision
    of it (`newestView`, `originalView`, `accept`, `reject`), and not your reading of the spec.
+   Where the judge reads part of the file for its cost (`stretchOf` for a key, `ordersReadNear`
+   for the orders near a write), the part must read alone as it does in the file: it is cut at
+   blank lines and starts at a container's own line, never on an indented line past a blank one
+   (an item's later paragraph or a nested item), however far up that line is. A false
+   "otherwise" there widens a write that needed none, and can fold another person's pending
+   change into it (property 2); a false "alike" lets a wrong write through (property 1). The rows
+   that hold it are in `indented-stretch.test.ts` and `loose-items-random.test.ts` (#2182, #2204).
 4. **Widen where no form reads alike.** The edit is a replacement of the unit that holds it
    (`widen.ts`), not a refusal, and a form that reads alike in most orders only is not a form. Don't
    add a refusal: `refusals.node.test.ts` fails on one with no tier.
@@ -610,7 +617,12 @@ mark is decided with the block next to it, and a heading typed after another per
 insertion of its own, would read `## xbeta` in one order and `xbeta` in another (#107). Before that
 refusal applies, the block beside the unit is tried, which holds the split in the old text of one
 substitution (across a quote's blank `>` line too, and as the whole quote in an item), and that is
-what typing and a block change after a split write. What is left is a cost, not a hole: the edit is
+what typing and a block change after a split write. A block command (a type, a list, Quote) whose
+replacement would hold another person's marks in its old text first tries the unit alone, never the
+block beside it, which leaves them out (`theirsKeptOut` in `edits-widen.ts`, #2411): kept only where
+every mark stands outside a payload after it, micromark reads it as its newest view, and the stretch
+from the block before it gives one text in every order (`ordersReadNear`, `ordersDifferNear`).
+`block-theirs-out.test.ts` holds it against the writes before it. What is left is a cost, not a hole: the edit is
 not written, so nothing is silently wrong. The tests that pin it say `(#107)` in
 their comments (`issues.test.ts`, `code-substitution.test.ts`). Also not held:
 
