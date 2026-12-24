@@ -170,4 +170,42 @@ test.describe('select by steps @editing', () => {
     await j.page.keyboard.type('lamp');
     await check('the find bar');
   });
+
+  test('⌘A and ⇧⌘A with a button, a checkbox, a radio button or a list in front leave it there, and select nothing (#2193)', async ({
+    start,
+  }) => {
+    const j = await start({ doc: DOC, tracking: false, view: 'redlines' });
+    await j.caretAfter('lamp');
+    const before = await selected(j);
+    // Controls outside the document, as Preferences', the setup's and the sheets' are.
+    await j.page.evaluate(() => {
+      const button = document.createElement('button');
+      button.textContent = 'A button';
+      button.dataset['journey'] = 'button';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.dataset['journey'] = 'box';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.dataset['journey'] = 'radio';
+      const list = document.createElement('select');
+      list.dataset['journey'] = 'list';
+      list.append(new Option('One'), new Option('Two'));
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9999';
+      holder.append(button, box, radio, list);
+      document.body.append(holder);
+    });
+    for (const id of ['button', 'box', 'radio', 'list']) {
+      for (const name of ['Select More', 'Select All']) {
+        await j.page.locator(`[data-journey="${id}"]`).focus();
+        await j.menu(name);
+        const front = await j.page.evaluate(
+          () => (document.activeElement as HTMLElement | null)?.dataset['journey'],
+        );
+        expect(front, `${id}: ${name} leaves it in front`).toBe(id);
+        expect(await selected(j), `${id}: ${name} selects nothing`).toEqual(before);
+      }
+    }
+  });
 });
