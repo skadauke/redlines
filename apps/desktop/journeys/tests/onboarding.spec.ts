@@ -258,6 +258,28 @@ test('Skip Setup ends the first run from the welcome, and says it was skipped', 
   );
 });
 
+test('the first run’s window hides what is hidden, whatever its display (#2351)', async ({
+  page,
+}) => {
+  await open(page, '/welcome.html');
+  await begin(page);
+  // The agents' screen hides its list, its choice and the skill's row until the agents are found:
+  // each has a display of its own (grid, flex), which the window's `[hidden]` rule must beat.
+  const shown = await page.evaluate(() => {
+    const sheet = document.querySelector('.rl-onb')!;
+    return ['rl-onb-agents', 'rl-onb-pick', 'rl-onb-install'].map((name) => {
+      const el = document.createElement('div');
+      el.className = name;
+      el.hidden = true;
+      sheet.append(el);
+      const display = getComputedStyle(el).display;
+      el.remove();
+      return `${name}: ${display}`;
+    });
+  });
+  expect(shown).toEqual(['rl-onb-agents: none', 'rl-onb-pick: none', 'rl-onb-install: none']);
+});
+
 test('every screen shows whole in the first run’s window, nothing scrolls, Skip Setup leads its buttons (#1323, #2350, #2351)', async ({
   page,
 }) => {
