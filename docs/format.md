@@ -2151,7 +2151,9 @@ and the blank lines after it stay: `Title<!--del k3x9 \n===-->\n\nNext.` reads a
 holds an underline holds the blank lines after it too, and a change that touches a break takes all
 of it; a range that starts after the text above, on its line (at the end of it, or inside it), and
 ends where the underline does is the exception, since what follows is the break between the two
-blocks that are left. The line above has to be words, not another block's (a comment, a fence, a
+blocks that are left. A replacement at the end of the body that ends in front of the spaces or tab
+that end the underline counts as ending where the underline does, since those are the text's end
+(#2427), unless what it types retypes an underline and goes on past it to another line. The line above has to be words, not another block's (a comment, a fence, a
 definition, a rule, front matter: there the break goes with it, as before), and the range does not
 start a line (a heading's second line and its underline are written as before, the marker standing
 after the first line's break). A range that goes on into the break after the underline (a selection

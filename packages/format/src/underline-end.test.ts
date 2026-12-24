@@ -11,6 +11,9 @@ import { ada, context, file } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { newestView, originalView } from './views.ts';
 
+/** The body, without the blank line and the ledger after it. */
+const bodyOf = (text: string) => text.slice(0, text.indexOf('\n\n<!-- redlines'));
+
 /** The body, and the underline's line. */
 const SHAPES: [string, string, string][] = [
   ['at the end of the text', 'two <!--ins wq3m-->new<!--/wq3m-->\n- ', '- '],
@@ -36,7 +39,10 @@ describe('a letter on a setext underline under another person’s insertion (#24
         const out = applyChanges(text, written.changes);
         // Only the underline's line is Ada's: Bo's insertion is as it was, outside her change.
         const head = lf.slice(0, lf.indexOf(`\n${line}`)).replaceAll('\n', nl);
-        expect(out.startsWith(`${head}<!--sub `), out).toBe(true);
+        const after = lf.slice(lf.indexOf(`\n${line}`) + 1 + line.length).replaceAll('\n', nl);
+        expect(bodyOf(out)).toBe(
+          `${head}<!--sub bbbb \\n${line}--><!--split cccc-->${nl}${line}x<!--/bbbb-->${after}`,
+        );
         const theirs = parse(out).marks.find((mark) => mark.id === 'wq3m');
         expect(theirs?.entry.by).toBe('bo');
         for (const mark of parse(out).marks.filter((m) => m.entry.by === 'ada'))
@@ -45,5 +51,36 @@ describe('a letter on a setext underline under another person’s insertion (#24
         const want = applyChanges(text, [{ from, to, insert: typed }]);
         expect(newestView(out).text).toBe(newestView(want).text);
         expect(originalView(out).text).toBe(originalView(text).text);
+      });
+});
+
+// A replacement that retypes a `= ` underline and goes on to a line after it, at the end of the
+// body: written wide, as before #2427, since splits inside it would leave the underline after a
+// marker, where it is no underline (#2495's review).
+describe('a replacement that retypes an underline and goes on past it', () => {
+  const ROWS: [string, string, string][] = [
+    ['two new\n= ', '', '<!--sub bbbb two new\\n= -->\n\ntwo new\n= \nx<!--/bbbb-->'],
+    [
+      '> two new\n> = ',
+      '> ',
+      '> <!--sub bbbb two new\\n> = -->\n>\n> two new\n> = \n> x<!--/bbbb-->',
+    ],
+  ];
+  for (const [lf, prefix, want] of ROWS)
+    for (const nl of ['\n', '\r\n'])
+      it(`${JSON.stringify(lf)}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        const text = file(lf.replaceAll('\n', nl));
+        const from = text.indexOf('new');
+        const to = bodyOf(text).length;
+        const insert = `new${nl}${prefix}= ${nl}${prefix}x`;
+        const written = trackedEdits(
+          text,
+          [{ from, to, insert }],
+          context(ada, ['bbbb', 'cccc', 'dddd', 'ffff']),
+        );
+        const out = applyChanges(text, written.changes);
+        expect(bodyOf(out)).toBe(want.replaceAll('\n', nl));
+        const typed = applyChanges(text, [{ from, to, insert }]);
+        expect(newestView(out).text).toBe(newestView(typed).text);
       });
 });

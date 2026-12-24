@@ -1765,9 +1765,12 @@ function coverBreaks(
       // line (a comment, a fence, a definition, a rule, front matter).
       const underEnd = from <= found.start ? underlineOfBreak(plan.text, found.start) : undefined;
       // (A replacement from the line above, clamped at the end of the body in front of the spaces
-      // that end the underline, is the same range: the spaces are the text's end, #2427.)
+      // that end the underline, is the same range: the spaces are the text's end, #2427. Not when
+      // the typed text retypes an underline and goes on past it: its breaks would be splits, and
+      // the one after the underline would end the heading.)
       if (
         typed !== '' &&
+        !/(?:^|\n)[ \t>]*(?:=+|-+)[ \t]*\r?\n/.test(typed) &&
         underEnd !== undefined &&
         to < underEnd &&
         to === bodyEnd(plan) &&

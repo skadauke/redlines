@@ -65,6 +65,21 @@ const SHAPES: [string, string, string][] = [
   ],
 ];
 
+/** Ada's ids, which the run picks, as `ID`. */
+const withIds = (text: string) =>
+  [...text.matchAll(/<!--(?:sub|split) (\w{4})/g)].reduce(
+    (t, m) => t.replaceAll(m[1]!, 'ID'),
+    text,
+  );
+
+/** The body Track Changes writes: the underline's line alone is Ada's replacement. */
+function tracked(shape: string, nl = '\n'): string {
+  const line = /\n((?:> )?- )‸/.exec(shape)![1]!;
+  return shape
+    .replace(`\n${line}‸`, `<!--sub ID \\n${line}--><!--split ID-->\n${line}x<!--/ID-->`)
+    .replaceAll('\n', nl);
+}
+
 describe('a letter on a setext underline under another person’s insertion (#2427)', () => {
   for (const [name, shape, reads] of SHAPES)
     for (const tracking of [true, false])
@@ -73,6 +88,7 @@ describe('a letter on a setext underline under another person’s insertion (#24
         const editor = load(doc, tracking);
         typeAt(editor, shape.indexOf('‸'), 'x');
         const out = editor.view.state.doc.toString();
+        expect(withIds(body(out))).toBe(tracking ? tracked(shape) : shape.replace('‸', 'x'));
         expect(newestView(out).text.replace(/\n+$/, ''), out).toBe(reads);
         // Bo's insertion is live and his, and no change of Ada's holds it.
         const all = parse(out).marks;
@@ -90,4 +106,15 @@ describe('a letter on a setext underline under another person’s insertion (#24
         const accepted = applyChanges(out, acceptAll(out, mine));
         expect(body(accepted), accepted).toContain('<!--ins wq3m-->new<!--/wq3m-->');
       });
+});
+
+describe('the same in a file with CRLF line ends (#2427)', () => {
+  for (const [name, shape] of [SHAPES[0]!, SHAPES[3]!])
+    it(name, () => {
+      const doc = (shape.replace('‸', '') + LEDGER).replaceAll('\n', '\r\n');
+      const editor = load(doc, true);
+      typeAt(editor, shape.indexOf('‸'), 'x');
+      const out = editor.getDoc();
+      expect(withIds(out.split('\r\n\r\n<!-- redlines')[0]!)).toBe(tracked(shape, '\r\n'));
+    });
 });
