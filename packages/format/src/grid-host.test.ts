@@ -1,3 +1,4 @@
+// @whole-tree: lists the format's modules, to find any that imports the fitting
 // The fitting of grid tables is the host's to load (#2237): the library never imports it, so that a
 // page that never opens a `.qmd` or `.Rmd` file (the website's embed) never holds its code, and a
 // `.md` file reads and writes the same without it.
