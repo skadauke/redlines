@@ -54,7 +54,7 @@ import {
   shapeOf,
   unitsOf,
 } from './widen-units.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { THEIRS_TAKEN_IN } from './takes-in.ts';
 import { maxOf, minOf } from './many.ts';
 import type { Unit, UnitKind } from './widen-units.ts';
 import type { EditContext, MarkEntry, MarkRange, Parsed, Range, TextChange } from './types.ts';
@@ -184,39 +184,54 @@ export function widen(
     const done = widenAsRead(text, edits, ctx, beside, blocks);
     if (!folds(done)) return done;
     heard.length = told;
-    throw new EditError(TAKES_IN, 'no-legal-placement');
+    throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
   }
-  let refused: Untrackable | EditError | undefined;
   const view = newestView(text);
   const lo = view.map.toSource(minOf(edits.map((edit) => edit.from)), -1);
   const hi = view.map.toSource(maxOf(edits.map((edit) => edit.to)), 1);
-  const was = linesOnly;
-  linesOnly = { from: lineStart(text, lo), to: lineEnd(text, hi) };
-  try {
-    const before = asBeforeLazyItemLines(() => widenAsRead(text, edits, recording, beside, blocks));
-    if (!folds(before)) return before;
-    heard.length = told;
-  } catch (error) {
-    if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
-    refused = error;
-  } finally {
-    linesOnly = was;
-  }
-  let next = 0;
-  const replay: EditContext = original
-    ? {
-        ...ctx,
-        random: (n) => {
-          const bytes = drawn[next++];
-          return bytes?.length === n ? bytes : original(n);
-        },
+  const replay = (): EditContext => {
+    let next = 0;
+    return original
+      ? {
+          ...ctx,
+          random: (n) => {
+            const bytes = drawn[next++];
+            return bytes?.length === n ? bytes : original(n);
+          },
+        }
+      : ctx;
+  };
+  // In turn: the lines alone as the units before #2445 read them, the units as they read now, and
+  // the ladder of the units before it; the first that takes no mark of theirs in is written.
+  const tries: (() => Widened)[] = [
+    () => {
+      const was = linesOnly;
+      linesOnly = { from: lineStart(text, lo), to: lineEnd(text, hi) };
+      try {
+        return asBeforeLazyItemLines(() => widenAsRead(text, edits, recording, beside, blocks));
+      } finally {
+        linesOnly = was;
       }
-    : ctx;
-  const done = widenAsRead(text, edits, replay, beside, blocks);
-  if (!folds(done)) return done;
-  heard.length = told;
-  if (refused instanceof EditError) throw refused;
-  throw new EditError(TAKES_IN, 'no-legal-placement');
+    },
+    () => widenAsRead(text, edits, replay(), beside, blocks),
+    () => asBeforeLazyItemLines(() => widenAsRead(text, edits, replay(), beside, blocks)),
+  ];
+  let folded = false;
+  let first: Untrackable | EditError | undefined;
+  for (const attempt of tries) {
+    try {
+      const done = attempt();
+      if (!folds(done)) return done;
+      folded = true;
+      heard.length = told;
+    } catch (error) {
+      if (!(error instanceof Untrackable) && !(error instanceof EditError)) throw error;
+      // (The first try's own limit is no answer.)
+      if (attempt !== tries[0]) first ??= error;
+    }
+  }
+  if (folded || !first) throw new EditError(THEIRS_TAKEN_IN, 'no-legal-placement');
+  throw first;
 }
 
 /** The lines a write of the units before #2445 must stay in (`widen`): the ladder ends past them. */

@@ -701,9 +701,9 @@ export const REFUSALS: readonly RefusalEntry[] = [
   ],
   [
     'packages/format/src/widen.ts',
-    'TAKES_IN',
-    'alert',
-    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), where the line alone and its paragraph would each hold another person's pending mark in the replacement's old text: it folded the mark before; the editor asks to make it without tracking, which keeps every mark",
+    'THEIRS_TAKEN_IN',
+    'widen',
+    "#2445: an edit on a lazy line that looks like a block's start (`1.`, `#` four columns into an item, `2.` under a paragraph), where the line alone, its paragraph and the ladder before #2445 would each hold another person's pending mark in the replacement's old text: it folded the mark before; it is theirs to accept, and the editor asks whether to accept it and make the edit (`pendingInTheWay`, #1601)",
   ],
   [
     'packages/format/src/takes-in.ts',

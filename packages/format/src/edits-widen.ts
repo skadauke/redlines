@@ -6,7 +6,7 @@
 import { EditError } from './errors.ts';
 import { maxOf, minOf } from './many.ts';
 import { becomesHeading, itemMarkerLine, marksAround, stretchAround } from './fine-crossing.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { SYNTAX_ONLY } from './inline.ts';
 import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -113,6 +113,8 @@ export function widenedAtOnce(
     }
     return { changes: done.changes, markIds: [done.id], extendedIds: [] };
   } catch (error) {
+    // Another person's change in the way of a write on a lazy line is theirs to accept (#2445).
+    if (error instanceof EditError && error.message === THEIRS_TAKEN_IN) throw error;
     if (error instanceof Untrackable || error instanceof EditError) return undefined;
     throw error;
   }

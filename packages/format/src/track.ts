@@ -170,7 +170,7 @@ import { againInOwnSub } from './own-sub-again.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_TAKEN_IN } from './takes-in.ts';
 import { scopeOf } from './widen-scope.ts';
 import { atWrappedLine, wrappedLineStart } from './wrapped-line.ts';
 import type {
@@ -1005,6 +1005,7 @@ export function theirsInTheWayOf(error: EditError): boolean {
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
+    error.message === THEIRS_TAKEN_IN ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED
   );

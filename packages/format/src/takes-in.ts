@@ -7,3 +7,8 @@
  * without tracking, which keeps them as they are. */
 export const TAKES_IN =
   "This change can't be tracked without taking in the pending changes and comments next to it.";
+
+/** Why an edit on a lazy line is refused where every replacement that holds it would take another
+ * person's pending change into its old text (#2445): their change is in its way, and the editor
+ * asks whether to accept it and make the edit (`pendingInTheWay`). */
+export const THEIRS_TAKEN_IN = "This edit would take another person's pending change into yours.";
