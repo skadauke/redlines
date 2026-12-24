@@ -160,6 +160,8 @@ export function expectEveryOrderRead(label: string, text: string, path = ''): st
 /** Every order of decisions reads alike, exactly, and none is stuck, and the files on the way
  * read as their newest view (micromark). */
 export function expectSound(label: string, text: string): void {
+  // (every mark has its ledger entry: one without reads as nobody's, `by: unknown`, #2598)
+  expect(missingEntries(text), `${label}: marks without a ledger entry`).toEqual([]);
   const { outcomes, stuck } = everyOrder(text, exactly);
   for (const [decided, results] of outcomes) {
     expect([...results], `${label}: ${decided}`).toHaveLength(1);
@@ -209,5 +211,58 @@ export function expectWidened(
     want = applyChanges(want, reject(want, mark.id));
   }
   expect(bodyOf(back).trimEnd(), `${label}: rejects back`).toBe(bodyOf(want).trimEnd());
+  expect(lostAuthors(before, after), `${label}: marks that lost their author`).toEqual([]);
   return after;
+}
+
+/** The ids of the marks of `text`, in its body and in its payloads, that have no ledger entry. (A
+ * marker in a payload whose id has no entry is read as text, `payload-mark`, format §3.12: it is
+ * one of them.) */
+export function missingEntries(text: string): string[] {
+  return [...unentered(parse(text))];
+}
+
+function unentered(read: ReturnType<typeof parse>): Set<string> {
+  const ids = new Set<string>();
+  for (const warning of read.warnings) {
+    if (warning.id === undefined) continue;
+    const entered =
+      Object.hasOwn(read.ledger.marks, warning.id) ||
+      read.ledger.comments.some((thread) => thread.id === warning.id);
+    if (warning.code === 'missing-entry' || (warning.code === 'payload-mark' && !entered))
+      ids.add(warning.id);
+  }
+  return ids;
+}
+
+/** Who each mark of `text` is by, in its body and in its payloads, where its entry says. */
+function authorsOf(text: string): Map<string, string> {
+  const read = parse(text);
+  const by = new Map<string, string>();
+  for (const mark of [...read.marks, ...payloadMarksOf(read).map((found) => found.mark)]) {
+    if (mark.entry.by !== 'unknown' && !by.has(mark.id)) by.set(mark.id, mark.entry.by);
+  }
+  return by;
+}
+
+/**
+ * The marks of `before` with an author that are in `after` with none, or with another (#2598):
+ * `id: by → by`. A mark that the write took out of the file is not one: what is left of it is
+ * checked by the rest.
+ */
+export function lostAuthors(before: string, after: string): string[] {
+  const was = authorsOf(before);
+  const read = parse(after);
+  const ids = new Set([
+    ...[...read.marks, ...payloadMarksOf(read).map((found) => found.mark)].map((mark) => mark.id),
+    ...unentered(read),
+  ]);
+  const now = authorsOf(after);
+  const lost: string[] = [];
+  for (const [id, by] of was) {
+    if (!ids.has(id)) continue;
+    const after = now.get(id) ?? 'unknown';
+    if (after !== by) lost.push(`${id}: ${by} → ${after}`);
+  }
+  return lost;
 }
