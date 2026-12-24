@@ -4692,6 +4692,28 @@ wrote before. An edit that writes a replacement inside the new text of one whose
 line break is written too; every order reads alike, and only the line breaks at the file's end can
 differ by order (#2318 is the writer's change that will place the inner closer).
 
+A bare line break typed inside list items or quotes (as an agent's edit sends it, with none of
+the containers' indents or `>` marks after it) is written as typed. Where that write would replace
+a unit whose old text holds another person's pending change, or is refused, the break is written
+with the line's continuation prefix after it instead, but only where the two read alike in the
+newest view, in plain CommonMark: in a paragraph, where the bare line is a lazy line of the same
+paragraph (#2371). On a heading's, a code block's or a table row's line, right after an item's
+marker, at a line's start, or before text that starts a block, the bare line leaves the item or the
+quote and the prefixed one would not: the break is written as typed there, or refused, as before.
+
+A unit that ends in a fenced block, in a tight item with a sibling item right after it, has no
+line of its own for its closer: a line there would loosen the list, and no blank line is there to
+take. Its replacement widens to the list (#2311), and another person's change in a later item of
+the list is in its old text. A closer after the next item's first word would keep that change out,
+and the first write would be sound, but the next item would then hold the replacement's closer and
+not its opener: deleting that item's first word, or moving, indenting or numbering the item,
+could then only fold the replacement into the later change's old text, or ask, where with the
+whole list replaced each of those edits is written inside its new text. The whole-list write
+stays until a first-word deletion in front of another person's closer has a sound form that
+starts no line with a marker, and the list commands can leave a replacement that straddles their
+item out. (Nor is every next item's first word a place: after a marker and five columns or more,
+it is indented code, and a closer after it would be code text to every reader.)
+
 Whether a new text ends in indented code is read from the new text itself, not only from the
 unit's old prefix (#1482). An outdent moves an item, and the code under it, less deep than the
 unit's container: its last line is code when it stands four columns or more past the content of
@@ -6341,6 +6363,12 @@ A file changes only when its content does.
   item's text (no blank line between), where the blank line under the opener would loosen a tight
   list; there, text typed into an empty callout is asked about before it is made without tracking,
   as it was.
+  A bare line break typed in a div's body inside a list item (as an agent's edit sends it, with
+  none of the item's indent after it) puts its new line at the left edge, a lazy line of the
+  paragraph. Where that write would replace a unit whose old text holds another person's pending
+  change, or is refused, the break is written with the line's indent after it instead, which reads
+  as the same paragraph: a split beside their mark, two items deep as one item deep (#2371). The
+  same holds for a bare break on any line inside list items or quotes, in every dialect (§3.12).
   In a list item or a quote, where the unit ends in the div's closing fence, the closer stands alone
   on the line after the fence behind the container's prefix, as after a code fence (`  :::` then
   `  <!--/k3x9-->`), and the newest view keeps that line as a line of spaces, which reads as the

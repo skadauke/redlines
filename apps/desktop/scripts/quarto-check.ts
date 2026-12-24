@@ -33,8 +33,14 @@ import {
   rejectAll,
   trackedEdits,
   untrackedEdit,
+  useGridTables,
 } from '@redlines/format';
 import type { EditContext, TextChange } from '@redlines/format';
+import { gridFitting } from '@redlines/format/grid-fit';
+
+// Edits in a grid table are fitted to it, as the command line and the app fit them: the library
+// leaves the fitting to its host (#2237).
+useGridTables(gridFitting);
 
 type Engine = 'markdown' | 'knitr' | 'jupyter';
 type Format = 'html' | 'docx' | 'typst';
