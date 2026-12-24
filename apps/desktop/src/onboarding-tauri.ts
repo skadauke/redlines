@@ -14,13 +14,36 @@ type CommandLine =
   | { outcome: 'cancelled' }
   | { outcome: 'failed'; why: string };
 
+/**
+ * What the skill's install says: for whom it was written, and for whom not and why, with where to
+ * try again.
+ */
+export function skillsSaid(written: readonly string[], refused: readonly string[]): InstallResult {
+  if (!refused.length) return { ok: true, line: `Installed for ${written.join(' and ')}.` };
+  const not = `Not installed for ${refused.join('; ')}`;
+  return {
+    ok: false,
+    line: `${written.length ? `Installed for ${written.join(' and ')}. ` : ''}${not.replace(/\.$/, '')}. Preferences › Agents can try it again.`,
+  };
+}
+
 export const tauriInstalls: WelcomeDeps['install'] = {
   async skills(agents: readonly OnboardingAgent[]): Promise<InstallResult> {
     const ids = agents.map((agent) => agent.id).filter((id) => SKILL_AGENTS.includes(id));
     if (ids.length === 0) return { ok: false, line: 'No agent was found to install it for.' };
-    for (const agent of ids) await invoke('skill_install', { agent });
-    const names = agents.filter((agent) => ids.includes(agent.id)).map((agent) => agent.name);
-    return { ok: true, line: `Installed for ${names.join(' and ')}.` };
+    // Each agent's copy on its own: one that fails leaves the other written, and the line says
+    // which is which.
+    const written: string[] = [];
+    const refused: string[] = [];
+    for (const agent of agents.filter((agent) => ids.includes(agent.id))) {
+      try {
+        await invoke('skill_install', { agent: agent.id });
+        written.push(agent.name);
+      } catch (error) {
+        refused.push(`${agent.name}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return skillsSaid(written, refused);
   },
   async quickLook(): Promise<InstallResult> {
     // The app turns both extensions on itself, as their switches do (#1872); only where that

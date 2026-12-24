@@ -1159,17 +1159,28 @@ export const baseThemeSpec: ThemeSpec = {
   // One tint for every selection: over a row or a column a change has made (the author's tint, which
   // an inserted row's cells and an inserted column's have), the selection's blue wins and the text
   // keeps the readable ink (#522).
+  // An inserted column's tint is a background image of its own (#2280, `tracked/decorations.ts`),
+  // which the plainer rule above loses to: the selection's image is given again here, where it
+  // outranks every tint, with the column's tinted gap (its box shadow) taken away (#2453).
   '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
     backgroundColor: 'transparent',
+    backgroundImage: 'linear-gradient(Highlight, Highlight)',
+    backgroundRepeat: 'no-repeat',
+    backgroundPosition: '0 0',
+    backgroundSize: `calc(100% - ${s(8)}) 100%`,
+    boxShadow: 'none',
     color: 'HighlightText',
     textDecorationColor: 'currentColor',
   },
+  '&.rl-cell-selecting .rl-trow > .rl-tc:last-child:has(.rl-sel)': { backgroundSize: '100% 100%' },
   // The same for a change inside a selected cell (inserted, deleted or formatted text): its author's
   // color on the selection's blue would be unreadable, so it takes the ink as the cell's text does.
-  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-del, .rl-fmt)': {
-    color: 'inherit',
-    textDecorationColor: 'currentColor',
-  },
+  // (Simple's inserted text, `rl-ins-plain`, is colored and nothing more: it takes the ink too.)
+  '&.rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel) :is(.rl-ins, .rl-ins-plain, .rl-del, .rl-fmt)':
+    {
+      color: 'inherit',
+      textDecorationColor: 'currentColor',
+    },
   '.rl-sel': { color: 'inherit' },
   // The text highlight stays out of the table's rows while cells are selected: the cells are the
   // selection. The page's own highlight of the text between the first and the last cell reached
@@ -1210,6 +1221,7 @@ export const baseThemeSpec: ThemeSpec = {
       backgroundColor: INACTIVE_SELECTION,
     },
   '&:not(.cm-focused):not(:focus-within).rl-cell-selecting .rl-trow > .rl-tc:has(.rl-sel)': {
+    backgroundImage: `linear-gradient(${INACTIVE_SELECTION}, ${INACTIVE_SELECTION})`,
     color: 'inherit',
   },
   '&:not(.cm-focused):not(:focus-within) .rl-th .rl-tc:has(.rl-sel)': { color: 'var(--rl-ink-2)' },

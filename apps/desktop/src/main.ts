@@ -189,7 +189,7 @@ import { linkedNotice } from './linked-notices.ts';
 import { runTour } from './onboarding.ts';
 import { watchWelcomeResult, type WelcomeResult } from './welcome-request.ts';
 import { noteStarted, shouldOnboard } from './onboarding-state.ts';
-import sampleDocument from './sample.md?raw';
+import welcomeDocument from './welcome-document.md?raw';
 import { askDevNote } from './ui/dev-note.ts';
 import { askAboutRefusals } from './ui/report-refusals.ts';
 import { createUntrackedAnswers } from './untracked-answers.ts';
@@ -472,6 +472,32 @@ async function showAcknowledgements(): Promise<void> {
     import('../src-tauri/notices/third-party-notices.txt?raw'),
   ]);
   await controller.showReadOnly(ACKNOWLEDGEMENTS, noticesAsMarkdown(notices.default));
+}
+
+/** The name of the app's own document to try it in (#2351), in the title bar and the Help menu. */
+const WELCOME_DOCUMENT = 'Welcome to Redlines';
+
+/**
+ * Welcome to Redlines, here (#2351): the app's own document to try it in, with Track Changes on.
+ * It is edited as any document is, but it has no file and nothing in it is ever unsaved
+ * (`DocumentController.showDemo`).
+ */
+async function showWelcomeDocument(): Promise<void> {
+  await controller.showDemo(WELCOME_DOCUMENT, welcomeDocument);
+  if (controller.state.demo) editor.setTracking(true, { inFile: false });
+}
+
+/**
+ * Help › Welcome to Redlines, in every build (#2351): here when this window holds nothing, and
+ * otherwise in a window of its own, which the app keeps one of.
+ */
+async function openWelcomeDocument(): Promise<void> {
+  if (controller.untouched) return showWelcomeDocument();
+  if (isTauri) {
+    await invoke('open_welcome_document').catch((error: unknown) => {
+      console.error('Could not open Welcome to Redlines', error);
+    });
+  } else window.open('/?welcome-document');
 }
 
 /** Another window with this document's text, kept in step with this one's: a session. */
@@ -2248,11 +2274,17 @@ const acceptAllAndStopTracking = () => {
   // The count is the changes at the click: what the notification says it accepted.
   const count = editor.getUiState().acceptAllCount;
   try {
-    if (!editor.acceptAllAndStopTracking()) return;
+    // Said once the changes are accepted: at once, or when the person answers Accept to the
+    // question of a change that holds other people's (#2325). Cancel says nothing.
+    editor.acceptAllAndStopTracking(() => announceAccepted(count));
   } catch (error) {
     if (!(error instanceof EditError)) throw error;
     return notices.refuse(error.message);
   }
+};
+
+/** The notification of Accept All Changes and Stop Tracking, after it accepted `count` changes. */
+const announceAccepted = (count: number) => {
   controller.dismissNotice(TRACKING_FOR_EVERYONE);
   const accepted = editor.getDoc();
   // Said with the count, and with the way back: one Undo gives the changes and Track Changes back.
@@ -2714,9 +2746,10 @@ if (agentUpdates) {
 let onboarding = false;
 
 /**
- * The first-launch onboarding (#1206, design §5.11a). Its first three screens are a window of their
- * own (#2350), which holds the app's install commands (this window is granted none of them): it is
- * opened, and says through the page's storage how it ended. This window then runs the tour.
+ * The first-launch onboarding (#1206, design §5.11a). Its welcome, three questions and offer to
+ * try it are a window of their own (#2350), which holds the app's install commands (this window is
+ * granted none of them): it is opened, and says through the page's storage how it ended. This
+ * window then runs the tour.
  */
 async function runOnboarding(): Promise<void> {
   if (onboarding) return;
@@ -2747,7 +2780,7 @@ async function runWelcomeTour(): Promise<void> {
     container: app,
     // An untouched first window takes the document; a window that has one keeps it.
     openWelcome: async () => {
-      if (isTauri && controller.untouched) await controller.createWith(sampleDocument);
+      if (isTauri && controller.untouched) await showWelcomeDocument();
     },
     anchors: {
       pen: () => document.querySelector<HTMLElement>('[data-tour="pen"]'),
@@ -2994,6 +3027,7 @@ const commands: MenuCommands = {
     else notice.flash('Preferences are in the app.');
   },
   showAgentLogs,
+  welcomeDocument: () => void openWelcomeDocument(),
   reportProblem: () => {
     if (crashes) void crashes.reportProblem();
     else notice.flash('Problem reports are in the app.');
@@ -3273,6 +3307,9 @@ if (isTauri) {
   if (start.acknowledgements) {
     // The window About Redlines opened: the notices, as a document to read (#1597).
     await showAcknowledgements();
+  } else if (start.welcome) {
+    // The window Help › Welcome to Redlines opened (#2351).
+    await showWelcomeDocument();
   } else if (start.session && start.path !== null) {
     // Another window on a document: its text is the session's, which the window's leader gives.
     controller.followSession(start.path);
@@ -3395,6 +3432,9 @@ if (isTauri) {
   if (import.meta.env.DEV && query.has('acknowledgements')) {
     // Debug only (the acknowledgements journey): the window the app opens for them, in the plain page.
     await showAcknowledgements();
+  } else if (import.meta.env.DEV && query.has('welcome-document')) {
+    // Debug only (the welcome document's journey): the window Help › Welcome to Redlines opens.
+    await showWelcomeDocument();
   } else if (joining !== null && tabsCanShare) {
     // Another tab on a document: its text is the session's, which the tab that leads gives.
     controller.followSession(joining);

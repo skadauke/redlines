@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const invoke = vi.fn<(command: string) => Promise<unknown>>();
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (command: string) => invoke(command) }));
+const invoke = vi.fn<(command: string, args?: unknown) => Promise<unknown>>();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (command: string, args?: unknown) =>
+    args === undefined ? invoke(command) : invoke(command, args),
+}));
 
-const { tauriInstalls, quickLookAlreadyOn } = await import('./onboarding-tauri.ts');
+const { tauriInstalls, quickLookAlreadyOn, skillsSaid } = await import('./onboarding-tauri.ts');
 
 afterEach(() => invoke.mockReset());
 
@@ -50,5 +53,40 @@ describe('the onboarding’s Quick Look install (#1872)', () => {
     invoke.mockRejectedValueOnce('no');
     expect(await quickLookAlreadyOn()).toBe(false);
     expect(invoke).toHaveBeenLastCalledWith('quick_look_state');
+  });
+});
+
+describe('the onboarding’s skill install (#2351)', () => {
+  const agents = [
+    { id: 'claude', name: 'Claude' },
+    { id: 'codex', name: 'Codex' },
+  ];
+
+  it('writes each agent’s copy, and says for whom', async () => {
+    invoke.mockResolvedValue(undefined);
+    expect(await tauriInstalls.skills(agents)).toEqual({
+      ok: true,
+      line: 'Installed for Claude and Codex.',
+    });
+    expect(invoke.mock.calls).toEqual([
+      ['skill_install', { agent: 'claude' }],
+      ['skill_install', { agent: 'codex' }],
+    ]);
+  });
+
+  it('says which copy was written and which not, and where to try again', async () => {
+    invoke.mockImplementation((_command, args) =>
+      (args as { agent: string }).agent === 'codex'
+        ? Promise.reject(new Error('A newer copy is there.'))
+        : Promise.resolve(undefined),
+    );
+    expect(await tauriInstalls.skills(agents)).toEqual({
+      ok: false,
+      line: 'Installed for Claude. Not installed for Codex: A newer copy is there. Preferences › Agents can try it again.',
+    });
+    expect(skillsSaid([], ['Claude: no room'])).toEqual({
+      ok: false,
+      line: 'Not installed for Claude: no room. Preferences › Agents can try it again.',
+    });
   });
 });
