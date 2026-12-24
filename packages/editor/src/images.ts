@@ -18,6 +18,7 @@ import {
   parse,
   rejectAll,
   serializeLedger,
+  TAKES_IN,
   THEIRS_TAKEN_IN,
   type MarkRange,
   type Parsed,
@@ -439,8 +440,13 @@ function refusal(
   if (undrawn(state, from)) return IMAGE_NOT_DRAWN;
   const probe = probeWrite(state, from, to, wrap ? wrap.before + PROBE + wrap.after : PROBE);
   const refused = probe.effects.find((effect) => effect.is(refusedEditEffect));
-  // (Refused for it where nobody can be asked, #2445: the same.)
-  if (refused) return refused.value === THEIRS_TAKEN_IN ? THEIRS_IN_WAY : refused.value;
+  // (Refused for it where nobody can be asked, #2445: the same; and for their comments alone in the
+  // way, `TAKES_IN`, which is held where somebody can be.)
+  if (refused) {
+    return refused.value === THEIRS_TAKEN_IN || refused.value === TAKES_IN
+      ? THEIRS_IN_WAY
+      : refused.value;
+  }
   if (probe.docChanged) return null;
   // Held for a question (another person's change in the way, as on a lazy line, #2445): not there,
   // and the picture tries its other places, which keep their change whole (`THEIRS_IN_WAY`).
