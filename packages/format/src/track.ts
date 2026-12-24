@@ -157,6 +157,7 @@ import {
   breakAfterIndent,
   breakAfterLineIndent,
   delimiterBesideBreak,
+  forgetWidenings,
   heardAsTables,
   indentAfterQuote,
   ordersDifferNear,
@@ -167,6 +168,7 @@ import {
   itemsFromListAbove,
   itemsJoinListAbove,
   markerAfterItems,
+  widenedSoFar,
 } from './widen.ts';
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
@@ -7297,6 +7299,8 @@ function editsWideningIn(
           // view (#597, #601, #588): the unit is replaced, or the fine write is kept where it
           // can't be.
           let whole: ReturnType<typeof widenedAtOnce>;
+          // What these tries widen is told only of the one taken (#2460).
+          const heard = widenedSoFar();
           try {
             // A deletion out of a moved copy past its end is no fine write at all, as for a
             // paragraph's copy, whose fine form is refused: the replacement is taken (#1831).
@@ -7350,6 +7354,8 @@ function editsWideningIn(
             }
             return whole;
           }
+          // The fine write stays: no replacement was written, and the notice says none was.
+          forgetWidenings(heard);
           // The escaped pipe is never written wrong: the base refused it.
           if (escapedOther) throw new ReadsOtherwise();
           // The whole text of an item's first block, beside another person's change of the block

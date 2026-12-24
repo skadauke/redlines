@@ -29,6 +29,7 @@ import {
   type CommentTextDeps,
 } from '@redlines/agents';
 import { codeFileHighlight, codeLanguagesFor } from '@redlines/code';
+import { appCommands } from './app-commands.ts';
 import {
   createEditor,
   dropProjectImage,
@@ -135,7 +136,13 @@ import {
   type RequestedAction,
   type RequestedPane,
 } from './preferences/pane-request.ts';
-import { handWritten, menuPaletteCommands } from './menu-palette.ts';
+import {
+  handWritten,
+  menuPaletteCommands,
+  paletteOnly,
+  paneLine,
+  PREFERENCE_PANES,
+} from './menu-palette.ts';
 import {
   carryAlong,
   foundText,
@@ -158,7 +165,7 @@ import { openWord } from './word-import.ts';
 import { addRecent, dropRecent, reportRecent, shownRecent } from './recent.ts';
 import { createShortcutBook, shortcutEntries } from './shortcut-book.ts';
 import { publishShortcutEntries } from './shortcuts-published.ts';
-import { displayKey } from './shortcuts.ts';
+import { commandEntryId, displayKey } from './shortcuts.ts';
 import { placeAt, placeBack, readingPlace, topRoom, type ReadingPlace } from './reading-place.ts';
 import {
   authorFrom,
@@ -2320,6 +2327,17 @@ const announceAccepted = (count: number) => {
   });
 };
 
+/** Pastes the clipboard's text as text, as ⇧⌘V does, wherever the focus is. */
+const pastePlain = () =>
+  void host.readClipboardText().then(
+    (text) => (text ? editor.pastePlain(text) : notice.flash(NO_CLIPBOARD_TEXT)),
+    () => notice.flash(NO_CLIPBOARD_TEXT),
+  );
+
+// Accept All Changes and Stop Tracking, and Paste as Plain Text: commands of the registry, so that
+// the menu bar's Review and Edit menus and the palette's list them alike (#2358).
+editor.commands.register(appCommands({ acceptAllAndStopTracking, pastePlain }));
+
 /**
  * Saves a change to the settings. Each window keeps its own file sidebar and its own text size,
  * whatever another saved: what is stored for the sidebar is what a new window starts with, and the
@@ -2328,15 +2346,6 @@ const announceAccepted = (count: number) => {
 const changeSettings = (change: Partial<Settings>) => {
   settings = keepWindowOwn(settings, updateSettings(change), change);
 };
-
-/** The panes of the Preferences window, by name, for the palette. */
-const PREFERENCE_PANES: readonly (readonly [RequestedPane, string])[] = [
-  ['general', 'General'],
-  ['editor', 'Editor'],
-  ['appearance', 'Appearance'],
-  ['agents', 'Agents'],
-  ['shortcuts', 'Shortcuts'],
-];
 
 /**
  * What the toolbar's palette offers besides the registry's commands: the app's own commands and
@@ -2375,8 +2384,7 @@ function toolbarCommands(): AppCommand[] {
       },
     },
     {
-      id: 'app.appearance',
-      title: 'Appearance',
+      ...paletteOnly('app.appearance'),
       synonyms: ['dark mode', 'light mode', 'theme', 'night'],
       control: {
         kind: 'choice',
@@ -2436,44 +2444,38 @@ function toolbarCommands(): AppCommand[] {
       ? []
       : ([
           {
-            id: 'app.agents.add',
-            title: 'Add Agent…',
+            ...paletteOnly('app.agents.add'),
             synonyms: ['agent', 'claude', 'codex', 'openclaw', 'connect', 'new'],
             run: () => openPreferencesPane('agents', 'add'),
           },
           {
-            id: 'app.agents.settings',
-            title: 'Agent Settings…',
+            ...paletteOnly('app.agents.settings'),
             synonyms: ['agents', 'claude', 'codex', 'openclaw', 'preferences'],
             run: () => openPreferencesPane('agents'),
           },
           {
-            id: 'app.agents.check',
-            title: 'Check Agents Again',
+            ...paletteOnly('app.agents.check'),
             synonyms: ['agents', 'claude', 'codex', 'sign in', 'update', 'version'],
             run: () => openPreferencesPane('agents', 'check'),
           },
           ...(agentUpdates
             ? ([
                 {
-                  id: 'app.agents.update-claude',
-                  title: 'Update Claude Code',
+                  ...paletteOnly('app.agents.update-claude'),
                   synonyms: ['upgrade', 'claude', 'version', 'agent'],
                   run: () =>
                     void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'claude')),
                   available: () => offersOf(agentUpdates.offers(), 'program', 'claude').length > 0,
                 },
                 {
-                  id: 'app.agents.update-codex',
-                  title: 'Update Codex',
+                  ...paletteOnly('app.agents.update-codex'),
                   synonyms: ['upgrade', 'codex', 'version', 'agent'],
                   run: () =>
                     void agentUpdates.apply(offersOf(agentUpdates.offers(), 'program', 'codex')),
                   available: () => offersOf(agentUpdates.offers(), 'program', 'codex').length > 0,
                 },
                 {
-                  id: 'app.agents.update-skill',
-                  title: 'Update the Redlines Skill',
+                  ...paletteOnly('app.agents.update-skill'),
                   synonyms: ['upgrade', 'skill', 'claude', 'codex', 'agent'],
                   run: () => void agentUpdates.apply(offersOf(agentUpdates.offers(), 'skill')),
                   available: () => offersOf(agentUpdates.offers(), 'skill').length > 0,
@@ -2481,8 +2483,7 @@ function toolbarCommands(): AppCommand[] {
               ] satisfies AppCommand[])
             : []),
           {
-            id: 'app.agents.web',
-            title: 'Let Agents Use the Web',
+            ...paletteOnly('app.agents.web'),
             synonyms: ['web', 'internet', 'search', 'online'],
             control: {
               kind: 'switch',
@@ -2495,8 +2496,7 @@ function toolbarCommands(): AppCommand[] {
         ] satisfies AppCommand[])),
     // Each pane of Preferences, to go to it by name (the Preferences window has its own search).
     ...PREFERENCE_PANES.map(([pane, label]): AppCommand => ({
-      id: `app.preferences.${pane}`,
-      title: `Open ${label} Preferences`,
+      ...paneLine(pane, label),
       synonyms: ['settings', 'options', 'preferences', label.toLowerCase()],
       run: () => openPreferencesPane(pane),
     })),
@@ -2860,7 +2860,7 @@ async function runWelcomeTour(): Promise<void> {
     },
     keys: {
       nextChange: (() => {
-        const key = shortcutBook.keyOf('Review/Next Change');
+        const key = shortcutBook.keyOf(commandEntryId('review.next'));
         return key ? displayKey(key) : null;
       })(),
     },
@@ -3078,26 +3078,17 @@ const commands: MenuCommands = {
   showChat,
   toggleWordCount,
   toggleTracking,
-  acceptAllAndStopTracking,
-  openReview,
   toggleResolved,
   undo: () => undoOrRedo(false),
   redo: () => undoOrRedo(true),
   selectMore: () => selectFromMenu(false),
   selectAll: () => selectFromMenu(true),
-  pastePlain: () =>
-    void host.readClipboardText().then(
-      (text) => (text ? editor.pastePlain(text) : notice.flash(NO_CLIPBOARD_TEXT)),
-      () => notice.flash(NO_CLIPBOARD_TEXT),
-    ),
   zoomIn: () => changeZoom({ by: 1 }),
   zoomOut: () => changeZoom({ by: -1 }),
   actualSize: () => changeZoom({ to: 1 }),
   biggerText: () => textZoom.step(1),
   smallerText: () => textZoom.step(-1),
   actualTextSize: () => textZoom.reset(),
-  nextChange: () => review.next(),
-  previousChange: () => review.previous(),
   checkForUpdates: () => void updateNotifications?.checkForUpdates(),
   openAbout: () => {
     if (isTauri) void invoke('open_about');

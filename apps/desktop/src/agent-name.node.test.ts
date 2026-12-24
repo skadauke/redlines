@@ -65,8 +65,10 @@ const ALLOWED: Record<string, { text: string; why: string }[]> = {
       why: "the program's plugin",
     },
   ],
+  'apps/desktop/src/menu-palette.ts': [
+    { text: "'app.agents.update-claude': 'Update Claude Code',", why: 'an update of the program' },
+  ],
   'apps/desktop/src/main.ts': [
-    { text: "title: 'Update Claude Code',", why: 'an update of the program' },
     {
       // "Claude Code 2.2.0 is available.", "Updated Claude Code.", "Couldn’t update Claude Code: …"
       text: "{ id: 'claude', name: 'Claude', program: 'Claude Code' },",

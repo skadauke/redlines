@@ -25,6 +25,8 @@ const ALLOWED = [
   'find.replace',
   'find.useSelection',
   'outline.focus',
+  'review.next',
+  'review.previous',
   'review.start',
 ];
 
@@ -161,6 +163,20 @@ describe('Plain is the file’s own text (#2356)', () => {
         }
         // What Accept All Changes and Stop Tracking reads, and what it does.
         expect(ui.canAcceptAll, place).toBe(false);
+      }
+    });
+
+    it(`goes to the next and the previous change, in the menu and the palette, ${named}`, () => {
+      const { editor } = mount(tracking);
+      editor.setViewMode('raw');
+      for (const place of PLACES) {
+        caretIn(editor, place);
+        const ui = editor.getUiState();
+        // The menu bar's rows read `enabledCommands`; the palette's, the reason a command is off.
+        for (const id of ['review.next', 'review.previous', 'review.start']) {
+          expect([place, id, ui.enabledCommands.includes(id)]).toEqual([place, id, true]);
+          expect([place, id, ui.disabledReasons[id]]).toEqual([place, id, undefined]);
+        }
       }
     });
 
