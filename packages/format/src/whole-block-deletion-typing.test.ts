@@ -19,6 +19,13 @@ const SHAPES: [string, string, string][] = [
   ['between two paragraphs', 'Before.\n\n', '\n\nAfter.'],
   ['at the start of the file', '', '\n\nAfter.'],
   ['in a quote', '> Before.\n>\n> ', '\n>\n> After.'],
+  ['before a list item', 'Before.\n\n', '\n\n- After.'],
+  ['before a numbered item', 'Before.\n\n', '\n\n1. After.'],
+  ['before a task', 'Before.\n\n', '\n\n- [ ] After.'],
+  ['before a heading', 'Before.\n\n', '\n\n## After.'],
+  ['before a quote', 'Before.\n\n', '\n\n> After.'],
+  ['before an item in a quote', 'Before.\n\n', '\n\n> - After.'],
+  ['after a heading, before a paragraph', '# Before\n\n', '\n\nAfter.'],
 ];
 
 describe('typing at a deletion of a whole paragraph, Track Changes off (#2547)', () => {

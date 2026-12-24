@@ -4473,8 +4473,10 @@ In a file with full history, such an edit is an `edit` event (§6.2).
   which the editor shows. A deletion that is all of a paragraph is an opener alone on its line, whose
   carrier takes the blank line after it (§3.3), and the newest view has no paragraph there: text
   typed at its opener, on either side of the deleted text, goes behind the opener and its carrier,
-  at the start of the next paragraph's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after
-  `pw`, gives `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`). In front of the opener it would end the
+  at the start of the next block's text (`Before.⏎⏎<!--del k3x9 pw-->⏎⏎After.`, `x` typed after
+  `pw`, gives `Before.⏎⏎<!--del k3x9 pw-->⏎⏎xAfter.`): past an item's marker and a task's box, a
+  heading's `#`s and a quote's `>`s. In front of any other block's syntax (a fence, a table, a rule,
+  HTML, indented code) the text would change that block, and the edit is written as it was. In front of the opener it would end the
   carrier's reach and join the paragraphs, and rejecting the deletion would bring its text back in
   the paragraph after (#2547). Text is never typed between a split and its break: it goes in front of
   the split. Text typed further into the break, on the blank line of a paragraph break, would part

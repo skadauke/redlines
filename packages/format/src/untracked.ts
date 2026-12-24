@@ -894,14 +894,23 @@ function assertNoSplitKey(text: string, changes: readonly TextChange[], typed: s
 
 /** Whether `marker` opens a deletion of a whole block: no closer, a carrier that takes in the blank
  * line after the opener (format §3.3). */
-function wholeBlockDeletion(text: string, marker: MarkerRange): boolean {
+function wholeBlockDeletion(text: string, marker: MarkerRange): number | undefined {
   const { mark, segment } = marker;
-  if (mark?.kind !== 'del' || !segment?.carrier || segment.close) return false;
-  if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to))) return false;
-  // Only where a paragraph's text follows: in front of a list's marker, a heading's, a fence or any
-  // other block's syntax, the text typed would change that block.
-  const next = text.slice(segment.carrier.to, text.indexOf('\n', segment.carrier.to) >>> 0);
-  return !BLOCK_SYNTAX.test(next);
+  if (mark?.kind !== 'del' || !segment?.carrier || segment.close) return undefined;
+  if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to)))
+    return undefined;
+  // The next block's text: a paragraph's, an item's after its marker (and a task's box), a heading's
+  // after its `#`s, a quote's after its `>`s. In front of any other block's syntax (a fence, a table, a rule, HTML, indented
+  // code) the text typed would change that block, and the old write stands.
+  const at = segment.carrier.to;
+  const next = text.slice(at, text.indexOf('\n', at) >>> 0);
+  const prefix =
+    /^(?:>[ \t]?)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?(?=[^\s>])/.exec(
+      next,
+    );
+  const rest = next.slice(prefix?.[0].length ?? 0);
+  if (BLOCK_SYNTAX.test(rest)) return undefined;
+  return at + (prefix?.[0].length ?? 0);
 }
 
 /** The start of a line that is a block's syntax, not a paragraph's text. */
@@ -958,12 +967,12 @@ function editedIn(
     from = to = snapOut(markers, edit.from, false);
     // Text typed at the opener of a deletion that is all of a block, whose carrier takes the blank
     // line after it, goes behind the opener and its carrier, at the start of the next block's text
-    // (format §3.3): in front of the opener it would end the carrier's reach, joining the block to
-    // the next one, and rejecting the deletion would bring its text back in that block (#2547).
-    const block = markers.find(
-      (m) => m.role === 'open' && m.from === from && wholeBlockDeletion(text, m),
-    );
-    if (block && !/[\r\n]/.test(typed)) from = to = block.to;
+    // (format §3.3), past an item's marker or a heading's `#`s: in front of the opener it would end
+    // the carrier's reach, joining the block to the next one, and rejecting the deletion would bring
+    // its text back in that block (#2547).
+    const opener = markers.find((m) => m.role === 'open' && m.from === from);
+    const next = opener && !/[\r\n]/.test(typed) ? wholeBlockDeletion(text, opener) : undefined;
+    if (next !== undefined) from = to = next;
   } else {
     from = snapOut(markers, edit.from, true);
     to = Math.max(from, snapOut(markers, edit.to, false));
