@@ -6,7 +6,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import {
   Annotation,
-  type ChangeSet,
+  ChangeSet,
   EditorSelection,
   EditorState,
   type Extension,
@@ -703,7 +703,7 @@ export function pasteListItems(
     // (#2123), and the item is found in what the step wrote.
     const at = written?.after === view.state ? itemsEnd(written.before, view.state, pasted) : null;
     const itemEnd = at ?? view.state.selection.main.head;
-    const planned = planRestTracked(view.state, pasted, clock, itemEnd);
+    const planned = planRestPlaced(view.state, pasted, clock, itemEnd);
     if (planned && step({ ...planned, joinsNewest: true })) {
       caretAfterItems(view, pasted, trailing);
       return;
@@ -763,6 +763,19 @@ export function pasteListItems(
     if (!planned) return false;
     const first = probe(state, planned);
     if (first === 'refused' || (tasks && unfineInTasks(state, planned))) return false;
+    // With Track Changes on, the items and what followed them in one insertion where that is made as
+    // it is: the rest written as a step after the items' own insertion may have none.
+    const trailing = pasted.at(-1)?.trailing;
+    const whole =
+      first === 'made' && trailing && state.field(trackingField, false)
+        ? planItemsWithRest(state, planned, pasted, clock)
+        : null;
+    if (whole) {
+      if (!applyKeyEdit(view, whole)) return false;
+      if (view.state.doc.eq(state.doc)) return true;
+      caretAfterItems(view, pasted, trailing!);
+      return finish(state.doc);
+    }
     if (!applyKeyEdit(view, planned)) return false;
     // Asked about: the question writes it, or nothing.
     if (first === 'asked' || view.state.doc.eq(state.doc)) return true;
@@ -813,40 +826,29 @@ export function pasteListItems(
 }
 
 /**
- * What followed a pasted list, right after the last pasted item (`planRest`, #2342). With Track
- * Changes on, splitting the list there may have no fine form: the place right after the item's
- * text is tried too, and where neither is written as it is, the tracked layer writes the list's
- * replacement, unless the list holds another person's change, which that would write again: then
- * the text goes after the whole list, as before.
+ * What followed a pasted list, right after the last pasted item (`planRest`, #2342), with Track
+ * Changes on or off: there, else right after the item's text, wherever the edit is made as it is and
+ * lies in no other person's change; else after the whole list, as before, which the base wrote
+ * soundly beside their changes.
  */
-function planRestTracked(
+function planRestPlaced(
   state: EditorState,
   pasted: PastedItem[],
   clock: ParseClock,
   at: number,
 ): KeyEdit | null {
-  const item = planRest(state, pasted, clock, at, 'item');
-  if (!item || !state.field(trackingField, false)) return item;
-  if (!unfine(state, item)) return item;
-  const inside = planRest(state, pasted, clock, at, 'inside');
-  if (inside && !unfine(state, inside)) return inside;
+  for (const where of ['item', 'inside'] as const) {
+    const edit = planRest(state, pasted, clock, at, where);
+    if (!edit) return null;
+    if (!inOthersChange(state, edit) && !unfine(state, edit)) return edit;
+  }
+  // Beside another person's change, after the whole list, as before; else the tracked layer widens
+  // the split to the list's replacement, which reads as Track Changes off does.
   const list = outermostList(state, at, clock);
   if (list && othersMarkIn(state, list.from, list.to)) {
     return planRest(state, pasted, clock, at, 'list');
   }
-  return item;
-}
-
-/** Whether the tracked layer has no fine form for `edit`: it would widen it, refuse it or ask. */
-function unfine(state: EditorState, edit: KeyEdit): boolean {
-  return state
-    .update({
-      changes: edit.changes,
-      selection: edit.selection,
-      userEvent: edit.userEvent,
-      annotations: probeAnnotation.of(true),
-    })
-    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
+  return planRest(state, pasted, clock, at, 'item');
 }
 
 /** Whether a mark of another person has a marker in `from`–`to`. */
@@ -862,6 +864,96 @@ function othersMarkIn(state: EditorState, from: number, to: number): boolean {
             (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
         ),
     );
+}
+
+/**
+ * The items and what followed them as one edit (#2342), where the items' plan is a plain one: the
+ * tracked layer writes it as one insertion, where the rest written after the items' own insertion
+ * as a second step has no fine form (at an item's start or in its middle). Null where it isn't
+ * made as it is, or lies in another person's change.
+ */
+function planItemsWithRest(
+  state: EditorState,
+  planned: KeyEdit,
+  pasted: PastedItem[],
+  clock: ParseClock,
+): KeyEdit | null {
+  const plain = ['changes', 'selection', 'userEvent', 'caretAfterText'];
+  if (Object.keys(planned).some((key) => !plain.includes(key))) {
+    return null;
+  }
+  const items = ChangeSet.of(planned.changes, state.doc.length);
+  const mid = state.update({ changes: items, selection: planned.selection, filter: false }).state;
+  // The end of the last pasted item, in what the items' plan wrote: the caret it leaves can be on
+  // the line after it, where the item it was pasted in the middle of goes on.
+  const text = lastPastedText(pasted);
+  let at = -1;
+  items.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
+    const found = inserted.toString().lastIndexOf(text);
+    if (text && found >= 0 && toB > fromB) at = fromB + found + text.length;
+  });
+  if (at < 0) return null;
+  const rest = planRest(mid, pasted, clock, at, 'item');
+  if (!rest) return null;
+  const restSet = ChangeSet.of(rest.changes, mid.doc.length);
+  const both = items.compose(restSet);
+  const changes: { from: number; to: number; insert: string }[] = [];
+  both.iterChanges((from, to, _fromB, _toB, inserted) => {
+    const last = changes.at(-1);
+    if (last && from - last.to <= 1) {
+      last.insert += state.sliceDoc(last.to, from) + inserted.toString();
+      last.to = to;
+    } else changes.push({ from, to, insert: inserted.toString() });
+  });
+  const edit: KeyEdit = {
+    changes,
+    selection: planned.selection.map(restSet, -1),
+    userEvent: planned.userEvent,
+    ...(planned.caretAfterText ? { caretAfterText: planned.caretAfterText } : {}),
+  };
+  if (inOthersChange(mid, rest)) return null;
+  // After code, the blank line in front of the next item is the closer's own line, which the
+  // tracked layer puts it on: written again, the insertion would leave two once accepted (#2395).
+  const [only] = changes;
+  if (changes.length === 1 && only && /\n[ \t>]*(?:```|~~~)[^\n]*\n[ \t>]*$/.test(only.insert)) {
+    const shorter: KeyEdit = {
+      ...edit,
+      changes: [{ ...only, insert: only.insert.replace(/\n[ \t>]*$/, '') }],
+    };
+    if (!unfine(state, shorter)) return shorter;
+  }
+  return unfine(state, edit) ? null : edit;
+}
+
+/** Whether an edit's first change lies strictly inside another person's change, from its opener
+ * to its closer (a comment over a list too): a split there has no order that decides it (#2395). */
+function inOthersChange(state: EditorState, edit: KeyEdit): boolean {
+  const first = ChangeSet.of(edit.changes, state.doc.length);
+  let at = -1;
+  first.iterChangedRanges((from) => {
+    if (at < 0) at = from;
+  });
+  if (at < 0) return false;
+  const me = state.facet(authorFacet)?.handle;
+  return state.field(parsedField).marks.some((mark) => {
+    if (mark.entry.by === me) return false;
+    const start = mark.segments[0]?.open.from;
+    const last = mark.segments.at(-1);
+    const end = last ? (last.close ?? last.content).to : undefined;
+    return start !== undefined && end !== undefined && at > start && at < end;
+  });
+}
+
+/** Whether the tracked layer has no fine form for `edit`: it would widen it, refuse it or ask. */
+function unfine(state: EditorState, edit: KeyEdit): boolean {
+  return state
+    .update({
+      changes: edit.changes,
+      selection: edit.selection,
+      userEvent: edit.userEvent,
+      annotations: probeAnnotation.of(true),
+    })
+    .effects.some((effect) => effect.is(refusedEditEffect) || effect.is(heldEditEffect));
 }
 
 /**

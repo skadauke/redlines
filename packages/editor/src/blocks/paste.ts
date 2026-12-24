@@ -363,12 +363,50 @@ export function planRest(
   // `inside`: on the last pasted item's own line, right after its text, which with Track Changes
   // on is in the author's own insertion, in front of the markers that end the line.
   const from = where === 'inside' && list && doc.lineAt(at).number === end.number ? at : end.to;
+  // The items after the sentence are a list of their own: a numbered one goes on from the last
+  // pasted number, as the remainder of an item split in its middle does (#2395).
+  const renumber =
+    list && where !== 'list' && next ? nextNumber(state, prefix, end.number, next) : null;
   return {
-    changes: [{ from, insert }],
+    changes: [{ from, insert }, ...(renumber ? [renumber] : [])],
     // The caret stays after the last pasted item.
     selection: state.selection,
     userEvent: 'input.paste',
   };
+}
+
+/**
+ * The number of the item on `next`, the first after the sentence, made the number after the last
+ * numbered item of the list at `prefix` above it, on or before line `upto`: null where it is no
+ * numbered item there, or has that number already.
+ */
+function nextNumber(
+  state: EditorState,
+  prefix: string,
+  upto: number,
+  next: { from: number; text: string },
+): { from: number; to: number; insert: string } | null {
+  if (!next.text.startsWith(prefix)) return null;
+  const numbered = /^(\d{1,9})([.)])(?=[ \t]|$)/;
+  const own = numbered.exec(next.text.slice(prefix.length));
+  if (!own) return null;
+  for (let n = upto; n >= 1; n--) {
+    const line = state.doc.line(n);
+    if (!line.text.startsWith(prefix)) break;
+    const above = numbered.exec(line.text.slice(prefix.length));
+    if (!above) continue;
+    if (above[2] !== own[2]) return null;
+    const number = String(Number(above[1]) + 1);
+    if (number === own[1]) return null;
+    // The item's whole text with it: a number alone has no tracked form, the item's line has.
+    const from = next.from + prefix.length;
+    return {
+      from,
+      to: next.from + next.text.length,
+      insert: number + next.text.slice(prefix.length + own[1]!.length),
+    };
+  }
+  return null;
 }
 
 /**

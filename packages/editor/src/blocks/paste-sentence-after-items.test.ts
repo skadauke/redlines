@@ -10,7 +10,7 @@
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
 import { describe, expect, it } from 'vitest';
-import { newestView } from '@redlines/format';
+import { acceptAll, applyChanges, newestView } from '@redlines/format';
 import { checkInvariants, notation, runScript } from './script.ts';
 
 const CREW =
@@ -93,4 +93,90 @@ describe("with Track Changes on, beside another person's change: never written a
       checkInvariants(result);
     });
   }
+});
+
+// The review of #2395: each row failed at its first head.
+describe('the review of #2395', () => {
+  const run = (doc: string, paste: string, tc: boolean, others?: 'bo') =>
+    runScript({
+      name: doc,
+      doc,
+      keys: [{ paste: paste.replaceAll('⏎', '\n') }],
+      tc,
+      ...(others ? { others } : {}),
+      expect: {},
+    });
+  const CODE = '- pqa⏎⏎```⏎pqk⏎```';
+  const SENTENCE = '- pqa⏎- pqb⏎⏎pqc';
+
+  // 1. Track Changes off, Bo's insertion round the caret's item: never a refusal where the base
+  // wrote soundly; the code or the sentence goes where it reads right, else after the list.
+  for (const doc of [
+    '- one<ins>⏎- two‸⏎- three</ins>⏎',
+    '1. one<ins>⏎2. two‸⏎3. three</ins>⏎',
+    '- [ ] one<ins>⏎- [ ] two‸⏎- [ ] three</ins>⏎',
+    '> - one<ins>⏎> - two‸⏎> - three</ins>⏎',
+  ]) {
+    for (const paste of [CODE, SENTENCE]) {
+      it(`1. Track Changes off: ${doc} ← ${paste}`, () => {
+        const result = run(doc, paste, false, 'bo');
+        expect(result.refusals).toEqual([]);
+        expect(newestView(result.file).text).toContain('pq');
+        checkInvariants(result);
+      });
+    }
+  }
+
+  // 2. The list after the sentence goes on from the last pasted number.
+  for (const [doc, next] of [
+    ['1. one⏎2. two‸⏎3. three⏎', 5],
+    ['1. one⏎2. ‸⏎3. three⏎', 4],
+  ] as const) {
+    for (const tc of [false, true]) {
+      it(`2. ${doc}, Track Changes ${tc ? 'on' : 'off'}`, () => {
+        const result = run(doc, SENTENCE, tc);
+        const newest = newestView(result.file).text;
+        expect(newest).toContain(`pqb\n\npqc\n\n${next}. three`);
+        expect(html(newest)).toContain(`<ol start="${next}">`);
+        checkInvariants(result);
+      });
+    }
+  }
+
+  // 3. Bo's comment over a list in a quote: every order decides what the paste wrote.
+  it('3. Bo’s comment over the list, Track Changes on', () => {
+    const doc =
+      '> - one<!--cmt zb2c-->⏎> - two‸⏎> - three<!--/zb2c-->⏎⏎<!-- redlines⏎version: 1⏎comments:⏎  zb2c:⏎    by: bo⏎    at: 2026-11-01T10:00Z⏎    text: |-⏎      Why?⏎-->';
+    const result = run(doc, CODE, true);
+    expect(result.refusals).toEqual([]);
+    checkInvariants(result);
+  });
+
+  // 4. Track Changes on writes the same newest text as off, with no replacement of the list where a
+  // fine insertion exists, and beside Bo's marks too.
+  for (const [doc, others] of [
+    ['- one⏎- ‸two⏎- three⏎', undefined],
+    ['- one⏎- t‸wo⏎- three⏎', undefined],
+    ['1. one⏎2. t‸wo⏎3. three⏎', undefined],
+    ['- one⏎- <ins>bob </ins>t‸wo⏎- three⏎', 'bo'],
+    ['- one<ins>bob</ins>⏎- two‸⏎- three⏎', 'bo'],
+  ] as const) {
+    it(`4. ${doc}: on as off`, () => {
+      const on = run(doc, SENTENCE, true, others);
+      const off = run(doc, SENTENCE, false, others);
+      expect(newestView(on.file).text).toBe(newestView(off.file).text);
+      if (!others) expect(on.file).not.toContain('<!--sub');
+      checkInvariants(on);
+    });
+  }
+
+  // 5. Accepting the pasted code gives the Track Changes off file, with no blank line more.
+  it('5. code after the items, accepted', () => {
+    const doc = '- one⏎- two‸⏎- three⏎';
+    const on = run(doc, CODE, true);
+    const off = run(doc, CODE, false);
+    const accepted = applyChanges(on.file, acceptAll(on.file));
+    expect(newestView(accepted).text).toBe(newestView(off.file).text);
+    checkInvariants(on);
+  });
 });

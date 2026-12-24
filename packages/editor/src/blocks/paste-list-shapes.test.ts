@@ -533,7 +533,8 @@ describe('a list and what follows it in the paste: the items are items, and what
       doc: '- one⏎- ‸two⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
       off: '- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- two⏎',
-      on: '<sub - one⏎- two>⏎- one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- two</sub>',
+      // The items and the sentence as one insertion (#2395), never the list's replacement.
+      on: '- one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- two',
       tight: true,
     },
     {
@@ -541,15 +542,16 @@ describe('a list and what follows it in the paste: the items are items, and what
       doc: '- one⏎- t‸wo⏎- three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
       off: '- one⏎- t⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- wo⏎- three⏎',
-      on: '<sub - one⏎- two⏎- three>⏎- one⏎- t⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- wo⏎- three</sub>',
+      on: '- one⏎- t<ins><split>⏎- pqa<split>⏎- pqb‸<split>⏎⏎pqc</ins><split>⏎⏎- wo⏎- three',
       tight: true,
     },
     {
       name: 'into a numbered list',
       doc: '1. one⏎2. ‸⏎3. three⏎',
       paste: '- pqa⏎- pqb⏎⏎pqc',
-      off: '1. one⏎2. pqa⏎3. pqb‸⏎⏎pqc⏎⏎3. three⏎',
-      on: '1. one⏎2. <ins>⏎   pqa<split>⏎3. pqb‸<split>⏎⏎pqc⏎</ins>⏎3. three',
+      // The list after the sentence goes on from the last pasted number (#2395).
+      off: '1. one⏎2. pqa⏎3. pqb‸⏎⏎pqc⏎⏎4. three⏎',
+      on: '1. one⏎2. <sub ⏎3. three>⏎   pqa<split>⏎3. pqb‸<split>⏎⏎pqc<split>⏎⏎4. three</sub>',
       tight: true,
     },
     {
@@ -687,7 +689,7 @@ describe("nested items and a sentence beside another person's mark: items, never
       paste: '- pqa⏎- pqb⏎⏎pqc',
       // (His opener, in the older form, gets its line: format §3.3, #1974.)
       off: '- <ins>⏎  bob</ins>one⏎- pqa⏎- pqb‸⏎⏎pqc⏎⏎- three',
-      on: '- <ins>⏎  bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
+      on: '- <ins>bob</ins>one⏎- <ins>⏎  pqa<split>⏎- pqb‸<split>⏎⏎pqc⏎</ins>⏎- three',
       newest: '- bobone⏎- pqa⏎- pqb⏎⏎pqc⏎⏎- three⏎',
       tight: true,
     },

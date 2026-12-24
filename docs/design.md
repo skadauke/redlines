@@ -2079,10 +2079,13 @@ Export as PDF are built.
   block stays together, no marker of the paste is written into an item's text, and both lists stay
   as tight as the list was (inside the last pasted item it would give every item of the list
   paragraph spacing). Pasted into a nested item, it goes after the item of the outermost list that
-  holds the items, so that no line below has to move. With Track Changes on, where splitting the
-  list there has no fine form, the list's replacement is written, the caret after the last pasted
-  item; where that replacement would write another person's change again, what followed goes after
-  the whole list instead, as before. In a tight list a pasted item's blank line
+  holds the items, so that no line below has to move. A numbered list below it goes on from the
+  last pasted number. The same with Track Changes on: the items and what followed them are one
+  insertion where that is written as it is; where it isn't, what followed is tried right after the
+  last pasted item and right after its text, and where neither has a fine form the list's
+  replacement is written, the caret after the last pasted item. A place inside another person's
+  change is never taken, with Track Changes on or off, and where the replacement would write their
+  change again, what followed goes after the whole list instead, as before (#2395). In a tight list a pasted item's blank line
   goes where the block after it needs none (code, a quote, a heading, a list), and the list stays
   tight. One Undo takes back the items and what followed them. With Track Changes on, where the
   items can't be written as one insertion (an item that holds code, anywhere but at the end of an
