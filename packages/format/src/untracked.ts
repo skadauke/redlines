@@ -490,6 +490,8 @@ export function untrackedEdit(
   edit: TextChange,
   ctx: UntrackedContext = {},
 ): TextChange[] {
+  const box = ownBoxCompleted(text, edit, ctx);
+  if (box) return box;
   // In the run of an opener alone under a div's fence: judged as before #2286, which leaves the
   // other person's opener where it stands (format §9.4).
   return withDialect(ctx.dialect, () =>
@@ -497,6 +499,64 @@ export function untrackedEdit(
       ? withoutFenceStarts(() => edited(text, edit, ctx, false))
       : edited(text, edit, ctx, false),
   );
+}
+
+/**
+ * The space that completes a task's box at a list item's text start, with Track Changes off, the box
+ * all in the author's own pending insertion (`- <!--ins a-->⏎  [ ]<!--/a-->‸sw`, its opener on the
+ * item's line as the writer puts an item's text that a marker starts): the box and the space are
+ * the item's text, her insertion of the box taken in, since a box in a mark is no box to any reader
+ * and the space after its closer would follow `<` (#2470). Made where another person's pending
+ * change beside the item leaves no tracked write, after the question. Undefined otherwise.
+ */
+function ownBoxCompleted(
+  text: string,
+  edit: TextChange,
+  ctx: UntrackedContext,
+): TextChange[] | undefined {
+  if (!ctx.author || edit.from !== edit.to || edit.insert !== ' ') return undefined;
+  const start = text.lastIndexOf('<!--ins ', edit.from);
+  if (start < 0) return undefined;
+  const own = /^<!--ins ([a-z0-9]+)-->(?:\r?\n[ \t>]*)?(\[[ xX]\])<!--\/\1-->/.exec(
+    text.slice(start),
+  );
+  if (!own) return undefined;
+  const end = start + own[0].length;
+  // The caret at the box's end, in the insertion or after it.
+  if (edit.from !== end && edit.from !== end - `<!--/${own[1]}-->`.length) return undefined;
+  const from = text.lastIndexOf('\n', start - 1) + 1;
+  if (!/^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(text.slice(from, start))) return undefined;
+  const mark = parse(text).marks.find((each) => each.id === own[1]);
+  if (!mark || mark.kind !== 'ins' || mark.entry.by !== ctx.author.handle) return undefined;
+  const taken = applyChanges(text, accept(text, own[1]!));
+  // Accepted, the box stands where the opener did; the space goes after it.
+  if (!taken.startsWith(own[2]!, start)) return undefined;
+  const after = taken.slice(0, start + 3) + ' ' + taken.slice(start + 3);
+  const ledger = (t: string) => parse(t).ledgerRange?.from ?? t.length;
+  return [
+    ...spanBetween(text, after, 0, ledger(text), 0, ledger(after)),
+    ...spanBetween(text, after, ledger(text), text.length, ledger(after), after.length),
+  ];
+}
+
+/** The one change that turns `a.slice(aFrom, aTo)` into `b.slice(bFrom, bTo)`, its common start and
+ * end left out; none where they are the same. */
+function spanBetween(
+  a: string,
+  b: string,
+  aFrom: number,
+  aTo: number,
+  bFrom: number,
+  bTo: number,
+): TextChange[] {
+  let lo = 0;
+  while (aFrom + lo < aTo && bFrom + lo < bTo && a[aFrom + lo] === b[bFrom + lo]) lo++;
+  let hi = 0;
+  while (aTo - hi > aFrom + lo && bTo - hi > bFrom + lo && a[aTo - 1 - hi] === b[bTo - 1 - hi]) {
+    hi++;
+  }
+  if (aFrom + lo === aTo - hi && bFrom + lo === bTo - hi) return [];
+  return [{ from: aFrom + lo, to: aTo - hi, insert: b.slice(bFrom + lo, bTo - hi) }];
 }
 
 /** `untrackedEdit` for the half of a pending move that the edit is in, which the original does not
