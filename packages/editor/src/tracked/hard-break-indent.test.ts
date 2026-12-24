@@ -11,7 +11,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from '@redlines/format';
 import { runScript, type Step } from '../blocks/script.ts';
+import { problemsOf } from '../../../format/src/test-helpers.ts';
 
 const MARKS: [string, string][] = [
   ['', ''],
@@ -58,6 +60,10 @@ function row(name: string, doc: string, keys: Step[], tc: boolean, nl: string): 
     { light: true },
   );
   expect(run.refusals, name).toEqual([]);
+  // Bo's marks keep their ledger entries, near the edit or far from it (#2598).
+  const missing = (text: string) =>
+    problemsOf(parse(text)).filter((problem) => problem.includes('missing-entry'));
+  expect(missing(run.file), name).toEqual(missing(run.start));
   const got = run.file.split(`${nl}${nl}<!-- redlines`)[0]!;
   if (process.env.HARD_BREAK_DUMP) dumped[name] = got;
   else expect(got).toBe(pinned[name]);
@@ -82,6 +88,20 @@ describe('a letter at the start of a line under a hard break', () => {
           const name = `${shape}, Shift-Return, ${afterName}, a letter${ends(tc, nl)}`;
           it(name, () => row(name, doc, ['Shift-Enter', ...after, { type: 'x' }], tc, nl));
         }
+  // Bo's marks far from the edit, a block before and a block after (#2598).
+  const far = (doc: string) => `Before <ins>b</ins>.⏎⏎${doc}⏎⏎After <ins>a</ins>.`;
+  for (const [shape, doc] of OWN)
+    for (const tc of [false, true])
+      for (const nl of ['\n', '\r\n']) {
+        const name = `${shape}, Bo’s insertions a block before and after, a letter${ends(tc, nl)}`;
+        it(name, () => row(name, far(doc('')), [{ type: 'x' }], tc, nl));
+      }
+  for (const [shape, doc] of SPLIT)
+    for (const tc of [false, true])
+      for (const nl of ['\n', '\r\n']) {
+        const name = `${shape}, Bo’s insertions a block before and after, Shift-Return, a letter${ends(tc, nl)}`;
+        it(name, () => row(name, far(doc), ['Shift-Enter', { type: 'x' }], tc, nl));
+      }
   // The file Shift-Return leaves, opened again: its line has no mark of the key.
   for (const tc of [false, true])
     for (const nl of ['\n', '\r\n']) {
