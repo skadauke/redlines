@@ -642,15 +642,25 @@ export function lookEdit(
       if (under !== null) {
         const caption = next.text.slice(under.length);
         const quoted = under.includes('>');
-        // A caption line that starts with an opener (another person's insertion or deletion of
-        // the whole line, a comment on it) is a block of raw HTML of its own already, in the file
-        // as in the newest view: the picture's tag alone is written, with no parting, and their
-        // marker stays where it is, never taken into the change (#2374). In a quote the tag's
-        // line would keep the closer and be a paragraph: the parting is written as for any
-        // caption, but under a comment's opener, where the closer can't have a line of its own,
-        // and under a closer, the end of a change around the picture: there the paragraph is
-        // parted as before.
-        if (!quoted && /^<!--(?!\/)/.test(caption)) return { changes: [change] };
+        // A caption line that starts with an opener (another person's change or comment) is raw
+        // HTML of its own in the file, but not in the newest view, which leaves the markers out.
+        // Where deciding it changes no text (a comment, not in an item's later paragraph), the
+        // picture's tag alone is written, with no parting, and their marker stays where it is.
+        // In a quote, their deletion of the whole line is parted from the tag as any caption is.
+        // Elsewhere (their insertion or deletion, whose text a decision puts on the line or takes
+        // off it) no write keeps their change outside and reads alike once it is decided: the
+        // closer can't stand at a line's start in front of their marker, and the tag alone takes
+        // the text into its raw HTML once their change is decided. Deciding it first lets the
+        // picture be sized, as for a change right after the picture (the review of #2455). Under
+        // a comment's opener in a quote, where the closer can't have a line of its own, and under
+        // a closer, the end of a change around the picture, the paragraph is parted as before.
+        if (/^<!--(?!\/|cmt )/.test(caption) || (!quoted && caption.startsWith('<!--cmt '))) {
+          const lead = state.sliceDoc(line.from, image.from).replace(/<!--(?:(?!-->)[^])*-->/g, '');
+          const comment = caption.startsWith('<!--cmt ');
+          if (comment && !/^ +$/.test(lead)) return { changes: [change] };
+          const deleted = /^<!--del [a-z0-9]{4}(?:(?!-->)[^])*-->[ \t]*$/.test(caption);
+          if (!(quoted && deleted)) return { changes: [], blocked: IMAGE_PARTS_PARAGRAPH };
+        }
         if (!/^<!--(?:cmt |\/)/.test(caption)) {
           const parting = quoted ? under.trimEnd() : '';
           return {
