@@ -129,13 +129,16 @@ describe('the notice of a widened edit (#1188)', () => {
     expect(widened()).toEqual([]);
   });
   it('names a run of blocks as these blocks, not as a paragraph (#2052)', () => {
-    const lists = `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\n- an item\n- two`;
+    // The author's own insertion in emphasis that Bold over the run would nest: only a replacement
+    // holds it. (Another person's is never taken into a replacement's old text, #2488: the editor
+    // asks instead.)
+    const lists = `Bo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.\n\n- an item\n- two`;
     for (const body of [
-      `Bo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.\n\nSecond paragraph here.`,
-      `First paragraph here.\n\nBo made <!--fmt k3x9 +bold-->**this**<!--/k3x9--> bold.`,
+      `Bo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.\n\nSecond paragraph here.`,
+      `First paragraph here.\n\nBo made *this <!--ins k3x9-->one<!--/k3x9-->* bold.`,
       lists,
     ]) {
-      const doc = `${body}${LEDGER(BO('k3x9'))}`;
+      const doc = `${body}${LEDGER('  k3x9: {by: ada, at: 2026-11-01T10:00Z}\n')}`;
       const editor = load(doc, true);
       editor.view.dispatch({ selection: { anchor: 3, head: body.length - 3 } });
       boldKey(editor);
