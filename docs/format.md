@@ -4503,6 +4503,19 @@ typed text is in both views, and deleted text that both had is gone from both. T
 the original where it was typed, at the place of the mark it was typed in or beside. Deleted new
 text was never in the original, and old text deleted with its marker goes from it.
 
+**Before an edit is refused, its plain write is tried** (#2536): the edit as it is typed, at each
+place that reads as its ends do, on either side of the hidden markers there (a line break typed in
+front of a pending deletion goes after its marker, `t<!--del m2b4 X-->\⏎wo.`, where in front of it
+the marker would start the line), and along a run of the same text (a new empty item next to the
+one another person's item break leaves). Typed text never lands in the new text of a pending change
+there either. Such a write is made where the file reads as its newest view, which is the plain
+edit's, every decision of every change leaves a file that reads so too, and no warning is more.
+Indent and outdent move a line in another person's insertion (an item break they inserted, `- <!--ins
+m2b4-->⏎- two<!--/m2b4-->`, and Tab on `two`): a line's indentation is its container's, no text of
+theirs, so the line is moved where it stands, `- <!--ins m2b4-->⏎  - two<!--/m2b4-->`, held to the
+same reading of the plain edit and of every decision. So does every block command beside a pending
+line break (a list, a task, a quote, a heading, Body), which writes a line's markers where it stands.
+
 **What has no legal form is refused,** and the file is left as it was. (In the app, an edit that
 can't be made without changing the pending changes around it is asked about instead, and made after
 the person agrees, as §3.13 says; the refusal is what a host without a sheet, and an agent, get.) Typed text must not leave a
@@ -4517,8 +4530,9 @@ error code `no-legal-placement`; one that would hide other changes in code or an
 insertion"), and the way around: accepting or rejecting that change first, or, where that is
 allowed, making the edit with Track Changes on, which writes it as a change of its own. Two line
 breaks side by side are refused with Track Changes on too, so that refusal offers only the first. A
-backslash typed, or left by a deletion, right in front of a marker, which would escape it, is
-refused with Track Changes off, as it is with it on (§3.1, rule 4), in words that name the change
+backslash typed, or left by a deletion, right in front of a marker, which would escape it, and with
+no place on the marker's other side (a deletion's, where it reads the same), is refused with Track
+Changes off, as it is with it on (§3.1, rule 4), in words that name the change
 ("A backslash can't stand right in front of the marker of Bo Chen's insertion while Track Changes
 is off: other Markdown readers would show the marker as text. Decide Bo Chen's insertion first, or
 turn on Track Changes."). An emphasis delimiter (`*`, `_` or `~`) taken out or typed in a paragraph

@@ -807,6 +807,27 @@ function breaksPending(
   );
 }
 
+/** Set while a change with Track Changes off is planned past pending line breaks (`pastPendingBreaks`). */
+let breaksLetBe = false;
+
+/**
+ * `plan` with the check of pending line breaks in and at the edges of a block left out: for a
+ * change of the lines' indentation with Track Changes off, whose plain write the caller holds to
+ * every decision of the changes around it instead (#2536).
+ */
+export function pastPendingBreaks<T>(plan: () => T): T {
+  const was = breaksLetBe;
+  breaksLetBe = true;
+  try {
+    return plan();
+  } finally {
+    breaksLetBe = was;
+  }
+}
+
+/** The refusal of a block change that a pending line break is in the way of. */
+export { BREAK_PENDING };
+
 /** Throws when a pending change, anyone's, adds or takes away a line break in the block, or at its
  * edges, between it and the blocks before and after it: what the block is would depend on it. Also,
  * for a numbered item that doesn't start at 1, a pending break in the lines right above it that
@@ -814,6 +835,7 @@ function breaksPending(
  * (`continuesList` in the newest and the original view, `listGoesOnEveryWay`): whether it is an
  * item or text would depend on it. */
 function assertNoBreakPending(reader: BlockReader, block: Block, last: number): void {
+  if (breaksLetBe) return;
   const { text, parsed, newest, original } = reader;
   const { from, to } = blockEdges(text, block.top, last);
   if (breaksPending(reader, from, to, block.top)) throw refused(BREAK_PENDING);

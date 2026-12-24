@@ -513,7 +513,6 @@ describe('what has no legal form with Track Changes off is refused (format §3.1
     // As with Track Changes on: other Markdown readers would show the marker as text (format §3.1).
     for (const [body, name] of [
       ['abc<!--ins k3x9-->x<!--/k3x9--> def', "Bo Chen's insertion"],
-      ['abc<!--del k3x9 x--> def', "Bo Chen's deletion"],
       ['abc<!--cmt k3x9-->x<!--/k3x9--> def', "Bo Chen's comment"],
       ['| a | b<!--ins k3x9-->x<!--/k3x9--> |\n| - | - |', "Bo Chen's insertion"],
     ] as const) {
@@ -527,6 +526,12 @@ describe('what has no legal form with Track Changes off is refused (format §3.1
       expect(message(text, type(at, '\\\\'), ada), body).toBe('');
       expect(message(text, type(at, 'q'), ada), body).toBe('');
     }
+    // In front of a deletion, the backslash is written after its marker, where it reads the same in
+    // the newest text and stands where the caret was in the original (#2536).
+    const deletion = file('abc<!--del k3x9 x--> def', { k3x9: 'bo' });
+    const behind = untrack(deletion, type(deletion.indexOf('<!--'), '\\'));
+    expect(bodyOf(behind).trimEnd()).toBe('abc<!--del k3x9 x-->\\ def');
+    expectSound('behind a deletion', behind);
     // The backslash is left in front of the marker by a deletion between them.
     const between = file('abc\\x<!--ins k3x9-->y<!--/k3x9--> def', { k3x9: 'bo' });
     expect(

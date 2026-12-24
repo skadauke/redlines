@@ -63,7 +63,9 @@ import {
   TAKES_IN,
   isBlockOp,
   narrowerMovePlanned,
+  BREAK_PENDING,
   narrowerOrAsBefore,
+  pastPendingBreaks,
   planBlock,
 } from './format-blocks.ts';
 import { isAlignPoint } from './align-point.ts';
@@ -78,7 +80,9 @@ import type { Unit } from './widen-units.ts';
 import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
+  micromarkText,
   ordersReadOtherwiseNear,
+  readsOtherAsIs,
   readsOtherMicromark,
   forgetWidenings,
   forgetWideningsBetween,
@@ -146,7 +150,7 @@ import type {
   Segment,
   TextChange,
 } from './types.ts';
-import { nameOf, untrackedEdit } from './untracked.ts';
+import { decisionsReadOther, nameOf, untrackedEdit } from './untracked.ts';
 import { newestView, originalView, originalViewOfText } from './views.ts';
 import type { UntrackedContext } from './untracked.ts';
 
@@ -3717,7 +3721,56 @@ export function untrackedFormat(
       formatUntracked(text, part, op, ctx, LEAVING_MARKS_APART),
     ),
   );
-  return grid?.edits ?? formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  if (grid) return grid.edits;
+  try {
+    return formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART);
+  } catch (error) {
+    if (!(error instanceof EditError) || error.message !== BREAK_PENDING) throw error;
+    const plain = plainBlock(text, range, op, ctx);
+    if (plain) return plain;
+    throw error;
+  }
+}
+
+/**
+ * A block command with Track Changes off (indent and outdent, a list, a quote, a heading, Body), in
+ * lines that a pending line break is in or beside (an item break inserted): a line's indentation
+ * and its markers are its container's and no text of the change, so the lines are written as the
+ * command writes them in the newest text, and the write is held to that plain edit (#2536). It
+ * reads as the same command in the newest text, the file reads as its newest view, every decision
+ * of a change in it leaves a file that does too, and no warning is more. Undefined where any of
+ * that fails: the refusal stands, and the editor asks.
+ */
+function plainBlock(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  ctx: UntrackedContext,
+): TextChange[] | undefined {
+  let changes: TextChange[];
+  try {
+    changes = pastPendingBreaks(() => formatUntracked(text, range, op, ctx, LEAVING_MARKS_APART));
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  if (changes.length === 0) return undefined;
+  const after = applyChanges(text, changes);
+  const before = newestView(text);
+  let expected: string;
+  try {
+    const mapped = { from: before.map.fromSource(range.from), to: before.map.fromSource(range.to) };
+    expected = applyChanges(before.text, untrackedFormat(before.text, mapped, op, ctx));
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  if (micromarkText(newestView(after).text) !== micromarkText(expected)) return undefined;
+  const had = parse(text).warnings.length;
+  if (parse(after).warnings.length > had) return undefined;
+  if (!readsOtherAsIs(text) && readsOtherAsIs(after)) return undefined;
+  if (decisionsReadOther(text, after)) return undefined;
+  return changes;
 }
 
 /**

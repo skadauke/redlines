@@ -2835,7 +2835,8 @@ function exactText(source: string): string {
     .trim();
 }
 
-function micromarkText(source: string): string {
+/** The HTML micromark makes of `source`, without the markers and the white space it never shows. */
+export function micromarkText(source: string): string {
   return micromark(asJudged(source), {
     allowDangerousHtml: true,
     extensions: [gfmAutolinkLiteral(), gfmStrikethrough(), gfmTable(), gfmTaskListItem()],

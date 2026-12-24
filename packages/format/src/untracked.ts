@@ -69,7 +69,7 @@ import {
 } from './table-rules.ts';
 import type { MarkEntry, MarkRange, Parsed, Person, Range, Segment, TextChange } from './types.ts';
 import { newestView, originalChanges, originalViewOfText } from './views.ts';
-import { atDelimiter, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
+import { atDelimiter, micromarkText, readsOtherAsIs, readsOtherMicromark } from './widen.ts';
 import { editsItemOpenerList } from './placement.ts';
 import { unitsOf } from './widen-units.ts';
 import { wrappedLineStart } from './wrapped-line.ts';
@@ -492,11 +492,180 @@ export function untrackedEdit(
 ): TextChange[] {
   // In the run of an opener alone under a div's fence: judged as before #2286, which leaves the
   // other person's opener where it stands (format §9.4).
-  return withDialect(ctx.dialect, () =>
-    besideOpenerRun(text, edit, false)
-      ? withoutFenceStarts(() => edited(text, edit, ctx, false))
-      : edited(text, edit, ctx, false),
+  return withDialect(ctx.dialect, () => {
+    try {
+      return besideOpenerRun(text, edit, false)
+        ? withoutFenceStarts(() => edited(text, edit, ctx, false))
+        : edited(text, edit, ctx, false);
+    } catch (error) {
+      // An edit the placement rules find no form for may still have one as it is typed, on the
+      // other side of the hidden markers where it stands: that plain write is made, never asked
+      // about (#2536).
+      if (!(error instanceof EditError) || error.code !== 'no-legal-placement') throw error;
+      const plain = plainPlacement(text, edit);
+      if (plain) return plain;
+      throw error;
+    }
+  });
+}
+
+/** The places in `text` that read as `at` does in the newest view: `at` and every place past the
+ * hidden markers either side of it, which show nothing there. */
+function samePlaces(text: string, parsed: Parsed, at: number): number[] {
+  const markers = markerRanges(parsed).filter((m) => m.role !== 'ledger');
+  const view = newestView(text);
+  const here = view.map.fromSource(at);
+  const found = new Set([at]);
+  for (const place of found) {
+    for (const m of markers) {
+      if (m.to === place) found.add(m.from);
+      if (m.from === place) found.add(m.to);
+    }
+  }
+  return [...found]
+    .filter((place) => view.map.fromSource(place) === here)
+    .sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b);
+}
+
+/** Whether a place is in the new text of an insertion or a substitution: text typed there would be
+ * part of that pending change, which with Track Changes off it never is (format §3.10). */
+function inNewText(parsed: Parsed, at: number): boolean {
+  return parsed.marks.some(
+    (mark) =>
+      isContainerKind(mark) &&
+      mark.segments.some(
+        (segment) =>
+          segment.close !== undefined &&
+          (segment.carrier?.to ?? segment.open.to) <= at &&
+          at <= segment.close.from,
+      ),
   );
+}
+
+/**
+ * The plain write of an edit that the placement rules leave with no form (format §3.10): the edit
+ * as it is, at one of the places that read as its ends do, past hidden markers, held to every check
+ * of a write with Track Changes off. Typed text never lands in the new text of a pending change,
+ * but for white space at the start of a line, which is the line's indentation, its container's and
+ * no text of the change. The deleted text holds no marker. Undefined where no place passes.
+ */
+function plainPlacement(text: string, edit: TextChange): TextChange[] | undefined {
+  const parsed = parse(text);
+  const typed = inEol(edit.insert, eolOf(text));
+  const indent = (at: number) =>
+    /^[ \t]+$/.test(typed) && /^[ \t>]*$/.test(text.slice(lineStart(text, at), at));
+  const markers = markerRanges(parsed).filter((m) => m.role !== 'ledger');
+  const tos = edit.from === edit.to ? [] : samePlaces(text, parsed, edit.to);
+  const readsOther = readsOtherAsIs(text);
+  // Typed text with the same text either side of it reads the same anywhere along that run: a
+  // space more in a run of spaces, a new empty item next to one (`- ⏎- `). Each of those places is
+  // tried too, nearest first.
+  const froms = samePlaces(text, parsed, edit.from);
+  if (edit.from === edit.to && typed !== '') {
+    const view = newestView(text);
+    const n = typed.length;
+    const at = view.map.fromSource(edit.from);
+    const along: number[] = [];
+    for (let p = at; p - n >= 0 && view.text.slice(p - n, p) === typed; p -= n) along.push(p - n);
+    for (let p = at; view.text.slice(p, p + n) === typed; p += n) along.push(p + n);
+    for (const p of along.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))) {
+      for (const side of [-1, 1] as const) {
+        for (const place of samePlaces(text, parsed, view.map.toSource(p, side))) {
+          if (!froms.includes(place)) froms.push(place);
+        }
+      }
+    }
+  }
+  // The write the refusal judged; and the comments the edit is in, which a place across a
+  // comment's marker would take it into or out of.
+  const refused = applyChanges(text, [{ from: edit.from, to: edit.to, insert: typed }]);
+  const comments = (at: number) =>
+    parsed.marks
+      .filter((m) => m.kind === 'cmt')
+      .filter((m) => m.segments.some((s) => s.content.from <= at && at <= s.content.to))
+      .map((m) => m.id)
+      .join(' ');
+  const inComments = comments(edit.from) + '|' + comments(edit.to);
+  for (const from of froms) {
+    for (const to of edit.from === edit.to ? [from] : tos) {
+      if (to < from) continue;
+      if (markers.some((m) => m.from < to && from < m.to)) continue;
+      if (comments(from) + '|' + comments(to) !== inComments) continue;
+      const inside = typed !== '' && inNewText(parsed, from);
+      if (inside && !indent(from)) continue;
+      // Only indentation in new text, which the refusal holds to the rule for typed text, is tried
+      // as it was refused.
+      const changes = [{ from, to, insert: typed }];
+      const after = applyChanges(text, changes);
+      if (!inside && after === refused) continue;
+      try {
+        // Indentation in a change's new text is that text's: the original, which hasn't the line,
+        // is as it was.
+        // Held as the edit made where it is written: along a repeated run the same plain edit.
+        if (inside) indentCheck(text, parsed, { from, to, typed }, after);
+        else selfCheck(text, parsed, { from, to, typed }, changes);
+        markersStayRead(text, parsed, after, parse(after), changes, undefined);
+      } catch (error) {
+        if (error instanceof EditError) continue;
+        throw error;
+      }
+      if (!readsOther && readsOtherAsIs(after)) continue;
+      if (readsOtherInDecisions(text, changes) || decisionsReadOther(text, after)) continue;
+      return changes;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `selfCheck` for indentation written in the new text of a pending change: the newest text reads as
+ * the plain edit of it (Markdown may write the same list otherwise, `- - a` for `- ⏎  - a`), the
+ * original text is as it was, and the file has no warning more.
+ */
+function indentCheck(
+  text: string,
+  parsed: Parsed,
+  edit: { from: number; to: number; typed: string },
+  after: string,
+): void {
+  const fail = () => {
+    throw new EditError(UNTRACKED_SELF_CHECK, 'no-legal-placement');
+  };
+  const before = newestView(text);
+  const start = before.map.fromSource(edit.from);
+  const end = before.map.fromSource(edit.to);
+  const expected = applyChanges(before.text, [{ from: start, to: end, insert: edit.typed }]);
+  if (micromarkText(newestView(after).text) !== micromarkText(expected)) fail();
+  if (loose(originalViewOfText(after).text) !== loose(originalViewOfText(text).text)) fail();
+  const read = parse(after);
+  const had = warningCounts(parsed);
+  for (const [code, count] of warningCounts(read)) {
+    if (count > (had.get(code) ?? 0)) fail();
+  }
+  if (emptyCount(read) > emptyCount(parsed)) fail();
+}
+
+/** Whether a decision of a pending change in `after` leaves a file that a reader of it reads
+ * otherwise than its newest view, where the same decision in `text` doesn't. */
+export function decisionsReadOther(text: string, after: string): boolean {
+  const decide = (file: string, id: string, how: typeof accept): string | undefined => {
+    try {
+      return applyChanges(file, how(file, id));
+    } catch (error) {
+      if (error instanceof EditError) return undefined;
+      throw error;
+    }
+  };
+  for (const { id, kind } of parse(after).marks) {
+    if (kind === 'cmt') continue;
+    for (const how of [accept, reject]) {
+      const now = decide(after, id, how);
+      if (now !== undefined && !readsOtherAsIs(now)) continue;
+      const was = decide(text, id, how);
+      if (was !== undefined && !readsOtherAsIs(was)) return true;
+    }
+  }
+  return false;
 }
 
 /** `untrackedEdit` for the half of a pending move that the edit is in, which the original does not
