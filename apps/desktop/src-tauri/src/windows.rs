@@ -118,6 +118,11 @@ pub struct WindowStart {
     /// (`Entry::untouched`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     acknowledgements: bool,
+    /// The window shows Welcome to Redlines (#2351): the app's own document to try it in, which its
+    /// page ships. It can be edited, but it has no file and never has unsaved edits, so no question
+    /// is asked about it, and a file the app is given doesn't take its place (`Entry::untouched`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    welcome: bool,
 }
 
 impl WindowStart {
@@ -138,6 +143,7 @@ impl WindowStart {
             text,
             session: false,
             acknowledgements: false,
+            welcome: false,
         })
     }
 }
@@ -180,8 +186,10 @@ impl Entry {
         self.path.is_none()
             && !self.dirty
             && (self.reported || self.start.text.is_none())
-            // The acknowledgements are something to read, though no file holds them.
+            // The acknowledgements are something to read, and Welcome to Redlines something to try,
+            // though no file holds them.
             && !self.start.acknowledgements
+            && !self.start.welcome
     }
 
     /// A window opened for text, in the first moments before its page has said what it holds. The
@@ -303,6 +311,15 @@ impl Registry {
         self.entries
             .iter()
             .find(|entry| entry.start.acknowledgements)
+            .map(|entry| entry.label.clone())
+    }
+
+    /// The window that shows Welcome to Redlines, if one is open and still shows it: there is only
+    /// ever one. A window whose copy was saved holds a file of the person's, and is no longer it.
+    fn welcome(&self) -> Option<String> {
+        self.entries
+            .iter()
+            .find(|entry| entry.start.welcome && entry.path.is_none())
             .map(|entry| entry.label.clone())
     }
 
@@ -745,6 +762,30 @@ pub fn open_acknowledgements(app: AppHandle) -> Result<(), String> {
     open_document_window(&app, start)
         .map(|_| ())
         .map_err(|error| format!("Can't open the acknowledgements: {error}"))
+}
+
+/// Opens Welcome to Redlines in a window of its own, or brings it forward: there is only ever one
+/// (#2351). Help › Welcome to Redlines opens it when the window it is chosen in holds a document;
+/// an untouched window shows it itself. Its page makes the document from the text it ships
+/// (`WindowStart::welcome`). One call at a time, as `open_acknowledgements`.
+#[tauri::command(async)]
+pub fn open_welcome_document(app: AppHandle) -> Result<(), String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let open = app.state::<Windows>().lock().welcome();
+    if let Some(label) = open {
+        bring_forward(&app, &label);
+        return Ok(());
+    }
+    let start = WindowStart {
+        welcome: true,
+        ..WindowStart::default()
+    };
+    open_document_window(&app, start)
+        .map(|_| ())
+        .map_err(|error| format!("Can't open Welcome to Redlines: {error}"))
 }
 
 /// What this window was opened for, as often as its page asks: a page that reloads starts with the
@@ -1512,6 +1553,30 @@ mod tests {
         assert_eq!(registry.acknowledgements(), None);
     }
 
+    fn opened_for_welcome() -> WindowStart {
+        WindowStart {
+            welcome: true,
+            ..WindowStart::default()
+        }
+    }
+
+    #[test]
+    fn welcome_to_redlines_is_found_until_its_copy_is_saved_and_takes_no_file() {
+        let mut registry = registry_of(&["main"]);
+        assert_eq!(registry.welcome(), None);
+        registry.add("doc-1", opened_for_welcome());
+        registry.report("doc-1", None, false);
+        assert_eq!(registry.welcome().as_deref(), Some("doc-1"));
+        assert_eq!(registry.start("doc-1"), opened_for_welcome());
+        // A file given to the app goes to a window of its own, not in its place.
+        let routed = registry.route(vec![allowed("/docs/a.md")]);
+        assert_eq!(routed.to_open, ["/docs/a.md"]);
+        assert!(routed.to_tell.is_empty());
+        // Saved as a file of the person's, it is an ordinary document, and Help opens another.
+        registry.report("doc-1", Some("/docs/welcome.md".to_owned()), false);
+        assert_eq!(registry.welcome(), None);
+    }
+
     #[test]
     fn the_acknowledgements_window_is_no_empty_window_for_a_file_to_take() {
         let mut registry = Registry::default();
@@ -1693,6 +1758,7 @@ mod tests {
                 text: None,
                 session: false,
                 acknowledgements: false,
+                welcome: false,
             })
         );
         assert_eq!(
@@ -1845,6 +1911,7 @@ mod tests {
                 text: None,
                 session: false,
                 acknowledgements: false,
+                welcome: false,
             })
             .unwrap(),
             serde_json::json!({ "path": "/docs/a.md", "line": 7, "text": null })
@@ -1858,6 +1925,11 @@ mod tests {
                 "text": null,
                 "acknowledgements": true,
             })
+        );
+        // And a window opened for Welcome to Redlines (#2351).
+        assert_eq!(
+            serde_json::to_value(opened_for_welcome()).unwrap(),
+            serde_json::json!({ "path": null, "line": null, "text": null, "welcome": true })
         );
         assert_eq!(
             serde_json::to_value(opened_for_text(ANSWER)).unwrap(),

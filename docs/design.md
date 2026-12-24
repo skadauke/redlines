@@ -2349,8 +2349,21 @@ says it is done (through the page's storage) and closes.
    is installed before **Install and Continue**; a row left unchecked is skipped, and a row that
    fails says why and where Preferences can try it another way. Each install is the app's own
    command: the onboarding writes nothing itself.
-**The tour,** in the document window, which comes forward. It opens a "Welcome to Redlines"
-document in the first window, if nothing else is open in it, and shows five cards, one at a time
+**Welcome to Redlines** (#2351) is the app's own document to try it in (`welcome-document.md`,
+bundled into the app alone): a heading, two short paragraphs in the website's words and a line
+that says what to try, with real tracked changes by a made-up colleague, Bo (a substitution and a
+deletion to accept or reject, and a comment), and an insertion by Claude, with its reason, which
+also answers Bo's comment in its thread. It opens with Track Changes on, under its own name. It is
+edited as any document is, but it is no file and never one: it has no path, nothing in it is ever
+unsaved (no "Edited", no question on closing or quitting, no autosave), it is never a recent
+document, and no session or crash recovery brings it back, since nothing holds it. Save and Save
+As ask where to write a copy, and the window then holds that copy, an ordinary document of the
+person's. A file the app is given never takes its window's place. **Help › Welcome to Redlines**,
+in every build, opens it in the window it is chosen in when that window holds nothing, and
+otherwise in a window of its own, of which there is only ever one (`open_welcome_document`).
+
+**The tour,** in the document window, which comes forward. It opens Welcome to Redlines in the
+first window, if nothing else is open in it, and shows five cards, one at a time
 with **Next**, each counting its place in the tour ("1 of 5"), each in one sentence, the words to
 look for in bold: the Redlines pen (Track Changes); the views button (**Clean**, **Redlines**,
 **Plain**); the command palette (**⇧⌘P**: it has no button, so its card stands in the middle of the

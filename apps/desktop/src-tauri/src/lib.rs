@@ -668,6 +668,7 @@ pub fn run() {
             windows::opened_files,
             windows::open_window,
             windows::open_acknowledgements,
+            windows::open_welcome_document,
             windows::window_start,
             windows::window_document,
             windows::document_windows,
