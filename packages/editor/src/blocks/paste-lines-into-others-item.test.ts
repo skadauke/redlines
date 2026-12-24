@@ -13,6 +13,7 @@
 import { describe, expect, it } from 'vitest';
 import { newestView, parse } from '@redlines/format';
 import { expectSound } from '../../../format/src/oracle.ts';
+import { problemsOf } from '../../../format/src/test-helpers.ts';
 import { checkInvariants, runScript } from './script.ts';
 
 const LEDGER = (ids: readonly string[]) =>
@@ -203,6 +204,12 @@ describe('lines pasted into Bo’s pending item in a quote (#2518)', () => {
       '> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> 1. ‸<!--/m2bd-->',
       '   ',
     ],
+    // Bo's marks far from the paste too, a block before and a block after (#2598).
+    [
+      'his bullet in a quote, his marks far from it',
+      'Far <!--ins m3bd-->up<!--/m3bd-->.⏎⏎> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> - ‸<!--/m2bd-->⏎⏎After <!--ins m4bd-->down<!--/m4bd-->.',
+      '  ',
+    ],
     [
       'his bullet in a callout',
       '> [!NOTE]⏎> text<!--ins m2bd--><!--split n8fx-->⏎>⏎> - ‸<!--/m2bd-->',
@@ -225,7 +232,8 @@ describe('lines pasted into Bo’s pending item in a quote (#2518)', () => {
       for (const eol of ['lf', 'crlf'] as const) {
         it(`${where}: ${paste}, ${eol}`, () => {
           const crlf = (d: string) => (eol === 'crlf' ? d.replaceAll('⏎', '\r\n') : d);
-          const doc = crlf(shape + LEDGER(['m2bd', 'n8fx']));
+          const bos = ['m2bd', 'n8fx', 'm3bd', 'm4bd'].filter((id) => shape.includes(id));
+          const doc = crlf(shape + LEDGER(bos));
           const result = runScript({
             name: `${where} ${paste} ${eol}`,
             doc,
@@ -235,7 +243,7 @@ describe('lines pasted into Bo’s pending item in a quote (#2518)', () => {
           });
           expect(result.refusals).toEqual([]);
           const marks = parse(result.file).marks;
-          for (const id of ['m2bd', 'n8fx']) {
+          for (const id of bos) {
             expect(marks.find((mark) => mark.id === id)?.entry.by, `${id} live and Bo's`).toBe(
               'bo',
             );
@@ -243,12 +251,21 @@ describe('lines pasted into Bo’s pending item in a quote (#2518)', () => {
           expect(result.file.includes('-\\-'), 'no mark in a payload').toBe(false);
           expect(result.file.includes('\r\n')).toBe(eol === 'crlf');
           expectSound(`${where}: ${paste}`, result.file);
+          // No ledger entry of his is dropped (#2598): no new problem in the file.
+          const before = new Set(problemsOf(parse(doc)));
+          expect(problemsOf(parse(result.file)).filter((p) => !before.has(p))).toEqual([]);
           // The newest view is the paste as it came, at the caret.
           const plain = shape.replace(/<!--[^>]*-->/g, '').replaceAll('⏎', '\n');
           const at = plain.indexOf('‸');
           const pasted = paste.replaceAll('⏎', eol === 'crlf' ? '\r\n' : '\n');
-          expect(lf(newestView(result.file).text).trimEnd()).toBe(
-            lf(plain.slice(0, at) + pasted + plain.slice(at + 1)).trimEnd(),
+          // (Before a block after the code, the closer's own line reads as one more blank line, as
+          // it does for four spaces: #2189.)
+          const runs = (text: string) =>
+            lf(text)
+              .trimEnd()
+              .replace(/\n{3,}/g, '\n\n');
+          expect(runs(newestView(result.file).text)).toBe(
+            runs(plain.slice(0, at) + pasted + plain.slice(at + 1)),
           );
           const pin = pinned[`${where}|${paste}`];
           if (pin !== undefined) {
