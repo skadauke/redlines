@@ -3,7 +3,7 @@
 // your own step and keeps what others did since; it never refuses and never takes another person's
 // work with it. Their changes come in as remote changes.
 import { Transaction } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { acceptMarks, parse, rejectMarks, trackedEdit, type TextChange } from '@redlines/format';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
@@ -84,6 +84,9 @@ const sound = (editor: Editor) => {
     parsed.marks.map((mark) => mark.id).sort(),
   );
 };
+
+/** The file's text without its ledger. */
+const body = (text: string) => text.split(/\n*<!-- redlines/)[0]!.replace(/\n*$/, '\n');
 
 /** What the history keeps of its steps, as it saves it. */
 const savedSteps = (state: EditorState) =>
@@ -522,4 +525,36 @@ describe('undo, per person', () => {
     });
     expect(undoDepth(restored)).toBe(1);
   });
+});
+
+describe("per-person undo of a letter typed below a quote's open paragraph (#2420)", () => {
+  // Return at the start of a quote's text opens a paragraph that is never in the file, and the
+  // letter typed below it is written in the file's text (#2288). Bo types right before that letter.
+  // Ada's Undo takes back her letter and keeps his where he typed it.
+  const rows: [doc: string, before: string, word: string][] = [
+    ['> apples\n', '> ', 'apples'],
+    ['> one\n>\n> apples\n', '> one\n>\n> ', 'apples'],
+    ['> > apples pears\n', '> > ', 'apples pears'],
+    ['Lead.\n\n> apples\n', 'Lead.\n\n> ', 'apples'],
+  ];
+  for (const [doc, before, word] of rows) {
+    it(JSON.stringify(doc), () => {
+      const { editor } = made(doc, true);
+      const { view } = editor;
+      view.dispatch({ selection: { anchor: doc.indexOf(word) } });
+      runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
+      const at = view.state.selection.main.head;
+      type(editor, at, at, 'x');
+      // The letter is right before the caret (a search for it could find one in a mark's id).
+      const x = view.state.selection.main.head - 1;
+      expect(view.state.sliceDoc(x, x + 1)).toBe('x');
+      remote(editor, x, x, 'B');
+      undoSayingWhy(view);
+      expect(body(view.state.doc.toString())).toContain(`B${word}`);
+      sound(editor);
+      undoSayingWhy(view);
+      expect(body(view.state.doc.toString())).toBe(`${before}B${word}\n`);
+      sound(editor);
+    });
+  }
 });
