@@ -6,7 +6,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { Transaction, type ChangeSet } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
-import { newestView, parse } from '@redlines/format';
+import { applyChanges, newestView, parse, rejectMarks } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { redoSayingWhy, undoSayingWhy } from './guard.ts';
@@ -718,4 +718,80 @@ describe('Undo, Undo, Redo, Redo of a Return and a letter beside the other’s l
     parsed(A);
     expect(A.getDoc()).toBe(before);
   });
+});
+
+describe('⌘↩ twice beside the other’s letters, then Undo and Redo (the review of #2537)', () => {
+  const press = (editor: Editor, key: string, mod = false) => {
+    const mac = /Mac/.test(navigator.platform);
+    runScopeHandlers(
+      editor.view,
+      new KeyboardEvent('keydown', { key, metaKey: mod && mac, ctrlKey: mod && !mac }),
+      'editor',
+    );
+    parsed(editor);
+  };
+  // At the end of an item, and of a file without a final line break: Ada presses ⌘↩, Bo types
+  // `Q`, Ada presses ⌘↩ again, Bo types `K` before his `Q` (the last in the body, in the new
+  // text); then Ada's Undo, Undo, Redo, Redo. The review of #2537 found the item's Redo throwing
+  // (`RangeError`), and the file's end left with two line breaks more than it had. Her Undo of a
+  // replacement whose new text Bo has typed in is its Reject: his letter stays, after her old text.
+  for (const [name, doc, q, view, aTracks, bTracks] of [
+    // Her second ⌘↩ replaced the list, her first split in it; Bo's `K` in its new text parts it.
+    // Undo takes back both, as Reject of her marks does: his letters stay, `K` after her old text.
+    [
+      'an item, Ada tracked, Bo not',
+      '- Zero\n- One two\n- Next\n',
+      4,
+      '- ZeQro\n- One two\n- NextK\n',
+      true,
+      false,
+    ],
+    ['a file’s end, both tracked', 'Before.\n\nOne two', 16, 'Before.\n\nOne twoKQ', true, true],
+  ] as const) {
+    it(name, () => {
+      const sentA: ChangeSet[] = [];
+      const sentB: ChangeSet[] = [];
+      const A = window(doc, 'ada', aTracks, sentA);
+      const B = window(doc, 'bo', bTracks, sentB);
+      A.view.dispatch({ selection: { anchor: doc.indexOf('One two') + 7 } });
+      for (const letter of ['Q', 'K']) {
+        press(A, 'Enter', true);
+        forward(sentA, B, 'ada');
+        typeIn(
+          B,
+          letter === 'Q' ? q : B.getDoc().slice(0, bodyEnd(B.getDoc())).lastIndexOf('Q'),
+          letter,
+        );
+        forward(sentB, A, 'bo');
+      }
+      const done = A.getDoc();
+      for (let i = 0; i < 2; i++) {
+        expect(() => undoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(parse(A.getDoc()).warnings).toEqual([]);
+      }
+      // Both of Bo's letters stand, and no line break is left of Ada's: a ledger has the one blank
+      // line before it.
+      expect(newestView(A.getDoc()).text).toBe(view);
+      if (name.startsWith('an item')) {
+        const rejected = applyChanges(
+          done,
+          rejectMarks(
+            done,
+            parse(done).marks.map((m) => m.id),
+          ),
+        );
+        expect(newestView(rejected).text).toBe(view);
+      }
+      expect(A.getDoc()).not.toMatch(/\n\n\n<!-- redlines/);
+      for (let i = 0; i < 2; i++) {
+        expect(() => redoSayingWhy(A.view)).not.toThrow();
+        parsed(A);
+        forward(sentA, B, 'ada');
+        expect(parse(A.getDoc()).warnings).toEqual([]);
+      }
+      expect(A.getDoc()).toBe(done);
+    });
+  }
 });
