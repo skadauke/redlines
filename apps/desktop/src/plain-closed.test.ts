@@ -126,6 +126,9 @@ function caretIn(editor: Editor, text: string): void {
   editor.view.dispatch({ selection: { anchor: at + 1, head: at + text.length - 1 } });
 }
 
+/** The platform's ⌘: CodeMirror's Mod. */
+const MOD = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+
 /** A key pressed through the editor's keymaps, as a keyboard would. */
 function press(editor: Editor, key: string, mods: KeyboardEventInit = {}): void {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods });
@@ -181,20 +184,20 @@ describe('Plain is the file’s own text (#2356)', () => {
       // The keys: formatting, blocks, and a table's moves, in a cell and in text.
       for (const place of PLACES) {
         for (const [key, mods] of [
-          ['b', { metaKey: true }],
-          ['i', { metaKey: true }],
-          ['2', { metaKey: true, altKey: true }],
-          [']', { metaKey: true }],
-          ['[', { metaKey: true }],
-          ['ArrowUp', { metaKey: true, altKey: true }],
-          ['ArrowDown', { metaKey: true, altKey: true }],
-          ['ArrowLeft', { metaKey: true, altKey: true }],
-          ['ArrowRight', { metaKey: true, altKey: true }],
-          ['Enter', { metaKey: true }],
-          ['Backspace', { metaKey: true, shiftKey: true }],
+          ['b', { mod: true }],
+          ['i', { mod: true }],
+          ['2', { mod: true, altKey: true }],
+          [']', { mod: true }],
+          ['[', { mod: true }],
+          ['ArrowUp', { mod: true, altKey: true }],
+          ['ArrowDown', { mod: true, altKey: true }],
+          ['ArrowLeft', { mod: true, altKey: true }],
+          ['ArrowRight', { mod: true, altKey: true }],
+          ['Backspace', { mod: true, shiftKey: true }],
         ] as const) {
           caretIn(editor, place);
-          press(editor, key, mods);
+          const { mod, ...rest } = mods;
+          press(editor, key, { ...rest, ...(mod ? MOD : {}) });
           expect([place, key, mods, editor.getDoc() === DOC]).toEqual([place, key, mods, true]);
         }
       }
@@ -221,12 +224,27 @@ describe('Plain is the file’s own text (#2356)', () => {
     expect(review.isBarOpen()).toBe(true);
   });
 
+  it('⌘↩ in an item writes a line into the file and holds nothing open (#2431)', () => {
+    const { editor } = mount(false);
+    editor.setViewMode('raw');
+    const line = '- one item';
+    editor.view.dispatch({ selection: { anchor: editor.getDoc().indexOf(line) + 4 } });
+    press(editor, 'Enter', MOD);
+    const at = DOC.indexOf(line) + line.length;
+    // CodeMirror's own line below: what is on the screen is the file.
+    expect(editor.getDoc()).toBe(`${DOC.slice(0, at)}\n${DOC.slice(at)}`);
+    expect(editor.view.state.doc.toString()).toBe(editor.getDoc());
+  });
+
   it('runs them again in Redlines', () => {
     const { editor } = mount(false);
     editor.setViewMode('raw');
     editor.setViewMode('redlines');
     caretIn(editor, 'Lamp oil');
     expect(editor.getUiState().enabledCommands).toContain('table.insertRowBelow');
+    // The same keys reach their commands outside Plain: a row in Plain that changes nothing tells.
+    press(editor, 'ArrowDown', { ...MOD, altKey: true });
+    expect(editor.getDoc()).not.toBe(DOC);
     // With only a caret, Accept All takes every change of the document.
     editor.view.dispatch({ selection: { anchor: 0 } });
     expect(editor.getUiState().canAcceptAll).toBe(true);
