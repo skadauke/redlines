@@ -1,3 +1,4 @@
+// @whole-tree: reads the themes' tokens.css
 // The handles' limits live twice (#2357): in the theme's CSS, `--rl-mark-scale`, and in the script
 // that places and hit-tests them, `MARK_SCALE_MIN` and `MARK_SCALE_MAX`. They are one rule: what
 // is drawn and what the pointer finds agree only while both say the same.
