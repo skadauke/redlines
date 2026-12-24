@@ -74,13 +74,25 @@ function inTable(node: SyntaxNode): boolean {
   return false;
 }
 
-/** How many lists hold a list item, its own included. */
 /** How many quotes hold `node` (alerts too), as `>`s at the start of its lines: 0 outside one. */
 function quotesHolding(node: SyntaxNode): number {
   let quotes = 0;
   for (let up = node.parent; up; up = up.parent) if (up.name === 'Blockquote') quotes++;
   return quotes;
 }
+
+/** Whether a quote that holds `node` is itself in a list item (`- a` then `  > - b`). */
+function quoteInItem(node: SyntaxNode): boolean {
+  let quoted = false;
+  for (let up = node.parent; up; up = up.parent) {
+    if (up.name === 'Blockquote') quoted = true;
+    else if (quoted && up.name === 'ListItem') return true;
+  }
+  return false;
+}
+
+/** The start of a line's `>`s, one pattern for each count of quotes. */
+const QUOTE_PREFIXES = new Map<number, RegExp>();
 
 /**
  * Where a line of a list item starts after the `>`s (and the one space after each) of the `quotes`
@@ -89,10 +101,16 @@ function quotesHolding(node: SyntaxNode): number {
  */
 function afterQuotes(line: Line, quotes: number): number | undefined {
   if (quotes <= 0) return line.from;
-  const prefix = new RegExp(`^(?:[ \\t]{0,3}>[ \\t]?){${quotes}}`).exec(line.text);
+  let pattern = QUOTE_PREFIXES.get(quotes);
+  if (!pattern) {
+    pattern = new RegExp(`^(?:[ \\t]{0,3}>[ \\t]?){${quotes}}`);
+    QUOTE_PREFIXES.set(quotes, pattern);
+  }
+  const prefix = pattern.exec(line.text);
   return prefix ? line.from + prefix[0].length : undefined;
 }
 
+/** How many lists hold a list item, its own included. */
 function listDepth(node: SyntaxNode): number {
   let depth = 0;
   for (let up = node.parent; up; up = up.parent) {
@@ -551,11 +569,12 @@ function listItem(b: Builder, node: SyntaxNode, numbers: ReadonlyMap<number, str
   const cols = marker ? columns(line, mark.from, boxEnd) : Math.max(LEVEL_COLS, drawn.length + 1);
   const start = (listDepth(node) - 1) * LEVEL_COLS;
   const hang = start + cols;
-  // In a quote the item hangs after the quote's `>`s as it does at the margin (#2505); in an alert
-  // or a callout, whose lines are a box, it draws no hang.
+  // In a quote the item hangs after the quote's `>`s as it does at the margin (#2505). In an alert
+  // or a callout, whose lines are a box, and in a quote that is itself in an item (whose lines
+  // start with the item's indentation before their `>`s), it draws no hang of its own, as before.
   const quotes = quotesHolding(node);
   const callout = quotes > 0 && quotesAround(state, node).length < quotes;
-  const lead = callout ? undefined : afterQuotes(line, quotes);
+  const lead = callout || (quotes > 0 && quoteInItem(node)) ? undefined : afterQuotes(line, quotes);
   const textCol = columns(line, lead ?? line.from, content);
   b.lineClass(line, 'rl-li');
   const plain =

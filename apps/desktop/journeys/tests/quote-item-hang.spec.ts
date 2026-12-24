@@ -88,3 +88,43 @@ for (const view of ['redlines', 'clean', 'simple'] as const) {
     });
   }
 }
+
+// A quote in an item, and a quote in a quoted item, keep the drawing they had before #2505 (the
+// review's two shapes): the inner item draws no hang of its own. Its text is after its quote's bar.
+const IN_ITEMS = {
+  'a quote in an item':
+    '- Alpha\n\n  > - Bravo, an item in a quote in an item.\n  >\n  >   More of it.\n',
+  'a quote in a quoted item':
+    '> - Alpha\n>\n>   > - Bravo, an item in a quote in a quoted item.\n>   >\n>   >   More of it.\n',
+};
+for (const [shape, doc] of Object.entries(IN_ITEMS)) {
+  for (const textSize of [1, 2]) {
+    test(`${shape} draws its item after its bar, at ${textSize * 100}% (#2505)`, async ({
+      start,
+    }) => {
+      const j = await start({ tracking: false, view: 'redlines', textSize });
+      await j.page.evaluate((text) => window.__redlines!.editor.setDoc(`${text}\nAfter.\n`), doc);
+      await j.caretAtEnd();
+      await j.settle();
+      const { bar, text } = await j.page.evaluate(() => {
+        const line = [...document.querySelectorAll<HTMLElement>('.cm-content .cm-line')].find((l) =>
+          l.textContent?.includes('Bravo'),
+        )!;
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node && !node.textContent!.includes('Bravo')) node = walker.nextNode();
+        const range = document.createRange();
+        range.setStart(node!, node!.textContent!.indexOf('Bravo'));
+        range.setEnd(node!, node!.textContent!.indexOf('Bravo') + 1);
+        return {
+          bar:
+            line.getBoundingClientRect().left +
+            parseFloat(getComputedStyle(line).marginLeft || '0'),
+          text: range.getBoundingClientRect().left,
+        };
+      });
+      expect(text, 'the item’s text is after its quote’s bar').toBeGreaterThan(bar + 4);
+      await j.shot(`in-items-${shape.replaceAll(' ', '-')}-${textSize * 100}`);
+    });
+  }
+}

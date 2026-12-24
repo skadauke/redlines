@@ -85,6 +85,28 @@ describe('an item in a quote (#2505)', () => {
     expect(quoted.classList.contains('rl-box-in-item')).toBe(false);
   });
 
+  it('keeps an item in a quote that is in an item as it was: it hangs from the item around it', () => {
+    // The quote's lines start with the outer item's indentation before their `>`: the inner item
+    // draws no hang of its own (#2505's review), as before.
+    const inItem = hangs(editorAt('- Alpha\n\n  > - Bravo\n  >\n  >   more\n\nAfter.\n'));
+    expect(inItem.find(([line]) => line.includes('Bravo'))?.[1]).toBe('3');
+    expect(inItem.find(([line]) => line.includes('more'))?.[1]).toBe('2');
+    // In a quote in a quoted item, the inner quote's bar stays at the outer quote's text, and its
+    // item doesn't hang past it.
+    const inQuoted = hangs(
+      editorAt('> - Alpha\n>\n>   > - Bravo\n>   >\n>   >   more\n\nAfter.\n'),
+    );
+    expect(inQuoted.find(([line]) => line.includes('Alpha'))?.[1]).toBe('3');
+    expect(inQuoted.find(([line]) => line.includes('Bravo'))?.[1]).toBe('');
+    expect(inQuoted.find(([line]) => line.includes('more'))?.[1]).toBe('');
+  });
+
+  it('hangs a nested item in a quote one level in', () => {
+    const rows = hangs(editorAt('> - Alpha\n>   - Bravo\n\nAfter.\n'));
+    expect(rows.find(([line]) => line.includes('Alpha'))?.[1]).toBe('3');
+    expect(rows.find(([line]) => line.includes('Bravo'))?.[1]).toBe('6');
+  });
+
   it('draws no hang for an item in an alert, as before', () => {
     const editor = editorAt('> [!NOTE]\n> - An item in an alert.\n\nAfter.\n');
     expect(hangs(editor).find(([line]) => line.includes('An item in an alert.'))?.[1]).toBe('');
