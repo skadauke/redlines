@@ -2551,7 +2551,14 @@ syntax Markdown needs, and never shows them.
   list (format §3.12), so where another person has a pending change in the list, Return there writes
   as it did before (#2069). Right above a rule of `*` or `_`, a fence, a heading or an HTML block,
   which no lazy line can be, an alert's text keeps the line under it in the same paragraph, as
-  before #2070, which with Track Changes on asks to be made without tracking (#2222).
+  before #2070, which with Track Changes on asks to be made without tracking (#2222). Right above
+  a line that starts an HTML block (a person's comment, a block tag of CommonMark's; not a marker
+  of a pending change, nor the ledger), the empty paragraph that Return opens at the end of a
+  block's text (a quote's, a paragraph's, a heading's, an item's, after a closing fence) gets no
+  blank line under it: that line ends the paragraph typed in it, so the text typed is one insertion
+  after the block's text, and another person's pending change in the block stays out of it. With
+  Track Changes on, the empty paragraph is held open there as everywhere, until a letter is typed
+  in it (#2417).
   Shift-Return writes a hard line break, a backslash and a line break (drawn as a break, the
   backslash hidden and stepped over); at the end of a paragraph's text it opens an empty line in the
   block, which is taken back when the caret leaves it, as the empty paragraph is. At the start of a
