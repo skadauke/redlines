@@ -754,6 +754,12 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "#2462: an ordinary key (a list marker typed in the item that Return opened, `- *`) whose fine write reads otherwise and whose unit's replacement would take another person's comment or highlight into its old text, where accepting it loses them, and no narrower write reads right mid-list (the list's end, #2481): the words name whose comment, and the editor asks to make the key without tracking, which keeps every mark; it wrote the fold before",
   ],
   [
+    'packages/format/src/track.ts',
+    'apartWords(text, whole.changes, ctx.author.handle)',
+    'alert',
+    "#2410, #2439: a list marker typed at the start of a sub-item's text, beside another person's pending change in its parent or a sibling, where neither the sub-item's replacement nor, for a task's box, the item's change of type keeps their change outside and reads alike (`2. `, a box in a quote): the editor asks to make it without tracking, naming whose change, which stays pending",
+  ],
+  [
     'packages/editor/src/blocks/joins.ts',
     'TAKES_IN',
     'alert',
