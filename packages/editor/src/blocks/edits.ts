@@ -2093,12 +2093,16 @@ function beforeTheirLazyLine(state: EditorState, block: Block, end: number): Key
   // The line break and the new paragraph's start as one change from the end of the text, `\n` to
   // `\n>\n> `: written as the view reads it, the break stays Ada's and the insertion Bo's.
   const insert = `\n${blank}\n${cont}`;
-  return {
+  const edit: KeyEdit = {
     changes: [{ from: end, to: next.from, insert }],
     selection: EditorSelection.single(end + insert.length),
     userEvent: 'input.break',
-    caretAt: end,
+    caretAt: next.from,
   };
+  // Where the format can't write it on its own and would write the quote wide, their insertion in
+  // its old text (a quote of two lines and more: #2416's proposal, (b)), Return asks, as before.
+  if (state.field(trackingField, false) && foldsTheirs(state, edit)) return null;
+  return edit;
 }
 
 /** A row of cells typed on a line of its own: pipes round at least one cell. */

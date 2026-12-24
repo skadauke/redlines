@@ -619,9 +619,16 @@ function assertPlaced(
   written: readonly string[],
   strict: boolean,
   exempt: readonly string[],
+  givenBack: ReadonlyMap<string, number> = new Map(),
 ): void {
   const was = lineStarts(before);
   const now = lineStarts(after);
+  // A reject that gives back the line break its replacement took may give back the marker that
+  // began the line after it, where the file had it before the change (format §3.12, #2416).
+  for (const [id, count] of givenBack) {
+    const at = now.get(id);
+    if (at !== undefined) now.set(id, Math.max(was.get(id) ?? 0, at - count));
+  }
   // The marks that were made past the ledger have nothing to say about their lines.
   const total = (counts: Map<string, number>) =>
     [...counts].reduce((sum, [id, count]) => sum + (exempt.includes(id) ? 0 : count), 0);
@@ -685,6 +692,10 @@ export interface CommitOptions {
    * closer they leave at the start of a line is moved back to the end of the line before, or gets
    * a line of its own, and they leave no more markers at the start of a line than the file had. */
   removes?: boolean;
+  /** For a reject: the marks whose markers may start a line once more each than before, by the
+   * count given, since the reject gives back the line break in front of them that a replacement
+   * took (format §3.12, #2416). */
+  givenBack?: ReadonlyMap<string, number>;
   /** The view a decision must leave as it is (`removes`): the one it decides toward, or both. */
   keeps?: 'newest' | 'original' | 'both';
   /** The ledger is left as it is, unread and unwritten: the edit makes no mark and removes none,
@@ -789,6 +800,7 @@ export function commitEdit(
       options.created ?? [],
       options.created !== undefined || removing,
       options.exempt ?? [],
+      options.givenBack,
     );
   }
   if (ledgerChanges instanceof EditError) throw ledgerChanges;

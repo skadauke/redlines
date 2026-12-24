@@ -136,3 +136,68 @@ describe('Return before a lazy line that would read as a block keeps the earlier
         );
     });
 });
+
+// A lazy line that starts with Bo's insertion (#2416, decided: "track it, their insertion
+// separate"): Return at the quote's end, and a letter after it, are tracked; Bo's insertion stays
+// his, in the quote, in no old text of Ada's. In a quote of two lines and more the format can't write
+// the Return on its own, and the key asks, as before.
+describe('Return at a quote’s end above a lazy line that starts with Bo’s insertion (#2416)', () => {
+  const idsAsOrder = (text: string) => {
+    const seen = new Map<string, string>();
+    return text.replace(/<!--(\/|(?:ins|sub|split|del) )([a-z0-9]{4})/g, (_all, kind, id) => {
+      if (id === 'zbb9') return `<!--${kind}bo`;
+      if (!seen.has(id)) seen.set(id, `a${seen.size + 1}`);
+      return `<!--${kind}${seen.get(id)}`;
+    });
+  };
+  const body = (text: string) => idsAsOrder(text.split(/\r?\n\r?\n<!-- redlines/)[0]!);
+  const ROWS: [string, Step[], string][] = [
+    [
+      'Return',
+      ['Enter'],
+      '> two<!--sub a1 \\n-->\n><!--/a1--><!--split a2-->\n> <!--ins bo-->after<!--/bo-->',
+    ],
+    [
+      'Return, x',
+      ['Enter', X],
+      '> two<!--sub a1 \\n-->\n><!--/a1--><!--ins a2--><!--split a3-->\n> x<!--/a2--><!--ins bo-->after<!--/bo-->',
+    ],
+    [
+      'Return, x, y',
+      ['Enter', X, { type: 'y' }],
+      '> two<!--sub a1 \\n-->\n><!--/a1--><!--ins a2--><!--split a3-->\n> xy<!--/a2--><!--ins bo-->after<!--/bo-->',
+    ],
+  ];
+  for (const [name, keys, want] of ROWS)
+    for (const nl of ['\n', '\r\n'])
+      it(`${name}${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+        const doc = '> two‸⏎<ins>after</ins>'.replaceAll('⏎', nl);
+        const { off, on } = both(doc, keys, 'bo');
+        expect(body(on.file), on.file).toBe(want.replaceAll('\n', nl));
+        expect(on.refusals).toEqual([]);
+        // Bo's insertion is his, and in no old text of Ada's.
+        const marks = parse(on.file).marks;
+        expect(marks.find((mark) => mark.id === 'zbb9')?.entry.by).toBe('bo');
+        for (const mark of marks.filter((m) => m.entry.by === 'ada'))
+          expect(mark.payload ?? '', on.file).not.toContain('zbb9');
+        // Rejecting what Ada did gives the file back, Bo's marker at its line's start again
+        // (format §3.12: a reject may give back a marker that began a line).
+        expect(body(rejectedOwn(on.file, ['zbb9']))).toBe(body(on.start));
+        // Every order of decisions reads alike. The file started with Bo's opener at a line's
+        // start, which micromark reads as HTML, and so it reads after the Return.
+        const problems = Object.entries(invariantProblems(on)).filter(
+          ([what, found]) => found.length > 0 && what !== 'render',
+        );
+        expect(problems, 'every invariant').toEqual([]);
+        expect(newestView(on.file).text).toBe(newestView(off.file).text);
+      });
+  for (const nl of ['\n', '\r\n'])
+    it(`a quote of two lines: Return asks, as before${nl === '\r\n' ? ', CRLF' : ''}`, () => {
+      const doc = '> one⏎> two‸⏎<ins>after</ins>⏎⏎End.'.replaceAll('⏎', nl);
+      const on = runScript({ name: doc, doc, keys: ['Enter'], tc: true, others: 'bo', expect: {} });
+      expect(on.refusals).toEqual([
+        "This edit would leave your line break right next to bo's insertion, so it can't be tracked.",
+      ]);
+      expect(on.file).toBe(on.start);
+    });
+});

@@ -1131,6 +1131,9 @@ function decideNow(
       parsed,
       removes: true,
       keeps,
+      ...(action === 'reject'
+        ? { givenBack: givenBackAfter(text, parsed, marks, decidedIds) }
+        : {}),
       ...(pointed.length > 0
         ? {
             verify: (_after: string, read: Parsed) => {
@@ -1449,4 +1452,32 @@ function rejectAllIn(text: string, filter?: (mark: MarkRange) => boolean): TextC
     current = applyChanges(current, step);
   }
   return changes;
+}
+
+/**
+ * The marks whose opener stands right after a rejected replacement or deletion whose old text ends
+ * with a line break: the reject gives that line break back, and with it the opener's place at the
+ * start of its line, where the file had it before the change (format §3.12, #2416). Counted per
+ * mark.
+ */
+function givenBackAfter(
+  text: string,
+  parsed: Parsed,
+  marks: readonly MarkRange[],
+  decided: ReadonlySet<string>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const mark of marks) {
+    if ((mark.kind !== 'sub' && mark.kind !== 'del') || !/\n$/.test(mark.payload ?? '')) continue;
+    const last = mark.segments.at(-1);
+    if (!last) continue;
+    const end = (last.close ?? last.open).to;
+    for (const other of parsed.marks) {
+      if (decided.has(other.id)) continue;
+      if (other.segments.some((g) => g.open.from === end)) {
+        counts.set(other.id, (counts.get(other.id) ?? 0) + 1);
+      }
+    }
+  }
+  return counts;
 }
