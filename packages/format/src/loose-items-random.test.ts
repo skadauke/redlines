@@ -32,20 +32,6 @@ function writtenRange(changes: readonly TextChange[]): [number, number] {
   return [first, last];
 }
 
-/** Whether the line at `line` is a nested item's, or under one: the item line it belongs to is
- * indented. */
-function inNestedItem(text: string, line: number): boolean {
-  const indent = /^ */.exec(text.slice(line))![0].length;
-  if (/^ +(?:[-*+]|\d+\.) /.test(text.slice(line))) return true;
-  for (let at = text.lastIndexOf('\n', line - 2); at >= 0; at = text.lastIndexOf('\n', at - 1)) {
-    const above = text.slice(at + 1, text.indexOf('\n', at + 1));
-    const own = /^ */.exec(above)![0].length;
-    if (above.trim() === '' || own >= indent) continue;
-    return /^ *(?:[-*+]|\d+\.) /.test(above) && own > 0;
-  }
-  return false;
-}
-
 describe('keys in the later paragraphs of loose items', () => {
   it('are read near as the whole file reads them', () => {
     let pressed = 0;
@@ -72,9 +58,9 @@ describe('keys in the later paragraphs of loose items', () => {
         const start = line + (/^ */.exec(view.text.slice(line))?.[0].length ?? 0);
         const at = start + below((end < 0 ? view.text.length : end) - start + 1);
         const key = KEYS[below(KEYS.length)]!;
-        // (Return in a nested item, on its own line or in its paragraphs, writes text that ends
-        // the list, at the Epic too: #2291)
-        if (key === '\n\n' && inNestedItem(view.text, line)) continue;
+        // (Return on a nested item's own line writes text that ends the list: #2291. Its later
+        // paragraphs are drawn, since #2328.)
+        if (key === '\n\n' && /^ +(?:[-*+]|\d+\.) /.test(view.text.slice(line))) continue;
         const edit =
           key === '' ? { from: at, to: at + 1, insert: '' } : { from: at, to: at, insert: key };
         if (edit.to > view.text.length) continue;
