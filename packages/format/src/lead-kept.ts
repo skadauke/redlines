@@ -5,6 +5,7 @@
 // and its new text begin with alike stay in front of it, in the other person's text, and the
 // replacement starts on the line after them, where it is kept only where it reads right.
 
+import { blankAfter, blankBefore } from './blank-lines.ts';
 import { applyChanges } from './changes.ts';
 import { readHtmlExactly } from './micromark-read.ts';
 import { parse } from './parse.ts';
@@ -148,11 +149,9 @@ function readsAlike(one: string, two: string): boolean {
   ) {
     end++;
   }
-  const from = Math.max(0, one.lastIndexOf('\n\n', start));
-  const tail = (text: string) => {
-    const at = text.indexOf('\n\n', text.length - end);
-    return at === -1 ? text.length : at;
-  };
+  // Blank lines in LF and CRLF alike.
+  const from = blankBefore(one, start)?.from ?? 0;
+  const tail = (text: string) => blankAfter(text, text.length - end)?.from ?? text.length;
   return (
     readHtmlExactly(one.slice(from, tail(one)).replace(/\r\n/g, '\n')) ===
     readHtmlExactly(two.slice(from, tail(two)).replace(/\r\n/g, '\n'))
@@ -171,11 +170,9 @@ function excerpt(
   const ledger = parse(text).ledgerRange?.from ?? text.length;
   const first = host.segments[0]!.open.from;
   const last = (host.segments.at(-1)!.close ?? host.segments.at(-1)!.open).to;
-  const lf = text.lastIndexOf('\n\n', first - 1);
-  const crlf = text.lastIndexOf('\n\r\n', first - 1);
-  const from = Math.max(lf === -1 ? 0 : lf + 2, crlf === -1 ? 0 : crlf + 3);
-  const blankAfter = /\r?\n[ \t]*\r?\n/.exec(text.slice(last, ledger));
-  const to = blankAfter ? last + blankAfter.index : ledger;
+  const from = blankBefore(text, first - 1)?.to ?? 0;
+  const after = blankAfter(text, last)?.from;
+  const to = after === undefined || after > ledger ? ledger : after;
   const body = changes.filter((change) => change.from < ledger);
   if (body.some((change) => change.from < from || change.to > to)) return undefined;
   const shift = ledger - to;
