@@ -6,7 +6,7 @@
 // order of deciding the marks near it reads alike and gives one text.
 import { blankAfter, blankBefore } from './blank-lines.ts';
 import { applyChanges, eolOf } from './changes.ts';
-import { addPerson, changesBetween, workingLedger } from './edit-support.ts';
+import { addPerson, workingLedger } from './edit-support.ts';
 import { EditError } from './errors.ts';
 import { idsIn, newId } from './ids.ts';
 import { normalizeLedger } from './ledger-order.ts';
@@ -15,7 +15,7 @@ import { parse } from './parse.ts';
 import { encodePayload } from './payload.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import type { TrackedEdits } from './track.ts';
-import type { EditContext, MarkEntry } from './types.ts';
+import type { EditContext, MarkEntry, TextChange } from './types.ts';
 import { ordersDifferNear, ordersReadNear, readsOtherMicromark } from './widen.ts';
 
 /** The replacement of `from`–`to` by `now`, written as given, or undefined where it isn't sound. */
@@ -48,7 +48,18 @@ export function ownReplacement(
       const window = text.slice(near.from, near.to);
       const trail = /(?:\r?\n)*$/.exec(window)?.[0] ?? '';
       const tail = /(?:\r?\n)*$/.exec(text.slice(0, body))?.[0] ?? '';
-      const local = window.slice(0, window.length - trail.length) + tail + text.slice(body);
+      // (with the entries of its own marks alone: the whole ledger is written in the file after)
+      const part = window.slice(0, window.length - trail.length) + tail;
+      let local: string;
+      try {
+        local = applyChanges(
+          part,
+          setLedger(part, normalizeLedger(part, workingLedger(parsed.ledger))),
+        );
+      } catch (error) {
+        if (error instanceof EditError) return undefined;
+        throw error;
+      }
       const written = ownReplacement(
         local,
         from - near.from,
@@ -58,19 +69,45 @@ export function ownReplacement(
         idsIn(text),
       );
       if (!written) return undefined;
-      const done = applyChanges(local, written.changes);
-      const ledgerAt = parse(done).ledgerRange?.from ?? done.length;
-      const whole =
-        text.slice(0, near.from) +
-        done.slice(0, ledgerAt).replace(/(?:\r?\n)*$/, '') +
-        trail +
-        text.slice(near.to, body) +
-        done.slice(ledgerAt);
-      return { ...written, changes: changesBetween(text, whole) };
+      // (the same replacement, with its entry, in the whole file and its whole ledger, which keeps
+      // every other mark's entry)
+      const id = written.markIds[0]!;
+      const whole = replaced(text, parsed, from, to, now, id, ctx);
+      return whole === undefined ? undefined : { ...written, changes: whole.changes };
     }
   }
-  const eol = eolOf(text, parsed.ledgerRange);
   const id = newId(taken ?? idsIn(text), ctx.random);
+  const made = replaced(text, parsed, from, to, now, id, ctx);
+  if (made === undefined) return undefined;
+  const { done } = made;
+  const length = done.indexOf(`<!--/${id}-->`, from) + `<!--/${id}-->`.length - from;
+  const { changes } = made;
+  if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
+    return undefined;
+  }
+  // (from the blank line before the replacement to the one after it: every order of deciding the
+  // marks there reads as its newest view, and gives one text)
+  const near = blankBefore(done, Math.max(0, from - 1))?.from ?? 0;
+  const far = blankAfter(done, from + length)?.to ?? done.length;
+  if (ordersReadNear(done, near, far) !== 'alike' || ordersDifferNear(done, near, far)) {
+    return undefined;
+  }
+  return { changes, markIds: [id], extendedIds: [] };
+}
+
+/** The replacement written as `id` with its entry in the ledger, as changes of `text` and the file
+ * they make; undefined where the ledger can't be written. (The changes are known, and are not
+ * worked out again from the file, which would read its whole ledger.) */
+function replaced(
+  text: string,
+  parsed: ReturnType<typeof parse>,
+  from: number,
+  to: number,
+  now: string,
+  id: string,
+  ctx: EditContext,
+): { changes: TextChange[]; done: string } | undefined {
+  const eol = eolOf(text, parsed.ledgerRange);
   const ledger = workingLedger(parsed.ledger);
   addPerson(ledger, ctx.author);
   const entry: MarkEntry = { by: ctx.author.handle, at: ctx.time };
@@ -79,25 +116,25 @@ export function ownReplacement(
   ledger.marks[id] = entry;
   const written = `<!--sub ${id} ${encodePayload(text.slice(from, to), eol)}-->${now}<!--/${id}-->`;
   const before = applyChanges(text, [{ from, to, insert: written }]);
-  let done: string;
+  let ledgerChanges: TextChange[];
   try {
-    done = applyChanges(before, setLedger(before, normalizeLedger(before, ledger)));
+    ledgerChanges = setLedger(before, normalizeLedger(before, ledger));
   } catch (error) {
     if (error instanceof EditError) return undefined;
     throw error;
   }
-  const changes = changesBetween(text, done);
-  if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
-    return undefined;
-  }
-  // (from the blank line before the replacement to the one after it: every order of deciding the
-  // marks there reads as its newest view, and gives one text)
-  const near = blankBefore(done, Math.max(0, from - 1))?.from ?? 0;
-  const far = blankAfter(done, from + written.length)?.to ?? done.length;
-  if (ordersReadNear(done, near, far) !== 'alike' || ordersDifferNear(done, near, far)) {
-    return undefined;
-  }
-  return { changes, markIds: [id], extendedIds: [] };
+  // (the ledger is after the replacement: its changes in the old text's offsets)
+  const shift = written.length - (to - from);
+  if (ledgerChanges.some((change) => change.from < from + written.length)) return undefined;
+  const changes = [
+    { from, to, insert: written },
+    ...ledgerChanges.map((change) => ({
+      from: change.from - shift,
+      to: change.to - shift,
+      insert: change.insert,
+    })),
+  ];
+  return { changes, done: applyChanges(before, ledgerChanges) };
 }
 
 /**

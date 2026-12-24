@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
 import { idsIn } from './ids.ts';
 import { ownReplacement } from './own-replacement.ts';
+import { parse } from './parse.ts';
 import type { EditContext } from './types.ts';
 
 // The picture's own replacement in an item in a quote, parted from the caption (#2476), written in
@@ -49,6 +50,10 @@ describe('the picture’s own replacement, in its blocks alone', () => {
       expect(local).toBe(sized(text, idsIn(text)));
       expect(local).toContain(twin('> - <!--sub '));
       expect(local).toContain(twin('>   caption <!--ins q7c2-->words<!--/q7c2--> here'));
+      // (his marks far from the picture keep their entries)
+      const marks = parse(local!).marks;
+      expect(marks.filter((mark) => mark.entry.by === 'bo')).toHaveLength(41);
+      expect(marks.every((mark) => mark.entry.by === 'bo' || mark.entry.by === 'ada')).toBe(true);
     });
     it(`beside a list, which could join it, checks the whole file${crlf ? ', CRLF' : ''}`, () => {
       const text = twin(file(6, (i) => (i === 3 ? '- An item' : `Paragraph ${i} with words.`)));
@@ -60,7 +65,7 @@ describe('the picture’s own replacement, in its blocks alone', () => {
     'costs as much in a long file as in a short one',
     () => {
       for (const crlf of [false, true]) {
-        const lf = file(4000);
+        const lf = file(5000);
         const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
         expect(text.length).toBeGreaterThan(500_000);
         const runs: number[] = [];
