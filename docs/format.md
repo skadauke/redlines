@@ -4631,13 +4631,13 @@ where it draws nothing and adds no line; the replacement's old and new text both
 start, the same in each, so deciding it leaves the next item as it was, and another person's change
 further on in that item stays theirs:
 
-```
+````
 - <!--sub k3x9 \x60\x60\x60\n  let a = 1;\n  \x60\x60\x60\n- b-->
   ```
   lxet a = 1;
   ```
 - b<!--/k3x9--><!--ins m2bd-->q<!--/m2bd-->
-```
+````
 
 The word is the item's first run of letters, digits and combining marks, at its text's start (after
 a task's box), followed by a space, a tab, the line's end or a marker; any other start (a delimiter,
