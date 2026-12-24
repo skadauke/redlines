@@ -736,7 +736,9 @@ function planItems(state: EditorState, pasted: PastedItem[]): KeyEdit | null {
     const moved = items(0)
       .map((c) => sep + c)
       .join('');
-    if (boxFirst && tightAfterPrev && !/\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(moved)) {
+    // (Read past the quote marks of each line.)
+    const unquoted = moved.replace(/\n(?:[ \t]*>[ \t]?)*/g, '\n');
+    if (boxFirst && tightAfterPrev && !/\n[ \t]*(?:```|~~~)|\n(?: {4}|\t)/.test(unquoted)) {
       const insert = moved;
       return {
         changes: [{ from: prevEnd, insert }],

@@ -971,6 +971,10 @@ describe('code items pasted at a middle item’s start beside another person’s
       '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <ins>bob</ins>three',
     ],
     [
+      '> - one⏎> - ‸two⏎> - <ins>bob</ins>three',
+      '> - one⏎> - <sub two>⏎>   [ ] pqa⏎>   ```⏎>   pqb⏎>   ```‸⏎> - two</sub>⏎> - <ins>bob</ins>three',
+    ],
+    [
       '- one⏎- ‸two⏎- <del two>three',
       '- one⏎- <sub two>⏎  [ ] pqa⏎  ```⏎  pqb⏎  ```‸⏎- two</sub>⏎- <del two>three',
     ],
