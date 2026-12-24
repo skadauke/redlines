@@ -545,9 +545,9 @@ describe("per-person undo of a letter typed below a quote's open paragraph (#242
       runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
       const at = view.state.selection.main.head;
       type(editor, at, at, 'x');
-      const text = view.state.doc.toString();
-      const x = text.lastIndexOf('x', text.indexOf(word));
-      expect(text.slice(x, x + 2)).toBe('x<');
+      // The letter is right before the caret (a search for it could find one in a mark's id).
+      const x = view.state.selection.main.head - 1;
+      expect(view.state.sliceDoc(x, x + 1)).toBe('x');
       remote(editor, x, x, 'B');
       undoSayingWhy(view);
       expect(body(view.state.doc.toString())).toContain(`B${word}`);
