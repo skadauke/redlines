@@ -1094,7 +1094,7 @@ describe('sizing a picture beside another person’s change that a tracked write
         expect(
           bodyOf(text)
             .replace(/\r\n/g, '\n')
-            .replace(/\b(sub |\/)(?!q7c2|k3x9)[a-z0-9]{4}\b/g, '$1ID'),
+            .replace(/(<!--sub |<!--\/)(?!q7c2|k3x9)[a-z0-9]{4}\b/g, '$1ID'),
         ).toBe(
           `${head}${lead}<!--sub ID ![a](b.png)-->\n${bare}\n${cont}${tag}\n${bare}\n${cont}<!--/ID-->\n${cont}${caption}`,
         );
