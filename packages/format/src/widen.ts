@@ -2413,21 +2413,67 @@ function ledgerLead(change: TextChange): number {
 const RAW_HTML = /<(?:pre|script|style|textarea)\b|<\?|<![A-Za-z[]/i;
 
 /**
+ * A fence that opens in a container: after a quote's `>` or an item's bullet or number, and any
+ * more of them (`> ````, `- ````, `- > ````, `  > ````). Group 1 is the containers' part of the
+ * line, group 2 the fence.
+ */
+const CONTAINED_FENCE = /^((?:[ \t]*(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))+)(`{3,}|~{3,})(.*)$/;
+
+/**
+ * Where the fence that opens at `at` in a container (`CONTAINED_FENCE`) ends in `text`: past its
+ * closing line, or at the first line that is not of its containers (the containers' end closes the
+ * fence, CommonMark §5.1, §5.2), or at the end of `text`. Each line of the containers starts with
+ * their part of the opener, a bullet or number as spaces of its width (`- > ` is `  > `), or is
+ * that part alone, blank after it (an item's blank line, a quote's `>`). Undefined where the line
+ * is no fence (a backtick fence whose info holds a backtick).
+ */
+function containedFenceEnd(text: string, at: number, line: string): number | undefined {
+  const opener = CONTAINED_FENCE.exec(line.replace(/\r$/, ''));
+  if (!opener) return undefined;
+  const fence = opener[2]!;
+  if (fence[0] === '`' && opener[3]!.includes('`')) return undefined;
+  const lead = opener[1]!.replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length));
+  const bare = lead.trimEnd();
+  const closer = new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
+  for (let next = text.indexOf('\n', at); next >= 0;) {
+    const start = next + 1;
+    if (start >= text.length) return text.length;
+    next = text.indexOf('\n', start);
+    const here = text.slice(start, next < 0 ? text.length : next).replace(/\r$/, '');
+    if (here.startsWith(lead)) {
+      if (closer.test(here.slice(lead.length))) return next < 0 ? text.length : next;
+    } else if (here.trimEnd() !== bare) return start;
+  }
+  return text.length;
+}
+
+/**
  * Whether text above a stretch can leave a block open in it: a fence that isn't plainly one (not
  * at the start of a line, or of the other kind, or not closed), raw HTML, or a comment that
- * isn't closed.
+ * isn't closed. With `contained` (the stretch starts at its own column after a blank line, so that
+ * every container above it has ended, and holds every line of its own containers), a fence in a
+ * container is read to its end and left out: its container closes it, at the latest (#2561).
  */
-function opensBlock(above: string): boolean {
-  const fences = above.match(/^.*(?:`{3,}|~{3,}).*$/gm) ?? [];
-  if (fences.length % 2 === 1) return true;
+function opensBlock(above: string, contained = false): boolean {
+  if (RAW_HTML.test(above) || above.split('<!--').length !== above.split('-->').length) return true;
+  const lines = /^.*(?:`{3,}|~{3,}).*$/gm;
   let kind = '';
-  for (const line of fences) {
-    const plain = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (!plain) return true;
-    if (kind && kind !== plain[1]![0]) return true;
-    kind = plain[1]![0]!;
+  let open = false;
+  for (let found = lines.exec(above); found; found = lines.exec(above)) {
+    const plain = /^ {0,3}(`{3,}|~{3,})/.exec(found[0]);
+    if (plain) {
+      if (kind && kind !== plain[1]![0]) return true;
+      kind = plain[1]![0]!;
+      open = !open;
+      continue;
+    }
+    // (in a plain fence's code, or where containers may run on above the stretch: as before)
+    if (!contained || open) return true;
+    const end = containedFenceEnd(above, found.index, found[0]);
+    if (end === undefined) continue;
+    lines.lastIndex = Math.max(end, found.index + found[0].length);
   }
-  return RAW_HTML.test(above) || above.split('<!--').length !== above.split('-->').length;
+  return open;
 }
 
 /**
@@ -2501,17 +2547,20 @@ function stretchOf(
 ): string | undefined {
   // (`atEnd`: a change at the end of the body is one of its last paragraph, not of the ledger.)
   const stretch = changedStretch(changes, body.length + (atEnd ? 1 : 0));
-  if (!stretch || stretch.to > body.length || body.length <= 2000 || body.includes('\r')) {
-    return undefined;
-  }
-  const lastBreak = body.lastIndexOf('\n\n', Math.max(0, stretch.from - 1));
-  const nextBreak = body.indexOf('\n\n', stretch.to);
+  if (!stretch || stretch.to > body.length || body.length <= 2000) return undefined;
+  // Blank lines found in a CRLF file as in an LF one (`blankBefore`, `blankAfter`): a CRLF file has
+  // no `\n\n`, and its every widened write read the whole body twice.
+  const lastBreak = blankBefore(body, Math.max(0, stretch.from - 1));
+  const nextBreak = blankAfter(body, stretch.to);
   // (an indented stretch is read from its container's own line)
-  const from = containerStart(body, lastBreak < 0 ? 0 : lastBreak + 2);
+  const from = containerStart(body, lastBreak?.to ?? 0);
   // (and to the end of its container, past the indented paragraphs under it)
-  const to = containerEnd(body, from, nextBreak < 0 ? body.length : nextBreak);
+  const to = containerEnd(body, from, nextBreak?.from ?? body.length);
   const here = body.slice(from, to);
-  if (opensBlock(body.slice(0, from)) || opensBlock(here)) return undefined;
+  // (a stretch that starts at its own column, after a blank line or at the body's start, is past
+  // the end of every container above it, and holds every line of its own containers)
+  const contained = body[from] !== ' ' && body[from] !== '\t';
+  if (opensBlock(body.slice(0, from), contained) || opensBlock(here, contained)) return undefined;
   // A mark that runs across a blank line is cut in two by the stretch.
   const across = (at: number) =>
     parsed.marks.some((mark) =>
@@ -2714,6 +2763,15 @@ export function ordersReadNear(
   };
   if (walk(file.slice(from, to))) return 'alike';
   return over ? 'unread' : 'otherwise';
+}
+
+/** The stretch of the file after `changes` that `readsOtherMicromark` reads, or undefined where it
+ * reads the whole body: for the tests that hold the stretch to the file's reading. */
+export function stretchReadFor(text: string, changes: readonly TextChange[]): string | undefined {
+  const file = applyChanges(text, changes);
+  const parsed = parse(file);
+  const body = parsed.ledgerRange ? file.slice(0, parsed.ledgerRange.from) : file;
+  return stretchOf(body, parsed, changes);
 }
 
 /**
