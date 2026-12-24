@@ -74,9 +74,25 @@ export function readAs(text: string): string {
       .replace(/\n\s*\n/g, '\n')
       // A line break between a block's end and its item's end shows nowhere. micromark writes none
       // after the code of a loose nested item (`</pre></li>`) and one where an HTML block (a closer
-      // alone on its line) stood after it (`</pre>\n</li>`): one reading (#2424).
-      .replace(new RegExp(`(</(?:${BLOCK_TAGS})>)\\n+(?=</li>)`, 'gi'), '$1')
+      // alone on its line) stood after it (`</pre>\n</li>`): one reading (#2424). Not inside a raw
+      // block (a `<pre>` written in the file, unclosed), whose line breaks are its text.
+      .replace(
+        new RegExp(`(</(?:${BLOCK_TAGS})>)\\n+(?=</li>)`, 'gi'),
+        (all, end: string, at: number, html: string) =>
+          insideRaw(html.slice(0, at + end.length)) ? all : end,
+      )
       .trim()
+  );
+}
+
+/** Whether the end of `html` stands inside a raw HTML block, whose white space is its text: a
+ * `<pre>`, `<textarea>`, `<script>` or `<style>` opened and not closed before it (#2441's review). */
+function insideRaw(html: string): boolean {
+  const lower = html.toLowerCase();
+  return ['pre', 'textarea', 'script', 'style'].some(
+    (tag) =>
+      Math.max(lower.lastIndexOf(`<${tag}>`), lower.lastIndexOf(`<${tag} `)) >
+      lower.lastIndexOf(`</${tag}>`),
   );
 }
 

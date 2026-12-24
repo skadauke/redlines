@@ -43,5 +43,10 @@ describe('Delete in the code of a nested loose item (#2424)', () => {
       readAs('- top\n  - ```\n    a\n    ```\n\n  - b\n'),
     );
     expect(readAs('- a\n\n  b\n')).not.toBe(readAs('- a\n  b\n'));
+    // Inside a raw `<pre>` that runs to the item's end, the line break is the block's text.
+    expect(readAs('> - b\n> - <pre>\n>   x</p>\n')).not.toBe(
+      readAs('> - b\n> - <pre>\n>   x</p>\n>\n'),
+    );
+    expect(readAs('> - b\n> - x\n')).toBe(readAs('> - b\n> - x\n>\n'));
   });
 });
