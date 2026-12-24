@@ -102,6 +102,7 @@ import {
 } from './paste.ts';
 import {
   closeOpen,
+  takeAwayForKey,
   locateOf,
   type Locate,
   openBlock,
@@ -1714,9 +1715,31 @@ const richReturnAtEnd = blockKey((view) => {
       ? applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true, record: true })
       : true;
   }
-  const edit = cmdReturnEdit(view.state);
-  return edit ? applyKeyEdit(view, edit) : false;
+  // An empty paragraph or line held open away from the caret (Return or Shift-Return at a block's
+  // start, the caret gone on into the text under it) is taken away first, as leaving it does: the
+  // paragraph ⌘↩ opens is the only one held, and the other is never left in the file as blank lines
+  // (#2464).
+  const away = open !== null && !inOpenHere(view.state) && takeAwayForKey(view);
+  // Over a selection, ⌘↩ acts where the selection ends, as at a caret there: it never replaces the
+  // selection, and never falls to CodeMirror's blank line under the line, which the file would
+  // keep (#2464).
+  const { main: at } = view.state.selection;
+  const from = at.empty
+    ? view.state
+    : view.state.update({ selection: EditorSelection.cursor(at.head) }).state;
+  const edit = cmdReturnEdit(from);
+  if (edit) {
+    return applyKeyEdit(view, away ? { ...edit, userEvent: 'delete.selection', join: true } : edit);
+  }
+  return away || !at.empty;
 });
+
+/** Whether the caret is in the open block. */
+function inOpenHere(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return !!open && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
+}
 
 /** ⌘↩ at the caret, out of the lines Return or Shift-Return hold open. */
 function cmdReturnEdit(state: EditorState): KeyEdit | null {

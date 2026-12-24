@@ -2778,7 +2778,10 @@ syntax Markdown needs, and never shows them.
   paragraph, in an item with no text (which Return leaves the list from) and after a tab following
   the item's marker. ⌘↩ again in the empty paragraph leaves the item, as ⌘↩ twice did before,
   staying in a quote round the list. In an empty paragraph out of a list, the one Return or ⌘↩
-  opened, ⌘↩ is Return: the block's end is the caret (#2464). With Track Changes on, an empty paragraph that ⌘↩ opens is
+  opened, ⌘↩ is Return: the block's end is the caret. Over a selection, ⌘↩ acts where the
+  selection ends, as at a caret there, and replaces nothing; an empty paragraph or line held open
+  away from the caret (Return or Shift-Return at a block's start) is taken away first, as leaving
+  it does, in the same step to undo (#2464). With Track Changes on, an empty paragraph that ⌘↩ opens is
   written with the first thing typed or pasted in it, as one insertion: in a quote, its lines
   hold `>`, and an insertion of those alone would end on a line of its own. In Plain, ⌘↩ is
   CodeMirror's new line below, as before (#2326).

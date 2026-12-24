@@ -2,7 +2,7 @@
 // ⌘↩ and Return beside another person's mark, and ⌘↩ twice (#2464).
 import { parse } from '@redlines/format';
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, runScript, type Step } from './script.ts';
+import { checkInvariants, runScript, scriptRows, type Step } from './script.ts';
 
 /** Bo's marks' text, read without their openers' carriers (format §3.3). */
 const theirText = (file: string) =>
@@ -105,4 +105,109 @@ describe('⌘↩ in the empty paragraph that Return or ⌘↩ opened is Return (
     });
     checkInvariants(result);
   });
+});
+
+// The walk's seeds with ⌘↩ among its keys (`REDLINES_FUZZ=300`, deep run 51483285978), each as the
+// smallest script that shows it. The invariants of the suite are held after every script.
+describe('walk seed 38: ⌘↩ in the empty paragraph Return opened', () => {
+  scriptRows([
+    {
+      name: 'Return, then ⌘↩',
+      doc: 'One‸⏎⏎After.',
+      keys: ['Enter', 'Mod-Enter'],
+      tc: false,
+      expect: { file: 'One⏎⏎&nbsp;⏎⏎After.', caret: 'One⏎⏎&nbsp;⏎⏎‸⏎⏎After.' },
+    },
+  ]);
+});
+
+describe('walk seeds 67 and 275: ⌘↩ with an empty paragraph or line held open above the caret', () => {
+  // Return or Shift-Return at a block's start holds the empty block above it open while the caret
+  // goes on in the text; ⌘↩ takes it away first, as leaving it does, in the same step to undo.
+  scriptRows([
+    {
+      name: 'Shift-Return at the start of the text, then ⌘↩ (seed 67)',
+      doc: 'Before.⏎⏎‸One⏎⏎After.',
+      keys: ['Shift-Enter', 'Mod-Enter'],
+      tc: false,
+      expect: { file: 'Before.⏎⏎One⏎⏎After.', caret: 'Before.⏎⏎One⏎⏎‸⏎⏎After.' },
+    },
+    {
+      name: 'Return at the start of the text, a letter typed, then ⌘↩ (seed 275)',
+      doc: 'Before.⏎⏎‸One⏎⏎After.',
+      keys: ['Enter', { type: 'x' }, 'Mod-Enter'],
+      tc: false,
+      expect: { file: 'Before.⏎⏎xOne⏎⏎After.', caret: 'Before.⏎⏎xOne⏎⏎‸⏎⏎After.' },
+    },
+    {
+      name: 'the same, Track Changes on',
+      doc: 'Before.⏎⏎‸One⏎⏎After.',
+      keys: ['Enter', { type: 'x' }, 'Mod-Enter', { type: 'y' }],
+      tc: true,
+      expect: {},
+    },
+  ]);
+});
+
+describe('walk seeds 112, 46, 57 and 251: ⌘↩ over a selection acts where it ends', () => {
+  // Never the selection replaced, and never CodeMirror's blank line under the line.
+  scriptRows([
+    {
+      name: 'a letter selected',
+      doc: 'Before.⏎⏎[O]ne⏎⏎After.',
+      keys: ['Mod-Enter'],
+      tc: false,
+      expect: { file: 'Before.⏎⏎One⏎⏎After.', caret: 'Before.⏎⏎One⏎⏎‸⏎⏎After.' },
+    },
+    {
+      name: 'a letter selected, Track Changes on (seed 112)',
+      doc: '- One [a]lpha⏎⏎## Next',
+      keys: ['Mod-Enter', { type: 'x' }],
+      tc: true,
+      expect: {},
+    },
+    {
+      name: "an item's end to the next item's start (seed 46)",
+      doc: '1) plan‸⏎* ship⏎  beta',
+      keys: ['Shift-ArrowRight', 'Mod-Enter', 'Enter'],
+      tc: false,
+      expect: {},
+    },
+    {
+      name: "an item's end to the next paragraph's start (seed 57)",
+      doc: '2. beta⏎   plan‸⏎⏎code text',
+      keys: ['Shift-ArrowRight', 'Mod-Enter'],
+      tc: false,
+      expect: { file: '2. beta⏎   plan⏎⏎code text', caret: '2. beta⏎   plan⏎⏎code text⏎⏎‸' },
+    },
+    {
+      name: 'from an empty item into the next (seed 251)',
+      doc: '+ code plan‸⏎+ text plan⏎⏎+ ship',
+      keys: ['Mod-Enter', 'Enter', 'Shift-ArrowRight', 'Mod-Enter', { decide: 'reject' }],
+      tc: true,
+      expect: {},
+    },
+  ]);
+});
+
+describe('walk seed 131: Shift-← from the empty paragraph at the end of the file, after a closer', () => {
+  // The selection's end stays before the closers ahead of the ledger, never inside them.
+  scriptRows([
+    {
+      name: 'after ⌘↩',
+      doc: 'Before.⏎⏎One <ins>two</ins>‸',
+      keys: ['Mod-Enter', 'Shift-ArrowLeft'],
+      tc: false,
+      others: 'bo',
+      expect: { caret: 'Before.⏎⏎One <ins>two‸</ins>' },
+    },
+    {
+      name: 'after Return',
+      doc: 'Before.⏎⏎One <ins>two</ins>‸',
+      keys: ['Enter', 'Shift-ArrowLeft'],
+      tc: true,
+      others: 'bo',
+      expect: { caret: 'Before.⏎⏎One <ins>two‸</ins>' },
+    },
+  ]);
 });
