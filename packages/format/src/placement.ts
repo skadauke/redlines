@@ -426,7 +426,14 @@ function scaffolds(
     const prefix = current.slice(lineStart(current, range.from), range.from);
     const form = scaffold(prefix, eol, afterBullet(current, range.from, hidden));
     const carrying = run.filter((spot) => spot.carries);
-    const each = carrying.map((spot) => ({ from: spot.to, to: spot.to, insert: form }));
+    // (An empty insertion that is all of the line's markers, with text after its closer, keeps its
+    // closer by its opener: the line goes after the closer, which would otherwise start the text's
+    // line, where a renderer reads it as raw HTML, #2570.)
+    const each = carrying.map((spot) => {
+      const own = run.find((s) => s.closes && s.from === spot.to && s.kind === 'ins');
+      const at = own && own === last && spot.kind === 'ins' ? own.to : spot.to;
+      return { from: at, to: at, insert: form };
+    });
     // On a task's box, where an opener's line under the box would end its paragraph (a loose
     // list), the openers stand one after the other on the box's line, and the last one carries the
     // line break (format §2.6, #1993).

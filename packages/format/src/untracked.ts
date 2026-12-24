@@ -335,6 +335,43 @@ function markersStayRead(
 }
 
 /**
+ * The length of the line break and the content column that the newest text `newest` has in front of
+ * the typed text where the plain edit `expected` has none, when that text starts an item's text
+ * (after its bullet or number, and a task's box), which a line under it at the content column
+ * starts as well: the item is the file's first line, or follows a blank line or an item of its list
+ * at its own column, so that its bullet starts it with no text on its line. 0 otherwise.
+ */
+function itemTextUnder(expected: string, newest: string, start: number, typed: string): number {
+  if (typed === '' || /[\r\n]/.test(typed)) return 0;
+  const head = expected.slice(0, start);
+  const lineAt = head.lastIndexOf('\n') + 1;
+  const item = ITEM_START.exec(head.slice(lineAt));
+  if (!item || item[0].length !== start - lineAt) return 0;
+  const [, quotes = '', bullet = ''] = item;
+  if (!newest.startsWith(head) || !newest.endsWith(expected.slice(start))) return 0;
+  const gap = newest.slice(start, newest.length - (expected.length - start));
+  if (gap.replace(/^\r?\n/, '') !== `${quotes}${' '.repeat(bullet.length)}` || !/^\r?\n/.test(gap))
+    return 0;
+  if (lineAt > 0) {
+    const aboveAt = expected.lastIndexOf('\n', lineAt - 2) + 1;
+    const above = expected.slice(aboveAt, lineAt - 1).replace(/\r$/, '');
+    const sibling = ITEM_START.exec(above);
+    const blank = /^[ \t>]*$/.test(above);
+    if (
+      !blank &&
+      !(sibling && sibling[1] === quotes && leading(sibling[2] ?? '') === leading(bullet))
+    )
+      return 0;
+  }
+  return gap.length;
+}
+
+/** An item's start on its line: its quote markers, its bullet or number and the space after it,
+ * and a task's box. */
+const ITEM_START = /^((?:[ \t]*>[ \t]?)*)([ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+)(?:\[[ xX]\][ \t]+)?/;
+const leading = (s: string) => /^[ \t]*/.exec(s)?.[0].length ?? 0;
+
+/**
  * Throws when the changes do not make the edit (format §3.10): the newest text is the plain edit of
  * the newest text; the original text loses what the edit deleted of the text both views had and the
  * old text whose marker it deleted, and has the typed text where it was typed; and the file has no
@@ -355,16 +392,23 @@ function selfCheck(
   const end = before.map.fromSource(edit.to);
   const expected = applyChanges(before.text, [{ from: start, to: end, insert: edit.typed }]);
   const newest = newestView(after);
-  if (loose(newest.text) !== loose(expected)) fail();
+  // (Text typed at an item's text after markers that are all of it, which keep the bullet's line,
+  // goes under them at the content column: the newest text has that line break where the plain edit
+  // has none, and reads alike, format §3.3, #2570.)
+  const under = itemTextUnder(expected, newest.text, start, edit.typed);
+  if (under === 0 && loose(newest.text) !== loose(expected)) fail();
   const original = originalViewOfText(after);
   let rest = original.text;
   if (edit.typed !== '') {
     // The typed text is plain: both views have it, where it was typed.
-    const at = newest.map.toSource(start, 1);
+    const at = newest.map.toSource(start + under, 1);
     if (!after.startsWith(edit.typed, at)) fail();
     const k = original.map.fromSource(at);
     if (rest.slice(k, k + edit.typed.length) !== edit.typed) fail();
-    rest = rest.slice(0, k) + rest.slice(k + edit.typed.length);
+    // (and the line break under the markers, which both views have in front of it)
+    const gap = newest.text.slice(start, start + under);
+    if (under > 0 && rest.slice(k - under, k) !== gap) fail();
+    rest = rest.slice(0, k - under) + rest.slice(k + edit.typed.length);
   }
   if (loose(rest) !== loose(originalKept(text, parsed, edit.from, edit.to))) fail();
   const read = parse(after);
