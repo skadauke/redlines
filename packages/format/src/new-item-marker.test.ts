@@ -167,9 +167,11 @@ describe("a list marker typed in the item Return opened, beside another person's
 
   // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
   // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
-  // CRLF, the two in turn; that holds the ask's own extra. A slowdown both keys share is held by
-  // the bound beside it: the asked key under 300 ms in LF. (Each key takes 5–15 s in CRLF, where
-  // every reading is the whole file's: #2553.)
+  // CRLF, the keys in turn; that holds the ask's own extra. A slowdown both keys share is held
+  // against a control in the same run and file: `x` typed in the same item beside his comment,
+  // whose line is no item in an item, so it leaves the marker's check at its gate. The asked key
+  // is at most 30 times it in LF (9.7–14.8 on a Mac at load 17–38; a ratio, so a slower machine
+  // keeps it). (Each key takes 5–15 s in CRLF, where every reading is the whole file's: #2553.)
   it.runIf(process.env.REDLINES_COST === 'check')(
     'the asked key costs what the key does',
     () => {
@@ -186,9 +188,16 @@ describe("a list marker typed in the item Return opened, beside another person's
         const keys = [
           write('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, ''),
           write('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT),
+          typed(
+            `- pw <!--cmt bq29-->bo<!--/bq29--><!--split zbb9-->\n- ‸\n\n${filler}`,
+            'x',
+            { zbb9: 'ada' },
+            COMMENT,
+            crlf,
+          ).write,
         ];
-        // (the two keys in turn, so that the machine's load falls on both alike)
-        const runs: [number[], number[]] = [[], []];
+        // (the keys in turn, so that the machine's load falls on all alike)
+        const runs: [number[], number[], number[]] = [[], [], []];
         for (let k = 0; k < 5; k++) {
           keys.forEach((key, i) => {
             const t = performance.now();
@@ -200,7 +209,7 @@ describe("a list marker typed in the item Return opened, beside another person's
               asked = error;
             }
             runs[i]!.push(performance.now() - t);
-            if (i === 0) expect(asked).toBeUndefined();
+            if (i !== 1) expect(asked).toBeUndefined();
             else {
               expect(asked).toBeInstanceOf(EditError);
               expect((asked as EditError).message).toContain(
@@ -209,9 +218,9 @@ describe("a list marker typed in the item Return opened, beside another person's
             }
           });
         }
-        const [held, asked] = runs.map((r) => r.sort((x, y) => x - y)[2]!);
+        const [held, asked, control] = runs.map((r) => r.sort((x, y) => x - y)[2]!);
         expect(asked! / held!, crlf ? 'CRLF' : 'LF').toBeLessThan(1.5);
-        if (!crlf) expect(asked!, 'LF, the asked key').toBeLessThan(300);
+        if (!crlf) expect(asked! / control!, 'LF, against the control').toBeLessThan(30);
       }
     },
     600_000,
