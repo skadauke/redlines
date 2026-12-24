@@ -26,6 +26,7 @@ import { gfmStrikethrough, gfmStrikethroughHtml } from 'micromark-extension-gfm-
 import { gfmTable, gfmTableHtml } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem, gfmTaskListItemHtml } from 'micromark-extension-gfm-task-list-item';
 import { asJudged, readHtml } from './micromark-read.ts';
+import { blankBefore } from './blank-lines.ts';
 import { applyChanges, eolOf } from './changes.ts';
 import { accept, isDecidable, reject, rejectMarks } from './decide.ts';
 import { addPerson, changesBetween, paragraphBreaks, workingLedger } from './edit-support.ts';
@@ -2303,7 +2304,7 @@ export function stretchReplacement(
   if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
     return undefined;
   }
-  const from = Math.max(0, done.lastIndexOf(`${eol}${eol}`, Math.max(0, edit.from - 2)));
+  const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
   const to = edit.from + written.length;
   if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
     return undefined;
