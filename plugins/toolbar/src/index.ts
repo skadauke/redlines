@@ -45,7 +45,7 @@ import { installStyle } from './styles.ts';
 
 export { pageClipboard } from './edit.ts';
 export type { AppCommand } from './palette.ts';
-export { MENUS, shownBar } from './items.ts';
+export { LEADS, MENU_ORDER, MENUS, shownBar } from './items.ts';
 
 export interface ToolbarOptions {
   /**
@@ -393,6 +393,7 @@ export function createToolbar(editor: Editor, options: ToolbarOptions): Toolbar 
         ? (query) => ({
             id: 'ask.about',
             name: `Ask about “${query}”`,
+            where: null,
             icon: 'ask',
             keys: null,
             words: '',

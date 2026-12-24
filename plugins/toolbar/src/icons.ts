@@ -3,6 +3,18 @@
 // icon's color. They have no labels: a hint names each on hover.
 
 const ICONS = {
+  /** Body: a pilcrow. */
+  paragraph: '<path d="M7 13V3h5M10 3v10"/><path d="M7 3a2.6 2.6 0 0 0 0 5.2"/>',
+  /** Check Item: a box with a tick. */
+  check: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.2 8.2l2 2 3.8-4.2"/>',
+  /** Indent: lines, and an arrow into them. */
+  indent: '<path d="M7 4h7M7 8h7M7 12h7"/><path d="M2 5.5L4.5 8 2 10.5"/>',
+  /** Outdent: lines, and an arrow out of them. */
+  outdent: '<path d="M7 4h7M7 8h7M7 12h7"/><path d="M4.5 5.5L2 8l2.5 2.5"/>',
+  /** Horizontal Rule: a line across. */
+  rule: '<path d="M2 8h12"/><path d="M4 4.5h8M4 11.5h8" opacity="0.4"/>',
+  /** Citation: an at sign's ring and a bracket. */
+  citation: '<path d="M5 3H3.5v10H5M11 3h1.5v10H11"/><path d="M6.5 8h3"/>',
   /** Add Comment: a speech bubble. */
   comment:
     '<path d="M3.6 2.6h8.8a1.6 1.6 0 0 1 1.6 1.6v5a1.6 1.6 0 0 1-1.6 1.6H8.2L5.2 13.4v-2.6H3.6A1.6 1.6 0 0 1 2 9.2v-5a1.6 1.6 0 0 1 1.6-1.6z"/>',
