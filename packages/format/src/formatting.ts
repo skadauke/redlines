@@ -75,6 +75,8 @@ import type { Unit } from './widen-units.ts';
 import { foldsOwn, refusedFor, widenedCellFormat } from './table-widen.ts';
 import {
   heardAsTables,
+  ordersDifferNear,
+  ordersReadNear,
   ordersReadOtherwiseNear,
   readsOtherMicromark,
   forgetWidenings,
@@ -1601,7 +1603,7 @@ function planFormat(
       const mark =
         othersMark(planning, near, carrier) ??
         (row && row.entry.by !== planning.owner ? row : undefined);
-      if (mark) {
+      if (mark && !theirsLetBe) {
         throw refused(
           cell
             ? `${nameOf(parsed, mark, planning.author)} is in ${cellName(cell)}. Accept or reject it first, then format the cell.`
@@ -2525,6 +2527,10 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
   try {
     return formatTracked(text, [range], op, recorded.ctx, LEAVING_MARKS_APART);
   } catch (error) {
+    // Beside another person's pending change: the fine form on the author's own words, theirs
+    // left outside, where it reads right in every order (#2488).
+    const beside = besideTheirs(text, range, op, recorded.replay, error, ctx);
+    if (beside) return beside;
     // Where the fine form has no place, it is a replacement of the unit that holds it; what the
     // copy's own form of a move can't write is written as before it (`afterRefusal`).
     return afterRefusal(
@@ -2537,6 +2543,162 @@ function formatOrWidened(text: string, range: Range, op: FormatOp, ctx: EditCont
           : keepingOthers(text, range, op, recorded.replay, cause, ctx),
     );
   }
+}
+
+/** Whether the fine form writes beside another person's pending change in the paragraph (or the
+ * cell), for `besideTheirs`'s write, which then checks it. */
+let theirsLetBe = false;
+
+/** Whether `error` is the fine form's refusal of a paragraph or a cell that holds another
+ * person's pending change. */
+function refusedBesideTheirs(error: unknown): boolean {
+  return (
+    error instanceof EditError &&
+    (error.message === IN_PARAGRAPH ||
+      error.message.endsWith(' Accept or reject it first, then format the cell.'))
+  );
+}
+
+/**
+ * An inline format on words beside another person's pending change in the same paragraph or cell,
+ * as its fine form: the author's mark on their own words, theirs left outside it (#2488). Only
+ * where the write's changes touch none of their marks, every mark stands after it, micromark
+ * reads its file as its newest view, and every order of deciding the marks of its paragraphs reads
+ * alike and gives one text. Undefined elsewhere, and the refusal stands for the writes after it.
+ */
+function besideTheirs(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  replay: () => EditContext,
+  cause: unknown,
+  ctx: EditContext,
+): TrackedEdits | undefined {
+  const inline = op.kind === 'inline' || op.kind === 'link' || op.kind === 'clear';
+  if (!inline || !refusedBesideTheirs(cause)) return undefined;
+  const heard = widenedSoFar();
+  const was = theirsLetBe;
+  theirsLetBe = true;
+  let done: TrackedEdits;
+  try {
+    done = formatTracked(text, [range], op, replay(), LEAVING_MARKS_APART);
+  } catch (error) {
+    if (error instanceof EditError || error instanceof Untrackable) {
+      forgetWidenings(heard);
+      return undefined;
+    }
+    throw error;
+  } finally {
+    theirsLetBe = was;
+  }
+  if (holdsBesideTheirs(text, done.changes, ctx.author.handle)) return done;
+  forgetWidenings(heard);
+  return undefined;
+}
+
+/** Whether `changes`, a fine format write, leave every other person's mark of `text` outside and
+ * standing, and read right in every order (`besideTheirs`). */
+function holdsBesideTheirs(text: string, changes: readonly TextChange[], me: string): boolean {
+  if (changes.length === 0) return false;
+  const before = parse(text);
+  // Nothing of theirs is taken out or replaced: in their marks, only markers and syntax are put in,
+  // the author's format marks on the words, and no old text that holds theirs (a payload).
+  const theirs = before.marks.filter((mark) => mark.entry.by !== me);
+  for (const change of changes) {
+    const inTheirs = theirs.some((mark) =>
+      mark.segments.some(
+        ({ open, close }) => open.from < change.to && (close?.to ?? open.to) > change.from,
+      ),
+    );
+    if (!inTheirs) continue;
+    if (change.to > change.from || /<!--(?:sub|del|ins) /.test(change.insert)) return false;
+  }
+  const end = before.ledgerRange?.from ?? text.length;
+  const body = changes.filter((change) => change.from < end);
+  if (body.length === 0) return false;
+  const after = applyChanges(text, changes);
+  const read = parse(after);
+  if (read.warnings.length > before.warnings.length) return false;
+  const standing = new Set(read.marks.map((mark) => mark.id));
+  if (!before.marks.every((mark) => standing.has(mark.id))) return false;
+  if (readsOtherMicromark(text, [...changes])) return false;
+  const from = Math.min(...body.map((change) => change.from));
+  let shift = 0;
+  for (const change of body) shift += change.insert.length - (change.to - change.from);
+  const to = Math.max(...body.map((change) => change.to)) + shift;
+  if (ordersReadNear(after, from, to) !== 'alike') return false;
+  // The marks of the stretch decided in every order give one text: read on the stretch alone, with
+  // the ledger after it, so that the cost is the paragraph's, not the file's.
+  const cut = stretchOf(after, read.ledgerRange?.from ?? after.length, from, to);
+  const last = cut.from + cut.length;
+  // A mark that runs out of the stretch is decided with all of it: the whole file is read.
+  const across = read.marks.some((mark) => {
+    const ends = mark.segments.map((g) => [g.open.from, (g.close ?? g.open).to] as const);
+    const inside = ends.some(([a, b]) => a < last && b > cut.from);
+    const outside = ends.some(([a, b]) => a < cut.from || b > last);
+    return inside && outside;
+  });
+  if (across) return !ordersDifferNear(after, from, to);
+  return !ordersDifferNear(cut.text, from - cut.from, to - cut.from);
+}
+
+/** The lines of `text` from the blank line before `from` to the one after `to` (or the body's
+ * ends), with the ledger that starts at `ledger` after them. */
+function stretchOf(
+  text: string,
+  ledger: number,
+  from: number,
+  to: number,
+): { text: string; from: number; length: number } {
+  const blank = (start: number, end: number) => /^[ \t\r]*$/.test(text.slice(start, end));
+  let start = text.lastIndexOf('\n', Math.max(0, from - 1)) + 1;
+  while (start > 0) {
+    const before = text.lastIndexOf('\n', start - 2) + 1;
+    if (blank(before, start - 1)) break;
+    start = before;
+  }
+  let end = text.indexOf('\n', to);
+  while (end >= 0 && end < ledger) {
+    const next = text.indexOf('\n', end + 1);
+    if (blank(end + 1, next < 0 ? text.length : next)) break;
+    end = next;
+  }
+  if (end < 0 || end > ledger) end = ledger;
+  return {
+    text: text.slice(start, end) + '\n\n' + text.slice(ledger),
+    from: start,
+    length: end - start,
+  };
+}
+
+/** `theirsKeptOut` for an inline format whose replacement `done` took in another person's
+ * change: the same format, made on the newest view, written with theirs left out. */
+function keptOutOfFormat(
+  text: string,
+  range: Range,
+  op: FormatOp,
+  replay: (again?: boolean) => EditContext,
+  done: TrackedEdits,
+): TrackedEdits | undefined {
+  let edits: TextChange[];
+  try {
+    edits = formatOnView(text, range, op);
+  } catch (error) {
+    if (error instanceof EditError) return undefined;
+    throw error;
+  }
+  if (edits.length === 0) return undefined;
+  const read = parse(text);
+  const end = read.ledgerRange?.from ?? text.length;
+  const body = done.changes.filter((change) => change.from < end);
+  const from = Math.min(...body.map((change) => change.from));
+  const to = Math.max(...body.map((change) => change.to));
+  const held = read.marks
+    .filter((mark) =>
+      mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
+    )
+    .map((mark) => mark.id);
+  return theirsKeptOut(text, edits, replay(true), { held });
 }
 
 /** Whether `op` is Code on a selection whose lines hold a link, a picture or an autolink, where
@@ -2560,12 +2722,23 @@ function keepingOthers(
   text: string,
   range: Range,
   op: FormatOp,
-  replay: () => EditContext,
+  replay: (again?: boolean) => EditContext,
   cause: unknown,
   ctx: EditContext,
 ): TrackedEdits {
   const heard = widenedSoFar();
   const done = widenedCellFormat(text, [range], op, replay(), cause);
+  // Where the replacement takes in another person's change, the write of the unit that leaves
+  // theirs out, if one reads right (#2488, as the block commands' #2411).
+  if (done.markIds.length > 0 && takesInOthers(text, done.changes, ctx.author.handle)) {
+    const heardFirst = widenedSoFar();
+    const kept = keptOutOfFormat(text, range, op, replay, done);
+    if (kept && !foldsOwn(parse(text), kept.changes, ctx)) {
+      forgetWideningsBetween(heard, heardFirst);
+      return kept;
+    }
+    forgetWidenings(heardFirst);
+  }
   if (!codeBesideSource(text, range, op)) return done;
   if (done.markIds.length === 0 || !takesInOthers(text, done.changes, ctx.author.handle))
     return done;
