@@ -72,6 +72,10 @@ export function readAs(text: string): string {
       // A space at the start of a cell (after a marker that starts it) shows nowhere.
       .replace(/(<t[dh](?: [^>]*)?>)[ \t]+/g, '$1')
       .replace(/\n\s*\n/g, '\n')
+      // A line break between a block's end and its item's end shows nowhere. micromark writes none
+      // after the code of a loose nested item (`</pre></li>`) and one where an HTML block (a closer
+      // alone on its line) stood after it (`</pre>\n</li>`): one reading (#2424).
+      .replace(new RegExp(`(</(?:${BLOCK_TAGS})>)\\n+(?=</li>)`, 'gi'), '$1')
       .trim()
   );
 }
