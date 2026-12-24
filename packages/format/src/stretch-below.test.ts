@@ -54,7 +54,7 @@ const bodyOf = (file: string) => file.slice(0, file.indexOf('\n<!-- redlines'));
 /** The marks that have no ledger entry (#2598: a write never drops another person's). */
 const missing = (file: string) =>
   problemsOf(parse(file)).filter((problem) => problem.startsWith('missing-entry'));
-const FAR_TOP = 'top <!--ins f4r1-->far<!--/f4r1-->⏎⏎';
+const FAR_TOP = 'top <!--ins f4r3-->far<!--/f4r3-->⏎⏎';
 const FAR_TAIL = '⏎tail <!--ins f4r2-->far<!--/f4r2-->⏎';
 /** The start with Bo's insertions in a block before and one after, far from the caret. */
 const far = (start: string) =>
@@ -63,7 +63,7 @@ const far = (start: string) =>
     .replace('⏎<!-- redlines', `${FAR_TAIL}⏎<!-- redlines`)
     .replace(
       'marks:⏎',
-      'marks:⏎  f4r1: {by: bo, at: 2026-10-30T09:00Z}⏎  f4r2: {by: bo, at: 2026-10-30T09:00Z}⏎',
+      'marks:⏎  f4r3: {by: bo, at: 2026-10-30T09:00Z}⏎  f4r2: {by: bo, at: 2026-10-30T09:00Z}⏎',
     );
 const lines = (file: string) => newestView(file).text.replace(/\r/g, '').split('\n');
 
@@ -227,7 +227,7 @@ describe('blocks put below a list that holds his change: the blank stretch repla
           const had = new Set(missing(text));
           expect(missing(file).filter((problem) => !had.has(problem))).toEqual([]);
           if (away) {
-            for (const id of ['f4r1', 'f4r2']) expect(file).toContain(`  ${id}: {by: bo`);
+            for (const id of ['f4r3', 'f4r2']) expect(file).toContain(`  ${id}: {by: bo`);
           }
           expect(bos(file), 'his marks as they were').toEqual(bos(text));
           expectSound(shape, file);
