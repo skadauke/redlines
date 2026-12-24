@@ -1346,7 +1346,8 @@ const tabKey = (outdent: boolean): Command => {
   });
   // On a line the depth bound cut, Tab and Shift-Tab change its lists: told, and nothing written.
   return (view) => {
-    if (view.state.field(viewModeField, false) === 'raw' || !onCutLine(view.state)) return key(view);
+    if (view.state.field(viewModeField, false) === 'raw' || !onCutLine(view.state))
+      return key(view);
     view.dispatch({ effects: refusedEditEffect.of(CUT_LINE) });
     return true;
   };
