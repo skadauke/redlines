@@ -338,7 +338,17 @@ The window, on the desktop:
   on its own, so a failure missed would leave the edits at risk.
 - **Back and Forward.** File › Back and Forward (⌃⌘← and ⌃⌘→, and in the command palette; no
   button on screen) step through the files this window has shown, as a browser steps through its
-  pages (#1865, `apps/desktop/src/file-history.ts`). Every file that takes the window is a step,
+  pages (#1865, `apps/desktop/src/file-history.ts`). Each item names the file it goes to as the
+  title bar names it, Back to “Plan.md”, in the menu and in the palette, and reads plain Back or
+  Forward, gray and out of the palette, where there is nowhere to go (#2341); a name longer than
+  40 characters loses its middle. The palette finds them by back, forward, previous, next and
+  history. The page takes ⌃⌘← and ⌃⌘→ itself and runs the item (`installTextSystemKeys` in
+  `apps/desktop/src/native-menu.ts`): the Mac's text system binds both keys to the text's writing
+  direction, and a key left to it as well as to the menu bar is the likeliest cause of the alert
+  sound Back played though it ran, unproven until heard in the built app. With nowhere to go the key
+  does nothing. Preferences, Welcome and OpenClaw's setup take the two keys too, and do nothing with
+  them (`apps/desktop/src/text-system-keys.ts`). The native menu's titles double every `&`, which the
+  menu library would read as a mnemonic and drop (`menuText`); the palette shows the name as it is. Every file that takes the window is a step,
   whoever opened it: a click in the sidebar, an include's Open, Open Recent or a file given to an
   untouched window. A file opened from the middle of the history drops what was ahead. Going to a
   file brings back its caret and its scroll as it was left; a file opened anew starts at its top,
@@ -552,7 +562,7 @@ The window, on the desktop:
   keep the Table menu's own refusals as dimmed items with their reasons; Merge is not offered.
   Image (#553) is in the bar only where an image is under the caret or in the selection. Its menu is
   Align (Left | Center | Right, the one the image is drawn with checked, which is Left for an image
-  with no alignment (#1866); disabled on an image among words, with the reason), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
+  with no alignment (#1866); disabled on an image among words, with the reason; a picture that is all of a list item's or a quote's line, after its bullet, box or `>`, is on a line of its own and takes it, #2332), Size (Smaller | Bigger, a step of about 12% of its width, #2344) and
   Original Size, Edit in Preview, which opens the file in Preview and follows its saves (§5.10),
   and Crop… (#624, §5.10). With a picture selected (as a click selects it, the selection all of one
   picture), ⌘L, ⌘E and ⌘R align it, ⇧⌘. and ⇧⌘, (⌘> and ⌘<) make it a step bigger or smaller (its
@@ -2375,16 +2385,24 @@ The command line and Quick Look: General. The tour has no place there; a dev bui
 same setup window and then runs the tour, at any time. To try the real first run, Help › Start as
 a New Install… (#1874) asks, then sets aside everything a first run wouldn't find (the app's
 settings and saved windows, the name, handle and color, the agents' settings and answers, the skills
-and the command line's link it installed, its caches, the web view's storage and its preferences),
+and the command line's link it installed, its caches, the web view's storage, its preferences, and
+the choices for the Quick Look preview and thumbnails, which go back to the default a first run
+finds),
 in one dated folder in `~/Library/Application Support/Redlines Set Aside`, and starts again; Help ›
 Restore My Setup, which can be chosen while a setup is set aside, asks, puts all of it back and
 starts again. Nothing is deleted: what a new install made is moved into `Redlines Set Aside/Test
 installs`, and each step can be run again after any interruption and finishes the job. The app
 never empties `Test installs`, which grows by a folder with each test install: it holds nothing
 of the person's own setup, and is safe to delete by hand. While a
-setup is set aside, every start says that this is a new install. The logs stay, and so do which
-app opens `.md` files and Quick Look's registration, which macOS makes again for any copy that
-runs. `src-tauri/src/new_install.rs` lists every place.
+setup is set aside, every start says that this is a new install. Where the command line's link is
+in `/usr/local/bin` and only an administrator may take it away, macOS asks for one in its own
+dialog, as it did when the link was made, and the app never sees the password (#2349); Restore
+makes the link again the same way. When the person cancels that dialog the link stays, everything
+else is still done, and the start's warning says what stayed. In a debug build,
+`REDLINES_ADMIN_ANSWER=cancel` answers the dialog as cancelled before it shows, for an unattended
+check; nothing answers it as allowed. The logs stay, and so do which app opens `.md` files and
+Quick Look's registration, which macOS makes again for any copy that runs; it is the choice that a
+first run reads. `src-tauri/src/new_install.rs` lists every place.
 
 ### 5.12 Feature list
 
