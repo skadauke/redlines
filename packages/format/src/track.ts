@@ -82,6 +82,7 @@ import type { PipeWrite } from './table-rules.ts';
 import { checkAlignGap } from './table-align.ts';
 import { breakComesToDepend, pairWords } from './break-reach.ts';
 import { wholeCharacters } from './characters.ts';
+import { codeIndented, leadColumns } from './indented-code.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
@@ -1132,7 +1133,8 @@ function indentedCode(line: string, prefix: string): boolean {
   const rest = line.startsWith(prefix)
     ? line.slice(prefix.length)
     : line.slice(/^(?:[ \t]*>[ \t]?)*/.exec(line)?.[0].length ?? 0);
-  return /^(?: {4}| {0,3}\t)/.test(rest);
+  const at = line.length - rest.length;
+  return codeIndented(line.slice(0, at), rest);
 }
 
 /** The first line with text after the line of `typed` that ends at `end`: a line of the typed
@@ -1364,13 +1366,14 @@ function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): bo
 /** Whether a line break holds a blank line. */
 const BLANK_IN_BREAK = /\n[ \t>]*\r?\n/;
 
-/** Whether a token is a line of indented code: text indented four spaces past where the text of
- * its container starts, after the prefix the break before it takes. */
-const isCodeLine = (token: Token | undefined): boolean =>
+/** Whether a token is a line of indented code: text indented four columns past where the text of
+ * its container starts, after `container`, the prefix the break before it takes (a tab to the next
+ * stop of four from the line's start, as the reader counts it, #2444). */
+const isCodeLine = (token: Token | undefined, container: string): boolean =>
   token !== undefined &&
   'text' in token &&
   token.fence !== true &&
-  /^(?: {4}| {0,3}\t)/.test(token.text);
+  codeIndented(container, token.text);
 
 /**
  * When the typed text ends with an indented code block, as CommonMark reads it there, or a blank
@@ -1384,8 +1387,25 @@ const isCodeLine = (token: Token | undefined): boolean =>
  * other code is refused (`inside-code`).
  */
 function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, eol: string): void {
+  /** The prefix the line of token `i` has: what the break before it takes, else the line's. */
+  const containerOf = (i: number): string => {
+    const brk = tokens[i - 1];
+    return brk && 'brk' in brk ? brk.brk.slice(brk.brk.lastIndexOf('\n') + 1) : linePrefix;
+  };
+  // An item's text goes on at its indentation: a line the break takes less of, indented as far as
+  // the text of the item the typed text starts in, is the item's, whatever its prefix says, and is
+  // no code of the prefix's (a tab after a blank line in an item, the review of #2444).
+  const goesOn = continuationPrefix(linePrefix);
+  const inItem = (i: number): boolean => {
+    const taken = containerOf(i);
+    const token = tokens[i];
+    if (!token || !('text' in token) || taken.length >= goesOn.length) return false;
+    if (!goesOn.startsWith(taken) || !/^ *$/.test(goesOn.slice(taken.length))) return false;
+    return leadColumns(taken + token.text) >= goesOn.length;
+  };
+  const codeAt = (i: number): boolean => !inItem(i) && isCodeLine(tokens[i], containerOf(i));
   for (let last = tokens.length - 1; last >= 0; last--) {
-    if (!isCodeLine(tokens[last])) continue;
+    if (!codeAt(last)) continue;
     // The first line of the block, and the container of its lines: what the break before its last
     // line takes of the line, or the prefix of the line the typed text starts on.
     let first = last;
@@ -1402,7 +1422,7 @@ function wholeIndentedCode(tokens: Token[], linePrefix: string, where: TypedAt, 
       container ??= brk.brk.slice(brk.brk.lastIndexOf('\n') + 1);
       // A blank line goes on with the code when a line of it comes before; a line of text that the
       // code would go on reads it as no code.
-      const code = isCodeLine(tokens[i - 1]);
+      const code = codeAt(i - 1);
       if (BLANK_IN_BREAK.test(brk.brk) && !code) break;
       if (!code) return;
       first = i - 1;

@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+// Lines pasted with a tab at their start in a list item or a quote (the review of #2444): a tab goes
+// on to the next stop of four from the line's start, so after `- `, `1. ` or `> ` it is two columns
+// or one, a paragraph's, as the reader reads it; four columns past the item's text start it is code.
+// Beside another person's change the paste is an insertion of Ada's that reads as Track Changes
+// off, and rejecting it gives the file back; his change is never in hers.
+import { micromark } from 'micromark';
+import { describe, expect, it } from 'vitest';
+import { acceptAll, applyChanges, newestView, parse, rejectAll } from '@redlines/format';
+import { checkInvariants, runScript } from './script.ts';
+
+const read = (text: string) => micromark(text.replace(/\r\n/g, '\n'));
+const isBo = (mark: { entry: { by?: string } }) => mark.entry.by === 'bo';
+
+describe('a tab pasted at a line start in an item or a quote reads as the reader reads it', () => {
+  const docs = [
+    // In a loose item, a numbered one, a quote and an item in a quote: two columns or one past
+    // where the text starts, a paragraph's.
+    { doc: '- pa <ins>bo</ins> ra⏎⏎  ‸⏎⏎- en d⏎' },
+    { doc: '1. pa <ins>bo</ins> ra⏎⏎   ‸⏎⏎2. en d⏎' },
+    { doc: '> pa <ins>bo</ins> ra⏎>⏎> ‸⏎>⏎> en d⏎' },
+    { doc: '> - pa <ins>bo</ins> ra⏎>⏎>   ‸⏎>⏎> - en d⏎' },
+    { doc: '- pa ra⏎⏎  ‸⏎⏎- en <ins>bo</ins> d⏎' },
+    // An item whose text starts at column four: a tab there is four columns past it, code.
+    { doc: '-   pa <ins>bo</ins> ra⏎⏎    ‸⏎⏎-   en d⏎' },
+    // At the top level: code.
+    { doc: 'pa <ins>bo</ins> ra⏎⏎‸⏎⏎en d⏎' },
+  ];
+  // The same at the Epic, older than #2444 (#2191): a numbered item's space and tab, and code in an
+  // item whose text starts at column four, beside Bo's insertion.
+  const known = (doc: string, paste: string) =>
+    doc.startsWith('-   ') || (doc.startsWith('1.') && paste.startsWith(' '));
+  for (const { doc } of docs) {
+    for (const paste of ['\tpqc\n\tpqd', ' \tpqc\n \tpqd', '\tpqc\n\n\tpqd']) {
+      (known(doc, paste) ? it.fails : it)(`${doc} ← ${JSON.stringify(paste)}`, () => {
+        const run = (tc: boolean) =>
+          runScript({ name: doc, doc, keys: [{ paste }], tc, others: 'bo', expect: {} });
+        const off = run(false);
+        const on = run(true);
+        expect(on.refusals).toEqual([]);
+        // Bo's change is his as it was, in no change of Ada's.
+        const bos = (file: string) => parse(file).marks.filter(isBo);
+        expect(bos(on.file).map((mark) => mark.kind)).toEqual(['ins']);
+        expect(on.file).not.toMatch(/<!--sub [a-z0-9]+ [^>]*k?ins /);
+        expect(read(newestView(on.file).text)).toBe(read(newestView(off.file).text));
+        const ada = (id: string) => !bos(on.file).some((mark) => mark.id === id);
+        const accepted = applyChanges(
+          on.file,
+          acceptAll(on.file, (mark) => ada(mark.id)),
+        );
+        expect(read(newestView(accepted).text)).toBe(read(newestView(off.file).text));
+        const rejected = applyChanges(
+          on.file,
+          rejectAll(on.file, (mark) => ada(mark.id)),
+        );
+        expect(newestView(rejected).text).toBe(newestView(on.start).text);
+        checkInvariants(on);
+      });
+    }
+  }
+});
