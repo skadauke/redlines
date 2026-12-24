@@ -982,7 +982,9 @@ Redlines covers everything in the Markdown Guide's
 - **Blocks in a quote** (#1904): a block in a quote is drawn as it is outside one, inside the
   quote's bar, at any depth. Code is its box with none of the quote's `>` in it (they show where
   the caret is, as on the quote's other lines), a quote in a quote has a bar of its own beside the
-  outer one, and an HTML block is drawn (in a list item too). The quote's bar goes on through the
+  outer one, and an HTML block is drawn (in a list item too). A list item in a quote hangs as it
+  does outside one (#2505): its marker, its text, its later paragraphs and a picture of its own line
+  up after the quote's bar; code and a quote in such an item stay at the quote's text. The quote's bar goes on through the
   space between two of its blocks, and starts and stops at the space around the quote. An HTML
   block in a quote ends at the quote's blank line, as CommonMark ends it, so a picture or a quote
   after it is drawn as itself. So are its changes: a block deleted or replaced whole in a quote is
@@ -1352,7 +1354,9 @@ mode has no counterpart in the desktop app.
   own handles, and Plain has none. A press inside a selection of whole blocks drags them the same
   way; a press inside any other selection drags its text, as a picture is dragged: a caret in the
   drop line's blue stands where it would land among the words, its first words go with the
-  pointer, and letting go moves it there, selected, in one step to undo. That move is the text's
+  pointer, and letting go moves it there, selected, in one step to undo; letting go with ⌥ held
+  copies it there instead, as on the Mac (its newest text, typed in, tracked with Track Changes
+  on, and the text where it was stays as it is). That move is the text's
   deletion where it was and its insertion where it lands, as a cut and a paste are, tracked with
   Track Changes on by the rules every edit follows (it widens, or asks before going untracked,
   and where no host can ask, as in an embed, it moves nothing and says why), and the text that
@@ -1366,7 +1370,9 @@ mode has no counterpart in the desktop app.
   with them when Track Changes is off, and with it on stays on the deleted words where they were.
   With Track Changes off nothing is asked: text with no marker in it, moved out of or into a
   paragraph that starts with a marker, moves as the file has it. A piece that cuts a format or a mark in
-  two takes in the whole of it, so that it closes in both places (a paragraph that starts with a
+  two takes in the whole of it, so that it closes in both places, as does one that cuts the tag
+  pair of an HTML element the editor draws (`<b>` and `</b>`, `<sub>` and `</sub>`), a single
+  tag (`<br>`, or `<u>` and `</u>` each alone), an HTML comment or an entity (`&amp;`) (a paragraph that starts with a
   marker is read for its formats and code as the format reads it, without its markers), and text with marks in it lands
   after a mark it is dropped in, never in code. Plain has no text drag: there a press is the
   editor's own, whose drag moves the file's text as it is. Letting go inside the selection, or
@@ -1472,8 +1478,8 @@ mode has no counterpart in the desktop app.
   section, all from one agent run, or all. Each asks first, with counts ("Accept 12 changes: Ada 9,
   Claude for Ada 3?"), and one Undo reverses it. Linked changes, such as the two halves of a move,
   are decided together.
-- **Accept All Changes and Stop Tracking** is a row of the app's Review menu (the menu bar, not
-  the toolbar's Review menu), after Track Changes. With a caret it accepts every pending change of
+- **Accept All Changes and Stop Tracking** is a row of the app's Review menu, after Track Changes,
+  and the first line of the palette's Review menu (#2358). With a caret it accepts every pending change of
   the document; with a selection, only the changes the selection touches. Either way it then turns
   Track Changes off, and comments and highlights stay. It is disabled when there is nothing to
   accept, in the document or in the selection, and never refuses. It is one step: one Undo brings
