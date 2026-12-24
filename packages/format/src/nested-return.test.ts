@@ -129,15 +129,24 @@ describe("Return right after a container line's indentation (#2291)", () => {
   }
 
   // The same with Bo's insertion on the item's first line: the list's replacement would take it
-  // in, so the edit is asked about (the review of #2450).
+  // in, and the edited stretch's own replacement keeps it out (the review of #2450, round 2).
   for (const crlf of [false, true]) {
-    it(`a selection replaced by a break, Bo's insertion in the item${crlf ? ', CRLF' : ''}: asked`, () => {
+    it(`a selection replaced by a break, Bo's insertion in the item${crlf ? ', CRLF' : ''}: the stretch's own replacement`, () => {
       const lf = `- a one\n  - b <!--ins bchn-->Zed <!--/bchn-->two\n\n    cont of b\n\n- c three\n${LEDGER}`;
       const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
       const nl = crlf ? '\r\n' : '\n';
       const at = text.indexOf('    cont') + 3;
       const edit = { from: at, to: at + 3, insert: `${nl}${nl}   ` };
-      expect(() => trackedEdits(text, [edit], context(ada, ['zcxq', 'zcxr']))).toThrow(TAKES_IN);
+      const out = applyChanges(
+        text,
+        trackedEdits(text, [edit], context(ada, ['zcxq', 'zcxr'])).changes,
+      );
+      expect(out.replaceAll('\r\n', '\n')).toContain(
+        '   <!--sub zcxq  cont of b-->\n   \n\n   nt of b<!--/zcxq-->',
+      );
+      expect(parse(out).marks.some((found) => found.id === 'bchn')).toBe(true);
+      expect(payloadMarksOf(parse(out))).toEqual([]);
+      expectSound('in the item', out);
     });
   }
 
@@ -150,7 +159,7 @@ describe("Return right after a container line's indentation (#2291)", () => {
       `- top <!--ins bchn-->Zed <!--/bchn-->alpha\n\n  beta word plan\n\n  - sub item\n\n  gamma note\n\n- next item\n\n- last\n${LEDGER}`,
       ' beta',
       'gamma ',
-      ' <!--sub zcxq  beta word plan\\n\\n  - sub item\\n\\n  gamma -->\n \n\nnote<!--/zcxq-->',
+      ' <!--sub zcxq  beta word plan\\n\\n  - sub item\\n\\n  gamma note-->\n \n\nnote<!--/zcxq-->',
     ],
     [
       "Bo's insertion right after the selection, in a quote",

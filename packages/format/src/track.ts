@@ -7263,7 +7263,9 @@ function editsWideningIn(
               // The edited stretch's own replacement, where it keeps their marks out and reads
               // right (the review of #2450); the question only where it doesn't.
               const stretch = stretchReplacement(text, asked, again());
-              if (stretch) return stretch;
+              if (stretch && !changesReadOtherwiseInOrders(text, asked, stretch.changes)) {
+                return stretch;
+              }
               const question = new EditError(TAKES_IN, 'no-legal-placement');
               takesInAsked.add(question);
               throw question;

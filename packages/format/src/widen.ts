@@ -2257,11 +2257,22 @@ export function stretchReplacement(
   const start = lineStart(text, edit.from);
   const prefix = text.slice(start, edit.from);
   if (/<!--/.test(prefix)) return undefined;
-  // (the paragraph's end: a blank line, the end of the edit's line where the edit ends there, or
+  // (the paragraph's end: the end of the edit's line, and the lines after it that go on with its
+  // text, behind the same quote markers, until a blank line or a line that starts an item; or
   // another person's mark)
-  const blank = text.slice(edit.to, body).search(/\r?\n[ \t>]*\r?\n/);
-  let end = blank === -1 ? body : edit.to + blank;
-  if (text.startsWith(eol, edit.to)) end = edit.to;
+  const quotes = (line: string) => (/^[ \t>]*/.exec(line)?.[0] ?? '').replace(/[^>]/g, '');
+  const own = quotes(text.slice(lineStart(text, edit.to), lineEnd(text, edit.to)));
+  let end = lineEnd(text, edit.to);
+  // (a selection that ends at its line's end stops there)
+  while (end > edit.to && end < body) {
+    const next = text.indexOf('\n', end) + 1;
+    if (next === 0 || next >= body) break;
+    const line = text.slice(next, lineEnd(text, next));
+    const rest = line.replace(/^[ \t>]*/, '');
+    if (rest === '' || quotes(line) !== own || /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(rest))
+      break;
+    end = lineEnd(text, next);
+  }
   const opens = parsed.marks.flatMap((mark) =>
     mark.segments.map((segment) => ({
       mine: mark.entry.by === ctx.author.handle,
@@ -2292,7 +2303,7 @@ export function stretchReplacement(
   if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
     return undefined;
   }
-  const from = Math.max(0, done.lastIndexOf('\n\n', Math.max(0, edit.from - 2)));
+  const from = Math.max(0, done.lastIndexOf(`${eol}${eol}`, Math.max(0, edit.from - 2)));
   const to = edit.from + written.length;
   if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
     return undefined;
