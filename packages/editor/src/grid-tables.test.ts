@@ -5,13 +5,14 @@ import { useGridTables } from '@redlines/format';
 import type { GridFitting } from '@redlines/format';
 import { gridFitting } from '@redlines/format/grid-fit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { EditorOptions } from './api.ts';
 import { createEditor, type Editor } from './index.ts';
 
 const ada = { handle: 'ada', name: 'Ada' };
 const QMD = '+---+---+\n| a | b |\n+---+---+\n';
 const editors: Editor[] = [];
 
-function open(options: Parameters<typeof createEditor>[1]): Editor {
+function open(options: Partial<EditorOptions>): Editor {
   const parent = document.createElement('div');
   document.body.append(parent);
   const editor = createEditor(parent, { doc: QMD, author: ada, ...options });
