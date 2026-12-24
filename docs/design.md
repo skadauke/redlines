@@ -2824,6 +2824,26 @@ syntax Markdown needs, and never shows them.
   is drawn as body text until the space completes it. The Paragraph menu writes the same syntax on
   an empty paragraph (Body does nothing); an empty heading, item, quote or code block stays when
   the caret leaves it, an empty paragraph goes.
+- **Text typed in front of a quote's hidden `>` goes into the quote** (#2419). Where the caret rests
+  at the start of a quote's line, in front of the `>` the view hides, a letter goes where the line's
+  text starts: past the `>` and the spaces that start a paragraph's line, or, on an item's line,
+  past its marker; so does a letter typed between the `>` and the text. On a blank `>` line between
+  the quote's blocks it is a paragraph of its own there, typed in front of the `>`, or, where the
+  line lies between two lines of text, at either end of it (the caret steps over the line whole, so
+  a click lands at either end). A blank line under another, under a hard break or under a pending
+  line break, where Return or Shift-Return opens an empty line, is left as typed at either end, and
+  so is one under a setext heading's underline or a rule. The paragraph has blank `>` lines around
+  it and is written after the nearest block above; after an item whose paragraphs go on below the
+  blank line, at the item's content column, so that the list goes on around it. Where another
+  person's change ends the line it would be written after, or a format change of theirs is on it,
+  it is written in front of the block below instead, their change left as it is. Typed on the blank
+  line itself it would join the blocks around it. Inside another person's pending change that
+  spans the blocks around the blank line, the paragraph is written after the change's closer where
+  that ends its paragraph, and otherwise the key writes as before, never parting their change in
+  two. A `>`, a space, or a lone `-`, `*`, `+` or `#` typed there is the line's syntax and is
+  written where it is typed, and so is a letter in front of a callout's title (`> [!NOTE]`). Blank
+  lines of a quote at the very start of the file, and blank lines right after an empty item, are
+  left as they are; so is a letter composed with a dead key (⌥E E).
 - **A paragraph you just typed takes a block change as typed text.** With Track Changes on, ⌘1 to
   ⌘6, Quote and the lists on a paragraph that is all your own new text write their syntax into your
   insertion, as typing it would, so there is no change of its own to decide, and accepting or
