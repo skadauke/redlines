@@ -374,7 +374,8 @@ describe('the carrier of an opener that stands alone before a block (format §3.
       k3x9: 'ada',
     });
     expect(bodyText(applyChanges(text, accept(text, 'k3x9')))).toBe('Para.\n\nNew start.\n\nEnd.');
-    expect(bodyText(applyChanges(text, reject(text, 'k3x9')))).toBe('Para.\n\n\n\nEnd.');
+    // The blank lines the emptied line would leave go with it (#2487).
+    expect(bodyText(applyChanges(text, reject(text, 'k3x9')))).toBe('Para.\n\nEnd.');
   });
 
   it('goes when a deletion is decided: the text comes back where the block starts', () => {

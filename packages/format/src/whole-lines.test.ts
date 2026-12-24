@@ -160,13 +160,17 @@ describe('a deletion of whole lines between two items of one list (#1675)', () =
   it('never parts another person’s change in the lines between deletion pieces', () => {
     // The review of #1808, doc 199: Bo's substitution inside the third item. The same deletion two
     // line breaks earlier was written in pieces around his mark, and the file read otherwise once
-    // his mark was rejected first. The list is replaced, with his mark whole in its old text.
+    // his mark was rejected first, so the list was replaced, with his mark in its old text. Since
+    // a decision takes the blank lines an emptied line would leave (#2487), the pieces read alike
+    // in every order: his mark stays his own.
     const text = file(
       'cedar delta\n\n* cedar delta\n\n* ember fjord\n\n* gamma hazel<!--sub bbbb \\n  -->\n  zz <!--/bbbb-->iris jolt\n\n* kilo lumen\n\n* mango nova\n  olive pearl\n\n* alpha bravo\n\nember fjord',
       { bbbb: 'bo' },
     );
     const after = deleted(text, lines(text, 4, 16));
-    expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
+    expect(parse(after).marks.map((mark) => `${mark.id} ${mark.kind}`)).toContain('bbbb sub');
+    expect(after).not.toContain('<!-\\-sub bbbb');
+    expectSound('pieces around his mark', after);
   });
 
   it('a numbered item between two bullets', () => {

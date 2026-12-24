@@ -30,7 +30,8 @@ export function firstBlockKept(
   const id = written.markIds[0]!;
   const parsed = parse(text);
   const { from, to } = edit;
-  if (from !== bodyStart(text)) return;
+  // At the body's start, or a line of its own under a blank line.
+  if (from !== bodyStart(text) && !/\r?\n[ \t]*\r?\n$/.test(text.slice(Math.max(0, from - 8), from))) return;
   const end = parsed.ledgerRange?.from ?? text.length;
   // All of a paragraph's one line, the start of the body, with a blank line and text after it.
   const eol = /^\r?\n/.exec(text.slice(to))?.[0];
@@ -65,6 +66,9 @@ export function firstBlockKept(
   }
   body += piece(text.slice(at, to) + eol + eol);
   const after = applyChanges(text, written.changes);
+  // Only in place of a replacement that took another person's marker into its old text (§3.12).
+  const was = parse(after).marks.find((mark) => mark.id === id);
+  if (was?.kind !== 'sub' || !(was.payload ?? '').includes('<!-')) return;
   const ledger = parse(after).ledgerRange?.from ?? after.length;
   const file = text.slice(0, from) + body + text.slice(to, end) + after.slice(ledger);
   const changes = [

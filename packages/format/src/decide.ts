@@ -1244,20 +1244,32 @@ function decideById(text: string, parsed: Parsed, id: string, action: Action): T
  */
 function withoutLeadingBlank(text: string, changes: readonly TextChange[]): TextChange[] {
   const start = bodyStart(text);
-  const out = [...changes];
-  if (/^[ \t]*\r?\n/.test(text.slice(start))) return out;
-  let end = start;
-  for (const change of out) {
-    if (change.from > end) break;
-    if (change.insert !== '') return out;
-    end = Math.max(end, change.to);
+  const out = [...changes].sort((a, b) => a.from - b.from || a.to - b.to);
+  const extra: TextChange[] = [];
+  for (let i = 0; i < out.length;) {
+    // A run of removals, back to back.
+    const from = out[i]!.from;
+    let end = from;
+    let k = i;
+    let removes = true;
+    while (k < out.length && out[k]!.from <= end) {
+      if (out[k]!.insert !== '') removes = false;
+      end = Math.max(end, out[k]!.to);
+      k++;
+    }
+    i = k;
+    if (!removes || end === from) continue;
+    // That starts a line at the body's start or under a blank line, and that line had text.
+    const front =
+      from === start || /\r?\n[ \t]*\r?\n$/.test(text.slice(Math.max(start, from - 8), from));
+    if (!front || /^[ \t]*\r?\n/.test(text.slice(from))) continue;
+    const blank = /^(?:[ \t]*\r?\n)+/.exec(text.slice(end))?.[0];
+    if (!blank) continue;
+    // Not where the next change starts in those blank lines.
+    if (k < out.length && out[k]!.from < end + blank.length) continue;
+    extra.push({ from: end, to: end + blank.length, insert: '' });
   }
-  if (end === start) return out;
-  const blank = /^(?:[ \t]*\r?\n)+/.exec(text.slice(end))?.[0];
-  if (!blank) return out;
-  if (out.some((change) => change.from < end + blank.length && change.to > end)) return out;
-  out.push({ from: end, to: end + blank.length, insert: '' });
-  return out.sort((a, b) => a.from - b.from || a.to - b.to);
+  return [...out, ...extra].sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
 export function accept(text: string, id: string, dialect?: MarkdownDialect): TextChange[] {
