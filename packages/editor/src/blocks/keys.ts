@@ -1347,17 +1347,7 @@ function othersInBlock(state: EditorState, pos: number): boolean {
  * ⌘Return: Return at the end of the block (Word's page break has no Markdown form), and in a list
  * item a new paragraph of the item.
  */
-const richReturnAtEnd = blockKey((view) => returnAtEndIn(view, false));
-
-/**
- * ⌘Return in Plain (#2326): at the end of a list item's paragraph, and in the paragraph it opened
- * there, what it does in Redlines, the same paragraph of the item, written with its indent and held
- * until text comes. Elsewhere Plain's own ⌘Return, a line below.
- */
-const plainReturnAtEnd: Command = (view) =>
-  view.state.field(viewModeField, false) === 'raw' && returnAtEndIn(view, true);
-
-function returnAtEndIn(view: EditorView, plain: boolean): boolean {
+const richReturnAtEnd = blockKey((view) => {
   // In the empty paragraph Return opened in a quote, the end of the block is the caret: Return
   // there leaves the quote, taking the empty paragraph back, as in an empty item (#1962).
   const open = openBlock(view.state);
@@ -1372,7 +1362,7 @@ function returnAtEndIn(view: EditorView, plain: boolean): boolean {
   const emptyLine = inOpen ? view.state.sliceDoc(open.empty.from, open.empty.to) : '';
   // An item's paragraph in a quote: its indent after the quote's marks.
   const itemLine = /^[ \t]+$/.test(emptyLine.replace(/^(?:[ \t]*> ?)+/, ''));
-  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return !plain && returnKey(view);
+  if (inOpen && !itemLine && /^[ \t]*>/.test(emptyLine)) return returnKey(view);
   // In the empty paragraph ⌘↩ opened in a list item, its indent alone on its line, ⌘↩ again
   // leaves the list, as ⌘↩ twice did before (a new item, then out of it): the paragraph is taken
   // back and one is opened after the item, out of the list, in one step to undo (#2230).
@@ -1416,13 +1406,12 @@ function returnAtEndIn(view: EditorView, plain: boolean): boolean {
   // item, which Return makes (#2230). A picture pasted next is the item's.
   const block = atEnd && blockAt(atEnd, atEnd.selection.main.head);
   const inItem = atEnd && opensInItem(atEnd, block);
-  if (plain && !inItem) return false;
   // With Track Changes on, the list that turns loose is replaced whole, as a new item over a list is.
   const edit = atEnd && (inItem && block ? paragraphInItem(atEnd, block) : planReturn(atEnd));
   return edit ? applyKeyEdit(view, edit) : false;
-}
+});
 
-const returnAtEndKey: Command = (view) => plainReturnAtEnd(view) || richReturnAtEnd(view);
+const returnAtEndKey: Command = richReturnAtEnd;
 
 /**
  * ↓ from the last line of the last block of the document, when it is a block with nothing after it

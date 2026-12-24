@@ -304,7 +304,7 @@ export const REFUSALS: readonly RefusalEntry[] = [
     'packages/editor/src/images.ts',
     'RAW_READ_ONLY',
     'disable',
-    'an image file pasted or dropped in Plain while edits are tracked holds no text to ask about: it says why',
+    'a spot the host asks for in Plain while edits are tracked (no edit to ask about yet) says why; a pasted or dropped picture there no longer refuses: it asks as a paste of text does, then goes in at the caret (#2326)',
   ],
   [
     'packages/editor/src/tracked/typing.ts',

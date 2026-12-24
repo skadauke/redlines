@@ -22,7 +22,7 @@ async function open(j: Journey) {
 }
 
 /** Pastes a red picture of `w` × `h` at the caret, as a copied picture comes. */
-async function pastePicture(j: Journey, w: number, h: number, drawn = true) {
+async function pastePicture(j: Journey, w: number, h: number) {
   await j.page.evaluate(
     async ({ w, h }) => {
       const canvas = document.createElement('canvas');
@@ -42,12 +42,7 @@ async function pastePicture(j: Journey, w: number, h: number, drawn = true) {
     },
     { w, h },
   );
-  // Plain draws no picture: its link is the text.
-  if (drawn) {
-    await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first()).toBeVisible();
-  } else {
-    await expect.poll(async () => /red[^)]*\.png/.test(await j.text())).toBe(true);
-  }
+  await expect(j.page.locator('.cm-content img:not(.cm-widgetBuffer)').first()).toBeVisible();
   await j.settle();
 }
 
@@ -65,18 +60,6 @@ test.describe('⌘↩ in a list item, then a picture', () => {
       new RegExp(`   Write it in the blue book\\.\\n\\n   ${LINK}\\n\\n3\\. Third`),
     );
     await j.baseline('cmd-return-item-picture');
-  });
-
-  test('in Plain too: the picture is the item’s own paragraph (#2326)', async ({ start }) => {
-    const j = await start({ doc: DOC, tracking: false, view: 'raw' });
-    await open(j);
-    await j.caretAfter('blue book.');
-    await j.press('Meta+Enter');
-    await j.settle();
-    await pastePicture(j, 160, 90, false);
-    expect(await j.text()).toMatch(
-      new RegExp(`   Write it in the blue book\\.\\n\\n   ${LINK}\\n\\n3\\. Third`),
-    );
   });
 
   test('with Track Changes on, one change, which rejecting takes away', async ({ start }) => {
