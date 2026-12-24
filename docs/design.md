@@ -1168,7 +1168,13 @@ mode has no counterpart in the desktop app.
   Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?"
   (#2325). Accepting several changes at once asks once. Reject never asks, and neither do the
   person's own changes held, the change's author's, or changes accepted in the same step. Accept
-  All Changes and Stop Tracking accepts every change, theirs too, and doesn't ask.
+  All Changes and Stop Tracking asks the same with a selection, where it accepts only the changes
+  the selection touches; with a caret it accepts every change, theirs too, and doesn't ask. With
+  Track Changes off, an edit that must accept such a replacement names the changes it holds in its
+  question ("…accepts Claude's 1 pending change in this selection, which also holds 2 pending
+  changes by Bo Chen. Make the text bold?"). A host with no sheet accepts at once. `redlines
+  accept` refuses such a replacement and names the changes it holds, unless `--settle-held` is
+  given; then it says what it settled.
   A refusal is kept only where every write would leave the file wrong. Where the unit a widened
   edit would replace has another person's pending mark at its edge, which no replacement holds yet
   ([hardening](hardening.md)), the edit is asked about as any edit that no unit holds.

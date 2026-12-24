@@ -13,6 +13,12 @@ export interface HeldBy {
   count: number;
 }
 
+/** The word a person is called by: the first of their name that isn't a title (`Dr.`). */
+function calledBy(name: string): string {
+  const words = name.split(/\s+/).filter(Boolean);
+  return words.find((word) => !word.endsWith('.')) ?? words[0] ?? name;
+}
+
 /** A person's name from the ledger, or their handle. */
 function nameOf(parsed: Parsed, handle: Handle): string {
   const person = parsed.ledger.people.find((one) => one.handle === handle);
@@ -20,8 +26,9 @@ function nameOf(parsed: Parsed, handle: Handle): string {
 }
 
 /**
- * Whose pending changes `marks` hold, in the order they first come: everyone's but the marks' own
- * authors' and `me`'s, and leaving out the changes in `deciding`, which are decided with them.
+ * Whose pending changes `marks` hold, in the order they first come: everyone's but `me`'s and the
+ * author's of the mark that holds them, and leaving out the changes in `deciding`, which are
+ * decided with them.
  */
 export function heldByOthers(
   parsed: Parsed,
@@ -29,11 +36,11 @@ export function heldByOthers(
   me: Handle,
   deciding: ReadonlySet<string> = new Set(),
 ): HeldBy[] {
-  const own = new Set<Handle>([me, ...marks.map((mark) => mark.entry.by)]);
   const counts = new Map<Handle, number>();
   for (const mark of marks) {
     for (const held of heldChangesOf(parsed, mark)) {
-      if (own.has(held.entry.by) || deciding.has(held.id)) continue;
+      const by = held.entry.by;
+      if (by === me || by === mark.entry.by || deciding.has(held.id)) continue;
       counts.set(held.entry.by, (counts.get(held.entry.by) ?? 0) + 1);
     }
   }
@@ -67,7 +74,7 @@ export function heldQuestion(
   me: Handle,
 ): string {
   const one = held.length === 1 ? held[0] : undefined;
-  const first = one ? `${one.name.split(/\s+/)[0] || one.name}'s` : 'their';
+  const first = one ? `${calledBy(one.name)}'s` : 'their';
   const keeps = `keeps ${first} words, whatever is decided on ${first} changes.`;
   const authors = [...new Set(marks.map((mark) => mark.entry.by))];
   if (marks.length === 1 && authors[0] !== undefined) {

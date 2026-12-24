@@ -806,6 +806,38 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     options.onUiState?.(ui);
   }
   /**
+   * Accept All Changes and Stop Tracking. With a selection it accepts the changes the selection
+   * touches, and one that holds other people's pending changes settles them too: the person is
+   * asked first, as at Accept (#2325), unless `asked`. With a caret it accepts every change, theirs
+   * included, and asks nothing.
+   */
+  const acceptAndStopAsked = (asked: boolean): boolean => {
+    const { now } = view.state.facet(editSourceFacet);
+    const { from, to } = view.state.selection.main;
+    if (!asked && from !== to && view.state.facet(untrackedAskFacet)) {
+      const parsed = view.state.field(parsedField);
+      const marks = changesToAccept(view.state);
+      const deciding = new Set(marks.map((mark) => mark.id));
+      const held = heldByOthers(parsed, marks, author.handle, deciding);
+      if (held.length) {
+        askAccept(view, {
+          title: heldQuestion(parsed, marks, held, author.handle),
+          confirm: 'Accept',
+          make: () => void acceptAndStopAsked(true),
+        });
+        return true;
+      }
+    }
+    const tr = acceptAndStop(view.state, {
+      author,
+      time: `${now().toISOString().slice(0, 16)}Z`,
+    });
+    if (!tr) return false;
+    view.dispatch(tr);
+    if (saveTracking) trackingChosen = false;
+    return true;
+  };
+  /**
    * Applies a decision as one step to undo, apart from the typing around it. `seen` is each
    * mark's signature as the person saw it; without it, the marks as they are now. A mark that
    * changed since, or is gone, is left alone and says why (the review guard, §4.4). Accepting a
@@ -1174,17 +1206,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
     accept: (id) => {
       decide('accept', id);
     },
-    acceptAllAndStopTracking: () => {
-      const { now } = view.state.facet(editSourceFacet);
-      const tr = acceptAndStop(view.state, {
-        author,
-        time: `${now().toISOString().slice(0, 16)}Z`,
-      });
-      if (!tr) return false;
-      view.dispatch(tr);
-      if (saveTracking) trackingChosen = false;
-      return true;
-    },
+    acceptAllAndStopTracking: () => acceptAndStopAsked(false),
     reject: (id) => {
       decide('reject', id);
     },

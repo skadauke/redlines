@@ -91,6 +91,20 @@ describe('the words for the changes a replacement holds (#2325)', () => {
     expect(heldByOthers(file, [mark], 'ada', new Set(['t2nq', 'pgxz']))).toEqual([]);
   });
 
+  it('count a change held by a mark of another author than the one decided beside it', () => {
+    // Claude's replacement holds Bo's changes, and Bo's paragraph is decided with it: Bo's held
+    // changes are still settled by Claude's.
+    const doc = `${body()}Bo's line<!--ins b2xq--> here<!--/b2xq-->.\n\n${LEDGER({ k3x9: 'claude-ada', t2nq: 'bo', pgxz: 'bo', b2xq: 'bo' })}`;
+    const file = parse(doc);
+    const marks = file.marks.filter((one) => one.id === 'k3x9' || one.id === 'b2xq');
+    expect(marks).toHaveLength(2);
+    const held = heldByOthers(file, marks, 'ada', new Set(['k3x9', 'b2xq']));
+    expect(held).toEqual([{ handle: 'bo', name: 'Bo Chen', count: 2 }]);
+    expect(heldQuestion(file, marks, held, 'ada')).toBe(
+      "These changes also hold 2 pending changes by Bo Chen. Accepting them keeps Bo's words, whatever is decided on Bo's changes. Accept the changes?",
+    );
+  });
+
   it('name each person, and say "their" for more than one', () => {
     const doc = body() + LEDGER({ k3x9: 'bo', t2nq: 'cy', pgxz: 'claude-ada' });
     const file = parse(doc);
@@ -99,6 +113,11 @@ describe('the words for the changes a replacement holds (#2325)', () => {
     expect(heldLine(held)).toBe('Also holds 1 pending change by Cy Park and 1 by Claude');
     expect(heldQuestion(file, [mark], held, 'ada')).toBe(
       "Bo Chen's change also holds 1 pending change by Cy Park and 1 by Claude. Accepting it keeps their words, whatever is decided on their changes. Accept Bo Chen's change?",
+    );
+    const titled = parse(DOC().replace('Bo Chen', 'Dr. Bo Chen'));
+    const its = titled.marks.find((one) => one.id === 'k3x9')!;
+    expect(heldQuestion(titled, [its], heldByOthers(titled, [its], 'ada'), 'ada')).toContain(
+      "keeps Bo's words, whatever is decided on Bo's changes.",
     );
     const mine = parse(body() + LEDGER({ k3x9: 'ada', t2nq: 'bo', pgxz: 'bo' }));
     const own = mine.marks.find((one) => one.id === 'k3x9')!;
@@ -159,6 +178,29 @@ describe('accepting a replacement that holds another person’s pending changes 
     await tick();
     expect(own.asked).toEqual([]);
     expect(own.editor.getParsed().marks).toEqual([]);
+  });
+
+  it('asks at Accept All Changes and Stop Tracking with a selection, and not with a caret', async () => {
+    const { editor, asked } = load(DOC(), ['cancel', 'make']);
+    const at = editor.view.state.doc.toString().indexOf('Cotton wicks burn');
+    editor.view.dispatch({ selection: { anchor: at, head: at + 7 } });
+    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    await tick();
+    expect(asked.map((one) => one.words.title)).toEqual([
+      "Claude's change also holds 2 pending changes by Bo Chen. Accepting it keeps Bo's words, whatever is decided on Bo's changes. Accept Claude's change?",
+    ]);
+    expect(editor.getDoc()).toBe(DOC());
+    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    await tick();
+    expect(asked).toHaveLength(2);
+    expect(editor.getParsed().marks).toEqual([]);
+    editor.undo();
+    expect(editor.getDoc()).toBe(DOC());
+    // With a caret it accepts every change, theirs too, as its name says.
+    const caret = load(DOC(), []);
+    expect(caret.editor.acceptAllAndStopTracking()).toBe(true);
+    expect(caret.asked).toEqual([]);
+    expect(caret.editor.getParsed().marks).toEqual([]);
   });
 
   it('accepts at once where there is no host to ask', () => {
