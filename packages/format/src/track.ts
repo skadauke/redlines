@@ -6307,8 +6307,8 @@ function foldsAround(
   // to other writes when a step is refused).
   if (!askAround || edits.length === 0 || written.changes.length === 0) return;
   if (edits.some((edit) => edit.insert !== '' || edit.from === edit.to)) return;
-  const from = Math.min(...edits.map((edit) => edit.from));
-  const to = Math.max(...edits.map((edit) => edit.to));
+  const from = edits.reduce((least, edit) => Math.min(least, edit.from), Infinity);
+  const to = edits.reduce((most, edit) => Math.max(most, edit.to), -Infinity);
   // Cheap first: at a line's text start, and a write that reaches back past the edit (a fine
   // deletion's markers stand at it): no other key reads the marks again.
   if (!atTextStart(text, from) || !written.changes.some((change) => change.from < from)) return;
