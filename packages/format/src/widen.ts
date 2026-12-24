@@ -194,7 +194,10 @@ export function widen(
   if (lazy === 'read') {
     // Read so before #2445 too: the write the units before it make, without their mark.
     const done = asBeforeLazyItemLines(() => widenAsRead(text, edits, ctx, beside, blocks));
-    if (folds(done)) theirsTakenIn(changesHeld);
+    if (folds(done)) {
+      theirsTakenIn(changesHeld);
+      if (!changesHeld) throw new EditError(TAKES_IN, 'no-legal-placement');
+    }
     return done;
   }
   const view = newestView(text);
@@ -240,7 +243,12 @@ export function widen(
   // write is told of (`theirsTakenInSoFar`): where the file's write is one that folds their mark,
   // their change is in the edit's way, and the editor asks (`trackedEdits`).
   const done = tries[2]!();
-  if (folds(done)) theirsTakenIn(changesHeld);
+  if (folds(done)) {
+    theirsTakenIn(changesHeld);
+    // (Where only their comments would be held, there is nothing of theirs to accept: the editor
+    // asks to make the edit without tracking, which keeps them.)
+    if (!changesHeld) throw new EditError(TAKES_IN, 'no-legal-placement');
+  }
   return done;
 }
 
