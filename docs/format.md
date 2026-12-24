@@ -1324,6 +1324,17 @@ selection in a quote, or takes one quote off them where one quote holds all of t
   no split, since they are no block break and the old text has them (`> <!--sub p5q6 Cotton
   wicks\n> burn -->⏎>⏎> > Cotton wicks⏎> > burn <!--/p5q6--><!--ins m2bd-->slow<!--/m2bd--> today.`,
   Bo's insertion after Ada's change).
+  A part that starts in its line's prefix has its opener after the prefix that its old and new
+  first lines share, on a line of its own, and its old text is the rest of those lines: a heading's
+  `#` too (`> <!--sub k3x9 # Cotton -->⏎>⏎> > # Cotton <!--/k3x9-->`), and in an item the new lines
+  under the opener take the prefix the item's lines go on with (`- > <!--sub k3x9 Cotton\n  > burn
+  -->⏎  >⏎  > > Cotton⏎  > > burn <!--/k3x9-->`). Under a callout's type line the opener stands at
+  the end of that line, the line break in both texts (`> [!NOTE]<!--sub k3x9 \n> Cotton-->⏎>⏎> >
+  Cotton<!--/k3x9-->`), since the carrier of an opener on a line of its own would take the blank
+  line the new text starts with. Taken off, a part's opener stands before the quote's `>`, and a
+  blank `>` line that goes is replaced by an empty line (`<!--sub m2b4 >-->⏎<!--/m2b4-->`): a
+  deletion of the line's text would take a line break, which joins the lines around it. Accepted,
+  each gives the bytes the edit makes with Track Changes off (#2533).
   Where no parting reads right (a mark across the lines' starts, a list's line before the blocks),
   the write of the unit that leaves another person's marks out is taken (§3.12), and where none is
   either, the person is asked whether to make the change without tracking, the question naming
