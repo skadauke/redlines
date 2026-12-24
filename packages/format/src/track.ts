@@ -145,7 +145,7 @@ import {
   NOT_CODE,
   theirChange,
 } from './code-edit.ts';
-import { widenedAtOnce, widenedEdits } from './edits-widen.ts';
+import { recordIds, widenedAtOnce, widenedEdits } from './edits-widen.ts';
 import {
   afterBareDeletion,
   atBlockBoundary,
@@ -2104,11 +2104,34 @@ function frontCover(plan: Plan, from: number, to: number): Cover | undefined {
   ) {
     return undefined;
   }
-  // The break after the last block stays, where the range takes it.
+  // The markers go behind the last line in front, which must end in text that a marker may follow:
+  // not a fence, a rule, a link reference definition, or an item or heading with no text (#2471).
+  const line = text.slice(lineStart(text, before.start), before.start).replace(/\r$/, '');
+  const bare = line.replace(/^(?:[ \t]*(?:>|[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)))*[ \t]*/, '');
+  if (
+    bare === '' ||
+    /^#{1,6}[ \t]*$/.test(bare) ||
+    THEMATIC_BREAK.test(line) ||
+    THEMATIC_BREAK.test(bare) ||
+    FENCE_LIKE.test(bare) ||
+    /^\[[^\]]+\]:/.test(bare)
+  ) {
+    return undefined;
+  }
+  // The break after the last block stays, where the range takes it, but not one that holds a setext
+  // heading's underline: the deleted heading goes with it, or the block in front would take it.
   const trailing = blocks.find((found) => found.start < to && to <= found.end);
+  const next = blocks.find((found) => found.start >= to - 1 && found.start <= to + 1);
+  if (next && underlineOfBreak(text, next.start) !== undefined) return undefined;
+  if (trailing && underlineOfBreak(text, trailing.start) !== undefined) return undefined;
   const end = trailing ? trailing.start : to;
+  frontWritten.used = true;
   return { from: before.start, to: end };
 }
+
+/** Whether a write took the front form (`frontCover`), and whether it may: a write that took it and
+ * reads otherwise, or is refused, is made again without it (#2471). */
+const frontWritten = { used: false, on: true };
 
 /**
  * There are no empty blocks (format §3.4): a deletion of all the text of one or more blocks deletes
@@ -5232,7 +5255,9 @@ function planEdit(plan: Plan, edit: TextChange): void {
     typed === '' &&
     !inOwnBreak(plan, from, to) &&
     !ownTextOnly(plan, from, to)
-      ? ((othersTextWithin(plan, from, to) ? frontCover(plan, from, to) : undefined) ??
+      ? ((othersTextWithin(plan, from, to) && frontWritten.on
+          ? frontCover(plan, from, to)
+          : undefined) ??
         (othersTextWithin(plan, from, to) && atTopLevel(plan, from)
           ? undefined
           : (coverBlocks(plan, from, to) ?? firstPrefix(plan, from, to))))
@@ -6336,14 +6361,19 @@ export function trackedEdits(
 ): TrackedEdits {
   // Under a div's fence but not at its line's content column, at a heading, or beside another
   // person's opener alone under the fence: as before #2268 (#2286).
-  const write = () =>
+  const writeWith = (made: EditContext) =>
     edits.some((edit) => offFenceColumn(text, edit))
-      ? withoutFenceStarts(() => editsWidening(text, edits, ctx, true))
-      : editsWidening(text, edits, ctx, true);
+      ? withoutFenceStarts(() => editsWidening(text, edits, made, true))
+      : editsWidening(text, edits, made, true);
   return withDialect(ctx.dialect, () => {
     let written: TrackedEdits;
     try {
-      written = write();
+      const recorded = recordIds(ctx);
+      written = frontChecked(
+        text,
+        () => writeWith(recorded.ctx),
+        () => writeWith(recorded.replay()),
+      );
     } catch (error) {
       if (!(error instanceof EditError)) throw error;
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
@@ -6352,6 +6382,42 @@ export function trackedEdits(
     }
     return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
   });
+}
+
+/**
+ * `write`, made again without the front form of a deletion of blocks that hold another person's text
+ * (`frontCover`) where it took that form and the file then reads otherwise, or the write was refused
+ * (#2471). The ids are drawn again, so the marks are the same.
+ */
+function frontChecked(
+  text: string,
+  write: () => TrackedEdits,
+  rewrite: () => TrackedEdits,
+): TrackedEdits {
+  const was = frontWritten.used;
+  frontWritten.used = false;
+  const again = () => {
+    const on = frontWritten.on;
+    frontWritten.on = false;
+    try {
+      return rewrite();
+    } finally {
+      frontWritten.on = on;
+    }
+  };
+  try {
+    let written: TrackedEdits;
+    try {
+      written = write();
+    } catch (error) {
+      if (!(error instanceof EditError) || !frontWritten.used) throw error;
+      return again();
+    }
+    if (frontWritten.used && readsOtherMicromark(text, written.changes)) return again();
+    return written;
+  } finally {
+    frontWritten.used = was;
+  }
 }
 
 /**
