@@ -88,6 +88,8 @@ export type {
   ParsedFormatOp,
 } from './format-ops.ts';
 export {
+  CODE_LINK,
+  CODE_PICTURE,
   fineFormat,
   trackedFormat,
   trackedFormatRanges,

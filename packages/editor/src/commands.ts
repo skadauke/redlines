@@ -12,11 +12,10 @@ import { type EditorView, keymap, type KeyBinding } from '@codemirror/view';
 import type { CommandKeys, CommandRegistry, Editor, EditorCommand } from './api.ts';
 import { convertTwin, inTwin, twinAt, twinReason } from './blocks/twin.ts';
 import { readOnlyDocumentFacet, readOnlyReason } from './read-only.ts';
-import { plainOnlyFacet } from './tracked/field.ts';
+import { plainOnlyFacet, viewModeField } from './tracked/field.ts';
 import { trackingField } from './tracked/typing.ts';
 import { parseAtSelection } from './blocks/parse-ahead.ts';
 import { CUT_LINE, cutByBound } from './nesting.ts';
-import { viewModeField } from './tracked/field.ts';
 
 /**
  * The commands that work in a Plain-only file, by the start of their id: Edit's, find and replace,
@@ -32,6 +31,20 @@ function plainOnlyReason(id: string): string {
   }
   return 'Only Markdown files have formatting.';
 }
+
+/**
+ * The commands that run in Plain (#2356), by the start of their id: Edit's, find and replace, the
+ * outline, the toolbar, and Review Changes, which goes to Redlines first. Plain is the file's own
+ * text, typed as text: every other command (formatting, blocks, tables, pictures, inserting,
+ * comments, Ask, deciding a change) is grayed there, tracked or not, for the one reason below.
+ */
+const PLAIN_COMMANDS = ['edit.', 'find.', 'outline.', 'toolbar.', 'review.start'];
+
+/** Why a command can't run in Plain. */
+export const IN_PLAIN = "Plain is the file's own text. Switch to Clean or Redlines for this.";
+
+/** Whether the view is Plain. */
+export const inPlain = (state: EditorState): boolean => state.field(viewModeField, false) === 'raw';
 
 const ACCEPT_FIRST =
   "This HTML must be changed to Markdown first, and with Track Changes on that is a pending change that this can't build on. Turn Track Changes off to make this change.";
@@ -75,6 +88,7 @@ export const disabledReasonOf = (
   if (state.facet(plainOnlyFacet) && !PLAIN_ONLY_COMMANDS.some((id) => command.id.startsWith(id))) {
     return plainOnlyReason(command.id);
   }
+  if (inPlain(state) && !PLAIN_COMMANDS.some((id) => command.id.startsWith(id))) return IN_PLAIN;
   // A line the parse's depth bound cut holds more quotes and lists than the editor's tree: no
   // command plans a change of its blocks from that tree (#2258's review, round 2).
   if (
