@@ -66,7 +66,7 @@ test.describe('the Agents pane with its scroll bar always shown (#2256) @views',
         }, zoom);
         const pane = prefs.locator('.rl-pref-pane:not([hidden])');
         // WebKit gives a scroller the styled scroll bar when its overflow is set again.
-        await pane.evaluate((el) => {
+        await pane.evaluate((el: HTMLElement) => {
           el.style.overflowY = 'hidden';
           void el.offsetWidth;
           el.style.overflowY = '';
