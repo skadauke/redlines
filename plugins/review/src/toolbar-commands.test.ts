@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The commands the toolbar's Review menu runs (#504): Accept and Reject for the change at the
 // selection, and Review Changes. They are in the registry, with the reason they can't be used.
-import type { Editor } from '@redlines/editor';
+import { type Editor, IN_PLAIN } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
 import { file, mount, PEOPLE, REFUSAL, unmountAll } from './test-helpers.ts';
 
@@ -11,10 +11,11 @@ const AT = 'at: 2026-10-31T09:31Z';
 const BODY = 'We will <!--ins k3x9-->ship<!--/k3x9--> it in April.';
 const changed = file(BODY, [...PEOPLE, 'marks:', `  k3x9: {by: claude-ada, ${AT}}`]);
 
-const reason = (editor: Editor, id: string) => {
-  const command = editor.commands.list().find((each) => each.id === id);
-  return command ? command.disabledReason?.(editor.view.state) : 'missing';
-};
+/** Why the registry grays a command, as a menu reads it. */
+const reason = (editor: Editor, id: string) =>
+  editor.commands.list().some((each) => each.id === id)
+    ? editor.getUiState().disabledReasons[id]
+    : 'missing';
 
 /** The caret at the first place where `text` starts. */
 const caretIn = (editor: Editor, text: string) => {
@@ -52,7 +53,6 @@ describe('Accept, Reject and Review Changes', () => {
     caretIn(editor, 'ship');
     editor.setViewMode('raw');
     caretIn(editor, 'ship');
-    const IN_PLAIN = 'Plain draws no changes to decide. Switch to Redlines.';
     expect(reason(editor, 'change.accept')).toBe(IN_PLAIN);
     expect(reason(editor, 'change.reject')).toBe(IN_PLAIN);
     expect(editor.commands.run('change.accept')).toBe(false);

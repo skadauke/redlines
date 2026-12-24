@@ -87,9 +87,6 @@ export interface FormattingOptions {
   refuse?(message: string): void;
 }
 
-/** Why a format or block command is disabled in Plain (#2356): Plain is the file's own text, edited
- * as text; typing there is asked about while edits are tracked, a command is never run. */
-const IN_PLAIN = "Plain is the file's own text. Format it in Clean or Redlines.";
 /** What is said where a command is disabled (design §4.1: the hint says what the thing is, then what to do). */
 const FRONT_MATTER_HINT = 'Front matter is YAML, not text to format. Select text in the body.';
 const IN_CODE_HINT = "Formatting doesn't apply inside code. Select text outside it.";
@@ -312,9 +309,6 @@ function computeActiveBlocks(state: EditorState): Set<string> {
   }
   return on;
 }
-
-/** Whether Plain is shown, where no format or block command runs (#2356). */
-const inPlain = (state: EditorState): boolean => state.field(viewModeField, false) === 'raw';
 
 /** The selection, or with none the word under the caret: what a format command acts on. */
 function formatTarget(state: EditorState): Range | null {
@@ -1722,8 +1716,6 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       return fields.run(...args);
     },
     disabledReason: (state: EditorState) => {
-      // Plain is the file's own text: no format or block command runs there (#2356).
-      if (inPlain(state)) return IN_PLAIN;
       // A table's cell holds inline text: the Paragraph menu's block commands are not for it.
       if (
         menu !== 'format' &&

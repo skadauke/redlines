@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { forceParsing } from '@codemirror/language';
-import { createEditor, type Editor, type MarkupView, undo } from '@redlines/editor';
+import { createEditor, type Editor, IN_PLAIN, type MarkupView, undo } from '@redlines/editor';
 import { accept, applyChanges, newestView, originalView, reject } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFormatting, plugin } from './index.ts';
@@ -57,7 +57,6 @@ function select(editor: Editor, anchor: number, head = anchor): void {
 const visible = (editor: Editor) => newestView(editor.getDoc()).text;
 
 describe('in Plain (#2356)', () => {
-  const IN_PLAIN = "Plain is the file's own text. Format it in Clean or Redlines.";
   const IDS = plugin.manifest.contributes!.commands!.map(({ id }) => id);
 
   for (const tracking of [false, true]) {
@@ -67,11 +66,10 @@ describe('in Plain (#2356)', () => {
       select(editor, 4, 7);
       const ours = editor.commands.list().filter(({ id }) => IDS.includes(id));
       expect(ours.map(({ id }) => id).sort()).toEqual([...IDS].sort());
+      // The registry grays them, for one reason (#2356): the commands themselves don't ask.
+      const reasons = editor.getUiState().disabledReasons;
       for (const command of ours) {
-        expect([command.id, command.disabledReason?.(editor.view.state)]).toEqual([
-          command.id,
-          IN_PLAIN,
-        ]);
+        expect([command.id, reasons[command.id]]).toEqual([command.id, IN_PLAIN]);
       }
     });
   }
