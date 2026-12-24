@@ -653,13 +653,45 @@ function theirName(state: EditorState, run: { from: number; to: number }): strin
   return `${name}’s change`;
 }
 
-/** The block that starts at `pos` as the words name it: the list, the quote, the table, or the text. */
+/**
+ * The block that starts at `pos` as the words name it: the list, the quote, the table, the code
+ * block, the heading, or the text. The markers of changes at the line's start are no part of it.
+ */
 function blockWord(state: EditorState, pos: number): string {
-  const text = state.doc.lineAt(pos).text.replace(/^(?:<!--[^]*?-->)+/, '');
+  const line = state.doc.lineAt(pos);
+  const text = line.text.replace(/^(?:<!--[^]*?-->)+/, '');
   if (/^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(text)) return 'the list';
   if (/^[ \t]*>/.test(text)) return 'the quote';
   if (/^[ \t]*\|/.test(text)) return 'the table';
+  if (/^[ \t]{0,3}(?:`{3,}|~{3,})/.test(text)) return 'the code block';
+  if (/^[ \t]{0,3}#{1,6}(?:[ \t]|$)/.test(text)) return 'the heading';
+  // A setext heading: its text, then a line of `=` or `-` under it.
+  if (text.trim() && line.number < state.doc.lines) {
+    const under = state.doc.line(line.number + 1).text.replace(/<!--[^]*?-->/g, '');
+    if (/^[ \t]{0,3}(?:=+|-+)[ \t]*$/.test(under)) return 'the heading';
+  }
   return 'the text';
+}
+
+/**
+ * The last block of `run` as the words name it (`blockWord`): what a picture put after the run
+ * comes after, which may be another kind of block than the run's first (#2191).
+ */
+export function lastBlockWord(state: EditorState, run: { from: number; to: number }): string {
+  const { doc } = state;
+  // The last line of the run with text of its own, not a marker alone.
+  let n = doc.lineAt(run.to).number;
+  const first = doc.lineAt(run.from).number;
+  while (
+    n > first &&
+    !doc
+      .line(n)
+      .text.replace(/<!--[^]*?-->/g, '')
+      .trim()
+  )
+    n--;
+  const block = topBlock(state, doc.line(n).to, 100);
+  return blockWord(state, block && block.from >= run.from ? block.from : doc.line(n).from);
 }
 
 /**
@@ -695,18 +727,17 @@ function whole(
   }
   if (run) {
     const whose = theirName(state, run);
-    const block = blockWord(state, run.from);
     places.push({
       pos: state.doc.lineAt(run.to).to,
       before: '\n\n',
       after: '',
-      moved: { where: `after ${block}`, whose },
+      moved: { where: `after ${lastBlockWord(state, run)}`, whose },
     });
     places.push({
       pos: run.from,
       before: '',
       after: '\n\n',
-      moved: { where: `in front of ${block}`, whose },
+      moved: { where: `in front of ${blockWord(state, run.from)}`, whose },
     });
   }
   const tracked = places.find(

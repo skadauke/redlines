@@ -2194,7 +2194,8 @@ Export as PDF are built.
   changes, each accepted or rejected, gives a sound file with theirs whole (#2412, #2418): where it
   was put; put on an item's bullet, at the start of the item's text; else after the blocks their
   change reaches into, else in front of them, and a notice says where it went and whose change
-  kept it there. Where only a write without tracking leaves theirs whole, the person is asked
+  kept it there, naming the block it went after or in front of (the list, the table, the quote, the
+  code block, the heading, the text; #2191). Where only a write without tracking leaves theirs whole, the person is asked
   first, in words that name whose change it is and where the picture goes, and before the picture
   is saved, so that Cancel leaves no file behind. With Track Changes off nothing is asked: the
   plain write is judged the same way, and where no place leaves theirs whole it goes where it was
