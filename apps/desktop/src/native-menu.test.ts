@@ -147,11 +147,10 @@ function commands() {
     toggleSidebar: vi.fn(),
     showChat: vi.fn(),
     toggleTracking: vi.fn(),
-    acceptAllAndStopTracking: vi.fn(),
-    openReview: vi.fn(),
     toggleResolved: vi.fn(),
     toggleWordCount: vi.fn(),
-    pastePlain: vi.fn(),
+    selectMore: vi.fn(),
+    selectAll: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     zoomIn: vi.fn(),
@@ -160,12 +159,11 @@ function commands() {
     biggerText: vi.fn(),
     smallerText: vi.fn(),
     actualTextSize: vi.fn(),
-    nextChange: vi.fn(),
-    previousChange: vi.fn(),
     checkForUpdates: vi.fn(),
     openAbout: vi.fn(),
     openPreferences: vi.fn(),
     showAgentLogs: vi.fn(),
+    welcomeDocument: vi.fn(),
     reportProblem: vi.fn(),
     revealCrashLog: vi.fn(),
   } satisfies MenuCommands;
@@ -271,16 +269,8 @@ describe('the menu bar', () => {
     expect([look?.checked, look?.enabled]).toEqual([false, false]);
   });
 
-  it('keeps reviewing for documents with redlines', async () => {
-    const menu = await createNativeMenu(modelOf(commands()));
-    const review = ['Review Changes', 'Next Change', 'Previous Change'].map((text) =>
-      itemWith('item', text),
-    );
-    menu.update(documentState({ hasRedlines: false }));
-    expect(review.map((item) => item.enabled)).toEqual([false, false, false]);
-    menu.update(documentState({ hasRedlines: true }));
-    expect(review.map((item) => item.enabled)).toEqual([true, true, true]);
-  });
+  // Review Changes, Next and Previous Change are the review's commands (#2358), enabled as the
+  // registry says: a document with redlines (plugins/review, toolbar-commands.test.ts).
 
   /** The items of the application menu, Redlines. */
   const appMenu = () => itemWith('submenu', 'Redlines').options['items'] as unknown[];
@@ -602,8 +592,6 @@ describe('browser shortcuts', () => {
     expect(c.save).not.toHaveBeenCalled();
     press('KeyS', { metaKey: true });
     expect(c.save).toHaveBeenCalledOnce();
-    press('BracketRight', { metaKey: true, altKey: true });
-    expect(c.nextChange).toHaveBeenCalledOnce();
     stop();
   });
 
@@ -627,8 +615,6 @@ describe('browser shortcuts', () => {
     // ⇧⌘0 is nobody's.
     expect(press('Digit0', { metaKey: true, shiftKey: true })).toBe(false);
     expect(c.actualTextSize).toHaveBeenCalledOnce();
-    press('KeyV', { metaKey: true, shiftKey: true });
-    expect(c.pastePlain).toHaveBeenCalledOnce();
     stop();
   });
 

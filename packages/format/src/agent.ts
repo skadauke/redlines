@@ -16,7 +16,7 @@ import { checkTableEdits } from './table-rules.ts';
 import type { Hunk, JoinGuards } from './join.ts';
 import { parse } from './parse.ts';
 import { GRID_TRACK } from './grid-table.ts';
-import { NO_FINE_FORM, fineEdits, trackedEdits as widenedEdits } from './track.ts';
+import { NO_FINE_FORM, fineEdits, readsOtherOnce, trackedEdits as widenedEdits } from './track.ts';
 import { recordIds } from './edits-widen.ts';
 import type { TrackedEdits } from './track.ts';
 import type { DocView, EditContext, MarkRange, Parsed, Range, TextChange } from './types.ts';
@@ -594,7 +594,7 @@ function loneReplacement(
         ),
     ) ||
     breakChangeBeside(out, segment.open.from, segment.close.to, marks, mark) ||
-    readsOtherMicromark(text, written.changes) ||
+    readsOtherOnce(text, written.changes) ||
     newestView(out).text !== asked ||
     originalView(out).text !== originalView(text).text
   ) {
@@ -1074,7 +1074,7 @@ export function suggestReplaceAsOne(
       } catch (error) {
         if (!(error instanceof EditError)) throw error;
       }
-      if (!tried || readsOtherMicromark(text, tried.changes)) {
+      if (!tried || readsOtherOnce(text, tried.changes)) {
         const one = loneTagAsOne(text, old, added, { ...ctx, ...ids.again });
         if (one) return one;
       }

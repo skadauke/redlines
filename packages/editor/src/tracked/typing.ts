@@ -13,6 +13,7 @@
 // hidden text they act on the visible character beyond it, and nothing is typed after the ledger
 // at the end of the file.
 
+import { heldByOthers, heldWords } from './held-others.ts';
 import { defaultKeymap, toggleBlockComment, toggleComment } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -2378,13 +2379,21 @@ function acceptWords(
 ): UntrackedWords {
   const who = ownersOf(state, parsed, marks);
   const n = marks.length;
+  // A replacement that holds other people's pending changes settles them when accepted (#2325).
+  const held = heldByOthers(
+    parsed,
+    marks,
+    state.facet(authorFacet)?.handle ?? '',
+    new Set(marks.map((mark) => mark.id)),
+  );
+  const holds = held.length ? `, which also ${n === 1 ? 'holds' : 'hold'} ${heldWords(held)}` : '';
   // Changes of one suggestion are decided together, so some may lie outside the unit.
   const group = marks.some((mark) => mark.entry.group) ? ', with the rest of their suggestion' : '';
   if (why?.code === 'would-hide-marks' && !group) {
     const changes = n === 1 ? 'pending change' : `${n} pending changes`;
     const them = n === 1 ? 'it' : 'them';
     return {
-      title: `This edit would hide ${who} ${changes} inside code. Accept ${them} and make the edit?`,
+      title: `This edit would hide ${who} ${changes} inside code${holds}. Accept ${them} and make the edit?`,
     };
   }
   if (why && pendingInTheWay(why) && n === 1 && marks[0]!.kind === 'split') {
@@ -2395,11 +2404,11 @@ function acceptWords(
   if (marks.every((mark) => mark.entry.by === 'unknown')) {
     const changes = n === 1 ? 'a pending change' : `${n} pending changes`;
     return {
-      title: `This edit would accept ${changes} whose author is unknown ${where}${group}. ${ask}`,
+      title: `This edit would accept ${changes} whose author is unknown ${where}${group}${holds}. ${ask}`,
     };
   }
   const changes = n === 1 ? '1 pending change' : `${n} pending changes`;
-  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}. ${ask}` };
+  return { title: `Making this edit accepts ${who} ${changes} ${where}${group}${holds}. ${ask}` };
 }
 
 /** The changes that `range` touches, as `changesIn` finds them, but no comment: it has nothing to
@@ -2423,8 +2432,10 @@ function acceptPlan(
   backward: boolean,
   why?: EditError,
   tracking = false,
+  /** The marks the refusal named (`why.marks`), on Make Edit too, where `why` is gone. */
+  named = why?.marks,
 ): { tracked: Tracked; words: UntrackedWords } | null {
-  for (const { marks, where } of acceptLadder(text, parsed, edits)) {
+  for (const { marks, where } of acceptLadder(text, parsed, edits, named)) {
     const made = acceptedThen(state, text, marks, edits, backward, tracking);
     if (made) return { tracked: made, words: acceptWords(state, parsed, marks, where, why) };
   }
@@ -2482,6 +2493,8 @@ function acceptLadder(
   text: string,
   parsed: Parsed,
   edits: readonly { from: number; to: number }[],
+  /** The marks the refusal named, wherever they are (`EditError.marks`): tried last, alone. */
+  named: readonly string[] = [],
 ): { marks: MarkRange[]; where: string }[] {
   const unit = unitAround(text, parsed, edits);
   const { range, before, after } = unit;
@@ -2514,6 +2527,8 @@ function acceptLadder(
     [...own, ...above],
     [...own, ...below],
     [...own, ...above, ...below],
+    // (the marks an edit would hide in code further down than the units next to it, #2484)
+    parsed.marks.filter((mark) => named.includes(mark.id) && mark.kind !== 'cmt'),
   ];
   const tried = new Set<string>();
   const ladder: { marks: MarkRange[]; where: string }[] = [];
@@ -2613,6 +2628,10 @@ function untrackedSpec(
  * tracked, after the acceptance. */
 const acceptTrackedAnnotation = Annotation.define<boolean>();
 
+/** Put on it with the marks the refusal named (`EditError.marks`), which Make Edit accepts from
+ * wherever they are (the review of #2484). */
+const acceptNamedAnnotation = Annotation.define<readonly string[]>();
+
 /**
  * With Track Changes on, an edit that another person's pending change is in the way of (`why`: their
  * line break taken in, or their changes hidden in code), which no unit holds either: the person is
@@ -2626,6 +2645,7 @@ function acceptedTracked(
   why?: EditError,
 ): TransactionSpec | null {
   const start = tr.startState;
+  const named = why?.marks ?? tr.annotation(acceptNamedAnnotation);
   const plan = acceptPlan(
     start,
     start.doc.toString(),
@@ -2634,13 +2654,18 @@ function acceptedTracked(
     backward,
     why,
     true,
+    named,
   );
   if (!plan) return null;
   if (tr.annotation(untrackedAnswerAnnotation) !== true) {
     return holdEdit(
       tr,
       'accept-pending',
-      [...annotationsOfTransaction(tr), acceptTrackedAnnotation.of(true)],
+      [
+        ...annotationsOfTransaction(tr),
+        acceptTrackedAnnotation.of(true),
+        ...(named ? [acceptNamedAnnotation.of(named)] : []),
+      ],
       plan.words,
     );
   }

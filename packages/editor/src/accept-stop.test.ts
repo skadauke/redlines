@@ -33,7 +33,7 @@ describe('Accept All Changes and Stop Tracking', () => {
     editor.view.dispatch({ selection: { anchor: 0 } });
     expect(pending(editor)).toBe(2);
     expect(editor.getUiState().canAcceptAll).toBe(true);
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(pending(editor)).toBe(0);
     expect(editor.getUiState()).toMatchObject({ tracking: false, canAcceptAll: false });
     expect(editor.view.state.doc.toString()).toContain('old First paragraph.');
@@ -51,7 +51,7 @@ describe('Accept All Changes and Stop Tracking', () => {
     const from = text.indexOf('Second');
     editor.view.dispatch({ selection: { anchor: from - 2, head: from + 4 } });
     expect(editor.getUiState().canAcceptAll).toBe(true);
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     // The change in the first paragraph is still pending.
     expect(pending(editor)).toBe(1);
     expect(editor.getUiState().tracking).toBe(false);
@@ -189,7 +189,7 @@ describe('what the selection touches', () => {
     const doc = `${TABLE}\n\nAfter.\n${ledger(entry('k3x9'))}`;
     const editor = open(doc, 'Pears');
     expect(editor.getUiState().canAcceptAll).toBe(true);
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(editor.getDoc()).not.toContain('ins k3x9');
     expect(editor.getDoc()).toContain('Pears');
     editor.destroy();
@@ -216,7 +216,7 @@ describe('what the selection touches', () => {
     ].join('\n');
     const editor = open(doc, 'Apples');
     expect(editor.getUiState().canAcceptAll).toBe(true);
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(editor.getDoc()).not.toContain('g5nb');
     expect(editor.getDoc()).not.toContain('Pears');
     editor.destroy();
@@ -233,7 +233,7 @@ describe('what the selection touches', () => {
     ].join('\n');
     const editor = open(doc, 'Apples');
     expect(editor.getUiState().canAcceptAll).toBe(true);
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(editor.getDoc()).not.toContain('w8nn');
     editor.destroy();
   });
@@ -254,7 +254,7 @@ describe('what the selection touches', () => {
       entry('p7qd', ', group: g2rs') + entry('w2rf', ', group: g2rs'),
     )}`;
     const editor = open(doc, 'One');
-    expect(editor.acceptAllAndStopTracking()).toBe(true);
+    expect(editor.acceptAllAndStopTracking()).toBe('done');
     expect(editor.getUiState().changes, 'both halves are decided').toHaveLength(0);
     editor.destroy();
   });

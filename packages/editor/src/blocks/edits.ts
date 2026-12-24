@@ -1284,7 +1284,7 @@ function returnInItem(state: EditorState, block: Block, head: number): KeyEdit |
       caretAfterText: { from: head, text: insert },
     };
   }
-  const hard = hardBreakAt(state, block, head);
+  const hard = hardBreakRunAt(state, block, head);
   if (hard) {
     const insert = `${between}\n${sibling}`;
     return {
@@ -1662,6 +1662,42 @@ export function hardBreakAt(
   return null;
 }
 
+/**
+ * The run of hard line breaks the caret is beside (`hardBreakAt`), with the lines of only a
+ * backslash before and after it that Shift-Return wrote again (#2338): Return takes them all, as it
+ * takes one, so that no backslash is left at a paragraph's end, where it is a literal one.
+ */
+export function hardBreakRunAt(
+  state: EditorState,
+  block: Block,
+  head: number,
+): { from: number; to: number } | null {
+  const hard = hardBreakAt(state, block, head);
+  if (!hard) return null;
+  const { doc } = state;
+  const only = (l: Line) => /^[ \t>]*\\$/.test(l.text);
+  const prefixEnd = (l: Line) => l.from + (/^[ \t>]*/.exec(l.text)?.[0].length ?? 0);
+  let { from, to } = hard;
+  // Back: while the break's line holds only it, the break on the line above goes too.
+  for (
+    let line = doc.lineAt(from);
+    only(line) && line.number > 1 && line.from >= block.text.from;
+  ) {
+    const above = doc.line(line.number - 1);
+    const match = /(?<!\\)(?:\\\\)*(\\| {2,})$/.exec(above.text);
+    if (!match || above.to <= block.text.from) break;
+    from = above.to - match[1]!.length;
+    line = above;
+  }
+  // On: the lines of only a backslash at the caret's side of the run.
+  for (let line = doc.lineAt(to); only(line) && line.to < block.text.to;) {
+    const next = doc.line(line.number + 1);
+    to = prefixEnd(next);
+    line = next;
+  }
+  return { from, to };
+}
+
 /** The inline syntax whose delimiters the caret is right inside of, at an edge of its text. */
 const EDGED = new Set([
   'Emphasis',
@@ -1819,7 +1855,7 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
   const { doc } = state;
   const line = doc.lineAt(head);
   // Either side of a hard line break: the hard break becomes the paragraph break.
-  const hard = block.kind === 'paragraph' ? hardBreakAt(state, block, head) : null;
+  const hard = block.kind === 'paragraph' ? hardBreakRunAt(state, block, head) : null;
   if (hard) {
     const insert = `\n${blankOf(cont)}\n${cont}`;
     return {
@@ -1896,6 +1932,10 @@ function returnInMiddle(state: EditorState, block: Block, head: number): KeyEdit
  * key runs, until Task 1.18 binds them.
  */
 export function planReturn(state: EditorState): KeyEdit | null {
+  return besideTheirs(state, returnPlan(state));
+}
+
+function returnPlan(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;
@@ -2292,7 +2332,195 @@ function emptyItemLine(state: EditorState, block: Block, head: number): KeyEdit 
 }
 
 const HEADING_ONE_LINE = 'A heading is one line. Press Return to start a new paragraph.';
-const ALREADY_A_BREAK = 'There is a line break here already. Return starts a new paragraph.';
+
+/** Whether a mark of someone other than the author has a marker in `from`–`to`. */
+function othersIn(state: EditorState, from: number, to: number): boolean {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  return !!parsed?.marks.some(
+    (mark) =>
+      mark.entry.by !== me &&
+      mark.segments.some(
+        ({ open, close }) =>
+          (open.from < to && open.to > from) || (!!close && close.from < to && close.to > from),
+      ),
+  );
+}
+
+/**
+ * Shift-Return right next to a hard break (`one\\‸⏎two`, `one\\⏎‸two`): one more, a line that holds
+ * only a backslash, with the containers' prefix the next line has (format §3.4, #2338). A line of
+ * only a backslash in a paragraph's middle is a hard break (micromark: `one<br><br>two`); the caret
+ * goes to the start of the text after the breaks, as after the first.
+ */
+function breakAgain(
+  state: EditorState,
+  block: Block,
+  there: { from: number; to: number },
+): KeyEdit {
+  // With Track Changes on the paragraph is replaced (format §3.12: a split's marker can't start the
+  // line of only a backslash). Another person's change or comment in it would go into the
+  // replacement's old text: asked first, to accept it or to make the break without tracking.
+  const line = state.doc.lineAt(there.to);
+  const lead = state.sliceDoc(line.from, there.to);
+  const insert = `\\\n${lead}`;
+  const edit: KeyEdit = {
+    changes: [{ from: there.to, insert }],
+    selection: EditorSelection.single(there.to + insert.length),
+    userEvent: 'input.break.line',
+  };
+  if (
+    state.field(trackingField, false) &&
+    (othersIn(state, block.lines.from, block.lines.to) || foldsTheirs(state, edit))
+  ) {
+    return {
+      ...nothing(state),
+      refusal: breakTakesTheirs(state, block.lines.from, block.lines.to),
+    };
+  }
+  return edit;
+}
+
+/**
+ * The words of the question before a line break whose replacement would take another person's mark
+ * in (#2408): whose mark, and what it is. A comment or a highlight is no change to accept or
+ * reject: made without tracking, it stays as it is (#2432's review).
+ */
+function breakTakesTheirs(state: EditorState, from: number, to: number): string {
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  const theirs =
+    parsed?.marks.filter(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.segments.some(({ open, close }) => open.from < to && (close?.to ?? open.to) > from),
+    ) ?? [];
+  const people = [...new Set(theirs.map((mark) => mark.entry.by))];
+  const name =
+    people.length === 1
+      ? parsed?.ledger.people.find((person) => person.handle === people[0])?.name
+      : undefined;
+  const whose =
+    people.length > 1 ? "other people's" : name === undefined ? "another person's" : `${name}'s`;
+  if (theirs.length > 0 && theirs.every((mark) => mark.kind === 'cmt' || mark.kind === 'hl')) {
+    const what = theirs.every((mark) => mark.kind === 'cmt')
+      ? theirs.length > 1
+        ? 'comments'
+        : 'comment'
+      : theirs.every((mark) => mark.kind === 'hl')
+        ? theirs.length > 1
+          ? 'highlights'
+          : 'highlight'
+        : 'comments and highlights';
+    return `This line break would take ${whose} ${what} into your change. Made without Track Changes, the ${what} ${theirs.length > 1 ? 'stay' : 'stays'} as ${theirs.length > 1 ? 'they are' : 'it is'}.`;
+  }
+  return `This line break would take ${whose} pending changes in this paragraph into yours. Accept or reject them first, or make the break with Track Changes off.`;
+}
+
+/**
+ * A line break in a paragraph that has a hard break, with Track Changes on (#2408): the tracked
+ * layer writes it as a replacement of the paragraph, whose old text would take another person's
+ * pending change in it. Where it would, asked first, as Shift-Return again is (`breakAgain`);
+ * elsewhere the edit as planned.
+ */
+function besideTheirs(state: EditorState, edit: KeyEdit | null): KeyEdit | null {
+  if (!edit || edit.refusal !== undefined || edit.changes.length === 0) return edit;
+  if (!state.field(trackingField, false)) return edit;
+  const block = blockAt(state, state.selection.main.head);
+  if (!block || block.kind !== 'paragraph') return edit;
+  const lines = state.sliceDoc(block.lines.from, block.lines.to);
+  if (!/(?<!\\)(?:\\\\)*(?:\\| {2,})\r?\n/.test(lines)) return edit;
+  if (!othersIn(state, block.lines.from, block.lines.to) || !foldsTheirs(state, edit)) return edit;
+  // The same edit carried on over the next line's first letter, written again: its replacement
+  // ends after that letter, before their mark, which stays outside (#2432's review). The caret
+  // goes where the edit put it, before the letter.
+  const on = toNextLetter(state, edit);
+  if (on && !foldsTheirs(state, on)) return on;
+  return { ...nothing(state), refusal: breakTakesTheirs(state, block.lines.from, block.lines.to) };
+}
+
+/**
+ * `edit`, one change that ends at the start of a line or in its containers (`>`, indent), carried
+ * on over them and the line's first letter, which it takes out and writes again. Null where the
+ * line starts with a marker, or the edit is of another shape.
+ */
+function toNextLetter(state: EditorState, edit: KeyEdit): KeyEdit | null {
+  if (edit.changes.length !== 1) return null;
+  const change = edit.changes[0] as { from?: number; to?: number; insert?: unknown };
+  if (
+    typeof change.from !== 'number' ||
+    (change.insert !== undefined && typeof change.insert !== 'string')
+  ) {
+    return null;
+  }
+  const from = change.from;
+  const to = change.to ?? from;
+  const insert = typeof change.insert === 'string' ? change.insert : '';
+  const line = state.doc.lineAt(to);
+  if (!/^[ \t>]*$/.test(state.sliceDoc(line.from, to))) return null;
+  let at = to;
+  while (at < line.to && /[ \t>]/.test(state.sliceDoc(at, at + 1))) at++;
+  // A marker, or an emphasis delimiter, which the letter after it would be read with (#2432's
+  // second review): asked about, as before.
+  if (
+    at >= line.to ||
+    state.sliceDoc(at, at + 4) === '<!--' ||
+    /[*_~]/.test(state.sliceDoc(at, at + 1))
+  ) {
+    return null;
+  }
+  const code = state.doc.sliceString(at, at + 2).codePointAt(0)!;
+  const end = at + (code > 0xffff ? 2 : 1);
+  // Never inside another person's pending change: a replacement there would put the break in
+  // their change and take their text into its old text (#2432's second review). A comment or a
+  // highlight over the break holds Ada's replacement as it holds any text.
+  const parsed = state.field(parsedField, false);
+  const me = state.facet(authorFacet)?.handle;
+  if (
+    parsed?.marks.some(
+      (mark) =>
+        mark.entry.by !== me &&
+        mark.kind !== 'cmt' &&
+        mark.kind !== 'hl' &&
+        mark.segments.some(({ open, close }) => open.from < end && (close?.to ?? open.to) > from),
+    )
+  ) {
+    return null;
+  }
+  // The caret after the edit's own text, whatever the key asked: the letter is written again.
+  const rest: KeyEdit = { ...edit };
+  delete rest.caretAt;
+  delete rest.caretExact;
+  delete rest.caretBefore;
+  delete rest.caretInOpen;
+  delete rest.caretOnLine;
+  delete rest.range;
+  return {
+    ...rest,
+    changes: [{ from, to: end, insert: insert + state.sliceDoc(to, end) }],
+    caretAfterText: { from, text: insert },
+  };
+}
+
+/**
+ * Whether the tracked layer's write of `edit` takes another person's pending mark into the old text
+ * of a replacement (the unit it widens to can reach past the paragraph): a mark of theirs that
+ * stands in the text before it and in no place after it.
+ */
+function foldsTheirs(state: EditorState, edit: KeyEdit): boolean {
+  const me = state.facet(authorFacet)?.handle;
+  const theirs = (
+    parsed: { marks: readonly { id: string; entry: { by: string } }[] } | undefined,
+  ) => new Set(parsed?.marks.filter((mark) => mark.entry.by !== me).map((mark) => mark.id) ?? []);
+  const before = theirs(state.field(parsedField, false));
+  if (before.size === 0) return false;
+  const after = theirs(
+    state
+      .update({ changes: edit.changes, selection: edit.selection, userEvent: edit.userEvent })
+      .state.field(parsedField, false),
+  );
+  return [...before].some((id) => !after.has(id));
+}
 
 /**
  * Shift-Return at the caret (design: block editing, "Shift-Return"): in the middle of a block's
@@ -2306,6 +2534,10 @@ const ITEM_LEAD =
   /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])[ \t]+)*?[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
 
 export function planShiftReturn(state: EditorState): KeyEdit | null {
+  return besideTheirs(state, shiftReturnPlan(state));
+}
+
+function shiftReturnPlan(state: EditorState): KeyEdit | null {
   const { selection } = state;
   if (selection.ranges.length > 1 || !selection.main.empty) return null;
   const head = selection.main.head;
@@ -2408,7 +2640,8 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
     }
     // At a soft line break: the backslash makes it a hard one.
     const brk = line.to;
-    if (hardBreakAt(state, block, brk)) return refuse(ALREADY_A_BREAK);
+    const there = hardBreakAt(state, block, brk);
+    if (there) return breakAgain(state, block, there);
     const next = doc.line(line.number + 1);
     const lead = /^[ \t>]*/.exec(next.text)?.[0] ?? '';
     // After the hard break and the next line's `>` and indent, at its text, however the format
@@ -2421,8 +2654,9 @@ export function planShiftReturn(state: EditorState): KeyEdit | null {
       caretAfterText: { from: brk, text: `\\\n${lead}` },
     };
   }
-  // Right next to a hard break already: a second one would be a paragraph, which Return makes.
-  if (hardBreakAt(state, block, head)) return refuse(ALREADY_A_BREAK);
+  // Right next to a hard break already: another one, on a line of its own (#2338).
+  const there = hardBreakAt(state, block, head);
+  if (there) return breakAgain(state, block, there);
   // At the start of a line after a soft line break: that break becomes a hard one.
   if (
     line.from > block.text.from &&

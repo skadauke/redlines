@@ -1653,7 +1653,14 @@ class HistoryState {
       const touched = (side === DONE && !!event.meta.person && !!event.meta.touchedBy) || broken;
       const personal = touched ? takenBack(event, state) : null;
       if (personal === 'nothing') {
-        // Nothing of the step is left: Undo goes on to the step below, with no message.
+        // Nothing of the step is left: Undo goes on to the step below, with no message. The steps
+        // below stand where the step's recorded way back would leave the text; nothing is written
+        // for it, so they are mapped back over that to the text as it stands, as in `withoutDead`
+        // (round 3 of #2490).
+        rest = addMappingToBranch(
+          rest,
+          difference(state.doc, event.changes, ChangeSet.empty(state.doc.length)),
+        );
         const below = new HistoryState(
           rest,
           this.undone,

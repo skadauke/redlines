@@ -66,11 +66,15 @@ export type UntrackedAnswer = 'make' | 'cancel';
 export interface UntrackedWords {
   title: string;
   detail?: string;
+  /** The button that makes the edit, where it isn't Make Edit (Accept, #2325). */
+  confirm?: string;
 }
 
 /** The words the sheet shows for an edit held for `reason`, with the edit's own title if it has one. */
 export function untrackedWords(reason: UntrackedReason, words?: UntrackedWords): UntrackedWords {
-  if (reason === 'accept-pending') return { title: words?.title ?? '' };
+  if (reason === 'accept-pending') {
+    return { title: words?.title ?? '', ...(words?.confirm ? { confirm: words.confirm } : {}) };
+  }
   const title =
     words?.title ??
     (reason === 'untrackable'
@@ -325,6 +329,8 @@ export function askUntrackedEdit(
   view: EditorView,
   edit: {
     title: string;
+    /** Said under the title, before the line every such question has. */
+    detail?: string;
     changes: readonly { from: number; to: number; insert: string }[];
     userEvent: string;
     annotations: readonly Annotation<unknown>[];
@@ -350,12 +356,44 @@ export function askUntrackedEdit(
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'untrackable',
-      words: { title: edit.title },
+      words: {
+        title: edit.title,
+        ...(edit.detail ? { detail: `${edit.detail} ${UNTRACKED_DETAILS.untrackable}` } : {}),
+      },
       doc: state.doc,
       changes,
       selection: undefined,
       annotations,
       scrollIntoView: true,
+    }),
+  });
+  return true;
+}
+
+/**
+ * An edit in Plain while Track Changes is on that is made later, as a picture pasted or dropped there
+ * is, once its file is saved: asked about as typing there is (design §3.1), and `make` runs on Make
+ * Edit, or at once where the person answered already. False where there is no host to ask, and
+ * nothing is done.
+ */
+export function askRawEdit(view: EditorView, make: (view: EditorView) => void): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const now = Date.now();
+  if (answeredAlready(state, 'raw', now)) {
+    view.dispatch({ effects: runOf('raw', now) });
+    make(view);
+    return true;
+  }
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'raw',
+      doc: state.doc,
+      changes: ChangeSet.empty(state.doc.length),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make,
     }),
   });
   return true;
@@ -369,14 +407,14 @@ export function askUntrackedEdit(
  */
 export function askAccept(
   view: EditorView,
-  edit: { title: string; make: (view: EditorView) => void },
+  edit: { title: string; make: (view: EditorView) => void; confirm?: string },
 ): boolean {
   const { state } = view;
   if (!state.facet(untrackedAskFacet)) return false;
   view.dispatch({
     effects: heldEditEffect.of({
       reason: 'accept-pending',
-      words: { title: edit.title },
+      words: { title: edit.title, ...(edit.confirm ? { confirm: edit.confirm } : {}) },
       doc: state.doc,
       changes: state.changes([]),
       selection: undefined,
