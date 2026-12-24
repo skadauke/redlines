@@ -2282,13 +2282,17 @@ function nearBlocks(body: string, from: number, to: number): { from: number; to:
 }
 
 /**
- * The edited stretch's own replacement, for a line break typed after a container line's
- * indentation (#2436, the review of #2450): the author's replacement from the edit's start to the
- * end of the paragraph it ends in, or to another person's mark that starts before that end, its
- * opener after the line's prefix and its new text on the next line, behind that prefix. Undefined
- * where its old text holds a mark, or where it reads otherwise than its newest view, or some order
- * of deciding the marks near it reads otherwise or gives another text: the unit's replacement, or
- * the question, stands.
+ * The narrower replacements, for a line break typed after a container line's indentation (#2436,
+ * the reviews of #2450), tried in turn: the edited stretch's own (from the edit's start to the end
+ * of the paragraph it ends in, or to another person's mark that starts before that end, its opener
+ * after the line's prefix and its new text on the next line, behind that prefix); the paragraph's
+ * (its lines between the blank lines around it, the opener in front of the prefix); and those
+ * lines on the edit's side of another person's one mark among them. Each is taken only where its
+ * old text holds no mark, it reads as its newest view line for line near it, its newest view is the
+ * Track Changes off file's, rejecting it gives the body back byte for byte and accepting it the off
+ * file, and every order of deciding the marks near it reads alike. Written and checked in the
+ * blocks around the edit and the ledger alone (`taken`: the ids of the whole file, for the inner
+ * call). Undefined where none is: the unit's replacement, or the question, stands.
  */
 export function stretchReplacement(
   text: string,
@@ -2313,7 +2317,12 @@ export function stretchReplacement(
         ),
       );
     if ((near.from > 0 || near.to < body) && !cut(near.from) && !cut(near.to)) {
-      const local = text.slice(near.from, near.to) + text.slice(body);
+      // (the window's trailing breaks give way to those the file has before its ledger, and come
+      // back after)
+      const window = text.slice(near.from, near.to);
+      const trail = /(?:\r?\n)*$/.exec(window)?.[0] ?? '';
+      const tail = /(?:\r?\n)*$/.exec(text.slice(0, body))?.[0] ?? '';
+      const local = window.slice(0, window.length - trail.length) + tail + text.slice(body);
       const shifted = { ...edit, from: edit.from - near.from, to: edit.to - near.from };
       const written = stretchReplacement(local, [shifted], ctx, idsIn(text));
       if (!written) return undefined;
@@ -2321,7 +2330,8 @@ export function stretchReplacement(
       const ledgerAt = parse(done).ledgerRange?.from ?? done.length;
       const whole =
         text.slice(0, near.from) +
-        done.slice(0, ledgerAt) +
+        done.slice(0, ledgerAt).replace(/(?:\r?\n)*$/, '') +
+        trail +
         text.slice(near.to, body) +
         done.slice(ledgerAt);
       return { ...written, changes: changesBetween(text, whole) };
@@ -2375,9 +2385,10 @@ export function stretchReplacement(
       .replace(/^[ \t>]+$/gm, '')
       .replace(/\n{3,}/g, '\n\n');
   const off = applyChanges(text, [edit]);
+  // (the body without the line breaks before the ledger, which the ledger's writer sets)
   const bodyOf = (file: string) => {
     const at = file.lastIndexOf('<!-- redlines');
-    return at < 0 ? file : file.slice(0, at);
+    return (at < 0 ? file : file.slice(0, at)).replace(/(?:\r?\n)*$/, '');
   };
   // The replacement of `from`–`to`, its new text after `lead` (the opener's own line, when it
   // goes after the line's prefix).
