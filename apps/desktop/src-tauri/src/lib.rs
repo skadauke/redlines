@@ -375,10 +375,11 @@ fn open_preferences(app: AppHandle) -> tauri::Result<()> {
 }
 
 /// Opens the first run's window, or brings it forward: there is only ever one (#2350). It holds the
-/// onboarding's first three screens by themselves, with the commands they install with, and not
-/// Preferences under them. It is made hidden at the app's zoom, with no window buttons (it ends with
-/// its own Skip Setup and Continue, or Escape); its page fits the window to the screen it shows and
-/// then shows it (`src/welcome/main.ts`). It runs off the main thread, one call at a time, as About.
+/// onboarding's welcome, its three questions and its offer to try it (#2351), by themselves, with
+/// the commands they install with, and not Preferences under them. It is made hidden at the app's
+/// zoom, with no window buttons (it ends with its own buttons, or Escape); its page fits the window
+/// to the screen it shows and then shows it (`src/welcome/main.ts`). It runs off the main thread,
+/// one call at a time, as About.
 #[tauri::command(async)]
 fn open_welcome(app: AppHandle) -> tauri::Result<()> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -609,6 +610,7 @@ pub fn run() {
             spelling::spelling_guesses,
             spelling::spelling_learn,
             edit_menu::undo_in_field,
+            edit_menu::select_all_in_field,
             edit_menu::paste_in_field,
             office_picture::read_office_picture,
             open_preferences,
@@ -668,6 +670,7 @@ pub fn run() {
             windows::opened_files,
             windows::open_window,
             windows::open_acknowledgements,
+            windows::open_welcome_document,
             windows::window_start,
             windows::window_document,
             windows::document_windows,

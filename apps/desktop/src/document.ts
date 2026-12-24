@@ -62,6 +62,13 @@ export interface DocumentState {
    * it has no file. Absent for any other document.
    */
   readOnly?: boolean;
+  /**
+   * The document is the app's own text to try the app in (`showDemo`, #2351): it can be edited,
+   * but it has no file and never has unsaved edits, so nothing asks to save it, and nothing keeps
+   * it: no autosave, no recent document, no recovery. Save writes a copy, which is an ordinary
+   * document. Absent for any other document.
+   */
+  demo?: boolean;
 }
 
 /**
@@ -143,21 +150,22 @@ export const PICTURE_LINKS_NOT_SAVED =
 const UNTITLED = 'Untitled';
 
 /** What the controller needs of the editor. */
-type DocumentEditor = Pick<
-  Editor,
-  | 'getDoc'
-  | 'undo'
-  | 'redo'
-  | 'setTracking'
-  | 'getParsed'
-  | 'setDoc'
-  | 'setKind'
-  | 'reloadDoc'
-  | 'applyAgentEdit'
-  | 'recordView'
-  | 'recordTracking'
-  | 'setReadOnly'
->;
+type DocumentEditor = Partial<Pick<Editor, 'prepare'>> &
+  Pick<
+    Editor,
+    | 'getDoc'
+    | 'undo'
+    | 'redo'
+    | 'setTracking'
+    | 'getParsed'
+    | 'setDoc'
+    | 'setKind'
+    | 'reloadDoc'
+    | 'applyAgentEdit'
+    | 'recordView'
+    | 'recordTracking'
+    | 'setReadOnly'
+  >;
 
 /**
  * What the controller needs of a session: this document in several windows, one of which, the
@@ -310,8 +318,10 @@ export class DocumentController {
     return (
       this.#state.path === null &&
       !this.#state.dirty &&
-      // A document to read is something, though it has no file and nothing unsaved (#1597).
+      // A document to read, or to try the app in, is something, though it has no file and nothing
+      // unsaved (#1597, #2351).
       !this.#state.readOnly &&
+      !this.#state.demo &&
       !this.#isRunLive() &&
       !this.#hasDraft()
     );
@@ -327,7 +337,8 @@ export class DocumentController {
     const before = this.#editor.getDoc();
     let text: string;
     try {
-      text = await this.#host.read(path);
+      // What a .qmd or .Rmd file needs comes while it is read, before a key can reach it (#2237).
+      [text] = await Promise.all([this.#host.read(path), this.#prepare(path)]);
     } catch (error) {
       this.#failToOpen(basename(path), error);
       return;
@@ -364,6 +375,9 @@ export class DocumentController {
     // refuses before reading it; the same for a host that reads it anyway.
     if (!isDocument(file.path))
       return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, file.path);
+    // What a .qmd or .Rmd file needs comes first (#2237); a key typed meanwhile makes the window
+    // no longer untouched, and the file opens in a new one.
+    await this.#prepare(file.path);
     if (this.untouched) {
       this.#load(file.path, file.text);
       return;
@@ -398,7 +412,18 @@ export class DocumentController {
    * window is editable.
    */
   async showReadOnly(name: string, text: string): Promise<void> {
-    if (await this.#confirmReplace()) this.#load(null, text, text, name);
+    if (await this.#confirmReplace()) this.#load(null, text, text, { name, mode: 'readOnly' });
+  }
+
+  /**
+   * Shows `text` as a document to try the app in, under `name` (#2351): the app's own, edited as
+   * any document is, with Track Changes as the window has it. It has no file, and its edits are
+   * never unsaved: closing and quitting ask nothing about it, nothing saves it by itself, and it is
+   * never a recent document or recovered after a crash, since no file holds it. Save and Save As
+   * ask where to write a copy, which is then an ordinary document in this window.
+   */
+  async showDemo(name: string, text: string): Promise<void> {
+    if (await this.#confirmReplace()) this.#load(null, text, text, { name, mode: 'demo' });
   }
 
   /**
@@ -629,6 +654,8 @@ export class DocumentController {
    * without edits, and the notice that spoke of the edits goes.
    */
   markEdited(text: string = this.#editor.getDoc()): void {
+    // The document to try the app in has nothing to save, whatever is typed in it (#2351).
+    if (this.#state.demo) return;
     const dirty =
       this.#session?.leading === false ? lf(text) !== lf(this.#base) : text !== this.#base;
     const disk = this.#disk;
@@ -1155,12 +1182,23 @@ export class DocumentController {
     }
   }
 
+  /** Loads what a document at `path` needs before it is edited (`Editor.prepare`); never rejects. */
+  #prepare(path: string): Promise<void> {
+    const dialect = markdownDialect(path);
+    return dialect && this.#editor.prepare ? this.#editor.prepare(dialect) : Promise.resolve();
+  }
+
   /**
    * Shows `text` as the document at `path`, the text of the file. `saved` is what the document
    * counts as saved, which is `text` unless it starts with unsaved edits: an untitled document made
    * with text starts from an empty one (`createWith`), and the text is its edit.
    */
-  #load(path: string | null, text: string, saved: string = text, readOnlyAs?: string): void {
+  #load(
+    path: string | null,
+    text: string,
+    saved: string = text,
+    own?: { name: string; mode: 'readOnly' | 'demo' },
+  ): void {
     this.#generation++;
     this.#diskSteps = 0;
     this.#lastMerge = null;
@@ -1176,18 +1214,19 @@ export class DocumentController {
     );
     const everyone = this.#editor.getParsed().ledger.tracking === 'everyone';
     // A document to read: made so before the window is told what it holds.
-    if (readOnlyAs !== undefined) this.#editor.setReadOnly(true);
+    if (own?.mode === 'readOnly') this.#editor.setReadOnly(true);
     // A file that asks everyone to track changes says so, as news (#1556).
     const told = everyone
       ? { notice: TRACKING_FOR_EVERYONE, noticeKind: 'news' as const }
       : { notice: null };
     this.#state = {
       path,
-      name: readOnlyAs ?? (path === null ? UNTITLED : basename(path)),
+      name: own?.name ?? (path === null ? UNTITLED : basename(path)),
       dirty: text !== saved,
       ...told,
       writing: this.#agentPending > 0,
-      ...(readOnlyAs !== undefined ? { readOnly: true } : {}),
+      ...(own?.mode === 'readOnly' ? { readOnly: true } : {}),
+      ...(own?.mode === 'demo' ? { demo: true } : {}),
     };
     this.#onState(this.#state);
     this.#watch(path);
@@ -1201,6 +1240,8 @@ export class DocumentController {
     // The copy of a document to read is an ordinary document (#1597).
     const wasReadOnly = this.#state.readOnly === true;
     if (wasReadOnly) this.#editor.setReadOnly(false);
+    // And so is the copy of the document to try the app in (#2351).
+    const wasDemo = this.#state.demo === true;
     this.#update({
       path,
       name: basename(path),
@@ -1208,6 +1249,7 @@ export class DocumentController {
       dirty: this.#editor.getDoc() !== text,
       notice: null,
       ...(wasReadOnly ? { readOnly: false } : {}),
+      ...(wasDemo ? { demo: false } : {}),
     });
   }
 

@@ -5,7 +5,7 @@
 // formats, Cancel leaves the text as it was. No refusal where the offer can be made.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor, undo, type UntrackedAnswer } from '@redlines/editor';
-import { acceptMarks, applyChanges, parse, rejectMarks } from '@redlines/format';
+import { acceptMarks, applyChanges, encodePayload, parse, rejectMarks } from '@redlines/format';
 import { readHtml } from '../../../packages/format/src/micromark-read.ts';
 import { createFormatting } from './index.ts';
 
@@ -378,4 +378,22 @@ describe('a block type on a block whose whole text a pending insertion holds, wi
       void acceptMarks;
     });
   }
+});
+
+describe("a format that accepts a replacement holding another person's pending changes (#2325)", () => {
+  // Claude made Bo's new paragraph a heading: its replacement holds Bo's insertion and break,
+  // which accepting it settles. The question names them, as the card does.
+  const OLD =
+    'The keeper trims the wicks<!--ins t2nq--> before the ships.<!--split pgxz-->\n\nCotton wicks<!--/t2nq--> burn cleaner.';
+  const HELD = `# Harbor office\n\n<!--sub k3x9 ${encodePayload(OLD)}-->\n\nThe keeper trims the wicks before the ships.\n\n## Cotton wicks burn cleaner.<!--/k3x9-->\n\nThe log is kept in the drawer.\n\n<!-- redlines\nversion: 1\npeople:\n  bo: {name: Bo Chen}\n  claude-ada: {name: Claude, agent: true, for: ada}\nmarks:\n  k3x9: {by: claude-ada, at: 2026-11-30T09:00Z}\n  t2nq: {by: bo, at: 2026-11-30T09:00Z}\n  pgxz: {by: bo, at: 2026-11-30T09:00Z}\n-->\n`;
+
+  it('names the held changes in the question', async () => {
+    const { editor, asked } = mount(HELD, around(HELD, 'Cotton wicks'), ['cancel']);
+    expect(editor.commands.run('format.bold')).toBe(true);
+    await settle();
+    expect(asked.map((one) => one.title)).toEqual([
+      "Making this edit accepts Claude's 1 pending change in this selection, which also holds 2 pending changes by Bo Chen. Make the text bold?",
+    ]);
+    expect(editor.getDoc()).toBe(HELD);
+  });
 });
