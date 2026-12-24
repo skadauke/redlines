@@ -108,6 +108,7 @@ import {
   returnAnnotation,
   setOpenEffect,
   takeBack,
+  takeBackChanges,
 } from './open.ts';
 
 /** Where a key's caret goes, once the tracked layer has written its edits (see `KeyEdit`). */
@@ -1450,11 +1451,23 @@ const richReturnAtEnd = blockKey((view) => {
   const held =
     open?.line === true && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
   if (held) {
+    // Where the file has the caret: at the end of the text the first hard break followed. The
+    // take-back of a Return puts it back where it was before that Return, which after a hard break
+    // whose text ends in a marker is past the break (#2449's second review).
+    const back = takeBackChanges(view.state);
+    const file = back?.apply(view.state.doc);
+    const at = back?.mapPos(main.head, -1);
     if (!takeBackEmptyLine(view)) return true;
     for (let more = 0; more < 100 && onOpenLine(view.state); more++) {
       if (!takeBack(view, 'delete.selection', undefined, 'none')) break;
     }
-    const edit = cmdReturnEdit(view.state);
+    // (Planned from the caret there, not moved to it: a step of the caret alone would end the step
+    // to undo.)
+    const from =
+      file && at !== undefined && view.state.doc.eq(file) && view.state.selection.main.head !== at
+        ? view.state.update({ selection: EditorSelection.cursor(at) }).state
+        : view.state;
+    const edit = cmdReturnEdit(from);
     return edit
       ? applyKeyEdit(view, { ...edit, userEvent: 'delete.selection', join: true, record: true })
       : true;
