@@ -1203,6 +1203,7 @@ function tokenize(typed: string, linePrefix: string, where?: TypedAt): Token[] {
   const { tokens } = read;
   if (where) wholeIndentedCode(tokens, linePrefix, where, eol);
   if (where && isPandoc()) wholeDivs(tokens, linePrefix, where);
+  if (where) breaksAsFileReads(tokens);
   return tokens;
 }
 
@@ -1310,12 +1311,6 @@ function readTokens(
       // with them (`linePrefixAt`): so does its break, which takes them on the next line (#2415).
       const line = linePrefix + typed.slice(0, start);
       prefix = linePrefixAt(line, line.length);
-    } else if (at > 0 && lineStarts && /^[ \t]/.test(typed.slice(at, start))) {
-      // A later typed line led by white space: the file reads its break with the line's whole
-      // prefix, its white space too (`breakEnd`), and so does the writer, which takes as much of the
-      // next line's indentation (a third line of four spaces in a lazy quote, #2444's review).
-      const line = prefix + typed.slice(at, start);
-      prefix = linePrefixAt(line, line.length);
     }
     const length = breakLength(prefix, typed.slice(start), true, itemIndent);
     // Whether the line after the break opens a div once the break takes the item's indentation (a
@@ -1374,6 +1369,34 @@ function wholeDivInItem(tokens: Token[], linePrefix: string, where: TypedAt): bo
     tokens[i + 1] = { ...next, text: token.brk.slice(length) + next.text };
   }
   return true;
+}
+
+/**
+ * A break after a typed line led by white space that is no code (a later line of a paragraph,
+ * lazily in a quote): the file reads the break with that line's whole prefix, its white space too
+ * (`breakEnd`), and so takes as much of the next line's indentation. The tokens give the break
+ * that much, so that the writer and the reader agree on its length (a third line of four spaces
+ * in a quote with no space after `>`, the review of #2444).
+ */
+function breaksAsFileReads(tokens: Token[]): void {
+  for (let i = 2; i + 1 < tokens.length; i++) {
+    const brk = tokens[i];
+    const line = tokens[i - 1];
+    const next = tokens[i + 1];
+    const before = tokens[i - 2];
+    if (!brk || !('brk' in brk) || !line || !('text' in line) || line.fence) continue;
+    if (!next || !('text' in next) || next.fence || !before || !('brk' in before)) continue;
+    if (!/^[ \t]/.test(line.text)) continue;
+    const taken = before.brk.slice(before.brk.lastIndexOf('\n') + 1);
+    const whole = taken + line.text;
+    const prefix = linePrefixAt(whole, whole.length);
+    const length = breakLength(prefix, brk.brk + next.text, true);
+    if (length <= brk.brk.length) continue;
+    const more = next.text.slice(0, length - brk.brk.length);
+    if (!/^[ \t]+$/.test(more)) continue;
+    tokens[i] = { brk: brk.brk + more, prefix };
+    tokens[i + 1] = { ...next, text: next.text.slice(more.length) };
+  }
 }
 
 /** Whether a line break holds a blank line. */
