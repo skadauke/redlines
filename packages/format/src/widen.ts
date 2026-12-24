@@ -558,20 +558,61 @@ function widenIn(
       );
     }
     gaveUp = undefined;
-    const done = tryRung(
-      text,
-      parsed,
-      view,
-      intended,
-      sorted,
-      closed,
-      ctx,
-      id,
-      index,
-      blocks,
-      region,
-      whole !== undefined,
-    );
+    // A block of one line whose container's marker the edit takes off (Backspace in front of a
+    // heading's `#` in a quote or an item): its line, from the line's start, before the container
+    // around it, which can hold another person's mark further down (#2496).
+    const lineRung = lineOutOfContainer(text, parsed, closed, sorted, view, ctx.author.handle);
+    // A task's text, after its box, where the edits are all after it: the box stays in front of the
+    // opener, where a reader with GFM's task lists draws it (format §3.3, #2043). Else the item
+    // from its box on, as before.
+    const box = lineRung
+      ? undefined
+      : afterBox(text, parsed, closed, sorted, view, ctx.author.handle);
+    const done =
+      (lineRung &&
+        tryRung(
+          text,
+          parsed,
+          view,
+          intended,
+          sorted,
+          lineRung,
+          ctx,
+          id,
+          index,
+          blocks,
+          region,
+          whole !== undefined,
+        )) ||
+      (box &&
+        tryRung(
+          text,
+          parsed,
+          view,
+          intended,
+          sorted,
+          box,
+          ctx,
+          id,
+          index,
+          blocks,
+          region,
+          whole !== undefined,
+        )) ||
+      tryRung(
+        text,
+        parsed,
+        view,
+        intended,
+        sorted,
+        closed,
+        ctx,
+        id,
+        index,
+        blocks,
+        region,
+        whole !== undefined,
+      );
     if (!done && gaveUp === 'heading-run') ownLine.add(span);
     // The unit with the block after it is kept only where micromark reads its file as the newest
     // view (the check of the oracle's reader), else the ladder ends in an alert.
@@ -648,6 +689,131 @@ function widenIn(
     undefined,
     others({ from: sourceFrom, to: sourceTo }),
   );
+}
+
+/**
+ * The rung of a block of one line from its line's start, its container's prefix in it, where the
+ * edits take some of that prefix off and stay on the line, and another person has a mark further
+ * down in the container (#2496): the line's own replacement leaves their mark outside it. Undefined
+ * for any other rung.
+ */
+function lineOutOfContainer(
+  text: string,
+  parsed: Parsed,
+  rung: Rung,
+  edits: readonly TextChange[],
+  view: ReturnType<typeof newestView>,
+  author: string,
+): Rung | undefined {
+  if (rung.kind !== 'block' || rung.units.length !== 1 || !/[>*+\-\d]/.test(rung.prefix)) {
+    return undefined;
+  }
+  const line = text.slice(rung.lineFrom, rung.to);
+  if (/[\r\n]/.test(line)) return undefined;
+  const lineFrom = view.map.fromSource(rung.lineFrom);
+  const from = view.map.fromSource(rung.from);
+  const to = view.map.fromSource(rung.to);
+  // Only where the edits take marks off the line and type nothing in their place (Backspace), on a
+  // heading's line or a line in a quote: not a Tab, a list type, or an item's own first line, whose
+  // rungs the ladder has as before.
+  if (!edits.some((edit) => edit.from < from && edit.to > edit.from)) return undefined;
+  if (edits.some((edit) => edit.from < from && edit.insert !== '')) return undefined;
+  const heading = /^#{1,6}(?:[ \t]|$)/.test(text.slice(rung.from, rung.to));
+  if (!heading && !rung.prefix.includes('>')) return undefined;
+  if (edits.some((edit) => edit.from < lineFrom || edit.to > to || /[\r\n]/.test(edit.insert))) {
+    return undefined;
+  }
+  // A paragraph taken out of a quote into the list item that holds the quote, where the quote's
+  // next line is its mark alone: the edit leaves a blank line there, and the line's own replacement
+  // the quote mark, so the item would be tight, and read otherwise. A heading reads alike either way.
+  const quote = rung.prefix.lastIndexOf('>');
+  if (quote >= 0 && /(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(rung.prefix.slice(0, quote)) && !heading) {
+    const mark = rung.prefix
+      .slice(0, quote + 1)
+      .replace(/[-*+]|\d{1,9}[.)]/g, (marker) => ' '.repeat(marker.length))
+      .trimStart();
+    const next = /\r?\n[ \t]*/y;
+    next.lastIndex = rung.to;
+    if (next.test(text)) {
+      const after = text.slice(next.lastIndex).match(/^[^\r\n]*/)?.[0] ?? '';
+      if (after.startsWith(mark) && /^[ \t]*$/.test(after.slice(mark.length))) return undefined;
+    }
+  }
+  const end = topBlockEnd(text, rung.to);
+  const theirs = parsed.marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some((segment) => segment.open.from >= rung.to && segment.open.from < end),
+  );
+  if (!theirs) return undefined;
+  return { ...rung, from: rung.lineFrom, prefix: '', parent: undefined };
+}
+
+/**
+ * The end of the top-level block whose line ends at `at`: the start of the first line after it
+ * that starts at the margin with text that no container marks, or the line after a blank line
+ * that has no indent or quote mark. Read line by line, LF or CRLF.
+ */
+function topBlockEnd(text: string, at: number): number {
+  const ends = /\r?\n/g;
+  ends.lastIndex = at;
+  let blank = false;
+  for (let match = ends.exec(text); match; match = ends.exec(text)) {
+    const from = match.index + match[0].length;
+    const next = text.indexOf('\n', from);
+    const line = text.slice(from, next < 0 ? text.length : next).replace(/\r$/, '');
+    if (line.startsWith('<!-- redlines')) return from;
+    if (/^[ \t]*$/.test(line)) {
+      blank = true;
+      continue;
+    }
+    const marked = /^(?:[ \t]|>|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$))/.test(line);
+    if (!marked || (blank && !/^(?:[ \t]|>)/.test(line))) return from;
+    blank = false;
+    ends.lastIndex = from;
+  }
+  return text.length;
+}
+
+/**
+ * The rung of a task item's text, or of its first block, after its box and the white space after it,
+ * where no edit is in front of that: the replacement's opener then stands after the box, as GFM's task lists need it
+ * (format §3.3, #2043). Undefined for any other rung.
+ */
+function afterBox(
+  text: string,
+  parsed: Parsed,
+  rung: Rung,
+  edits: readonly TextChange[],
+  view: ReturnType<typeof newestView>,
+  author: string,
+): Rung | undefined {
+  // (An item, or the first block of one, whose prefix ends in the bullet.)
+  if (!/(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(rung.prefix)) return undefined;
+  const box = /^\[[ xX]\](?:[ \t]+|(?=\r?\n|$))/.exec(text.slice(rung.from, rung.from + 64));
+  if (!box) return undefined;
+  const from = rung.from + box[0].length;
+  const viewFrom = view.map.fromSource(from);
+  // (White space typed right after the box is the text's start, which the opener on its own line
+  // would leave out: that edit takes the box in, as before.)
+  if (
+    edits.some(
+      (edit) => edit.from < viewFrom || (edit.from === viewFrom && /^\s/.test(edit.insert)),
+    )
+  ) {
+    return undefined;
+  }
+  // Not over another person's mark, or a comment, in the text after the box: the rung after it
+  // would take that in, where the rung with the box refuses or asks (the review of #2522).
+  const range = { from, to: rung.to };
+  if (
+    parsed.marks.some(
+      (mark) => (mark.kind === 'cmt' || mark.entry.by !== author) && touches(mark, range),
+    )
+  ) {
+    return undefined;
+  }
+  return { ...rung, from, prefix: rung.prefix + box[0] };
 }
 
 /**
@@ -2235,6 +2401,62 @@ export function breakAfterIndent(text: string, edits: readonly TextChange[]): bo
   });
 }
 
+/** Whether Return at an item's text start goes in front of another person's opener there, and the
+ * reads that let it (#2406); off only in a test that compares with the writes before it. */
+let beforeTheirs = true;
+
+/** Whether `withoutBeforeTheirs` is not running. */
+export function itemStartBeforeTheirs(): boolean {
+  return beforeTheirs;
+}
+
+/** `run` as the writer wrote before #2406. */
+export function withoutBeforeTheirs<T>(run: () => T): T {
+  const was = beforeTheirs;
+  beforeTheirs = false;
+  try {
+    return run();
+  } finally {
+    beforeTheirs = was;
+  }
+}
+
+/** An item's line with nothing after its prefix but a pending change's opener and its carrier: its
+ * prefix and the opener's id. Not a task's: the new item's box with nothing after it is text to
+ * micromark, and a box where the split follows it, so that line reads otherwise whichever side of
+ * the opener the caret is (#2500). */
+const OPENER_ALONE_ON_ITEM =
+  /^([ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+)<!--(?:ins|del|sub) ([a-z0-9]{4})\b[^]*?-->\r?\n$/;
+
+/** A Return that types a new item: a line break, the containers' prefix, an item's marker. */
+const NEW_ITEM_TYPED = /^\r?\n[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?$/;
+
+/**
+ * Where Return typed after the carrier of another person's opener alone on an item's line goes (as
+ * the format writes a change typed at an item's text start, `- <!--ins k3x9-->⏎  ‸Z…`): in front of
+ * the opener, the same place to the eye, where the caret on the opener's other side puts the
+ * split, so that both are written and judged alike (#2406). `theirs` says whether a mark is another
+ * person's; without it, the write `changes` must have put the author's split there. Undefined for
+ * any other edit.
+ */
+export function theirItemFront(
+  text: string,
+  edit: TextChange,
+  theirs: ((id: string) => boolean) | readonly TextChange[],
+): number | undefined {
+  if (!beforeTheirs || edit.from !== edit.to || !NEW_ITEM_TYPED.test(edit.insert)) return undefined;
+  const start = lineStart(text, edit.from);
+  if (start === 0 || !/^[ \t>]*$/.test(text.slice(start, edit.from))) return undefined;
+  const above = lineStart(text, start - 1);
+  const found = OPENER_ALONE_ON_ITEM.exec(text.slice(above, start));
+  if (!found) return undefined;
+  const front = above + found[1]!.length;
+  if (typeof theirs === 'function') return theirs(found[2]!) ? front : undefined;
+  return theirs.some((change) => change.from === front && change.insert.startsWith('<!--split '))
+    ? front
+    : undefined;
+}
+
 /**
  * Whether an edit types a line break (an insertion that starts with one) right after the white
  * space that starts a line of a container (an item's later paragraph, a nested item's text): the
@@ -2461,13 +2683,17 @@ function containerStart(text: string, from: number): number {
     if (!indented && !ITEM_START.test(text.slice(from, from + 12))) return from;
     // Back over the blank lines above to the end of the paragraph before them, then to its start:
     // each pass moves up, past at least one line that is not blank.
+    // (Back over a blank line's spaces too: from inside a blank line that holds its indentation,
+    // `blankBefore` finds that blank line itself, which ends at `from`, #2558.)
     let end = from;
     while (end > 0 && (text[end - 1] === '\n' || text[end - 1] === '\r')) end--;
     if (end === from) return from;
+    while (end > 0 && /[ \t\r\n]/.test(text[end - 1]!)) end--;
     let above = end > 0 ? (blankBefore(text, end - 1)?.to ?? 0) : 0;
     while (text[above] === '\n' || text[above] === '\r') above++;
     // An item's line goes on up only while the paragraph above is of its list.
     if (!indented && !listy(text, above)) return from;
+    if (above >= from) return from;
     from = above;
   }
 }
@@ -2489,7 +2715,10 @@ function containerEnd(text: string, from: number, to: number, limit = text.lengt
     const indented = text[next] === ' ' || text[next] === '\t';
     if (!indented && !(inList && ITEM_START.test(text.slice(next, next + 12)))) return to;
     const after = blankAfter(text, next)?.from;
-    to = after === undefined || after > limit ? limit : after;
+    const further = after === undefined || after > limit ? limit : after;
+    // (Each pass moves down: `blankAfter` from past the line breaks is after them.)
+    if (further <= to) return to;
+    to = further;
   }
 }
 
