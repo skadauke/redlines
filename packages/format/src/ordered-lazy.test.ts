@@ -10,7 +10,7 @@ import { applyChanges } from './changes.ts';
 import { EditError } from './errors.ts';
 import { pendingInTheWay } from './track.ts';
 import { parse } from './parse.ts';
-import { ada, context, file } from './test-helpers.ts';
+import { ada, context, file, problemsOf } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
 import { unitsOf, type Unit } from './widen-units.ts';
 
@@ -96,6 +96,36 @@ describe('#2445: a write on such a line takes no other person’s mark in', () =
     ).toBe(
       '1.   pa <!--sub q7mt old-->new<!--/q7mt--> ra\n    <!--sub zbb9 # cd ef-->\n    x# cd ef<!--/zbb9-->\n\n',
     );
+  });
+
+  // Bo's marks far from the edit, a block before and a block after it: the write keeps them and
+  // their entries in the ledger (#2598's rule: a mark without its entry reads as nobody's).
+  it('Bo’s marks a block before and a block after keep their entries', () => {
+    const far = (line: string) =>
+      `Bo <!--ins k3x9-->far<!--/k3x9--> above.\n\n1.   pa ra\n    ${line}\n\nBelow <!--del w2rf gone-->here.\n`;
+    for (const line of ['‸# cd ef', '‸> cd ef', '‸2. cd ef', '# cd‸ ef']) {
+      const body = far(line);
+      const text = file(body.replace('‸', ''), { k3x9: 'bo', w2rf: 'bo' });
+      const at = body.indexOf('‸');
+      const { changes } = trackedEdits(
+        text,
+        [{ from: at, to: at, insert: 'x' }],
+        context(ada, ['zbb9', 'zcb9']),
+      );
+      // First, the file before the edit holds both of his marks, with their entries, and no
+      // problem: a far mark that isn't one would prove nothing.
+      const start = parse(text);
+      expect(problemsOf(start), line).toEqual([]);
+      for (const id of ['k3x9', 'w2rf']) {
+        expect(start.marks.find((mark) => mark.id === id)?.entry.by, `${line} ${id}`).toBe('bo');
+      }
+      const after = parse(applyChanges(text, changes));
+      expect(problemsOf(after), line).toEqual([]);
+      for (const id of ['k3x9', 'w2rf']) {
+        expect(after.marks.find((mark) => mark.id === id)?.entry.by, `${line} ${id}`).toBe('bo');
+      }
+      expect(after.marks.filter((mark) => mark.entry.by === 'ada').length, line).toBeGreaterThan(0);
+    }
   });
 
   it('where only the paragraph’s replacement would do, and it holds Bo’s mark: his to accept', () => {
