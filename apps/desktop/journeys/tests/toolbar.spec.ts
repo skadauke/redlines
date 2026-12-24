@@ -170,6 +170,10 @@ test.describe('the toolbar @views', () => {
     await toolbar(j).locator('.rl-toolbar-top', { hasText: 'Format' }).hover();
     await expect(menu.locator('.rl-toolbar-menu-head')).toHaveText('Format');
     await j.shot('format-menu');
+    // The Edit menu holds Paste as Plain Text, as the menu bar's Edit menu does (#2358).
+    await toolbar(j).locator('.rl-toolbar-top', { hasText: 'Edit' }).hover();
+    await expect(menu.locator('.rl-toolbar-menu-head')).toHaveText('Edit');
+    await j.shot('edit-menu');
     await j.press('Escape');
     await expect(menu).toBeHidden();
     await expect(toolbar(j)).toBeVisible();
