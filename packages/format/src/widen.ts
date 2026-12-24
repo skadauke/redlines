@@ -2258,6 +2258,11 @@ export function stretchReplacement(
   const start = lineStart(text, edit.from);
   const prefix = text.slice(start, edit.from);
   if (/<!--/.test(prefix)) return undefined;
+  // (not where the selection ends in an item's line: the rest of that item would leave it)
+  const ending = text.slice(lineStart(text, edit.to), edit.to).replace(/^[ \t>]*/, '');
+  if (lineStart(text, edit.to) !== start && /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(ending)) {
+    return undefined;
+  }
   // (the paragraph's end: the end of the edit's line, and the lines after it that go on with its
   // text, behind the same quote markers, until a blank line or a line that starts an item; or
   // another person's mark)
@@ -2304,6 +2309,9 @@ export function stretchReplacement(
   if (payloadMarksOf(parse(done)).length > 0 || readsOtherMicromark(text, changes, true)) {
     return undefined;
   }
+  // (its newest view is the edit's, and rejecting it gives the file back, byte for byte)
+  if (newestView(done).text !== newestView(applyChanges(text, [edit])).text) return undefined;
+  if (applyChanges(done, reject(done, id)) !== text) return undefined;
   const from = blankBefore(done, Math.max(0, edit.from - 2))?.from ?? 0;
   const to = edit.from + written.length;
   if (ordersReadNear(done, from, to) !== 'alike' || ordersDifferNear(done, from, to)) {
