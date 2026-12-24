@@ -1771,8 +1771,9 @@ Tables take their interaction from Google Docs and their tracked changes from Wo
   insertion adds as many rows as the selection touches, with the caret in the first new cell;
   deletion takes the rows the selection touches and puts the caret in the row that is then there;
   moving takes them one place, and they stay selected. A handle shows in the left margin beside
-  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px) at the
-  table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
+  the row under the pointer, while the pointer is over the table: a small pill (6 × 22 px at 100%
+  text; a table's and a picture's handles follow the text size between 75% and 150%, on whole
+  pixels, #2357, docs/widgets.md) at the table's left edge (its reach, 14 px wide, ends 2 px from it), over the change bars' strip and inside the window, which keeps
   its size and turns a light gray when the pointer is over it, in a
   layer over the editor that assistive technology does not see (the menu bar has every command); a
   click selects that row alone (⇧ extends) when it is released, even inside a selection, and a right-click selects it and opens the
