@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { EditorState } from '@codemirror/state';
-import { baseTitle, parsedField, type Editor } from '@redlines/editor';
+import { baseTitle, IN_PLAIN, parsedField, type Editor } from '@redlines/editor';
 import { parse } from '@redlines/format';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { highlightsAt, highlightTitle } from './highlight.ts';
@@ -264,9 +264,7 @@ describe('the Highlight command', () => {
       expect(editor.commands.run(HIGHLIGHT_COMMAND)).toBe(false);
       shortcut(editor, 'H', { shiftKey: true, keyCode: 72 });
       expect(notices).toHaveLength(2);
-      expect(notices[0]).toBe(
-        "A highlight can't be made or removed in Plain. Switch to Clean or Redlines.",
-      );
+      expect(notices[0]).toBe(IN_PLAIN);
       expect(doc(editor)).toBe(text);
       expect(editor.getUiState().view).toBe('raw');
       // In Plain the command is a plain "Highlight", with no check: nothing it does is on offer.
