@@ -158,6 +158,7 @@ describe('the review of #2395', () => {
     ['- one⏎- ‸two⏎- three⏎', undefined],
     ['- one⏎- t‸wo⏎- three⏎', undefined],
     ['1. one⏎2. t‸wo⏎3. three⏎', undefined],
+    ['- o⟦ne⏎- tw⟧o⏎- three⏎', undefined],
     ['- one⏎- <ins>bob </ins>t‸wo⏎- three⏎', 'bo'],
     ['- one<ins>bob</ins>⏎- two‸⏎- three⏎', 'bo'],
   ] as const) {

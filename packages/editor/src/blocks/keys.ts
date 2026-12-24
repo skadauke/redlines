@@ -820,7 +820,15 @@ export function pasteListItems(
   // join); the step keeps the name of the first, Paste. The plan was made on the text without the
   // selection above; where it is gone after the real deletion, or isn't made, the text goes in.
   const items = planListPaste(view.state, pasted, clock);
-  if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
+  // With Track Changes on, the items and what followed them as one insertion, as at a caret.
+  const trailing = pasted.at(-1)?.trailing;
+  const whole =
+    items && trailing && view.state.field(trackingField, false)
+      ? planItemsWithRest(view.state, items, pasted, clock)
+      : null;
+  if (whole && step({ ...whole, userEvent: 'delete.selection', join: true })) {
+    caretAfterItems(view, pasted, trailing!);
+  } else if (step(items && { ...items, userEvent: 'delete.selection', join: true })) rest();
   else asText();
   return finish(deleted);
 }
