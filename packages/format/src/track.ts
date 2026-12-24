@@ -7797,8 +7797,10 @@ function definitionReadsOtherwise(
 
 /** Whether `changes` hold a mark of a person other than `author` in the old text of a payload:
  * deciding the author's change would decide theirs. */
-/** A list item's line, anywhere in a text: its container's prefix and its marker. */
-const LIST_LINE = /(?:^|\n)[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
+/** A line that is an item holding an item, the first's marker and the second's (`- *`, `> 1. -`). */
+const ITEM_IN_ITEM = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+(?:[-*+]|\d{1,9}[.)])(?:[ \t].*)?$/;
+/** Markers, left out of a line where its text is read. */
+const MARKERS = /<!--(?:(?!-->)[^])*-->/g;
 
 /**
  * An ordinary key (text typed at the caret, a line break with it where the editor writes the item
@@ -7808,7 +7810,7 @@ const LIST_LINE = /(?:^|\n)[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
  * folded into the author's. The write that leaves their marks out of its old text
  * (`theirsKeptOut`), where one reads right; otherwise the key is asked about, in words that name
  * whose change it would take in, and the editor offers to make it without tracking, which keeps
- * their change as it is; asked only where the replacement is of a list's lines. Undefined where the key is no ordinary one or the replacement holds none
+ * their change as it is; asked only where the key leaves an item holding an item. Undefined where the key is no ordinary one or the replacement holds none
  * of theirs: the replacement stands.
  */
 function keyKeepsTheirsOut(
@@ -7823,6 +7825,14 @@ function keyKeepsTheirsOut(
   // (a table's cells keep their own rule: the table's replacement holds marks in its cells, and
   // every order of deciding them reads alike, format §3.12)
   if (scopeOf(text, edit.from, edit.to) === 'cell') return undefined;
+  // Only where the key leaves an item that holds an item (`- *`, #2462). Elsewhere a
+  // replacement that holds their marks, every order of deciding them reading alike, is the form
+  // format §3.12 gives a key beside them (#265, #2311), and stays.
+  // (the line the key leaves, its markers left out)
+  const typed = applyChanges(text, edits);
+  const end = edit.from + edit.insert.length;
+  const keyed = typed.slice(lineStart(typed, end), lineEnd(typed, end)).replace(MARKERS, '');
+  if (!ITEM_IN_ITEM.test(keyed)) return undefined;
   const { author } = again();
   const parsed = parse(text);
   const theirs = parsed.marks.filter((mark) => mark.entry.by !== author.handle);
@@ -7846,15 +7856,6 @@ function keyKeepsTheirsOut(
     const next = after.indexOf('\n\n', to);
     if (ordersReadNear(after, first, next < 0 ? to : next + 2) === 'alike') return kept;
   }
-  // Asked only where the replacement is of a list's lines (#2462). A paragraph's replacement that
-  // holds their marks, every order of deciding them reading alike, is the form format §3.12 gives a
-  // key beside them (#265), and stays.
-  const ofList = whole.changes.some(
-    (change) =>
-      change.to > change.from &&
-      LIST_LINE.test(text.slice(lineStart(text, change.from), change.to)),
-  );
-  if (!ofList) return undefined;
   const named = [
     ...new Set(
       theirs.filter((mark) => held.includes(mark.id)).map((mark) => nameOf(parsed, mark, author)),
