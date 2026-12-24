@@ -65,8 +65,10 @@ import {
   type InlineFormat,
   type MarkRange,
   newId,
+  drainAnchorNotices,
   drainWidenings,
   parse,
+  pendingInTheWay,
   type Person,
   type Range,
   TAKES_IN,
@@ -995,6 +997,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    */
   const notice = (message: string) => {
     noticed++;
+    // A refusal: what a write tried and did not make is not told.
+    drainAnchorNotices();
     if (options.refuse) options.refuse(message);
     else options.notice(message);
   };
@@ -1034,6 +1038,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
       userEvent,
       scrollIntoView: true,
     });
+    // Code that took another person's highlight or comment out to its edges says so (#2493).
+    for (const said of drainAnchorNotices(view.state.doc.toString())) options.notice(said);
     // A tracked change made in Clean shows in the markup view, as typing does.
     if (tracked && view.state.doc !== before && view.state.field(viewModeField) === 'clean') {
       view.dispatch({ effects: setViewModeEffect.of(view.state.facet(markupViewFacet)) });
@@ -1143,6 +1149,27 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
    * without tracking?"), and Make Edit makes it (#1601). False where it isn't asked, and the
    * refusal stands.
    */
+  /** "Bo Chen's", "Bo Chen's and Cy Diaz's": whose `ids` are, by the ledger; empty where none is
+   * known. */
+  const ownersOfMarks = (ids: readonly string[] | undefined): string => {
+    if (!ids?.length) return '';
+    const read = parse(view.state.doc.toString());
+    const names: string[] = [];
+    for (const id of ids) {
+      const by = read.ledger.marks[id]?.by;
+      if (!by) continue;
+      const name =
+        by === 'unknown'
+          ? 'an unknown author'
+          : (read.ledger.people.find((person) => person.handle === by)?.name ?? by);
+      if (!names.includes(name)) names.push(name);
+    }
+    const owners = names.map((name) => `${name}'s`);
+    return owners.length > 2
+      ? `${owners.slice(0, -1).join(', ')} and ${owners.at(-1)}`
+      : owners.join(' and ');
+  };
+
   const askedUntracked = (
     error: EditError,
     request: Pick<FormatRequest, 'ranges' | 'op' | 'compose'>,
@@ -1152,8 +1179,16 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     if (!view.state.field(trackingField)) return false;
     const { op } = request;
     const level = op.kind === 'quote' && (op.deeper === true || !op.on);
-    const what = untrackedWhat(error.message);
+    let what = untrackedWhat(error.message);
     if (what === undefined) return false;
+    // A replacement that would hold another person's change: the question names whose, and that
+    // it stays as it is (#2488).
+    const whose = error.message === TAKES_IN ? ownersOfMarks(error.marks) : '';
+    if (whose) {
+      const one = error.marks!.length === 1;
+      what = `This change can't be tracked apart from ${whose} ${one ? 'pending change' : `${error.marks!.length} pending changes`} next to it.`;
+      detail ??= one ? `${whose} change stays as it is.` : `${whose} changes stay as they are.`;
+    }
     // A quote's level names the pending changes it can't keep apart, and whose (#2423).
     const named = level
       ? heldInQuote(request.ranges[0]?.from ?? view.state.selection.main.from)
@@ -1211,7 +1246,11 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     // they leave, or, where no tracked write holds there, as Track Changes off makes it. Another
     // person's changes are never accepted for it (#2043).
     const tracking = state.field(trackingField);
-    if (tracking && (refusal?.message !== TAKES_IN || !person)) return false;
+    // Except an inline format whose replacement would take in another person's change that nothing
+    // made without tracking keeps either (#2488): theirs is in its way, and they are asked whether
+    // to accept it, as a key asks (`pendingInTheWay`, #1601).
+    const theirs = tracking && !!refusal && pendingInTheWay(refusal);
+    if (tracking && !theirs && (refusal?.message !== TAKES_IN || !person)) return false;
     const writeOn = (doc: string, ranges: readonly Range[], tracked: boolean) => {
       try {
         const made = writeFormat(doc, {
@@ -1231,7 +1270,8 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     };
     const written = (doc: string, ranges: readonly Range[]) =>
       (tracking ? writeOn(doc, ranges, true) : undefined) ?? writeOn(doc, ranges, false);
-    const only = tracking ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
+    const only =
+      tracking && !theirs ? (mark: MarkRange) => mark.entry.by === person.handle : undefined;
     for (const choice of acceptChoices(state, request.ranges, askOf(request.op), only)) {
       const ranges = request.ranges.map((range) => ({
         from: choice.changes.mapPos(range.from, 1),
@@ -1425,6 +1465,7 @@ export function createFormatting(editor: Editor, options: FormattingOptions): ()
     } finally {
       // The question writes nothing: the widenings it queued would be told with the next edit.
       drainWidenings();
+      drainAnchorNotices();
     }
     answers.set(question, said);
     if (answers.size > ANSWERS_KEPT) answers.delete(answers.keys().next().value!);
