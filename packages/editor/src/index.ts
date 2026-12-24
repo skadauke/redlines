@@ -25,6 +25,7 @@ import type {
   Author,
   DocumentKind,
   Editor,
+  EditorCommand,
   EditorOptions,
   MarkdownDialect,
   MetPerson,
@@ -96,6 +97,7 @@ import {
 import { FileView } from './tracked/file-view.ts';
 import { longLines } from './long-lines.ts';
 import { guardCoords } from './coords-guard.ts';
+import { drawnScrollAnchor } from './scroll-anchor.ts';
 import { steadyTextSize } from './text-size.ts';
 import { markdownPreview } from './preview/decorations.ts';
 import { math, mathFacet } from './preview/math.ts';
@@ -764,6 +766,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   // The lines not drawn are counted from a plain line of text, never from one of the document's
   // (#1875), from the first measure on.
   steadyTextSize(view);
+  drawnScrollAnchor(view);
   // A point over lines that are counted and not drawn has a place, where the lookup threw (#1854).
   guardCoords(view);
   shownLook = lookOf(view.state);
@@ -1247,6 +1250,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
       {
         id: 'image.crop',
         title: 'Crop Image',
+        menu: 'image',
+        group: 'edit',
         // ⌘K crops a selected picture; everywhere else it is Link… (#1884).
         shortcut: 'Mod-k',
         keyWhere: (state) => selectedImage(state) !== null,
@@ -1267,11 +1272,20 @@ export function createEditor(parent: HTMLElement, options: EditorOptions): Edito
   if (openImage) {
     // For a host's Image menu (a host that has one gives `openImage`): the image under the caret or
     // in the selection, its size and its alignment.
-    commands.register(imageSizeCommands(options.onNotice));
+    // The menu bar's Format › Image (#2358), in the palette's Image menu's order.
+    commands.register(
+      imageSizeCommands(options.onNotice).map((command): EditorCommand => ({
+        ...command,
+        menu: 'image',
+        group: command.id.startsWith('image.align.') ? 'align' : 'size',
+      })),
+    );
     commands.register([
       {
         id: 'image.edit',
         title: 'Edit Image in Preview',
+        menu: 'image',
+        group: 'edit',
         disabledReason: (state) =>
           localImageAt(state) === null
             ? 'Select an image in the document to edit it in Preview.'
