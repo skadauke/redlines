@@ -1738,9 +1738,7 @@ class HistoryState {
         };
       };
       // As recorded, or made again with its ledger from its notes (`plainWay`).
-      const changes = personal
-        ? event.changes
-        : (back ?? plainWay(event, state));
+      const changes = personal ? event.changes : (back ?? plainWay(event, state));
       const meta = personal ? noted(personal) : noted(changes);
       // A step made again (its ledger from its notes) writes other bytes than it recorded: the
       // steps below are mapped over that difference, as below for a personal one (#2461).
