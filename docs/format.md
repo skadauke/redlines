@@ -5363,6 +5363,14 @@ inside their text and the author's replacement of the space after it with a line
 and, still written as before, which takes their change in too, text typed or pasted at that place
 and the same deletion in front of another person's comment or highlight closer.
 
+**A split at the end of a line of quote marks only, inside the insertion that brings its line**
+(#2526): a paragraph typed under an empty item in a quote, on its second blank line, is written as
+the author's insertion opened at the end of the blank line above and their split right after its
+opener (`> -`⏎`><!--ins d4nj--><!--split thgm-->`⏎`> x<!--/d4nj-->`⏎`>`⏎`> two`). The two are one
+suggestion, in one group, decided together, as the pair above is: alone, the split would leave the
+insertion's opener alone on its line once accepted, and at the start of the text's line once
+rejected. Deciding either of their ids decides both.
+
 A block key (Return, Shift-Return, Backspace, Delete, Tab, Shift-Tab) that is refused is asked about
 the same way, with Track Changes on or off, where accepting the pending changes around the caret
 (in the same order: its unit, then the units next to it) lets the key be made: Delete before an item

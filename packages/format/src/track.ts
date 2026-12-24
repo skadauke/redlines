@@ -6596,12 +6596,15 @@ export function trackedEdits(
   const writeOf = (on: string, asked: readonly TextChange[], made: EditContext): TrackedEdits => {
     let written: TrackedEdits;
     let used: boolean;
+    // A table's writers write again through here (\`withPipes\`, the trial writes of
+    // \`table-widen.ts\`), so each flag is given back as it was on entry, not reset.
+    const usedBefore = underlineClampUsed;
     underlineClampUsed = false;
     try {
       written = writeOnce(on, asked, made);
       used = underlineClampUsed;
     } finally {
-      underlineClampUsed = false;
+      underlineClampUsed = usedBefore;
     }
     if (!used || !readsOtherOnce(on, written.changes)) return written;
     const off = underlineClampOff;
@@ -6610,7 +6613,7 @@ export function trackedEdits(
       return writeOnce(on, asked, recorded.replay());
     } finally {
       underlineClampOff = off;
-      underlineClampUsed = false;
+      underlineClampUsed = usedBefore;
     }
   };
   return withDialect(ctx.dialect, () => {
@@ -6628,6 +6631,13 @@ export function trackedEdits(
       const bare = leadWrittenAsNothing(text, edits, ctx, undefined);
       if (bare) return bare;
       throw error;
+    }
+    // The author's insertion with their split right after its opener, at the end of a line of
+    // quote marks only: the two are one suggestion, decided together (format §3.4, #2526).
+    if (ctx.group === undefined && splitAtMarksLine(text, written, ctx)) {
+      const group = newId(idsIn(text), ctx.random);
+      const again = writeOf(text, edits, { ...recorded.replay(), group });
+      if (splitAtMarksLine(text, again, { ...ctx, group })) written = again;
     }
     const lead = leadWrittenAsNothing(text, edits, ctx, written);
     const kept = () => keptOut(text, edits, ctx, written, writeOf, () => recorded.replay());
@@ -6744,6 +6754,31 @@ function foldsAround(
     'no-legal-placement',
     folded.map((mark) => mark.id),
   );
+}
+
+/**
+ * Whether `written` makes exactly two marks of the author's, an insertion and a split whose opener
+ * stands right after the insertion's, at the end of a line of quote marks only (`><!--ins …--><!--split
+ * …-->⏎> x<!--/…-->`). Decided alone there, the split would leave the opener alone on its line or
+ * at the start of the text's line, so it goes with its insertion as one suggestion (format §3.4,
+ * #2526). With `ctx.group`, both must be of it.
+ */
+function splitAtMarksLine(text: string, written: TrackedEdits, ctx: EditContext): boolean {
+  const before = new Set(parse(text).marks.map((mark) => mark.id));
+  const result = applyChanges(text, written.changes);
+  const made = parse(result).marks.filter((mark) => !before.has(mark.id));
+  const ins = made.find((mark) => mark.kind === 'ins');
+  const split = made.find((mark) => mark.kind === 'split');
+  if (made.length !== 2 || !ins || !split) return false;
+  if (ins.segments.length !== 1 || split.segments.length !== 1) return false;
+  if (![ins, split].every((mark) => mark.entry.by === ctx.author.handle)) return false;
+  if (ctx.group !== undefined && ![ins, split].every((mark) => mark.entry.group === ctx.group)) {
+    return false;
+  }
+  const open = ins.segments[0]!.open;
+  if (split.segments[0]!.open.from !== open.to) return false;
+  const lineStart = result.lastIndexOf('\n', open.from - 1) + 1;
+  return /^(?: {0,3}>[ \t]?)+$/.test(result.slice(lineStart, open.from));
 }
 
 /**
@@ -7218,7 +7253,16 @@ export function fineEdits(
   edits: readonly TextChange[],
   ctx: EditContext,
 ): TrackedEdits {
-  return withDialect(ctx.dialect, () => editsWidening(text, edits, ctx, false));
+  return withDialect(ctx.dialect, () => {
+    const recorded = recordIds(ctx);
+    const written = editsWidening(text, edits, recorded.ctx, false);
+    if (ctx.group !== undefined || !splitAtMarksLine(text, written, ctx)) return written;
+    // The author's insertion with their split right after its opener, at the end of a line of
+    // quote marks only: one suggestion (format §3.4, #2526), as `trackedEdits` writes it.
+    const group = newId(idsIn(text), ctx.random);
+    const again = editsWidening(text, edits, { ...recorded.replay(), group }, false);
+    return splitAtMarksLine(text, again, { ...ctx, group }) ? again : written;
+  });
 }
 
 /** `trackedEdit` as marks at the grain of the edit only (see `fineEdits`). */

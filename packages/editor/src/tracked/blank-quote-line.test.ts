@@ -6,12 +6,13 @@
 import {
   accept,
   applyChanges,
-  EditError,
   newestView,
   parse,
   reject,
   rejectAll,
+  suggestionOf,
 } from '@redlines/format';
+import { problemsOf } from '../../../format/src/test-helpers.ts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, type Editor } from '../index.ts';
 import { parsed } from '../test-editors.ts';
@@ -676,41 +677,81 @@ describe('under an empty item, the bytes written', () => {
 });
 
 // The second blank line under an empty item, `>` or `> ` (#2526's review, round 3): Ada's insertion
-// and Bo's each decided alone give a file that reads as it should, and Bo's insertion stays byte for
-// byte his, outside Ada's. The split inside Ada's insertion, at the end of a blank `>` line, can't
-// be decided before its insertion, as on the Epic's same bytes: the format says so and leaves the
-// file as it is.
-describe('a letter on the second blank line under an empty item, each mark decided alone', () => {
+// and her split right after its opener, at the end of a line of quote marks only, are one
+// suggestion, one group, one card (format §3.4). Deciding either id decides both, as the command
+// line's decision by id does; every order with Bo's insertion, near the edit and far from it,
+// reads as it should, and his marks stay byte for byte his, with their ledger entries (#2598).
+describe('a letter on the second blank line under an empty item, its insertion and split one card', () => {
   const BDF = '<!--ins bdf2-->new<!--/bdf2-->';
+  const FAR = ['<!--ins b5df-->b<!--/b5df-->', '<!--ins b6df-->a<!--/b6df-->'];
+  const BO = ['bdf2', 'b5df', 'b6df'];
   for (const second of ['>', '> '])
     for (const nl of ['\n', '\r\n'])
       it(`\`${second}\`${nl === '\r\n' ? ', CRLF' : ''}`, () => {
         seed = 11;
-        const doc = `> -\n>\n${second}\n> two ${BDF}`;
-        const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n  bdf2: {by: bo, at: 2026-10-31T09:30Z}\n-->\n`;
-        const editor = load((doc + ledger).replaceAll('\n', nl), true);
-        typeAt(editor, editor.view.state.doc.line(3).from, 'x');
+        const doc = `Before ${FAR[0]}.\n\n> -\n>\n${second}\n> two ${BDF}\n\nAfter ${FAR[1]}.`;
+        const entries = BO.map((id) => `  ${id}: {by: bo, at: 2026-10-31T09:30Z}\n`).join('');
+        const ledger = `\n\n<!-- redlines\nversion: 1\nmarks:\n${entries}-->\n`;
+        const start = (doc + ledger).replaceAll('\n', nl);
+        const editor = load(start, true);
+        typeAt(editor, editor.view.state.doc.line(5).from, 'x');
         const text = editor.getDoc();
         const body = (file: string) => file.split(`${nl}${nl}<!-- redlines`)[0]!;
-        const original = (file: string) => body(applyChanges(file, rejectAll(file)));
         expect(body(text)).toBe(
-          `> -\n><!--ins d4nj--><!--split thgm-->\n> x<!--/d4nj-->\n${second}\n> two ${BDF}`.replaceAll(
+          `Before ${FAR[0]}.\n\n> -\n><!--ins d4nj--><!--split thgm-->\n> x<!--/d4nj-->\n${second}\n> two ${BDF}\n\nAfter ${FAR[1]}.`.replaceAll(
             '\n',
             nl,
           ),
         );
-        for (const id of ['d4nj', 'bdf2', 'thgm'])
-          for (const decide of [accept, reject]) {
-            if (id === 'thgm') {
-              expect(() => decide(text, id), `${decide.name} ${id}`).toThrow(EditError);
-              continue;
+        // One suggestion: the card decides both.
+        const parsed = parse(text);
+        const group = parsed.marks.find((mark) => mark.id === 'd4nj')?.entry.group;
+        expect(group).toBeDefined();
+        expect(parsed.marks.find((mark) => mark.id === 'thgm')?.entry.group).toBe(group);
+        expect(suggestionOf(parsed, 'thgm')).toEqual(['d4nj', 'thgm']);
+        const missing = (file: string) =>
+          problemsOf(parse(file)).filter((problem) => problem.includes('missing-entry'));
+        expect(missing(text)).toEqual(missing(start));
+        const original = (file: string) => body(applyChanges(file, rejectAll(file)));
+        const sound = (before: string, after: string, how: 'accept' | 'reject', what: string) => {
+          expect(parse(after).warnings, what).toEqual([]);
+          expect(missing(after), what).toEqual(missing(start));
+          if (how === 'accept') expect(newestView(after).text, what).toBe(newestView(before).text);
+          else expect(original(after), what).toBe(original(before));
+        };
+        // Either id, accepted or rejected, decides both, as the card's Accept and Reject do.
+        for (const how of ['accept', 'reject'] as const) {
+          const decided = applyChanges(text, (how === 'accept' ? accept : reject)(text, 'thgm'));
+          expect(applyChanges(text, (how === 'accept' ? accept : reject)(text, 'd4nj'))).toBe(
+            decided,
+          );
+          sound(text, decided, how, `${how} thgm`);
+          expect(
+            parse(decided)
+              .marks.map((mark) => mark.id)
+              .sort(),
+          ).toEqual([...BO].sort());
+          for (const id of BO)
+            expect(body(decided)).toContain(FAR.concat(BDF).find((m) => m.includes(id))!);
+          // Then each of Bo's, and in the other order.
+          for (const id of BO)
+            for (const bo of ['accept', 'reject'] as const) {
+              const then = applyChanges(decided, (bo === 'accept' ? accept : reject)(decided, id));
+              sound(decided, then, bo, `${how} thgm, ${bo} ${id}`);
+              const first = applyChanges(text, (bo === 'accept' ? accept : reject)(text, id));
+              sound(text, first, bo, `${bo} ${id}`);
+              expect(body(first)).toContain('<!--ins d4nj--><!--split thgm-->');
+              const both = applyChanges(first, (how === 'accept' ? accept : reject)(first, 'thgm'));
+              expect(both, `${bo} ${id}, ${how} thgm`).toBe(then);
             }
-            const after = applyChanges(text, decide(text, id));
-            expect(parse(after).warnings, `${decide.name} ${id}`).toEqual([]);
-            if (id !== 'bdf2') expect(body(after), `${decide.name} ${id}`).toContain(BDF);
-            // Accepting leaves the newest view as it was, rejecting the original.
-            if (decide === accept) expect(newestView(after).text).toBe(newestView(text).text);
-            else expect(original(after)).toBe(original(text));
-          }
+        }
+        // The card: the editor's decision of the suggestion's ids, as Accept and Reject make it.
+        for (const how of ['accept', 'reject'] as const) {
+          const card = load(text, true);
+          card[how](['d4nj', 'thgm']);
+          expect(card.getDoc()).toBe(
+            applyChanges(text, (how === 'accept' ? accept : reject)(text, 'thgm')),
+          );
+        }
       });
 });
