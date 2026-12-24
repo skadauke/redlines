@@ -1366,7 +1366,7 @@ function writtenBelowOpenBlock(
   // An edit across the whole paragraph takes it away: the take-back, then the edit in the file.
   if (below.whole) {
     const changes = below.back.compose(made.changes);
-    return { changes, caret: made.caret, intent: plainIntent(state, changes) };
+    return { changes, caret: made.caret, intent: trackedExact(state, changes) };
   }
   // What the edit wrote starts where it was typed, after the open lines: a write that reaches back
   // past them (an insertion of the author's own above, that it goes on, as a split a Return in the
@@ -1401,9 +1401,10 @@ function writtenBelowOpenBlock(
   // The body and the ledger apart: one stretch from the edit to the ledger's change would be taken
   // back as a whole, and another window's letter typed in it would land after the words (#2420).
   // (The blank lines before the ledger go with it: a ledger written new brings one.)
+  // The ledger as the file reads it: a line in the body that starts as one does (a fenced sample of
+  // the format) is no ledger (#2461).
   const ledgerAt = (text: string) => {
-    let at = text.search(/^<!-- redlines/m);
-    if (at < 0) at = text.length;
+    let at = parse(text).ledgerRange?.from ?? text.length;
     while (at > 0 && text[at - 1] === '\n') at--;
     return at;
   };
@@ -1430,7 +1431,17 @@ function writtenBelowOpenBlock(
   });
   if (touched) return null;
   const caret = made.caret === null ? null : again.mapPos(made.caret, 1);
-  return { changes, caret, intent: plainIntent(state, changes) };
+  return { changes, caret, intent: trackedExact(state, changes) };
+}
+
+/**
+ * The intent of a tracked write made of exact changes: replayed as they are (`exact`), and
+ * tracked, so that the history records the marks it wrote and Undo takes them back as the
+ * person's own when another person's edit reaches them (#2461). Recorded as untracked, the step
+ * kept no marks, and Undo mapped its changes over the other person's markers.
+ */
+function trackedExact(state: EditorState, changes: ChangeSet): Omit<TypingIntent, 'id'> {
+  return { ...plainIntent(state, changes), tracking: true };
 }
 
 /**
