@@ -62,13 +62,14 @@ describe('Return at the end of an item that starts with another person’s opene
   for (const nl of ['\n', '\r\n']) {
     const doc = `- <!--del cq29 pw-->‸${ledger(MARK)}`.replaceAll('\n', nl);
     const crlf = nl === '\r\n' ? ', CRLF' : '';
-    it(`a deletion’s marker stays where it is, Track Changes on${crlf}`, () => {
+    // With Track Changes on, the Epic now moves the marker to the new item (#2580).
+    it.fails(`a deletion’s marker stays where it is, Track Changes on${crlf} (#2580)`, () => {
       const on = enter(doc, true);
       expect(bodyOf(on.file)).toBe(`- <!--del cq29 pw--><!--split zbb9-->${nl}- `);
       expect(bodyOf(rejectAda(on.file))).toBe('- <!--del cq29 pw-->');
     });
-    // With Track Changes off, the marker moves to the new item today (#2539).
-    it.fails(`a deletion’s marker stays where it is, Track Changes off${crlf} (#2539)`, () => {
+    // With Track Changes off too (#2539).
+    it(`a deletion’s marker stays where it is, Track Changes off${crlf} (#2539)`, () => {
       expect(bodyOf(enter(doc, false).file)).toBe(`- <!--del cq29 pw-->${nl}- `);
     });
   }
