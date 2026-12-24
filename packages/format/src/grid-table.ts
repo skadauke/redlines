@@ -16,7 +16,6 @@ import { applyChanges } from './changes.ts';
 import { isPandoc } from './dialect.ts';
 import type { MarkdownDialect } from './dialect.ts';
 import { EditError } from './errors.ts';
-import { gridFitting } from './grid-fit.ts';
 import {
   CLOSERS,
   GRID_BREAK,
@@ -52,6 +51,10 @@ export type { GridEdits, GridKept } from './grid-read.ts';
 export const GRID_NO_PLUGIN =
   "Grid tables are edited with the Quarto plugin, which isn't loaded here.";
 
+/** The words for the same edit while the host is loading the fitting (`gridTablesLoading`): it
+ * comes in a moment, as the app's comes when a pandoc file opens. A draft, as above. */
+export const GRID_LOADING = 'Grid tables are still loading. Try again in a moment.';
+
 /**
  * The fitting of an edit to a grid table: the Quarto plugin's part of grid tables (#2237). The
  * core finds tables, keeps the blank line beside them, and reads back every file it writes; the
@@ -73,22 +76,39 @@ export interface GridFitting {
   caret(before: string, edit: TextChange, after: string): number | undefined;
 }
 
-// Registered by default until the Quarto plugin registers it (#2237): nothing changes yet.
-let fitting: GridFitting | null = gridFitting;
+// Empty until a host registers it (#2237): the code of the fitting is `grid-fit.ts`, which the
+// library never imports, so that a page that never opens a `.qmd` or `.Rmd` file never holds it.
+// The command line registers it at startup, the app's editor when a pandoc file opens.
+let fitting: GridFitting | null = null;
 
 /**
- * Registers the fitting of edits to grid tables, or with `null` takes it away, and gives back the
- * one it replaced. Without one, an edit in a table is written as it is where the table keeps its
- * cells (with Track Changes on, a replacement of the whole table), and refused otherwise.
+ * Registers the fitting of edits to grid tables (`gridFitting` of `@redlines/format/grid-fit`), or
+ * with `null` takes it away, and gives back the one it replaced. Without one, an edit in a table is
+ * written as it is where the table keeps its cells (with Track Changes on, a replacement of the
+ * whole table), and refused otherwise.
  *
- * The slot is one for every editor in the process: a plugin that gives back the fitting it
- * replaced when it is put away empties it for an editor still open with it. Step 3 of #2237
- * registers it once for the page, or counts who registered it.
+ * The slot is one for every editor in the process, so a host registers it once and never takes it
+ * away: the editor does so the first time a pandoc file opens (`gridTables` in its options).
  */
 export function useGridTables(next: GridFitting | null): GridFitting | null {
   const was = fitting;
   fitting = next;
   return was;
+}
+
+/** Whether the host is loading the fitting: an edit refused meanwhile says it is coming. */
+let loading = false;
+
+/** Says that the host has started loading the fitting (`true`), or that the load has ended. */
+export function gridTablesLoading(on: boolean): void {
+  loading = on;
+}
+
+/** The refusal of an edit in a table where no fitting is registered, in the words for now. */
+function noFitting(): EditError {
+  return loading
+    ? new EditError(GRID_LOADING, 'not-supported')
+    : new EditError(GRID_NO_PLUGIN, 'not-supported');
 }
 
 /** The lines of `text`, a table's text with `grid`'s line breaks, where they are a grid table. */
@@ -126,14 +146,14 @@ function wholeLines(grid: Grid, edit: TextChange): boolean {
  * changes the text of one line and the table keeps its cells, or where they take or put whole
  * lines and leave a grid table; `gridsStand` checks it again in the file written.
  *
- * @throws EditError (`GRID_NO_PLUGIN`) where they are not.
+ * @throws EditError (`GRID_NO_PLUGIN`, or `GRID_LOADING` while it loads) where they are not.
  */
 function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
   const sorted = inOrder(edits);
   const lines = sorted.every((edit) => inLine(text, edit));
   const kept = (edit: TextChange) =>
     grid.from <= edit.from && edit.to <= grid.to && (lines || wholeLines(grid, edit));
-  if (!sorted.every(kept)) throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+  if (!sorted.every(kept)) throw noFitting();
   const local = sorted.map((edit) => ({
     ...edit,
     from: edit.from - grid.from,
@@ -141,7 +161,7 @@ function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
   }));
   const table = applyChanges(text.slice(grid.from, grid.to), local);
   if (!(lines ? sameCells(grid, table) : asGrid(grid, table))) {
-    throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+    throw noFitting();
   }
   return {
     edits: sorted,
@@ -157,7 +177,7 @@ function asItIs(text: string, grid: Grid, edits: readonly TextChange[]): Made {
  * as it is where the lines it leaves of each table are a grid table, whole lines of it; the file
  * written is read back (`gridsStand`).
  *
- * @throws EditError (`GRID_NO_PLUGIN`) where they are not.
+ * @throws EditError (`GRID_NO_PLUGIN`, or `GRID_LOADING` while it loads) where they are not.
  */
 function partsLeft(
   text: string,
@@ -174,15 +194,14 @@ function partsLeft(
       : left.endsWith(lineBreak)
         ? left.slice(0, -lineBreak.length)
         : undefined;
-    if (table === undefined || !asGrid(head, table))
-      throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+    if (table === undefined || !asGrid(head, table)) throw noFitting();
     tables.push({ from: head.from, text: table });
   }
   if (tail) {
     const from = edit.to + tail.prefix.length;
     const table = text.slice(from, tail.to);
     const atLine = text[edit.to - 1] === '\n' && text.startsWith(tail.prefix, edit.to);
-    if (!atLine || !asGrid(tail, table)) throw new EditError(GRID_NO_PLUGIN, 'not-supported');
+    if (!atLine || !asGrid(tail, table)) throw noFitting();
     tables.push({ from, text: table });
   }
   return { edits: [edit], fitted: [], outside: [edit], inside: true, tables };

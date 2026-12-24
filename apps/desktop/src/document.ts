@@ -150,21 +150,22 @@ export const PICTURE_LINKS_NOT_SAVED =
 const UNTITLED = 'Untitled';
 
 /** What the controller needs of the editor. */
-type DocumentEditor = Pick<
-  Editor,
-  | 'getDoc'
-  | 'undo'
-  | 'redo'
-  | 'setTracking'
-  | 'getParsed'
-  | 'setDoc'
-  | 'setKind'
-  | 'reloadDoc'
-  | 'applyAgentEdit'
-  | 'recordView'
-  | 'recordTracking'
-  | 'setReadOnly'
->;
+type DocumentEditor = Partial<Pick<Editor, 'prepare'>> &
+  Pick<
+    Editor,
+    | 'getDoc'
+    | 'undo'
+    | 'redo'
+    | 'setTracking'
+    | 'getParsed'
+    | 'setDoc'
+    | 'setKind'
+    | 'reloadDoc'
+    | 'applyAgentEdit'
+    | 'recordView'
+    | 'recordTracking'
+    | 'setReadOnly'
+  >;
 
 /**
  * What the controller needs of a session: this document in several windows, one of which, the
@@ -336,7 +337,8 @@ export class DocumentController {
     const before = this.#editor.getDoc();
     let text: string;
     try {
-      text = await this.#host.read(path);
+      // What a .qmd or .Rmd file needs comes while it is read, before a key can reach it (#2237).
+      [text] = await Promise.all([this.#host.read(path), this.#prepare(path)]);
     } catch (error) {
       this.#failToOpen(basename(path), error);
       return;
@@ -373,6 +375,9 @@ export class DocumentController {
     // refuses before reading it; the same for a host that reads it anyway.
     if (!isDocument(file.path))
       return this.#fail({ kind: 'refusal', text: NOT_A_DOCUMENT }, file.path);
+    // What a .qmd or .Rmd file needs comes first (#2237); a key typed meanwhile makes the window
+    // no longer untouched, and the file opens in a new one.
+    await this.#prepare(file.path);
     if (this.untouched) {
       this.#load(file.path, file.text);
       return;
@@ -1175,6 +1180,12 @@ export class DocumentController {
     } catch (error) {
       return error instanceof NotUtf8Error ? NOT_UTF8 : GONE;
     }
+  }
+
+  /** Loads what a document at `path` needs before it is edited (`Editor.prepare`); never rejects. */
+  #prepare(path: string): Promise<void> {
+    const dialect = markdownDialect(path);
+    return dialect && this.#editor.prepare ? this.#editor.prepare(dialect) : Promise.resolve();
   }
 
   /**

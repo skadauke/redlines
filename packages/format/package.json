@@ -7,7 +7,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./oracle": "./src/oracle.ts"
+    "./oracle": "./src/oracle.ts",
+    "./grid-fit": "./src/grid-fit.ts"
   },
   "scripts": {
     "typecheck": "tsc"
