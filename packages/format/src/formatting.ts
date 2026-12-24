@@ -124,6 +124,7 @@ import {
 import type { FormatReader, Layout, Span } from './format-reader.ts';
 import { LOST_SYNTAX, inOrder, overlaps, refused, segmentChanges, urlIn } from './format-undo.ts';
 import { idsIn, newId } from './ids.ts';
+import { encodePayload } from './payload.ts';
 import {
   DELIMITER_ROW,
   definedLabels,
@@ -3066,15 +3067,16 @@ function anchorsOutOfCode(
 
 /**
  * `op` on `range` as the tracked replacement of the least text that holds what it changes, with the
- * whole of each of the author's own marks it reaches into and none of another person's: the text as
- * Track Changes off makes it, written by the tracked writer, kept only where it leaves every other
- * person's mark as it stands and reads right in every order (`holdsBesideTheirs`).
+ * whole of each of the author's own marks it reaches into and none of another person's: a
+ * substitution whose old text is those bytes, her own markers in it, and whose new text is the
+ * stretch as Track Changes off formats it. Kept only where it leaves every other person's mark as it
+ * stands, reads right in every order (`holdsBesideTheirs`), and rejecting it gives the file back.
  */
 function ownReplaced(
   text: string,
   range: Range,
   op: FormatOp,
-  replay: (again?: boolean) => EditContext,
+  again: (again?: boolean) => EditContext,
   ctx: EditContext,
 ): TrackedEdits | undefined {
   const view = newestView(text);
@@ -3097,8 +3099,8 @@ function ownReplaced(
     for (const mark of read.marks) {
       const segments = mark.segments.map(({ open, close }) => [open.from, (close ?? open).to]);
       if (!segments.some(([a, b]) => a! < to && b! > from)) continue;
-      if (segments.every(([a, b]) => a! >= from && b! <= to)) continue;
       if (mark.entry.by !== ctx.author.handle) return undefined;
+      if (segments.every(([a, b]) => a! >= from && b! <= to)) continue;
       const a = Math.min(from, ...segments.map(([s]) => s!));
       const b = Math.max(to, ...segments.map(([, e]) => e!));
       if (a < from || b > to) [from, to, grown] = [a, b, true];
@@ -3109,27 +3111,43 @@ function ownReplaced(
   const vTo = view.map.fromSource(to);
   const after = applyChanges(view.text, edits);
   const shift = after.length - view.text.length;
-  const heard = widenedSoFar();
-  let done: TrackedEdits;
+  // A substitution of the stretch: its old text the bytes as they stand, the author's own markers
+  // in them, so that rejecting it gives back her pending marks with their entries; its new text the
+  // stretch as Track Changes off formats it.
+  const replay = again(true);
+  const taken = idsIn(text);
+  const id = newId(taken, replay.random);
+  const ledger = workingLedger(read.ledger);
+  addPerson(ledger, replay.author);
+  const entry: MarkEntry = { by: replay.author.handle, at: replay.time };
+  if (replay.group !== undefined) entry.group = replay.group;
+  if (replay.note !== undefined) entry.note = replay.note;
+  ledger.marks[id] = entry;
+  const eol = eolOf(text, read.ledgerRange);
+  const insert = `<!--sub ${id} ${encodePayload(text.slice(from, to), eol)}-->${after.slice(vFrom, vTo + shift)}<!--/${id}-->`;
+  let changes: TextChange[];
   try {
-    done = trackedEdits(
-      text,
-      [{ from, to, insert: after.slice(vFrom, vTo + shift) }],
-      replay(true),
-    );
+    changes = commitEdit(text, [{ from, to, insert }], ledger, { parsed: read, created: [id] });
   } catch (error) {
-    if (error instanceof EditError || error instanceof Untrackable) {
-      forgetWidenings(heard);
-      return undefined;
-    }
+    if (error instanceof EditError) return undefined;
     throw error;
   }
-  if (done.changes.length > 0 && holdsBesideTheirs(text, done.changes, ctx.author.handle, true)) {
-    const written = newestView(applyChanges(text, done.changes)).text;
-    if (written === after) return done;
+  if (!holdsBesideTheirs(text, changes, ctx.author.handle, true)) return undefined;
+  const made = applyChanges(text, changes);
+  if (newestView(made).text !== after) return undefined;
+  // Rejecting it gives back the body as it was, and every entry of the ledger.
+  const rejected = applyChanges(made, rejectMarks(made, [id]));
+  const back = parse(rejected);
+  if (
+    rejected.slice(0, back.ledgerRange?.from) !== text.slice(0, read.ledgerRange?.from) ||
+    read.marks.some(
+      (mark) =>
+        JSON.stringify(back.ledger.marks[mark.id]) !== JSON.stringify(read.ledger.marks[mark.id]),
+    )
+  ) {
+    return undefined;
   }
-  forgetWidenings(heard);
-  return undefined;
+  return { changes, markIds: [id], extendedIds: [] };
 }
 
 /** Whether `done` is a replacement that holds another person's change in its old text. */

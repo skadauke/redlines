@@ -4,6 +4,7 @@
 // replacement it widened to took their change into its old text: accepting it accepted theirs.
 import { describe, expect, it } from 'vitest';
 import { applyChanges } from './changes.ts';
+import { rejectMarks } from './decide.ts';
 import { trackedFormat, untrackedFormat } from './formatting.ts';
 import { EditError } from './errors.ts';
 import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
@@ -166,12 +167,12 @@ describe('a format over the author’s own change, with theirs elsewhere in the 
     [
       'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--ins k2k2-->vo ‹ch<!--/k2k2-->arlie› delta echo.',
       { kind: 'inline', format: 'bold', on: true },
-      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--del t2v3 arlie--><!--ins r8s9-->vo **charlie**<!--/r8s9--> delta echo.',
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bra<!--sub r8s9 <!-\\-ins k2k2-\\->vo ch<!-\\-/k2k2-\\->arlie-->vo **charlie**<!--/r8s9--> delta echo.',
     ],
     [
       'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo ‹ch<!--ins k2k2-->arl<!--/k2k2-->ie› delta echo.',
       { kind: 'inline', format: 'code', on: true },
-      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo <!--del t2v3 chie--><!--ins r8s9-->`charlie`<!--/r8s9--> delta echo.',
+      'Zed <!--ins b2b2-->Alpha<!--/b2b2--> bravo <!--sub r8s9 ch<!-\\-ins k2k2-\\->arl<!-\\-/k2k2-\\->ie-->`charlie`<!--/r8s9--> delta echo.',
     ],
     [
       // Round 1 asked to make it without tracking: Ada's words alone are replaced.
@@ -187,6 +188,11 @@ describe('a format over the author’s own change, with theirs elsewhere in the 
       const after = applyChanges(text, done.changes);
       expect(after.slice(0, parse(after).ledgerRange?.from).trimEnd()).toBe(written);
       expect(parse(after).ledger.marks.b2b2).toEqual(parse(text).ledger.marks.b2b2);
+      // Rejecting the format gives back her own pending marks, and the file.
+      const back = applyChanges(after, rejectMarks(after, done.markIds));
+      expect(back.slice(0, parse(back).ledgerRange?.from)).toBe(
+        text.slice(0, parse(text).ledgerRange?.from),
+      );
       expectSound(marked, after);
     });
   }
