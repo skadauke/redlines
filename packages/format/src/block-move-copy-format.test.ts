@@ -14,6 +14,7 @@ import type { FormatOp } from './format-ops.ts';
 import { carriedMoves } from './moved-blocks.ts';
 import { expectEveryOrderRead } from './oracle.ts';
 import { parse } from './parse.ts';
+import { THEIRS_FIRST } from './takes-in.ts';
 import { ada, bo, bodyOf, context, exactly, expectEveryOrderAlike, file } from './test-helpers.ts';
 import type { Person } from './types.ts';
 import { trackedEdit } from './track.ts';
@@ -172,7 +173,10 @@ describe('a format change in a moved block’s copy is a mark of its own there (
 
   // Another person's change in the paragraph is decided first, as anywhere (format §2.6): the format
   // change is still written as a replacement of the whole move (#1741), and every order reads alike.
-  it('with a third person’s insertion in the copy, the replacement of the whole move', () => {
+  // The replacement of the whole move would hold Cy's insertion in its old text, where accepting it
+  // would accept hers: never written for an inline format (#2488). Made without tracking, the Bold
+  // would take her inserted text in too: theirs is to be decided first.
+  it('with a third person’s insertion in the copy, asks to decide hers first (#2488)', () => {
     const cy: Person = { handle: 'cy', name: 'Cy Park', email: 'cy@example.org' };
     const { after: move } = moved(['## Notes', 'Two old words.', 'Next.', 'Last.'], 'Two', 'down');
     const at = rangeOf(move, 'old').from;
@@ -184,14 +188,14 @@ describe('a format change in a moved block’s copy is a mark of its own there (
         { ...context(cy), random: source(3) },
       ),
     );
-    const after = formatted(typed, 'old', bo);
-    expect(parse(after).marks.map((mark) => `${mark.kind} ${mark.entry.by}`)).toEqual(['sub bo']);
-    expectEveryOrderAlike('cy', after, exactly);
+    expect(() => formatted(typed, 'old', bo)).toThrow(THEIRS_FIRST);
   }, 60_000);
 
   // A range that runs in from the item before a moved item's copy, whose opener stands at the end of
   // that item: written in two pieces, one in the copy and one outside it, accepting both and rejecting
-  // the move read `**ee****beta**` (the review of #1794). It is written as before: the replacement.
+  // the move read `**ee****beta**` (the review of #1794). The mover's own is written as before: the
+  // replacement. Another person's is not: the replacement would hold the mover's move in its old
+  // text (#2488), and the editor asks to decide it first.
   for (const who of [bo, ada]) {
     for (const crlf of [false, true]) {
       it(`${who.handle} bolds from the item before a moved item into its copy${crlf ? ', CRLF' : ''}`, () => {
@@ -205,10 +209,13 @@ describe('a format change in a moved block’s copy is a mark of its own there (
         const from = view.text.lastIndexOf('three') + 3;
         const to = view.text.lastIndexOf('beta') + 4;
         const range = { from: view.map.toSource(from, 1), to: view.map.toSource(to, -1) };
-        const after = applyChanges(
-          move,
-          trackedFormat(move, range, BOLD, { ...context(who), random: source(12) }).changes,
-        );
+        const write = () =>
+          trackedFormat(move, range, BOLD, { ...context(who), random: source(12) }).changes;
+        if (who === bo) {
+          expect(write).toThrow(THEIRS_FIRST);
+          return;
+        }
+        const after = applyChanges(move, write());
         expect(parse(after).marks.map((mark) => mark.kind)).toEqual(['sub']);
         expectEveryOrderRead('into the copy', after);
         expectEveryOrderAlike('into the copy', after, exactly);

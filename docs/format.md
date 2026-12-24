@@ -400,7 +400,27 @@ code `inside-code`, except that code can be turned off in code.
 **Other people's changes.** A tracked format change is refused (with Track Changes off it is written
 beside them, below) while another person's pending change (an
 insertion, a deletion, a substitution, a format change or a split) is in the paragraph, with the
-message "Accept or reject the changes in this paragraph first." (`no-legal-placement`). The
+message "Accept or reject the changes in this paragraph first." (`no-legal-placement`), unless the
+format's own marks stand beside theirs. An inline format (bold, italic, strikethrough, code,
+subscript, superscript, a link, or clearing them) on a selection in one paragraph or cell is
+written as its fine form there (#2488). Its
+markers and syntax take out or replace nothing of theirs. In their marks it only puts in its own
+marks: no deletion or replacement that holds theirs. Every mark of the file stands after it, and
+micromark reads the file as its newest view. Every order of deciding the marks of its paragraphs
+reads as the newest view and gives one text. `Bo <!--ins b2b2-->his<!--/b2b2--> and y.` with `and`
+bold is `Bo <!--ins b2b2-->his<!--/b2b2--> <!--fmt k3x9 +bold-->**and**<!--/k3x9--> y.`. Where that
+reads otherwise, the replacement of the unit is written with their marks left out of its old text,
+as for a block change (§3.12), if one reads right. A replacement that would hold their change in its
+old text, where accepting it would accept theirs, is never written for an inline format: the
+change is refused with "This change can't be tracked without taking in the pending changes and
+comments next to it." (`no-legal-placement`), and the editor asks to make it without tracking,
+which keeps their change pending. Where the change made without tracking can't keep their change
+either (the selection reaches into their insertion: `Alpha bra<!--ins b2b2-->vo ch<!--/b2b2-->arlie`
+with `charlie` bold; Bold off or Clear on their own pending bold), it is refused with "This change
+would take in another person's pending change. Accept or reject it first.", and the editor asks
+whether to accept their change and make the format on the text it leaves. This is a selection in
+one paragraph or cell: a selection of whole cells is still written as the replacement of the table,
+which holds their change (#2527). The
 paragraph goes on into the paragraphs that a pending mark in it reaches into, as rejecting a split or
 an insertion with a break in it joins two paragraphs. Comments and highlights don't count, and nor
 do changes in other paragraphs, though those in the same list, table or block quote are tried with
@@ -5617,6 +5637,15 @@ A comment thread is anchored in the body and stored in the ledger under the same
   the spans of a run otherwise. A closer after a table row's last pipe is no code: micromark drops
   it from the row, as a cell past the header's, and the format reads it there (§3.7), whatever
   backticks the file holds. Highlights do the same.
+  An edit that makes a code span over part of an anchor widens the anchor the same way, whoever's
+  it is (#2493): Code over part of another person's highlight or comment moves their opener to the
+  span's first backtick and their closer after its last (an opener that then starts a block's text
+  has a line of its own, with a blank line after it, §3.3), and the format is written beside the
+  anchor, tracked or not; the editor says so ("Bo Chen's highlight now covers all of the code.").
+  Their entry is not written: the same id, author and time. Rejecting the format leaves the anchor
+  grown, on the words as they were. Where §5 widens no such end (a backtick or `*`, `_` or `~`
+  right outside the span), or the file already has their marker starting a line of text
+  (`line-start-marker`), the edit is refused in words that name their highlight or comment.
   A range that ends right after the closing `_` of emphasis that ends the body has no place for
   its closer: a marker there would change how the `_` flanks (§3.1, rule 5), and the next place is
   past the ledger. It is refused, with the error code `no-legal-placement` and "There is no place
