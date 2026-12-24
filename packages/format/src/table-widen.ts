@@ -232,7 +232,9 @@ function readsApart(text: string, changes: readonly TextChange[]): boolean {
   const next = blankAfter(after, stop);
   const from = before > 0 ? before - 1 : 0;
   const to = next ? next.to : stop;
-  const start = before <= 0 ? 0 : (blankBefore(after, before - 1)?.from ?? -1) + 1;
+  const above = before <= 0 ? undefined : blankBefore(after, before - 1);
+  // (past the line break in front of the blank line, `\r\n` or `\n`)
+  const start = before <= 0 ? 0 : above ? above.from + (after[above.from] === '\r' ? 2 : 1) : 0;
   const ending = next ? (blankAfter(after, next.to)?.from ?? -1) : -1;
   const finish = ending < 0 ? after.length : ending;
   // Only a change with old text there, which a decision brings back or takes away (a deletion, a

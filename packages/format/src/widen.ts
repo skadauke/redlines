@@ -2549,7 +2549,8 @@ function opensBlock(above: string): boolean {
 /**
  * The paragraphs the changes are in, between blank lines, of `body` (the file without its ledger),
  * where reading them alone reads them as the file does: no fence or raw HTML open above or in them,
- * no mark across their edges, no CRLF; undefined where it is not so.
+ * no mark across their edges; undefined where it is not so. A CRLF file's blank lines are found as an LF
+ * file's are (`blankBefore`, `blankAfter`).
  */
 /** A list item's first line: a bullet or a number, then a space, a tab or the line's end. */
 const ITEM_START = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
@@ -2627,7 +2628,11 @@ function stretchOf(
   if (!stretch || stretch.to > body.length || body.length <= 2000) return undefined;
   // Blank lines found in a CRLF file as in an LF one (`blankBefore`, `blankAfter`): a CRLF file has
   // no `\n\n`, and its every widened write read the whole body twice.
-  const lastBreak = blankBefore(body, Math.max(0, stretch.from - 1));
+  let lastBreak = blankBefore(body, Math.max(0, stretch.from - 1));
+  // (a change on a line of spaces: the blank line before it, so that the stretch holds the change)
+  while (lastBreak && lastBreak.to > stretch.from) {
+    lastBreak = lastBreak.from > 0 ? blankBefore(body, lastBreak.from - 1) : undefined;
+  }
   const nextBreak = blankAfter(body, stretch.to);
   // (an indented stretch is read from its container's own line)
   const from = containerStart(body, lastBreak?.to ?? 0);

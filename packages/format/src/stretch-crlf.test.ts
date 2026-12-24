@@ -46,6 +46,28 @@ describe('a key beside his italic in a long file, LF and CRLF', () => {
   }
 });
 
+describe('a change on a line of spaces between paragraphs, LF and CRLF', () => {
+  // (the review of #2596: the blank line found before the change was the line it is on, and the
+  // stretch started after the change)
+  for (const eol of ['\n', '\r\n'] as const)
+    for (const insert of ['x', '*', '> '])
+      it(`${JSON.stringify(insert)} (${eol === '\n' ? 'LF' : 'CRLF'}): read narrowed as whole`, () => {
+        const paras = Array.from({ length: 80 }, (_, i) => `Paragraph ${i} with plain words.`);
+        const body = paras.join('\n\n').replace('\n\nParagraph 40', '\n   \nParagraph 40');
+        const text = file(body, {});
+        const crlf = text.replace(/\n/g, eol);
+        const at = crlf.indexOf('   ') + 1;
+        let changes;
+        try {
+          changes = trackedEdits(crlf, [{ from: at, to: at, insert }], context(ada, [...IDS]))
+            .changes;
+        } catch {
+          return;
+        }
+        expect(readsOtherMicromark(crlf, changes)).toBe(readsOtherMicromark(crlf, changes, true));
+      });
+});
+
 describe.runIf(process.env.REDLINES_COST === 'check')(
   'the cost of a widened key in half a megabyte, LF and CRLF',
   () => {
