@@ -115,8 +115,8 @@ describe('a picture’s move handle (#1883)', () => {
     const rule = (selector: string) => (baseThemeSpec[selector] ?? {}) as Record<string, string>;
     expect(rule('.rl-image-move')).toMatchObject({
       // 24 px at 100%, following the text size within limits (#2357).
-      width: 'calc(24px * var(--rl-mark-scale, 1))',
-      height: 'calc(24px * var(--rl-mark-scale, 1))',
+      width: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
+      height: 'round(calc(24px * var(--rl-mark-scale, 1)), 1px)',
       opacity: '0',
       pointerEvents: 'none',
     });

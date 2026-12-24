@@ -86,7 +86,7 @@ const CORNER_SIZE = 24;
  * `--rl-mark-scale`, read where the pointer shows them. Every length above is at 100%, and `m` gives
  * it at that scale; the style's lengths are scaled in CSS. */
 let mark = 1;
-const m = (px: number): number => px * mark;
+const m = (px: number): number => Math.round(px * mark);
 
 export const GRIPS_STYLE = `
 .rl-grips { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: visible; }
@@ -759,7 +759,7 @@ class Grips {
       el.style.width = `${Math.round(Math.max(0, drawn.right - drawn.left))}px`;
       el.style.height = `${Math.round(height)}px`;
       // Too low for the glyph: the strip is a thin bar, and the hint says what it is.
-      const glyph = height >= 16;
+      const glyph = height >= m(16);
       if (!!el.querySelector('svg') !== glyph) el.replaceChildren(...(glyph ? [plusGlyph()] : []));
     } else {
       el.style.left = `${Math.round(Math.max(4, drawn.left - m(CORNER_SIZE)) - base.left)}px`;

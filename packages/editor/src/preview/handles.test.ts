@@ -26,7 +26,7 @@ describe('the handles’ scale', () => {
   });
 
   it('is the theme’s token in CSS', () => {
-    expect(markPx(14)).toBe('calc(14px * var(--rl-mark-scale, 1))');
+    expect(markPx(14)).toBe('round(calc(14px * var(--rl-mark-scale, 1)), 1px)');
   });
 
   it('sizes a picture’s handles, and not their lines', () => {

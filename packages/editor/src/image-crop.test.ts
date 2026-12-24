@@ -79,10 +79,10 @@ describe('the crop’s handles, drawn as every handle is (#1893)', () => {
       new RegExp(`${selector.replace(/[.:]/g, '\\$&')} \\{([^}]*)\\}`).exec(style ?? '')?.[1];
     // 22 px and 10 px at 100%, following the text size within limits (#2357).
     expect(rule('.rl-crop-handle')).toContain(
-      'width: calc(22px * var(--rl-mark-scale, 1)); height: calc(22px * var(--rl-mark-scale, 1))',
+      'width: round(calc(22px * var(--rl-mark-scale, 1)), 1px); height: round(calc(22px * var(--rl-mark-scale, 1)), 1px)',
     );
     expect(rule('.rl-crop-handle::before')).toContain(
-      'width: calc(10px * var(--rl-mark-scale, 1)); height: calc(10px * var(--rl-mark-scale, 1))',
+      'width: round(calc(10px * var(--rl-mark-scale, 1)), 1px); height: round(calc(10px * var(--rl-mark-scale, 1)), 1px)',
     );
     expect(style ?? '').not.toMatch(/0 1px 3px/);
     expect(handles()[0]!.style.left).toBe('-1px');

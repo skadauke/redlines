@@ -5,6 +5,8 @@
 
 /** How much the handles of tables and pictures are scaled: the text size held between 75% and
  * 150% (#2357), as the theme's `--rl-mark-scale` is, for the sizes that are placed from script. */
+// The same limits are the clamp of `--rl-mark-scale` in plugins/themes/src/tokens.css
+// (handles.node.test.ts holds the two together).
 export const MARK_SCALE_MIN = 0.75;
 export const MARK_SCALE_MAX = 1.5;
 
@@ -19,8 +21,9 @@ export function markScale(element: Element): number {
   return markScaleOf(parseFloat(getComputedStyle(element).getPropertyValue('--rl-text-scale')));
 }
 
-/** A length of a handle, in CSS: `px` times the theme's `--rl-mark-scale`. */
-export const markPx = (px: number): string => `calc(${px}px * var(--rl-mark-scale, 1))`;
+/** A length of a handle, in CSS: `px` times the theme's `--rl-mark-scale`, on whole pixels
+ * (docs/widgets.md), as the script's lengths are rounded (`Math.round`). */
+export const markPx = (px: number): string => `round(calc(${px}px * var(--rl-mark-scale, 1)), 1px)`;
 
 /** The six dots of the object handle: 2 px each, 2 px apart, on whole pixels. */
 export function handleDots(): SVGSVGElement {

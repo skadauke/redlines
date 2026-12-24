@@ -598,7 +598,7 @@ function readHandles(
   const line = wrap.closest('.cm-line')?.getBoundingClientRect();
   const box = frame.getBoundingClientRect();
   if (!line || box.width === 0) return null;
-  const width = HANDLE_WIDTH * markScale(frame);
+  const width = Math.round(HANDLE_WIDTH * markScale(frame));
   return {
     left: box.left - width < line.left,
     right: box.right + width > line.right,
