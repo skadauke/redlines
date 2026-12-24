@@ -97,7 +97,9 @@ describe('a deletion from a heading’s text to a quote’s line, over other peo
     const changes = trackedEdit(seed.text, seed.edit, ctx);
     const after = applyChanges(seed.text, changes);
     expect(viewOf(after)).toBe(applyChanges(seed.view, [seed.wanted.blocks]).replace(/\s+$/, ''));
-    expect(readsOtherMicromark(seed.text, changes)).toBe(false);
+    // The write before #2471, byte for byte but for its id: the heading is deleted with its `## `,
+    // and the marks in it stand on blocks of their own.
+    expect(after).toMatch(/\.\.\.\n<!--del [a-z0-9]{4} ## gamma -->\n\n<!--ins j9v2-->\n\n/);
   });
 
   it('a heading, Bo’s text, and the paragraph under it: the paragraph is no heading', () => {
