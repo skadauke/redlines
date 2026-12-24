@@ -2572,8 +2572,8 @@ const MOST_STATES = 100;
 export function ordersDifferNear(file: string, first: number, last: number): boolean {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const from = Math.max(0, file.lastIndexOf('\n\n', Math.max(0, first - 1)) + 2);
-  const after = file.indexOf('\n\n', Math.min(last, end));
+  const from = blankBefore(file, Math.max(0, first - 1))?.to ?? 0;
+  const after = blankAfter(file, Math.min(last, end))?.from ?? -1;
   const to = after < 0 || after > end ? end : after;
   const ids = [
     ...new Set(
@@ -2644,13 +2644,11 @@ export function ordersReadNear(
 ): 'alike' | 'otherwise' | 'unread' {
   const parsed = parse(file);
   const end = parsed.ledgerRange?.from ?? file.length;
-  const startOf = (at: number) => {
-    const before = file.lastIndexOf('\n\n', Math.max(0, at - 1));
-    return before < 0 ? 0 : before + 2;
-  };
+  // Blank lines in LF and CRLF alike (`blankBefore`, `blankAfter`).
+  const startOf = (at: number) => blankBefore(file, Math.max(0, at - 1))?.to ?? 0;
   const endOf = (at: number) => {
-    const after = file.indexOf('\n\n', Math.min(at, end));
-    return after < 0 || after > end ? end : after;
+    const after = blankAfter(file, Math.min(at, end))?.from;
+    return after === undefined || after > end ? end : after;
   };
   let near = startOf(first);
   let from: number;
