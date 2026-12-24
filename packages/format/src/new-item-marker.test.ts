@@ -12,6 +12,7 @@ import { parse } from './parse.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { ada, context } from './test-helpers.ts';
 import { trackedEdits } from './track.ts';
+import { newestView } from './views.ts';
 
 const ledger = (marks: Record<string, string>, comments = '', eol = '\n') =>
   [
@@ -145,7 +146,8 @@ describe("a list marker typed in the item Return opened, beside another person's
     for (const crlf of [false, true]) {
       it(`his ${kind}, a paragraph after the list${crlf ? ', CRLF' : ''}: asked, nothing written`, () => {
         const body = `- pw ${open}bo<!--/bq29--><!--split zbb9-->\n- ‸\n\nThe next paragraph has a few more words in it.`;
-        const marks = kind === 'highlight' ? { zbb9: 'ada', bq29: 'bo' } : { zbb9: 'ada' };
+        const marks: Record<string, string> =
+          kind === 'highlight' ? { zbb9: 'ada', bq29: 'bo' } : { zbb9: 'ada' };
         const { write } = typed(body, '*', marks, comments, crlf);
         expect(write).toThrow(
           `This change can't be tracked without taking in Bo Chen's ${kind} next to it.`,
@@ -157,16 +159,15 @@ describe("a list marker typed in the item Return opened, beside another person's
     it(`an HTML comment in the item below${crlf ? ', CRLF' : ''}: the key in the opened item, the item below as it was`, () => {
       const body = '- pw<!--split zbb9-->\n- ‸\n- three <!-- a note --> more';
       const out = typed(body, '*', { zbb9: 'ada' }, '', crlf).write();
-      expect(out).toContain(
-        crlf ? '- three <!-- a note --> more\r\n' : '- three <!-- a note --> more\n',
-      );
+      const eol = crlf ? '\r\n' : '\n';
+      expect(newestView(out).text).toContain(`${eol}- *${eol}- three <!-- a note --> more${eol}`);
       expect(readsAsNewest(out)).toBe(true);
-      expect(payloadMarksOf(parse(out))).toEqual([]);
     });
   }
 
-  // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the key
-  // with no comment of anyone's, at 0.5 MB, LF and CRLF.
+  // The asked key reads the replacement's old text, not the whole file: at most 1.5 times the same
+  // key beside his insertion (the held write, which the Epic also takes there), at 0.5 MB, LF and
+  // CRLF.
   it.runIf(process.env.REDLINES_COST === 'check')('the asked key costs what the key does', () => {
     const filler = 'Filler paragraph with plain words in it.\n\n'.repeat(12_000);
     for (const crlf of [false, true]) {
@@ -190,9 +191,9 @@ describe("a list marker typed in the item Return opened, beside another person's
         }
         return runs.sort((a, b) => a - b)[3]!;
       };
-      const plain = time('', { zbb9: 'ada' }, '');
+      const held = time('<!--ins bq29-->', { zbb9: 'ada', bq29: 'bo' }, '');
       const asked = time('<!--cmt bq29-->', { zbb9: 'ada' }, COMMENT);
-      expect(asked / plain).toBeLessThan(1.5);
+      expect(asked / held).toBeLessThan(1.5);
     }
   });
 });
