@@ -2898,7 +2898,7 @@ function quoteTracked(
  * near it reads alike, accepting the new marks gives the newest view the level asks for, and
  * rejecting them gives the file back; else null.
  */
-function aroundMarks(
+export function aroundMarks(
   text: string,
   view: ReturnType<typeof newestView>,
   edits: readonly TextChange[],
