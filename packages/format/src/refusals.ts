@@ -1057,6 +1057,18 @@ export const REFUSALS: readonly RefusalEntry[] = [
     "a marker between a word and an emoji shortcode: a closer takes the shortcode in, and an edit's opener the word in front (#1601); where a marker, a bracket or an emphasis delimiter is in the way the fine form refuses it, and the writer widens the edit, else asks about it; a format's edge is refused",
   ],
   ['packages/format/src/track.ts', 'BREAK_AT_TEXT_END', 'widen', 'inventory #51'],
+  [
+    'packages/format/src/track.ts',
+    '${TAKES_THEIRS} ${whose} ${changes} into yours.',
+    'alert',
+    "a deletion at a line's text start inside another person's pending insertion or replacement (their first word deleted in front of their closer), whose fine write takes their change into the author's old text and whose narrower write (the break and the word deleted inside their text, a split after their closer) reads otherwise: the editor asks to accept only the changes it names first, in words that name whose they are and what the edit would do to them (#2472). It replaces a silent fold",
+  ],
+  [
+    'packages/format/src/track.ts',
+    'TAKES_THEIRS',
+    'alert',
+    "the first words of the refusal for a deletion at a line's text start inside another person's pending insertion or replacement (their first word deleted in front of their closer), whose fine write takes their change into the author's old text and whose narrower write (the break and the word deleted inside their text, a split after their closer) reads otherwise: the editor asks to accept only the changes it names first, in words that name whose they are and what the edit would do to them (#2472). It replaces a silent fold",
+  ],
   ['packages/format/src/track.ts', "A line break here can't be tracked.", 'widen', 'inventory #50'],
   [
     'packages/format/src/track.ts',
