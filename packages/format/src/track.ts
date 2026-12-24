@@ -5517,13 +5517,15 @@ function checkBreaks(plan: Plan, after: string, parsed: Parsed): void {
     `This edit would leave ${words.pair}, so it can't be tracked.`,
     'no-legal-placement',
   );
-  // Two splits of the author's, one of them made by the edit, the one depending on the other:
-  // written again with the breaks between the typed lines as text (`breaksAsText`).
+  // Two splits of the author's, one of them made by the edit, the one depending on the other; or a
+  // split the edit made that depends on another person's change (lines pasted into their item,
+  // #2024): written again with the breaks between the typed lines as text (`breaksAsText`).
   const own = (id: string) => plan.ledger.marks[id]?.by === plan.ctx.author.handle;
   if (
-    own(depends.split) &&
-    own(depends.other) &&
-    (plan.created.includes(depends.split) || plan.created.includes(depends.other))
+    (own(depends.split) &&
+      own(depends.other) &&
+      (plan.created.includes(depends.split) || plan.created.includes(depends.other))) ||
+    (own(depends.split) && plan.created.includes(depends.split))
   ) {
     ownBreaksDepend.add(error);
   }

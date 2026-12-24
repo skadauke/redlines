@@ -411,6 +411,17 @@ function breakDependsOn(
       }
     }
   }
+  // The item that holds the split's line, where that line goes on under it as its text does: where
+  // another change's marker stands in the prefix of the item's own line (its bullet typed in
+  // another person's insertion), deciding that change can take the item away, and the indentation
+  // of the line after the break is then no prefix but text (#2024).
+  if (/^[ \t]/.test(text.slice(line, Math.min(lineEnd(text, line), limit)))) {
+    const holder = itemLineAbove(text, home, linePrefixAt(text, from).length);
+    if (holder !== undefined) {
+      const start = inPrefix(holder, Math.min(lineEnd(text, holder), limit));
+      if (start !== undefined) return other(start)?.id;
+    }
+  }
   // The line the break reads its prefix from, and on the line after the break, whether it is
   // blank: every reading of the markers there must give the break that it has now. An insertion
   // that a closer there ends holds the split too, and rejecting it takes the split away with it.
@@ -425,6 +436,26 @@ function breakDependsOn(
     if (read.joined) continue;
     const rest = text.slice(at, line) + read.before + read.rest + read.following;
     if (rest.slice(0, breakLength(linePrefix, rest)) !== now) return named;
+  }
+  return undefined;
+}
+
+/**
+ * The start of the line of the list item whose text the line at `home` goes on, indented by
+ * `indent` columns: the nearest line above, past blank lines and lines indented as far, that is
+ * indented less and starts with a list marker once markers are left out. Undefined where the line
+ * at `home` isn't indented, or the line above it that is indented less starts no item.
+ */
+function itemLineAbove(text: string, home: number, indent: number): number | undefined {
+  if (indent === 0 || !/^[ \t]/.test(text.slice(home, home + 1))) return undefined;
+  let start = home;
+  for (let lines = 0; start > 0 && lines < 200; lines++) {
+    start = lineStart(text, start - 1);
+    const shown = withoutMarkers(text.slice(start, lineEnd(text, start)));
+    if (!shown.trim()) continue;
+    const lead = /^[ \t]*/.exec(shown)![0].length;
+    if (lead >= indent) continue;
+    return /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/.test(shown) ? start : undefined;
   }
   return undefined;
 }
