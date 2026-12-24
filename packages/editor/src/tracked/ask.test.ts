@@ -462,6 +462,29 @@ describe("another person's pending change in the edit's way", () => {
     expect(editor.getDoc()).not.toContain('<!--ins k3x9-->');
   });
 
+  it("asks when a break pasted in a nested item would make code of Bo's change under it (#2291)", async () => {
+    // Text after the break, at the first column, ends the list: the item's indented paragraph is
+    // code in the newest view, and Bo's insertion in it would be text there. No tracked write keeps
+    // it his, so the question names whose change and where.
+    const doc = `- a\n\n  - b two\n\n    c <!--ins k3x9-->d<!--/k3x9--> e${BO(['k3x9'])}`;
+    const { editor, asked } = loadWords(doc, ['make']);
+    const at = doc.indexOf('b two') + 3;
+    editor.view.dispatch({
+      changes: { from: at, to: at, insert: '\n\n' },
+      selection: { anchor: at + 2 },
+      userEvent: 'input.paste',
+    });
+    await tick();
+    expect(asked).toEqual([
+      {
+        reason: 'accept-pending',
+        title: "This edit would hide Bo's pending change inside code. Accept it and make the edit?",
+      },
+    ]);
+    expect(editor.getDoc()).not.toContain('<!--ins k3x9-->');
+    expect(editor.getParsed().marks.every((mark) => mark.entry.by === 'ada')).toBe(true);
+  });
+
   // Where the unit that holds them is written as a replacement, which keeps Bo's changes in its old
   // text (format §3.12), nothing is refused or asked.
   it("writes an edit that changes Bo's line break with other text as a replacement, unasked", async () => {

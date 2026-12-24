@@ -137,3 +137,102 @@ describe("Return right after a container line's indentation (#2291)", () => {
 function newestText(text: string): string {
   return newestView(text).text.replace(/\s+$/, '');
 }
+
+// Return in the text of a nested item's own line that leaves the indentation behind (the rest of
+// #2291, seed 14 of loose-items-random): the text after it ends the list, so the indented
+// paragraph under the item is code in the newest view, and another person's mark there would be
+// read as text. The unit's replacement (the item's line) read otherwise and was written; no write
+// keeps their mark live: the edit would hide their change in code, and the editor asks whether to
+// accept it first.
+describe("Return in a nested item's own line, another person's mark in the paragraph under it (#2291)", () => {
+  const marks: [string, string, string][] = [
+    ['insertion', '<!--ins bchn-->d<!--/bchn-->', ''],
+    ['deletion', '<!--del bchn d-->', ''],
+    ['italic', '<!--fmt bchn +italic-->*d*<!--/bchn-->', ''],
+    [
+      'comment',
+      '<!--cmt bchn-->d<!--/bchn-->',
+      'comments:\n  bchn:\n    by: bo\n    at: 2026-10-31T09:00Z\n    text: Which one?\n',
+    ],
+  ];
+  for (const [kind, mark, comments] of marks) {
+    for (const crlf of [false, true]) {
+      it(`Bo's ${kind}${crlf ? ', CRLF' : ''}: asked to accept it first, or written with his mark live`, () => {
+        const ledger =
+          comments === ''
+            ? LEDGER
+            : LEDGER.replace(/ {2}bchn: .*\n/, '').replace('-->', `${comments}-->`);
+        const lf = `- a\n\n  - b two\n\n    c ${mark} e\n${ledger}`;
+        const text = crlf ? lf.replaceAll('\n', '\r\n') : lf;
+        const nl = crlf ? '\r\n' : '\n';
+        const at = text.indexOf('b two') + 3;
+        let out: string | undefined;
+        let thrown: unknown;
+        try {
+          const { changes } = trackedEdits(
+            text,
+            [{ from: at, to: at, insert: nl + nl }],
+            context(ada, ['zcxq', 'zcxr']),
+          );
+          out = applyChanges(text, changes);
+        } catch (error) {
+          thrown = error;
+        }
+        if (out !== undefined) {
+          expect(payloadMarksOf(parse(out))).toEqual([]);
+          expect(parse(out).marks.some((found) => found.id === 'bchn')).toBe(true);
+          expect(readsAsNewest(out)).toBe(true);
+          return;
+        }
+        expect(thrown).toBeInstanceOf(EditError);
+        // (the editor asks whether to accept his change first: it would be hidden in code)
+        expect((thrown as EditError).code).toBe('would-hide-marks');
+      });
+    }
+  }
+
+  it("in a file of more than 2,000 characters, a tight list: asked to accept Bo's change first", () => {
+    // (the paragraphs that become code are past the replacement's own: the whole file is read,
+    // which a reading of the replacement's paragraphs alone missed)
+    const long = `${'Filler words in a long paragraph here. '.repeat(60)}\n\n`;
+    const text = `${long}- a one\n  - b two\n\n    co<!--ins bchn-->Z<!--/bchn-->nt of b\n\n- c three\n${LEDGER}`;
+    const at = text.indexOf('b two') + 2;
+    let thrown: unknown;
+    try {
+      trackedEdits(text, [{ from: at, to: at, insert: '\n\n' }], context(ada, ['zcxq', 'zcxr']));
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as EditError).code).toBe('would-hide-marks');
+  });
+
+  it("Bo's mark three paragraphs away, past the list: written as without it", () => {
+    const write = (text: string) => {
+      const at = text.indexOf('b two') + 3;
+      const { changes } = trackedEdits(
+        text,
+        [{ from: at, to: at, insert: '\n\n' }],
+        context(ada, ['zcxq', 'zcxr']),
+      );
+      return applyChanges(text, changes);
+    };
+    const body = '- a\n\n  - b two\n\n    c d e\n\nOne.\n\nTwo.\n\n';
+    const out = write(`${body}Three <!--ins bchn-->more<!--/bchn--> words.\n${LEDGER}`);
+    const plain = write(`${body}Three more words.\n`);
+    expect(out.slice(0, out.indexOf('Three'))).toBe(plain.slice(0, plain.indexOf('Three')));
+    expect(readsAsNewest(out)).toBe(true);
+  });
+
+  it('with no mark of anyone else: the fine write, sound', () => {
+    const text = '- a\n\n  - b two\n\n    c d e\n';
+    const at = text.indexOf('b two') + 3;
+    const { changes } = trackedEdits(
+      text,
+      [{ from: at, to: at, insert: '\n\n' }],
+      context(ada, ['zcxq', 'zcxr']),
+    );
+    const out = applyChanges(text, changes);
+    expect(out).toContain('b t<!--split zcxq-->\n\nwo');
+    expect(readsAsNewest(out)).toBe(true);
+  });
+});

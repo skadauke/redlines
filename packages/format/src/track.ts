@@ -92,6 +92,7 @@ import {
   eolOf,
   escapedMarkerAt,
   escapedMarkers,
+  hiddenError,
   inEol,
   markerRanges,
   nameOf,
@@ -7002,6 +7003,18 @@ function editsWideningIn(
   if (!widening || takesInAsked.has(error as Error)) throw error;
   if (!(error instanceof EditError) || error.message !== UNDERLINING_SPLIT) {
     const whole = widenedEdits(text, edits, again(), error);
+    // A line break whose text after it ends a list (#2291): an indented paragraph under it is code
+    // in the newest view, and another person's mark in it would be read there as text. The unit's
+    // replacement reads otherwise too, and no write keeps their mark live: the edit would hide their
+    // change in code, and the editor asks whether to accept it first (#1601).
+    if (
+      edits.some((edit) => /[\r\n]/.test(edit.insert)) &&
+      othersInIndentedRest(text, edits, ctx.author.handle) &&
+      // (the whole file: the paragraphs that become code are past the replacement's own)
+      readsOtherMicromark(text, whole.changes, true)
+    ) {
+      throw hiddenError(false);
+    }
     // Items below a list never fold another person's change into a replacement (#2319): where the
     // replacement around them would, the edit is refused, as at the Epic.
     if (
@@ -7081,6 +7094,30 @@ function endDeletionReadsOtherwise(
     0,
   );
   return ordersReadOtherwiseNear(after, from, to + shift) ? { from, to } : undefined;
+}
+
+/**
+ * Whether another person's mark is in the indented lines under the edits' line, down to the first
+ * line of text at the first column (#2291): the rest of the container the edits are in. A line
+ * break whose text after it ends the list makes those lines code in the newest view, where their
+ * marker would be text. A mark further down, past the list, is not theirs to ask about.
+ */
+function othersInIndentedRest(text: string, edits: readonly TextChange[], author: string): boolean {
+  const from = lineStart(text, Math.min(...edits.map((edit) => edit.from)));
+  let to = lineEnd(text, Math.max(...edits.map((edit) => edit.to)));
+  while (to < text.length) {
+    // (the next line starts after the break, which is two characters in a CRLF file)
+    const start = text.indexOf('\n', to) + 1;
+    if (start === 0) break;
+    const next = lineEnd(text, start);
+    if (/\S/.test(text.slice(start, next)) && !/^[ \t]/.test(text.slice(start, next))) break;
+    to = next;
+  }
+  return parse(text).marks.some(
+    (mark) =>
+      mark.entry.by !== author &&
+      mark.segments.some((segment) => segment.open.from >= from && segment.open.from < to),
+  );
 }
 
 function othersInLines(text: string, edits: readonly TextChange[], author: string): boolean {
