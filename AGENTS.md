@@ -263,7 +263,10 @@ repo root.
   Epic's sweep sets to what the Epic measures. Before the check, `size` prints where the bundle's
   bytes are, per module (`size-report`, `apps/website-embed/scripts/size-report.ts`; it fails
   nothing, and `--files <module>`, `--json <file>` and `--against <file>` say more);
-  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of
+  [docs/research/embed-size.md](docs/research/embed-size.md) is the map of what the bundle is made of.
+  `PURE` in `apps/website-embed/vite.config.ts` names the calls the bundler may drop when their
+  value is unused: never call one of them for its effect, and re-read their definitions when
+  CodeMirror is upgraded (`apps/website-embed/src/pure-calls.test.ts` fails until you do)
 
 ## CI (`.github/workflows/`)
 
