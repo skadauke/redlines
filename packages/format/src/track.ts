@@ -186,7 +186,7 @@ import { findLedger, readSpan } from './ledger-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
-import { TAKES_IN } from './takes-in.ts';
+import { TAKES_IN, THEIRS_FIRST } from './takes-in.ts';
 import { scopeOf } from './widen-scope.ts';
 import { atWrappedLine, wrappedLineStart } from './wrapped-line.ts';
 import type {
@@ -1112,7 +1112,8 @@ export function pendingInTheWay(error: EditError): boolean {
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
     error.message === THEIR_BREAK_CHANGED ||
-    error.message === GRID_THEIRS
+    error.message === GRID_THEIRS ||
+    error.message === THEIRS_FIRST
   );
 }
 
