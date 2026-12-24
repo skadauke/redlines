@@ -3,7 +3,7 @@
 // selection, and Review Changes. They are in the registry, with the reason they can't be used.
 import { type Editor, IN_PLAIN } from '@redlines/editor';
 import { afterEach, describe, expect, it } from 'vitest';
-import { file, mount, PEOPLE, REFUSAL, unmountAll } from './test-helpers.ts';
+import { file, mount, PEOPLE, REFUSAL, thread, unmountAll } from './test-helpers.ts';
 
 afterEach(unmountAll);
 
@@ -105,5 +105,31 @@ describe('Accept, Reject and Review Changes', () => {
     const plain = mount('Nothing to review here.');
     expect(reason(plain.editor, 'review.start')).toBe('There are no changes to review.');
     expect(reason(plain.editor, 'change.accept')).toBeDefined();
+  });
+});
+
+describe('Review Changes, Next Change and Previous Change (#2358)', () => {
+  const ids = ['review.start', 'review.next', 'review.previous'];
+
+  it('are open in a document with only a comment, as the menu bar’s rows were', () => {
+    const commented = file('We will <!--cmt c8d2-->ship<!--/c8d2--> it.', [
+      ...PEOPLE,
+      'comments:',
+      ...thread('c8d2', 'claude-ada', 'Which week?'),
+    ]);
+    const { editor } = mount(commented);
+    for (const id of ids) expect(reason(editor, id), id).toBeUndefined();
+  });
+
+  it('are grayed where the only change is one this version doesn’t draw, and with none', () => {
+    const undrawn = file('We will <!--fmt k3x9 +blink-->ship<!--/k3x9--> it.', [
+      ...PEOPLE,
+      'marks:',
+      `  k3x9: {by: claude-ada, ${AT}}`,
+    ]);
+    for (const doc of [undrawn, 'Plain words.\n']) {
+      const { editor } = mount(doc);
+      for (const id of ids) expect(reason(editor, id), id).toBe('There are no changes to review.');
+    }
   });
 });

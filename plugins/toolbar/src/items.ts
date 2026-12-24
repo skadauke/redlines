@@ -327,12 +327,19 @@ export const MENUS: readonly MenuSpec[] = [
     id: 'review',
     label: 'Review',
     rows: [
-      // A line's two items drop the noun their line shares: Accept Change is Accept here.
+      // In the menu bar's order (#2358): Accept All Changes and Stop Tracking, then Review Changes,
+      // Next and Previous, then the change at the caret. A line's two items drop the noun their
+      // line shares: Accept Change is Accept here.
+      one({ command: 'review.acceptAllStop', icon: 'acceptAll' }),
+      one({ command: 'review.start', icon: 'review' }),
+      [
+        { command: 'review.next', icon: 'next', label: 'Next' },
+        { command: 'review.previous', icon: 'previous', label: 'Previous' },
+      ],
       [
         { command: 'change.accept', icon: 'accept', label: 'Accept' },
         { command: 'change.reject', icon: 'reject', label: 'Reject' },
       ],
-      one({ command: 'review.start', icon: 'review' }),
       one({ command: 'highlight.toggle', icon: 'highlight' }),
     ],
   },
@@ -343,6 +350,7 @@ export const MENUS: readonly MenuSpec[] = [
       one({ command: 'edit.cut', icon: 'cut', keys: '⌘X' }),
       one({ command: 'edit.copy', icon: 'copy', keys: '⌘C' }),
       one({ command: 'edit.paste', icon: 'paste', keys: '⌘V' }),
+      one({ command: 'edit.pastePlain', icon: 'pastePlain' }),
     ],
   },
 ];
