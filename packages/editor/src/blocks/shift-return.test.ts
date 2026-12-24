@@ -658,10 +658,12 @@ describe('Shift-Return', () => {
         ...same('One ‸two.'),
       },
       {
-        name: 'in the empty paragraph: nothing',
+        // A line break has nothing to break there, and Markdown can't write one (#2552).
+        name: 'in the empty paragraph: what Return does, a line of room',
         doc: 'One two.‸⏎⏎Next.',
         keys: ['Enter', 'Shift-Enter'],
-        ...same('One two.⏎⏎‸⏎⏎Next.'),
+        off: { caret: 'One two.⏎⏎&nbsp;⏎⏎‸⏎⏎Next.' },
+        on: { caret: 'One two.<ins><split>⏎⏎&nbsp;</ins>⏎⏎‸⏎⏎Next.' },
       },
       {
         name: 'at the end of a heading: what Return does',

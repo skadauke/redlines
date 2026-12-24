@@ -2762,7 +2762,8 @@ syntax Markdown needs, and never shows them.
   typed after them go when the caret leaves, since breaks at a paragraph's end read as none. At the start of a
   list item's text it is a line break in the item, as in Word: the bullet stays on a line of its
   own and the text goes under it (#1568); at the start of any other paragraph it does what Return
-  does. At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
+  does. In the empty paragraph Return or ⌘↩ just opened, where a line break has nothing to break
+  and Markdown can't write one, it does what Return does there too (#2552). At the start of a callout's first line of text, under its marker (`> [!NOTE]`, a title
   after it) or a Quarto div's opening fence, it opens an empty paragraph between the two, the caret
   in it, which is taken back when the caret leaves it: a backslash there would end the callout
   (#2018). At the end of the head's own line, with text under it, it does the same (#2189). Above a

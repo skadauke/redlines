@@ -1137,6 +1137,20 @@ function onOpenLine(state: EditorState): boolean {
   return !!open?.line && main.empty && main.head >= open.empty.from && main.head <= open.empty.to;
 }
 
+/** Whether the caret is in the open empty paragraph: not an empty item, nor Shift-Return's line. */
+function inOpenParagraph(state: EditorState): boolean {
+  const open = openBlock(state);
+  const { main } = state.selection;
+  return (
+    !!open &&
+    !open.item &&
+    !open.line &&
+    main.empty &&
+    main.head >= open.empty.from &&
+    main.head <= open.empty.to
+  );
+}
+
 const returnKey = blockKey((view) => {
   // In the open empty item Markdown can't hold at its level: out one level, where it can.
   const open = openBlock(view.state);
@@ -1303,6 +1317,10 @@ const shiftReturnKey = blockKey((view) => {
   }
   if (leaveNestedItem(view)) return true;
   if (breakAgainOnLine(view)) return true;
+  // In the empty paragraph that Return or ⌘↩ just opened: what Return does there (#2552). A hard
+  // break has nothing to break after in it, and Markdown can't write one there; a key typed is
+  // never a silent no-op.
+  if (inOpenParagraph(view.state)) return returnKey(view);
   const edit = planOrAsk(view.state, planShiftReturn);
   return edit ? applyKeyEdit(view, edit) : false;
 });
