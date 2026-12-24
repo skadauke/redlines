@@ -88,9 +88,14 @@ export function heldLineOf(
   return heldLine(heldByOthers(parsed, marks, ctx.author.handle));
 }
 
-export function decideSuggestion(ctx: ReviewContext, how: 'accept' | 'reject', id: string): void {
+export function decideSuggestion(
+  ctx: ReviewContext,
+  how: 'accept' | 'reject',
+  id: string,
+  done?: () => void,
+): void {
   const ids = suggestionIn(ctx, id).map((mark) => mark.id);
-  ctx.editor[how](ids.length > 1 ? ids : id);
+  ctx.editor[how](ids.length > 1 ? ids : id, done);
 }
 
 /**

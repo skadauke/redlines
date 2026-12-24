@@ -85,6 +85,8 @@ import { wholeCharacters } from './characters.ts';
 import { markedDefinitionLines, onDefinitionLines } from './definitions.ts';
 import { EditError } from './errors.ts';
 import { GRID_TRACK, changesNothing, closedUnder, gridEdits, gridsStand } from './grid-table.ts';
+import { GRID_THEIRS, besideGrid } from './grid-beside.ts';
+import { untrackedEdit } from './untracked.ts';
 import {
   addPerson,
   assertNoMarkup,
@@ -167,6 +169,7 @@ import {
 import { openerPastNewItem } from './opener-nested.ts';
 import { payloadMarksOf } from './payload-marks.ts';
 import { againInOwnSub } from './own-sub-again.ts';
+import { readHtmlPlain } from './micromark-read.ts';
 import { newestView, originalView, viewsOnce } from './views.ts';
 import type { Views } from './views.ts';
 import { readsOtherInDecisions } from './table-delimiter.ts';
@@ -999,14 +1002,16 @@ export function theirsInTheWayOf(error: EditError): boolean {
 /**
  * Whether a tracked edit's refusal is another person's pending change in its way, which the person is
  * asked to accept (#1601, the audit's accept question), never asked to make without tracking: their
- * line break taken in or changed with other text, or changes of theirs that the edit would hide in
- * code.
+ * line break taken in or changed with other text, changes of theirs that the edit would hide in
+ * code, or, beside a grid table, a change of theirs that only a replacement could take in and the
+ * edit made without tracking would lose (#2289).
  */
 export function pendingInTheWay(error: EditError): boolean {
   return (
     error.code === 'would-hide-marks' ||
     error.message === THEIR_BREAK_TAKEN ||
-    error.message === THEIR_BREAK_CHANGED
+    error.message === THEIR_BREAK_CHANGED ||
+    error.message === GRID_THEIRS
   );
 }
 
@@ -6257,7 +6262,14 @@ export function trackedEdits(
       if (bare) return bare;
       throw error;
     }
-    return leadWrittenAsNothing(text, edits, ctx, written) ?? written;
+    return besideGrid(
+      text,
+      ctx,
+      leadWrittenAsNothing(text, edits, ctx, written) ?? written,
+      () => edits,
+      () =>
+        edits.length === 1 ? untrackedEdit(text, edits[0]!, { dialect: ctx.dialect }) : undefined,
+    );
   });
 }
 
@@ -6661,7 +6673,7 @@ function editsWideningAll(
   // (format §9.7): an edit in one is fitted to its grid and written as a replacement of the table,
   // and one beside it keeps the blank line between them, and its markers off the table's lines.
   const grid = gridEdits(text, edits);
-  if (!grid) return editsWideningIn(text, edits, ctx, widening);
+  if (!grid) return breakWithPrefix(text, edits, ctx, widening);
   if (changesNothing(text, grid.edits)) {
     return { changes: grid.edits, markIds: [], extendedIds: [] };
   }
@@ -6684,6 +6696,117 @@ function editsWideningAll(
   }
   const fine = editsWideningIn(text, grid.edits, ctx, widening);
   return stands(fine) ? fine : whole();
+}
+
+/** Whether a bare break may be written again with its line's prefix (#2371); off only in a test that
+ * compares with the writes before it. */
+let breakPrefix = true;
+
+/** `run` as the writer wrote before #2371's prefixed break. */
+export function withoutBreakPrefix<T>(run: () => T): T {
+  const was = breakPrefix;
+  breakPrefix = false;
+  try {
+    return run();
+  } finally {
+    breakPrefix = was;
+  }
+}
+
+/** Whether the break `edit` with the line's continuation `prefix` after it reads, in the newest
+ * view and in plain CommonMark, as the bare break does (#2386's review). */
+function meansBare(text: string, edit: TextChange, prefix: string): boolean {
+  const view = newestView(text);
+  const at = view.map.fromSource(edit.from);
+  const read = (insert: string) =>
+    readHtmlPlain(applyChanges(view.text, [{ from: at, to: at, insert }]));
+  return read(edit.insert) === read(edit.insert + prefix);
+}
+
+/**
+ * A bare line break typed in a block that has a container prefix (an item's indent, a quote's
+ * markers) leaves its new line at the left edge, a lazy line of the paragraph. Where that write
+ * would replace a unit whose old text takes in another person's pending change (a callout two items
+ * deep, #2371), or where it is refused, the break is written with the line's continuation prefix
+ * instead: the same paragraph to every reader, and the split stands beside their mark, as it does
+ * one level up.
+ * Elsewhere the break is written as it was typed.
+ */
+function breakWithPrefix(
+  text: string,
+  edits: readonly TextChange[],
+  ctx: EditContext,
+  widening: boolean,
+): TrackedEdits {
+  const edit = edits.length === 1 ? edits[0]! : undefined;
+  const bare = edit && edit.from === edit.to && /^\r?\n$/.test(edit.insert);
+  const prefix = bare ? continuationPrefix(linePrefixAt(text, edit.from)) : '';
+  if (!breakPrefix || !edit || !widening || prefix === '' || /\S/.test(prefix.replace(/>/g, ''))) {
+    return editsWideningIn(text, edits, ctx, widening);
+  }
+  // The ids the first write drew are drawn again by the second, so that it writes the same marks.
+  const drawn: Uint8Array[] = [];
+  const original = ctx.random;
+  const first: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = original(n);
+          drawn.push(Uint8Array.from(bytes));
+          return bytes;
+        },
+      }
+    : ctx;
+  let written: TrackedEdits | undefined;
+  let firstError: EditError | undefined;
+  try {
+    written = editsWideningIn(text, edits, first, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    firstError = error;
+  }
+  if (written && !foldsOthers(text, written.changes, ctx.author.handle)) return written;
+  let next = 0;
+  const again: EditContext = original
+    ? {
+        ...ctx,
+        random: (n) => {
+          const bytes = drawn[next++];
+          return bytes?.length === n ? bytes : original(n);
+        },
+      }
+    : ctx;
+  let prefixed: TrackedEdits;
+  try {
+    prefixed = editsWideningIn(text, [{ ...edit, insert: edit.insert + prefix }], again, widening);
+  } catch (error) {
+    if (!(error instanceof EditError)) throw error;
+    if (written) return written;
+    throw firstError ?? error;
+  }
+  // The prefixed write is kept only where the prefixed edit means the bare one (a lazy line of the
+  // same paragraph: on a heading's, a code block's or a table row's line, or before text that
+  // starts a block, the bare line leaves the item or quote, and the prefixed one would not), where
+  // it folds nothing, and where the file as written reads as its newest view. Its orders of
+  // decisions are held by the fine write itself (`editsWideningIn`). Elsewhere the first write, or
+  // its refusal, stands.
+  if (
+    meansBare(text, edit, prefix) &&
+    !foldsOthers(text, prefixed.changes, ctx.author.handle) &&
+    !readsOtherMicromark(text, prefixed.changes)
+  )
+    return prefixed;
+  if (written) return written;
+  throw firstError!;
+}
+
+/** Whether `changes` take a mark of another person's out of the file's marks: into the old text of
+ * a replacement, where it is decided with it. */
+function foldsOthers(text: string, changes: readonly TextChange[], author: string): boolean {
+  const theirs = parse(text).marks.filter((mark) => mark.entry.by !== author);
+  if (theirs.length === 0) return false;
+  const after = new Set(parse(applyChanges(text, changes)).marks.map((mark) => mark.id));
+  return theirs.some((mark) => !after.has(mark.id));
 }
 
 /**

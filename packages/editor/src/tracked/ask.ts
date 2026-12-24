@@ -371,6 +371,35 @@ export function askUntrackedEdit(
 }
 
 /**
+ * An edit in Plain while Track Changes is on that is made later, as a picture pasted or dropped there
+ * is, once its file is saved: asked about as typing there is (design §3.1), and `make` runs on Make
+ * Edit, or at once where the person answered already. False where there is no host to ask, and
+ * nothing is done.
+ */
+export function askRawEdit(view: EditorView, make: (view: EditorView) => void): boolean {
+  const { state } = view;
+  if (!state.facet(untrackedAskFacet)) return false;
+  const now = Date.now();
+  if (answeredAlready(state, 'raw', now)) {
+    view.dispatch({ effects: runOf('raw', now) });
+    make(view);
+    return true;
+  }
+  view.dispatch({
+    effects: heldEditEffect.of({
+      reason: 'raw',
+      doc: state.doc,
+      changes: ChangeSet.empty(state.doc.length),
+      selection: undefined,
+      annotations: [],
+      scrollIntoView: false,
+      make,
+    }),
+  });
+  return true;
+}
+
+/**
  * A command that pending changes are in the way of, with Track Changes off (design §3.4, #2080):
  * asked about in the words of `title` ("Making this edit accepts Bo Chen's 1 pending change in this
  * paragraph. Make the text bold?"), every time, and `make` accepts them and makes it on Make Edit.
