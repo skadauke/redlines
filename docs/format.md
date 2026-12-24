@@ -1162,8 +1162,10 @@ away.
   b`, `- a⏎  - b`), so that toggling never walks a sublist into code. A line without those spaces
   (a lazy line at the margin, a line indented with a tab) keeps every line where it stands, as
   before; and where no write that moves them reads alike, they stand where they are, as before.
-  Tracked, where the fence that ends them takes no closer, the item is replaced, as for a wider
-  marker. A `was=column=N` wider than the item's marker now is new (#2477): a Redlines from
+  Tracked, where the fence that ends them takes no closer, they stand where they are too: the
+  item's replacement, accepted, would leave a line of its own after the fence, one blank line more
+  at each toggle (#2189). A quote under the item moves with its text both ways, as a sublist does,
+  with a wider marker as with a narrower one. A `was=column=N` wider than the item's marker now is new (#2477): a Redlines from
   before it reads the list as every Markdown reader does (the mark is a comment after the marker),
   and accepts the change, but refuses to reject it ("the block was edited since"), and keeps the
   mark and every line as they are; it then refuses another change of the item's type while the

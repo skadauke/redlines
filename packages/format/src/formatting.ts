@@ -61,6 +61,7 @@ import {
   BOX_IN_HEADING,
   TAKES_IN,
   isBlockOp,
+  narrowerMovePlanned,
   narrowerOrAsBefore,
   planBlock,
 } from './format-blocks.ts';
@@ -2473,7 +2474,7 @@ function formatOrWidenedOnce(
   } catch (error) {
     // Where the fine form has no place, it is a replacement of the unit that holds it; what the
     // copy's own form of a move can't write is written as before it (`afterRefusal`).
-    return afterRefusal(
+    const done = afterRefusal(
       error,
       text,
       () => formatTracked(text, [range], op, recorded.replay(), LEAVING_MARKS_APART),
@@ -2482,7 +2483,26 @@ function formatOrWidenedOnce(
           ? boxOverHeading(text, range, op, recorded.replay, cause)
           : widenedCellFormat(text, [range], op, recorded.replay(), cause),
     );
+    // A replacement that moves the lines under a narrower marker is kept only where accepting it
+    // gives what Track Changes off writes: one that leaves a line of its own after a fence, once
+    // accepted, would add a blank line at each toggle, and the write from before #2477 is made
+    // (`narrowerOrAsBefore`).
+    if (narrowerMovePlanned() && !acceptsAsUntracked(text, range, op, done)) throw error;
+    return done;
   }
+}
+
+/** Whether accepting `done`'s own marks gives the file Track Changes off writes for `op`. */
+function acceptsAsUntracked(text: string, range: Range, op: FormatOp, done: TrackedEdits) {
+  let untracked: string;
+  try {
+    untracked = applyChanges(text, untrackedFormat(text, range, op));
+  } catch {
+    return true;
+  }
+  let accepted = applyChanges(text, done.changes);
+  for (const id of done.markIds) accepted = applyChanges(accepted, accept(accepted, id));
+  return accepted === untracked;
 }
 
 /**

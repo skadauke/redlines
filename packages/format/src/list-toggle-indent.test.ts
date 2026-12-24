@@ -47,6 +47,7 @@ describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
     ['- a\n  - b\n- c\n', '1. a\n   - b\n- c\n', 'a sibling after it'],
     ['- a\r\n  - b\r\n', '1. a\r\n   - b\r\n', 'CRLF'],
     ['- a\n  - b\nlazy\n', '1. a\n   - b\n lazy\n', 'a lazy line under the sublist'],
+    ['- a\n  > q\n  > r\n', '1. a\n   > q\n   > r\n', 'a quote under the item'],
   ];
   for (const [bulleted, numbered, what] of rows) {
     it(`gives the file back, Track Changes off: ${what}`, () => {
@@ -68,11 +69,12 @@ describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
       expect(applyChanges(back, acceptAll(back)).trimEnd()).toBe(bulleted.trimEnd());
       if (what !== 'a code fence') expect(bodyOf(back)).toBe(bodyOf(bulleted));
       // From the numbered file: the narrower marker moves them out, and back in when rejected.
-      // (Where a fence ends the lines, its closer has no place after the fence: the item is
-      // replaced, as a wider marker's is.)
+      // Where a fence ends the lines, its closer has no place after the fence, and the item's
+      // replacement, accepted, would leave a line of its own after it, a blank line more at each
+      // toggle: the lines stay where they stand, as at the Epic (#2189).
       const narrowed = on(numbered, 'ul');
       expect(applyChanges(narrowed, acceptAll(narrowed)).trimEnd(), 'accepted').toBe(
-        bulleted.trimEnd(),
+        what === 'a code fence' ? '- a\n   ```\n   x\n   ```' : bulleted.trimEnd(),
       );
       expect(applyChanges(narrowed, rejectAll(narrowed)), 'rejected').toBe(numbered);
     });
@@ -87,10 +89,11 @@ describe('a list item toggled between Numbered and Bulleted (#2477)', () => {
     expect(off('1. a\n   - b\n', 'task')).toBe('- [ ] a\n  - b\n');
   });
 
-  it('leaves a quote under the item where it stands, as before', () => {
-    // `> q` three columns in is the item's under `- ` and under `1. `: no column moves it.
+  it('moves a quote under the item one past its text with the text, both ways', () => {
+    // A quote is no child to the item's sublists (its lines are read at another quote depth), and
+    // moves with the text as they do.
     expect(toggles('- a\n   > q\n', off)).toEqual(
-      Array.from({ length: 6 }, (_, i) => (i % 2 ? '- a\n   > q\n' : '1. a\n   > q\n')),
+      Array.from({ length: 6 }, (_, i) => (i % 2 ? '- a\n   > q\n' : '1. a\n    > q\n')),
     );
   });
 

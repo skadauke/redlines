@@ -1226,6 +1226,11 @@ export function narrowerOrAsBefore<T>(run: () => T, again: () => T = run): T {
 
 let narrowerDepth = 0;
 
+/** Whether a write inside `narrowerOrAsBefore` planned a move of #2477's. */
+export function narrowerMovePlanned(): boolean {
+  return narrowerPlanned;
+}
+
 /** `run` as a narrower marker wrote before #2477: for the differential that holds it. */
 export function withoutNarrowerMove<T>(run: () => T): T {
   const was = narrowerMoves;
@@ -1410,14 +1415,33 @@ function planType(
           throw refused(UNDER_IT);
         }
       }
-    } else if (narrowerMoves && width < old && children && !between && !own) {
+    } else if (narrowerMoves && width > old && !own) {
+      // A quote under the item, which `children` doesn't count (it reads the item's lines at its own
+      // quote depth), moves in with the text too, as a sublist does, so that the narrower marker
+      // that moves it back gives the file back (#2477). Where it can't, it stays, as before.
+      const under = linesUnder(reader, block, lead + old);
+      if (under && under.last > block.end) {
+        ({ lines: moved, last: end } = under);
+        shift = width - old;
+        narrowerPlanned = true;
+        assertNoBreakPending(reader, block, end);
+        if (tracked) assertPlace(reader, end);
+      }
+    } else if (narrowerMoves && width < old && !between && !own) {
       // A narrower marker moves the lines under the item back with its text, as a wider one moves
       // them in, so that a change of type and its way back give the file back byte for byte (#2477):
       // `- a⏎  - b`, `1. a⏎   - b`, `- a⏎  - b`. Only where every line under it has the spaces to give
       // back (a lazy line a wider marker moved has them); else, or with a tab, they stay as they were.
+      // Only where blocks stand under its paragraph, a quote among them (which `children` doesn't
+      // count, a wider marker moving it as a line between the columns): the lines of the paragraph
+      // alone a wider marker leaves where they are.
       const under = linesUnder(reader, block, lead + old);
       const back = old - width;
-      if (under && under.lines.every((at) => text.startsWith(' '.repeat(back), at))) {
+      if (
+        under &&
+        under.last > block.end &&
+        under.lines.every((at) => text.startsWith(' '.repeat(back), at))
+      ) {
         ({ lines: moved, last: end } = under);
         shift = -back;
         narrowerPlanned = true;

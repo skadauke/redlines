@@ -102,6 +102,23 @@ function toggle(text: string, to: BlockType, tracked: boolean): Step {
   }
 }
 
+/** The edit distance of two texts, in characters (Levenshtein). */
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(
+        row[j]! + 1,
+        next[j - 1]! + 1,
+        row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    row = next;
+  }
+  return row[b.length]!;
+}
+
 describe('a list item toggled between Numbered and Bulleted, at the Epic and now (#2477)', () => {
   it(
     'is sound now wherever the Epic was, toggle by toggle, and drifts no further in',
@@ -118,6 +135,7 @@ describe('a list item toggled between Numbered and Bulleted, at the Epic and now
       };
       const worse: string[] = [];
       const walked: string[] = [];
+      const farther: string[] = [];
       for (let seed = 1; seed <= fuzzCount(40); seed++) {
         const doc = listDocument(seeded(seed * 53 + 11));
         for (const tracked of [false, true]) {
@@ -152,31 +170,41 @@ describe('a list item toggled between Numbered and Bulleted, at the Epic and now
           // After six toggles (an even number), the file is where it started.
           if (base !== undefined && base.trimEnd() !== doc.trimEnd()) tally.epicDrift++;
           if (head !== undefined && head.trimEnd() !== doc.trimEnd()) tally.drift++;
-          // Walking: the file after a round trip is not the one after the first, its runs of blank
-          // lines read as one (a tracked replacement that ends in a fence leaves one more line break
-          // when it is accepted, as at the Epic).
+          // Walking: the file still moves after the second round trip, its runs of blank lines read
+          // as one (a tracked replacement that ends in a fence leaves one more line break when it is
+          // accepted, as at the Epic). A file that settles after the first is not walking.
           const walking = (seen: (string | null)[]) => {
             if (seen.includes(null)) return false;
             const flat = seen.map((one) => one!.replace(/(\r?\n){3,}/g, '$1$1').trimEnd());
-            return (
-              flat[0] !== flat[2] ||
-              flat[2] !== flat[4] ||
-              flat[1] !== flat[3] ||
-              flat[3] !== flat[5]
-            );
+            return flat[2] !== flat[4] || flat[3] !== flat[5];
           };
-          if (walking(seenBase)) tally.epicWalks++;
+          const epicWalks = walking(seenBase);
+          if (epicWalks) tally.epicWalks++;
           if (walking(seenHead)) {
             tally.walks++;
-            walked.push(`seed ${seed} ${tracked ? 'on' : 'off'}: ${JSON.stringify(doc)}`);
+            // Only where the Epic walks too: a tracked narrower toggle that no write can move the
+            // lines in (a fence that ends them, a bulleted list right after) is written as before.
+            if (!epicWalks)
+              walked.push(`seed ${seed} ${tracked ? 'on' : 'off'}: ${JSON.stringify(doc)}`);
           }
+          // Bytes, not classes: the sixth file is no further from the first than the Epic's.
+          if (
+            base !== undefined &&
+            head !== undefined &&
+            distance(head.trimEnd(), doc.trimEnd()) > distance(base.trimEnd(), doc.trimEnd())
+          )
+            farther.push(`seed ${seed} ${tracked ? 'on' : 'off'}: ${JSON.stringify(doc)}`);
           const dump = process.env['REDLINES_DRIFT'];
           if (dump && (base?.trimEnd() !== doc.trimEnd() || head?.trimEnd() !== doc.trimEnd()))
             appendFileSync(dump, `${JSON.stringify({ seed, tracked, doc, seenBase, seenHead })}\n`);
         }
       }
       expect(worse, 'sound → anything else').toEqual([]);
-      expect(walked, 'a sublist that walks in with each round trip').toEqual([]);
+      expect(
+        walked,
+        'a sublist that walks in with each round trip, where the Epic does not',
+      ).toEqual([]);
+      expect(farther, 'further from the first file than at the Epic').toEqual([]);
       expect(tally.drift, 'files not given back after six toggles').toBeLessThanOrEqual(
         tally.epicDrift,
       );
