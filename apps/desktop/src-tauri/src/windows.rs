@@ -44,8 +44,8 @@ pub(crate) const ABOUT_WINDOW: &str = "about";
 /// holds no document either.
 pub(crate) const OPENCLAW_SETUP_WINDOW: &str = "openclaw-setup";
 
-/// The label of the first run's window (`src/welcome/main.ts`, #2350): the onboarding's first three
-/// screens, by themselves. It holds no document either.
+/// The label of the first run's window (`src/welcome/main.ts`, #2350): the onboarding's welcome,
+/// three questions and offer to try it (#2351), by themselves. It holds no document either.
 pub(crate) const WELCOME_WINDOW: &str = "welcome";
 
 /// How the labels of the document windows opened after the main one begin: `doc-1`, `doc-2` and
