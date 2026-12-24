@@ -159,6 +159,9 @@ test.describe('a focused thing shows its whole outline (#1868) @views', () => {
 
       // 2. Your agent.
       await expect(sheet.locator('select')).toBeVisible();
+      // The keys go to the choice as the agents are found, unless they moved on first: put them
+      // there, then leave and enter it by key, which always draws the ring.
+      await sheet.locator('select').focus();
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       await expect(sheet.locator('select')).toBeFocused();
