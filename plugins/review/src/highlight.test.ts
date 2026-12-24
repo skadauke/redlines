@@ -55,13 +55,13 @@ const shortcut = (editor: Editor, key: string, init: KeyboardEventInit = {}) => 
 };
 
 describe('the Highlight command', () => {
-  it('is for the Format menu, right after Add Comment, with its key', () => {
+  it('is for the Review menu, right after Add Comment, with its key (#2358)', () => {
     expect(HIGHLIGHT_COMMAND).toBe('highlight.toggle');
     const { editor } = mount(plain);
     expect(command(editor)).toMatchObject({
       id: 'highlight.toggle',
       shortcut: 'Mod-Shift-h',
-      menu: 'format',
+      menu: 'review',
       group: 'comment',
     });
     // Right after Add Comment, in the group that Add Comment is in.

@@ -292,22 +292,28 @@ export function createReview(editor: Editor, options: ReviewOptions): ReviewCont
       id: HIGHLIGHT_COMMAND,
       title: highlightTitle,
       shortcut: 'Mod-Shift-h',
-      menu: 'format',
+      // In Review, beside Add Comment, where the palette has it (#2358).
+      menu: 'review',
       group: 'comment',
       disabledReason: highlightDisabledReason,
       run: () => toggleHighlight(ctx),
       isActive: (state) => highlightsAt(state).length > 0,
     },
-    // The toolbar's Review menu: decide the change at the selection, and go through all of them.
+    // The Review menu's, the menu bar's and the toolbar's (#2358): decide the change at the selection,
+    // and go through all of them.
     {
       id: 'change.accept',
-      title: 'Accept',
+      title: 'Accept Change',
+      menu: 'review',
+      group: 'decide',
       disabledReason: (state) => (changeAtSelection(state) ? undefined : NO_CHANGE),
       run: () => decideAtSelection('accept'),
     },
     {
       id: 'change.reject',
-      title: 'Reject',
+      title: 'Reject Change',
+      menu: 'review',
+      group: 'decide',
       disabledReason: (state) => {
         const found = changeAtSelection(state);
         if (!found) return NO_CHANGE;
