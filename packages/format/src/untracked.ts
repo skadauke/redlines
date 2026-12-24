@@ -914,6 +914,34 @@ function assertNoSplitKey(text: string, changes: readonly TextChange[], typed: s
   }
 }
 
+/** Whether `marker` opens a deletion of a whole block: no closer, a carrier that takes in the blank
+ * line after the opener (format §3.3). */
+function wholeBlockDeletion(text: string, marker: MarkerRange): number | undefined {
+  const { mark, segment } = marker;
+  if (mark?.kind !== 'del' || !segment?.carrier || segment.close) return undefined;
+  if (!/\n[ \t>]*\r?\n/.test(text.slice(segment.carrier.from, segment.carrier.to)))
+    return undefined;
+  // The next block's text: a paragraph's, an item's after its marker (and a task's box), a heading's
+  // after its `#`s, a quote's after its `>`s, where it starts with a letter or a digit. In front of
+  // anything else (a fence, a table, a rule, HTML, indented code, a callout's `[!NOTE]`, a footnote
+  // or a link definition, `$$`, a div's `:::`, or text that starts with other syntax) the text
+  // typed could change that block, and the old write stands (#2565).
+  const at = segment.carrier.to;
+  const next = text.slice(at, text.indexOf('\n', at) >>> 0);
+  const prefix =
+    /^(?:>[ \t]?)*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|#{1,6}[ \t]+)?(?=[^\s>])/.exec(
+      next,
+    );
+  const rest = next.slice(prefix?.[0].length ?? 0);
+  if (BLOCK_SYNTAX.test(rest) || !/^[\p{L}\p{N}]/u.test(rest) || next.includes('|'))
+    return undefined;
+  return at + (prefix?.[0].length ?? 0);
+}
+
+/** The start of a line that is a block's syntax, not a paragraph's text. */
+const BLOCK_SYNTAX =
+  /^(?:[ \t]|[-+*](?:[ \t]|\r?$)|\d{1,9}[.)](?:[ \t]|\r?$)|#{1,6}(?:[ \t]|\r?$)|`{3}|~{3}|\||>|<|=|_{3}|\*{3}|-{3}|\r?$)/;
+
 function editedIn(
   text: string,
   edit: TextChange,
@@ -931,7 +959,7 @@ function editedIn(
   edit = itemStartSpaces(text, edit);
   const parsed = parse(text);
   // Text typed into a cell is written as a cell holds it: a pipe `\|`, a line break `<br>` (§3.7).
-  const typed =
+  let typed =
     cellEdits(text, [{ ...edit, insert: inEol(edit.insert, eolOf(text)) }], parsed)[0]?.insert ??
     '';
   if (typed !== '') assertNoMarkup(typed);
@@ -967,6 +995,20 @@ function editedIn(
     // would leave a marker at the line's start, where it opens an HTML block (#2570).
     // (White space alone is written as before: it starts no line's text.)
     if (/\S/.test(typed)) from = to = beforeEmptyAtLineStart(text, parsed, from);
+    // Text typed at the opener of a deletion that is all of a block, whose carrier takes the blank
+    // line after it, goes behind the opener and its carrier, at the start of the next block's text
+    // (format §3.3), past an item's marker or a heading's `#`s: in front of the opener it would end
+    // the carrier's reach, joining the block to the next one, and rejecting the deletion would bring
+    // its text back in that block (#2547).
+    const opener = markers.find((m) => m.role === 'open' && m.from === from);
+    const next = opener && !/[\r\n]/.test(typed) ? wholeBlockDeletion(text, opener) : undefined;
+    if (next !== undefined) {
+      from = to = next;
+      // White space typed there is at the start of a block's text, where no view shows it: left
+      // out, as §3.2 leaves it out at an item's text, whose column it would move (#2547).
+      typed = typed.replace(/^[ \t]+/, '');
+      if (typed === '') return [];
+    }
   } else {
     from = snapOut(markers, edit.from, true);
     to = Math.max(from, snapOut(markers, edit.to, false));
